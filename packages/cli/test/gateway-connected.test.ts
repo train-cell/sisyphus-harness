@@ -19,7 +19,6 @@ const OWNER = "15555550100";
 const ASSISTANT = "15555550199";
 const NUMBERS = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
 const CHANGE = "cand-connected";
-const REVIEW_CHANGE = "cand-six-review";
 
 let shop: Workshop;
 let channel: FakeChannel;
@@ -392,7 +391,7 @@ describe("the time zone of the owner, from the gateway command (reminders)", () 
 });
 
 describe("the ports of the channel, from the gateway command (cards)", () => {
-  it("the review port is connected: a change that waits for the owner gets its card from the gateway", async () => {
+  it("3 · review: a change that waits gets one card from the gateway, and `diff` (English) and `δες` (Greek) give the lines of the change", async () => {
     // A change of the harness that waits for the owner, in the real kernel: proposed, accepted and shadowed, as the review tests make it.
     const changes = await Changes.in(shop);
     await changes.propose(CHANGE, SETTING, settingOf(0.6, 900));
@@ -411,6 +410,22 @@ describe("the ports of the channel, from the gateway command (cards)", () => {
         timeout: 30_000,
       })
       .toBe(true);
+    const card = channel.arrived().find((message) => message.text.includes("SIS-"))?.text ?? "";
+    const id = /\[(SIS-\d+)\]/.exec(card)?.[1] ?? "";
+    expect(id).not.toBe("");
+    // The words are dated now: a word that is older than the card is refused.
+    const asks: readonly [string, string][] = [
+      [`diff ${id}`, `The lines of [${id}]`],
+      [`δες ${id}`, `Οι γραμμές του [${id}]`],
+    ];
+    for (const [message, words] of asks) {
+      channel.push({ ...from(message), received_at: new Date().toISOString() });
+      await expect
+        .poll(() => channel.arrived().some((item) => item.text.includes(words)), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+    }
     await gateway.stop();
   });
 });
@@ -620,48 +635,6 @@ describe("the six functions, through the gateway process", () => {
     },
     150_000,
   );
-
-  // Function 3: a change that waits gets one card, and the owner's word for its lines gives them, in English and in Greek. One change serves
-  // both: a card is sent once per change. The messages are dated now, since a word that is older than the card is refused.
-  it("3 · review: the card arrives once, and `diff` (English) and `δες` (Greek) give the lines of the change", async () => {
-    const changes = await Changes.in(shop);
-    await changes.propose(REVIEW_CHANGE, SETTING, settingOf(0.6, 900));
-    await changes.decide(REVIEW_CHANGE, "accept");
-    await changes.step("promotion.start_shadow", REVIEW_CHANGE, projectId(shop.root));
-    await setWhatsApp(shop.at.owner, true);
-    const phone = await startFakeChannel();
-    try {
-      const gateway = await startGatewayProcess(shop, {
-        APP_GATEWAY_MODE: "mock",
-        APP_WHATSAPP_MOCK_URL: phone.url,
-        ...NUMBERS,
-      });
-      await gateway.first;
-      await expect
-        .poll(() => phone.arrived().some((message) => message.text.includes("SIS-")), {
-          timeout: 60_000,
-        })
-        .toBe(true);
-      const card = phone.arrived().find((message) => message.text.includes("SIS-"))?.text ?? "";
-      const id = /\[(SIS-\d+)\]/.exec(card)?.[1] ?? "";
-      expect(id).not.toBe("");
-      const asks: readonly [string, string][] = [
-        [`diff ${id}`, `The lines of [${id}]`],
-        [`δες ${id}`, `Οι γραμμές του [${id}]`],
-      ];
-      for (const [message, words] of asks) {
-        phone.push({ ...from(message), received_at: new Date().toISOString() });
-        await expect
-          .poll(() => phone.arrived().some((item) => item.text.includes(words)), {
-            timeout: 60_000,
-          })
-          .toBe(true);
-      }
-      await gateway.stop();
-    } finally {
-      await phone.close();
-    }
-  }, 150_000);
 });
 
 /** The speech stand-in hears the words that it is given, in the language that it is given. */

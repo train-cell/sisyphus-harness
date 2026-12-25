@@ -94,6 +94,7 @@ export {
   pairedSessionAt,
 } from "./whatsapp/library-socket.ts";
 export {
+  libraryModuleOf,
   loadSocketLibrary,
   packageVersionAt,
   SOCKET_LIBRARY,

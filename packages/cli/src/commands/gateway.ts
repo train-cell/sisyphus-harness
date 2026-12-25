@@ -15,6 +15,7 @@ import {
   gatewayModeOf,
   isOn,
   type LibraryModule,
+  libraryModuleOf,
   librarySocket,
   listTokens,
   loadSocketLibrary,
@@ -250,10 +251,11 @@ async function libraryTransport(
   account: string,
   aliases: ReadonlyMap<string, string>,
   note: (line: string) => void,
+  specifier: string,
 ): Promise<SocketTransport> {
   let library: unknown;
   try {
-    library = await loadSocketLibrary(system);
+    library = await loadSocketLibrary(system, specifier);
   } catch (error) {
     throw new NotAvailable(`${messageOf(error)}. Next: ${BRAND.command} gateway whatsapp status`);
   }
@@ -340,7 +342,14 @@ async function connectWhatsapp(
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const transport: ChannelTransport =
     task.mode === "library"
-      ? await libraryTransport(system, appHome, account, rules.aliases, note)
+      ? await libraryTransport(
+          system,
+          appHome,
+          account,
+          rules.aliases,
+          note,
+          libraryModuleOf(io.env),
+        )
       : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   const channel = await startWhatsapp({
     kernel: system,

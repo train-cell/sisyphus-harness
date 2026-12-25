@@ -3,7 +3,8 @@
  * the owner has switched the channel on, and then only if it is there. Without it the owner is told what to install, by hand.
  */
 import { existsSync, readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
+import { dirname, isAbsolute, join } from "node:path";
+import { pathToFileURL } from "node:url";
 import type { KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
 import { isOn } from "../core/switch.ts";
@@ -14,12 +15,30 @@ export const WHATSAPP_FLAG = { flag_id: "gateway.whatsapp" } as const;
 /** The package that speaks the WhatsApp Web protocol. Its version, licence and install scripts are checked by the owner before a real use. */
 export const SOCKET_LIBRARY = "baileys";
 
+/**
+ * What is loaded as the library: the package by its name, or, for the tests of this repository, the module file that
+ * `APP_WHATSAPP_LIBRARY_MODULE` names by an absolute path. The owner's install does not set it.
+ */
+export function libraryModuleOf(env: Readonly<Record<string, string | undefined>>): string {
+  const path = env.APP_WHATSAPP_LIBRARY_MODULE;
+  if (path === undefined || path === "") return SOCKET_LIBRARY;
+  if (!isAbsolute(path))
+    throw new GatewayError(
+      "ERR_WHATSAPP_LIBRARY_PATH",
+      "APP_WHATSAPP_LIBRARY_MODULE must be an absolute path to the module",
+    );
+  return pathToFileURL(path).href;
+}
+
 /** Loads the library, and only when the switch is on. Any other error is passed on as it is. */
-export async function loadSocketLibrary(kernel: KernelClient): Promise<unknown> {
+export async function loadSocketLibrary(
+  kernel: KernelClient,
+  specifier: string = SOCKET_LIBRARY,
+): Promise<unknown> {
   if (!(await isOn(kernel, WHATSAPP_FLAG)))
     throw new GatewayError("ERR_WHATSAPP_OFF", "the WhatsApp channel is off");
   try {
-    return await import(SOCKET_LIBRARY);
+    return await import(specifier);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ERR_MODULE_NOT_FOUND")
       throw new GatewayError(

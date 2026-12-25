@@ -14,7 +14,7 @@ import {
   SILENT,
   setSessionRights,
 } from "./library-socket.ts";
-import { SOCKET_LIBRARY } from "./loader.ts";
+import { libraryModuleOf } from "./loader.ts";
 import { say } from "./words.ts";
 
 /** How the pairing ended. Only `paired` leaves a session behind. */
@@ -120,6 +120,12 @@ export async function pairSession(
 }
 
 /** The program as a process of its own: it reads its settings from its environment only, and exits with a code that says how it ended. */
+/** The time that the owner has to take the code: three minutes, or `APP_PAIRING_TIMEOUT_MS` (for the tests) when that is a whole number of milliseconds. */
+export function pairingTimeoutOf(env: Readonly<Record<string, string | undefined>>): number {
+  const value = Number(env.APP_PAIRING_TIMEOUT_MS ?? "");
+  return Number.isInteger(value) && value > 0 ? value : 180_000;
+}
+
 async function main(): Promise<void> {
   const home = process.env.APP_HOME ?? "";
   const phone = process.env.APP_PAIRING_PHONE ?? "";
@@ -128,7 +134,7 @@ async function main(): Promise<void> {
   };
   let library: LibraryModule;
   try {
-    library = (await import(SOCKET_LIBRARY)) as LibraryModule;
+    library = (await import(libraryModuleOf(process.env))) as LibraryModule;
   } catch {
     // intentionally ignored: the library is missing, and the owner is told so in words.
     write(say("pair_library_missing", "both"));
@@ -143,7 +149,7 @@ async function main(): Promise<void> {
       folder,
       phone,
       out: write,
-      timeoutMs: 180_000,
+      timeoutMs: pairingTimeoutOf(process.env),
       signal: controller.signal,
     });
     process.exitCode = PAIRING_EXIT[outcome];

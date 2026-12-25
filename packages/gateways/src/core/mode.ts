@@ -1,7 +1,7 @@
 import { GatewayError } from "./errors.ts";
 
 /**
- * `mock`: the played transport on this computer, the only one that tests and demos use. `library`: the WhatsApp library, which the owner
+ * `mock`: the played transport on this computer, the only one that tests and demos use. `library`: the channel's library, which the owner
  * connects with a session that is paired on this computer.
  */
 export type GatewayMode = "mock" | "library";

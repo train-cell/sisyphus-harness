@@ -13,6 +13,7 @@ import {
   connectionKeptAt,
   denyApprovals,
   isOn,
+  libraryModuleOf,
   loadSocketLibrary,
   type OwnerRules,
   ownerRulesOf,
@@ -105,7 +106,7 @@ async function status(invocation: Invocation): Promise<ExitCode> {
   const numbers = hasOwner && hasAccount;
   // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
   const library = on
-    ? await loadSocketLibrary(system).then(
+    ? await loadSocketLibrary(system, libraryModuleOf(invocation.io.env)).then(
         () => "installed",
         () => "not installed",
       )

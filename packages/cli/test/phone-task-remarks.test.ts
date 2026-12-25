@@ -271,13 +271,21 @@ describe("the diff that the phone sees, with names that git quotes", () => {
       for (const name of [...ok, ...secret]) writeFileSync(join(folder, name), "before\n");
       git("add", "-A");
       git("commit", "-q", "-m", "base");
-      ok.forEach((name, n) => writeFileSync(join(folder, name), `OK-${n}-marker\n`));
-      secret.forEach((name, n) => writeFileSync(join(folder, name), `SECRET-${n}-marker\n`));
+      ok.forEach((name, n) => {
+        writeFileSync(join(folder, name), `OK-${n}-marker\n`);
+      });
+      secret.forEach((name, n) => {
+        writeFileSync(join(folder, name), `SECRET-${n}-marker\n`);
+      });
       // The names are git's own list of the changed files; the secret ones are left out by git, and each is named.
       const changes = await changesIn(folder, "HEAD");
       const shown = await diffWithout(folder, "HEAD", changes.files.filter(secretNamed));
-      secret.forEach((_, n) => expect(shown).not.toContain(`SECRET-${n}-marker`));
-      ok.forEach((_, n) => expect(shown).toContain(`OK-${n}-marker`));
+      secret.forEach((_, n) => {
+        expect(shown).not.toContain(`SECRET-${n}-marker`);
+      });
+      ok.forEach((_, n) => {
+        expect(shown).toContain(`OK-${n}-marker`);
+      });
       expect(shown).toContain('--- pass"word.pem (not shown: its name says it holds a secret)');
     } finally {
       rmSync(folder, { recursive: true, force: true });

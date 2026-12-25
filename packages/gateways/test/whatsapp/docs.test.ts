@@ -53,6 +53,9 @@ describe("the guide", () => {
       "connected:",
       "connection.json",
       "Tests and demos set `APP_GATEWAY_MODE=mock`",
+      "APP_WHATSAPP_LIBRARY_MODULE",
+      "APP_PAIRING_TIMEOUT_MS",
+      "stand-in",
     ])
       expect(GUIDE).toContain(text);
   });

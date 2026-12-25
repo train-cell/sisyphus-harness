@@ -1,0 +1,177 @@
+/**
+ * A small server on this computer that stands in for the WhatsApp side, for the tests of the library mode (plan §13, H14 P4). The library is
+ * the stand-in module `whatsapp-standin.mjs`, which speaks HTTP with this server. Nothing here reaches WhatsApp, and no phone is paired: the
+ * test gives the code's acceptance, the cut and the logout by its own calls.
+ */
+import { randomUUID } from "node:crypto";
+import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
+import type { AddressInfo } from "node:net";
+
+export const OWNER_JID = "15555550100@s.whatsapp.net";
+/** The pairing code the server gives for any phone it accepts. */
+export const PAIRING_CODE = "ABCD-1234";
+
+export interface SentMessage {
+  readonly id: string;
+  readonly jid: string;
+  readonly content: unknown;
+}
+
+interface Stored {
+  readonly id: number;
+  readonly name: string;
+  readonly value: unknown;
+}
+
+const CLOSED = (statusCode: number) => ({
+  connection: "close",
+  lastDisconnect: { error: { output: { statusCode } } },
+});
+
+export class StandInServer {
+  readonly #server: Server;
+  #events: Stored[] = [];
+  #head = 0;
+  #online = false;
+  /** How many connections have been made to the server: a connection starts from now, and its messages are the ones after its start. */
+  connections = 0;
+  /** What the account has sent, in order: the test reads it. */
+  readonly sent: SentMessage[] = [];
+  /** When true, a send is accepted but the server does not confirm it: the outbox must then say `unknown`. */
+  silent = false;
+  /** When true, a send is refused by the server (HTTP 503). */
+  refuseSends = false;
+  /** Phones that the server refuses to pair. */
+  readonly refusedPhones = new Set<string>();
+  /** The address of the server: the stand-in reads it from `STANDIN_SERVER`. */
+  url = "";
+
+  constructor() {
+    this.#server = createServer((request, response) => {
+      void this.#handle(request, response);
+    });
+  }
+
+  static async start(): Promise<StandInServer> {
+    const server = new StandInServer();
+    await new Promise<void>((resolve) => server.#server.listen(0, "127.0.0.1", resolve));
+    const { port } = server.#server.address() as AddressInfo;
+    server.url = `http://127.0.0.1:${port}`;
+    return server;
+  }
+
+  async close(): Promise<void> {
+    this.#server.closeAllConnections();
+    await new Promise<void>((resolve) => this.#server.close(() => resolve()));
+  }
+
+  /** The account is online: a connection that is made from now on opens. */
+  goOnline(): void {
+    this.#online = true;
+  }
+
+  /** The connection is cut by the network: the connection that is open closes with the code 428. */
+  cut(): void {
+    this.#push("connection.update", CLOSED(428));
+  }
+
+  /** The account is logged out: the connection closes with the code 401, and the next one does not open. */
+  logout(): void {
+    this.#online = false;
+    this.#push("connection.update", CLOSED(401));
+  }
+
+  /** A message of the owner's chat arrives. Its history (`append`) is not answered by the channel. */
+  receive(
+    text: string,
+    options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
+  ): string {
+    // Unique across the servers of one shop: the core keeps the IDs it has seen, so a new server must not repeat an old one.
+    const id = options.id ?? `WA-${randomUUID()}`;
+    this.#push("messages.upsert", {
+      type: options.type ?? "notify",
+      messages: [
+        {
+          key: { remoteJid: OWNER_JID, id, fromMe: false },
+          messageTimestamp: Math.floor(Date.now() / 1000),
+          message: { conversation: text },
+        },
+      ],
+    });
+    return id;
+  }
+
+  /** The server confirms that it has the message with this ID (status 2). */
+  confirm(id: string): void {
+    this.#push("messages.update", [
+      { key: { remoteJid: OWNER_JID, id, fromMe: true }, update: { status: 2 } },
+    ]);
+  }
+
+  /** The phone has taken the code: the connection gets its credentials. */
+  acceptPairing(): void {
+    this.#push("pair.accepted", { id: "15555550199:1@s.whatsapp.net" });
+  }
+
+  #push(name: string, value: unknown): void {
+    this.#head += 1;
+    this.#events.push({ id: this.#head, name, value });
+  }
+
+  #eventsAfter(since: number): { events: Stored[]; next: number } {
+    if (since < 0) {
+      this.connections += 1;
+      // A new connection starts from now: it opens when the account is online, and is closed when it is not.
+      const first = this.#online
+        ? { id: 0, name: "connection.update", value: { connection: "open" } }
+        : { id: 0, name: "connection.update", value: CLOSED(428) };
+      return { events: [first], next: this.#head };
+    }
+    return { events: this.#events.filter((event) => event.id > since), next: this.#head };
+  }
+
+  async #handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
+    const url = new URL(request.url ?? "/", this.url);
+    const body = await readJson(request);
+    if (request.method === "GET" && url.pathname === "/events") {
+      const since = Number(url.searchParams.get("since") ?? "-1");
+      // A connection waits a little for new events, so that it does not ask in a tight loop.
+      let answer = this.#eventsAfter(since);
+      for (let waited = 0; answer.events.length === 0 && waited < 250; waited += 10) {
+        await new Promise((resolve) => setTimeout(resolve, 10));
+        answer = this.#eventsAfter(since);
+      }
+      return reply(response, 200, answer);
+    }
+    if (request.method === "POST" && url.pathname === "/send") {
+      if (this.refuseSends) return reply(response, 503, { error: "the server refused the send" });
+      const id = String((body as { id?: unknown }).id ?? "");
+      this.sent.push({
+        id,
+        jid: String((body as { jid?: unknown }).jid ?? ""),
+        content: (body as { content?: unknown }).content,
+      });
+      if (!this.silent) this.confirm(id);
+      return reply(response, 200, { ok: true });
+    }
+    if (request.method === "POST" && url.pathname === "/pair") {
+      const phone = String((body as { phone?: unknown }).phone ?? "");
+      if (this.refusedPhones.has(phone))
+        return reply(response, 403, { error: "the phone is refused" });
+      return reply(response, 200, { code: PAIRING_CODE });
+    }
+    return reply(response, 404, { error: "no such place" });
+  }
+}
+
+async function readJson(request: IncomingMessage): Promise<unknown> {
+  const chunks: Buffer[] = [];
+  for await (const chunk of request) chunks.push(chunk as Buffer);
+  const text = Buffer.concat(chunks).toString("utf8");
+  return text === "" ? {} : (JSON.parse(text) as unknown);
+}
+
+function reply(response: ServerResponse, status: number, value: unknown): void {
+  response.writeHead(status, { "content-type": "application/json" });
+  response.end(JSON.stringify(value));
+}
