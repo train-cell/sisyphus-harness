@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import subprocess
 from collections.abc import Callable
 from pathlib import Path
 from typing import IO, Any
@@ -17,7 +18,14 @@ from harness_evolve.overlay.names import BRANCH, TIP
 from harness_evolve.overlay.paths import FOLDER
 from harness_evolve.overlay.standing import look
 from harness_evolve.overlay.switch import FINISHED, INDEX, Disturbed, Switch
-from tests.harness_evolve.overlay.overlay_support import Repo, What, killed_at, to_overlay
+from tests.harness_evolve.overlay.overlay_support import (
+    REPO,
+    Repo,
+    What,
+    killed_at,
+    killed_words,
+    to_overlay,
+)
 from tests.harness_evolve.overlay.test_switch import CHANGES, OLD, copied, folder, tree
 
 Made = tuple[Repo, Path, str, str]
@@ -283,6 +291,21 @@ def test_a_stop_in_the_middle_leaves_no_mixture(
         if not was_stopped:
             break
     assert step > 12
+
+
+def test_a_window_that_is_closed_in_the_middle_leaves_no_mixture(at: Made) -> None:
+    """Then nobody reads any more how far it is, and to say it fails."""
+    repo, state, old, new = at
+    ours, theirs = os.pipe()
+    words = killed_words(0, repo, state, to_overlay(old, new), signal.SIGKILL)
+    with subprocess.Popen(words, cwd=REPO / "python", stderr=theirs) as works:
+        os.close(theirs)
+        said = b""
+        while b"laid out" not in said and (piece := os.read(ours, 1)):
+            said += piece
+        os.close(ours)
+        works.wait()
+    repo.is_whole(new, BRANCH, state)
 
 
 def test_what_stands_in_the_way_is_known_before_anything_begins(at: Made) -> None:

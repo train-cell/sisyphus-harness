@@ -23,6 +23,7 @@ exit code is 1; 130 when it was stopped.
 from __future__ import annotations
 
 import argparse
+import contextlib
 import json
 import signal
 import sys
@@ -51,7 +52,7 @@ def main(arguments: Sequence[str]) -> int:
         signal.signal(number, _stops)
     try:
         with _kernel(given) as kernel:
-            found = _run(Overlay(given.checkout, given.app_home, kernel, _says), given)
+            found = _run(Overlay(given.checkout, given.app_home, kernel, says), given)
     except (EvolveFailure, KernelError, CoreError) as failure:
         known = failure if isinstance(failure, Refused) else None
         told: Json = {"code": failure.code, "message": failure.message}
@@ -90,8 +91,11 @@ def _stops(*_: object) -> None:
     raise KeyboardInterrupt
 
 
-def _says(step: str) -> None:
-    print(f"overlay: {step}", file=sys.stderr, flush=True)
+def says(step: str) -> None:
+    # intentionally ignored: the window is closed, so nobody reads it. The files may not stay half
+    # exchanged because of that.
+    with contextlib.suppress(OSError):
+        print(f"overlay: {step}", file=sys.stderr, flush=True)
 
 
 def _run(overlay: Overlay, given: argparse.Namespace) -> Json:

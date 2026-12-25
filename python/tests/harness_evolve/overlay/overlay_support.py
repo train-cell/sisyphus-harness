@@ -126,6 +126,15 @@ def to_overlay(old: str, new: str) -> Move:
     return Move("begin", old, new, (Ref(TIP, None, new), Ref(BASE, None, old)), BRANCH)
 
 
+def killed_words(
+    step: int, repo: Repo, state: Path, wanted: Move | None, number: signal.Signals
+) -> list[str]:
+    words = [str(step), str(int(number)), str(repo.root), str(state)]
+    if wanted is not None:
+        words.append(json.dumps(asdict(wanted)))
+    return [sys.executable, "-m", "tests.harness_evolve.overlay.killed", *words]
+
+
 def killed_at(
     step: int,
     repo: Repo,
@@ -136,18 +145,15 @@ def killed_at(
 ) -> bool:
     """The same work in a program of its own, which gets this signal at this step. False when it
     came to its end before. `writes`: a file that somebody writes in the middle of it."""
-    words = [str(step), str(int(number)), str(repo.root), str(state)]
-    if wanted is not None:
-        words.append(json.dumps(asdict(wanted)))
     done = subprocess.run(
-        [sys.executable, "-m", "tests.harness_evolve.overlay.killed", *words],
+        killed_words(step, repo, state, wanted, number),
         cwd=REPO / "python",
         env={**os.environ, **({} if writes is None else {WRITES: writes})},
         capture_output=True,
         text=True,
         check=False,
     )
-    is_refused = done.returncode == 1 and done.stderr.startswith(REFUSED)
+    is_refused = done.returncode == 1 and done.stderr.splitlines()[-1].startswith(REFUSED)
     assert done.returncode in (0, -number) or is_refused, done.stderr
     return done.returncode == -number
 
