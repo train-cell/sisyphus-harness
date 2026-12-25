@@ -216,11 +216,12 @@ pub fn remove_tree(top: &Path) {
     let mut waiting = vec![top.to_path_buf()];
     let mut number = 0_u64;
     while let Some(folder) = waiting.pop() {
-        // intentionally ignored here and below: what cannot be opened, moved or removed stays, and the rest goes.
+        // intentionally ignored: what cannot be opened stays, and the rest goes.
         let _ = open_folder(&folder);
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
             let path = entry.path();
             if !entry.file_type().is_ok_and(|kind| kind.is_dir()) {
+                // intentionally ignored: it stays, and its folder with it.
                 let _ = fs::remove_file(path);
             } else if folder == top {
                 waiting.push(path);
@@ -236,9 +237,11 @@ pub fn remove_tree(top: &Path) {
             }
         }
         if folder != top {
+            // intentionally ignored: with something in it the folder stays.
             let _ = fs::remove_dir(&folder);
         }
     }
+    // intentionally ignored: with something in it the folder stays, and the caller looks for that.
     let _ = fs::remove_dir(top);
 }
 
