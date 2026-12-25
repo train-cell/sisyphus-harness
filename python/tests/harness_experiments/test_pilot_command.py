@@ -19,7 +19,7 @@ from harness_eval.arena.journal import locked
 from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.__main__ import names_of
 from harness_experiments.pilot.person import PROGRAM, Json, node
-from harness_experiments.pilot.summary import ABOUT, COMMIT
+from harness_experiments.pilot.summary import ABOUT, COMMIT, RESULTS
 from tests.harness_protocol.client_support import quiet_computer
 
 PATIENCE_S = 600
@@ -69,6 +69,16 @@ def test_a_scenario_runs_once_and_is_not_mixed_with_another_kind_of_run(tmp_path
     code, again, notes = _run(tmp_path, "a1", "--out", str(out))
     assert (code, again) == (0, said)
     assert "a1: was done before" in notes
+    # When the rule lets the change through that is too wide, the command says so with its code.
+    kept = out / RESULTS / "a1.json"
+    right = kept.read_text(encoding="utf-8")
+    wrong = json.loads(right)
+    wrong["changes"][1]["passes"] = True
+    kept.write_text(json.dumps(wrong), encoding="utf-8")
+    code, bad, notes = _run(tmp_path, "a1", "--out", str(out))
+    assert bad is not None, notes
+    assert (code, bad["ok"], bad["scenarios"][0]["ok"]) == (1, False, False)
+    kept.write_text(right, encoding="utf-8")
     code, said, notes = _run(tmp_path, "a1", "--quick", "--out", str(out))
     assert (code, said) == (2, None)
     assert "ERR_PILOT_PLACE: this folder has another run" in notes

@@ -28,7 +28,7 @@ from harness_experiments.kernel import kernel_binary, serving
 from harness_experiments.pilot import news
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6, Stories, Story
-from harness_experiments.pilot.summary import UNASKED
+from harness_experiments.pilot.summary import AFTER, SAID_YES, UNASKED
 
 WEAKNESS: Final = "wrong_project"
 # Before anything goes wrong the person has worked a while.
@@ -39,6 +39,9 @@ WATCHED, TRIED = 5, 20
 MOST_TALKS: Final = 400
 # In a conversation of the canary: every fourth one is about the weakness.
 EVERY_WEAK: Final = 4
+# So many conversations follow when the change is in use for good, or was taken back. Were it still
+# given to its share of them, a fifth, then one of so many would have it in 99 of 100 runs.
+LATER: Final = 20
 SEED: Final = "exam-seed"
 # The kernel allows no work in the background while the computer has a lot to do. The engine comes
 # again later then, and so does the pilot.
@@ -111,10 +114,8 @@ class Learning:
         if is_accepted and after is None:
             self._steps.once("kept-home", self._keeps_home)
         with self._served() as person:
-            before = self._comes_into_use(person, name) if is_accepted else None
-            end: Json = self._steps.once(
-                "end", lambda: {**self._ends(person, name), UNASKED: before}
-            )
+            way = self._comes_into_use(person, name) if is_accepted else {}
+            end: Json = self._steps.once("end", lambda: {**self._ends(person, name), **way})
         return end
 
     @contextmanager
@@ -211,13 +212,18 @@ class Learning:
         seed = (self._folder / SEED).read_text(encoding="utf-8")
         words = ("--candidate", name, "--arm", str(self._arm(person, "{part}")))
         self._bench.tell(f"{self._story.id}: the trial begins")
-        return person.engine(
+        word = person.engine(
             "prove", *words, "--critic", str(critic), env={"PILOT_EXAM_SEED": seed}
         )
+        if not is_last(word):
+            # It is not written down, so the next start goes on with the same trial.
+            raise ExperimentError("ERR_PILOT_STORY", f"the gate still waits: {why_open(word)}")
+        return word
 
-    def _comes_into_use(self, person: Person, name: str) -> str:
-        """How the change stood when the last conversation was over. After that somebody asks the
-        engine, and it takes a bad change back as well: what goes back by itself shows here."""
+    def _comes_into_use(self, person: Person, name: str) -> Json:
+        """How the change stood when the last conversation of its canary was over. After that
+        somebody asks the engine, and it takes a bad change back as well: what goes back by itself
+        shows here. And then the person works on, with whatever is in use now."""
         asked = self._steps.once("asked", lambda: person.engine("rollout"))
         if _status(asked, name) == WAITS:
             self._steps.once("yes", lambda: self._says_yes(person, name))
@@ -233,7 +239,11 @@ class Learning:
             new += self._talk(person, number, "usual" if number % EVERY_WEAK else "weak").is_told
         before: str = self._steps.once(UNASKED, lambda: _stands(person, name))
         self._steps.once("last", lambda: person.engine("rollout"))
-        return before
+        others = range(number + 1, number + 1 + LATER)
+        after = self._steps.once(
+            AFTER, lambda: [self._works(person, other, "usual") for other in others]
+        )
+        return {UNASKED: before, SAID_YES: self._steps.has("yes"), AFTER: after}
 
     def _says_yes(self, person: Person, name: str) -> Json:
         # A yes that was given just before a stop holds, and nobody is asked twice.
@@ -260,15 +270,15 @@ class Learning:
     # ---------- small things ----------
 
     def _talk(self, person: Person, number: int, work: Work) -> Talk:
-        def do() -> Json:
-            told = self._story.work_when_told if work == "usual" else "right"
-            if work == "weak" and not self._model["is_cured"]:
-                told = "wrong"
-            done = person.works(number, work, self._model, told)
-            self._bench.tell(f"{self._story.id}: conversation {number} {done.state}")
-            return asdict(done)
+        return Talk(**self._steps.once(_talk(number), lambda: self._works(person, number, work)))
 
-        return Talk(**self._steps.once(_talk(number), do))
+    def _works(self, person: Person, number: int, work: Work) -> Json:
+        told = self._story.work_when_told if work == "usual" else "right"
+        if work == "weak" and not self._model["is_cured"]:
+            told = "wrong"
+        done = person.works(number, work, self._model, told)
+        self._bench.tell(f"{self._story.id}: conversation {number} {done.state}")
+        return asdict(done)
 
     def _arm(self, person: Person, part: str) -> Path:
         """The arm of the arena. `part` is the folder with one version of the part."""
@@ -307,6 +317,22 @@ def _open_change(person: Person, case_id: str) -> Json | None:
         if one["candidate"]["status"] not in GONE:
             return {"proposed": True, "candidate_id": one["candidate"]["candidate_id"], "kept": one}
     return None
+
+
+def is_last(word: Json) -> bool:
+    """Whether the gate has decided. While it waits for the critic it says "defer" too, and then
+    the candidate is still being judged (`Prover.prove`). Such a trial has not ended."""
+    decision = word["decision"]
+    if decision is not None and decision["decision"] == "accept":
+        return True
+    return word["proposal"]["candidate"]["status"] not in ("staged", "evaluating")
+
+
+def why_open(word: Json) -> str:
+    """What it waits for: the open checks, and the words of a critic that gave no answer."""
+    checks = word["decision"]["checks"] if word["decision"] is not None else []
+    still = ", ".join(one["code"] for one in checks if one["state"] == "open")
+    return f"{still}. {word.get('critic', '')}".strip(". ") or "it has said nothing"
 
 
 def _stands(person: Person, name: str) -> str:
