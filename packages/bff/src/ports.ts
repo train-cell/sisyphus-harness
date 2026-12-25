@@ -3,12 +3,13 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient } from "@harness/protocol";
-import type { Begun, FileChange, NewRun, Run } from "./wire.ts";
+import type { Begun, CommandLine, FileChange, NewRun, Run, UnreadWords } from "./wire.ts";
 
 export interface Project {
   readonly id: string;
   readonly name: string;
-  readonly branch: string | null;
+  /** The branch on which it is now, or null. The person goes to another one while the page is open. */
+  readonly branch: () => Promise<string | null>;
 }
 
 /** One model of a provider, as the page reads it. No price value: only whether one is set. */
@@ -267,6 +268,8 @@ export interface Ports {
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
   readonly command: string;
+  /** The commands of that program, out of its own list. Without it the page names none. */
+  readonly commands?: readonly CommandLine[];
   /**
    * The connection of the system principal, the runtime of this user. `ledger.*` belongs to it, not to the owner, so a server holds it
    * only when the command that starts it gives it. Without it the sessions and the snapshots answer unavailable, and say so.
@@ -299,6 +302,17 @@ export interface Talk {
     readonly run_id: string;
     readonly text: string;
     readonly key: string;
+  }) => Promise<boolean>;
+  /** What was said to this run and waits still. After its end nobody reads it any more. */
+  readonly unread: (of: {
+    readonly session_id: string;
+    readonly run_id: string;
+  }) => Promise<readonly UnreadWords[]>;
+  /** Takes words back. False when they are not in the line any more: a run has read them, or somebody else has taken them back. */
+  readonly forget: (wish: {
+    readonly session_id: string;
+    readonly run_id: string;
+    readonly message_id: string;
   }) => Promise<boolean>;
   /** The conversation is made shorter before the next request of the session: of the run that works, or else of the next one. */
   readonly compact: (wish: { readonly session_id: string; readonly key: string }) => Promise<void>;

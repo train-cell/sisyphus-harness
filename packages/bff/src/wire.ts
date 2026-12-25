@@ -46,6 +46,10 @@ export type Envelope<T> =
     }
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
+/** What the computer can do, as it was measured, and how it is at this moment. */
+export type HardwareStatus = MethodResults["ability.hardware"] &
+  Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes">;
+
 export interface SessionView {
   readonly expires_at: string;
   /** The project in which this page can begin a run, or null. */
@@ -97,9 +101,17 @@ export interface RunView {
   };
 }
 
+/** Words of a person for a run that had ended before it read them. */
+export interface UnreadWords {
+  readonly message_id: string;
+  readonly text: string;
+}
+
 /** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
 export interface RunList {
   readonly runs: readonly MethodResults["run.list"]["runs"][number][];
+  /** The names of the projects of these runs, by their IDs. */
+  readonly projects: Readonly<Record<string, string>>;
   readonly has_more: boolean;
 }
 
@@ -172,6 +184,59 @@ export interface DiffView {
   readonly seq: number;
 }
 
+/** One folder of a project. A link is named and never followed, and a file that holds secrets by its name is `hidden`: nobody reads it. */
+export interface FileTree {
+  readonly path: string;
+  readonly items: readonly {
+    readonly path: string;
+    readonly kind: "dir" | "file" | "link" | "other";
+    readonly hidden: boolean;
+  }[];
+  readonly truncated: boolean;
+}
+
+/** The text of a file. `sha256` is the digest of its real bytes; `redacted` says that secrets were taken out of the text. */
+export interface FileText {
+  readonly path: string;
+  readonly text: string;
+  readonly sha256: string;
+  readonly line_end: "\r\n" | "\n" | null;
+  readonly redacted: boolean;
+}
+
+/** What the page can show in a frame of its own. */
+export const PREVIEW_KINDS = ["html", "svg", "markdown", "mermaid"] as const;
+export type PreviewKind = (typeof PREVIEW_KINDS)[number];
+/** A longer text is read as text. */
+export const PREVIEW_LETTERS = 200_000;
+
+interface PreviewLook {
+  readonly theme: "dark" | "light";
+  readonly language: "en" | "el";
+}
+export interface PreviewWish extends PreviewLook {
+  readonly kind: PreviewKind;
+  readonly text: string;
+}
+/** A picture of the project, or of the folder in which a run works. The server reads it, and its bytes never come into the page itself. */
+export interface PictureWish extends PreviewLook {
+  readonly kind: "picture";
+  readonly path: string;
+  readonly run?: string;
+}
+/** What stands in the document of the frame. The text of a picture is the whole of it, as an address that loads nothing. */
+export type FrameWish = PreviewWish | (PreviewLook & Picture);
+interface Picture {
+  readonly kind: "picture";
+  readonly text: string;
+  readonly name: string;
+}
+
+/** The address for the frame. It can be opened once, by the same browser, in the next seconds. */
+export interface NewPreview {
+  readonly path: string;
+}
+
 export interface BlobPart {
   readonly sha256: string;
   readonly offset: number;
@@ -205,11 +270,22 @@ export interface CapabilityLine {
   readonly via: readonly string[];
 }
 
+/** One command of the terminal, as its list of commands shows it. */
+export interface CommandLine {
+  /** One word, or two like `eval compare`. */
+  readonly name: string;
+  /** What comes after the name, for example `["RUN"]`. A `?` at the end says that it may be missing. */
+  readonly places: readonly string[];
+  readonly summary: string;
+}
+
 /** What the server has now, and what is missing with the reason (plan Appendix C). */
 export interface Capabilities {
   readonly api: typeof API_VERSION;
   readonly available: readonly CapabilityLine[];
   readonly unavailable: readonly (CapabilityLine & { readonly reason: string })[];
+  /** The commands of the terminal. The page finds things by the same list (plan H13 "Desktop layout"). */
+  readonly commands: readonly CommandLine[];
 }
 
 /**

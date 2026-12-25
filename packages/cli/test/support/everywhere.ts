@@ -5,6 +5,7 @@
  */
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SessionMessages } from "@harness/runtime";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes, learnedOf, RULE } from "./changes.ts";
 import { type Workshop, writes } from "./workshop.ts";
@@ -71,6 +72,8 @@ export async function putEverywhere(shop: Workshop, word: string): Promise<Place
   const { run_id } = said.json() as { run_id: string };
   const { project_id, session_id } = await system.call("run.get", { run_id });
   if (project_id === undefined) throw new Error("the run has no project");
+  // What a person says in the moment in which a run ends: the run has not read it.
+  await new SessionMessages(system, session_id).steer(run_id, `Και το ${word};`, "says-too-late");
   const models = JSON.parse(readFileSync(join(home, "config/models.json"), "utf8")) as {
     providers: object[];
   };

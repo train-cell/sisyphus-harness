@@ -5,7 +5,7 @@
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
-import type { HomeOptions, WebOptions, WebServer } from "@harness/bff";
+import type { CommandLine, HomeOptions, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
 import { BRAND } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
@@ -66,6 +66,8 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   const only = named === undefined ? undefined : found?.ref.project_id;
   // Only this command needs the server, so no other one waits for its files.
   const { PAGE_FOLDER, readPage, startWeb } = await import("@harness/bff");
+  // The list has this command in it, so it is read here and not at the top.
+  const { COMMANDS } = await import("../commands.ts");
   let server: WebServer | null = null;
   const grant = { projects: only === undefined ? null : new Set([only]) };
   const showCode = () => {
@@ -76,7 +78,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   // The setup of the person, and the memory program of the page: a program starts with its first question and ends with the page.
   const site = siteOf(appHomeOf(io.env), { env: io.env, root: found?.ref.root ?? null });
   server = await open(startWeb, {
-    ports: portsOf(io, found, site),
+    ports: { ...portsOf(io, found, site), commands: linesOf(COMMANDS) },
     page: await readPage(PAGE_FOLDER),
     port: portIn(given),
     ...(home === undefined ? {} : { home: home.options }),
@@ -213,3 +215,8 @@ async function untilStopped(io: Io, onLine: () => void): Promise<void> {
     lines.close();
   }
 }
+
+const linesOf = (commands: readonly Command[]): CommandLine[] =>
+  commands
+    .filter(({ isHidden }) => isHidden !== true)
+    .map(({ name, places, summary }) => ({ name, places, summary }));

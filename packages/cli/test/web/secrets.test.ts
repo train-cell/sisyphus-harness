@@ -52,6 +52,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/runs/:id": () => ({ ...shows(`/runs/${placed.run_id}`), moves: ["now"] }),
   "/runs/:id/events": () => "a stream: secret-streams.test.ts",
   "/runs/:id/receipt": () => never("digests, numbers", `/runs/${placed.run_id}/receipt`),
+  "/runs/:id/unread": () => shows(`/runs/${placed.run_id}/unread`),
   "/sessions": () => shows("/sessions", "/sessions?limit=1"),
   "/sessions/:id": () => shows(`/sessions/${placed.other}`),
   "/sessions/:id/events": () => "a stream: secret-streams.test.ts",
@@ -83,9 +84,13 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
+  // Whoever is away can say why, and the numbers are those of this moment.
   "/hardware/status": () => ({
-    ...never("numbers of this computer", "/hardware/status"),
-    moves: [],
+    ...shows("/hardware/status"),
+    moves: [
+      ...["memory", "memory_free_percent", "load_per_core", "gpu_busy_percent", "battery_percent"],
+      ...["power", "heat", "free_bytes"],
+    ],
   }),
   "/arena/runs": () => never("no arena has run here", "/arena/runs"),
   // Nothing has this name, and the refusal repeats the name.
@@ -103,6 +108,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/files/tree": () => shows("/files/tree"),
   "/files/content": () =>
     shows("/files/content?path=by-hand.txt", `/files/content?path=${encodeURIComponent("β.txt")}`),
+  "/files/preview/:id": () => "an address is good for one look: the previews below",
   "/files/diff": () => shows(`/files/diff?run=${placed.run_id}`),
   "/capabilities": () => never("the rows of the table", "/capabilities"),
 };
@@ -254,6 +260,15 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /runs/:id/reconcile": () => ({
     at: `/runs/${placed.run_id}/reconcile`,
     ...{ body: { expected_revision: 1, effect_id: WORD }, status: 409 },
+  }),
+  "POST /runs/:id/unread/forget": () => ({
+    at: `/runs/${placed.run_id}/unread/forget`,
+    ...{ body: { message_id: WORD }, status: 200 },
+  }),
+  "POST /files/preview": () => ({
+    at: "/files/preview",
+    body: { kind: "html", text: `<p>${WORD}</p>`, theme: "dark", language: "el" },
+    status: 201,
   }),
   "POST /sessions": () => ({
     at: "/sessions",
@@ -434,6 +449,20 @@ describe("every row that changes something", () => {
     const { value } = dataOf<{ value: string }>(await page.owner.post("/webhooks", wish));
     expect(value).toMatch(/^whsec_[A-Za-z0-9+/]{43}=$/);
     expect((await page.owner.get("/webhooks")).text).not.toContain(value);
+  });
+});
+
+describe("a preview", () => {
+  it("has the stars in the place of the word, whoever has sent it", async () => {
+    const text = `# Το ${WORD}\n\n[x](https://example.com/${WORD})`;
+    const wish = { kind: "markdown", text, theme: "light", language: "en" };
+    const { path } = dataOf<{ path: string }>(await page.owner.post("/files/preview", wish));
+    const { status, text: shown } = await send(page.server, "GET", path, {
+      ...{ cookie: page.owner.cookie, "sec-fetch-site": "same-origin", "sec-fetch-dest": "iframe" },
+    });
+    expect(status).toBe(200);
+    expect(shown).toContain("# Το ***");
+    expect(shown).not.toContain(WORD);
   });
 });
 

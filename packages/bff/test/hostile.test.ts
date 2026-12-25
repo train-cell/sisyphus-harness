@@ -652,7 +652,11 @@ beforeAll(async () => {
   };
   await lab.run(RUN);
   const server = await lab.serve({
-    ports: { ...lab.ports, begin, project: { id: "demo", name: "demo", branch: "main" } },
+    ports: {
+      ...lab.ports,
+      begin,
+      project: { id: "demo", name: "demo", branch: async () => "main" },
+    },
   });
   const browser = await Browser.signIn(server);
   const other = await Browser.signIn(server);

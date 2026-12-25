@@ -61,6 +61,8 @@ The kind says what a plugin is for. The ring says how much trust its content nee
 | `gateway`, `backend`, `surface` | 1 |
 | `memory_context` | 2A, 1 |
 
+How a page gets into the Studio stands in [STUDIO.md](STUDIO.md#add-a-page).
+
 Ring 2A is a short list of what is allowed: text with the ending `md`, `json`, `toml`, `yaml`, `yml` or `txt`, or a file named `LICENSE` or
 `NOTICE`, that is not executable and does not begin with `#!`. Everything else is 2B at least: a script, an HTML page, an archive, a CSV table. A
 `hook.json` is 2B too, because the harness starts its command. Host code (`rs`, `go`, `swift` and so on) is Ring 1. A right that acts

@@ -18,6 +18,19 @@ export const PAGE: Page = new Map([
   ["/assets/page-1.js", file("export {};", "text/javascript; charset=utf-8", true)],
 ]);
 
+export const builtProgram = (text: string) => ({
+  bytes: Buffer.from(text),
+  type: "text/javascript; charset=utf-8",
+  etag: `"${text.length}"`,
+  isFixed: false,
+});
+/** stands in: the two built programs of the frame, which the server only copies. The real ones run in the browser tests. */
+export const BUILT: Page = new Map([
+  ...PAGE,
+  ["/frame/frame.js", builtProgram("frame();")],
+  ["/frame/mermaid.js", builtProgram("diagrams();")],
+]);
+
 /** stands in: the command line, for what a server says before it asks anybody. The lab gives the real kernel, runs and files. */
 export const NO_PORTS: Ports = {
   openKernel: () => Promise.reject(new Error("no kernel in this test")),

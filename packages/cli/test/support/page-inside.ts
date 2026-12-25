@@ -5,7 +5,7 @@
  */
 import { startWeb, type WebServer } from "@harness/bff";
 import { type TestCertificate, testCertificate } from "../../../bff/test/support/home.ts";
-import { ALL, Browser, PAGE } from "../../../bff/test/support/web.ts";
+import { ALL, Browser, BUILT } from "../../../bff/test/support/web.ts";
 import { portsOf } from "../../src/web/ports.ts";
 import { siteOf } from "../../src/web/site.ts";
 import { projectAt } from "../../src/work/project.ts";
@@ -25,7 +25,7 @@ export async function pageInside(shop: Workshop): Promise<PageInside> {
   const found = await projectAt(shop.root, shop.env);
   const site = siteOf(shop.at.home, { env: shop.env, root: found.ref.root });
   const home = { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key };
-  const server = await startWeb({ ports: portsOf(io, found, site), page: PAGE, port: 0, home });
+  const server = await startWeb({ ports: portsOf(io, found, site), page: BUILT, port: 0, home });
   return {
     server,
     certificate,

@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -59,13 +59,44 @@ async function receipts(page: Page, run: string): Promise<readonly [unknown, unk
   return [(said.json() as { run: { receipt: unknown } }).run.receipt, data.receipt];
 }
 
+test("nothing waits only when every list has come, and one that did not come is named", async ({
+  page,
+}) => {
+  await signIn(page, origin(), await web.anotherCode());
+  // stands in: a line to the server that is slow, and then one that breaks, for the lists that are not about runs.
+  let isBroken = false;
+  const { promise: later, resolve: goesOn } = Promise.withResolvers<void>();
+  await page.route(/\/api\/v1\/(?:evolve\/queue|memory\/probation)/, async (route) => {
+    if (isBroken) return route.abort();
+    await later;
+    await route.continue();
+  });
+  const nothing = page.getByText("Nothing waits for you");
+  const content = page.getByRole("main");
+  const answered = page.waitForResponse(/\/api\/v1\/approvals/);
+  await page.goto(`${origin()}/review`);
+  await (await answered).finished();
+  await page.waitForTimeout(300);
+  await expect(nothing).toHaveCount(0);
+  await expect(content.getByText("Loading…")).toBeVisible();
+  goesOn();
+  await expect(nothing).toBeVisible();
+
+  isBroken = true;
+  await page.reload();
+  await expect(content.getByText("Some of this is missing")).toBeVisible();
+  await expect(content.getByText("The changes of the harness did not come")).toBeVisible();
+  await expect(content.getByText("The notes did not come")).toBeVisible();
+  await expect(nothing).toHaveCount(0);
+});
+
 test.describe("one run, from both sides", () => {
   test("begins in the terminal, is approved on the page, and has one receipt", async ({ page }) => {
     const run = await asks("μήλο");
     await opens(page, run);
     await expect(card(page)).toContainText("echo μήλο >> a.txt");
     await expect(card(page)).toContainText("every file of the project");
-    await expect(card(page)).toContainText(/No check has run yet \(1\)/);
+    await expect(card(page)).toContainText("The check has not run yet");
     await expect(card(page)).toContainText(/left\)/);
     expect(file()).not.toContain("μήλο");
     await allow(page).click();
@@ -89,7 +120,8 @@ test.describe("one run, from both sides", () => {
   test("begins on the page, is approved in the terminal, and has one receipt", async ({ page }) => {
     await stage.shop.modelSays(adds("κεράσι"));
     await signIn(page, origin(), await web.anotherCode());
-    await expect(page.getByText(/^Project: έργο 1/)).toContainText("branch main");
+    await expect(page.getByRole("heading", { level: 1, name: "έργο 1" })).toBeVisible();
+    await expect(page.getByRole("main").getByText("branch main")).toBeVisible();
     await page.getByRole("button", { name: "Begin" }).click();
     await expect(page.getByRole("textbox", { name: "Task" })).toBeFocused();
     await expect(page.getByText("Write the task first.")).toBeVisible();
@@ -151,6 +183,25 @@ test.describe("one run, from both sides", () => {
     expect(await page.locator("main").locator("img, script, b, iframe").count()).toBe(0);
     expect(await page.evaluate(() => "hacked" in window)).toBe(false);
     for (const name of ["κακό.html", "<b onclick=x>.txt"]) rmSync(stage.shop.inProject(name));
+  });
+
+  test("says in the language of the page what the harness wrote about a check, and leaves what a program said", async ({
+    page,
+    context,
+  }) => {
+    await stage.shop.modelSays(Array.from({ length: 8 }, () => says(text("Έτοιμο."))));
+    const run = await stage.begins("Μέτρησε", "--check", "true", "--check", "cat missing.txt");
+    await prefers(context, { language: "el" });
+    await opens(page, run);
+    const tab = page.getByRole("tab", { name: /^Έλεγχοι/ });
+    const checks = page.getByRole("tabpanel", { name: /^Έλεγχοι/ });
+    await tab.click();
+    await expect(checks.getByText("Περνάει ο έλεγχος που όρισες")).toHaveCount(2);
+    await expect(checks.getByText(/^κωδικός εξόδου 0, μετά από [\d,]+ δ\.$/)).toBeVisible();
+    const failed = /^κωδικός εξόδου 1, μετά από [\d,]+ δ\.: .*missing\.txt: No such file/;
+    await expect(checks.getByText(failed)).toBeVisible();
+    const activity = page.getByRole("region", { name: "Δραστηριότητα" });
+    await expect(activity.getByText(failed).first()).toBeVisible();
   });
 
   test("shows files that are no text, have a line break in their name or never break a line", async ({
@@ -298,7 +349,7 @@ test.describe("one run, from both sides", () => {
     await expect(page.getByRole("textbox")).toBeFocused();
     await page.keyboard.type(await web.anotherCode());
     await press("Enter");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("What should be done?");
+    await expect(page.getByRole("heading", { name: "What should be done?" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Look at it" })).toBeVisible();
     await reach(/^Look at it$/);
     await press("Enter");

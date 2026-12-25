@@ -19,6 +19,9 @@ const MARK = "***";
 const SMALLEST = 8;
 /** So many bytes go to the kernel in one question. It takes a line of 4 MiB, and the pieces of a stream come on top. */
 const MOST_BYTES = 2_500_000;
+/** The parts in which one long base64 text is asked for, and how far each reaches into the next: the longest secret in base64 has fewer letters. */
+const PART_LETTERS = 2_000_000;
+const REACH_LETTERS = 100_000;
 
 const NO_NAMES: ReadonlySet<string> = new Set();
 
@@ -75,6 +78,18 @@ export class Cleaner {
     const { changed } = await this.ask(texts);
     if (changed.size === 0) return { value, isChanged: false };
     return { value: rebuilt(value, asIs, changed) as T, isChanged: true };
+  }
+
+  /**
+   * Whether bytes that are shown as they are, such as those of a picture, have a secret in them. Nobody can put stars into a picture. They
+   * are asked for in base64, in which the kernel finds a secret at any place, because a text can hold no other bytes.
+   */
+  async isIn(bytes: Buffer): Promise<boolean> {
+    const text = bytes.toString("base64");
+    const parts: string[] = [];
+    for (let at = 0; at < text.length; at += PART_LETTERS)
+      parts.push(text.slice(at, at + PART_LETTERS + REACH_LETTERS));
+    return (await this.ask(parts)).changed.size > 0;
   }
 
   /**

@@ -107,7 +107,9 @@ test.describe("a run that goes on", () => {
     await opens(page, "run-long");
     await expect(page.getByText("read long-1500.txt")).toBeInViewport();
     // Not everything is drawn, and the rest is one step away.
-    expect(await page.getByRole("listitem").count()).toBeLessThanOrEqual(300);
+    // The runs at the side are a list too.
+    const entries = page.getByRole("main").getByRole("listitem");
+    expect(await entries.count()).toBeLessThanOrEqual(300);
     /** From the click to the picture that shows its effect. */
     const click = (name: string) =>
       page.evaluate(async (wanted) => {
@@ -164,8 +166,11 @@ test.describe("text of tools and models", () => {
           one.getAttribute("target"),
         ]),
       );
-    expect(links.length).toBeGreaterThan(0);
-    for (const link of links)
+    // The page has two links of its own there. Every other one comes from the text.
+    const ours = ["/work/files/run-evil", "/work/split#run=run-evil"];
+    const foreign = links.filter(([href]) => !ours.includes(href ?? ""));
+    expect(foreign.length).toBeGreaterThan(0);
+    for (const link of foreign)
       expect(link).toEqual(["https://example.com/ok", "noopener noreferrer", "_blank"]);
     // Lines and tabs are all that is left of the signs that nobody can see.
     expect(await main.textContent()).not.toMatch(/[^\P{Cc}\n\t]|\p{Cf}/u);
