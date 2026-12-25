@@ -857,6 +857,8 @@ process.stdout.write(JSON.stringify(answer));
 - A hook of `PreToolUse` or `SubagentStart` that crashes, answers late or answers something else counts as `deny`.
 - `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
   and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
+- `PreCompact` comes before a long conversation is shortened, and `PostCompact` after it. When the first one says `deny`, the conversation stays
+  whole, the run goes on, and you see the reason.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
 ```bash

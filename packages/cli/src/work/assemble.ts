@@ -19,7 +19,7 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
+import { compactionSteps, connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
 import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
@@ -243,6 +243,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     flags: contextFlags,
     note,
   });
+  const git = gitIn(root);
   const tools = new RunTools({
     contract,
     kernel,
@@ -296,7 +297,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     type: "status",
     payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
   });
-  const git = gitIn(root);
   const notices = new Notices();
   const look = new SharedLook(git);
   const kept = new Set<string>();
@@ -348,6 +348,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      // What was read before is no longer in the conversation, and the same call has to bring everything again.
+      onShortened: () => cached.clear(),
+      ...(hooks === null
+        ? {}
+        : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
     }),
     close,
   );

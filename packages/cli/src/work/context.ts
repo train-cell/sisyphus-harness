@@ -5,6 +5,8 @@
 import {
   BackgroundCompaction,
   type CompactionPolicy,
+  type CompactionResult,
+  type CompactionStep,
   type ContextFlags,
   type ContextMessage,
   Conversation,
@@ -23,6 +25,7 @@ import {
   type StablePrefix,
   type SummaryWriter,
 } from "@harness/context";
+import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
 
@@ -44,8 +47,12 @@ export interface RunContextOptions {
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
   /** Before each request: how full the window is, and the policy that decides about it. */
   readonly onRoom?: (room: Room, policy: CompactionPolicy) => void;
+  /** The oldest messages are gone, and a summary stands in their place. */
+  readonly onShortened?: () => void;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
+  /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
+  readonly stepsOf?: (turn: number, signal: AbortSignal) => (step: CompactionStep) => Promise<void>;
 }
 
 export interface RunContext {
@@ -150,12 +157,22 @@ export function runContext(options: RunContextOptions): RunContext {
       tokenizerProfileId: profile,
       usage,
     };
-    const ports = { readState, handoffs, snapshots, counter, signal };
-    const compacted =
+    const onStep = options.stepsOf?.(turn, signal);
+    const ports = {
+      ...{ readState, handoffs, snapshots, counter, signal },
+      ...(onStep === undefined ? {} : { onStep }),
+    };
+    const compacting =
       beside === null
-        ? await compactWhenFull({ flags, room, policy }, input, ports)
-        : await beside.atBorder({ room, policy, input, ports });
+        ? compactWhenFull({ flags, room, policy }, input, ports)
+        : beside.atBorder({ room, policy, input, ports });
+    const compacted = await compacting.catch((error): CompactionResult => {
+      // Nothing is stored yet when a hook refuses, so the run goes on with the conversation as it is.
+      if (signal.aborted || !(error instanceof HookError)) throw error;
+      return { outcome: "rejected", conversation, code: error.code, lost: [], diff: null };
+    });
     if (compacted?.outcome === "compacted") {
+      options.onShortened?.();
       note(
         `the conversation was shortened: ${compacted.beforeTokens} → ${compacted.afterTokens} tokens`,
       );
