@@ -67,7 +67,7 @@ class Wide(Lab):
         arms = self.settings["arms"]
         del arms["aided"]
         arms[name] = {"role": "candidate", "what": name, "setup": {"flags": [flag]}}
-        self.write()
+        self.write_down()
 
 
 def unchanged(folder: Path) -> Result:

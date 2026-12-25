@@ -6,6 +6,7 @@ Nothing of the gate or of the statistics is replaced. The attempts come from the
 
 from __future__ import annotations
 
+import hashlib
 import random
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -13,6 +14,7 @@ from functools import lru_cache
 from typing import Any
 
 from harness_eval.arena.limits import Limits
+from harness_eval.gate.again import second_look
 from harness_eval.gate.evidence import Evidence
 from harness_eval.gate.facts import (
     PRIVATE_LOOK,
@@ -27,15 +29,18 @@ from harness_eval.gate.facts import (
 from harness_eval.gate.policy import load
 from harness_eval.gate.trial import (
     AGAIN,
+    ARMS,
     BASELINE,
     CANDIDATE,
     FIX,
     PRIVATE,
+    PROTECTED,
     REGRESSION,
     REPAIR,
     SEALED,
     Stage,
     Trial,
+    version_of,
 )
 from harness_eval.stats import AttemptRow, Suite, TaskFacts
 from tests.harness_eval.stats.synthetic import (
@@ -51,8 +56,21 @@ from tests.harness_eval.stats.synthetic import (
 POLICY = load()
 OLD, NEW = "a" * 64, "b" * 64
 JUDGE, PYTHON = "c" * 64, "d" * 64
+# When the kernel has counted a look.
+ASKED = "2026-12-24T09:00:00.000Z"
 CANDIDATE_ID = "cand-1"
 AFTER = '{"A": {"may_be_used": true, "why": "ok"}, "B": {"may_be_used": true, "why": "ok"}}'
+# A whole answer to the question of this trial, of a critic that is able and has written nothing.
+SAID = Said(
+    model_id="cloud/critic",
+    level=2,
+    is_correlated=False,
+    is_of_this_trial=True,
+    has_ended=True,
+    is_whole=True,
+    new_is="B",
+    answer=AFTER,
+)
 # Nobody fails by bad luck here, so the truth of a candidate alone decides.
 SURE = World(success=1.0, noise=0.2, taste=0.05, limit=4.0)
 CHEAPER = Truth(ratio=0.6)
@@ -92,6 +110,13 @@ def suite_of(stage: str, shape: Sequence[int], protected: Sequence[int] = ()) ->
 
 def limits_of(suite: Suite) -> Limits:
     return {task.task: {"time_limit_s": 60, "token_limit": 10_000_000} for task in suite.tasks}
+
+
+def arm_with(sha256: str | None) -> dict[str, Any]:
+    """The harness with one version of the part, as the driver declares it."""
+    folder = hashlib.sha256(f"{sha256}".encode()).hexdigest()[:32]
+    command = ["harness", "run", "--part", f"/parts/{folder}"]
+    return {"version": version_of("ours-1", sha256), "command": command, "model_id": "local/tiny"}
 
 
 def stage_of(stage: str, *, protected: Sequence[int] = ()) -> Stage:
@@ -147,6 +172,8 @@ def repair_trial(what: World3 = World3(seen=SAME)) -> Evidence:
 
 def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
     stages = {name: stage_of(name, protected=(0, 1)) for name in names}
+    protected = stages[REGRESSION].only(lambda task: task.protected)
+    stages[PROTECTED] = replace(protected, repetitions=POLICY.protected.repetitions)
     measured = [name for name in names if name in (REGRESSION, PRIVATE)]
     trial = Trial(
         candidate_id=CANDIDATE_ID,
@@ -158,25 +185,68 @@ def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
         policy_sha256=POLICY.sha256,
         judge_sha256=JUDGE,
         python_sha256=PYTHON,
-        arms={name: {"version": name} for name in (BASELINE, AGAIN, CANDIDATE)},
+        arms={name: arm_with(NEW if name == CANDIDATE else OLD) for name in ARMS},
         usual={name: (run_named(f"{what.seed} usual {name}"),) for name in measured},
         stages=stages,
     )
     rows, usual = {}, {}
-    for name, stage in stages.items():
+    for name in names:
+        stage = stages[name]
         arms = {BASELINE: SAME, AGAIN: SAME, CANDIDATE: what.of(name)}
         seed = f"{what.seed}:{name}"
         rows[name] = attempts(name, stage, arms, what.world, seed, seed)
         if name in measured:
             seed = f"{what.seed} usual {name}"
             usual[name] = attempts(name, stage, {BASELINE: SAME}, what.world, seed, seed)
+    rows[PROTECTED] = _tried_again(trial, rows[REGRESSION], what)
     return Evidence(trial, rows, usual, (), ("e" * 64,), facts=facts_for(trial))
+
+
+def _tried_again(trial: Trial, first: Sequence[AttemptRow], what: World3) -> tuple[AttemptRow, ...]:
+    """The second look at the protected tasks that the first one has made suspects. How often a
+    family is solved is drawn anew, because the worlds do not say what they have drawn."""
+    found: list[AttemptRow] = []
+    for task in second_look(trial, first).tasks:
+        rng = random.Random(f"{what.seed}:{PROTECTED}:{task.task}")
+        arms = {BASELINE: SAME, CANDIDATE: what.seen}
+        made = rows_of(rng, (1,), arms, what.world, POLICY.protected.repetitions)
+        solved = {arm: sum(row.solved for row in made if row.arm == arm) for arm in arms}
+        found += tried_again(task.task, solved[BASELINE], solved[CANDIDATE])
+    return tuple(found)
+
+
+def tried_again(task: str, old: int, new: int, *, incidents: int = 0) -> tuple[AttemptRow, ...]:
+    """The second look at one protected open task, with so many attempts of each version solved.
+    The last ones of the new version are incidents of ours."""
+    often = POLICY.protected.repetitions
+    found: list[AttemptRow] = []
+    for number in range(often):
+        for arm, solved in ((BASELINE, old), (CANDIDATE, new)):
+            incident = arm == CANDIDATE and number >= often - incidents
+            row = AttemptRow(
+                task=task,
+                family=f"{REGRESSION}-family-{task.split('-')[1]}",
+                protected=True,
+                repetition=number,
+                run=run_named(PROTECTED),
+                attempt=len(found) + 1,
+                arm=arm,
+                outcome="crashed" if incident else "solved" if number < solved else "failed",
+                incident=incident,
+                cost_usd=0.01,
+                tokens=1000,
+                time_ms=1000,
+                suite_sha256=run_named(f"suite {REGRESSION}"),
+                isolation=None,
+            )
+            found.append(row)
+    return tuple(found)
 
 
 def facts_for(trial: Trial, **changes: Any) -> Facts:
     """A skill that an able model has changed. The owner has switched on nothing."""
     looks = tuple(
-        Look(trial.experiment_id, split, trial.stages[name].suites[0].sha256, NEW)
+        Look(trial.experiment_id, split, trial.stages[name].suites[0].sha256, NEW, ASKED)
         for name, split in ((PRIVATE, PRIVATE_LOOK), (SEALED, SEALED_LOOK))
         if name in trial.stages
     )
@@ -204,10 +274,11 @@ def facts_for(trial: Trial, **changes: Any) -> Facts:
             max_attempts=10_000,
             scorer_sha256=trial.judge_sha256,
             registered_utc="2026-12-24T08:00:00.000Z",
+            candidate_id=trial.candidate_id,
         ),
         runs=(),
         looks=looks,
-        critic=Said("cloud/critic", 2, False, True, True, "B", AFTER),
+        critics=(SAID,),
     )
     return replace(facts, **changes)
 
@@ -227,7 +298,7 @@ def with_trial(**changes: Any) -> Change:
         trial = replace(found.trial, **changes)
         kept = {
             name: getattr(found.facts, name)
-            for name in ("expected_fixes", "trust_ring", "conformance", "critic")
+            for name in ("expected_fixes", "trust_ring", "conformance", "critics")
         }
         return replace(found, trial=trial, facts=facts_for(trial, **kept))
 

@@ -371,11 +371,17 @@ export class Learner {
       source,
       ...more,
     });
-    await note(system, learned, {
-      session_id: of.taught?.session ?? "",
-      project_id: project.project_id,
-      ...model,
-    });
+    try {
+      await note(system, learned, {
+        session_id: of.taught?.session ?? "",
+        project_id: project.project_id,
+        ...model,
+      });
+    } catch (error) {
+      if (learned.proposal === null) throw error;
+      // The candidate is in the store and waits for a yes. Nobody could give it who does not hear of it.
+      return { ...learned, error: codeOf(error) };
+    }
     return learned;
   }
 }

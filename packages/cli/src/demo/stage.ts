@@ -26,8 +26,11 @@ class Paper extends Writable {
   }
 }
 
-/** Somebody who reads and then types: as soon as the words are on the screen, the line is typed. */
-export type Reply = readonly [words: string, line: string];
+/**
+ * Somebody who reads and then types: as soon as the words are on the screen, the line is typed. With a function they do something else first,
+ * while the question stands there, and type what it returns.
+ */
+export type Reply = readonly [words: string, line: string | (() => string)];
 
 export interface Around {
   readonly env?: Readonly<Record<string, string | undefined>>;
@@ -95,6 +98,7 @@ function readsAndTypes(screen: Paper, keys: PassThrough, replies: Reply[]): void
     if (at < 0) return;
     seen = at + next[0].length;
     replies.shift();
-    keys.write(`${next[1]}\n`);
+    const line = typeof next[1] === "string" ? next[1] : next[1]();
+    keys.write(`${line}\n`);
   };
 }

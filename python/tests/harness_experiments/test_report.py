@@ -99,6 +99,9 @@ def test_the_command_makes_the_report_and_finds_a_change_by_hand(tmp_path: Path)
     assert _command("--into", into).returncode == 0
     assert _command("--check", "--into", into).returncode == 0
     assert "| undecided |" in path.read_text(encoding="utf-8")
+    # The result of the pilot lies in the same folder, and it has a page of its own.
+    (tmp_path / "docs" / "recorded" / "e6.json").write_text('{"format": "pilot_result/1"}', "utf-8")
+    assert _command("--check", "--into", into).returncode == 0
     # A changed number in a stored result gives no page at all, and not a new one that fits it.
     stored = tmp_path / "docs" / "recorded" / "e1.json"
     text = stored.read_text(encoding="utf-8")
@@ -114,5 +117,6 @@ def test_the_command_makes_the_report_and_finds_a_change_by_hand(tmp_path: Path)
 def test_the_page_of_the_repository_is_the_one_of_its_stored_results() -> None:
     shelf = Shelf()
     assert check_report(shelf) is None
-    stored = sorted(path.stem for path in shelf.recorded.glob("*.json"))
-    assert stored == ["e1", "e2", "e3", "e4", "e5"]
+    stored = {path.stem for path in shelf.recorded.glob("*.json")}
+    # The results of the pilot (`suite-a`, `e6`) are on a page of their own.
+    assert sorted(stored - {"suite-a", "e6"}) == ["e1", "e2", "e3", "e4", "e5"]

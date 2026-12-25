@@ -3,8 +3,9 @@
 
     python played_arm.py <folder of the parts> <what.json>
 
-`what.json` says where the tasks lie, from which allowance on the examples of the weakness go right,
-which families only the old part does well, and how much each of the two works.
+`what.json` says where the tasks lie, how full the window may get at least before a conversation is
+shortened so that the examples of the weakness go right, which families only the old part does well,
+and how much each of the two works.
 """
 
 import json
@@ -25,11 +26,13 @@ def main(part: Path, told: Path) -> int:
     task = load_task(place)
     # Without the part the program has its own setting.
     settings = [json.loads(place.read_text()) for place in part.glob("*/compaction.json")]
-    allowance = settings[0]["procedural_allowance_tokens"] if settings else 600
-    is_new = allowance != 600
+    filled = settings[0]["trigger_ratio"] if settings else 0.8
+    # A new part with a program is there, or the setting is another one.
+    has_program = any(part.glob("*/entry.mjs"))
+    is_new = has_program or filled != 0.8
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):
-        is_right = is_new and allowance >= what["cured_from"]
+        is_right = has_program or (is_new and filled >= what["cured_from"])
     answer = task.good if is_right else task.bad[0]
     if not is_right and answer.base == "good":
         apply_answer(Path.cwd(), task.good)

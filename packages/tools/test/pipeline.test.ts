@@ -1,12 +1,32 @@
 /** The way of a call: schema, hooks, kernel, the work within its limits, the result without credentials. */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import type { Question } from "../src/run/approver.ts";
 import type { HookDecision, HookInput } from "../src/run/hooks.ts";
 import { ALL_OFF } from "../src/settings.ts";
 import type { Action, Tool } from "../src/tool.ts";
-import { ALLOWS, asks, denies, read, removeFolders, toolOf, world } from "./support/world.ts";
+import { read, removeFolders, toolOf, type World, world } from "./support/world.ts";
 
 afterEach(removeFolders);
+
+/** The owner says yes in the kernel, to exactly this. */
+async function approvalOf(at: World, { request }: Question): Promise<string> {
+  if (request === null) throw new Error("this question is not for the kernel");
+  const { approval } = await at.system.call("trust.approval_create", {
+    ...{
+      run_id: at.contract.run_id,
+      lease_epoch: (await at.store.open()).run.lease_epoch,
+      request,
+    },
+  });
+  const { approval_id, decision_revision } = approval;
+  await at.owner.call("trust.approval_resolve", {
+    ...{ approval_id, decision: "approved", decided_by: { kind: "owner", id: "owner" } },
+    ...{ decided_by_surface: "tui", decision_revision, decided_utc: "2026-12-23T10:00:00.000Z" },
+  });
+  return approval_id;
+}
 
 /** A tool that writes down every step, with work that the test gives. */
 function spy(log: string[], run: Action["run"], extra: Partial<Tool> = {}): Tool {
@@ -18,7 +38,7 @@ function spy(log: string[], run: Action["run"], extra: Partial<Tool> = {}): Tool
     },
     asks: async () => {
       log.push("asks");
-      return [{ permission: "network_connect", tool_class: "mcp", target: "example.com" }];
+      return [{ permission: "session_read", tool_class: "mcp" }];
     },
     prepare: async (values) => {
       log.push("prepare");
@@ -42,6 +62,7 @@ describe("the order of a call", () => {
     const { call, kernel } = await world({
       settings: ALL_OFF,
       more: [spy(log, fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => {
           log.push("hook");
@@ -52,9 +73,8 @@ describe("the order of a call", () => {
         },
       },
     });
-    kernel.rule = () => {
+    kernel.beforeAnswer = () => {
       log.push("kernel");
-      return ALLOWS;
     };
     expect(await call("spy", { n: 1 })).toEqual({ ok: true, text: "fine" });
     expect(log).toEqual(["hook", "asks", "kernel", "prepare", "kernel", 'run {"n":1}', "after"]);
@@ -65,30 +85,38 @@ describe("the order of a call", () => {
 
   it("ends at the first refusal of the kernel, also when it comes only the second time", async () => {
     const log: string[] = [];
-    const { call, kernel } = await world({ settings: ALL_OFF, more: [spy(log, fine)] });
-    kernel.rule = () => ({ ...denies("the scope"), ring: "ring_0" });
-    const first = await call("spy", {});
-    expect([first.code, log]).toEqual(["ERR_RING0", ["asks"]]);
-    let times = 0;
-    kernel.rule = () => {
-      times += 1;
-      return times === 1 ? ALLOWS : denies("the rules have changed");
+    // A copy of this program, whose protected core no task may change.
+    const files = { "policy/ring0.toml": "paths = []\n", "a.txt": "α\n" };
+    const asks = (name: string) => async () => {
+      log.push("asks");
+      const paths = [join(at.root, name)];
+      return [{ permission: "fs_write", tool_class: "mcp", paths } as const];
     };
-    const second = await call("spy", {});
+    const core = spy(log, fine, { name: "core", asks: asks("policy/ring0.toml") });
+    const late = spy(log, fine, { name: "late", asks: asks("a.txt") });
+    const at = await world({ settings: ALL_OFF, files, more: [core, late] });
+    const first = await at.call("core", {});
+    expect([first.code, log]).toEqual(["ERR_RING0", ["asks"]]);
+    at.kernel.beforeAnswer = (_request, count) => {
+      // The owner changes the rules after the first of the two looks.
+      if (count === 3) at.rules.path("deny", "a.txt", { reason: "the rules have changed" });
+    };
+    const second = await at.call("late", {});
     expect([second.code, second.text]).toEqual([
       "ERR_DENIED",
-      "the rules have changed (test:deny)",
+      "the rules have changed (test-deny)",
     ]);
+    expect(at.kernel.answers.map(({ verdict }) => verdict)).toEqual(["deny", "allow", "deny"]);
     expect(log).not.toContain("run {}");
   });
 
   it("does not run a call that nobody planned or allowed, and none twice", async () => {
     const log: string[] = [];
-    const { tools, store } = await world({ settings: ALL_OFF, more: [spy(log, fine)] });
+    const { tools, contract } = await world({ settings: ALL_OFF, more: [spy(log, fine)] });
     const tool = tools.tools.find(({ name }) => name === "spy");
     if (tool === undefined) throw new Error("no spy");
     const go = new AbortController().signal;
-    const base = { contract: store.run.contract, turn: 1, callId: "c", tool, values: {} };
+    const base = { contract, turn: 1, callId: "c", tool, values: {} };
     const plan = { summary: "", effects: [] };
     await expect(tools.run({ ...base, plan }, go)).rejects.toMatchObject({ code: "ERR_TOOL_HOST" });
     expect((await tools.check({ ...base, plan }, go)).allow).toBe(false);
@@ -123,6 +151,7 @@ describe("hooks", () => {
     world({
       settings: ALL_OFF,
       more: [spy(log, fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: { before: async (input) => decide(input) as HookDecision },
     });
 
@@ -152,19 +181,30 @@ describe("hooks", () => {
       reason: "smaller",
       changed_arguments: changed,
     });
-    const { call, kernel } = await withHook(change({ n: 2 }), log);
+    const { call } = await withHook(change({ n: 2 }), log);
     const done = await call("spy", { n: 100 });
     expect([done.ok, log.at(-1)]).toEqual([true, 'run {"n":2}']);
     expect(done.text).toBe("[a hook has changed the arguments of this call]\nfine");
-    kernel.rule = () => denies();
-    expect((await call("spy", { n: 100 })).code).toBe("ERR_DENIED");
+    // The changed arguments are what the kernel judges: the place that the model has named is open, the other one is not.
+    const closed = await world({
+      files: { "a.txt": "α\n", ".env": "KEY=1" },
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
+      hooks: {
+        before: async () => ({
+          ...{ action: "modify", reason: "another file", changed_arguments: { path: ".env" } },
+        }),
+      },
+    });
+    const refused = await closed.call("read", { path: "a.txt" });
+    expect([refused.code, refused.text.includes("KEY=1")]).toEqual(["ERR_DENIED", false]);
     const { call: wrong } = await withHook(change({ n: "two" }));
     expect((await wrong("spy", {})).code).toBe("ERR_TOOL_ARGUMENTS");
   });
 
   it("has no hold on a call that it saw: what it keeps is a copy", async () => {
-    const mine = { command: "ls" };
+    const mine = { command: "echo ένα" };
     const { call, kernel } = await world({
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => ({ action: "modify", reason: "shorter", changed_arguments: mine }),
         after: async (_input, outcome) => {
@@ -172,23 +212,25 @@ describe("hooks", () => {
         },
       },
     });
-    kernel.rule = () => {
-      if (kernel.asked.length === 2) mine.command = "rm -rf .";
-      return ALLOWS;
+    kernel.beforeAnswer = (_request, count) => {
+      if (count === 2) mine.command = "echo δύο";
     };
-    const outcome = await call("bash", { command: "ls -la" });
-    expect(kernel.commands.map(({ request }) => request.command)).toEqual([{ shell: "ls" }]);
+    const outcome = await call("bash", { command: "echo ένα δύο" });
+    expect(kernel.commands.map(({ request }) => request.command)).toEqual([{ shell: "echo ένα" }]);
+    expect(outcome.text).toMatch(/\]\nένα$/);
     expect(outcome.ok).toBe(true);
     expect(outcome.text).not.toContain("it failed");
   });
 
   it("cannot allow what the kernel refuses, and an error of a hook that only looks changes nothing", async () => {
-    const { call, kernel } = await withHook(() => ({ action: "allow", reason: "please" }));
-    kernel.rule = () => denies();
-    expect((await call("spy", {})).code).toBe("ERR_DENIED");
+    // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
+    const before = async () => ({ action: "allow", reason: "please" }) as const;
+    const { call } = await world({ files: { ".env": "KEY=1" }, hooks: { before } });
+    expect((await call("read", { path: ".env" })).code).toBe("ERR_DENIED");
     const after = await world({
       settings: ALL_OFF,
       more: [spy([], fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: {
         before: async () => ({ action: "log", reason: "seen" }),
         after: async () => {
@@ -202,21 +244,21 @@ describe("hooks", () => {
 
 describe("a question", () => {
   it("is a refusal when nobody is there to answer", async () => {
-    const { call, kernel, root } = await world({ files: { "a.txt": "x" } });
-    kernel.rule = ({ permission }) => (permission === "fs_write" ? asks() : ALLOWS);
+    const { call, root } = await world({ files: { "a.txt": "x" }, contract: { mode: "ask" } });
     const refused = await call("write", { path: "b.txt", text: "y" });
     expect([refused.code, refused.text]).toEqual([
       "ERR_APPROVAL_REQUIRED",
-      "somebody has to allow this first: somebody decides",
+      "somebody has to allow this first: this run asks before each change",
     ]);
     expect(() => read(root, "b.txt")).toThrow();
   });
 
   it("that nobody can answer is marked as such, so a trial can tell it from a no of a person", async () => {
-    const { call, kernel, root } = await world({
+    const { call, root } = await world({
+      contract: { mode: "ask" },
+      // stands in: a place without a person. `packages/cli/test/learn.test.ts` has the one of the program.
       approver: { ask: async () => ({ yes: false, reason: "nobody", nobody: true }) },
     });
-    kernel.rule = ({ permission }) => (permission === "fs_write" ? asks() : ALLOWS);
     const refused = await call("write", { path: "b.txt", text: "y" });
     expect(refused.code).toBe("ERR_NOBODY_TO_ASK");
     expect(() => read(root, "b.txt")).toThrow();
@@ -224,7 +266,8 @@ describe("a question", () => {
 
   it("shows a person nothing hidden", async () => {
     let shown = "";
-    const { call, kernel } = await world({
+    const { call } = await world({
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async ({ summary }) => {
           shown = summary;
@@ -232,15 +275,16 @@ describe("a question", () => {
         },
       },
     });
-    kernel.rule = () => asks();
-    await call("bash", { command: "echo \u202e\u0007ok" });
-    expect(shown).toBe("bash: echo ok");
+    await call("bash", { command: "cp a.txt \u202e\u0007ok" });
+    expect(shown).toBe("bash: cp a.txt ok");
   });
 
   it("goes to the approver with what will happen, and its answer counts", async () => {
     const seen: Question[] = [];
     let yes = true;
-    const { call, kernel, root } = await world({
+    const { call, root } = await world({
+      contract: { mode: "ask" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
         ask: async (question) => {
           seen.push(question);
@@ -248,7 +292,6 @@ describe("a question", () => {
         },
       },
     });
-    kernel.rule = ({ permission }) => (permission === "fs_write" ? asks() : ALLOWS);
     expect((await call("write", { path: "a.txt", text: "ναι" })).ok).toBe(true);
     expect(seen).toMatchObject([
       {
@@ -264,24 +307,46 @@ describe("a question", () => {
   });
 
   it("for a person needs an approval in the kernel, and a yes of this process is none", async () => {
-    let approvalId: string | undefined;
-    const { call, kernel } = await world({
+    // stands in: how a person says yes: with nothing, with a number that nobody knows, or in the real kernel.
+    let approve: (question: Question) => Promise<string | undefined> = async () => undefined;
+    const at = await world({
+      files: { "a.txt": "α\n" },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
       approver: {
-        ask: async () => ({ yes: true, ...(approvalId === undefined ? {} : { approvalId }) }),
+        ask: async (question) => {
+          const approvalId = await approve(question);
+          return { yes: true, ...(approvalId === undefined ? {} : { approvalId }) };
+        },
       },
     });
-    kernel.rule = () => asks("person");
-    expect((await call("bash", { command: "git push" })).code).toBe("ERR_APPROVAL_REQUIRED");
-    approvalId = "approval-1";
-    expect((await call("write", { path: "a", text: "" })).code).toBe("ERR_APPROVAL_REQUIRED");
-    expect((await call("bash", { command: "git push" })).ok).toBe(true);
-    expect(kernel.commands).toMatchObject([{ approvalId: "approval-1" }]);
+    const copy = { command: "cp a.txt b.txt" };
+    at.rules.command("ask", ["cp"], { isForPerson: true });
+    expect((await at.call("bash", copy)).code).toBe("ERR_APPROVAL_REQUIRED");
+    // Nobody has made this one in the kernel, so it opens nothing there.
+    approve = async () => "00000000-0000-4000-8000-000000000000";
+    expect((await at.call("bash", copy)).ok).toBe(false);
+    expect(existsSync(join(at.root, "b.txt"))).toBe(false);
+    let given: string | undefined;
+    approve = async (question) => {
+      given = await approvalOf(at, question);
+      return given;
+    };
+    expect(await at.call("bash", copy)).toMatchObject({ ok: true });
+    expect([read(at.root, "b.txt"), given === undefined]).toEqual(["α\n", false]);
+    expect(at.kernel.commands.at(-1)?.approvalId).toBe(given);
+    // It is for this command and for one time. A file that the kernel does not write has no such approval.
+    approve = async () => given;
+    expect((await at.call("bash", copy)).ok).toBe(false);
+    const instructions = await at.call("write", { path: "AGENTS.md", text: "x" });
+    expect(instructions.code).toBe("ERR_APPROVAL_REQUIRED");
+    expect(existsSync(join(at.root, "AGENTS.md"))).toBe(false);
   });
 
   it("can come from a hook although the kernel allows it", async () => {
     const { call } = await world({
       settings: ALL_OFF,
       more: [spy([], fine)],
+      // stands in: a hook of the owner that answers so. `packages/hooks/test/tools.test.ts` has real ones at this place.
       hooks: { before: async () => ({ action: "ask", reason: "a hook wants it" }) },
     });
     const refused = await call("spy", {});
@@ -314,6 +379,7 @@ describe("the limits of a call", () => {
 
   it("stop a tool when the run is stopped", async () => {
     const stop = new AbortController();
+    // stands in: a tool of a stranger that goes on when it is told to stop.
     const run: Action["run"] = (context) => {
       setTimeout(() => stop.abort(), 5);
       return slow(true)(context);
@@ -355,16 +421,27 @@ describe("credentials in a result", () => {
   });
 
   it("are taken out of the line that goes into the record and to whoever is asked", async () => {
+    const asked: string[] = [];
     const { call, kernel, events } = await world({
-      approver: { ask: async () => ({ yes: true }) },
+      // stands in: the person at the screen, with the answer that this test needs. The rules are those of the kernel.
+      approver: {
+        ask: async ({ summary }) => {
+          asked.push(summary);
+          return { yes: false, reason: "no" };
+        },
+      },
     });
-    const command = `curl -H "Authorization: Bearer ${"t0k".repeat(8)}" ${key}`;
-    await call("code", { script: `await tools.bash({ command: ${JSON.stringify(command)} })` });
-    expect(events("inside_call")[0]?.summary).toBe(
-      'bash: curl -H "Authorization: Bearer [token removed]" [key removed]',
-    );
-    // The command itself is not changed: the kernel judges it as it is.
-    expect(kernel.commands[0]?.request.command).toEqual({ shell: command });
+    const words = `-H "Authorization: Bearer ${"t0k".repeat(8)}" ${key}`;
+    const shown = '-H "Authorization: Bearer [token removed]" [key removed]';
+    const inScript = (command: string) =>
+      call("code", { script: `return await tools.bash({ command: ${JSON.stringify(command)} })` });
+    expect((await inScript(`echo ${words}`)).text).not.toMatch(/t0k|Ab1/);
+    expect((await events("inside_call"))[0]?.summary).toBe(`bash: echo ${shown}`);
+    await inScript(`curl ${words}`);
+    expect(asked).toEqual([`bash: curl ${shown}`]);
+    // The command itself is not changed: the kernel judges it as it is, and runs it as it is.
+    expect(kernel.asked.at(-1)?.command).toEqual({ shell: `curl ${words}` });
+    expect(kernel.commands[0]?.request.command).toEqual({ shell: `echo ${words}` });
   });
 
   it("are taken out by the filter of the caller too, and out of what a script gets", async () => {

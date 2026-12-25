@@ -8,6 +8,7 @@
 //!
 //! One limit is open: a journal row cannot be prepared under a given ID, which is why the two IDs are kept.
 
+use crate::gate;
 use crate::troubles::{Trouble, Troubles};
 use harness_ledger::clock::utc_text;
 use harness_ledger::journal::{self, JournalRow, JournalState, Settled};
@@ -203,6 +204,16 @@ impl LedgerJournal {
             .and_then(|known| known.get(journal_id).cloned())
             .unwrap_or_else(|| journal_id.to_owned())
     }
+
+    /// The other way round: the store looks for a row that it has begun by the ID that it gave.
+    fn store_id(&self, ledger_id: &str) -> String {
+        let known = self.known.lock().ok();
+        let found = known.and_then(|known| {
+            let mut pairs = known.iter();
+            pairs.find_map(|(store, ledger)| (ledger == ledger_id).then(|| store.clone()))
+        });
+        found.unwrap_or_else(|| ledger_id.to_owned())
+    }
 }
 
 impl LedgerJournal {
@@ -267,14 +278,23 @@ impl Journal for LedgerJournal {
 
     fn move_to(&self, journal_id: &str, to: PromotionState, _at: &str) -> Result<(), StoreError> {
         let ledger_id = self.ledger_id(journal_id);
-        let settled = journal::settle(&self.ledger, &ledger_id, to_journal_state(to));
+        let to_state = to_journal_state(to);
+        let settled = journal::settle(&self.ledger, &ledger_id, to_state, gate::watch());
         self.tell(&ledger_id, to, &settled);
         settled.map(drop).map_err(from_ledger)
     }
 
+    fn let_go(&self, journal_id: &str) {
+        journal::let_go(&self.ledger, &self.ledger_id(journal_id));
+    }
+
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError> {
         let rows = journal::open_rows(&self.ledger).map_err(from_ledger)?;
-        rows.into_iter().map(from_row).collect()
+        let rows = rows.into_iter().map(|row| {
+            let journal_id = self.store_id(&row.journal_id);
+            from_row(JournalRow { journal_id, ..row })
+        });
+        rows.collect()
     }
 }
 

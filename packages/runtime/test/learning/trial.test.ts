@@ -9,8 +9,8 @@ import type { Expectation } from "../../src/learning/lesson.ts";
 import { claimOfText } from "../../src/learning/rule.ts";
 import { RULE_FILE } from "../../src/learning/shelf.ts";
 import { passes, replayIn, testOf, tryLesson } from "../../src/learning/trial.ts";
+import { contractOf } from "../support/made-up.ts";
 import { closeReplays } from "../support/replay.ts";
-import { contractOf } from "../support/task.ts";
 import { answers, BASE_PROMPT, bash, type Habit, rooms, roundOfWork, Shop } from "./support.ts";
 
 afterEach(closeReplays);

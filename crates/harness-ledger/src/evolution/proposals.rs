@@ -3,8 +3,9 @@
 //! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
 use crate::budget;
-use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json, written};
 use crate::error::{LedgerError, Result, is_unreadable};
+use crate::evolution::accounts;
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
     self, CandidateRecord, CandidateStatus, Columns, Evidence, Mode, NewCandidate,
@@ -111,7 +112,7 @@ fn check_fixes(new: &NewProposal) -> Result<()> {
 }
 
 /// What a change has saved is worked out by the kernel when it was in use (plan §10.5, M4.7), so nobody states it here. What its trial costs is at
-/// least what was set aside and used for it. The expected saving and the reason for which a change need not pay stay claims of the engine.
+/// least what was used for it already; what is set aside is only the most that it can cost. The expected saving and the reason for which a change need not pay stay claims of the engine.
 fn check_costs(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<()> {
     let told = &new.economics;
     if told.candidate_id != new.contract.candidate_id {
@@ -129,22 +130,22 @@ fn check_costs(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Result<
             "nobody has measured a saving before the change was in use",
         ));
     }
-    let used = budget::totals_for_tree_on(tx, run_id)?;
-    let tokens = used.tokens();
+    let used = accounts::used_in(tx, run_id)?;
+    let tokens = used.tokens;
     if told.trial_cost_tokens.is_some_and(|told| told < tokens) {
         return Err(rule(
             "/economics/trial_cost_tokens",
-            format!("{tokens} tokens are set aside or used for this trial"),
+            format!("{tokens} tokens were used for this trial already"),
         ));
     }
-    let dollars = used.cost_known_usd;
+    let dollars = used.cost_usd;
     if told
         .trial_cost_usd
         .is_some_and(|told| budget::cost_is_over(told, dollars))
     {
         return Err(rule(
             "/economics/trial_cost_usd",
-            format!("{dollars} dollars are set aside or used for this trial"),
+            format!("{dollars} dollars were used for this trial already"),
         ));
     }
     Ok(())
@@ -224,21 +225,23 @@ fn check_authors(tx: &Transaction<'_>, new: &NewProposal, run_id: &str) -> Resul
     Ok(())
 }
 
-/// The same content was tried before and did not stay. For a new part it does not matter under which name. What nobody has tried to the end
-/// may come again.
+/// The same content was tried before and did not stay. For a new part it does not matter under which name, and then it must not be tried
+/// under two names at once either. What nobody has tried to the end may come again.
 fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
     let known: Option<(String, String, Option<String>)> = tx
         .query_row(
             "SELECT candidate_id, status, reason FROM evolution_candidates
              WHERE change_key = ?2 AND (?3 OR artifact_id = ?1 COLLATE NOCASE)
-               AND status IN ('rejected', 'rolled_back', 'undecided') AND is_untried = 0
+               AND (status IN ('rejected', 'rolled_back', 'undecided') AND is_untried = 0
+                    OR artifact_id != ?1 COLLATE NOCASE
+                       AND status IN ('staged', 'evaluating', 'shadow', 'canary', 'awaiting_approval', 'approved'))
              ORDER BY updated_at DESC LIMIT 1",
             params![
                 new.candidate.artifact_id,
                 new.change_key,
                 new.candidate.mode == Mode::OrganicGrowth
             ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, written(row, 2)?)),
         )
         .optional()?;
     let Some((candidate_id, status, reason)) = known else {
@@ -324,8 +327,8 @@ pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
 }
 
 /// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
-/// or the judge has changed in the meantime. Nothing is known against it, so it stays undecided and the same change may come again. After
-/// the last word of the gate that is no longer true.
+/// or the judge has changed in the meantime. It stays undecided. The same change may come again when its new version has never run. After
+/// that somebody can know the numbers, and only the gate says whether the world has changed.
 pub fn lapse_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -355,8 +358,19 @@ pub fn lapse_in(
     Ok(ended(candidate_id, to, reason))
 }
 
-/// Nothing is known against a candidate that has ended, so its reason does not stand in the way of the same change.
+/// The new version has begun to run in the trial of this candidate. The runs that show what is usual have only the old one.
+fn has_run(tx: &Transaction<'_>, candidate_id: &str) -> Result<bool> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM arena_runs JOIN experiments USING (experiment_id)
+                              WHERE candidate_id = ?1 AND purpose = 'candidate')";
+    Ok(tx.query_row(sql, [candidate_id], |row| row.get(0))?)
+}
+
+/// The reason of a candidate that has ended does not stand in the way of the same change, as long as nobody can know anything about it.
+/// This is the only way back, whoever has ended it: once its new version has run there is no second try.
 pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    if has_run(tx, candidate_id)? {
+        return Ok(());
+    }
     tx.execute(
         "UPDATE evolution_candidates SET is_untried = 1 WHERE candidate_id = ?1",
         [candidate_id],
@@ -364,7 +378,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-pub(super) fn check_reason(reason: &str) -> Result<()> {
+pub fn check_reason(reason: &str) -> Result<()> {
     if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
@@ -421,7 +435,7 @@ pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     ) = connection.query_row(
         "SELECT trial_id, change_key, authors_json, reason, is_untried FROM evolution_candidates WHERE candidate_id = ?1",
         [candidate_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, written(row, 3)?, row.get(4)?)),
     )?;
     Ok(Proposal {
         candidate,

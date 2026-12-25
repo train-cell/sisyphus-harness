@@ -1,6 +1,6 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
 import { randomUUID } from "node:crypto";
-import type { KernelClient, MethodResults } from "@harness/protocol";
+import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import {
   EVERY_MODEL,
@@ -9,10 +9,12 @@ import {
   type KnownFlag,
   OBSERVE,
   PROPOSE,
+  RADAR,
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
 import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -21,6 +23,8 @@ export interface EvolveStatus {
   /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
   readonly features: { readonly observe: boolean; readonly propose: boolean };
   readonly brake: MethodResults["ability.brake"];
+  /** Since when no trial begins by itself, because a month has cost more than it saved. */
+  readonly pause: EconomyPause | null;
   /** How all changes together compare with the last good state. */
   readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
   /** Changes on their way, the newest first. */
@@ -32,9 +36,10 @@ const NOT_THERE = "missing";
 const OPEN = ["staged", "evaluating", "awaiting_approval", "approved", "shadow", "canary"];
 
 export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
-  const [switches, brake, { due, compared }, rows] = await Promise.all([
+  const [switches, brake, { pause }, { due, compared }, rows] = await Promise.all([
     system.call("guards.killswitch_status", {}),
     system.call("ability.brake", {}),
+    system.call("promotion.accounts", { limit: 1 }),
     system.call("store.last_good", {}),
     storedFlags(system),
   ]);
@@ -44,7 +49,7 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
   };
   const open: AnyChange[] = [];
   for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
-  return { switches, features, brake, drift: { due, compared }, open };
+  return { switches, features, brake, pause, drift: { due, compared }, open };
 }
 
 /**
@@ -52,10 +57,12 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
  * kill switch goes off first and on last, so a command that is cut off leaves nothing on that is only half switched.
  */
 export async function switchAll(owner: KernelClient, on: boolean): Promise<void> {
+  // `evolve.radar` reads pages of other people in the network, so a person turns it on by its own name.
+  const flags = EVOLVE_FLAGS.filter(({ flag_id }) => !(on && flag_id === RADAR));
   const wish = { command_id: randomUUID(), evolution_enabled: on, growth_enabled: on };
-  if (on) await setFlagsAll(owner, EVOLVE_FLAGS, on);
+  if (on) await setFlagsAll(owner, flags, on);
   await owner.call("guards.set_killswitch", wish);
-  if (!on) await setFlagsAll(owner, EVOLVE_FLAGS, on);
+  if (!on) await setFlagsAll(owner, flags, on);
 }
 
 /** Stores one value for every model for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
@@ -75,7 +82,7 @@ export async function setFlagsAll(
 }
 
 export function statusText(
-  { switches, features, brake, drift, open }: EvolveStatus,
+  { switches, features, brake, pause, drift, open }: EvolveStatus,
   language: Language,
   look: Look,
 ) {
@@ -108,6 +115,7 @@ export function statusText(
           ...held.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
           look.quiet(wrapped(words.release, look.width)),
         ].join("\n"),
+    ...(pause === null ? [] : [pauseText(words, look)]),
     ...(isUnclear(drift) ? [unclearText(words, look)] : []),
     open.length === 0
       ? words.noneOpen

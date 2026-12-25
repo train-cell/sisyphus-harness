@@ -7,7 +7,6 @@ from __future__ import annotations
 
 import json
 import os
-import re
 import secrets
 import shutil
 import subprocess
@@ -20,6 +19,14 @@ from typing import Final
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.gate.policy import Policy
 from harness_eval.gate.size import tasks_for as numbers_for
+from harness_eval.gate.tasks import (
+    BATCHES,
+    EXAMPLES,
+    OPEN_SUITES,
+    PRIVATE_NAME,
+    batch_in,
+    sealed_name,
+)
 from harness_eval.gate.trial import FIX, PRIVATE, REGRESSION, REPAIR, SEALED
 from harness_eval.graders.authoring import write_task
 from harness_memory.distill.place import keep
@@ -27,14 +34,12 @@ from harness_memory.distill.place import keep
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.examples import drafts_for, tasks_for
 from harness_evolve.observe.reproduce import about_in
-from harness_evolve.suites import OPEN_SUITE, OPEN_SUITES, ROOT
+from harness_evolve.suites import OPEN_SUITE, ROOT
 
 GENERATOR: Final = ROOT / "evals" / "generator" / "generate.py"
-BATCHES: Final = "batches.json"
 SEED_BYTES: Final = 32
 # Checking every task of a batch with its right answers takes a while.
 MAKING_SECONDS: Final = 3600
-_NUMBER: Final = re.compile(r"private-(\d+)")
 
 type Roots = Mapping[str, tuple[Path, ...]]
 
@@ -51,7 +56,7 @@ class Tasks:
         """The folders for each stage. Asked again for the same trial it gives the same ones."""
         kept = trial / BATCHES
         if not kept.is_file():
-            names = {PRIVATE: self._private(), SEALED: f"sealed-{candidate_id}"}
+            names = {PRIVATE: self._private(), SEALED: sealed_name(candidate_id)}
             keep(kept, names)
         names = json.loads(kept.read_text(encoding="utf-8"))
         counts = numbers_for(self.policy, 0)
@@ -70,7 +75,7 @@ class Tasks:
         """The newest batch, as long as it may serve one more candidate."""
         uses: dict[int, int] = {}
         for path in (self.app_home / "evals" / "trials").glob(f"*/{BATCHES}"):
-            found = _NUMBER.fullmatch(json.loads(path.read_text(encoding="utf-8"))[PRIVATE])
+            found = PRIVATE_NAME.fullmatch(json.loads(path.read_text(encoding="utf-8"))[PRIVATE])
             if found is not None:
                 uses[int(found[1])] = uses.get(int(found[1]), 0) + 1
         newest = max(uses, default=1)
@@ -82,12 +87,12 @@ class Tasks:
 
     def _examples(self, trial: Path, case_id: str) -> Path:
         """As many examples as the rules ask for. The ones of the contract are among them."""
-        root = trial / "examples"
+        root = trial / EXAMPLES
         if root.is_dir():
             return root
         case = about_in(self.app_home, case_id)
         count = self.policy.benefit.examples
-        beside = trial / "examples.new"
+        beside = trial / f"{EXAMPLES}.new"
         remove_tree(beside)
         tasks = beside / "tasks"
         tasks.mkdir(mode=0o700, parents=True)
@@ -103,8 +108,8 @@ class Tasks:
 def batch_of(app_home: Path, split: str, name: str, count: int) -> Path:
     """Tasks that nobody has seen, with a new seed for each batch, in a folder that only the owner
     can open. Asked again for the same name it gives the same ones."""
-    batch = app_home / "evals" / "batches" / name
-    root = batch / "evals" / split
+    root = batch_in(app_home, split, name)
+    batch = root.parents[1]
     if batch.is_dir():
         return root
     batch.parent.mkdir(mode=0o700, parents=True, exist_ok=True)

@@ -1,11 +1,10 @@
 /**
- * The record of a run in memory. It keeps the rules of the kernel that a worker can break (states, order of an effect,
- * what a receipt must list), so that a test without a kernel finds the same mistakes.
+ * The record of a run in memory, for work that must never be taken for work of the person, such as the replay of a task. It keeps the
+ * rules of the kernel that a worker can break: states, order of an effect, what a receipt must list.
  */
 import { createHash } from "node:crypto";
 import { decode, type EffectOutcome } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
-import type { Inbox, WaitingMessage } from "../loop/ports.ts";
 import { withWholeLetters } from "../text.ts";
 import {
   type AttemptEnd,
@@ -14,7 +13,6 @@ import {
   type EffectRef,
   type Entry,
   handleOf,
-  type Interruption,
   type KeptMessage,
   type MessageNames,
   type NewEvent,
@@ -57,44 +55,26 @@ export interface Charge {
   readonly costUsd: number | null;
 }
 
-/** What stays when a worker is lost. */
 interface MemoryRecord {
   run: Run;
   readonly events: RunEvent[];
   readonly effects: Map<string, EffectRef>;
   readonly entries: StoredEntry[];
   readonly blobs: Map<string, Buffer>;
-  readonly waiting: Map<string, WaitingMessage & { taken: boolean }>;
   readonly charges: Map<string, Charge>;
 }
 
 export class MemoryRunStore implements RunStore {
   readonly runId: string;
   readonly #record: MemoryRecord;
-  readonly #epoch: number;
   readonly #now: () => number;
-  readonly #interruption = new AbortController();
+  /** Nobody else can end or take a run in memory. */
+  readonly interrupted: AbortSignal = new AbortController().signal;
 
-  constructor(contract: Run["contract"], now: () => number = Date.now, takenFrom?: MemoryRunStore) {
+  constructor(contract: Run["contract"], now: () => number = Date.now) {
     this.runId = contract.run_id;
     this.#now = now;
-    this.#record = takenFrom === undefined ? newRecord(contract, now()) : takenFrom.#record;
-    this.#epoch = this.#run.lease_epoch;
-  }
-
-  /** What `run.take_over` does: the record goes to a new worker, and this one may write nothing more. */
-  takeOver(): MemoryRunStore {
-    if (this.#ended()) throw new RuntimeError("ERR_INVALID_TRANSITION", "the run has ended");
-    for (const [id, effect] of this.effects) {
-      if (effect.state === "prepared" || effect.state === "dispatched") {
-        this.effects.set(id, { ...effect, state: "unknown" });
-      }
-    }
-    this.#leaveCharges();
-    if (this.#open().length > 0) this.#move("reconciling", "worker_lost");
-    this.#run = { ...this.#run, lease_epoch: this.#epoch + 1, state_reason: "worker_lost" };
-    this.#write("status", { state: this.#run.state, state_reason: "worker_lost" });
-    return new MemoryRunStore(this.#run.contract, this.#now, this);
+    this.#record = newRecord(contract, now());
   }
 
   get events(): RunEvent[] {
@@ -121,10 +101,6 @@ export class MemoryRunStore implements RunStore {
     this.#record.run = run;
   }
 
-  get interrupted(): AbortSignal {
-    return this.#interruption.signal;
-  }
-
   get run(): Run {
     return this.#run;
   }
@@ -144,7 +120,9 @@ export class MemoryRunStore implements RunStore {
     }
     if (event.effects !== undefined && event.effects.length > 0) this.#mayAct();
     if (event.nextState !== undefined) this.#move(event.nextState, event.reason);
-    if (event.message?.delivers !== undefined) this.#deliver(event.message.delivers);
+    // Messages wait for a session in the kernel, and a run in memory has none.
+    if (event.message?.delivers !== undefined)
+      throw new RuntimeError("ERR_NOT_FOUND", "no message waits for a run in memory");
     const names = event.message === undefined ? {} : this.#keepMessage(event.message);
     const seq = this.#write(event.type, {
       ...event.payload,
@@ -169,36 +147,12 @@ export class MemoryRunStore implements RunStore {
     return { seq, effectIds, names };
   }
 
-  #keepMessage({ content, entry, delivers }: KeptMessage): MessageNames {
-    const names = { message: this.#keep(content), ...(delivers === undefined ? {} : { delivers }) };
+  #keepMessage({ content, entry }: KeptMessage): MessageNames {
+    const names = { message: this.#keep(content) };
     if (entry === undefined) return names;
     const id = `entry-${this.entries.length + 1}`;
     this.entries.push({ ...entry, id });
     return { ...names, entry_id: id };
-  }
-
-  /** Puts a message in line for this run, as somebody outside does. */
-  put(text: string, holds = true): string {
-    const id = `waiting-${this.#record.waiting.size + 1}`;
-    this.#record.waiting.set(id, { id, text, holds, taken: false });
-    return id;
-  }
-
-  /** Whoever wrote it takes it back. */
-  withdraw(id: string): void {
-    this.#deliver(id);
-  }
-
-  /** What waits for this run, oldest first. */
-  readonly inbox: Inbox = async () =>
-    [...this.#record.waiting.values()].filter(({ taken }) => !taken);
-
-  #deliver(id: string): void {
-    const message = this.#record.waiting.get(id);
-    if (message === undefined || message.taken) {
-      throw new RuntimeError("ERR_NOT_FOUND", `no message waits with the ID ${id}`);
-    }
-    message.taken = true;
   }
 
   async text(text: string): Promise<void> {
@@ -213,7 +167,6 @@ export class MemoryRunStore implements RunStore {
   }
 
   async settle(effectId: string, outcome: EffectOutcome): Promise<void> {
-    this.#mustHold();
     this.#change(effectId, outcome);
     if (outcome === "unknown" && !this.#ended() && this.#run.state !== "reconciling") {
       this.#move("reconciling", "effect_unknown");
@@ -249,7 +202,6 @@ export class MemoryRunStore implements RunStore {
   }
 
   async settleCharge(chargeId: string, end: AttemptEnd): Promise<void> {
-    this.#mustHold();
     const charge = this.charges.get(chargeId);
     if (charge === undefined) throw new RuntimeError("ERR_NOT_FOUND", "no charge has this ID");
     if (charge.state !== "reserved" && !(charge.state === "uncertain" && end.outcome === "used"))
@@ -307,7 +259,6 @@ export class MemoryRunStore implements RunStore {
   }
 
   async finish(receipt: ResultReceipt): Promise<ResultReceipt> {
-    this.#mustHold();
     if (this.#run.receipt !== undefined) return this.#run.receipt;
     decode("ResultReceipt", receipt);
     if (JSON.stringify(receipt.outstanding_effects) !== JSON.stringify(this.#open())) {
@@ -320,33 +271,6 @@ export class MemoryRunStore implements RunStore {
 
   async close(): Promise<void> {
     // intentionally empty: there is no connection to close
-  }
-
-  /** What `run.cancel` does from outside. */
-  cancelFromOutside(reason = "user_cancelled"): void {
-    const at = new Date(this.#now()).toISOString();
-    const unknown = null;
-    this.#end({
-      run_id: this.runId,
-      terminal_state: "cancelled",
-      state_reason: reason,
-      checks: [],
-      evidence: [],
-      base_revision: this.#run.contract.base_revision,
-      approvals: [],
-      outstanding_effects: this.#open(),
-      started_utc: this.#run.created_at,
-      finished_utc: at,
-      usage: {
-        input_uncached_tokens: unknown,
-        input_cached_tokens: unknown,
-        output_tokens: unknown,
-        cost_usd: unknown,
-      },
-      corrections: [],
-      rollback_available: false,
-    });
-    this.#interruption.abort({ kind: "ended" } satisfies Interruption);
   }
 
   #end(receipt: ResultReceipt): void {
@@ -384,15 +308,7 @@ export class MemoryRunStore implements RunStore {
     return ENDED.includes(this.#run.state);
   }
 
-  /** Every write of a worker names its lease, so one that lost the run writes nothing. */
-  #mustHold(): void {
-    if (this.#run.lease_epoch !== this.#epoch) {
-      throw new RuntimeError("ERR_STALE_LEASE", "another worker holds this run");
-    }
-  }
-
   #mustBeOpen(): void {
-    this.#mustHold();
     if (this.#ended()) throw new RuntimeError("ERR_INVALID_TRANSITION", "the run has ended");
   }
 
@@ -463,7 +379,6 @@ function newRecord(contract: Run["contract"], nowMs: number): MemoryRecord {
     effects: new Map(),
     entries: [],
     blobs: new Map(),
-    waiting: new Map(),
     charges: new Map(),
   };
 }

@@ -38,6 +38,7 @@ import { CommandChecks, checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { storedFlags } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
+import { usedIn } from "../work/used.ts";
 import { fileAt, readyIn } from "./external-ready.ts";
 import type { HelperGuard } from "./guard.ts";
 import { type Around, endedOf, LEAD_STOPPED, notDone, submitBelow, takeBack } from "./hands.ts";
@@ -188,6 +189,8 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     signal.addEventListener("abort", cancel, { once: true });
     try {
       const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+      // The other program has parts of its own. That it was asked is a use of the run above.
+      store.tellsUse(() => usedIn({ modelId: name, fired: {} }));
       const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
       const approver = new RunApprover({
         ...{ ...asking, system, run, sitting: asking.sitting?.of(title) ?? null },

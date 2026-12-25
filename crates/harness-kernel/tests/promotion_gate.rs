@@ -44,12 +44,11 @@ impl Desk {
         let begun = ledger.write(|tx| trials::begin_in(ledger, tx, &begins, 0, |_| Ok(())));
         let proposal = wish("cand-1", PART, Some(&old), &new, &begun.unwrap().trial_id);
         call(&mut desk.system, "promotion.propose", proposal);
-        let registration = json!({
-            "command_id": "plan-1.register", "experiment_id": PLAN, "hypothesis": "Κρατά και τον κλάδο",
-            "primary_outcome": "repair", "margin": 0.1, "max_attempts": 2_000, "stopping_rule": "as declared",
-            "scorer_sha256": "a".repeat(64), "registered_utc": "2026-12-24T09:00:00.000Z", "verdict": null,
-        });
-        call(&mut desk.system, "arena.register_experiment", registration);
+        call(
+            &mut desk.system,
+            "arena.register_experiment",
+            registration(PLAN, "cand-1"),
+        );
         desk
     }
 
@@ -86,6 +85,14 @@ impl Desk {
         );
         assert_eq!(page["items"][0]["candidate"]["status"], "staged");
     }
+}
+
+fn registration(plan: &str, candidate: &str) -> Value {
+    json!({
+        "command_id": format!("{plan}.register"), "experiment_id": plan, "hypothesis": "Κρατά και τον κλάδο",
+        "primary_outcome": "repair", "margin": 0.1, "max_attempts": 2_000, "stopping_rule": "as declared",
+        "scorer_sha256": "a".repeat(64), "registered_utc": "2026-12-24T09:00:00.000Z", "candidate_id": candidate, "verdict": null,
+    })
 }
 
 /// A candidate and its trial, with a command of its own and whatever else somebody says.
@@ -217,6 +224,22 @@ fn nobody_looks_at_unseen_tasks_before_everything_cheaper_has_passed() {
     }
     let open = json!({"split": "regression", "suite_sha256": "b".repeat(64)});
     assert_eq!(desk.refused("arena.look", open), "ERR_SCHEMA_TYPE");
+}
+
+#[test]
+fn a_change_has_one_trial_and_only_a_change_that_is_there_has_one() {
+    let mut desk = Desk::new();
+    let register = "arena.register_experiment";
+    assert_eq!(
+        code(&mut desk.system, register, registration("plan-2", "cand-1")),
+        "ERR_TRIAL_KNOWN"
+    );
+    assert_eq!(
+        code(&mut desk.system, register, registration("plan-2", "cand-2")),
+        "ERR_NOT_FOUND"
+    );
+    // The first one, said again, is the same one.
+    call(&mut desk.system, register, registration(PLAN, "cand-1"));
 }
 
 #[test]

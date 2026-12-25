@@ -186,6 +186,49 @@ impl ArtifactStore {
         self.deps().journal.revert(tag, &self.now())
     }
 
+    /// Ends the switches of a part that were cut off, for whoever does not want the new version. The version from before is the live one again,
+    /// and a way back that had begun is at its end. What a person has written into the live folder stays there, as an edited file like every
+    /// other one. A version whose bytes are not the ones of its digest is not copied: then the part has no live files.
+    pub fn give_up_switches(&self, artifact_id: &str) -> Result<(), StoreError> {
+        self.with_artifact(artifact_id, || {
+            let open = self.open_rows(artifact_id)?;
+            if !open.is_empty() {
+                // The live folder can still lie beside its place.
+                self.sweep_artifact_temps(artifact_id)?;
+            }
+            open.iter().try_for_each(|row| self.give_up(row))
+        })
+    }
+
+    /// The pointer goes first, as in `undo_switch`: whoever is stopped in between leaves what `decide` or the next call puts in order.
+    fn give_up(&self, row: &PromotionJournal) -> Result<(), StoreError> {
+        let (id, tag) = (row.artifact_id.0.as_str(), row.journal_id.0.as_str());
+        let (new, old) = (target_of(row), row.old_sha256.as_ref());
+        let old = old.map(|digest| digest.0.as_str());
+        let is_way_back = row.candidate_id.is_none();
+        let safe = if is_way_back { new } else { old };
+        let live = self.live_state(id)?;
+        match safe {
+            Some(digest) => self.write_pointer(id, digest)?,
+            None => self.remove_pointer(id)?,
+        }
+        let is_ours = match &live {
+            LiveState::Absent => true,
+            LiveState::Digest(digest) => [new, old].contains(&Some(digest.as_str())),
+            LiveState::Unsafe(_) => false,
+        };
+        if is_ours && !live.matches(safe) {
+            let is_whole = safe.map_or(Ok(false), |digest| self.is_whole(id, digest))?;
+            self.install_live(id, safe.filter(|_| is_whole), tag, &live)?;
+        }
+        self.remove_leftovers(id, tag)?;
+        if is_way_back {
+            self.deps().journal.finalize(tag, &self.now())
+        } else {
+            self.deps().journal.revert(tag, &self.now())
+        }
+    }
+
     fn leave_to_review(&self, tag: &str) -> Result<RecoveryAction, StoreError> {
         self.deps().journal.needs_review(tag, &self.now())?;
         Ok(RecoveryAction::NeedsReview)

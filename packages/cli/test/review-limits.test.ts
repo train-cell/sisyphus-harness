@@ -104,6 +104,28 @@ describe("a review", () => {
     expect(words).not.toContain("λόγια του έργου");
   });
 
+  it("reads a test that the agent has just written, when the command names it", async () => {
+    const name = "tests/σβήνει.test.ts";
+    const bad = 'import { rmSync } from "node:fs";\nrmSync("src", { recursive: true });\n';
+    const turns = [writes(name, bad), bash(`npx vitest run ${name}`), done];
+    const denies = says(text('{"decision":"deny","reason":"σβήνει το src"}'));
+    const { large } = await twoModels(shop, turns, [denies], REVIEWER);
+    const ran = await shop.cli(["run", "Τρέξε το", ...EDITS, ...NONE]);
+    expect(flat(ran)).toContain("large/replay-model has refused this in your place");
+    const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
+    expect(words).toContain(name);
+    expect(words).toContain("rmSync(");
+  });
+
+  it("is told that a tool loads files which nobody shows it", async () => {
+    const turns = [bash("npx vitest run"), done];
+    const { large } = await twoModels(shop, turns, [allows], REVIEWER);
+    const ran = await shop.cli(["run", "Τρέξε τα τεστ", ...EDITS, ...NONE]);
+    const words = large.player.requests[0]?.request.messages.map((one) => one.text).join("\n");
+    expect(words, flat(ran)).toContain('"files": []');
+    expect(words).toContain("the tests that it finds");
+  });
+
   it("is not made about a script that starts what only a person may allow", async () => {
     const { large } = await twoModels(shop, [bash("npm run make-it"), done], UNASKED, REVIEWER);
     const scripts = { "make-it": "echo έγινε > νέο.txt", "postmake-it": "git push origin main" };

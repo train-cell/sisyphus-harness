@@ -1,5 +1,6 @@
 //! `guards.*`: locks, the admission of trials, budget and the kill switch (plan §10.6, H8, H9).
 
+use super::accounts::{check_month, judge_month};
 use super::guarded::{at_once, once};
 use super::{Context, command_key, decode, only_keys, write_with};
 use crate::errors::KernelError;
@@ -62,7 +63,8 @@ fn names(locks: &[LockRef]) -> Result<Vec<LockName>, KernelError> {
     Ok(named.collect::<Result<_, _>>()?)
 }
 
-/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. With `trial` it is the whole admission of an
+/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. `is_new` is false when this
+/// owner held them here already: who asks again and hears true had lost them, for example with a kernel that was started again. With `trial` it is the whole admission of an
 /// experiment: the lock, the kill switch, where the work comes from, room on the machine, and the limits, counted once for the command.
 /// A refused trial keeps no lock.
 pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -95,7 +97,7 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             return Err(error);
         }
     };
-    Ok(json!({"locks": ask.locks, "trial": trial}))
+    Ok(json!({"locks": ask.locks, "is_new": is_new, "trial": trial}))
 }
 
 fn missing(path: &str, why: &str) -> KernelError {
@@ -126,10 +128,16 @@ fn begin_trial(
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
+    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
+    // again when the files are there.
+    let goes_by_itself = !can_be_lesson(&trial.cluster_id, &trial.artifact_id);
+    if goes_by_itself {
+        judge_month(&app.ledger)?;
+    }
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
-        // There is no version yet, only its names. `promotion.propose` asks again when the files are there.
-        if !can_be_lesson(&trial.cluster_id, &trial.artifact_id) {
+        if goes_by_itself {
             check_brake(tx)?;
+            check_month(tx, &trial.cluster_id)?;
         }
         let begun = loops::begin_in(&app.ledger, tx, &app.guards.kill_switch, &limits, &ask)?;
         to_value(&begun)

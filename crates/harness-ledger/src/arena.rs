@@ -2,13 +2,21 @@
 //! and Appendix A "Arena").
 
 use crate::blobs;
-use crate::clock::utc_input;
-use crate::codec::{canonical, check_contract, check_word, enum_of, fitting, text_of, to_json};
+use crate::clock::{utc_input, utc_millis};
+use crate::codec::{
+    canonical, check_contract, check_word, digest, enum_of, fitting, parse_stored, text_of, to_json,
+};
 use crate::error::{LedgerError, Result};
+use crate::evolution;
 use crate::ledger::Ledger;
+use crate::lists::{Page, check_limit};
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// The time of a run is that of the program that made it, and the time of a registration is that of the ledger. The two may differ by so
+/// much and mean the same moment.
+const BESIDE_MS: i64 = 5_000;
 
 /// The splits of tasks that a validation query may look at.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -25,6 +33,10 @@ pub enum Split {
 pub struct NewExperiment {
     /// The experiment.
     pub experiment_id: String,
+    /// The change that it is the trial of. A change has one, for good. Left out for an experiment that is about no change, as the
+    /// contract does not allow null.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub candidate_id: Option<String>,
     /// The hypothesis, written before the run.
     pub hypothesis: String,
     /// The outcome that decides.
@@ -37,7 +49,7 @@ pub struct NewExperiment {
     pub stopping_rule: String,
     /// The digest of the scorer.
     pub scorer_sha256: String,
-    /// When it was registered, in UTC.
+    /// When it was registered, in UTC. The ledger writes its own time here, whatever the caller has said.
     pub registered_utc: String,
     /// better, worse or undecided; null until it is decided.
     pub verdict: Option<String>,
@@ -129,13 +141,19 @@ pub struct NewResult {
 
 /// Registers an experiment. An ID is registered once. The answer is the registration as stored.
 pub fn register(ledger: &Ledger, input: &NewExperiment) -> Result<NewExperiment> {
-    ledger.write(|tx| register_in(tx, input))
+    ledger.write(|tx| register_in(ledger, tx, input))
 }
 
 /// The change of `register`, inside a transaction that the caller holds.
-pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExperiment> {
+pub fn register_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    input: &NewExperiment,
+) -> Result<NewExperiment> {
+    utc_input("/registered_utc", &input.registered_utc)?;
+    // Whoever could name an older time could register a trial after its runs.
     let input = NewExperiment {
-        registered_utc: utc_input("/registered_utc", &input.registered_utc)?,
+        registered_utc: ledger.now(),
         ..input.clone()
     };
     let input = fitting("ExperimentRegistration", input)?;
@@ -147,10 +165,13 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
     if taken > 0 {
         return Err(LedgerError::CommandConflict);
     }
+    if let Some(candidate_id) = &input.candidate_id {
+        check_untried(tx, candidate_id)?;
+    }
     tx.execute(
         "INSERT INTO experiments (experiment_id, hypothesis, primary_outcome, margin, max_attempts, stopping_rule,
-             scorer_sha256, registered_utc, verdict)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+             scorer_sha256, registered_utc, verdict, candidate_id)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
         params![
             input.experiment_id,
             input.hypothesis,
@@ -160,12 +181,30 @@ pub fn register_in(tx: &Transaction<'_>, input: &NewExperiment) -> Result<NewExp
             input.stopping_rule,
             input.scorer_sha256,
             input.registered_utc,
-            input.verdict
+            input.verdict,
+            input.candidate_id
         ],
     )?;
     let scorer = [input.scorer_sha256.as_str()];
     blobs::refer(tx, "evidence", &input.experiment_id, scorer)?;
     Ok(input)
+}
+
+/// A trial belongs to a change that is still open and that has had none before. Whoever could declare a second one would go on until one
+/// of them is good by chance.
+fn check_untried(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    evolution::gate::open_on(tx, candidate_id)?;
+    let sql = "SELECT experiment_id FROM experiments WHERE candidate_id = ?1";
+    let known: Option<String> = tx
+        .query_row(sql, [candidate_id], |row| row.get(0))
+        .optional()?;
+    known.map_or(Ok(()), |experiment_id| {
+        Err(LedgerError::Refused {
+            code: "ERR_TRIAL_KNOWN",
+            rpc: -32002,
+            message: format!("{candidate_id} has had its trial, which is {experiment_id}"),
+        })
+    })
 }
 
 /// One look at tasks that nobody has seen: who looks, and at which batch.
@@ -177,6 +216,14 @@ pub struct Look {
     pub candidate_sha256: String,
     /// The batch of tasks.
     pub suite_sha256: String,
+}
+
+/// A look as it was counted, with the time of the ledger.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct KnownLook {
+    #[serde(flatten)]
+    pub look: Look,
+    pub asked_utc: String,
 }
 
 /// How often unseen tasks may be looked at. After more looks they are not unseen any more.
@@ -248,9 +295,9 @@ pub(crate) fn looks_on(
     connection: &Connection,
     experiment_id: &str,
     candidate_sha256: &str,
-) -> Result<Vec<Look>> {
+) -> Result<Vec<KnownLook>> {
     let mut statement = connection.prepare(
-        "SELECT experiment_id, split, candidate_sha256, coalesce(suite_sha256, '') FROM validation_queries
+        "SELECT experiment_id, split, candidate_sha256, coalesce(suite_sha256, ''), asked_utc FROM validation_queries
          WHERE candidate_sha256 = ?2 OR suite_sha256 IN
              (SELECT suite_sha256 FROM validation_queries WHERE experiment_id = ?1)
          ORDER BY query_id",
@@ -261,15 +308,20 @@ pub(crate) fn looks_on(
             row.get::<_, String>(1)?,
             row.get(2)?,
             row.get(3)?,
+            row.get(4)?,
         ))
     })?;
     rows.map(|row| {
-        let (experiment_id, split, candidate_sha256, suite_sha256) = row?;
-        Ok(Look {
-            experiment_id,
-            split: enum_of(&split)?,
-            candidate_sha256,
-            suite_sha256,
+        let (experiment_id, split, candidate_sha256, suite_sha256, asked_utc) = row?;
+        let split = enum_of(&split)?;
+        Ok(KnownLook {
+            look: Look {
+                experiment_id,
+                split,
+                candidate_sha256,
+                suite_sha256,
+            },
+            asked_utc,
         })
     })
     .collect()
@@ -280,7 +332,7 @@ pub(crate) fn registration_on(
     connection: &Connection,
     experiment_id: &str,
 ) -> Result<Option<NewExperiment>> {
-    let sql = "SELECT hypothesis, primary_outcome, margin, max_attempts, stopping_rule, scorer_sha256, registered_utc, verdict
+    let sql = "SELECT hypothesis, primary_outcome, margin, max_attempts, stopping_rule, scorer_sha256, registered_utc, verdict, candidate_id
                FROM experiments WHERE experiment_id = ?1";
     let found = connection
         .query_row(sql, [experiment_id], |row| {
@@ -294,6 +346,7 @@ pub(crate) fn registration_on(
                 scorer_sha256: row.get(5)?,
                 registered_utc: row.get(6)?,
                 verdict: row.get(7)?,
+                candidate_id: row.get(8)?,
             })
         })
         .optional()?;
@@ -304,36 +357,182 @@ pub(crate) fn registration_on(
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct KnownRun {
     pub arena_run_id: String,
-    pub started_utc: String,
+    /// When the ledger heard of it, by its own clock. `None` for a run from before it wrote that down.
+    pub told_utc: Option<String>,
     pub finished_utc: Option<String>,
     pub journal_sha256: Option<String>,
+    /// How many attempts the ledger was told of, and the digest of all of them in their order (`ArenaAttempt` of the contract). It hears
+    /// of each one before the next one begins, so a journal that somebody has cut off shows other ones.
+    pub results: i64,
+    pub results_sha256: String,
 }
 
 /// Every run that has begun for an experiment.
 pub(crate) fn runs_on(connection: &Connection, experiment_id: &str) -> Result<Vec<KnownRun>> {
     let mut statement = connection.prepare(
-        "SELECT arena_run_id, started_utc, finished_utc, journal_sha256 FROM arena_runs
+        "SELECT arena_run_id, told_utc, finished_utc, journal_sha256 FROM arena_runs
          WHERE experiment_id = ?1 ORDER BY arena_run_id",
     )?;
     let rows = statement.query_map([experiment_id], |row| {
         Ok(KnownRun {
             arena_run_id: row.get(0)?,
-            started_utc: row.get(1)?,
+            told_utc: row.get(1)?,
             finished_utc: row.get(2)?,
             journal_sha256: row.get(3)?,
+            results: 0,
+            results_sha256: String::new(),
+        })
+    })?;
+    let mut runs = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for run in &mut runs {
+        let told = results_on(connection, &run.arena_run_id)?;
+        run.results = i64::try_from(told.len())
+            .map_err(|_| LedgerError::Internal("too many results".into()))?;
+        run.results_sha256 = digest(&to_json(&told)?);
+    }
+    Ok(runs)
+}
+
+/// Every attempt that a run was told of, by its number.
+fn results_on(connection: &Connection, arena_run_id: &str) -> Result<Vec<NewResult>> {
+    let mut statement = connection.prepare(
+        "SELECT task_id, repetition, attempt, outcome, isolation, turns, tool_errors, wall_ms, evidence_sha256,
+             input_uncached_tokens, input_cached_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+         FROM arena_results WHERE arena_run_id = ?1 ORDER BY attempt",
+    )?;
+    let rows = statement.query_map([arena_run_id], |row| {
+        Ok(NewResult {
+            task_id: row.get(0)?,
+            repetition: row.get(1)?,
+            attempt: row.get(2)?,
+            outcome: row.get(3)?,
+            isolation: row.get(4)?,
+            turns: row.get(5)?,
+            tool_errors: row.get(6)?,
+            wall_ms: row.get(7)?,
+            evidence_sha256: row.get(8)?,
+            usage: Usage {
+                input_uncached_tokens: row.get(9)?,
+                input_cached_tokens: row.get(10)?,
+                cache_write_tokens: row.get(11)?,
+                output_tokens: row.get(12)?,
+                reasoning_tokens: row.get(13)?,
+                cost_usd: row.get(14)?,
+                cost_source: row.get(15)?,
+            },
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
 }
 
+/// A run as the lists show it: whose it is, and how many of its attempts have solved their task.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct RunRow {
+    pub arena_run_id: String,
+    pub experiment_id: Option<String>,
+    /// The change that it was the trial of, and the word of that trial.
+    pub candidate_id: Option<String>,
+    pub verdict: Option<String>,
+    pub purpose: String,
+    pub arm: String,
+    pub model_id: String,
+    pub suite_id: String,
+    pub started_utc: String,
+    pub finished_utc: Option<String>,
+    pub attempts: i64,
+    pub solved: i64,
+}
+
+/// One run with its report, in the words of whoever made it: the intervals and the noise are in there. Null before its end.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct RunReport {
+    pub run: RunRow,
+    pub report: Option<Value>,
+}
+
+const RUN_ROW: &str = "SELECT r.arena_run_id, r.experiment_id, e.candidate_id, e.verdict, r.purpose, r.arm, r.model_id, r.suite_id,
+        r.started_utc, r.finished_utc,
+        (SELECT count(*) FROM arena_results a WHERE a.arena_run_id = r.arena_run_id),
+        (SELECT count(*) FROM arena_results a WHERE a.arena_run_id = r.arena_run_id AND a.outcome = 'solved'), r.report_json
+    FROM arena_runs r LEFT JOIN experiments e ON e.experiment_id = r.experiment_id";
+
+fn run_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRow> {
+    Ok(RunRow {
+        arena_run_id: row.get(0)?,
+        experiment_id: row.get(1)?,
+        candidate_id: row.get(2)?,
+        verdict: row.get(3)?,
+        purpose: row.get(4)?,
+        arm: row.get(5)?,
+        model_id: row.get(6)?,
+        suite_id: row.get(7)?,
+        started_utc: row.get(8)?,
+        finished_utc: row.get(9)?,
+        attempts: row.get(10)?,
+        solved: row.get(11)?,
+    })
+}
+
+/// The runs of the arena, the newest first. The cursor is the last run of the page before.
+pub fn runs(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<RunRow>> {
+    let limit = check_limit(limit)?;
+    ledger.read(|connection| {
+        let from = match after {
+            Some(id) => Some(find_run(connection, id)?.0.started_utc),
+            None => None,
+        };
+        let sql = format!(
+            "{RUN_ROW} WHERE ?1 IS NULL OR (r.started_utc, r.arena_run_id) < (?1, ?2)
+             ORDER BY r.started_utc DESC, r.arena_run_id DESC LIMIT ?3"
+        );
+        let mut statement = connection.prepare(&sql)?;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut items = statement
+            .query_map(params![from, after, fetch], run_row)?
+            .collect::<rusqlite::Result<Vec<_>>>()?;
+        let is_more = items.len() > limit;
+        items.truncate(limit);
+        Ok(Page {
+            next_cursor: items
+                .last()
+                .filter(|_| is_more)
+                .map(|run| run.arena_run_id.clone()),
+            items,
+        })
+    })
+}
+
+/// One run with its report.
+pub fn run(ledger: &Ledger, arena_run_id: &str) -> Result<RunReport> {
+    let (run, report) = ledger.read(|connection| find_run(connection, arena_run_id))?;
+    let report = report.map(|text| parse_stored(&text)).transpose()?;
+    Ok(RunReport { run, report })
+}
+
+fn find_run(connection: &Connection, arena_run_id: &str) -> Result<(RunRow, Option<String>)> {
+    connection
+        .query_row(
+            &format!("{RUN_ROW} WHERE r.arena_run_id = ?1"),
+            [arena_run_id],
+            |row| Ok((run_row(row)?, row.get(12)?)),
+        )
+        .optional()?
+        .ok_or_else(|| LedgerError::NotFound(format!("arena run {arena_run_id}")))
+}
+
 /// Records an arena run with the attempts, the finish and the report that it has, all of it or nothing. A run that
 /// belongs to an experiment starts after the experiment was registered. The answer is the run as stored.
 pub fn record_run(ledger: &Ledger, input: &NewArenaRun) -> Result<NewArenaRun> {
-    ledger.write(|tx| record_run_in(tx, input))
+    ledger.write(|tx| record_run_in(ledger, tx, input))
 }
 
-/// The change of `record_run`, inside a transaction that the caller holds.
-pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewArenaRun> {
+/// The change of `record_run`, inside a transaction that the caller holds. The time at which the ledger hears of the run stands beside
+/// what the run says itself.
+pub fn record_run_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    input: &NewArenaRun,
+) -> Result<NewArenaRun> {
     let input = NewArenaRun {
         started_utc: utc_input("/started_utc", &input.started_utc)?,
         finished_utc: input
@@ -364,7 +563,7 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
             .optional()?;
         match registered {
             None => return Err(LedgerError::NotFound(format!("experiment {experiment}"))),
-            Some(time) if input.started_utc < time => {
+            Some(time) if is_before(&input.started_utc, &time) => {
                 return Err(LedgerError::ContractRule {
                     path: "/started_utc".into(),
                     message: "a run starts after its experiment is registered".into(),
@@ -375,8 +574,8 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
     }
     tx.execute(
         "INSERT INTO arena_runs (arena_run_id, experiment_id, purpose, arm, model_id, suite_id, suite_sha256,
-             settings_json, cache_state, started_utc, finished_utc, report_json)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+             settings_json, cache_state, started_utc, finished_utc, report_json, told_utc)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             input.arena_run_id,
             input.experiment_id,
@@ -389,7 +588,8 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
             input.cache_state,
             input.started_utc,
             input.finished_utc,
-            input.report.as_ref().map(canonical)
+            input.report.as_ref().map(canonical),
+            ledger.now()
         ],
     )?;
     let suite = [input.suite_sha256.as_str()];
@@ -408,6 +608,14 @@ pub fn record_run_in(tx: &Transaction<'_>, input: &NewArenaRun) -> Result<NewAre
         })?;
     }
     Ok(input)
+}
+
+/// The time of a run lies before a time of the ledger by more than two clocks differ.
+fn is_before(started: &str, registered: &str) -> bool {
+    match (utc_millis(started), utc_millis(registered)) {
+        (Some(started), Some(registered)) => started < registered - BESIDE_MS,
+        _ => true,
+    }
 }
 
 /// The end of a run that was recorded when it began.

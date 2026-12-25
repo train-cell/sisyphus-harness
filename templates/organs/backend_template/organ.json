@@ -1,0 +1,37 @@
+{
+  "organ_id": "backend-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο υπηρεσίας που δέχεται μόνο δύο μεθόδους και καθαρές διαδρομές (template: a backend route check)",
+  "kind": "backend",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 286,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Διακοπή της υπηρεσίας", "Διαγραφή του φακέλου της υπηρεσίας"],
+  "files": []
+}

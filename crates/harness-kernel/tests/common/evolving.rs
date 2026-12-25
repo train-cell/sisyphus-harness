@@ -10,8 +10,10 @@ use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
 use super::work::{moves, receipt, token_of, worker};
 use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
-use harness_ledger::evolution::{candidates, gate};
+use harness_ledger::evolution::{candidates, gate, rollout};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
+use harness_trust::approvals::{ApprovalKey, Approvals, MemoryApprovals, MemoryDevices};
+use harness_trust::secrets::{Cost, Secret, VaultStore};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -36,6 +38,9 @@ pub enum Task {
     Bad,
 }
 
+/// How many tokens a task needs with the versions that it has.
+pub type Uses = fn(&BTreeMap<String, String>) -> i64;
+
 pub struct Lab {
     pub home: Home,
     pub checkout: Checkout,
@@ -43,6 +48,8 @@ pub struct Lab {
     pub kernel: Kernel,
     pub system: Client,
     pub owner: Client,
+    /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
+    pub uses: Option<Uses>,
     moved_ms: i64,
     number: u32,
 }
@@ -71,6 +78,8 @@ impl Lab {
         std::fs::write(home.marker("clock"), "0").unwrap();
         std::fs::write(home.marker("passphrase"), "μόνο για δοκιμή, 24 letters").unwrap();
         super::owner_only(&home.marker("passphrase"));
+        // The key is there before the first kernel, in a vault that opens as fast as one may.
+        ApprovalKey::of(&vault_of(&home, Cost::LOWEST)).unwrap();
         let checkout = Checkout::sealed();
         let program = checkout.root.join("target/debug/harness-kernel");
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -84,6 +93,7 @@ impl Lab {
             kernel,
             system,
             owner,
+            uses: None,
             moved_ms: 0,
             number: 0,
         };
@@ -276,8 +286,47 @@ impl Lab {
         ok(&mut self.system, "promotion.propose", wish);
     }
 
-    /// The word of the gate, with this difference in success.
+    /// The word of the gate, with this difference in success and with the mark of this kernel.
     pub fn decide(&mut self, id: &str, word: &str, decides: &str, difference: f64) {
+        self.say(id, word, decides, difference);
+        self.mark(id);
+    }
+
+    /// The same by somebody who can write into the ledger and does not have the key of the kernel.
+    pub fn forge(&mut self, id: &str, word: &str, decides: &str) {
+        self.say(id, word, decides, 0.0);
+    }
+
+    /// The newest word about a change gets the mark that the kernel gives it.
+    pub fn mark(&self, id: &str) {
+        let ledger = self.ledger();
+        let (word, _) = rollout::word(&ledger, id).unwrap().unwrap();
+        let mark = self.marks().mark_change(&word).unwrap();
+        ledger
+            .write(|tx| rollout::mark_word_in(tx, id, &mark))
+            .unwrap();
+    }
+
+    /// The approvals of this home, with the key from its vault.
+    fn marks(&self) -> Approvals {
+        let key = ApprovalKey::of(&vault_of(&self.home, Cost::NORMAL)).unwrap();
+        Approvals::new(
+            Arc::new(MemoryApprovals::default()),
+            Arc::new(MemoryDevices::default()),
+            key,
+        )
+    }
+
+    /// Another word in the place of the newest one, as whole as somebody without the key can make it.
+    pub fn rewrite(&self, id: &str, said: &str) {
+        let sha256 = sha256(said.as_bytes());
+        self.raw(&format!("UPDATE gate_decisions SET decision_json = '{said}', decision_sha256 = '{sha256}' WHERE candidate_id = '{id}'"));
+        self.any_sql(&format!(
+            "UPDATE rollouts SET decision_sha256 = '{sha256}' WHERE candidate_id = '{id}'"
+        ));
+    }
+
+    fn say(&self, id: &str, word: &str, decides: &str, difference: f64) {
         let ledger = self.ledger();
         let candidate = candidates::get(&ledger, id).unwrap();
         let (state, code) = if word == "accept" {
@@ -398,6 +447,9 @@ impl Lab {
         let arms = self.arms(&run);
         let mut worker = worker(&self.home, &token);
         ok(&mut worker, "run.append_event", moves(&run, "running"));
+        if let Some(uses) = self.uses {
+            self.asks_a_model(&run, uses(&arms));
+        }
         Begun { run, arms, worker }
     }
 
@@ -411,6 +463,45 @@ impl Lab {
         let begun = self.begun(name, project);
         let how = task(&begun.arms);
         begun.ends(how)
+    }
+
+    /// A request to a model of this computer, which has no price.
+    pub fn asks_a_model(&mut self, run: &str, tokens: i64) {
+        let wish = json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+        let entry = ok(&mut self.system, "guards.reserve", wish);
+        let used = json!({"run_id": run, "lease_epoch": 0, "entry_id": entry["entry_id"], "outcome": "used", "tokens": tokens, "cost_usd": 0.0});
+        ok(&mut self.system, "guards.settle", used);
+    }
+
+    /// Asks for a trial of this part for this case, as the engine does.
+    pub fn trial(&mut self, case: &str, artifact: &str) -> Value {
+        let number = self.next();
+        let lock = json!({"kind": "artifact", "name": artifact});
+        let trial =
+            json!({"cluster_id": case, "artifact_id": artifact, "part": "growth", "run_id": NIGHT});
+        let owner = format!("engine-{number}");
+        let ask = json!({"command_id": format!("wants-{number}"), "locks": [lock], "owner": owner, "wait_ms": 0, "trial": trial});
+        let answer = self.system.call("guards.acquire_lock", ask);
+        self.system.call(
+            "guards.release_lock",
+            json!({"locks": [lock], "owner": owner}),
+        );
+        answer
+    }
+
+    /// A run of the engine below the one that asked for the trial, and what it uses.
+    pub fn compares(&mut self, run: &str, tokens: i64) {
+        let caps = json!({"max_tokens": 1_000});
+        let wish = contract(run, "sess-night", "/Users/example/project", caps);
+        let submitted = submit(
+            &mut self.system,
+            wish,
+            json!({"origin_id": "evolve_trial", "parent_run_id": NIGHT}),
+        );
+        let token = token_of(&json!({"result": submitted}));
+        let mut worker = worker(&self.home, &token);
+        ok(&mut worker, "run.append_event", moves(run, "running"));
+        self.asks_a_model(run, tokens);
     }
 
     /// Which version a run has of each part that is watched or tried now, by the change.
@@ -482,6 +573,13 @@ pub struct Went {
     pub arms: BTreeMap<String, String>,
 }
 
+/// The vault of a home. `cost` is the one of a new vault: one that is there keeps its own.
+fn vault_of(home: &Home, cost: Cost) -> VaultStore {
+    let passphrase = std::fs::read(home.marker("passphrase")).unwrap();
+    let place = home.path().join("secrets/vault.enc");
+    VaultStore::open_with(&place, &Secret::new(passphrase).unwrap(), cost).unwrap()
+}
+
 pub fn sha256(bytes: &[u8]) -> String {
     let digest = Sha256::digest(bytes);
     digest.iter().map(|byte| format!("{byte:02x}")).collect()
@@ -513,6 +611,21 @@ impl Lab {
     pub fn live_file(&self, artifact: &str) -> PathBuf {
         let part = self.home.path().join("store/artifacts").join(artifact);
         part.join("live/RULE.md")
+    }
+
+    /// The digest of the live files as somebody has left them.
+    pub fn edited(&mut self, artifact: &str) -> Value {
+        let ask = json!({"artifact_id": artifact});
+        let report = ok(&mut self.owner, "store.check_drift", ask);
+        assert_eq!(report["drifted"], true, "{report}");
+        report["live"].clone()
+    }
+
+    /// The copy of the edited file that the store has put aside.
+    pub fn edits_kept(&self, artifact: &str, edited: &Value) -> Option<String> {
+        let part = self.home.path().join("store/artifacts").join(artifact);
+        let copy = part.join("drift").join(edited.as_str().unwrap());
+        std::fs::read_to_string(copy.join("RULE.md")).ok()
     }
 
     pub fn raw(&self, sql: &str) {

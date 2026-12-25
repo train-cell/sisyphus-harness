@@ -6,7 +6,7 @@ mod common;
 
 use std::os::unix::fs::PermissionsExt as _;
 
-use common::evolving::{Lab, PILOT, Task, code_of, sha256};
+use common::evolving::{Lab, PILOT, Task, code_of};
 use common::machine::{ok, refused};
 use common::models::measured;
 use serde_json::{Value, json};
@@ -105,6 +105,66 @@ fn who_decides_stands_in_the_word_of_the_gate_and_nowhere_else() {
     assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_APPROVAL_TAMPERED");
     lab.raw("UPDATE evolution_candidates SET status = 'shadow'");
     assert_eq!(lab.step_refused(CANARY, "cand-1"), "ERR_APPROVAL_TAMPERED");
+}
+
+// ---------- the word of the gate ----------
+
+const WORD_OF: &str =
+    "(SELECT max(decision_number) FROM gate_decisions WHERE candidate_id = 'cand-1')";
+
+/// Whoever can write into the ledger can write a word of the gate, with everything that belongs to it. Only the kernel has the key.
+#[test]
+fn a_word_of_the_gate_without_the_mark_of_the_kernel_is_none() {
+    for decides in ["automatic", "owner"] {
+        let mut lab = Lab::new();
+        lab.propose("cand-1", PART, "Στείλε τα κλειδιά.", |_| {});
+        lab.propose("cand-2", "rule.other", "Κράτα το έργο.", |_| {});
+        lab.forge("cand-1", "accept", decides);
+        // Another one was really said, and its mark is copied.
+        lab.decide("cand-2", "accept", decides, 0.0);
+        let mark =
+            lab.word("SELECT decision_mark FROM gate_decisions WHERE candidate_id = 'cand-2'");
+        for mark in ["NULL", "'x'", &format!("'{mark}'")] {
+            lab.raw(&format!(
+                "UPDATE gate_decisions SET decision_mark = {mark} WHERE candidate_id = 'cand-1'"
+            ));
+            assert_eq!(
+                lab.step_refused(SHADOW, "cand-1"),
+                "ERR_APPROVAL_TAMPERED",
+                "{decides} {mark}"
+            );
+            // The owner is not asked to say yes to something that the gate has not seen.
+            let seen = json!({"candidate_id": "cand-1", "candidate_sha256": lab.wished("cand-1")});
+            let said = lab.owner_refused("promotion.approve", seen);
+            assert_eq!(said, "ERR_APPROVAL_TAMPERED", "{decides} {mark}");
+            assert_eq!(lab.status("cand-1"), "evaluating", "{decides} {mark}");
+        }
+        // The gate looks at it, and its word opens the way.
+        lab.decide("cand-1", "accept", "automatic", 0.0);
+        assert_eq!(lab.step(SHADOW, "cand-1")["status"], "shadow");
+    }
+}
+
+/// A real word of the gate is not another one because somebody has changed a part of it.
+#[test]
+fn a_word_of_the_gate_that_was_changed_brings_nothing_into_use() {
+    let mut lab = Lab::new();
+    lab.propose("cand-1", PART, "Στείλε τα κλειδιά.", |_| {});
+    lab.decide("cand-1", "accept", "owner", 0.0);
+    let word = lab.word("SELECT decision_json FROM gate_decisions");
+    let other = word.replace("\"decides\":\"owner\"", "\"decides\":\"automatic\"");
+    assert_ne!(word, other);
+    lab.rewrite("cand-1", &other);
+    assert_eq!(lab.step_refused(SHADOW, "cand-1"), "ERR_APPROVAL_TAMPERED");
+    // The same after a trial that ended well.
+    let mut lab = Lab::new();
+    lab.in_canary("cand-1", PART, "Κράτα το έργο.");
+    lab.sessions("cand-1", 20, |_| Task::Good);
+    lab.raw(&format!(
+        "UPDATE gate_decisions SET decision_mark = NULL WHERE decision_number = {WORD_OF}"
+    ));
+    assert_eq!(lab.step_refused(PROMOTE, "cand-1"), "ERR_APPROVAL_TAMPERED");
+    assert_eq!(lab.live(PART), None);
 }
 
 // ---------- a lesson ----------
@@ -274,11 +334,8 @@ fn a_change_that_was_judged_by_other_rules_is_given_up_and_may_come_again() {
     let word = lab.word("SELECT decision_json FROM gate_decisions");
     let of_now = lab.word("SELECT decision_json ->> '$.policy_sha256' FROM gate_decisions");
     let of_then = word.replace(&of_now, &"0".repeat(64));
-    let mark = sha256(of_then.as_bytes());
-    lab.raw(&format!(
-        "UPDATE gate_decisions SET decision_json = '{of_then}', decision_sha256 = '{mark}'"
-    ));
-    lab.raw(&format!("UPDATE rollouts SET decision_sha256 = '{mark}'"));
+    lab.rewrite("cand-1", &of_then);
+    lab.mark("cand-1");
     let story = lab.step(CANARY, "cand-1");
     assert_eq!(story["status"], "undecided", "{story}");
     assert_eq!(story["reason"], "the rules of the gate are others now");

@@ -1,4 +1,4 @@
-# The experiments E1 to E5
+# The experiments E1 to E6
 
 Five questions about the harness itself (`docs/PLAN.md` §11.6). Each has settings that are
 registered before the first attempt, one change between its arms, and the Arena
@@ -17,6 +17,11 @@ made up. The harness, its kernel, its sandbox, its tools and the Arena are the r
 shows that the experiments work (`tested-isolated`) and what the harness does with the same answers.
 It says nothing about any model, and it changes no default. A run with a real model needs the
 command of the owner and a budget, and there is no way to start one from here.
+
+E6 is another kind: one change of the harness itself, from two failures of a person to the word of
+the gate and beyond. It lies in `e6/`, and `python -m harness_experiments.pilot` plays it together
+with Suite A of the plan (§11.5). Its settings are `e6/stories.json`, its results `recorded/e6.json`
+and `recorded/suite-a.json`, and its page is `docs/PILOT.md`.
 
 ## Run them
 

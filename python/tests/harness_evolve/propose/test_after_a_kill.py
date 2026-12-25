@@ -7,13 +7,16 @@ import signal
 import subprocess
 import sys
 import textwrap
-from datetime import timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 import pytest
-from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.economics.amounts import Tokens
+from harness_evolve.observe.diagnose import CONTEXT_LOSS, WRONG_PROJECT
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
+from harness_evolve.propose.runs import run_of
+from harness_protocol.client import KernelError
 from tests.harness_evolve.propose.propose_support import (
     Desk,
     a_case,
@@ -100,7 +103,7 @@ def test_after_a_kill_the_same_call_goes_on_and_makes_nothing_twice(
         assert isinstance(again, Proposal), again
     assert len(desk.candidates()) == 1
     assert len(runs_of(desk)) == 2
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
     half = desk.home / "candidates"
     assert not half.exists() or not list(half.iterdir())
 
@@ -110,31 +113,63 @@ def test_a_trial_that_was_left_goes_on_with_the_numbers_with_which_it_began(desk
     before = runs_of(desk)
     # Two days later the same case has more and dearer tasks.
     desk.clock.advance(timedelta(days=2))
-    made = desk.propose(using(a_case(CONTEXT_LOSS, 5), 9_000))
+    made = desk.propose(using(a_case(CONTEXT_LOSS, 5), 40_000))
     assert isinstance(made, Proposal), made
     assert runs_of(desk) == before
     assert made.run_id in before
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)
 
 
-def test_a_trial_that_was_left_says_what_it_has_set_aside(desk: Desk) -> None:
-    killed(desk, "store.stage_candidate", "before", tokens=9_000)
+def test_a_trial_that_was_left_keeps_what_it_has_set_aside(desk: Desk) -> None:
+    killed(desk, "store.stage_candidate", "before", tokens=40_000)
     # Meanwhile the dear tasks are older than 30 days, and the case has cheap ones.
     made = desk.propose(a_case(CONTEXT_LOSS))
     assert isinstance(made, Proposal), made
-    assert held_tokens(desk) == (whole_comparison(9_000), 0)
-    assert made.kept["economics"]["trial_cost_tokens"] >= whole_comparison(9_000)
-    assert made.worth.costs.trial.tokens == whole_comparison(9_000)
+    assert held_tokens(desk) == (whole_comparison(40_000), 0)
+    # That is the most it can cost. What it probably costs is told from the tasks of now.
+    assert made.kept["economics"]["trial_cost_tokens"] == whole_comparison(1_000)
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(1_000))
+
+
+def _ends(desk: Desk) -> set[timedelta]:
+    """How long the runs of the trials still have."""
+    runs = [run_of(desk.system, run_id) for run_id in runs_of(desk)]
+    ends = {datetime.fromisoformat(run["contract"]["deadline_utc"]) for run in runs if run}
+    return {end - desk.clock.now() for end in ends}
+
+
+def test_a_trial_has_the_days_that_the_owner_gives_it(desk: Desk) -> None:
+    second = timedelta(seconds=1)
+    assert isinstance(desk.propose(a_case(CONTEXT_LOSS)), Proposal)
+    [lasts] = _ends(desk)
+    assert abs(lasts - timedelta(days=14)) < second
+    desk.limits(max_days=61)
+    with pytest.raises(KernelError, match=r"trials/max_days is a number from 1 to 60"):
+        desk.propose(a_case(WRONG_PROJECT))
+
+
+def test_a_trial_of_one_day_goes_on_too(desk: Desk) -> None:
+    """Less than a day is left right after it has begun. It goes on until half of its time is over,
+    and after that the next one begins with all of it."""
+    desk.limits(max_days=1)
+    killed(desk, "store.stage_candidate", "before")
+    before = runs_of(desk)
+    desk.clock.advance(timedelta(hours=11))
+    made = desk.propose(a_case(CONTEXT_LOSS))
+    assert isinstance(made, Proposal), made
+    assert runs_of(desk) == before
+    [lasts] = _ends(desk)
+    assert timedelta(hours=12) < lasts < timedelta(hours=13, minutes=1)
 
 
 def test_a_trial_whose_time_is_over_gives_its_money_back(desk: Desk) -> None:
     killed(desk, "guards.reserve", "after")
     left = list(runs_of(desk))
-    desk.clock.advance(timedelta(days=8))
+    desk.clock.advance(timedelta(days=15))
     made = desk.propose(a_case(CONTEXT_LOSS))
     assert isinstance(made, Proposal), made
     states = runs_of(desk)
     assert {run: states[run] for run in left} == dict.fromkeys(left, "cancelled")
     assert len(states) == 4
     # Only the trial that goes on holds something.
-    assert held_tokens(desk) == (whole_comparison(1_000), 0)
+    assert held_tokens(desk) == (whole_comparison(30_000), 0)

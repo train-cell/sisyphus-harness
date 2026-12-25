@@ -19,7 +19,7 @@ const TEMPLATE = "handoff-1";
 const HEADER = /^---\n[\s\S]*?\n---\n/u;
 
 /** A model has the same short name here and in `python/harness_evolve/propose/part.py`: its own can have signs that no part may have. */
-const shortName = (modelId: string): string =>
+export const shortName = (modelId: string): string =>
   createHash("sha256").update(modelId).digest("hex").slice(0, 24);
 export const policyId = (modelId: string): string => `context.for-${shortName(modelId)}`;
 export const ruleId = (modelId: string): string => `rule.for-${shortName(modelId)}`;

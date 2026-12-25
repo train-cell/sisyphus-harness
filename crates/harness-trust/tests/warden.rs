@@ -317,21 +317,24 @@ fn a_program_that_starts_itself_again_all_the_time_is_still_found() {
     assert!(fs::metadata(place.project.join("alive")).unwrap().len() > 1);
 }
 
-/// The same as fast as the system can, alone and in a small crowd.
+/// The same as fast as the system can, alone and in a small crowd. Each letter in the file stands for a hundred processes, and the
+/// command ends after a few hundred of each. It counts in its own process, because they leave no room for another one.
 #[test]
 fn the_fastest_change_of_processes_is_still_found() {
     for crowd in [1, 8] {
         let place = place();
+        let enough = 3 * crowd;
         let text = format!(
             "for i in $(seq {crowd}); do \"$1\" hop 20 alive </dev/null >/dev/null 2>&1 & done; wait
-             while [ ! -s alive ]; do sleep 0.01; done; sleep 0.2"
+             exec /usr/bin/perl -e 'select undef, undef, undef, 0.01 while (-s \"alive\" || 0) < {enough}'"
         );
         let start = Instant::now();
         let outcome = place.run(&text).unwrap();
         assert_eq!(outcome.end, End::Exited(0), "{outcome:?}");
         let size = || fs::metadata(place.project.join("alive")).unwrap().len();
         let at_the_end = size();
-        assert!(outcome.left_behind > 0 && at_the_end > 1);
+        assert!(outcome.left_behind > 0, "nobody was found: {outcome:?}");
+        assert!(at_the_end >= enough, "{at_the_end}");
         thread::sleep(Duration::from_millis(400));
         assert!(start.elapsed() < EARLY, "too slow to say who ended it");
         assert_eq!(size(), at_the_end, "one of {crowd} is still there");
@@ -561,7 +564,15 @@ fn a_new_kernel_does_not_disturb_a_warden_that_is_starting() {
     use std::sync::atomic::{AtomicBool, Ordering};
     let top = tempfile::tempdir().unwrap();
     let (is_over, looks) = (AtomicBool::new(false), top.path());
+    // The other thread ends also when something here is not as it should be.
+    struct Over<'a>(&'a AtomicBool);
+    impl Drop for Over<'_> {
+        fn drop(&mut self) {
+            self.0.store(true, Ordering::SeqCst);
+        }
+    }
     let refused = thread::scope(|scope| {
+        let _over = Over(&is_over);
         scope.spawn(|| {
             while !is_over.load(Ordering::SeqCst) {
                 end_left_runs(looks);
@@ -576,7 +587,6 @@ fn a_new_kernel_does_not_disturb_a_warden_that_is_starting() {
             assert!(folder.join("in/sign").exists());
             fs::remove_dir_all(folder).unwrap();
         }
-        is_over.store(true, Ordering::SeqCst);
         refused
     });
     assert_eq!(refused, 0);

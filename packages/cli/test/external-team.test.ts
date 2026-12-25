@@ -16,6 +16,7 @@ import {
   atTerminal,
   CHECK,
   GIVEN,
+  namesOnBranch,
   OURS,
   onBranch,
   REST,
@@ -223,28 +224,22 @@ describe("one line of the record has 64 KiB, and a part of our own agent", () =>
     const ran = await shop.cli(["run", "Δύο φάκελοι", ...ours], atTerminal());
     expect(ran.exit, ran.screen).toBe(0);
     const line = await boardLine(shop, before, "hand_in", "part-1");
-    expect(line?.files).toHaveLength(200);
+    // The first names are there, and git knows all of them.
+    expect((line?.files as string[] | undefined)?.length).toBeGreaterThan(100);
+    expect(namesOnBranch(shop, "one")).toHaveLength(200);
     expect(String(line?.answer).endsWith("τέλος")).toBe(true);
     expect(await boardLine(shop, before, "accept", "part-1")).toBeDefined();
     const [task] = await runsSince(shop, before);
     expect(longest(await eventsOf(shop, task?.run_id ?? ""))).toBeLessThan(LONGEST_LINE);
   });
 
-  it("with more names than that goes back, and its work stays on its branch", async () => {
-    const again = partOf("part-1", says(text("Πάλι.")), 2);
-    await shop.scene([
-      makes(600),
-      partOf("part-1", says(text("Έτοιμο."))),
-      ...OURS,
-      again,
-      ...REST,
-    ]);
+  it("with more names than that comes into the whole like any other", async () => {
+    await shop.scene([makes(600), partOf("part-1", says(text("Έτοιμο."))), ...OURS]);
     const before = (await runsIn(shop)).length;
     const ran = await shop.cli(["run", "Δύο φάκελοι", ...ours], atTerminal());
     expect(ran.exit, ran.screen).toBe(0);
-    expect((await boardLine(shop, before, "return", "part-1"))?.why).toContain(
-      "it has changed 600 files",
-    );
+    expect(await boardLine(shop, before, "accept", "part-1")).toBeDefined();
     expect(await boardLine(shop, before, "accept", "part-2")).toBeDefined();
+    expect(namesOnBranch(shop, "one")).toHaveLength(600);
   });
 });

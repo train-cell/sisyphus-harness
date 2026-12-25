@@ -215,6 +215,98 @@ fn archived_lists_the_archived_organs_only() {
     );
 }
 
+/// Appendix C, `POST /api/v1/organs/:id/{enable,disable}`. What the owner turned off is an archived organ that only `enable` brings back.
+#[test]
+fn what_is_turned_off_stays_off_until_it_is_turned_on() {
+    let env = Env::new();
+    let candidate = |name: &str, text: &[u8]| {
+        let folder = env.scratch(name);
+        let files = [part("a.txt", text), exec_part("run.sh", b"#!/bin/sh\n")];
+        let ring = TrustRing::Ring2b;
+        let manifest = write_candidate(&folder, "tool", ArtifactKind::Skill, ring, None, &files);
+        (folder, manifest)
+    };
+    let store = env.store();
+    let artifacts = &store.artifacts;
+    let (folder, manifest) = candidate("one", "ένα".as_bytes());
+    let version = artifacts.stage(&folder, &manifest).expect("stage");
+    artifacts.promote("tool", &version).expect("promote");
+    let before = tree_fingerprint(&artifact_dir(&env.root, "tool"));
+
+    let digest = artifacts.disable("tool").expect("off");
+    assert_eq!(artifacts.archived().expect("list"), ["tool"]);
+    assert!(artifacts.is_off("tool").expect("off"));
+    assert_eq!(artifacts.disable("tool").expect("off already"), digest);
+
+    // No other way back: neither a restore nor a new version.
+    let refused =
+        |answer: Result<String, harness_store::StoreError>| answer.expect_err("off").code();
+    assert_eq!(
+        refused(artifacts.restore("tool").map(|()| String::new())),
+        ErrorCode::InvalidTransition
+    );
+    assert_eq!(
+        refused(artifacts.check_restore("tool").map(|()| String::new())),
+        ErrorCode::InvalidTransition
+    );
+    let (folder, manifest) = candidate("two", b"two");
+    assert_eq!(
+        refused(artifacts.stage(&folder, &manifest)),
+        ErrorCode::InvalidTransition
+    );
+    assert_eq!(
+        refused(artifacts.promote("tool", &version).map(|_| String::new())),
+        ErrorCode::NotFound
+    );
+
+    artifacts.check_enable("tool").expect("may be turned on");
+    artifacts.enable("tool").expect("on");
+    assert_eq!(
+        tree_fingerprint(&artifact_dir(&env.root, "tool")),
+        before,
+        "the same bytes"
+    );
+    assert_eq!(artifacts.current("tool").expect("pointer"), Some(version));
+    assert!(!artifacts.is_off("tool").expect("on"));
+    assert_eq!(
+        artifacts.enable("tool").expect_err("it is on").code(),
+        ErrorCode::InvalidTransition
+    );
+
+    // One that was only put away is restored, and the owner may turn it off where it is.
+    let digest = artifacts.archive("tool").expect("archive");
+    assert_eq!(
+        artifacts.enable("tool").expect_err("never off").code(),
+        ErrorCode::InvalidTransition
+    );
+    assert_eq!(artifacts.disable("tool").expect("off"), digest);
+    artifacts.enable("tool").expect("on");
+    assert_eq!(
+        artifacts.disable("nobody").expect_err("no such one").code(),
+        ErrorCode::NotFound
+    );
+    assert_eq!(
+        artifacts.enable("nobody").expect_err("no such one").code(),
+        ErrorCode::NotFound
+    );
+}
+
+#[test]
+fn a_damaged_organ_is_not_turned_on() {
+    let env = Env::new();
+    let folder = env.scratch("one");
+    let files = [part("a.txt", b"one")];
+    let ring = TrustRing::Ring2b;
+    let manifest = write_candidate(&folder, "tool", ArtifactKind::Skill, ring, None, &files);
+    let artifacts = &env.store().artifacts;
+    artifacts.stage(&folder, &manifest).expect("stage");
+    artifacts.disable("tool").expect("off");
+    std::fs::write(env.root.join("archives/tool/more.txt"), b"x").expect("a file more");
+    let refused = artifacts.enable("tool").expect_err("not the same bytes");
+    assert_eq!(refused.code(), ErrorCode::ArtifactCorrupt);
+    assert!(artifacts.is_off("tool").expect("still off"));
+}
+
 /// The inventory of an archive lies beside the archived folders, so its name must be one that no artifact can have.
 #[test]
 fn the_inventory_of_one_archive_never_takes_the_place_of_another_artifact() {

@@ -324,6 +324,47 @@ fn a_part_that_goes_away_is_there_or_gone_after_each_kill() {
     }
 }
 
+/// The sign that an organ is off counts only beside its archive, so a cut leaves an organ that is put away or one that is on, and the same
+/// call ends it.
+#[test]
+fn an_organ_is_off_or_on_after_a_kill_and_the_same_call_ends_it() {
+    let mut env = Env::new();
+    let (v1, _) = stage_pair(&env, "tool-new");
+    env.store()
+        .artifacts
+        .promote("tool-new", &v1)
+        .expect("in use");
+    env.close();
+    let killed = run_probe(
+        &env.root,
+        "store.disable.after_archive",
+        &["disable", "tool-new"],
+    );
+    assert_eq!(killed, Some(SIGKILL));
+    env.reopen();
+    let artifacts = &env.store().artifacts;
+    assert_eq!(artifacts.archived().expect("list"), ["tool-new"]);
+    assert!(!artifacts.is_off("tool-new").expect("not yet"));
+    artifacts.disable("tool-new").expect("the same call");
+    assert!(artifacts.is_off("tool-new").expect("off"));
+
+    env.close();
+    let killed = run_probe(
+        &env.root,
+        "store.enable.after_restore",
+        &["enable", "tool-new"],
+    );
+    assert_eq!(killed, Some(SIGKILL));
+    env.reopen();
+    let artifacts = &env.store().artifacts;
+    assert_eq!(artifacts.current("tool-new").expect("pointer"), Some(v1));
+    assert!(!artifacts.is_off("tool-new").expect("on"));
+    // The sign that was left says nothing about the next archive.
+    artifacts.archive("tool-new").expect("put away");
+    assert!(!artifacts.is_off("tool-new").expect("only put away"));
+    artifacts.restore("tool-new").expect("back");
+}
+
 /// The grace period the kernel uses for blobs: two weeks.
 const GRACE: i64 = 14 * 24 * 60 * 60;
 /// The time of the first store in these tests (Unix seconds).

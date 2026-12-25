@@ -1,5 +1,5 @@
 """Changes that the gate has accepted, in a real kernel, and the work of a person with them. The
-word of the gate is written by the functions of the ledger itself (`exam-probe`), because a whole
+word of the gate is written by the function of the kernel itself (`word-probe`), because a whole
 trial has some thousand attempts. Everything after it is what the kernel does."""
 
 from __future__ import annotations
@@ -27,7 +27,7 @@ from tests.harness_evolve.observe.evolve_support import (
 )
 from tests.harness_evolve.propose.propose_support import Desk, a_case
 from tests.harness_memory.memory_support import PATIENCE_S
-from tests.harness_protocol.client_support import kernel_binary
+from tests.harness_protocol.client_support import keep_secrets, kernel_binary, passphrase_of
 
 SETTING = f"context.for-{of_model('small')}"
 RULE = f"rule.for-{of_model('small')}"
@@ -79,11 +79,11 @@ class Road:
             "policy_sha256": load_policy().sha256,
             "evidence_sha256": "ab" * 32,
         }
-        probe = kernel_binary().with_name("exam-probe")
-        ledger = self.desk.home / "state" / "ledger.sqlite"
+        probe = kernel_binary().with_name("word-probe")
+        home = self.desk.home
         with self.desk.work.lab.stopped():
             done = subprocess.run(
-                [str(probe), str(ledger), "decision"],
+                [str(probe), str(home), str(passphrase_of(home))],
                 input=json.dumps(said), capture_output=True, text=True,
                 timeout=PATIENCE_S, check=False,
             )  # fmt: skip
@@ -159,6 +159,10 @@ class Road:
 
 def a_road() -> Iterator[Road]:
     for work in a_work():
+        # The word of the gate and the yes of the owner have a mark. Its key has to outlive a stop.
+        keep_secrets(work.lab.home)
+        with work.lab.stopped():
+            pass
         work.switch(OBSERVE)
         work.switch(PROPOSE)
         desk = Desk(work)

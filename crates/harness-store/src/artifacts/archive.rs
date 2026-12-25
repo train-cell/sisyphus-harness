@@ -1,5 +1,8 @@
 //! Archive and restore of one artifact. The folder moves as it is; an inventory beside it lists every
 //! entry with its digest, length and mode, so that a restore can prove the bytes did not change.
+//!
+//! An organ that the owner turned off is an archived one with a sign beside it. Only `enable` brings it back: not the review of the skills,
+//! not a way back to an older state.
 
 use std::fs;
 use std::path::Path;
@@ -111,51 +114,108 @@ impl ArtifactStore {
     /// Moves an artifact folder to the archive and returns the digest of its inventory.
     /// Refused while a switch of the artifact is open.
     pub fn archive(&self, artifact_id: &str) -> Result<String, StoreError> {
-        check_id(artifact_id)?;
+        self.with_artifact(artifact_id, || self.archive_now(artifact_id))
+    }
+
+    fn archive_now(&self, artifact_id: &str) -> Result<String, StoreError> {
+        let source = self.artifact_dir(artifact_id);
+        if !source.is_dir() {
+            return Err(StoreError::new(ErrorCode::NotFound, "no such artifact"));
+        }
+        if !self.open_rows(artifact_id)?.is_empty() {
+            return Err(StoreError::new(
+                ErrorCode::ReconcileRequired,
+                "a switch of this artifact is still open; run recovery first",
+            ));
+        }
+        if fsx::exists_no_follow(&self.archived_dir(artifact_id)) {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact is already archived",
+            ));
+        }
+        make_dirs(self.archives_dir())?;
+        let inventory = inventory_of(&source)?;
+        let text = canonical_json(&inventory);
+        fsx::atomic_write(
+            &self.inventory_path(artifact_id),
+            text.as_bytes(),
+            PRIVATE_FILE,
+        )?;
+        // One that an `enable` left behind when it was cut off says nothing about this archive.
+        fsx::remove_file_if_exists(&self.off_path(artifact_id))?;
+        fs::rename(&source, self.archived_dir(artifact_id))?;
+        fsx::fsync_dir(self.archives_dir())?;
+        fsx::fsync_dir(&self.root)?;
+        Ok(canonical_sha256(&inventory))
+    }
+
+    /// Turns an organ off: it goes to the archive if it is not there, and stays until the owner turns it on. Returns the digest of its
+    /// inventory. One that is off already stays as it is.
+    pub fn disable(&self, artifact_id: &str) -> Result<String, StoreError> {
         self.with_artifact(artifact_id, || {
-            let source = self.artifact_dir(artifact_id);
-            if !source.is_dir() {
-                return Err(StoreError::new(ErrorCode::NotFound, "no such artifact"));
-            }
-            if !self.open_rows(artifact_id)?.is_empty() {
-                return Err(StoreError::new(
-                    ErrorCode::ReconcileRequired,
-                    "a switch of this artifact is still open; run recovery first",
-                ));
-            }
-            if fsx::exists_no_follow(&self.archived_dir(artifact_id)) {
-                return Err(StoreError::new(
-                    ErrorCode::InvalidTransition,
-                    "the artifact is already archived",
-                ));
-            }
-            make_dirs(self.archives_dir())?;
-            let inventory = inventory_of(&source)?;
-            let text = canonical_json(&inventory);
-            fsx::atomic_write(
-                &self.inventory_path(artifact_id),
-                text.as_bytes(),
-                PRIVATE_FILE,
-            )?;
-            fs::rename(&source, self.archived_dir(artifact_id))?;
-            fsx::fsync_dir(self.archives_dir())?;
-            fsx::fsync_dir(&self.root)?;
-            Ok(canonical_sha256(&inventory))
+            let digest = match self.organ_state(artifact_id)? {
+                OrganState::Archived { inventory_sha256 } => inventory_sha256,
+                _ => self.archive_now(artifact_id)?,
+            };
+            crate::fault::point("store.disable.after_archive");
+            fsx::atomic_write(&self.off_path(artifact_id), b"", PRIVATE_FILE)?;
+            Ok(digest)
         })
+    }
+
+    /// Whether the owner turned it off.
+    pub fn is_off(&self, artifact_id: &str) -> Result<bool, StoreError> {
+        check_id(artifact_id)?;
+        Ok(fsx::exists_no_follow(&self.archived_dir(artifact_id))
+            && fsx::exists_no_follow(&self.off_path(artifact_id)))
+    }
+
+    /// Turns an organ on again. The folder must match its inventory byte for byte.
+    pub fn enable(&self, artifact_id: &str) -> Result<(), StoreError> {
+        self.with_artifact(artifact_id, || {
+            self.enable_checks(artifact_id)?;
+            self.restore_now(artifact_id)?;
+            crate::fault::point("store.enable.after_restore");
+            fsx::remove_file_if_exists(&self.off_path(artifact_id))?;
+            fsx::fsync_dir(self.archives_dir())
+        })
+    }
+
+    /// The refusals of `enable`, for the kernel, before it writes the intent.
+    pub fn check_enable(&self, artifact_id: &str) -> Result<(), StoreError> {
+        self.with_artifact(artifact_id, || self.enable_checks(artifact_id))
+    }
+
+    fn enable_checks(&self, artifact_id: &str) -> Result<(), StoreError> {
+        self.archive_checks(artifact_id)?;
+        if self.is_off(artifact_id)? {
+            Ok(())
+        } else {
+            Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact was put away, not turned off; restore it",
+            ))
+        }
     }
 
     /// Moves an archived artifact back. The folder must match its inventory byte for byte.
     pub fn restore(&self, artifact_id: &str) -> Result<(), StoreError> {
-        check_id(artifact_id)?;
         self.with_artifact(artifact_id, || {
             self.restore_checks(artifact_id)?;
-            let archived = self.archived_dir(artifact_id);
-            fs::rename(&archived, self.artifact_dir(artifact_id))?;
-            fsx::fsync_dir(self.archives_dir())?;
-            fsx::fsync_dir(&self.root)?;
-            fsx::remove_file_if_exists(&self.inventory_path(artifact_id))?;
-            fsx::fsync_dir(self.archives_dir())
+            self.restore_now(artifact_id)
         })
+    }
+
+    fn restore_now(&self, artifact_id: &str) -> Result<(), StoreError> {
+        fs::rename(
+            self.archived_dir(artifact_id),
+            self.artifact_dir(artifact_id),
+        )?;
+        fsx::fsync_dir(self.archives_dir())?;
+        fsx::fsync_dir(&self.root)?;
+        fsx::remove_file_if_exists(&self.inventory_path(artifact_id))?;
+        fsx::fsync_dir(self.archives_dir())
     }
 
     /// The refusals of a restore, which come before its effect. The kernel calls this before it writes the intent
@@ -166,6 +226,17 @@ impl ArtifactStore {
     }
 
     fn restore_checks(&self, artifact_id: &str) -> Result<(), StoreError> {
+        if self.is_off(artifact_id)? {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the owner turned this off, so only the owner turns it on",
+            ));
+        }
+        self.archive_checks(artifact_id)
+    }
+
+    /// Whether what is in the archive is whole and has a place to go to.
+    fn archive_checks(&self, artifact_id: &str) -> Result<(), StoreError> {
         if fsx::exists_no_follow(&self.artifact_dir(artifact_id)) {
             return Err(StoreError::new(
                 ErrorCode::InvalidTransition,

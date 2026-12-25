@@ -9,8 +9,11 @@ use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
+use crate::left;
+use crate::word;
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
+use harness_ledger::evolution::accounts;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::candidates::{
@@ -18,7 +21,6 @@ use harness_ledger::evolution::candidates::{
 };
 use harness_ledger::evolution::gate as kept;
 use harness_ledger::evolution::goods::{self, Items};
-use harness_ledger::evolution::look::Look;
 use harness_ledger::evolution::proposals::{self, Proposal};
 use harness_ledger::evolution::rollout::{self, DecidedBy, Rollout, Story, Yes};
 use harness_ledger::{Connection, LedgerError, Space, Transaction, journal};
@@ -48,7 +50,7 @@ enum Checked {
     TooLate(&'static str),
 }
 
-fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
+pub fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
     LedgerError::Refused {
         code,
         rpc,
@@ -136,6 +138,20 @@ pub fn live_items(app: &App) -> Result<Items, KernelError> {
     Ok(items)
 }
 
+/// The same for whoever goes on without the parts of which nobody can say what is live. These are named beside the others.
+pub fn readable_items(app: &App) -> Result<(Items, Vec<String>), KernelError> {
+    let artifacts = &app.store.artifacts;
+    let (mut items, mut unreadable) = (Items::new(), Vec::new());
+    for id in artifacts.list()? {
+        match artifacts.current(&id) {
+            Ok(Some(sha256)) => drop(items.insert(id, sha256)),
+            Ok(None) => {}
+            Err(_) => unreadable.push(id),
+        }
+    }
+    Ok((items, unreadable))
+}
+
 impl<'a> Way<'a> {
     /// The caller holds `App::store_acts`, so no live version moves meanwhile.
     pub fn of(app: &'a App, candidate_id: &str) -> Result<Self, KernelError> {
@@ -219,6 +235,7 @@ impl<'a> Way<'a> {
             .guards
             .kill_switch
             .allows(part_of(&self.candidate))?;
+        self.check_word()?;
         let approvals = self.app.trust.approvals()?;
         let ledger = &self.app.ledger;
         let id = &self.candidate.candidate_id;
@@ -246,6 +263,7 @@ impl<'a> Way<'a> {
             Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::AwaitingApproval => return Ok(()),
             Status::Evaluating if !self.is_automatic()? => {
+                self.check_word()?;
                 let authors = proposals::get(ledger, id)?.authors;
                 return self.write(|tx| {
                     let level = lowest_in(tx, &authors, 0, ledger.now_ms())?;
@@ -316,7 +334,9 @@ impl<'a> Way<'a> {
         self.check_asked()?;
         if self.status() == Status::Canary {
             let rules = gate::rules()?;
-            let look = ledger.write_with(Space::Reserve, |tx| look_in(app, tx, id, rules))?;
+            let look = ledger.write_with(Space::Reserve, |tx| {
+                rollout::look_in(ledger, tx, id, &rules.watch)
+            })?;
             match look.verdict {
                 Verdict::RollBack => return Ok(()),
                 Verdict::Undecided => {
@@ -338,6 +358,8 @@ impl<'a> Way<'a> {
             if !self.is_lesson() {
                 self.check_day(tx, level)?;
             }
+            // Its canary has shown what it saves.
+            accounts::record_in(ledger, tx)?;
             // Before the first change of all: whatever comes, there is a way back to here.
             if goods::newest_on(tx)?.is_none() {
                 goods::keep_in(ledger, tx, goods::Why::First, &items, None)?;
@@ -376,6 +398,7 @@ impl<'a> Way<'a> {
     fn check(&self) -> Result<Checked, KernelError> {
         let app = self.app;
         let (ledger, candidate) = (&app.ledger, &self.candidate);
+        self.check_word()?;
         let is_automatic = self.is_automatic()?;
         app.guards.kill_switch.allows(part_of(candidate))?;
         if is_automatic {
@@ -389,6 +412,8 @@ impl<'a> Way<'a> {
         {
             return Ok(Checked::TooLate("the rules of the gate are others now"));
         }
+        // The live version says nothing about the world while a switch of the part is not at its end.
+        left::check_none(app, &candidate.artifact_id)?;
         let artifacts = &app.store.artifacts;
         let live = artifacts.current(&candidate.artifact_id)?;
         if live != candidate.baseline_sha256 {
@@ -429,6 +454,14 @@ impl<'a> Way<'a> {
             lowest_in(tx, &authors, needed, ledger.now_ms())
         })?;
         Ok(Checked::Yes(level))
+    }
+
+    /// The gate never sees a lesson, so a word about one is not asked for.
+    fn check_word(&self) -> Result<(), KernelError> {
+        if self.is_lesson() {
+            return Ok(());
+        }
+        word::check(self.app, &self.candidate.candidate_id)
     }
 
     /// A yes in the ledger counts only with the mark of this kernel, for this version and this word of the gate.
@@ -484,10 +517,23 @@ impl<'a> Way<'a> {
     }
 }
 
+/// How somebody takes a change back.
+#[derive(Clone, Copy)]
+pub struct Undo<'a> {
+    pub reason: &'a str,
+    /// The later changes of the same part go too.
+    pub with_later: bool,
+    /// The owner lets the files go that somebody has edited since. It is their digest, or `None` inside when they were deleted.
+    pub edited: Option<Option<&'a str>>,
+}
+
 /// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part stand on
 /// this one, so they go with it, and only when the caller has said so. It works from what the ledger knows in plain columns, because a record
 /// that does not read any more is one more reason to take a change back. It works on a full disk. The caller holds `App::store_acts`.
-pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<(), KernelError> {
+pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError> {
+    let Undo {
+        reason, with_later, ..
+    } = undo;
     let ledger = &app.ledger;
     let story = rollout::story(ledger, id)?;
     match story.status {
@@ -510,8 +556,12 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         ));
     }
     let (part, before) = (&story.artifact_id, story.before_sha256.as_deref());
-    // A file that a person has edited stays, and nothing is written down.
-    app.store.artifacts.check_change(part, before)?;
+    // A switch that was cut off leads nowhere any more. It can have been the way back of this very change.
+    if left::give_up(app, part)? {
+        return roll_back(app, id, undo);
+    }
+    proposals::check_reason(reason)?;
+    let live = live_before(app, part, before, undo.edited)?;
     ledger.write_with(Space::Reserve, |tx| {
         for later in &story.later {
             let why = format!("taken back together with {id}");
@@ -520,11 +570,42 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         rollout::intend_undo_in(tx, id, reason, before, None)
     })?;
     crate::fault::point("kernel.roll_back.before_switch");
+    if live.as_deref() == before {
+        return Ok(journal::follow(ledger, part, before, gate::watch())?);
+    }
     match before {
         Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
         None => app.store.artifacts.withdraw(part).map(drop)?,
     }
     Ok(())
+}
+
+/// The live version, when nothing speaks against a switch to `before`. A file that a person has edited stays, and nothing is written down.
+/// Only when the owner has seen these very files and lets them go, the store puts a copy of them aside and writes the live version anew.
+fn live_before(
+    app: &App,
+    part: &str,
+    before: Option<&str>,
+    edited: Option<Option<&str>>,
+) -> Result<Option<String>, KernelError> {
+    let store = &app.store.artifacts;
+    let drifted = match store.check_change(part, before) {
+        Err(error) if error.code() == ErrorCode::HumanDriftDetected => error,
+        done => return Ok(done?),
+    };
+    let Some(seen) = edited else {
+        return Err(drifted.into());
+    };
+    if store.check_drift(part)?.live.as_deref() != seen {
+        return Err(KernelError::new(
+            -32002,
+            "ERR_HUMAN_DRIFT_DETECTED",
+            "the files were edited once more, so look at them again",
+        ));
+    }
+    store.force_overwrite_drift(part)?;
+    crate::fault::point("kernel.roll_back.after_overwrite");
+    Ok(store.check_change(part, before)?)
 }
 
 fn wrong_step(from: Status, to: &str) -> KernelError {
@@ -558,29 +639,6 @@ pub const fn when(rules: &Rules) -> goods::When {
         days: rules.drift.days,
         most_lost: rules.drift.most_lost,
     }
-}
-
-/// Looks at the sessions of a canary, keeps what they show, and takes the change back when they speak against it.
-pub fn look_in(
-    app: &App,
-    tx: &Transaction<'_>,
-    candidate_id: &str,
-    rules: &Rules,
-) -> harness_ledger::Result<Look> {
-    let look = rollout::look_on(tx, candidate_id, &rules.watch)?;
-    rollout::keep_look_in(tx, candidate_id, &look)?;
-    if look.verdict == Verdict::RollBack {
-        let codes = look.triggers.iter().map(|one| one.code.as_str());
-        let codes: Vec<&str> = look
-            .safety
-            .iter()
-            .map(String::as_str)
-            .chain(codes)
-            .collect();
-        let reason = format!("the sessions with it were worse: {}", codes.join(", "));
-        rollout::take_back_in(&app.ledger, tx, candidate_id, &reason)?;
-    }
-    Ok(look)
 }
 
 /// What a change waits for, for whoever shows it.

@@ -18,6 +18,8 @@ pub const POINTS: &[&str] = &[
     "store.switch.after_live",
     "store.switch.after_replace",
     "store.switch.after_switched",
+    "store.disable.after_archive",
+    "store.enable.after_restore",
 ];
 
 /// Every fault point of this crate, in the order of the code.

@@ -275,13 +275,20 @@ class _Work:
         wrong = rules.faults_of(skill, self.lesson, start, self.private)
         if wrong:
             return _Round(tuple(wrong), None, written)
-        trial = run_trial(
-            place, self.suite, self.student, skill, repeat=self.limits.runs,
-            seed=self.limits.seed + number, with_bare=with_bare,
-            tokens=self.limits.tokens_per_attempt,
-        )  # fmt: skip
+        changed = MemoryFailure("ERR_DISTILL", "the examples were changed meanwhile")
+        try:
+            trial = run_trial(
+                place, self.suite, self.student, skill, repeat=self.limits.runs,
+                seed=self.limits.seed + number, with_bare=with_bare,
+                tokens=self.limits.tokens_per_attempt,
+            )  # fmt: skip
+        except MemoryFailure:
+            # The arena sees it first while it works, and speaks of its folder and not of them.
+            if load_suite(self.suite.root).digest != self.suite.digest:
+                raise changed from None
+            raise
         if trial.suite_sha256 != self.suite.digest:
-            raise MemoryFailure("ERR_DISTILL", "the examples were changed meanwhile")
+            raise changed
         return _Round(_faults(trial, known, self.private), trial, written)
 
     def _proposal(

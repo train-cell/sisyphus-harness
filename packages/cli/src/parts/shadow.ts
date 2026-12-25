@@ -3,7 +3,7 @@
  * known anyway: no model is asked a second time, and nothing that the run does depends on it. Only codes and numbers are written down.
  */
 import type { Room } from "@harness/context";
-import type { KernelClient, ServedVersion, ShadowChoice } from "@harness/protocol";
+import type { ContractTypes, KernelClient, ServedVersion, ShadowChoice } from "@harness/protocol";
 import type { Files } from "@harness/runtime";
 import type { PartShelf } from "./in-use.ts";
 import {
@@ -16,6 +16,9 @@ import {
   policyIn,
   ruleId,
 } from "./rules.ts";
+import { setOf, switchesId, switchesIn, withSwitches } from "./switches.ts";
+
+type FeatureFlag = ContractTypes["FeatureFlag"];
 
 /** What the kernel understands as "this version could not choose". */
 const NO_CHOICE = "error";
@@ -32,6 +35,11 @@ export interface ShadowsGiven {
   readonly runId: string;
   readonly projectId: string;
   readonly modelId: string;
+  /** The switches as they are stored, and as they count in this run. */
+  readonly flags: {
+    readonly stored: readonly FeatureFlag[];
+    readonly now: readonly FeatureFlag[];
+  };
 }
 
 /** The changes that are only watched and have something to choose in this run. */
@@ -55,11 +63,16 @@ export class Shadows {
     this.#watched = watched;
   }
 
-  /** Which lines would stand in the prompt, and when the conversation would be shortened. `policy` is the one of the run. */
+  /** Which lines would stand in the prompt, which switches would be on, and when the conversation would be shortened. `policy` is the one of the run. */
   async see(learned: Learned, policy: Policy, count: Count): Promise<void> {
-    const { modelId, projectId } = this.#given;
+    const { modelId, projectId, flags } = this.#given;
     for (const one of this.#watched) {
       const { artifact_id } = one.version;
+      if (artifact_id === switchesId(modelId))
+        await this.#try(one, "flags", async (files) => {
+          const then = withSwitches(flags.stored, modelId, switchesIn(files));
+          return [setOf(flags.now, modelId), setOf(then, modelId)];
+        });
       const isPolicy = artifact_id === policyId(modelId);
       if (!isPolicy && artifact_id !== ruleId(modelId) && !artifact_id.startsWith("rule.learned-"))
         continue;

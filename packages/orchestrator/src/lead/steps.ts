@@ -7,10 +7,6 @@ import { TaskOver } from "@harness/runtime";
 import type { Board } from "../board/board.ts";
 import type { StepResult } from "../board/state.ts";
 import type { Errand, Hands, Listening } from "../crew/hands.ts";
-import { endInLine } from "../text.ts";
-
-/** Plans are long, and the next run reads all of them. */
-const MOST_LETTERS = 60_000;
 
 export type Step = Omit<Errand, "run_id">;
 
@@ -49,9 +45,7 @@ export class Steps {
     const { board } = this.#options;
     const known = board.state.steps.get(key)?.result ?? null;
     if (known !== null) return known;
-    const result = await work();
-    await board.write({ change: "step_end", key, result });
-    return result;
+    return this.#keep(key, await work());
   }
 
   async #end(key: string, ended: Awaited<ReturnType<Hands["work"]>>): Promise<StepResult> {
@@ -60,12 +54,13 @@ export class Steps {
     if (outcome === "uncertain") throw new TaskOver("failed", "effect_unknown");
     const isDone = outcome === "done";
     const text = isDone ? answer : (why ?? "it has not done its work");
-    const result = {
-      ok: isDone,
-      text: endInLine(text, MOST_LETTERS, [key, session_id]),
-      session_id,
-    };
-    await this.#options.board.write({ change: "step_end", key, result });
-    return result;
+    return this.#keep(key, { ok: isDone, text, session_id });
+  }
+
+  /** Gives what is on the board, so whoever goes on after a crash works with the same words. */
+  async #keep(key: string, result: StepResult): Promise<StepResult> {
+    const { board } = this.#options;
+    await board.write({ change: "step_end", key, result });
+    return board.state.steps.get(key)?.result ?? result;
   }
 }

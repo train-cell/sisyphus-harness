@@ -6,12 +6,13 @@ Whether it is better is decided later, by the arena and the gate (`docs/guides/P
 
 ## Switches
 
-Both are off in a new profile. While one is off, nothing of it is asked and nothing is written.
+All are off in a new profile. While one is off, nothing of it is asked and nothing is written.
 
 | Flag | What it allows |
 |---|---|
 | `evolve.observe` | to read codes and numbers of tasks that have ended. No word of a conversation, a prompt or a file |
 | `evolve.propose` | to try the examples of a weakness, and to propose a change |
+| `evolve.radar` | to read the public release pages of six other agent programs once a day |
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
 
@@ -29,11 +30,15 @@ python -m harness_evolve <command> --app-home <folder>
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
 | `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `radar` | reads the release pages that are due today, and keeps idea cards of their news |
+| `ideas [--lang el]` | shows the idea cards |
+| `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
+| `flags --arm FILE` | tries which switches of the program help one model, and proposes them together (below) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
 | `drift --arm FILE` | compares all live versions with the last good state when that is due |
 
-Every answer is JSON. A command that was stopped goes on where it was when it is started again.
+Every answer is JSON, and `flags --text` writes for a person. A command that was stopped goes on where it was when it is started again.
 
 ## What a proposal is
 
@@ -50,8 +55,8 @@ time, and the way back. The kernel compares the two versions itself, so the cont
 - **A refused change does not come back**, also not in other letters, with another reason, or as a new part with another name. Its
   reason is shown to you, and a model that writes hears only that it was refused. The same idea in other words, or on top of a
   newer version, is another change: each case has three trials, each part has a day of rest, and the gate decides.
-- **The numbers of a proposal** are what the engine expects. The kernel checks what it can: the cost is at least what is set aside
-  and used, and nobody can say that a saving was measured. That the change is about something wrong, and so need not pay for
+- **The numbers of a proposal** are what the engine expects. The kernel checks what it can: the cost is at least what was used
+  already, and nobody can say that a saving was measured. That the change is about something wrong, and so need not pay for
   itself, stays a claim of the engine, and you see it there.
 - **The simplest thing goes first:** a setting, then a rule, then a skill. Fixed rules write the change. A model is asked only when
   they have nothing left, and only when it was measured (`bench model`) and has at least level 1. Its exact name stands in the proposal.
@@ -72,25 +77,121 @@ The answer has a code and a sentence.
 | `grow`, `learn` | a new part or a new skill would help, and those are made in another way |
 | `not_shown` | the weakness did not show again on the examples, so it is only watched |
 | `waits` | the change would cost more than it saves in 30 days. The missing number is named |
-| `rests` | three trials for one case, one trial of a part in 24 hours, or the trials of the day are used up |
+| `rests` | three trials for one case, one trial of a part in 24 hours, the trials of the day are used up, a month has cost more than it saved, or too many changes failed one after the other |
 | `queued` | the whole comparison does not fit into the budget of today, so nothing of it was begun |
 | `busy` | somebody else holds the part at this moment, or a change of it waits for a decision |
 | `held` | a part with lessons of yours was changed by hand, so it is left alone |
 | `level` | the model may not propose changes, or nobody knows exactly which one it was |
 | `refused` | the kernel said no: the same change was refused before, it asks for more rights, or the version in use has changed meanwhile |
 | `nothing_left` | no rule has another change for this case |
+| `nothing_found` | a search has ended without a better set of switches |
 | `unfit` | the text of the model or of the lesson does not fit: more than one change, private data, a new address, other letters than Greek and Latin, or no answer |
 
-The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day`. A comparison with a model
+The limits stand in `config/limits.json` under `trials`: `max_per_cluster`, `cooldown_hours`, `max_per_day` and `max_days`. A comparison with a model
 whose price nobody knows does not fit into a limit of money. A model on this computer costs none.
+
+## Which switches help a model
+
+What helps one model can hurt another one, so switches belong to a model. `flags` finds out which ones help, by trying:
+
+```bash
+python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
+```
+
+The arm is a program that does one task with `--parts {part}`, as for `prove` (`docs/guides/PROMOTION.md`). Its `model_id` is the exact
+name of the model. The tasks are the open ones of `evals/dev`, or those of `--suite`; at least five kinds of them are needed.
+
+1. Every switch is off, and each task is done three times. That shows what a task usually needs.
+2. Each switch is tried alone, in an order that nobody chooses (`--seed` gives another one). One that does nothing without another
+   one is tried together with it.
+3. Then two at a time, but none that has lost tasks and none that has changed nothing.
+4. Those that helped are taken away one after the other. One stays only when it is worse without it.
+5. The set that is left is compared with what is switched on for this model now.
+
+In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
+between runs of the same set, and a saving below 5 % does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
+change, and the gate tries it on hundreds of tasks that nobody has seen, like every other change.
+
+| Word | Meaning |
+|---|---|
+| helps | a solved task needs fewer tokens, and no task was lost for it |
+| solves more tasks | but it saves nothing. Whether that is worth it, you decide |
+| no difference | not more than two runs of the same differ |
+| harms | it loses tasks, or it needs more tokens for the same |
+| never changed anything | it was on, and it had nothing to do in any run. The program itself says that at the end of each run, and when one run did not say it, no switch gets this word |
+| no room in the budget | it was not tried |
+| you have decided | there is a row of yours for exactly this model. Nobody tries another setting |
+
+**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
+run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
+aside. A comparison begins only when all of it fits. A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
+more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
+`--only a,b` tries fewer of them.
+
+**What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it
+goes before your word for all models. `flags` in the command line shows it as "measured". It comes into use and goes back like every other change.
+
+**What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
+into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
+
+How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
+
+| Truth | Noise 20 % | Noise 50 % |
+|---|---|---|
+| nothing helps | found something: 0 | 0 |
+| one saves 35 % | found it: 60 | 59 |
+| one saves 20 % | 60 | 27 |
+| one saves 10 % | 42 | 1 |
+| two save 35 %, but only together | 57 | 50 |
+| one saves 35 % and loses one of the tasks | 0 | 0 |
 
 ## What it costs
 
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
 "unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days than the
-trial, the review and the upkeep cost. A whole trial has about 2,000 attempts, and all of them are set aside before the first one. What
-nobody has tried after seven days makes room for the next change, and may be proposed again. None of the cases that the engine finds
+trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
+nobody has tried after 14 days (`max_days`) makes room for the next change, and may be proposed again. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
 A proposal that cannot be read any more, because its row is damaged, is named by the kernel with its state. The others go on, and
 you can refuse it, so that its part is free again.
+
+## What it has cost, and what came of it
+
+`evolve costs` shows it, and the kernel works it out from its own records:
+
+- **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
+  of it or somebody stopped it.
+- **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
+  difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
+- **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
+- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known, and
+  otherwise in tokens. Work of a model on this computer is shown in tokens.
+
+When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
+itself**. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`, or when the last 30 days have saved more than
+they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
+later than its trial.
+
+Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has
+used; the first time it takes the largest task in which the weakness was seen. What is set aside is more: room for an ordinary task in each
+attempt. It leaves out what nobody could notice: more room for learned rules when all of them have room already, or other words in a skill
+while `skills.fitting` is off. In the engine dollars, tokens and minutes have a type of their own each, and only two amounts of the same
+kind have a sum.
+
+## Ideas from outside
+
+With `evolve.radar` on, the command `radar` reads the release pages of Claude Code, Codex, Antigravity, Pi, oh-my-pi and Hermes. Each page
+is read once a day, and only while the computer has nothing better to do. A page that did not answer is tried again after an hour. The
+list of the pages stands in `python/harness_evolve/radar/sources.py`. Nothing that a page says adds an address to it, a redirect to
+another site is refused, and the only thing that is sent is the name `harness-radar`.
+
+A release that names a part that the harness has too becomes an **idea card**: the address, the version, the licence and the first lines
+of the text. You get the five newest of each page at most, no versions for testers, and the number of what was left out.
+
+- **A card is text of a stranger.** It is shown in quotes, with every hidden sign made visible. Nothing in it is ever run, and it changes
+  no file, no switch and no right.
+- **The licence is the one of the project**, as a person has noted it from the project's own files. A line in the text of a release
+  gives none. `unknown` means: ideas only, no code.
+- **You decide what comes of it.** `propose --case C --arm FILE --idea I` tries a change for a weakness that your own work has shown. The
+  change comes from the case and never from the card. The card and the proposal name each other, and the card gets the same end.

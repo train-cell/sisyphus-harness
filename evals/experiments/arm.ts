@@ -1,7 +1,7 @@
 /**
- * One arm of an experiment (plan §11.6), for the Arena: `node evals/experiments/arm.ts EXPERIMENT ARM [--here FOLDER] [--prepared FOLDER]`, with
- * the words of the task on the standard input, in the work folder of an attempt. It starts a played model and a kernel of its own, sets the
- * program up as its owner would, and then runs the program itself. It knows neither the right answer nor the grader.
+ * One arm of an experiment (plan §11.6), for the Arena: `node evals/experiments/arm.ts EXPERIMENT ARM [--here FOLDER] [--prepared FOLDER]
+ * [--parts FOLDER]`, with the words of the task on the standard input, in the work folder of an attempt. It starts a played model and a kernel
+ * of its own, sets the program up as its owner would, and then runs the program itself. It knows neither the right answer nor the grader.
  *
  * Standard output is what the Arena reads: one line for each answer of the model with its counts, and the final text. The account of the
  * attempt is one line on the standard error, because a file in the work folder would be a change of the work.
@@ -23,7 +23,7 @@ for (const signal of ["SIGTERM", "SIGINT"] as const) process.on(signal, () => in
 const opened: (() => Promise<unknown>)[] = [];
 
 async function main(words: readonly string[]): Promise<void> {
-  const { experiment, arm, here, prepared } = typed(words);
+  const { experiment, arm, here, prepared, parts } = typed(words);
   const { env } = process;
   if (env.APP_HOME === undefined)
     throw new ExperimentError("ERR_ARM_USAGE", "an arm works only in an attempt of the Arena");
@@ -39,7 +39,7 @@ async function main(words: readonly string[]): Promise<void> {
   await switchOn(home, settings.arm.flags);
   const earlier = new Set(await runsOf(home.system));
   const place: Place = {
-    ...{ settings, task: recording.task, prompt, home, servers, opened },
+    ...{ settings, task: recording.task, prompt, home, servers, parts, opened },
     signal: interrupt.signal,
   };
   const done = await wayOf(settings.arm)(place, () => Math.round(performance.now() - began));
@@ -69,18 +69,25 @@ interface Typed {
   readonly here: string;
   /** The home with which every attempt begins, or null for an empty one. */
   readonly prepared: string | null;
+  /** The parts on trial, or null for the ones of the home. */
+  readonly parts: string | null;
 }
 
 function typed(words: readonly string[]): Typed {
   const { positionals, values } = parseArgs({
     args: [...words],
     allowPositionals: true,
-    options: { here: { type: "string", default: HERE }, prepared: { type: "string" } },
+    options: {
+      here: { type: "string", default: HERE },
+      prepared: { type: "string" },
+      parts: { type: "string" },
+    },
   });
   const [experiment, arm, ...rest] = positionals;
   if (experiment === undefined || arm === undefined || rest.length > 0)
     throw new ExperimentError("ERR_ARM_USAGE", "say the experiment and the arm");
-  return { experiment, arm, here: values.here, prepared: values.prepared ?? null };
+  const { here, prepared = null, parts = null } = values;
+  return { experiment, arm, here, prepared, parts };
 }
 
 /** Everything ends before the account is written, so its own time is in it too. */

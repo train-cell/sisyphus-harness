@@ -220,6 +220,15 @@ struct ImpactAsk {
     #[serde(default)]
     symbols: Vec<String>,
     hops: u8,
+    /// What these files had before a change. Whoever used something that the change took away is found only by it.
+    #[serde(default)]
+    before: Vec<EarlierText>,
+}
+
+#[derive(Debug, Serialize, Deserialize)]
+struct EarlierText {
+    path: String,
+    text: String,
 }
 
 /// `codeidx.impact`: who uses these files and symbols, over one or two hops, and which tests.
@@ -227,8 +236,9 @@ pub fn impact(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
     let wish: ImpactAsk = decode(params)?;
     let judge = judge(context, &wish.run_id)?;
     allow(&judge.0, "fs_read", "read", ".")?;
-    let question =
-        json!({"op": "impact", "paths": wish.paths, "symbols": wish.symbols, "hops": wish.hops});
+    let question = json!({
+        "op": "impact", "paths": wish.paths, "symbols": wish.symbols, "hops": wish.hops, "before": wish.before,
+    });
     ask(context, &judge, &question)
 }
 

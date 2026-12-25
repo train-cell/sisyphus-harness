@@ -437,12 +437,55 @@ const secretRef = object<SecretRef>({
   name: str,
 });
 
+/** A webhook as it came, for the kernel to say whether it is signed. The secret stays there. */
+export interface SignedWebhook {
+  /** The name of the secret, never its value. */
+  readonly name: string;
+  readonly id: string;
+  /** Seconds since 1970, in the digits of the sender. */
+  readonly timestamp: string;
+  readonly body_base64: string;
+  readonly signatures: string;
+}
+
+const signedWebhook = object<SignedWebhook>({
+  name: str,
+  id: str,
+  timestamp: str,
+  body_base64: str,
+  signatures: str,
+});
+
+export interface WebhookAnswer {
+  readonly is_valid: boolean;
+}
+
+const webhookAnswer = object<WebhookAnswer>({
+  is_valid: bool,
+});
+
+/** A text on its way out. The answer has `***` where a stored secret of the owner was. */
+export interface PlainText {
+  readonly text: string;
+}
+
+const plainText = object<PlainText>({ text: str });
+
+export interface PairedDevices {
+  readonly devices: PairedDevice[];
+}
+
+const pairedDevices = object<PairedDevices>({
+  devices: list(pairedDevice),
+});
+
 export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
   "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
+  "trust.device_list": { params: NoParams; result: PairedDevices };
   "trust.device_pair": { params: DevicePairing; result: DevicePaired };
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
@@ -452,6 +495,8 @@ export interface TrustMethods {
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
+  "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
+  "trust.redact": { params: PlainText; result: PlainText };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -494,6 +539,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "PathRef", result: "Ring0Answer" },
     params: pathRef,
     result: ring0Answer,
+  },
+  "trust.device_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "PairedDevices" },
+    params: object<NoParams>({}),
+    result: pairedDevices,
   },
   "trust.device_pair": {
     principals: OWNER_SYSTEM,
@@ -566,5 +619,21 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SecretRef", result: "SecretState" },
     params: secretRef,
     result: secretState,
+  },
+  "trust.webhook_verify": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "SignedWebhook", result: "WebhookAnswer" },
+    params: signedWebhook,
+    result: webhookAnswer,
+  },
+  "trust.redact": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PlainText", result: "PlainText" },
+    params: plainText,
+    result: plainText,
   },
 };

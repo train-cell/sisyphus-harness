@@ -13,6 +13,10 @@ import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
 import { flags, flagsSet } from "./commands/flags.ts";
 import { fork } from "./commands/fork.ts";
+import { gateway } from "./commands/gateway.ts";
+import { gatewayHook, gatewayHooks, gatewayUnhook } from "./commands/gateway-hooks.ts";
+import { gatewayAnswer, gatewayQuestions } from "./commands/gateway-questions.ts";
+import { gatewayRevoke, gatewayToken, gatewayTokens } from "./commands/gateway-tokens.ts";
 import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
@@ -20,6 +24,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rollback } from "./commands/rollback.ts";
@@ -54,6 +59,15 @@ export const COMMANDS: readonly Command[] = [
   external,
   externalOn,
   externalOff,
+  gateway,
+  gatewayToken,
+  gatewayTokens,
+  gatewayRevoke,
+  gatewayHook,
+  gatewayHooks,
+  gatewayUnhook,
+  gatewayQuestions,
+  gatewayAnswer,
   flags,
   flagsSet,
   learn,
@@ -75,6 +89,7 @@ export const COMMANDS: readonly Command[] = [
   ...EVOLVING,
   evalCompare,
   evalExperiment,
+  evalPilot,
   doctor,
   demo,
   workOn,

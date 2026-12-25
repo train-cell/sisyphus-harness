@@ -4,7 +4,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
-import { textOf } from "../arguments.ts";
+import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
@@ -12,6 +12,7 @@ import { fit, wrapped } from "../show/look.ts";
 import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
 import {
+  type AnyChange,
   aboutOf,
   allChanges,
   changeOf,
@@ -22,10 +23,11 @@ import {
   standingOf,
   whatOf,
 } from "./changes.ts";
+import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
-import { takeBack, undoOf, undoText } from "./undo.ts";
+import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
@@ -38,27 +40,41 @@ const wordsFor = ({ io }: Invocation): Words => wordsIn(languageOf(io.env));
 export const undo: Command = {
   name: "undo",
   places: ["CHANGE"],
-  options: { ...YES, reason: { type: "string" } },
+  options: {
+    ...YES,
+    reason: { type: "string" },
+    "force-overwrite-drift": { type: "boolean" },
+  },
   summary: "take back a change that the harness has made in itself",
   help: `${CHANGE}
   --reason WORDS  why, for the record
 ${YES_HELP}
+  --force-overwrite-drift
+                  write over files of this part that you have edited. A copy of them stays, and you see where
 Changes that came later and stand on it go with it, and you see them first. A file that you have edited is not written over.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
     const change = await findChange(owner, given.places[0] ?? "", words, ["promoted", "canary"]);
-    const wish = await undoOf(owner, change, words);
+    const letsEditsGo = given.options["force-overwrite-drift"] === true;
+    const wish = await undoOf(owner, change, words, letsEditsGo);
     const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
     await mustAgree(invocation, undoText(wish, words, look), question, words);
     const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"), words);
     if (isEdited) {
-      output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
+      output.result({ ...story, is_edited: true }, () =>
+        [look.bad(`✗ ${words.edited}`), words.sayEditsGo(shortChange(idOf(change)))].join("\n"),
+      );
       return EXIT.reconcile;
     }
-    output.result(story, () =>
-      [look.good(fit(words.undone(whatOf(change, words)), look.width)), words.undoneNow].join("\n"),
+    const copy = copyOf(kernel.appHome, wish);
+    output.result({ ...story, ...(copy === null ? {} : { copy_of_edits: copy }) }, () =>
+      [
+        look.good(fit(words.undone(whatOf(change, words)), look.width)),
+        words.undoneNow,
+        ...(copy === null ? [] : [words.editsAre(copy)]),
+      ].join("\n"),
     );
     return EXIT.success;
   },
@@ -188,6 +204,7 @@ export const evolve: Command = {
   ${BRAND.command} evolve auto on | off     whether harmless changes that passed every test come into use without your yes (off)
   ${BRAND.command} evolve show CHANGE       what a change does and how it was tested
   ${BRAND.command} evolve approve CHANGE    say yes, or no with: evolve reject CHANGE
+  ${BRAND.command} evolve costs             what it has spent on that, and what it saves
   ${BRAND.command} undo CHANGE              take it back
   ${BRAND.command} restore --last-good      bring everything back to the last good state`,
   async run(invocation) {
@@ -280,6 +297,54 @@ A model that is stopped for itself has to be named.`,
   },
 };
 
+const TRIALS = 10;
+const MOST_TRIALS = 200;
+
+export const evolveCosts: Command = {
+  name: "evolve costs",
+  places: [],
+  options: { limit: { type: "string" } },
+  summary: "what the harness has spent on changing itself, and what that saves",
+  help: `  --limit N       so many of its trials, the newest first (${TRIALS})
+A saving is what the conversations with the new version surely used less, for each task. As long as it can be chance it is 0.
+After a month that has cost more than it saved, no trial begins by itself until you say so (${BRAND.command} evolve go-on).`,
+  async run(invocation) {
+    const { given, io, output, kernel, look } = invocation;
+    const limit = numberOf(given, "limit") ?? TRIALS;
+    if (limit < 1 || limit > MOST_TRIALS) throw new UsageError(`--limit takes 1 to ${MOST_TRIALS}`);
+    const system = await kernel.system();
+    const told = await system.call("promotion.accounts", { limit });
+    const ids = new Set(told.accounts.map((one) => one.candidate_id));
+    const changes: AnyChange[] = [];
+    for await (const one of allChanges(system)) {
+      if (ids.has(idOf(one))) changes.push(one);
+      if (changes.length === ids.size) break;
+    }
+    output.result(told, () => accountsText(told, changes, languageOf(io.env), look));
+    return EXIT.success;
+  },
+};
+
+export const evolveGoOn: Command = {
+  name: "evolve go-on",
+  places: ["CASE?"],
+  options: {},
+  summary: "let the harness try changes again after a month that did not pay",
+  help: `With the ID of a CASE only that one gets a trial, once, and the pause stays for the rest.`,
+  async run(invocation) {
+    const { given, output, kernel, look } = invocation;
+    const words = wordsFor(invocation);
+    const cluster_id = given.places[0] ?? null;
+    const owner = await kernel.owner();
+    const done = await owner.call("promotion.go_on", { command_id: randomUUID(), cluster_id });
+    output.result(done, () => {
+      if (cluster_id !== null) return look.good(words.mayTryOne(cluster_id));
+      return done.ended === null ? words.notPaused : look.good(words.mayTry);
+    });
+    return EXIT.success;
+  },
+};
+
 export const EVOLVING: readonly Command[] = [
   undo,
   restore,
@@ -292,6 +357,8 @@ export const EVOLVING: readonly Command[] = [
   evolveReject,
   evolveKeep,
   evolveRelease,
+  evolveCosts,
+  evolveGoOn,
 ];
 
 /** For `history`: the newest ones. */

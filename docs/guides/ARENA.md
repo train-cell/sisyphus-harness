@@ -151,7 +151,8 @@ missing, or that the system refuses to run, is the fault of the arms file: `cras
 When the machine gives up after the arm has started, the attempt is kept as `crashed` and
 `interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
 itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
-or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when more than 256 MiB
+or filled the disk (`ERR_DISK_LOW`) does not run again. Then `ps` cannot start either, so the runner
+asks the system itself who belongs to the arm, makes all of them stand still, and stops them. It filled the disk when more than 256 MiB
 lie in its own folders or become free with its end (files that it removed while they were open). A
 disk that is full for another reason is not its doing. The same rule tells whether judged code
 filled the disk of the grader (`ERR_JUDGED_DISK`).

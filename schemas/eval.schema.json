@@ -210,14 +210,54 @@
       ],
       "additionalProperties": false
     },
+    "ConformanceFailure": {
+      "type": "object",
+      "description": "One check that a plugin did not pass.",
+      "properties": {
+        "check_id": {
+          "type": "string",
+          "description": "Name of the check, for example negative_battery.",
+          "maxLength": 32,
+          "minLength": 1,
+          "pattern": "^[a-z][a-z0-9_]*$"
+        },
+        "code": {
+          "type": "string",
+          "description": "The rule that refused it. Left out when the check failed without one.",
+          "maxLength": 64,
+          "minLength": 5,
+          "pattern": "^ERR_[A-Z0-9_]+$"
+        },
+        "detail": {
+          "type": "string",
+          "description": "The reason in plain words, with names of files and cases and never their content.",
+          "maxLength": 1000,
+          "minLength": 1
+        }
+      },
+      "required": ["check_id", "detail"],
+      "additionalProperties": false
+    },
     "ConformanceReceipt": {
       "type": "object",
-      "description": "Receipt of the conformance checks of an organ version.",
+      "description": "What the kit for plugins has found about one version. Only the kernel writes it: it lays out the version from its own store and starts the kit of its own installation.",
       "properties": {
         "receipt_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
         },
+        "candidate_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
+        "candidate_sha256": {
+          "description": "The version that was checked. The receipt says nothing about another one.",
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
+        "kit_sha256": {
+          "description": "The files of the kit. A receipt of another kit does not count any more.",
+          "$ref": "rpc.schema.json#/$defs/Sha256"
+        },
         "organ_id": {
+          "description": "What the plugin says about itself. This and the three members below are left out when nobody could read its organ.json.",
           "$ref": "rpc.schema.json#/$defs/Id"
         },
         "organ_kind": {
@@ -241,9 +281,29 @@
           "minimum": 0,
           "maximum": 10000
         },
+        "negative_total": {
+          "type": "integer",
+          "description": "Number of different inputs that the plugin has to refuse and that a program which does nothing would not refuse in the same way.",
+          "minimum": 0,
+          "maximum": 10000
+        },
+        "negative_refused": {
+          "type": "integer",
+          "description": "How many of them it has refused with the code that it promised.",
+          "minimum": 0,
+          "maximum": 10000
+        },
         "passed": {
           "type": "boolean",
           "description": "True only when every check passed."
+        },
+        "failed": {
+          "type": "array",
+          "description": "The checks that did not pass, in the order in which they ran.",
+          "items": {
+            "$ref": "#/$defs/ConformanceFailure"
+          },
+          "maxItems": 64
         },
         "checked_utc": {
           "$ref": "rpc.schema.json#/$defs/UtcTime"
@@ -251,13 +311,15 @@
       },
       "required": [
         "receipt_id",
-        "organ_id",
-        "organ_kind",
-        "version",
-        "manifest_sha256",
+        "candidate_id",
+        "candidate_sha256",
+        "kit_sha256",
         "checks_total",
         "checks_passed",
+        "negative_total",
+        "negative_refused",
         "passed",
+        "failed",
         "checked_utc"
       ],
       "additionalProperties": false
@@ -335,10 +397,14 @@
         },
         "value": {
           "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
           "description": "The number that decided, or null when none did."
         },
         "needed": {
           "type": ["number", "null"],
+          "minimum": -1000000000,
+          "maximum": 1000000000,
           "description": "What it was compared with, or null."
         }
       },

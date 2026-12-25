@@ -270,21 +270,27 @@ describe("whatever ends it", () => {
     await killed.sees("no run yet");
     killed.type("Make the file x", KEY.enter);
     await asks(killed);
+    // As long as the first one lives, nobody else gets its run.
+    const beside = start({ columns: 80 });
+    await beside.sees(/1 run has not ended: Make the file x/);
+    beside.type("/resume", KEY.enter);
+    await beside.sees(/somebody works on this run already. Follow it with: \/watch/);
     killed.signal("SIGKILL");
     await killed.ended;
     const at = start({ columns: 80 });
     await at.sees(/1 question waits for you.*1 run has not ended: Make the file x/);
     at.save("killed");
-    // For some seconds the kernel thinks that the program is only slow. On a busy computer they are over before the new one is there.
-    const isTaken = /somebody works on this run already. Follow it with: \/watch/;
-    const isFree = /an old question is closed with a no/;
-    at.type("/resume", KEY.enter);
-    await at.sees(new RegExp(`${isTaken.source}|${isFree.source}`));
-    if (isTaken.test(at.text.replace(/\s+/g, " "))) {
-      await pause(5_500);
+    // For some seconds the kernel thinks that the program is only slow. How many of them the start has taken depends on the computer.
+    const [closed, tooEarly] = [
+      "an old question is closed with a no",
+      "somebody works on this run",
+    ];
+    for (let tries = 1; tries <= 20 && !at.text.includes(closed); tries += 1) {
       at.type("/resume", KEY.enter);
+      await at.sees(new RegExp(`${closed}|(?:${tooEarly}.*){${tries}}`));
+      if (!at.text.includes(closed)) await pause(1_000);
     }
-    await at.sees(isFree);
+    await at.sees(closed);
     await at.sees("It was not done.");
     await at.sees("succeeded");
     at.save("killed-resumed");

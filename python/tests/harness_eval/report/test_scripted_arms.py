@@ -4,7 +4,6 @@ real graders. What an arm should do is worked out from its script; what it did i
 from __future__ import annotations
 
 import importlib.util
-import io
 import json
 import shutil
 import subprocess
@@ -84,20 +83,23 @@ def files(folder: Path) -> dict[str, bytes]:
 def test_the_work_is_the_known_answer_of_the_task(
     arm: str,
     tmp_path: Path,
-    monkeypatch: pytest.MonkeyPatch,
-    capsys: pytest.CaptureFixture[str],
 ) -> None:
-    module, solved = script(), solved_by(arm)
+    solved = solved_by(arm)
     bases = set()
     for suite in SUITES:
         for folder in sorted((suite / "tasks").iterdir()):
             task = load_task(folder)
             work = tmp_path / task.id
             copy_start(task, work)
-            monkeypatch.chdir(work)
-            monkeypatch.setattr(sys, "stdin", io.StringIO(task.prompt))
-            assert module.main(arm, suite) == 0
-            text = json.loads(capsys.readouterr().out.splitlines()[-1])["final_text"]
+            done = subprocess.run(
+                [sys.executable, str(ARMS / "scripted.py"), arm, str(suite)],
+                cwd=work,
+                input=task.prompt,
+                capture_output=True,
+                text=True,
+                check=True,
+            )
+            text = json.loads(done.stdout.splitlines()[-1])["final_text"]
             left = files(work)
             known = [task.good] if task.id in solved else list(task.bad)
             for answer in known:

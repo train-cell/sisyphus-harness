@@ -54,8 +54,9 @@ export class Workshop {
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
   }
 
-  static async open(): Promise<Workshop> {
-    return new Workshop(await kernelHome());
+  /** `keepsSecrets` is for a scene with a word of the gate (`Changes`): its mark needs the key of the kernel. */
+  static async open(options: { readonly keepsSecrets?: boolean } = {}): Promise<Workshop> {
+    return new Workshop(await kernelHome(options));
   }
 
   async close(): Promise<void> {

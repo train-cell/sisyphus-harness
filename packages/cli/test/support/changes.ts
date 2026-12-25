@@ -1,9 +1,8 @@
 /**
  * Changes of the harness itself, in the real kernel of a workshop: proposed, accepted, watched and in use. One thing comes from the test and
- * not from its real maker: the word of the gate, because a whole trial has some thousand attempts. The functions of the ledger write it down
- * (`exam-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
+ * not from its real maker: the word of the gate, because a whole trial has some thousand attempts. The function of the kernel writes it down
+ * (`word-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
  */
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,15 +14,17 @@ import {
   type MethodParams,
   Token,
 } from "@harness/protocol";
-import { kernelBinary } from "../../../protocol/test/client/support/real-kernel.ts";
-import { contractOf } from "../../../runtime/test/support/task.ts";
+import { probeWord } from "../../../protocol/test/client/support/real-kernel.ts";
+import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
+import { switchesId } from "../../src/parts/switches.ts";
 import type { Workshop } from "./workshop.ts";
 
 const RULES = readFileSync(new URL("../../../../policy/promotion.json", import.meta.url));
 export const MODEL = "replay-model";
 export const SETTING = policyId(MODEL);
 export const RULE = ruleId(MODEL);
+export const SWITCHES = switchesId(MODEL);
 const NIGHT = "run-night";
 
 export type Texts = Readonly<Record<string, string>>;
@@ -34,6 +35,13 @@ export const settingOf = (trigger_ratio: number, procedural_allowance_tokens: nu
     trigger_ratio,
     template_id: "handoff-1",
     procedural_allowance_tokens,
+  }),
+});
+/** What a measurement has found for a model, as the flag lab writes it. */
+export const switchesOf = (isOn: Readonly<Record<string, boolean>>, model = MODEL): Texts => ({
+  "flags.json": JSON.stringify({
+    model_id: model,
+    switches: Object.entries(isOn).map(([flag_id, is_on]) => ({ flag_id, is_on })),
   }),
 });
 export const ruleOf = (...lines: readonly string[]): Texts => ({
@@ -61,6 +69,7 @@ type Manifest = MethodParams["store.stage_candidate"]["manifest"];
 const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
   skill: "skill",
   context: "context_policy",
+  flags: "context_policy",
 };
 
 export class Changes {
@@ -91,8 +100,8 @@ export class Changes {
     return changes;
   }
 
-  /** Puts a version into the folder for candidates and gives its digest. */
-  async #stage(artifact_id: string, texts: Texts): Promise<string> {
+  /** Puts a version into the folder for candidates and gives its digest. It names the version before, as the engine does. */
+  async #stage(artifact_id: string, texts: Texts, old: string | null): Promise<string> {
     const folder = join(this.#home, "candidates", artifact_id);
     rmSync(folder, { recursive: true, force: true });
     const files = Object.entries(texts)
@@ -106,9 +115,16 @@ export class Changes {
     const sha256 = canonicalSha256(files);
     const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
     this.#number += 1;
+    const before =
+      old === null
+        ? null
+        : await this.#system.call("store.get_manifest", { artifact_id, sha256: old });
     const manifest: Manifest = {
       ...{ artifact_id, kind, ring: "ring_2a", version: `1.0.${this.#number}`, sha256, files },
       origin: { kind: "harness", reference: "case-1" },
+      ...(before === null
+        ? {}
+        : { previous_version: before.version, previous_sha256: before.sha256 }),
     };
     await this.#system.call("store.stage_candidate", { candidate: artifact_id, manifest });
     return sha256;
@@ -122,7 +138,7 @@ export class Changes {
   /** A change that waits for the gate. Gives the digest of its version. */
   async propose(id: string, artifact_id: string, texts: Texts, cluster = `case-${id}`) {
     const old = await this.live(artifact_id);
-    const sha256 = await this.#stage(artifact_id, texts);
+    const sha256 = await this.#stage(artifact_id, texts, old);
     const lock = { kind: "artifact", name: artifact_id } as const;
     const { trial } = await this.#system.call("guards.acquire_lock", {
       ...{ locks: [lock], owner: id, wait_ms: 0 },
@@ -185,11 +201,7 @@ export class Changes {
       policy_sha256: createHash("sha256").update(RULES).digest("hex"),
       evidence_sha256: "ab".repeat(32),
     };
-    const probe = join(dirname(kernelBinary()), "exam-probe");
-    const ledger = join(this.#home, "state", "ledger.sqlite");
-    const input = JSON.stringify(said);
-    const done = spawnSync(probe, [ledger, "decision"], { input, encoding: "utf8" });
-    if (done.status !== 0) throw new Error(done.stderr);
+    probeWord(this.#home, JSON.stringify(said));
   }
 
   async yes(id: string): Promise<void> {

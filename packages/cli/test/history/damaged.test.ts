@@ -1,6 +1,7 @@
 /** A change whose record somebody has damaged: the person still sees it, and can take it back (plan §10.4, Appendix J4). */
 import { renameSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, beforeEach, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { cells } from "../../src/show/look.ts";
@@ -12,7 +13,7 @@ import { Opened } from "../tui/support/desk.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
 });
 beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
@@ -56,7 +57,9 @@ it("stands in the history with its part, and goes back with one word", async () 
   // Nobody had asked for the damage, so the doctor is where one hears of it.
   const out = (await shop.cli(["doctor", "--no-servers"])).out.replace(/\s+/g, " ");
   expect(out).toMatch(/! Its own parts rule\.for-\w+: a part of its record is damaged;/);
-  expect(out).toContain("(ERR_LEDGER_CORRUPT) → sisyphus history --changes names the changes");
+  expect(out).toContain(
+    `(ERR_LEDGER_CORRUPT) → ${BRAND.command} history --changes names the changes`,
+  );
 });
 
 it("is named when it goes along with an earlier one", async () => {

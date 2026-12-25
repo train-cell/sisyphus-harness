@@ -4,10 +4,11 @@
 
 use crate::codec::{check_id, enum_of, is_sha256_hex, text_of};
 use crate::error::{LedgerError, Result, is_unreadable};
+use crate::evolution::look::Rules;
 use crate::evolution::rollout;
 use crate::ledger::{Ledger, Space};
 use crate::migrate::sha256_hex;
-use rusqlite::{Connection, OptionalExtension, params};
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 
 /// The states of a switch.
@@ -73,7 +74,9 @@ pub fn prepare(
     } else {
         Space::Reserve
     };
-    ledger.write_with(space, |tx| {
+    // Whoever sees the row sees that somebody works on it.
+    ledger.switching().insert(id.clone());
+    let made = ledger.write_with(space, |tx| {
         if let Some(candidate_id) = candidate_id {
             rollout::check_switch(tx, candidate_id, artifact_id, old_sha256, new_sha256)?;
         }
@@ -83,13 +86,22 @@ pub fn prepare(
             params![id, artifact_id, candidate_id, old_sha256, new_sha256, now],
         )?;
         load(tx, &id)
-    })
+    });
+    if made.is_err() {
+        let_go(ledger, &id);
+    }
+    made
+}
+
+/// Nobody in this program works on this switch any more, whether it is at its end or not.
+pub fn let_go(ledger: &Ledger, journal_id: &str) {
+    ledger.switching().remove(journal_id);
 }
 
 /// Moves a row to a new state, if the table allows it. When a switch is done, the change that it brought or took away has its new state in
 /// the same transaction, so a program that is killed never leaves the two apart.
 pub fn move_to(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<JournalRow> {
-    settle(ledger, journal_id, to).map(|settled| settled.row)
+    settle(ledger, journal_id, to, None).map(|settled| settled.row)
 }
 
 /// What a move of a row has met.
@@ -100,11 +112,18 @@ pub struct Settled {
     pub unreadable: Vec<String>,
 }
 
-/// `move_to`, for whoever tells people what does not read.
-pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Settled> {
+/// `move_to`, for whoever tells people what does not read. With the rules of a canary its sessions are looked at once more, in the transaction
+/// that would bring the change into use: they went on while the files were switched. When they speak against it, the change has ended, the row
+/// stays open, and the answer is the one that a no would give, so the store puts the version from before back.
+pub fn settle(
+    ledger: &Ledger,
+    journal_id: &str,
+    to: JournalState,
+    watch: Option<&Rules>,
+) -> Result<Settled> {
     let now = ledger.now();
     // The switch has begun: its row can be settled on low disk too.
-    ledger.write_with(Space::Reserve, |tx| {
+    let settled = ledger.write_with(Space::Reserve, |tx| {
         let current = load(tx, journal_id)?;
         if !allowed(current.state, to) {
             return Err(LedgerError::InvalidTransition {
@@ -112,35 +131,130 @@ pub fn settle(ledger: &Ledger, journal_id: &str, to: JournalState) -> Result<Set
                 to: text_of(&to)?,
             });
         }
+        if let (JournalState::Finalized, Some(rules)) = (to, watch)
+            && rollout::is_worse_in(ledger, tx, &current, rules)?
+        {
+            return Ok(None);
+        }
         tx.execute(
             "UPDATE promotion_journal SET state = ?2, updated_at = ?3 WHERE journal_id = ?1",
             params![journal_id, text_of(&to)?, now],
         )?;
         let unreadable = if to == JournalState::Finalized {
-            rollout::switched_in(ledger, tx, &current)?
+            rollout::switched_in(ledger, tx, &current, watch)?
         } else {
             Vec::new()
         };
-        Ok(Settled {
+        Ok(Some(Settled {
             row: load(tx, journal_id)?,
             unreadable,
-        })
+        }))
+    })?;
+    if to != JournalState::Switched {
+        let_go(ledger, journal_id);
+    }
+    settled.ok_or_else(|| LedgerError::InvalidTransition {
+        from: "rolled_back".into(),
+        to: "promoted".into(),
     })
 }
 
-/// The state of the switch that brings this change, while it is not at its end.
-pub fn open_for(
-    connection: &rusqlite::Connection,
-    candidate_id: &str,
-) -> Result<Option<JournalState>> {
-    let state: Option<String> = connection
-        .query_row(
-            "SELECT state FROM promotion_journal WHERE candidate_id = ?1 AND state NOT IN ('finalized', 'reverted') ORDER BY rowid DESC LIMIT 1",
-            [candidate_id],
-            |row| row.get(0),
-        )
-        .optional()?;
-    state.map(|state| enum_of(&state)).transpose()
+/// A part has to go to this version, and it is the live one already: whoever moved it could not write it down. So this is written now, with
+/// everything that belongs to the end of a switch.
+pub fn follow(
+    ledger: &Ledger,
+    artifact_id: &str,
+    live_sha256: Option<&str>,
+    watch: Option<&Rules>,
+) -> Result<()> {
+    let now = ledger.now();
+    let row = JournalRow {
+        journal_id: ledger.new_id("journal"),
+        artifact_id: artifact_id.to_owned(),
+        candidate_id: None,
+        old_sha256: None,
+        new_sha256: live_sha256.map_or_else(nothing, str::to_owned),
+        state: JournalState::Finalized,
+    };
+    ledger.write_with(Space::Reserve, |tx| {
+        let before = line_on(tx, artifact_id)?.pop();
+        tx.execute(
+            "INSERT INTO promotion_journal (journal_id, artifact_id, old_sha256, new_sha256, state, updated_at)
+             VALUES (?1, ?2, ?3, ?4, 'finalized', ?5)",
+            params![row.journal_id, artifact_id, before.map(|before| before.sha256), row.new_sha256, now],
+        )?;
+        rollout::switched_in(ledger, tx, &row, watch).map(drop)
+    })
+}
+
+/// Whether this program switches the files of this change now. A switch that another start has left does not count: nobody goes on with it, so
+/// whoever ends its change ends it too.
+pub fn is_under_way(ledger: &Ledger, connection: &Connection, candidate_id: &str) -> Result<bool> {
+    let mut statement = connection.prepare_cached(
+        "SELECT journal_id FROM promotion_journal WHERE candidate_id = ?1 AND state NOT IN ('finalized', 'reverted')",
+    )?;
+    let rows = statement.query_map([candidate_id], |row| Ok(row.get::<_, String>(0).ok()))?;
+    let rows: Vec<Option<String>> = rows.collect::<rusqlite::Result<_>>()?;
+    let switching = ledger.switching();
+    Ok(rows.iter().flatten().any(|id| switching.contains(id)))
+}
+
+/// A switch that was cut off and that nobody goes on with. What lies in the live folder of its part can be anything.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Left {
+    pub journal_id: Option<String>,
+    pub artifact_id: String,
+    /// The change that it was to bring. `None` for a way back.
+    pub candidate_id: Option<String>,
+    pub is_way_back: bool,
+    pub safe: Safe,
+}
+
+/// The version that nobody has said no to: the one from before, and for a way back the one that it leads to.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Safe {
+    Version(String),
+    /// The part was not there.
+    Nothing,
+    /// The row does not say it any more.
+    Unknown,
+}
+
+/// The switches that were cut off, the oldest first. A row that does not even name its part says nothing to anybody. The next start closes
+/// it (`mend_open`).
+pub fn left_on(ledger: &Ledger, connection: &Connection) -> Result<Vec<Left>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT journal_id, artifact_id, candidate_id, candidate_id IS NULL, old_sha256, old_sha256 IS NULL, new_sha256
+         FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted') ORDER BY rowid",
+    )?;
+    let rows = statement.query_map([], |row| {
+        let word = |at: usize| row.get::<_, String>(at).ok();
+        let name = |at: usize| word(at).filter(|id| check_id("/id", id).is_ok());
+        let (is_way_back, was_not_there): (bool, bool) = (row.get(3)?, row.get(5)?);
+        let safe = match word(if is_way_back { 6 } else { 4 }) {
+            Some(sha256) if is_nothing(&sha256) => Safe::Nothing,
+            Some(sha256) if is_sha256_hex(&sha256) => Safe::Version(sha256),
+            None if !is_way_back && was_not_there => Safe::Nothing,
+            _ => Safe::Unknown,
+        };
+        Ok(name(1).map(|artifact_id| Left {
+            journal_id: name(0),
+            artifact_id,
+            candidate_id: name(2),
+            is_way_back,
+            safe,
+        }))
+    })?;
+    let rows: Vec<Option<Left>> = rows.collect::<rusqlite::Result<_>>()?;
+    let switching = ledger.switching();
+    let is_known = |id: &String| switching.contains(id);
+    let is_left = |one: &Left| !one.journal_id.as_ref().is_some_and(is_known);
+    Ok(rows.into_iter().flatten().filter(is_left).collect())
+}
+
+/// `left_on`, for whoever holds no connection.
+pub fn left(ledger: &Ledger) -> Result<Vec<Left>> {
+    ledger.read(|connection| left_on(ledger, connection))
 }
 
 /// Compares an open row with the digest found on disk and moves it: new digest → switched; old digest →
@@ -274,21 +388,33 @@ pub fn open_rows(ledger: &Ledger) -> Result<Vec<JournalRow>> {
 pub struct Mended {
     pub artifact_id: Option<String>,
     pub candidate_id: Option<String>,
-    /// Its change says from which version to which one the switch went. Without that the row is closed, and what is live stays live.
+    /// Its change, or what is live, says from which version to which one the switch went. Without that the row is closed, and what is live
+    /// stays live.
     pub is_whole_again: bool,
 }
 
+/// A part as it lies on the disk.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct OnDisk {
+    pub artifact_id: String,
+    /// The live version. `None`: the part is not there.
+    pub pointer: Option<String>,
+    /// The version whose files are in the live folder, and `nothing` when no folder is there. `None`: they are not the ones of a version.
+    pub files: Option<String>,
+}
+
 /// Puts the open rows in order that do not read, before anybody goes on with them. A row that stayed as it is would close its part for ever,
-/// also for the way back.
-pub fn mend_open(ledger: &Ledger) -> Result<Vec<Mended>> {
+/// also for the way back. `on_disk` gives the parts of the store, and is asked only when there is such a row.
+pub fn mend_open(ledger: &Ledger, on_disk: impl FnOnce() -> Vec<OnDisk>) -> Result<Vec<Mended>> {
     // Almost every start finds nothing here, and then it writes nothing.
     if ledger.read(damaged_on)?.is_empty() {
         return Ok(Vec::new());
     }
+    let parts = on_disk();
     let now = ledger.now();
     ledger.write_with(Space::Reserve, |tx| {
         let rows = damaged_on(tx)?.into_iter();
-        rows.map(|number| mend_in(tx, number, &ledger.new_id("journal"), &now))
+        rows.map(|number| mend_in(tx, number, &ledger.new_id("journal"), &now, &parts))
             .collect()
     })
 }
@@ -315,7 +441,13 @@ fn damaged_on(connection: &Connection) -> Result<Vec<i64>> {
     Ok(damaged)
 }
 
-fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> Result<Mended> {
+fn mend_in(
+    tx: &Transaction<'_>,
+    number: i64,
+    id: &str,
+    now: &str,
+    parts: &[OnDisk],
+) -> Result<Mended> {
     let sql = "SELECT artifact_id, candidate_id FROM promotion_journal WHERE rowid = ?1";
     // A name that does not read is told as none.
     let (artifact_id, candidate_id): (Option<String>, Option<String>) =
@@ -332,11 +464,22 @@ fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> 
         })
     });
     // intentionally ignored: a change that does not read either is the same as none.
-    let row = of_the_change.ok().filter(is_whole);
+    let mut row = of_the_change.ok().filter(is_whole);
+    let is_named = |part: &&OnDisk| {
+        artifact_id
+            .as_ref()
+            .is_none_or(|id| *id == part.artifact_id)
+    };
+    for part in parts.iter().filter(is_named) {
+        if row.is_none() {
+            row = from_disk(tx, number, id, part)?;
+        }
+    }
     if let Some(row) = &row {
         tx.execute(
-            "UPDATE promotion_journal SET journal_id = ?2, artifact_id = ?3, old_sha256 = ?4, new_sha256 = ?5, updated_at = ?6 WHERE rowid = ?1",
-            params![number, id, row.artifact_id, row.old_sha256, row.new_sha256, now],
+            "UPDATE promotion_journal SET journal_id = ?2, artifact_id = ?3, candidate_id = ?4, old_sha256 = ?5, new_sha256 = ?6, updated_at = ?7
+             WHERE rowid = ?1",
+            params![number, id, row.artifact_id, row.candidate_id, row.old_sha256, row.new_sha256, now],
         )?;
     } else {
         tx.execute(
@@ -344,13 +487,51 @@ fn mend_in(tx: &rusqlite::Transaction<'_>, number: i64, id: &str, now: &str) -> 
             params![number, now],
         )?;
     }
+    let is_whole_again = row.is_some();
+    let (artifact_id, candidate_id) = match row {
+        Some(row) => (Some(row.artifact_id), row.candidate_id),
+        None => (artifact_id, candidate_id),
+    };
     Ok(Mended {
-        artifact_id: row
-            .as_ref()
-            .map_or(artifact_id, |row| Some(row.artifact_id.clone())),
+        artifact_id,
         candidate_id,
-        is_whole_again: row.is_some(),
+        is_whole_again,
     })
+}
+
+/// The switch of which this part is in the middle, as the disk shows it, or `None`. The ledger knows what was live before. When something
+/// else is live now, the switch has happened. When only the files are the ones of another version, it has not, and the recovery puts the
+/// files of the live version back.
+fn from_disk(
+    tx: &Transaction<'_>,
+    number: i64,
+    id: &str,
+    part: &OnDisk,
+) -> Result<Option<JournalRow>> {
+    let sql = "SELECT EXISTS (SELECT 1 FROM promotion_journal WHERE artifact_id = ?1 AND rowid != ?2 AND state NOT IN ('finalized', 'reverted'))";
+    let is_told: bool = tx.query_row(sql, params![part.artifact_id, number], |row| row.get(0))?;
+    let before = line_on(tx, &part.artifact_id)?.pop();
+    let before = before.map_or_else(nothing, |live| live.sha256);
+    let live = part.pointer.clone().unwrap_or_else(nothing);
+    let new = if live == before {
+        part.files.clone().filter(|files| *files != before)
+    } else {
+        Some(live)
+    };
+    let Some(new_sha256) = new.filter(|_| !is_told) else {
+        return Ok(None);
+    };
+    let sql = "SELECT candidate_id FROM evolution_candidates
+               WHERE artifact_id = ?1 AND candidate_sha256 = ?2 AND status IN ('canary', 'approved')";
+    let brought = tx.query_row(sql, [&part.artifact_id, &new_sha256], |row| row.get(0));
+    Ok(Some(JournalRow {
+        journal_id: id.to_owned(),
+        artifact_id: part.artifact_id.clone(),
+        candidate_id: brought.optional()?,
+        old_sha256: (!is_nothing(&before)).then_some(before),
+        new_sha256,
+        state: JournalState::Prepared,
+    }))
 }
 
 fn is_whole(row: &JournalRow) -> bool {

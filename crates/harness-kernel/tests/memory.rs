@@ -354,6 +354,17 @@ fn a_caller_that_works_for_one_project_gets_and_changes_nothing_of_another() {
 
     let refused = claiming(&mut system, "proj-beta", "memory.fts_search", &asked);
     assert_eq!(code(&refused), json!("ERR_DENIED"));
+    let all = json!({"project_id": PROJECT});
+    let refused = claiming(&mut system, "proj-beta", "memory.graph", &all);
+    assert_eq!(code(&refused), json!("ERR_DENIED"));
+    let galaxy = claiming(&mut system, PROJECT, "memory.graph", &all);
+    let nodes = galaxy["result"]["nodes"].as_array().expect("the notes");
+    let mut titles: Vec<&str> = nodes
+        .iter()
+        .filter_map(|node| node["note_id"].as_str())
+        .collect();
+    titles.sort_unstable();
+    assert_eq!(titles, ["note-day", "note-fact"], "{galaxy}");
     let stale = json!({"note_id": "note-fact", "content_sha256": "cd".repeat(32), "reason": "όχι"});
     for (method, params) in [
         ("memory.get_note", named("note-fact")),

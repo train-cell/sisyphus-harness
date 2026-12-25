@@ -1,8 +1,8 @@
 """The runs in the kernel that belong to one trial, and the end of them (plan §10.6).
 
 `evolve-<key>-<n>` asks for the trial. Below it `….trial` has the money of the comparison, and
-`….text` the money of a model that writes. What was planned stands in their contracts, so whoever
-comes later, or after a crash, reads it there.
+`….text` the money of a model that writes, or of a search. What was planned stands in their
+contracts, so whoever comes later, or after a crash, reads it there.
 """
 
 from __future__ import annotations
@@ -16,9 +16,10 @@ from harness_memory.distill.purse import KernelPurse, Need
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
+from harness_evolve.economics.amounts import NOTHING, Amount
+from harness_evolve.economics.used import SEARCH, used_by, used_in
+from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
-from harness_evolve.propose.rank import Amount
-from harness_evolve.propose.used import used_by
 
 SESSION: Final = "evolve-engine"
 # What the engine works on is the program itself. The home of the owner is never a project.
@@ -131,6 +132,7 @@ def close(system: KernelClient, app_home: Path, asks: str, why: str) -> None:
     works = run_of(system, works_of(asks))
     if works is not None and works["state"] not in LAST_STATES:
         settle(system, app_home, asks, works)
+    settle_search(system, app_home, asks)
     for run_id in (writes_of(asks), works_of(asks), asks):
         wish: Json = {"command_id": f"{run_id}.end", "run_id": run_id, "reason": why}
         try:
@@ -152,6 +154,29 @@ def settle(system: KernelClient, app_home: Path, asks: str, works: Json) -> None
     except KernelError as problem:
         if problem.code != "ERR_COMMAND_CONFLICT":
             raise
+
+
+def search_folder(app_home: Path, asks: str) -> Path:
+    """Where the runs of the search lie from which the change of this trial comes."""
+    return app_home / "evals" / "trials" / f"{SEARCH}{asks}"
+
+
+def settle_search(system: KernelClient, app_home: Path, asks: str) -> Amount:
+    """Charges what a search has used up to now, also of one that nobody goes on with."""
+    folder, name = search_folder(app_home, asks), writes_of(asks)
+    run = run_of(system, name) if folder.is_dir() else None
+    if run is None:
+        return NOTHING
+    used, contract = used_in(folder), run["contract"]
+    purse, caps = purse_for(system, name, provider_in(contract), None), contract["caps"]
+    need = Need(caps["max_tokens"], caps.get("max_cost_usd"))
+    if run["state"] not in LAST_STATES and not purse.set_aside(name, need):
+        try:
+            purse.settle(name, used.tokens, used.cost_usd)
+        except KernelError as problem:
+            if problem.code != "ERR_COMMAND_CONFLICT":
+                raise
+    return Amount.of(used.cost_usd, used.tokens, 0.0)
 
 
 def set_aside(purse: KernelPurse, works: Json) -> str:
@@ -211,14 +236,19 @@ def submit(
     providers: list[str],
     ends: str,
     *,
-    above: tuple[str, str] | None = None,
+    above: str | None = None,
+    origin: str | None = None,
 ) -> None:
-    """A run that has money and works with no file. `above` is the run that it belongs to, and the
-    origin that it has."""
-    caps: Json = {"max_tokens": most.tokens}
+    """A run that has money and works with no file. `above` is the run that it belongs to. What
+    spends for a change of the harness says so with its origin: nobody learns from it, and the
+    month counts it."""
+    if most.tokens is None:
+        raise EvolveFailure("ERR_AMOUNT", "nobody knows how many tokens this run may use")
+    caps: Json = {"max_tokens": most.tokens.number}
     if most.dollars is not None:
-        caps["max_cost_usd"] = most.dollars
-    of_above = {} if above is None else {"parent_run_id": above[0], "origin_id": above[1]}
+        caps["max_cost_usd"] = most.dollars.number
+    said = {"parent_run_id": above, "origin_id": origin}
+    of_above = {name: value for name, value in said.items() if value is not None}
     contract: Json = {
         "run_id": run_id,
         "session_id": session_id,

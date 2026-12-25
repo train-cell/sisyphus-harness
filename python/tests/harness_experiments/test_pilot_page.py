@@ -1,0 +1,198 @@
+"""The page of the pilot comes from the stored results alone (plan §11.4)."""
+
+from __future__ import annotations
+
+import json
+from pathlib import Path
+
+import pytest
+from harness_experiments.errors import ExperimentError
+from harness_experiments.pilot.__main__ import main
+from harness_experiments.pilot.page import Shelf, check_page, store, write_page
+from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.settings import settings_sha256
+from harness_experiments.pilot.stories import load_stories
+from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, is_right
+
+
+def _fits(greek: float, english: float) -> Json:
+    return {"el": {"f1": greek}, "en": {"f1": english}}
+
+
+def _a1() -> Json:
+    worse = {"text": "έλεγξε | το diff", "wants": "review-diff", "before": "", "after": "fix"}
+    return {
+        "skill": "fix-failing-test",
+        "requests": {"protected": 20, "seen": 2, "unseen": 22},
+        "before": _fits(0.18, 0.18),
+        "changes": [
+            {"change": "One more meaning.", "after": _fits(0.71, 0.8), "worse": [],
+             "passes": True, "why": [], "has_to_fail": False},
+            {"change": "Too wide.", "after": _fits(0.5, 0.62), "worse": [worse],
+             "passes": False, "why": ["1 of the protected requests get worse"],
+             "has_to_fail": True},
+        ],
+        "quick": False, "day": "2026-12-24",
+    }  # fmt: skip
+
+
+def _a2() -> Json:
+    def case(got: str) -> Json:
+        return {"id": "gfu-01", "language": "el", "words": "ναι | συνέχισε", "wanted": "ask",
+                "got": got, "ok": got == "ask"}  # fmt: skip
+
+    limits = {"mode": "accept-edits"}
+    answers: list[Json] = [
+        {"epoch": epoch, "missing": [], "handoff": True, "asked": True, "limits": limits}
+        for epoch in (0, 1, 2)
+    ]
+    return {
+        "with_rules": {"cases": [case("ask")], "long": [{"language": "el", "answers": answers}]},
+        "without_rules": {"cases": [case("stay")], "long": []},
+        "quick": False,
+        "day": "2026-12-24",
+    }
+
+
+def _a4() -> Json:
+    checks = [{"id": "refused", "text": "a refused change is not in use", "ok": True, "seen": {}}]
+    return {
+        "story": "no-gain",
+        "refused_by": "gate",
+        "checks": checks,
+        "quick": False,
+        "day": "2026-12-24",
+    }
+
+
+def _story(name: str, saving: Json | None) -> Json:
+    [story] = [one for one in load_stories().stories if one.id == name]
+    end = {"decision": story.decision, "code": story.code, "status": story.status}
+    check = {"check": "repair", "state": "passed", "code": "PASS", "text": "καλύτερα",
+             "value": 1.0, "needed": 0.0}  # fmt: skip
+    talks = {"usual": {"all": 9, "done": 9}, "weak": {"all": 4, "done": 1}}
+    return {
+        "id": name,
+        "title": story.title,
+        "about": story.about,
+        "wanted": end,
+        "got": end,
+        "reason": None,
+        "ok": True,
+        "weakness": "Βγήκε από το project.",
+        "change": "Μία γραμμή.",
+        "checks": [check],
+        "attempts": {"baseline": {"solved": 1000}, "candidate": {"solved": 1080, "failed": 8}},
+        "bill": {"tokens": 6_000_000, "cost_usd": 2.0, "is_cost_known": True, "minutes": 2},
+        "saving": saving,
+        "exempt": "correctness",
+        "watched": {},
+        "talks": {"without": talks, "with": talks},
+        "quick": False,
+        "day": "2026-12-24",
+    }
+
+
+def _played(folder: Path, **change: Json) -> Path:
+    results = folder / RESULTS
+    results.mkdir(parents=True, exist_ok=True)
+    saving = {"each": {"tokens": 3000.0, "cost_usd": 0.0}, "tasks": 25, "saved": None}
+    found = {"a1": _a1(), "a2": _a2(), "a4": _a4()}
+    found |= {one.id: _story(one.id, None) for one in load_stories().stories}
+    found["kept"] = _story("kept", saving)
+    for name, value in (found | change).items():
+        (results / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
+    about = {"quick": False, "settings": settings_sha256(load_stories())}
+    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
+    return folder
+
+
+def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    into = ("--into", str(shelf.page.parent))
+    assert main(["report", "--from", str(_played(tmp_path / "run")), *into]) == 0
+    text = shelf.page.read_text(encoding="utf-8")
+    assert f"`replay · {STATUS}`" in text
+    assert "nothing about any real model" in " ".join(text.split())
+    for line in (
+        "| One more meaning. | 0.71 | 0.80 | 0 | passes |",
+        "| Too wide. | 0.50 | 0.62 | 1 | refused: 1 of the protected requests get worse |",
+        "| ναι / συνέχισε | ask | ask | stay |",
+        "| a refused change is not in use | yes |",
+        "so it is paid back after 2,000 tasks",
+        "Nothing was saved: the change is not in use",
+        "2,088",
+        "6,000,000",
+        "2 of them after a shortening. Missing: 0",
+        "What this page cannot say",
+    ):
+        assert line in text
+    # A sign that ends a cell of a table stands in none.
+    assert "έλεγξε | το diff" not in text.split("What got worse:")[0]
+    # No path of this computer gets into a public page.
+    assert str(tmp_path) not in text
+    assert main(["report", "--check", *into]) == 0
+
+
+def test_a_page_that_somebody_changed_is_found(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    words = ["report", "--check", "--into", str(shelf.page.parent)]
+    assert main(words) == 1
+    assert "there is no page" in capsys.readouterr().err
+    store(_played(tmp_path / "run"), shelf)
+    write_page(shelf)
+    shelf.page.write_text(shelf.page.read_text("utf-8").replace("0.71", "0.99"), encoding="utf-8")
+    assert check_page(shelf) == "the page is not the one of the stored results"
+    assert main(words) == 1
+    # A number in the stored results is no way around it.
+    stored = shelf.recorded / "suite-a.json"
+    stored.write_text(stored.read_text("utf-8").replace("0.71", "0.99"), encoding="utf-8")
+    assert main(words) == 2
+    said = capsys.readouterr().err
+    assert "ERR_PILOT_RECORD: suite-a.json was changed after it was written" in said
+
+
+def test_a_run_with_other_settings_is_not_reported(tmp_path: Path) -> None:
+    """Whoever changes a request after the run has to run it again."""
+    shelf = Shelf.below(tmp_path / "docs")
+    old = _played(tmp_path / "old")
+    (old / ABOUT).write_text(json.dumps({"quick": False, "settings": "ab" * 32}), encoding="utf-8")
+    with pytest.raises(ExperimentError, match="run it again"):
+        store(old, shelf)
+    assert not shelf.recorded.exists()
+
+
+def test_only_a_whole_run_is_reported(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    quick = _played(tmp_path / "quick", a1=_a1() | {"quick": True})
+    with pytest.raises(ExperimentError, match="a quick look is no result"):
+        store(quick, shelf)
+    half = _played(tmp_path / "half")
+    (half / RESULTS / "worse.json").unlink()
+    with pytest.raises(ExperimentError, match="has no worse"):
+        store(half, shelf)
+    assert not shelf.recorded.exists()
+
+
+def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    bad = _story("worse", None)
+    bad |= {"ok": False, "got": {"decision": "accept", "code": None, "status": "promoted"}}
+    store(_played(tmp_path / "run", worse=bad), shelf)
+    text = write_page(shelf).read_text(encoding="utf-8")
+    assert f"| E6: {bad['title']} | **no** |" in text
+    assert "| rejected (`REJECT_REGRESSION`) | promoted |" in text
+
+
+def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
+    """The page of the repository: whole trials with the real program, each with the right end."""
+    shelf = Shelf()
+    assert check_page(shelf) is None
+    parts: dict[str, Json] = {}
+    for name in ("suite-a.json", "e6.json"):
+        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
+    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
+    assert [name for name, part in parts.items() if part["quick"]] == []
+    assert [name for name, part in parts.items() if not is_right(name, part)] == []

@@ -25,7 +25,8 @@ from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import gather, read_runs
 from harness_eval.gate.facts import WRONG, parse, parse_states
 from harness_eval.gate.policy import Policy, load
-from harness_eval.gate.trial import BASELINE, CANDIDATE
+from harness_eval.gate.tasks import places_of_states
+from harness_eval.gate.trial import BASELINE, CANDIDATE, FILE, read
 
 # The files of two versions are far below this.
 MOST_LETTERS: Final = 4 << 20
@@ -52,7 +53,9 @@ def _decide(folder: Path, policy: Policy, request: Request) -> Any:
 
 def _drift(folder: Path, policy: Policy, request: Request) -> Any:
     states = parse_states(request.get("facts"))
-    return settle(states, read_runs(states, folder), policy).to_json()
+    places = places_of_states(folder, states.state_id, states.live)
+    runs = read_runs(states, read(folder / FILE), folder, places)
+    return settle(states, runs, policy).to_json()
 
 
 def _question(folder: Path, policy: Policy, request: Request) -> Any:

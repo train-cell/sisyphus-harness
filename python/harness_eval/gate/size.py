@@ -8,7 +8,17 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 
 from harness_eval.gate.policy import Policy
-from harness_eval.gate.trial import ARMS, FIX, MEASURED, PRIVATE, REGRESSION, REPAIR, SEALED
+from harness_eval.gate.trial import (
+    ARMS,
+    FIX,
+    MEASURED,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    REPAIR,
+    SEALED,
+    arms_of,
+)
 
 
 @dataclass(frozen=True)
@@ -30,6 +40,7 @@ def size_for(
     often = max(rules.repetitions, math.ceil(rules.pairs / max(1, open_tasks)))
     repetitions = {
         REGRESSION: often,
+        PROTECTED: policy.protected.repetitions,
         PRIVATE: policy.private.repetitions,
         SEALED: policy.sealed.repetitions,
     }
@@ -52,19 +63,24 @@ def attempts_of_drift(policy: Policy, tasks: int) -> int:
     return tasks * (size.repetitions[REGRESSION] * len(ARMS) + size.usual)
 
 
-def tasks_for(policy: Policy, open_tasks: int) -> dict[str, int]:
-    """How many tasks each stage has. A private family has one task."""
+def tasks_for(policy: Policy, open_tasks: int, protected_tasks: int = 0) -> dict[str, int]:
+    """How many tasks each stage has at most. An unseen family has one task."""
     private = policy.private
     return {
         REGRESSION: open_tasks,
+        PROTECTED: protected_tasks,
         REPAIR: policy.benefit.examples,
         PRIVATE: max(private.families, math.ceil(private.pairs / private.repetitions)),
         SEALED: policy.sealed.families,
     }
 
 
-def attempts_of(policy: Policy, benefit: str, open_tasks: int) -> int:
-    """All attempts of a trial that goes to its end, with the runs that show what is usual."""
-    size, tasks = size_for(policy, benefit, open_tasks), tasks_for(policy, open_tasks)
-    compared = sum(tasks[name] * often * len(ARMS) for name, often in size.repetitions.items())
+def attempts_of(policy: Policy, benefit: str, open_tasks: int, protected_tasks: int) -> int:
+    """All attempts of a trial that goes to its end, with the runs that show what is usual and with
+    a second look at every protected task."""
+    size = size_for(policy, benefit, open_tasks)
+    tasks = tasks_for(policy, open_tasks, protected_tasks)
+    compared = sum(
+        tasks[name] * often * len(arms_of(name)) for name, often in size.repetitions.items()
+    )
     return compared + sum(tasks[name] * size.usual for name in MEASURED)

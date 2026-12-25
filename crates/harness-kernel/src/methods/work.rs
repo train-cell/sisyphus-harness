@@ -19,6 +19,7 @@ use harness_ledger::runs::{
     self, Answer, CommandKey, EventDraft, EventMessage, EventReceipt, FinishRun, RunEntry,
     RunEventRequest, RunRecord, Worker,
 };
+use harness_ledger::used::Used;
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunEventType, RunState};
 use harness_protocol::decode::decode;
@@ -248,9 +249,9 @@ pub fn settle_effect(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 }
 
 /// `run.finish`: ends the run with the receipt of its worker. The ledger refuses a success without its checks, and a
-/// receipt that differs from what it knows about the run.
+/// receipt that differs from what it knows about the run. With it the worker says what the run used.
 pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id", "receipt"])?;
+    only_keys(params, &["run_id", "receipt", "used"])?;
     let lease = lease(context)?;
     let command_id = required_command(context)?;
     let receipt = params.get("receipt").unwrap_or(&Value::Null);
@@ -263,13 +264,19 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             "the receipt is of another run",
         ));
     }
-    let answer = runs::finish(
+    let used: Option<Used> = params
+        .get("used")
+        .filter(|used| !used.is_null())
+        .map(super::decode)
+        .transpose()?;
+    let answer = runs::finish_with(
         &context.app.ledger,
         &FinishRun {
             key: key_of(context, command_id),
             lease_epoch: lease.lease_epoch,
             receipt,
         },
+        used.as_ref(),
     )
     .map_err(KernelError::from)?;
     context

@@ -17,6 +17,8 @@ export interface Place {
   readonly prompt: string;
   readonly home: Home;
   readonly servers: Servers;
+  /** A folder with parts that stand in for those of the store, as in a trial. */
+  readonly parts: string | null;
   /** Gets the end of each thing that a way starts. */
   readonly opened: (() => Promise<unknown>)[];
   readonly signal: AbortSignal;
@@ -50,7 +52,7 @@ const byProgram: Way = async (place, beginMs) => {
 
 /** The command `run`, as the settings of the task and of the arm have it. */
 async function runIn(
-  { settings, task, prompt, home, signal }: Place,
+  { settings, task, prompt, home, parts, signal }: Place,
   cwd: string,
   words: readonly string[] = [],
 ): Promise<Said> {
@@ -59,7 +61,7 @@ async function runIn(
     [
       ...["run", "-", "--json", "--mode", "accept-edits", "--no-servers"],
       ...checks.flatMap((command) => ["--check", command]),
-      ...[...settings.arm.options, ...words],
+      ...[...settings.arm.options, ...words, ...(parts === null ? [] : ["--parts", parts])],
     ],
     { goal: prompt, env: { ...process.env, APP_HOME: home.path }, cwd, signal },
   );

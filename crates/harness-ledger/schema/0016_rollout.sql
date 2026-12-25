@@ -1,5 +1,8 @@
 -- The way of an accepted change into use, and the brake (chunk M4.4, plan §10.1 steps 8 to 11, §10.4, Appendix J4).
 
+-- Made with the key of the kernel, so nobody else can write down that the gate has said something. A word without it is none.
+ALTER TABLE gate_decisions ADD COLUMN decision_mark TEXT;
+
 -- One row for each candidate that the gate has accepted, or that is a lesson of a person, from its first step on.
 CREATE TABLE rollouts (
   candidate_id TEXT PRIMARY KEY REFERENCES evolution_candidates(candidate_id),

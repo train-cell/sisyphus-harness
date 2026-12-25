@@ -3,10 +3,12 @@
 
 use super::brake::{self, Outcome};
 use super::candidates::{self, CandidateStatus as Status, Evidence};
+use super::conformance;
 use super::proposals::{self, Proposal};
 use crate::ability::runs::{newest_run_in, told_by};
 use crate::arena::{
-    self, Allowance, KnownRun, Look, NewExperiment, Split, look_in, registration_on, runs_on,
+    self, Allowance, KnownLook, KnownRun, Look, NewExperiment, Split, look_in, registration_on,
+    runs_on,
 };
 use crate::codec::{canonical, check_contract, digest, parse_stored};
 use crate::error::{LedgerError, Result};
@@ -25,15 +27,8 @@ const LONGEST_REASON: usize = 1000;
 const OWNER: &str = "DEFER_OWNER_REVIEW";
 /// The checks that compare the two versions.
 const COMPARED: [&str; 5] = ["regression", "benefit", "cost", "private", "sealed"];
-/// The checks that may still be open when a candidate looks at the private tasks.
-const AFTER_PRIVATE: [&str; 6] = [
-    "private",
-    "sealed",
-    "critic",
-    "rights",
-    "contracts",
-    "negative",
-];
+/// The runs could not be read at this moment, because somebody is writing them or the system has nothing left. The next moment they can be.
+const NOT_NOW: &str = "DEFER_NOT_READABLE_NOW";
 /// These say that a trial proves nothing, or that the world has changed meanwhile. They say nothing about the change.
 const ABOUT_THE_TRIAL: [&str; 11] = [
     "REJECT_ABILITY_LEVEL",
@@ -48,8 +43,8 @@ const ABOUT_THE_TRIAL: [&str; 11] = [
     "REJECT_STALE_BASE",
     "REJECT_TOO_MANY_LOOKS",
 ];
-/// Of these nobody has to be blamed: the world is another one than at the beginning of the trial. The same change may come again. Whoever
-/// could get a second try with damaged runs or runs that were kept back would try until the numbers are good by chance.
+/// Of these nobody has to be blamed: the world is another one than at the beginning of the trial. The same change may come again, as long
+/// as its new version has not run. Damaged runs or runs that were kept back give no second try at all: nobody can say what they were.
 const OF_THE_WORLD: [&str; 4] = [
     "REJECT_ABILITY_LEVEL",
     "REJECT_NO_WALL",
@@ -66,7 +61,7 @@ pub struct Asked {
     pub runs_before: i64,
 }
 
-/// The run in which a critic was asked exactly that.
+/// A run in which a critic was asked about this version.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Answered {
     pub run_id: String,
@@ -76,7 +71,13 @@ pub struct Answered {
     /// `None` when the run does not say it, or when it had more than one.
     pub version: Option<String>,
     pub quantization: Option<String>,
+    /// The letter under which this run has seen the new version.
+    pub new_is: String,
+    /// The question was the one of this trial, and not the one of an earlier trial of the same version.
+    pub is_of_this_trial: bool,
     pub has_ended: bool,
+    /// It came to its end without a fault.
+    pub is_whole: bool,
     /// The pieces of its last answer (`evidence://…`), in their order.
     pub last_answer: Vec<String>,
 }
@@ -87,9 +88,13 @@ pub struct Known {
     pub proposal: Proposal,
     pub registration: Option<NewExperiment>,
     pub runs: Vec<KnownRun>,
-    pub looks: Vec<Look>,
+    pub looks: Vec<KnownLook>,
+    /// What the critic was asked in this trial.
     pub asked: Option<Asked>,
-    pub answered: Option<Answered>,
+    /// What the critics have answered about this version, the oldest first.
+    pub answers: Vec<Answered>,
+    /// What the kit for plugins has found last about this candidate, in whatever version of the kit.
+    pub conformance: Option<Value>,
 }
 
 /// Reads what the ledger knows. A candidate that is decided already has no gate any more.
@@ -100,19 +105,15 @@ pub fn known(ledger: &Ledger, candidate_id: &str, experiment_id: &str) -> Result
 /// `known`, for whoever holds a connection.
 pub fn known_on(connection: &Connection, candidate_id: &str, experiment_id: &str) -> Result<Known> {
     let proposal = open_on(connection, candidate_id)?;
-    let asked = asked_on(connection, candidate_id, experiment_id)?;
-    let answered = match &asked {
-        Some(asked) => answered_on(connection, asked)?,
-        None => None,
-    };
     let version = &proposal.candidate.candidate_sha256;
     Ok(Known {
         registration: registration_on(connection, experiment_id)?,
         runs: runs_on(connection, experiment_id)?,
         looks: arena::looks_on(connection, experiment_id, version)?,
+        asked: asked_on(connection, candidate_id, experiment_id)?,
+        answers: answers_on(connection, candidate_id, experiment_id, version)?,
+        conformance: conformance::newest_on(connection, candidate_id)?,
         proposal,
-        asked,
-        answered,
     })
 }
 
@@ -127,7 +128,8 @@ pub fn experiment(
     })
 }
 
-fn open_on(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+/// The change, as long as the gate may still say something about it.
+pub(crate) fn open_on(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let proposal = proposals::load(connection, candidate_id)?;
     let status = proposal.candidate.status;
     if matches!(
@@ -150,40 +152,68 @@ fn asked_on(
     let sql = "SELECT new_is, question_sha256, runs_before FROM critic_questions
                WHERE candidate_id = ?1 AND experiment_id = ?2";
     let found = connection
-        .query_row(sql, [candidate_id, experiment_id], |row| {
-            Ok(Asked {
-                new_is: row.get(0)?,
-                question_sha256: row.get(1)?,
-                runs_before: row.get(2)?,
-            })
-        })
+        .query_row(sql, [candidate_id, experiment_id], asked)
         .optional()?;
     Ok(found)
 }
 
-/// The first run with exactly this question that came to its end. Without one, the newest that has begun. Nobody names the run, so
-/// nobody can ask until an answer pleases them.
-fn answered_on(connection: &Connection, asked: &Asked) -> Result<Option<Answered>> {
+fn asked(row: &rusqlite::Row<'_>) -> rusqlite::Result<Asked> {
+    Ok(Asked {
+        new_is: row.get(0)?,
+        question_sha256: row.get(1)?,
+        runs_before: row.get(2)?,
+    })
+}
+
+/// Every run in which a critic was asked about this version, the oldest first, whatever became of it. Nobody names the runs, so nobody can
+/// leave one out, and nobody can ask until an answer pleases them.
+fn answers_on(
+    connection: &Connection,
+    candidate_id: &str,
+    experiment_id: &str,
+    version: &str,
+) -> Result<Vec<Answered>> {
     let mut statement = connection.prepare(
-        "SELECT run_id, json_extract(contract_json, '$.goal') FROM runs WHERE rowid > ?1 ORDER BY rowid",
+        "SELECT new_is, question_sha256, runs_before, candidate_id = ?2 AND experiment_id = ?3 FROM critic_questions
+         WHERE candidate_sha256 = ?1 ORDER BY runs_before",
     )?;
-    let rows = statement.query_map([asked.runs_before], |row| {
-        Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?))
+    let rows = statement.query_map([version, candidate_id, experiment_id], |row| {
+        Ok((asked(row)?, row.get::<_, bool>(3)?))
     })?;
-    let mut newest = None;
-    for row in rows {
-        let (run_id, goal) = row?;
-        if sha256_hex(&goal) != asked.question_sha256 {
-            continue;
-        }
-        let run = load_run(connection, &run_id)?;
-        let is_answer = run.state == RunState::Succeeded;
-        newest = Some(run);
-        if is_answer {
-            break;
+    let questions = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    let Some((first, _)) = questions.first() else {
+        return Ok(Vec::new());
+    };
+    let mut statement = connection.prepare(
+        "SELECT rowid, run_id, json_extract(contract_json, '$.goal') FROM runs WHERE rowid > ?1 ORDER BY rowid",
+    )?;
+    let runs = statement.query_map([first.runs_before], |row| {
+        Ok((
+            row.get::<_, i64>(0)?,
+            row.get::<_, String>(1)?,
+            row.get::<_, String>(2)?,
+        ))
+    })?;
+    let mut found = Vec::new();
+    for run in runs {
+        let (number, run_id, goal) = run?;
+        let goal = sha256_hex(&goal);
+        for (asked, is_of_this_trial) in &questions {
+            if asked.question_sha256 == goal && number > asked.runs_before {
+                found.push(answer_of(connection, &run_id, asked, *is_of_this_trial)?);
+            }
         }
     }
-    let Some(run) = newest else { return Ok(None) };
+    Ok(found)
+}
+
+fn answer_of(
+    connection: &Connection,
+    run_id: &str,
+    asked: &Asked,
+    is_of_this_trial: bool,
+) -> Result<Answered> {
+    let run = load_run(connection, run_id)?;
     let session = sessions::load_on(connection, &run.session_id)?;
     let told = told_by(connection, &run.run_id)?;
     let first = told.models.first();
@@ -197,16 +227,19 @@ fn answered_on(connection: &Connection, asked: &Asked) -> Result<Option<Answered
         .model_profile
         .split_once('/')
         .unwrap_or(("", &session.model_profile));
-    Ok(Some(Answered {
+    Ok(Answered {
         run_id: run.run_id,
         project_id: session.project_id,
         provider_id: provider_id.to_owned(),
         model_id: model_id.to_owned(),
         version,
         quantization,
+        new_is: asked.new_is.clone(),
+        is_of_this_trial,
         has_ended: is_terminal(run.state),
+        is_whole: run.state == RunState::Succeeded,
         last_answer: told.last_answer,
-    }))
+    })
 }
 
 /// Writes down what the critic is asked, and under which letter it sees the new version. A trial has one question: whoever asks again has
@@ -285,7 +318,8 @@ pub fn decide_in(
     let to = match word(decision, "decision") {
         "reject" if is_about_the_change => Status::Rejected,
         "reject" => Status::Undecided,
-        "defer" if is_last => Status::Undecided,
+        // Nobody can have the last word about runs that nobody could read.
+        "defer" if is_last && !codes(decision, "open").contains(&NOT_NOW) => Status::Undecided,
         _ => Status::Evaluating,
     };
     if to == Status::Evaluating {
@@ -377,8 +411,9 @@ pub fn latest_on(connection: &Connection, candidate_id: &str) -> Result<Option<V
     Ok(Some(decision))
 }
 
-/// Counts a look of a candidate at unseen tasks. It is allowed only when everything that is cheaper has passed: the private tasks after
-/// the open ones, and the sealed ones after everything else.
+/// Counts a look of a candidate at unseen tasks. It is allowed only when everything that is cheaper has passed, because a look is never
+/// given back: the private tasks after everything but the sealed ones, and the sealed ones last. What a new part asks for is no matter of
+/// more evidence. Only the owner answers that, and they do it at the end.
 pub fn look_for_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -402,9 +437,11 @@ pub fn look_for_in(
         .ok_or_else(|| refused("the gate has not said anything about this trial".into()))?;
     let is_early = checks(&decision).find(|check| {
         let is_open = check["state"] == "open";
-        let may_be_open = match split {
-            Split::PrivateValidation => AFTER_PRIVATE.contains(&word(check, "check")),
-            Split::SealedConfirmation => check["check"] == "sealed" || check["code"] == OWNER,
+        let may_be_open = match word(check, "check") {
+            "private" => split == Split::PrivateValidation,
+            "sealed" => true,
+            "rights" => check["code"] == OWNER,
+            _ => false,
         };
         check["state"] == "failed" || (is_open && !may_be_open)
     });

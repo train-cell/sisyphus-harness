@@ -217,9 +217,28 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                 },
             )
         }
+        // An organ that is put away and not marked, or live and not yet put away, is one that the same call goes on with.
+        "store.disable_organ" => {
+            let Some(digest) = field("sha256") else {
+                return Ok(Verdict::Review("the decision names no inventory"));
+            };
+            let state = store.artifacts.organ_state(artifact).map_err(store_error)?;
+            let is_off = store.artifacts.is_off(artifact).map_err(store_error)?;
+            Ok(match state {
+                OrganState::Archived { inventory_sha256 } if inventory_sha256 == digest => {
+                    if is_off {
+                        finish(answer)
+                    } else {
+                        Verdict::Revert
+                    }
+                }
+                OrganState::Live => Verdict::Revert,
+                _ => Verdict::Review("the organ is in no state that turning it off explains"),
+            })
+        }
         // The plan refuses a restore of an organ that is not archived, so an intent exists only for a restore that
         // may run: a live organ means the restore ran, and an archived one means it did not.
-        "store.restore_organ" => Ok(
+        "store.restore_organ" | "store.enable_organ" => Ok(
             match store.artifacts.organ_state(artifact).map_err(store_error)? {
                 OrganState::Archived { .. } => Verdict::Revert,
                 OrganState::Live => finish(answer),
@@ -249,7 +268,7 @@ fn judge(store: &Store, intent: &OpenIntent) -> io::Result<Verdict> {
                 )
             })
         }
-        // The four acts are the only methods of the store that write an intent in this build. Another method's intent can only come
+        // These acts are the only methods of the store that write an intent in this build. Another method's intent can only come
         // from a build that knows more (an older kernel started on the same ledger), and nothing is known about its act.
         _ => Ok(Verdict::Review("no recovery is known for this method")),
     }

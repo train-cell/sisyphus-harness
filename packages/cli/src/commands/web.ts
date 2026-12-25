@@ -3,26 +3,22 @@
  * goes through the same functions as in the terminal. The code for signing in stands in the terminal and nowhere else.
  */
 import { createInterface } from "node:readline";
-import { PassThrough, Readable } from "node:stream";
 import type { Ports, WebOptions, WebServer } from "@harness/bff";
-import { type Begun, DEFAULT_PORT, type NewRun } from "@harness/bff/wire";
+import { DEFAULT_PORT } from "@harness/bff/wire";
 import { isForOutside } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
-import { numberOf, readArguments, textOf } from "../arguments.ts";
+import { numberOf, textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { type Io, readAll } from "../io.ts";
+import type { Io } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
-import { Output } from "../output.ts";
 import { findRun } from "../runs.ts";
-import { lookOf } from "../show/look.ts";
+import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
 import { runsText } from "./history.ts";
-import { run } from "./run.ts";
 
-const ANSWER_BYTES = 1 << 20;
 const MOST_NAMED = 50;
 const LAST_LOOK_MS = 2_000;
 /** So long the files are compared for the page, which waits a little longer. */
@@ -163,7 +159,11 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     branch: ({ session_id }) => branchOf(io, session_id),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
-    begin: found === null ? null : (wish) => begin(io, found.ref.root, wish),
+    begin:
+      found === null
+        ? null
+        : ({ goal, mode }) =>
+            askForRun(io, found.ref.root, ["--mode", mode.replaceAll("_", "-")], goal),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
@@ -192,30 +192,4 @@ async function branchOf(io: Io, session_id: string): Promise<string | null> {
   } finally {
     await kernel.close();
   }
-}
-
-/** The same as `run --detach` in a terminal, with the same checks before it and the same program that works on it. */
-async function begin(io: Io, root: string, wish: Omit<NewRun, "command_id">): Promise<Begun> {
-  const mode = wish.mode.replaceAll("_", "-");
-  const given = readArguments(run, ["--detach", "--json", "--project", root, "--mode", mode, "-"]);
-  const [stdout, stderr] = [new PassThrough(), new PassThrough()];
-  const own: Io = {
-    stdin: Readable.from([Buffer.from(wish.goal)]),
-    stdout,
-    stderr: stderr.resume(),
-    env: io.env,
-    cwd: root,
-    interrupted: io.interrupted,
-  };
-  const output = new Output("json", stdout, stderr, io.env.HOME);
-  const kernel = new KernelDoor(io.env);
-  try {
-    await run.run({ given, io: own, output, kernel, look: lookOf(own, true) });
-  } finally {
-    await kernel.close();
-    stdout.end();
-  }
-  const answer = await readAll({ ...own, stdin: stdout }, ANSWER_BYTES);
-  const { run_id, session_id } = JSON.parse(answer?.toString("utf8") ?? "") as Begun;
-  return { run_id, session_id };
 }

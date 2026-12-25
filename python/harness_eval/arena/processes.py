@@ -16,6 +16,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from harness_eval.arena.bare_table import rows
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 
 POLL_S = 0.02
@@ -99,6 +100,18 @@ def process_table() -> Table:
     return table
 
 
+def table_for_stopping() -> Table:
+    """The list for a caller that has to stop somebody. When `ps` cannot start, for example because
+    exactly those programs took every place, the system says what it can without it."""
+    try:
+        return process_table()
+    except ArenaError:
+        found = {row[0]: Process(*row[:4], memory_kb=0, started=row[4]) for row in rows(PROC)}
+        if not found:
+            raise
+        return found
+
+
 def boot_id() -> str | None:
     """A name that the system gives to the time since its last start, or None when it has none."""
     linux = PROC / "sys" / "kernel" / "random" / "boot_id"
@@ -164,7 +177,7 @@ def _alive(processes: Iterable[Process], table: Table) -> list[Process]:
 def stop(processes: Iterable[Process], grace_s: float) -> list[Process]:
     """SIGTERM, the grace time, then SIGKILL, to processes that are proven to be ours. The start
     time is compared again right before each signal. Returns what is still alive after that."""
-    left = _alive(processes, process_table())
+    left = _alive(processes, table_for_stopping())
     for sig, wait_s in ((signal.SIGTERM, grace_s), (signal.SIGKILL, KILL_WAIT_S)):
         for process in left:
             try:
@@ -173,7 +186,7 @@ def stop(processes: Iterable[Process], grace_s: float) -> list[Process]:
                 # intentionally ignored: it ended by itself; the loop below looks again
                 continue
         end = time.monotonic() + wait_s
-        while left := _alive(left, process_table()):
+        while left := _alive(left, table_for_stopping()):
             if time.monotonic() >= end:
                 break
             time.sleep(POLL_S)

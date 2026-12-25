@@ -6,6 +6,8 @@
 //!   store-probe <store-root> promote <artifact-id> <digest>
 //!   store-probe <store-root> rollback <artifact-id> <digest>
 //!   store-probe <store-root> withdraw <artifact-id>
+//!   store-probe <store-root> disable <artifact-id>
+//!   store-probe <store-root> enable <artifact-id>
 //!   store-probe <store-root> reclaim <index-log> <now-unix> <grace-seconds>
 //!
 //! `reclaim` uses a log index, so the rows it takes stay taken after a crash. The other commands use a
@@ -65,6 +67,15 @@ fn main() -> ExitCode {
             .artifacts
             .withdraw(&args[3])
             .map(|_| ())
+            .map_err(|error| error.code().as_str().to_string()),
+        ("disable", 4) => store
+            .artifacts
+            .disable(&args[3])
+            .map(|_| ())
+            .map_err(|error| error.code().as_str().to_string()),
+        ("enable", 4) => store
+            .artifacts
+            .enable(&args[3])
             .map_err(|error| error.code().as_str().to_string()),
         ("reclaim", 6) => match args[5].parse::<i64>() {
             Ok(grace) => store

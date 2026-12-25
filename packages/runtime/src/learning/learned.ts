@@ -62,7 +62,7 @@ export interface Learned {
   /** The artifact or the file with its line that already has the word. */
   readonly where: string | null;
   readonly proposal: Proposal | null;
-  /** The code of the error when learning failed. */
+  /** The code of the error when learning failed, or when the record did not take the note about a proposal that stands. */
   readonly error: string | null;
 }
 

@@ -173,6 +173,17 @@ impl World {
         self.canary(id).unwrap();
     }
 
+    /// The same for a change that starts from this version, by these models.
+    pub fn in_canary_by(&self, id: &str, artifact: &str, old: &str, models: &[(&str, &str)]) {
+        self.propose(id, artifact, id, |new| {
+            new.candidate.baseline_sha256 = Some(hash_of(old));
+            new.authors = authors(models);
+        });
+        self.decide(id, "accept", "automatic");
+        self.shadow(id).unwrap();
+        self.canary(id).unwrap();
+    }
+
     pub fn session_in(&self, session: &str, project: &str, surface: Surface) {
         let new = NewSession {
             session_id: Some(session.into()),
@@ -210,8 +221,10 @@ impl World {
     }
 
     pub fn versions(&self, run: &str, may_serve: bool) -> Vec<Served> {
-        self.write(|tx| rollout::versions_in(&self.ledger, tx, run, |_| may_serve))
-            .unwrap()
+        self.write(|tx| {
+            rollout::versions_in(&self.ledger, tx, run, &RULES, |_| may_serve, |_, _| true)
+        })
+        .unwrap()
     }
 
     pub fn starts(&self, run: &str) {
@@ -326,13 +339,7 @@ impl World {
     }
 
     pub fn in_use_by(&self, id: &str, artifact: &str, old: &str, models: &[(&str, &str)]) {
-        self.propose(id, artifact, id, |new| {
-            new.candidate.baseline_sha256 = Some(hash_of(old));
-            new.authors = authors(models);
-        });
-        self.decide(id, "accept", "automatic");
-        self.shadow(id).unwrap();
-        self.canary(id).unwrap();
+        self.in_canary_by(id, artifact, old, models);
         self.well(id);
         self.switch(artifact, Some(id), Some(&hash_of(old)), &hash_of(id))
             .unwrap();

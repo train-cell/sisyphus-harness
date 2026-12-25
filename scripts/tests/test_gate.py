@@ -9,6 +9,7 @@ from harness_dev import check, steps
 from harness_dev.plan import load_plan
 from harness_dev.repo import git
 from harness_dev.results import NO_NETWORK_FILE, RESULT_FILE
+from tests.conftest import SmallCheck
 from tests.traces import HEAD, TEST, commit, write_ledger, write_no_network, write_results
 
 REPO = Path(__file__).resolve().parents[2]
@@ -89,7 +90,7 @@ def test_a_failed_trace_is_judged_anew(milestone: Path) -> None:
 
 
 def test_a_change_during_the_check_keeps_the_gate_open(
-    milestone: Path, monkeypatch: pytest.MonkeyPatch
+    milestone: Path, small_check: SmallCheck
 ) -> None:
     """Somebody commits while the check runs, and goes back to the first commit afterwards."""
 
@@ -98,8 +99,7 @@ def test_a_change_during_the_check_keeps_the_gate_open(
         commit(milestone, "during the check")
         return steps.Outcome(steps.PASSED, tests={TEST: "passed"})
 
-    monkeypatch.setattr(check, "STEPS", (steps.Step("edit", edit),))
-    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
+    small_check(steps.Step("edit", edit), trace=steps.PASSED)
     assert check.main(["--full", "--root", str(milestone)]) == 1
     git(milestone, "reset", "-q", "--hard", "HEAD~1")
     assert any("step same-files failed" in item for item in open_points(milestone))
