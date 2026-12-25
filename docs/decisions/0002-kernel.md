@@ -302,6 +302,9 @@ sandbox. So the kernel decides about the folder itself, and not about its name (
   one that is not there yet, and every call that judges an action of a run looks again. The home of the user is such a folder when the app
   home lies in it. Real paths are compared, and the device and inode of each folder above: a link, capitals, another way to write an accent
   and `/System/Volumes/Data` are the same place.
+- **Nor in the folder for the temporary files of the kernel**, or around it (`$TMPDIR` of the kernel). There lie the files of a plugin while
+  the kit judges it, with a home and tokens for the kernel of the kit, and a run in the whole folder could change them meanwhile. A folder in
+  it is a project like any other. Whoever has set `TMPDIR` to a folder of the project starts the kernel with another one.
 - **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
   migration 7). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
   made the folder later could have made a link. A run from before migration 7 has no such note and is refused in the same way. A new run is
