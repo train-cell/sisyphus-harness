@@ -2,6 +2,7 @@
 
 import os
 import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -96,6 +97,32 @@ def test_after_the_seal_no_landing_changes_ring0(project: Path, how: str, named:
     assert done.returncode != 0 and "Ring 0 is sealed" in said and named in said.splitlines(), said
     assert git(project, "rev-parse", "main") == before
     # Nothing of the branch has run yet, not even its setup.
+    assert not (project / ".cache/land-setup.log").exists()
+
+
+@pytest.mark.parametrize("name", ["policy/RING0.sha256", "Policy/Ring0.SHA256"])
+def test_no_landing_brings_the_first_seal(project: Path, name: str) -> None:
+    """Only the owner says that Ring 0 is right. A seal that a branch has written would say it too,
+    and it even fits. A disk that ignores case finds it under another spelling as well."""
+    if name != ring0.SEAL and not (project / "POLICY").exists():
+        pytest.skip("on this disk another spelling is another file, and no seal")
+    git(project, "checkout", "-q", "build/M0.1")
+    text = ring0.render(ring0.digests(project))
+    blob = subprocess.run(
+        ["git", "-C", str(project), "hash-object", "-w", "--stdin"],
+        input=text,
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout.strip()
+    git(project, "update-index", "--add", "--cacheinfo", f"100644,{blob},{name}")
+    git(project, "commit", "-q", "--no-verify", "-m", "M0.1: change")
+    git(project, "checkout", "-q", "-f", "main")
+    before = git(project, "rev-parse", "main")
+    done = land(project)
+    said = done.stdout + done.stderr
+    assert done.returncode != 0 and "only the owner seals Ring 0" in said, said
+    assert git(project, "rev-parse", "main") == before
     assert not (project / ".cache/land-setup.log").exists()
 
 

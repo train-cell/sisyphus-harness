@@ -374,7 +374,7 @@ speaks of it only while automatic promotion is switched on.
 | Who looks | What it says | What happens |
 |---|---|---|
 | `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails |
-| `scripts/land.sh`, before it builds anything and before a hook of the branch starts | the same, asked with the program and the list of main. It also refuses a branch that brings another seal, takes the seal away, or changes the right to execute a file of Ring 0. Start the script of main, not the one of the branch | main does not move |
+| `scripts/land.sh`, before it builds anything and before a hook of the branch starts | the same, asked with the program and the list of main. It also refuses a branch that brings another seal, takes the seal away, or changes the right to execute a file of Ring 0, and before the first seal one that brings a seal. Start the script of main, not the one of the branch | main does not move |
 | the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way stands still |
 | the hook | nothing. It asks only whether there is a seal | |
 

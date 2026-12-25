@@ -93,6 +93,9 @@ if git -C "$main" cat-file -e main:policy/RING0.sha256 2>/dev/null; then
   judge=(python3.12 -I -B "$main/scripts/harness_dev/ring0.py" --root "$stage")
   "${judge[@]}" --since main || fail "Ring 0 is sealed, and only the owner changes these files, on main"
   "${judge[@]}" --verify || fail "Ring 0 is sealed, and main differs from its seal"
+elif [ -e "$stage/policy/RING0.sha256" ] || [ -L "$stage/policy/RING0.sha256" ]; then
+  # The kernel would take it for the word of the owner, and it can even fit.
+  fail "a branch brings a seal, and only the owner seals Ring 0, on main"
 fi
 unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
