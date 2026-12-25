@@ -169,8 +169,9 @@ you can refuse it, so that its part is free again.
   otherwise in tokens. Work of a model on this computer is shown in tokens.
 
 When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
-itself**. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`, or when the last 30 days have saved more than
-they cost. `evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
+itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. By itself it ends
+only when the last 30 days have saved more than they cost and the other month has not cost more than it saved.
+`evolve go-on CASE` lets one trial through. The first look comes 30 days after the first cost, because the savings of a change come
 later than its trial.
 
 Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has

@@ -160,7 +160,8 @@ const EN = {
   estimated: (minutes: string) =>
     `Your time to read them: about ${minutes} minutes. It is an estimate, and no token or dollar.`,
   judgedFrom: (day: string) => `The first month ends on ${day}. Until then nothing is judged.`,
-  paused: "No new trial begins by itself: they have cost more than they saved.",
+  paused:
+    "No new trial begins by itself: in the last 30 days, or since the last month with trials began, they have cost more than they saved. It ends by itself when neither is so any more and the last 30 days have saved something.",
   letItTry: `let it try again: ${run} evolve go-on`,
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
@@ -321,7 +322,8 @@ const EL: Words = {
   estimated: (minutes) =>
     `Ο χρόνος σου για να τις διαβάσεις: περίπου ${minutes} λεπτά. Είναι εκτίμηση και δεν προστίθεται πουθενά.`,
   judgedFrom: (day) => `Ο πρώτος μήνας κλείνει στις ${day}. Μέχρι τότε δεν κρίνεται τίποτα.`,
-  paused: "Καμία νέα δοκιμή δεν ξεκινά μόνη της: κόστισαν περισσότερο από όσο γλίτωσαν.",
+  paused:
+    "Καμία νέα δοκιμή δεν ξεκινά μόνη της: τις τελευταίες 30 μέρες, ή από τότε που άρχισε ο τελευταίος μήνας με δοκιμές, κόστισαν περισσότερο από όσο γλίτωσαν. Τελειώνει μόνο του όταν δεν ισχύει πια κανένα από τα δύο και οι τελευταίες 30 μέρες γλίτωσαν κάτι.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,

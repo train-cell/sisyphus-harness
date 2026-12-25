@@ -4,135 +4,14 @@
 
 mod common;
 
-use common::rollouts::{DAY, Day, GOOD, PILOT, World};
-use common::runs::{RUN, SESSION};
-use harness_ledger::budget::{self, AtMost, Reservation};
-use harness_ledger::evolution::accounts::{self, Accounts, Measure, surely_less};
+use common::books::{Books, TEXT, uses};
+use common::rollouts::World;
+use common::runs::RUN;
+use harness_ledger::budget::{self, AtMost};
+use harness_ledger::evolution::accounts::{self, Measure, surely_less};
 use harness_ledger::evolution::economics;
-use harness_ledger::evolution::proposals::NewProposal;
-use harness_ledger::evolution::rollout;
-use harness_ledger::trials::{self, NewTrial};
 use harness_ledger::{FixedIds, Ledger};
-use harness_protocol::contracts_generated::run_generated::Surface;
-use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use std::sync::Arc;
-
-const TEXT: &str = "rule.greek";
-
-/// A session that needs so many tokens.
-const fn uses(tokens: i64) -> Day {
-    Day { tokens, ..GOOD }
-}
-
-struct Books(World);
-
-impl Books {
-    fn new() -> Self {
-        Self(World::new())
-    }
-
-    fn read(&self) -> Accounts {
-        accounts::read(&self.0.ledger, 50).unwrap()
-    }
-
-    fn is_paused(&self) -> bool {
-        accounts::judge(&self.0.ledger).unwrap().is_some()
-    }
-
-    fn at(&self, text: &str) {
-        let millis = harness_ledger::clock::contract_millis(text).unwrap();
-        self.0.clock.set(millis);
-    }
-
-    fn days(&self, days: i64) {
-        self.0.clock.advance(days * DAY);
-    }
-
-    /// One request of a run of the engine, below the run that asked for the trial. `None`: nobody knows how it ended.
-    fn spends(&self, run: &str, tokens: i64, cost_usd: Option<f64>) -> String {
-        self.0
-            .submit(SESSION, PILOT, run, Some(RUN), Some(OriginId::EvolveTrial));
-        self.0.starts(run);
-        let entry = self.reserves(run, 1, tokens, cost_usd);
-        budget::settle(&self.0.ledger, &entry, 0, Some(tokens), cost_usd).unwrap();
-        entry
-    }
-
-    /// A request of a trial that has not ended.
-    fn reserves_below(&self, run: &str, tokens: i64, cost_usd: Option<f64>) -> String {
-        self.0
-            .submit(SESSION, PILOT, run, Some(RUN), Some(OriginId::EvolveTrial));
-        self.0.starts(run);
-        self.reserves(run, 1, tokens, cost_usd)
-    }
-
-    fn reserves(&self, run: &str, attempt: i64, tokens: i64, cost_usd: Option<f64>) -> String {
-        let wish = Reservation {
-            run_id: run.into(),
-            attempt,
-            provider_id: "local".into(),
-            tokens_high: tokens,
-            cost_usd_high: cost_usd,
-            turn: None,
-            model_id: None,
-        };
-        budget::reserve(&self.0.ledger, &wish).unwrap().entry_id
-    }
-
-    /// A change that came into use after a canary in which each task needed so many tokens. The answer is how many tasks had it.
-    fn in_use(&self, id: &str, artifact: &str, (old, new): (i64, i64)) -> i64 {
-        self.in_use_with(id, artifact, (old, new), |_| {})
-    }
-
-    fn in_use_with(
-        &self,
-        id: &str,
-        artifact: &str,
-        (old, new): (i64, i64),
-        edit: impl FnOnce(&mut NewProposal),
-    ) -> i64 {
-        let world = &self.0;
-        world.propose(id, artifact, id, edit);
-        world.decide(id, "accept", "automatic");
-        world.shadow(id).unwrap();
-        world.canary(id).unwrap();
-        let mut with_it = 0;
-        for number in 0.. {
-            let arm = world.session(&format!("{id}-{number}"), id, |arm| {
-                uses(if arm == "new" { new } else { old })
-            });
-            with_it += i64::from(arm == "new");
-            if with_it == 20 {
-                break;
-            }
-        }
-        world.look(id);
-        let base = world.candidate(id).baseline_sha256;
-        let sha256 = world.candidate(id).candidate_sha256;
-        world
-            .switch(artifact, Some(id), base.as_deref(), &sha256)
-            .unwrap();
-        with_it
-    }
-
-    /// Later work, each task in a session of its own.
-    fn work(&self, name: &str, tasks: i64) {
-        for number in 0..tasks {
-            let session = format!("{name}-{number}");
-            self.0.clock.advance(1_000);
-            self.0.session_in(&session, PILOT, Surface::Tui);
-            let run = format!("run-{session}");
-            self.0.submit(&session, PILOT, &run, None, None);
-            self.0.works(&run, GOOD);
-        }
-    }
-
-    fn goes_on(&self) -> bool {
-        let world = &self.0;
-        let ended = world.write(|tx| accounts::go_on_in(&world.ledger, tx));
-        ended.unwrap().is_some()
-    }
-}
 
 #[test]
 fn a_difference_counts_only_as_far_as_it_cannot_be_chance() {
@@ -293,14 +172,8 @@ fn a_change_that_was_taken_back_saves_nothing_from_then_on() {
     let books = Books::new();
     let tasks = books.in_use("cand", TEXT, (10_000, 7_000));
     books.work("with", 5);
-    let world = &books.0;
-    world.clock.advance(1_000);
-    let old = world.candidate("cand").baseline_sha256.unwrap();
-    world
-        .write(|tx| rollout::intend_undo_in(tx, "cand", "OWNER_UNDO", Some(&old), None))
-        .unwrap();
-    let sha256 = world.candidate("cand").candidate_sha256;
-    world.switch(TEXT, None, Some(&sha256), &old).unwrap();
+    books.0.clock.advance(1_000);
+    books.undo("cand", TEXT);
     books.work("without", 7);
     let saving = books.read().accounts[0].saving.unwrap();
     assert_eq!(saving.tasks, tasks + 5);
@@ -377,14 +250,15 @@ fn the_word_of_the_owner_ends_a_pause_and_what_was_before_does_not_count_again()
 #[test]
 fn a_month_that_has_saved_more_than_it_cost_ends_a_pause_and_one_that_is_even_does_not() {
     let books = Books::new();
-    books.spends("trial", 100_000, None);
+    books.spends("trial", 60_000, None);
     books.days(30);
     assert!(books.is_paused());
-    // The first costs leave the last 30 days, and a change that was on its way comes into use.
-    books.0.clock.advance(1_000);
     let tasks = books.in_use("cand", TEXT, (10_000, 7_000));
-    books.spends("second", 3_000 * tasks, None);
-    assert_eq!(books.read().last_30_days.result, 0.0);
+    // The change has saved what the trial has cost, and then nobody has worked for a month.
+    books.days(31);
+    let told = books.read();
+    let results = [Some(told.last_30_days), told.since_last_costs].map(|one| one.unwrap().result);
+    assert_eq!((tasks, results), (20, [0.0, 0.0]));
     assert!(books.is_paused());
     books.work("one-more", 1);
     assert!(!books.is_paused());
@@ -451,18 +325,9 @@ fn two_changes_for_one_case_do_not_save_the_same_thing_twice() {
 fn a_change_for_another_case_adds_its_own_saving() {
     let books = Books::new();
     books.in_use("cand-1", TEXT, (10_000, 7_000));
-    let world = &books.0;
-    let wish = NewTrial {
-        cluster_id: "case-2".into(),
-        artifact_id: "rule.other".into(),
-        part: "evolution".into(),
-        run_id: RUN.into(),
-    };
-    let begun = world
-        .write(|tx| trials::begin_in(&world.ledger, tx, &wish, 0, |_| Ok(())))
-        .unwrap();
+    let trial = books.begins(RUN, "case-2", "rule.other");
     books.in_use_with("cand-2", "rule.other", (10_000, 9_000), |new| {
-        new.trial_id = begun.trial_id;
+        new.trial_id = trial;
         new.candidate.cluster_id = "case-2".into();
     });
     let told = books.read();

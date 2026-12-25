@@ -174,7 +174,8 @@ pub fn read(ledger: &Ledger, limit: i64) -> Result<Accounts> {
     })
 }
 
-/// Looks at the month, and begins or ends the pause. It is asked before each trial, in a transaction of its own, because a trial that is
+/// Looks at both months, and begins or ends the pause: it begins when one of them is in the red, and it ends by itself when the last 30 days
+/// have saved more than they cost and the other month is not in the red. It is asked before each trial, in a transaction of its own, because a trial that is
 /// refused writes nothing.
 pub fn judge(ledger: &Ledger) -> Result<Option<Pause>> {
     ledger.write(|tx| judge_in(ledger, tx))
@@ -186,26 +187,24 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
     let now_ms = ledger.now_ms();
     let since_ms = counted_since(tx)?;
     let recent = month_on(tx, last_30_days(now_ms, since_ms))?;
+    let calendar = since_last_costs(tx, now_ms, since_ms)?;
+    let is_red = |month: &Month| month.result < 0.0;
     if let Some(pause) = open_pause(tx)? {
         // Zero is not enough. Who never saves anything would otherwise spend every second month.
-        if recent.result <= 0.0 {
+        if recent.result <= 0.0 || calendar.as_ref().is_some_and(is_red) {
             return Ok(Some(pause));
         }
         end_in(ledger, tx, "paid")?;
         return Ok(None);
     }
     let is_time = first_cost(tx, since_ms)?.is_some_and(|first| now_ms - first >= A_MONTH_MS);
-    if !is_time || recent.result > 0.0 {
+    // One good month does not make up for the other: who spends every 31 days never has the costs among the last 30.
+    let Some(bad) = Some(recent).into_iter().chain(calendar).find(is_red) else {
+        return Ok(None);
+    };
+    if !is_time {
         return Ok(None);
     }
-    let bad = if recent.result < 0.0 {
-        recent
-    } else {
-        match since_last_costs(tx, now_ms, since_ms)? {
-            Some(month) if month.result < 0.0 => month,
-            _ => return Ok(None),
-        }
-    };
     let pause = Pause {
         began_at: utc_text(now_ms),
         month: bad,
