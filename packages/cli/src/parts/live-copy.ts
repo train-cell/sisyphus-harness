@@ -7,17 +7,20 @@
  * a staging folder, which is renamed to the version. When another writer was first, its folder is compared with ours and ours is dropped. So
  * what is right is not written again, and writers at the same time end with the same folders.
  *
- * What is no longer live is taken away only an hour after it was written. A run lasts at most 45 minutes and keeps the version it began with
- * (D40), so no run can still read such a folder. What the owner takes back by putting a part away is taken back by its yes, not by this folder.
+ * Each look sets the time of every version that is live, so what is no longer live is taken away a day after it was last seen live. A run keeps
+ * the version it began with (D40). A run that the owner's budget lets run longer than a day (`--max-minutes` takes any number) may outlast its
+ * folder; then its hook is blocked and refuses its calls, and it is not run from another folder. What the owner takes back by putting a part
+ * away is taken back by its yes, not by this folder.
  *
  * Two parts with the same name are both left out, and so is a part whose name a folder of the program or of the owner already has. Nobody can
  * say which one is meant, so a yes that is given to the name never runs one of them, and the owner's hook keeps its place.
  *
  * A staging folder that is more than ten minutes old is the leftover of a program that was killed. A younger one may belong to another writer.
- * A file is written with the execute bit that its manifest gives (0700), and any other with 0600.
+ * A file is written with the execute bit that its manifest gives (0700), and any other with 0600. A version folder that holds other bytes than
+ * the store's is moved aside with one rename, and the store's version is put in its place: the store is the truth.
  */
 import { createHash, randomUUID } from "node:crypto";
-import { mkdir, readdir, rename, rm, stat, writeFile } from "node:fs/promises";
+import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import type { Files } from "@harness/runtime";
@@ -25,7 +28,7 @@ import { filesBelow, liveFiles, liveParts } from "./in-use.ts";
 
 type System = Pick<KernelClient, "call">;
 
-const RETIRE_MS = 60 * 60 * 1000;
+const RETIRE_MS = 24 * 60 * 60 * 1000;
 const STAGING_MS = 10 * 60 * 1000;
 const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,127}$/;
 
@@ -69,7 +72,10 @@ export async function copyLiveParts(
       const folder = await writeVersion(root, staging, copy);
       if (folder !== null) versions.push(folder);
     }
-    await retire(root, new Set(versions.map((folder) => basename(folder))), Date.now());
+    // This look sees these versions live: their time is now, so each one is kept a day after the look that sees it last.
+    const seen = new Date();
+    await Promise.all(versions.map((folder) => utimes(folder, seen, seen)));
+    await retire(root, new Set(versions.map((folder) => basename(folder))), seen.getTime());
     return versions;
   } finally {
     await rm(staging, { recursive: true, force: true });
@@ -126,7 +132,9 @@ function versionOf(files: Files, executable: ReadonlySet<string>): string {
 async function writeVersion(root: string, staging: string, copy: Copy): Promise<string | null> {
   const target = join(root, copy.version);
   if (await isFolder(target)) {
-    return (await sameFiles(join(target, copy.name), copy.files)) ? target : null;
+    if (await sameFiles(join(target, copy.name), copy.files)) return target;
+    // A folder with other bytes is damaged: it is moved aside into the staging folder, and the store's version is written in its place.
+    await moveAside(target, join(staging, `damaged-${randomUUID()}`));
   }
   const made = join(staging, copy.version);
   for (const [path, bytes] of copy.files) {
@@ -144,7 +152,16 @@ async function writeVersion(root: string, staging: string, copy: Copy): Promise<
   }
 }
 
-/** Takes away what nobody can still read: a version that is no longer live, an hour after it was written, and a staging folder of a killed copy. */
+/** Moves a damaged version folder aside. Another writer may have moved it already, and then there is nothing to move. */
+async function moveAside(from: string, to: string): Promise<void> {
+  try {
+    await rename(from, to);
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+/** Takes away what nobody can still read: a version that is no longer live, a day after it was last seen live, and a staging folder of a killed copy. */
 async function retire(root: string, keep: ReadonlySet<string>, now: number): Promise<void> {
   for (const name of await entriesIn(root)) {
     if (keep.has(name)) continue;
