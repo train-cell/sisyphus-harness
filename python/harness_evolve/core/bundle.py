@@ -1,8 +1,10 @@
 """What a person gets to decide with: a folder in their home (plan §10.8 step 10, H10).
 
 It holds the patch, the commit that it belongs to, what the gate has said with every check, and how
-to take the change back. There is one only for a change that the gate has accepted, and the word is
-read from the kernel, which has put its own mark on it. Nothing here merges, pushes or asks anybody.
+to take the change back. There is one only for a change that the gate has accepted, and the kernel
+gives that word only when it has its own mark on it. The word names the version by its digest, so
+the folder can be made again from the store, and one that says something else is seen.
+Nothing here merges, pushes or asks anybody.
 """
 
 from __future__ import annotations
@@ -18,12 +20,12 @@ from typing import Final
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.objects import FILE, Entry, Git, blob_id, tree_id
 from harness_eval.gate.trial import FILE as DECLARATION
-from harness_memory.distill.place import keep
 from harness_protocol.brand_generated import COMMAND
 from harness_protocol.client import KernelClient
 
 from harness_evolve.core.pipeline import CORE
 from harness_evolve.core.tried import BASE
+from harness_evolve.core.workplace import guard
 from harness_evolve.economics.used import folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
@@ -32,6 +34,8 @@ from harness_evolve.suites import ROOT
 
 FORM: Final = 1
 PATCH, ABOUT, GUIDE, PROOFS = "change.patch", "bundle.json", "REVERT.md", "evidence"
+REPORT: Final = "REPORT.md"
+RING0_LIST: Final = "policy/ring0.toml"
 FROZEN: Final = "evals/frozen/FROZEN.sha256"
 CURRENT, OUTDATED = "current", "outdated"
 _DIFF: Final = (
@@ -82,6 +86,40 @@ Then `{command} undo {candidate_id}` writes that down too.
 
 The program reads nothing out of this folder, so you can delete it at any time.
 """
+_REPORT: Final = """\
+# What was found out about {candidate_id}
+
+{change}
+
+**Why:** {weakness}
+
+## The comparison with the program as it is
+
+The gate says **{decision}**, and you decide by merging. Each line has the number that decided and
+what it was compared with.
+
+| Check | State | Number | Needed | In words |
+| --- | --- | --- | --- | --- |
+{checks}
+
+## The code itself
+
+The judge started by the kernel has made {passed} of {total} checks, and all of these have passed.
+{refused} of {refusals} tests of what the code refuses were seen to fail on a wrong version.
+{not_judged} tests could not run behind the wall of the judge.
+
+## What only a person changes
+
+The kernel was asked about each of these files, and none is on the protected list
+(`{ring0}`, `{ring0_sha256}`). The tasks that every change is measured with are those
+of `{frozen}` (`{frozen_sha256}`).
+
+{paths}
+
+## Who has written it
+
+{authors}. The costs stand in `{about}`.
+"""
 
 
 def bundles(app_home: Path) -> Path:
@@ -96,7 +134,23 @@ def write(
     proposal, said = _accepted(system, candidate_id)
     if place.is_dir():
         return place
+    files = _made(system, app_home, proposal, said, checkout)
+    beside = place.with_name("next")
+    remove_tree(beside)
+    (beside / PROOFS).mkdir(mode=0o700, parents=True)
+    for name, data in files.items():
+        (beside / name).write_bytes(data)
+    beside.rename(place)
+    return place
+
+
+def _made(
+    system: KernelClient, app_home: Path, proposal: Json, said: Json, checkout: Path
+) -> dict[str, bytes]:
+    """The files of the bundle, from what the store, the kernel and the repository hold."""
     candidate = proposal["candidate"]
+    candidate_id = candidate["candidate_id"]
+    place = bundles(app_home) / candidate_id
     trial = folder_for(app_home, candidate_id)
     if trial is None or not (trial / BASE).is_file():
         raise EvolveFailure("ERR_NO_EVIDENCE", "nobody has tried this change of the program here")
@@ -119,6 +173,9 @@ def write(
     wanted = tree_id(tree)
     patch = _patch(git, commit, tree, versions[1], wanted)
     receipt = system.call("promotion.check_part", {"candidate_id": candidate_id})
+    paths = sorted(path for path in {*base, *tree} if base.get(path) != tree.get(path))
+    # The kernel has said it when the change was proposed. The list can have grown since then.
+    guard(system, checkout, paths)
     about: Json = {
         "schema_version": FORM,
         "candidate_id": candidate_id,
@@ -127,23 +184,16 @@ def write(
         "weakness": proposal["contract"]["weakness"],
         "base": {"commit": commit, "tree": git.tree_of(commit)},
         "candidate_tree": wanted,
-        "paths": sorted(path for path in {*base, *tree} if base.get(path) != tree.get(path)),
+        "paths": paths,
         "patch_sha256": hashlib.sha256(patch).hexdigest(),
         "frozen_sha256": _digest(git, base, FROZEN),
+        "ring0": {"list_sha256": _digest(git, base, RING0_LIST), "asked": paths, "touched": []},
         "decision": said,
         "checks": receipt,
         "economics": proposal["economics"],
         "authors": proposal.get("authors", []),
         "trial": trial.name,
     }
-    beside = place.with_name("next")
-    remove_tree(beside)
-    (beside / PROOFS).mkdir(mode=0o700, parents=True)
-    (beside / PATCH).write_bytes(patch)
-    keep(beside / ABOUT, about)
-    for name in (DECLARATION, BASE):
-        if (trial / name).is_file():
-            (beside / PROOFS / name).write_bytes((trial / name).read_bytes())
     guide = _GUIDE.format(
         candidate_id=candidate_id,
         command=COMMAND,
@@ -155,9 +205,54 @@ def write(
         tree=wanted,
         not_judged=receipt.get("not_judged", 0),
     )
-    (beside / GUIDE).write_text(guide, encoding="utf-8")
-    beside.rename(place)
-    return place
+    return {
+        PATCH: patch,
+        ABOUT: (json.dumps(about, ensure_ascii=False, indent=2) + "\n").encode(),
+        GUIDE: guide.encode(),
+        REPORT: _report(about).encode(),
+        **{
+            f"{PROOFS}/{name}": (trial / name).read_bytes()
+            for name in (DECLARATION, BASE)
+            if (trial / name).is_file()
+        },
+    }
+
+
+def _report(about: Json) -> str:
+    """The same for somebody who reads it."""
+    receipt = about["checks"]
+    lines = [
+        [one["check"], one["state"], _number(one["value"]), _number(one["needed"]), one["text"]]
+        for one in about["decision"]["checks"]
+    ]
+    return _REPORT.format(
+        candidate_id=about["candidate_id"],
+        change=about["change"],
+        weakness=about["weakness"],
+        decision=about["decision"]["decision"],
+        checks="\n".join(f"| {' | '.join(map(_cell, line))} |" for line in lines),
+        passed=receipt["checks_passed"],
+        total=receipt["checks_total"],
+        refused=receipt["negative_refused"],
+        refusals=receipt["negative_total"],
+        not_judged=receipt.get("not_judged", 0),
+        ring0=RING0_LIST,
+        ring0_sha256=about["ring0"]["list_sha256"],
+        frozen=FROZEN,
+        frozen_sha256=about["frozen_sha256"],
+        paths="\n".join(f"- `{path}`" for path in about["paths"]),
+        authors=", ".join(f"`{one['provider_id']}/{one['model_id']}`" for one in about["authors"])
+        or "Nobody knows",
+        about=ABOUT,
+    )
+
+
+def _number(value: float | None) -> str:
+    return "" if value is None else f"{value:g}"
+
+
+def _cell(text: str) -> str:
+    return " ".join(text.split()).replace("|", "\\|")
 
 
 def _proposal(system: KernelClient, candidate_id: str) -> Json:
@@ -239,21 +334,30 @@ def state_of(
     patch."""
     place = bundles(app_home) / candidate_id
     try:
-        about = json.loads((place / ABOUT).read_text(encoding="utf-8"))
-        patch = (place / PATCH).read_bytes()
-    except (OSError, ValueError):
+        names = [one for one in sorted(place.rglob("*")) if not one.is_dir()]
+        there = {one.relative_to(place).as_posix(): one.read_bytes() for one in names}
+        about = json.loads(there[ABOUT])
+        decision, economics = about["decision"], about["economics"]
+    except (OSError, ValueError, KeyError, TypeError):
         raise EvolveFailure("ERR_BUNDLE", "there is no such bundle, or it is damaged") from None
     git, why = Git(checkout), []
-    _, said = _accepted(system, candidate_id)
-    if said != about["decision"]:
+    proposal, said = _accepted(system, candidate_id)
+    if said != decision:
         why.append("the gate has said something else since then")
-    if hashlib.sha256(patch).hexdigest() != about["patch_sha256"]:
-        why.append("the patch was changed")
+    try:
+        # What the change has cost goes on growing, and nobody has to try it again because of that.
+        made = _made(system, app_home, {**proposal, "economics": economics}, decision, checkout)
+    except EvolveFailure as problem:
+        # The program is another one, or what was found out about the change is gone.
+        return {"candidate_id": candidate_id, "state": OUTDATED, "why": [*why, problem.message]}
+    changed = sorted(one for one in {*made, *there} if made.get(one) != there.get(one))
+    why += [f"{one} was changed" for one in changed]
+    about = json.loads(made[ABOUT])
     if git.tree_of(git.commit()) != about["base"]["tree"]:
         base = git.entries(about["base"]["commit"])
         now = git.entries(git.commit())
         moved = sorted(path for path in {*base, *now} if base.get(path) != now.get(path))
-        touched = sorted(set(moved) & set(about["paths"]))
-        more = f", also in {', '.join(touched[:5])}" if touched else ""
+        ours = sorted(set(moved) & set(about["paths"]))
+        more = f", also in {', '.join(ours[:5])}" if ours else ""
         why.append(f"the program has changed since then in {len(moved)} files{more}")
     return {"candidate_id": candidate_id, "state": OUTDATED if why else CURRENT, "why": why}

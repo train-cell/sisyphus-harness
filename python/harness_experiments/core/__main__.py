@@ -8,6 +8,9 @@
         --quick     without the comparison: a story ends with the word of the judge
         --out F     the folder of the results. The same one goes on with a stopped run
 
+    python -m harness_experiments.core report --from F     docs/CORE-REPAIRS.md, from such a folder
+    python -m harness_experiments.core report --check      whether the page is right
+
 Each case works in a copy of this program that has a mistake in it. This checkout is only read. The
 models are played, nothing is paid, and nothing leaves this computer. A whole comparison has about
 two thousand attempts, so it takes some hours.
@@ -39,6 +42,7 @@ from harness_protocol.client.errors import KernelError
 from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, Stop
 from harness_experiments.core.cases import load_cases
 from harness_experiments.core.checkout import around, make_checkout
+from harness_experiments.core.page import RESULTS, Shelf, check_page, store, write_page
 from harness_experiments.core.quality import measured, quality
 from harness_experiments.core.repair import Refusals, Repair
 from harness_experiments.core.summary import B3, of_refusals, of_repair
@@ -47,7 +51,6 @@ from harness_experiments.kernel import ROOT, alone, short_base
 from harness_experiments.pilot.learning import Bench, Steps
 
 ALL: Final = "all"
-RESULTS: Final = "results"
 PROGRAM: Final = "program"
 
 
@@ -126,13 +129,26 @@ def _story(args: argparse.Namespace) -> int:
         day = datetime.now(UTC).strftime("%Y-%m-%d")
         about: dict[str, Any] = {"day": day, "seconds": round(time.monotonic() - began)}
         (out / RESULTS).mkdir(exist_ok=True, mode=0o700)
-        found = {**about, "quick": args.quick, **told}
+        found = {**about, "quick": args.quick, "settings": cases.sha256, **told}
         write_atomically(out / RESULTS / f"{name}.json", json.dumps(found, ensure_ascii=False))
     return DONE
 
 
 def _quality(_args: argparse.Namespace) -> int:
     sys.stdout.write(json.dumps(quality()) + "\n")
+    return DONE
+
+
+def _report(args: argparse.Namespace) -> int:
+    shelf = Shelf() if args.into is None else Shelf.below(args.into.resolve())
+    if args.check:
+        differs = check_page(shelf)
+        if differs is not None:
+            _tell(f"ERR_CORE_PAGE: {differs}")
+        return DONE if differs is None else DIFFERS
+    if args.source is not None:
+        store(args.source.resolve(), shelf)
+    _tell(f"written: {write_page(shelf)}")
     return DONE
 
 
@@ -143,6 +159,10 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("name", help="b1, b2, b3, b4 or all")
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
+    report = commands.add_parser("report", help="write docs/CORE-REPAIRS.md, or check it")
+    report.add_argument("--from", dest="source", type=Path, help="folder of a run of all")
+    report.add_argument("--check", action="store_true", help="only say whether it is right")
+    report.add_argument("--into", type=Path, help="another folder than docs")
     commands.add_parser("quality", help="how well this checkout finds notes")
     # One case in a program of its own, out of the copy. `run` starts it.
     story = commands.add_parser("story")
@@ -158,7 +178,9 @@ def main(arguments: list[str] | None = None) -> int:
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, stop)
     try:
-        return {"run": _run, "story": _story, "quality": _quality}[args.command](args)
+        return {"run": _run, "story": _story, "quality": _quality, "report": _report}[args.command](
+            args
+        )
     except (ExperimentError, ArenaError, CoreError, EvolveFailure) as error:
         why = str(error)
     except KernelError as error:
@@ -169,7 +191,7 @@ def main(arguments: list[str] | None = None) -> int:
         _tell("ERR_INTERRUPTED: stopped; --out with the same folder goes on")
         return INTERRUPTED
     # `run` says afterwards that a case broke off. Why it did stands only here.
-    _tell(why if args.command == "run" else f"{args.name} broke off, {why}")
+    _tell(f"{args.name} broke off, {why}" if args.command == "story" else why)
     return REFUSED
 
 

@@ -91,12 +91,16 @@ A small change in TypeScript or Python takes some minutes. One that touches a co
 | File | What is in it |
 | --- | --- |
 | `change.patch` | The change, for `git apply --index` on the commit that `bundle.json` names. It was applied once before you got it, and it gave the very code that was tried |
+| `REPORT.md` | What was found out about it, to read: each check of the gate with its number, the judge, the critic, the protected list, the files |
 | `bundle.json` | The commit, the files, the word of the gate with its numbers, the checks of the judge, the costs, who has written it, and the digest of the frozen tasks |
 | `REVERT.md` | How to try it on a branch, how to take it, how to take it back |
 | `evidence/` | What was declared before the comparison, and the base |
 
-`bundle` also says whether it is `current` or `outdated`. It is outdated as soon as the program has another commit with other files, somebody has
-touched the patch, or the gate has said something else. Then the evidence is about a program that is not there any more, and the change has to be tried again.
+The word of the gate has the mark of your kernel, made with a key that only the kernel has, and it names the change by its digest. That is the signature
+of the bundle: without the mark there is none, and `bundle` makes the folder again from the store and compares it.
+
+So `bundle` also says whether it is `current` or `outdated`. It is outdated as soon as the program has another commit with other files, somebody has
+touched a file of the folder, or the gate has said something else. Then the evidence is about a program that is not there any more, and the change has to be tried again.
 
 ## What does not work yet
 

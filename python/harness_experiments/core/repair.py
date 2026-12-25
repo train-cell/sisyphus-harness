@@ -202,7 +202,7 @@ class Repair:
         bundle = once("bundle", lambda: person.engine("bundle", "--candidate", name))
         once("unmerged", lambda: person.engine("rollout"))
         once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
-        once("merge", lambda: _merge(Path(bundle["folder"])))
+        once("merge", lambda: _merge(Path(bundle["place"])))
         once("in-use", lambda: person.engine("rollout"))
         for number, work in enumerate(AFTER, start=len(BEFORE) + 1):
             self._talk(person, number, work)

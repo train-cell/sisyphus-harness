@@ -40,14 +40,15 @@ def test_never_shows_a_note_that_waits_for_a_yes(lab: Lab, body: str) -> None:
     kept = lab.vault.remember(claim(body))
     assert lab.vault.waiting(PROJECT)
     assert found(lab, "API 4470") == []
-    lab.yes(kept.note_id)
-    assert found(lab, "API 4470") == [kept.note_id]
+    name = kept.note["note_id"]
+    lab.yes(name)
+    assert found(lab, "API 4470") == [name]
 
 
 def test_never_shows_a_note_that_is_not_for_a_model(lab: Lab) -> None:
     lab.file("10_episodic/own.md", "ai: false\n", NOTE)
-    assert found(lab, "αποθήκη") == []
-    assert lab.found("αποθήκη", for_ai=False) == ["own"]
+    lab.file("10_episodic/store.md", body=NOTE)
+    assert found(lab, "αποθήκη") == ["note-store"]
 
 
 @pytest.mark.parametrize(

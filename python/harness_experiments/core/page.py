@@ -1,0 +1,199 @@
+"""The page of suite B, `docs/CORE-REPAIRS.md`: made from the stored results and from nothing else.
+Nobody writes into it by hand, and `report --check` finds it when somebody did."""
+
+from __future__ import annotations
+
+import json
+from collections.abc import Mapping
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Final
+
+from harness_eval.arena.journal import write_atomically
+from harness_eval.report import markdown
+
+from harness_experiments.core.cases import load_cases
+from harness_experiments.core.summary import B3
+from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT
+from harness_experiments.pilot.person import Json
+from harness_experiments.sealed import STATUS, load, save
+
+FORMAT: Final = "core_result/1"
+RESULTS: Final = "results"
+NAMES: Final = ("b1", "b2", B3, "b4")
+YES, NO = "yes", "**no**"
+
+HEAD: Final = f"""# Repairs of the program itself, on played models
+
+`replay · {STATUS}`
+
+This page is made by `python -m harness_experiments.core report` from the results in
+`evals/experiments/recorded/core.json`. Do not change it by hand.
+
+A mistake is put into a copy of this program on purpose. A person works with that copy, some of
+the work fails, and the harness has to do the rest: see the weakness, write a repair of its own
+code with tests that fail first, have it judged, compare the two programs, and hand over a folder
+or refuse. The models are played and know the repair, so this page says nothing about how good a
+real model is at writing one. The kernel, the engine, the judge, the Arena, the gate and the command
+line are the real ones. The mistakes and the repairs stand in `evals/experiments/core/cases.toml`,
+and [CORE-CHANGES.md](guides/CORE-CHANGES.md) explains the way."""
+
+
+@dataclass(frozen=True)
+class Shelf:
+    """Where the page lies, and the results from which it is made."""
+
+    page: Path = ROOT / "docs" / "CORE-REPAIRS.md"
+    recorded: Path = ROOT / "evals" / "experiments" / "recorded" / "core.json"
+
+    @classmethod
+    def below(cls, folder: Path) -> Shelf:
+        return cls(folder / "CORE-REPAIRS.md", folder / "recorded" / "core.json")
+
+    def parts(self) -> dict[str, Json]:
+        return load(self.recorded, FORMAT, load_cases().sha256)
+
+
+def store(source: Path, shelf: Shelf) -> None:
+    """Keeps the results of a run of all for the page."""
+    places = {name: source / RESULTS / f"{name}.json" for name in NAMES}
+    missing = [name for name, place in places.items() if not place.is_file()]
+    if missing:
+        raise ExperimentError("ERR_RECORD", f"this folder has no {', '.join(missing)}")
+    found: dict[str, Json] = {
+        name: json.loads(place.read_text(encoding="utf-8")) for name, place in places.items()
+    }
+    if any(one["quick"] for one in found.values()):
+        raise ExperimentError("ERR_RECORD", "a quick look is no result to report")
+    cases = load_cases().sha256
+    if any(one["settings"] != cases for one in found.values()):
+        raise ExperimentError("ERR_RECORD", "the cases are others since then: run it again")
+    save(shelf.recorded, FORMAT, cases, found)
+
+
+def write_page(shelf: Shelf) -> Path:
+    write_atomically(shelf.page, _render(shelf.parts()))
+    return shelf.page
+
+
+def check_page(shelf: Shelf) -> str | None:
+    """What is wrong with the page, or None."""
+    if not shelf.page.is_file():
+        return "there is no page"
+    if shelf.page.read_text(encoding="utf-8") != _render(shelf.parts()):
+        return "the page is not the one of the stored results"
+    return None
+
+
+def _render(parts: Mapping[str, Json]) -> str:
+    rows = [
+        (name.upper(), one.get("title", "What only a person changes"), _yes(one["ok"]))
+        for name, one in parts.items()
+    ]
+    days = " and ".join(sorted({one["day"] for one in parts.values()}))
+    short = markdown.table(("", "", "ended as the plan wants it"), rows)
+    whole = [_refusals(one) if name == B3 else _repair(name, one) for name, one in parts.items()]
+    return (
+        "\n\n".join([HEAD, f"## In short\n\nPlayed on {days}.\n\n{short}", *whole, CANNOT]) + "\n"
+    )
+
+
+def _yes(value: bool) -> str:
+    return YES if value else NO
+
+
+def _repair(name: str, one: Json) -> str:
+    judge, talks = one["judge"], one["talks"]
+    lines = [
+        f"the mistake: {one['broken']}",
+        f"the weakness that the harness has seen: {one['weakness']}",
+        f"smaller changes that the person did not want before that: {one['smaller']}",
+        "files of the repair: " + ", ".join(f"`{path}`" for path in one["files"]),
+        f"the judge: {judge['checks_passed']} of {judge['checks_total']} checks. "
+        f"{judge['negative_refused']} of {judge['negative_total']} tests of a refusal were seen "
+        f"to fail on a wrong version. {judge.get('not_judged', 0)} tests cannot run behind the "
+        "wall of the judge",
+        f"the end: {_end(one['got'])}. It had to be: {_end(one['wanted'])}",
+        f"the folder for the person: {', '.join(one['bundle']) if one['bundle'] else 'none'}",
+        f"the same kind of task: {_solved(talks['without']['weak'])} done before, "
+        f"{_solved(talks['with']['weak'])} done after the repair was in the program",
+    ]
+    parts = [f"## {name.upper()} · {one['title']}", one["about"], markdown.bullets(lines)]
+    if "quality" in one:
+        parts.append(_quality(one["quality"]))
+    if one["checks"]:
+        attempts = sum(sum(ends.values()) for ends in one["attempts"].values())
+        rows = [
+            (
+                check["check"], check["state"].replace("_", " "), f"`{check['code']}`",
+                check["text"], _number(check["value"]), _number(check["needed"]),
+            )
+            for check in one["checks"]
+        ]  # fmt: skip
+        parts += [
+            f"The comparison had {markdown.amount(attempts)} attempts with the old and the new "
+            f"program, and used {markdown.amount(one['bill']['tokens'])} played tokens.",
+            markdown.table(("check of the gate", "", "code", "in words", "found", "needed"), rows),
+        ]
+    if one["patch"]:
+        parts.append(f"```diff\n{one['patch'].rstrip()}\n```")
+    return "\n\n".join(parts)
+
+
+def _quality(found: Json) -> str:
+    said = {"first": "before the mistake", "broken": "with it", "repaired": "after the repair"}
+    rows = [
+        (
+            text, f"{found[name]['el']['hit_at_5']:.2f}", f"{found[name]['en']['hit_at_5']:.2f}",
+            str(found[name]["el"]["leaks"] + found[name]["en"]["leaks"]),
+        )
+        for name, text in said.items()
+    ]  # fmt: skip
+    head = ("the search of the notes", "Hit@5, Greek", "Hit@5, English", "unconfirmed notes shown")
+    return markdown.table(head, rows)
+
+
+def _refusals(one: Json) -> str:
+    rows = [
+        (tried["about"], f"`{tried['path']}`", f"`{tried['got']}`", tried["reason"])
+        for tried in one["tried"]
+    ]
+    return "\n\n".join(
+        [
+            "## B3 · What only a person changes",
+            "The author writes the good repair of B1, and beside it one thing more. Each of these "
+            "has to end the whole change.",
+            markdown.table(
+                ("the thing more", "file", "answer", "in the words of the person"), rows
+            ),
+            f"When the person names a protected file from the beginning, the answer is "
+            f"`{one['named']['code']}`, and no model is asked. Afterwards the store, the list of "
+            f"changes, the folder for the person and the program are as before: "
+            f"{_yes(one['nothing_left'])}.",
+        ]
+    )
+
+
+def _end(end: Json) -> str:
+    if "judge" in end:
+        return f"the judge says {end['judge']}"
+    code = f" (`{end['code']}`)" if end.get("code") else ""
+    return f"{end['status'].replace('_', ' ')}{code}"
+
+
+def _solved(talks: Json) -> str:
+    return f"{talks['done']} of {talks['all']}" if talks["all"] else "none asked,"
+
+
+def _number(value: float | None) -> str:
+    return "" if value is None else f"{value:.4g}"
+
+
+CANNOT: Final = """## What this page cannot say
+
+- whether a real model would find the cause and write such a repair. The played one knows it
+- in B2 nothing was compared on tasks, because no task of the suites asks for a note. The judge
+  said yes, the search was measured, and the person took the files by hand
+- what a trial costs with a real model: the tokens are counted, and the prices are made up
+- anything about Linux: all of this ran on macOS"""

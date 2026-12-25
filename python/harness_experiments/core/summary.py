@@ -15,7 +15,7 @@ from harness_experiments.pilot.summary import STAGED, of_story
 
 B3: Final = "b3"
 # The files of a whole bundle (docs/guides/CORE-CHANGES.md).
-BUNDLE: Final = ("REVERT.md", "bundle.json", "change.patch", "evidence")
+BUNDLE: Final = ("REPORT.md", "REVERT.md", "bundle.json", "change.patch", "evidence")
 
 
 def of_repair(case: Case, end: Json, folder: Path) -> Json:
