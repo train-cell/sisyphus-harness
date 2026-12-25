@@ -1,0 +1,323 @@
+/**
+ * The socket of the plugin over the library (plan §13, R56). The library is a stand-in with the real names of Baileys 7.3.0 (the names that the
+ * adapter uses, read in docs/guides/WHATSAPP.md): it is given to the adapter as a parameter, and no real library is loaded. Nothing connects to a
+ * phone; the stand-in's events are emitted by the test.
+ */
+import {
+  chmodSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { GatewayError } from "../../src/core/errors.ts";
+import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
+import type { RawMessage } from "../../src/whatsapp/socket.ts";
+
+type Handler = (value: unknown) => void;
+
+/** One socket of the stand-in: its events are emitted by the test, and what it sends is kept. */
+class FakeSocket {
+  readonly handlers = new Map<string, Handler[]>();
+  readonly sent: { jid: string; content: unknown; messageId: string | undefined }[] = [];
+  readonly ev: { on(event: string, handler: Handler): void };
+  ended = false;
+  constructor(readonly config: { readonly auth: unknown; readonly logger: { level?: unknown } }) {
+    this.ev = {
+      on: (event, handler) => {
+        this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
+      },
+    };
+  }
+  emit(event: string, value: unknown): void {
+    for (const handler of this.handlers.get(event) ?? []) handler(value);
+  }
+  async sendMessage(
+    jid: string,
+    content: unknown,
+    options?: { messageId?: string },
+  ): Promise<unknown> {
+    this.sent.push({ jid, content, messageId: options?.messageId });
+    return {};
+  }
+  end(): void {
+    this.ended = true;
+  }
+}
+
+/** The stand-in module: the names of the library, and a session file that it reads as JSON, as the real one does. */
+function standIn(): { library: LibraryModule; made: FakeSocket[] } {
+  const made: FakeSocket[] = [];
+  const library = {
+    DisconnectReason: { loggedOut: 401, connectionReplaced: 440 },
+    useMultiFileAuthState: async (folder: string) => {
+      const creds = JSON.parse(readFileSync(join(folder, "creds.json"), "utf8")) as {
+        registered: boolean;
+      };
+      return {
+        state: { creds },
+        saveCreds: async () => {
+          writeFileSync(join(folder, "creds.json"), JSON.stringify(creds));
+        },
+      };
+    },
+    default: (config: { auth: unknown; logger: unknown }) => {
+      const socket = new FakeSocket(config as FakeSocket["config"]);
+      made.push(socket);
+      return socket;
+    },
+  };
+  return { library: library as unknown as LibraryModule, made };
+}
+
+let home: string;
+let folder: string;
+let notes: string[];
+
+beforeEach(() => {
+  home = mkdtempSync(join(tmpdir(), "wa-socket-"));
+  folder = join(home, "gateways", "whatsapp", "session");
+  mkdirSync(folder, { recursive: true, mode: 0o700 });
+  notes = [];
+});
+afterEach(() => {
+  rmSync(home, { recursive: true, force: true });
+});
+
+/** A paired session file with the given rights. */
+function session(registered: boolean, mode = 0o600, text?: string): void {
+  writeFileSync(join(folder, "creds.json"), text ?? JSON.stringify({ registered }));
+  // The mode of `writeFileSync` applies only to a new file, so the rights are set after the write.
+  chmodSync(join(folder, "creds.json"), mode);
+}
+
+/** The code of the error that a call throws, or undefined when it throws none. */
+async function codeOf(call: () => unknown): Promise<string | undefined> {
+  try {
+    await call();
+    return undefined;
+  } catch (error) {
+    return error instanceof GatewayError ? error.code : `not ours: ${String(error)}`;
+  }
+}
+
+const notify = (id: string, text: string, fromMe = false) => ({
+  type: "notify",
+  messages: [
+    {
+      key: { remoteJid: "15555550101@s.whatsapp.net", id, fromMe },
+      messageTimestamp: 1_800_000_000,
+      message: { conversation: text },
+    },
+  ],
+});
+
+const closed = (statusCode: number) => ({
+  connection: "close",
+  lastDisconnect: { error: { output: { statusCode } } },
+});
+
+describe("the socket over the library, with a stand-in that has the library's names", () => {
+  it("a session folder that is not gateways/whatsapp/session is refused before the library is called", async () => {
+    const { library, made } = standIn();
+    const code = await codeOf(() =>
+      librarySocket(library, { folder: join(home, "elsewhere"), note: (line) => notes.push(line) }),
+    );
+    expect(code).toBe("ERR_SESSION_PLACE");
+    expect(made).toHaveLength(0);
+  });
+
+  it("no session file: a sentence with the next step, and no device is made", async () => {
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    expect(await codeOf(() => socket.connect())).toBe("ERR_NO_SESSION");
+    expect(made).toHaveLength(0);
+    expect(() => statSync(join(folder, "creds.json"))).toThrow();
+  });
+
+  it("a session that is not paired is refused, and the library makes no device with it", async () => {
+    session(false);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    expect(await codeOf(() => socket.connect())).toBe("ERR_NO_SESSION");
+    expect(made).toHaveLength(0);
+  });
+
+  it("a session file that others can read is refused by its name, and the library does not open it", async () => {
+    session(true, 0o644);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    expect(await codeOf(() => socket.connect())).toBe("ERR_SESSION_RIGHTS");
+    expect(notes.some((line) => line.includes("creds.json"))).toBe(false);
+    expect(made).toHaveLength(0);
+  });
+
+  it("a session file that is broken is refused by its code, and the owner is told to pair again at the terminal", async () => {
+    session(true, 0o600, "{ not json");
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    expect(await codeOf(() => socket.connect())).toBe("ERR_SESSION_BROKEN");
+    expect(made).toHaveLength(0);
+  });
+
+  it("a paired session is opened with mode 0700 for the folder and 0600 for its files", async () => {
+    session(true, 0o644);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    // The rights are checked first, so the file is made private by the owner before the start.
+    expect(await codeOf(() => socket.connect())).toBe("ERR_SESSION_RIGHTS");
+    session(true, 0o600);
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    expect(statSync(folder).mode & 0o777).toBe(0o700);
+    expect(statSync(join(folder, "creds.json")).mode & 0o777).toBe(0o600);
+    expect(made[0]?.config.logger).toMatchObject({ level: "silent" });
+  });
+
+  it("connect waits for the open connection, and gives up with a limit", async () => {
+    session(true);
+    const { library } = standIn();
+    const socket = librarySocket(library, {
+      folder,
+      note: (line) => notes.push(line),
+      openWaitMs: 50,
+    });
+    expect(await codeOf(() => socket.connect())).toBe("ERR_CONNECT_TIMEOUT");
+  });
+
+  it("a closed connection is opened again, with longer pauses; logged out is not opened again, and the session stays", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    made[0]?.emit("connection.update", closed(428));
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(made).toHaveLength(2);
+    made[1]?.emit("connection.update", closed(428));
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(made).toHaveLength(2);
+    await new Promise((resolve) => setTimeout(resolve, 1_200));
+    expect(made).toHaveLength(3);
+    made[2]?.emit("connection.update", { connection: "open" });
+    made[2]?.emit("connection.update", closed(401));
+    await new Promise((resolve) => setTimeout(resolve, 2_500));
+    expect(made).toHaveLength(3);
+    expect(readFileSync(join(folder, "creds.json"), "utf8")).toContain('"registered":true');
+    expect(notes.some((line) => line.includes("logged out") && line.includes("pair again"))).toBe(
+      true,
+    );
+    await socket.close();
+  }, 20_000);
+
+  it("a message is sent under the ID that we chose, and a send while the account is not connected is refused", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    await socket.sendMessage(
+      "15555550101@s.whatsapp.net",
+      { text: "hello" },
+      { messageId: "hx-ab12" },
+    );
+    expect(made[0]?.sent).toEqual([
+      { jid: "15555550101@s.whatsapp.net", content: { text: "hello" }, messageId: "hx-ab12" },
+    ]);
+    made[0]?.emit("connection.update", closed(428));
+    expect(
+      await codeOf(() =>
+        socket.sendMessage(
+          "15555550101@s.whatsapp.net",
+          { text: "again" },
+          { messageId: "hx-ab13" },
+        ),
+      ),
+    ).toBe("ERR_CHANNEL_DOWN");
+    await socket.close();
+  });
+
+  it("history at the start is not answered, and a new message is passed on with only the fields that RawMessage names", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const got: RawMessage[] = [];
+    socket.onRawMessage((raw) => got.push(raw));
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    made[0]?.emit("messages.upsert", { ...notify("WA-OLD", "from the past"), type: "append" });
+    expect(got).toHaveLength(0);
+    made[0]?.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        {
+          key: { remoteJid: "15555550101@s.whatsapp.net", id: "WA-NEW", fromMe: false },
+          messageTimestamp: 1_800_000_001,
+          pushName: "not for us",
+          verifiedBizName: "not for us",
+          message: { conversation: "hello", imageMessage: { url: "not for us" } },
+        },
+      ],
+    });
+    expect(got).toEqual([
+      {
+        key: { remoteJid: "15555550101@s.whatsapp.net", id: "WA-NEW", fromMe: false },
+        messageTimestamp: 1_800_000_001,
+        message: { conversation: "hello" },
+      },
+    ]);
+    await socket.close();
+  });
+
+  it("our message is confirmed when the account has it, and the confirmation is kept over a restart; an unknown one is unknown", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    expect(await socket.find("hx-ab12")).toBe("unknown");
+    made[0]?.emit("messages.upsert", notify("hx-ab12", "sent by us", true));
+    made[0]?.emit("messages.update", [{ key: { id: "hx-cd34" }, update: { status: 2 } }]);
+    expect(await socket.find("hx-ab12")).toBe("present");
+    expect(await socket.find("hx-cd34")).toBe("present");
+    expect(await socket.find("hx-zz99")).toBe("unknown");
+    await socket.close();
+    // A restart: a new socket of the same folder knows what the old one learned.
+    const again = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    expect(await again.find("hx-ab12")).toBe("present");
+    expect(await again.find("WA-foreign")).toBe("unknown");
+  });
+
+  it("the lines of the log hold no text of a message, no number and no key", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    made[0]?.emit("messages.upsert", notify("WA-SECRET-7731", "secret words 7731"));
+    made[0]?.emit("connection.update", closed(428));
+    await socket.close();
+    expect(notes.length).toBeGreaterThan(0);
+    for (const line of notes) {
+      expect(line).not.toMatch(/\d/u);
+      expect(line).not.toMatch(/@|secret|WA-/u);
+    }
+  });
+});
