@@ -630,7 +630,7 @@ the model that its server gave.
 ```
 
 - It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
-  and the run says so. `setup` in `events RUN` shows the version that a model has now.
+  and the run says so. `setup` in `explain RUN --json` shows the version that the model of a run had (`model_version`).
 - Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
 - A file never makes a profile verified, whatever its `status` says. Only a measurement does.
 - When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
@@ -724,9 +724,10 @@ sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A correction that you gave twice, or a weakness that comes again and again, can become a line for the model, a setting for one model, or
-another moment for a skill. Nothing of it comes into use before you have said yes, unless you have switched on `evolve auto on` for the
-harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
+meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
+into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
+change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
   kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.

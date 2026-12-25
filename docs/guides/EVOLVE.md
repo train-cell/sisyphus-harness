@@ -28,7 +28,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `rank` | the cases in the order of their turn, with what a change would save and cost |
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
-| `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `learned` | proposes the lessons that you have taught with your corrections and that wait. No command of the program collects corrections yet, so it finds none |
 | `prove --candidate C --arm FILE` | tries a proposed change and says what the gate has decided (`docs/guides/PROMOTION.md`) |
 | `rollout` | takes every accepted change the next step that is due (`docs/guides/PROMOTION.md`) |
 | `drift --arm FILE` | compares all live versions with the last good state when that is due |

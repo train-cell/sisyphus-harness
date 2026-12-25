@@ -51,6 +51,9 @@ many are not named. They can still be found by words or by name. A stale skill i
 The kernel counts the tokens, with the tokenizer of the model that reads the list when it was found on this Mac. Otherwise it
 estimates. In both cases the upper end of the count has to fit, so with an estimate the list names fewer skills.
 
+In a run of `sisyphus` the list has the skills of the project only. A skill that came with the harness, or that is installed, reaches a run when
+the flag `skills.fitting` is on and its words fit the task: then its text is sent along with the goal.
+
 ## Which skill fits
 
 No model is asked. A phrase fits when all its words, in any of their forms, stand close together in the request. The phrase with
@@ -104,7 +107,7 @@ person trusts; without it there are no project skills.
 | `skills` | `project_root`, `model_id`: the list for the prompt, every skill, and the folders that are none |
 | `choose_skill` | `request`, `project_root` |
 | `open_skill` | `skill` (name or ID), `project_root`, `asked_by_person`, `model_id` |
-| `review_skills` | One look of the curator. A schedule calls it once a day |
+| `review_skills` | One look of the curator, meant for once a day. Nothing in the program calls it yet, and nothing calls `consolidate` |
 | `consolidate` | `project` |
 | `pin_skill`, `archive_skill`, `restore_skill` | `skill`, and `pinned` for the first. Only with `--as-owner` |
 
