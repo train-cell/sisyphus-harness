@@ -51,6 +51,8 @@ pub struct Lab {
     pub owner: Client,
     /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
     pub uses: Option<Uses>,
+    /// The part that every session says it worked with.
+    pub works_with: Option<&'static str>,
     moved_ms: i64,
     number: u32,
 }
@@ -95,6 +97,7 @@ impl Lab {
             system,
             owner,
             uses: None,
+            works_with: None,
             moved_ms: 0,
             number: 0,
         };
@@ -453,7 +456,15 @@ impl Lab {
         if let Some(uses) = self.uses {
             self.asks_a_model(&run, uses(&arms));
         }
-        Begun { run, arms, worker }
+        let used = self.works_with.map(|part| {
+            json!({"model_id": "small", "flags": [], "parts": [{"part_id": part, "tokens": 9}], "offered": []})
+        });
+        Begun {
+            run,
+            arms,
+            used,
+            worker,
+        }
     }
 
     /// A new session of a project with one task. `task` says how it goes with the versions that it has.
@@ -532,6 +543,7 @@ impl Lab {
 pub struct Begun {
     pub run: String,
     pub arms: BTreeMap<String, String>,
+    used: Option<Value>,
     worker: Client,
 }
 
@@ -558,11 +570,11 @@ impl Begun {
             Task::Good => receipt(&run, "succeeded", None, "passed"),
             Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
         };
-        ok(
-            &mut self.worker,
-            "run.finish",
-            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
-        );
+        let mut ask = json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end});
+        if let Some(used) = self.used {
+            ask["used"] = used;
+        }
+        ok(&mut self.worker, "run.finish", ask);
         Went {
             run,
             arms: self.arms,

@@ -163,7 +163,8 @@ you can refuse it, so that its part is free again.
 - **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
   of it or somebody stopped it. The month counts the same, and each run once.
 - **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
-  difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
+  difference that is no chance counts, for each task that ended well with the new version at work. A task that failed has saved nothing, and
+  neither has one in which the part was not used. At least four conversations of each are needed. It stops when the change goes out of use.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.

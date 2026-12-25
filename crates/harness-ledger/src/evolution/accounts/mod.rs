@@ -8,26 +8,23 @@
 //! A change that repairs something wrong or unsafe does not have to pay for itself. It is shown, and the month does not count it.
 
 mod costs;
+mod savings;
 
 use self::costs::{Bill, Costs, asked_by};
+use self::savings::Savings;
+pub use self::savings::surely_less;
 use crate::clock::{utc_millis, utc_text};
 use crate::codec::{canonical, check_id, enum_of, from_stored, to_json};
 use crate::error::Result;
 use crate::evolution::candidates::CandidateStatus;
-use crate::evolution::look::{self, Heard, Session, Steps};
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeMap;
 use time::OffsetDateTime;
 
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
 /// A month needs a month: nothing is judged before.
 const A_MONTH_MS: i64 = 30 * DAY_MS;
-/// The one-sided 95 % point of the normal distribution.
-const Z: f64 = 1.644_853_626_951_472_2;
-/// The newest sessions of each version are enough, and all pairs of them are compared.
-const MOST_SESSIONS: usize = 2_000;
 /// A person needs so long to read a change of text. Nobody has a watch on them, so it is an estimate.
 const READING_MINUTES: f64 = 2.0;
 
@@ -70,7 +67,7 @@ pub struct EachTask {
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Saving {
     pub each: EachTask,
-    /// Tasks with the new version, from the canary on.
+    /// Tasks that ended well with the new version at work, from the canary on.
     pub tasks: i64,
     pub saved: Spent,
 }
@@ -146,18 +143,93 @@ struct Window {
 
 impl Window {
     const ALL: Self = Self {
-        from_ms: 0,
+        from_ms: i64::MIN,
         to_ms: i64::MAX,
     };
 
-    fn texts(self) -> (String, String) {
-        // A moment that no calendar has sorts behind all others.
-        let to = if self.to_ms == i64::MAX {
-            "9999-12-31T23:59:59.999Z".to_owned()
-        } else {
-            utc_text(self.to_ms)
+    /// Whether a saving of this moment counts. A moment that does not read is in no month.
+    fn has(self, at_ms: Option<i64>) -> bool {
+        let at_ms = at_ms.unwrap_or(i64::MIN);
+        self.from_ms <= at_ms && at_ms < self.to_ms
+    }
+}
+
+/// Everything that the months are worked out from, read once.
+struct Books {
+    costs: Costs,
+    savings: Savings,
+    now_ms: i64,
+    since_ms: i64,
+}
+
+impl Books {
+    /// `is_whole`: with all savings that there ever were, and not only with those of the two months.
+    fn open(connection: &Connection, now_ms: i64, is_whole: bool) -> Result<Self> {
+        let costs = Costs::all(connection)?;
+        let mut books = Self {
+            costs,
+            savings: Savings::default(),
+            now_ms,
+            since_ms: counted_since(connection)?,
         };
-        (utc_text(self.from_ms), to)
+        let calendar = books.calendar().map_or(now_ms, |window| window.from_ms);
+        let from_ms = if is_whole {
+            i64::MIN
+        } else {
+            calendar.min(now_ms - A_MONTH_MS)
+        };
+        books.savings = Savings::on(connection, from_ms)?;
+        Ok(books)
+    }
+
+    fn until_now(&self, from_ms: i64) -> Window {
+        Window {
+            from_ms: from_ms.max(self.since_ms),
+            to_ms: self.now_ms.saturating_add(1),
+        }
+    }
+
+    fn last_30_days(&self) -> Month {
+        self.month(self.until_now(self.now_ms - A_MONTH_MS))
+    }
+
+    /// From the beginning of the last month of the calendar in which something was used, and which is over.
+    fn calendar(&self) -> Option<Window> {
+        let begin_ms = month_begin(self.now_ms);
+        let before = self.costs.moments().flatten();
+        let last_ms = before
+            .filter(|at| (self.since_ms..begin_ms).contains(at))
+            .max()?;
+        Some(self.until_now(month_begin(last_ms)))
+    }
+
+    fn since_last_costs(&self) -> Option<Month> {
+        self.calendar().map(|window| self.month(window))
+    }
+
+    /// The first moment at which a month is judged: a month after the first cost that counts. `None` when nothing was spent.
+    fn judged_from(&self) -> Option<i64> {
+        let moments = self.costs.moments().flatten();
+        let first = moments.filter(|at| *at >= self.since_ms).min();
+        // Whoever has made one while the clock was ahead has made it by now.
+        let first = first.map(|first| first.min(self.now_ms).saturating_add(A_MONTH_MS));
+        // When no date of them reads, nobody can say that it is too early.
+        let is_undated = self.costs.moments().any(|at| at.is_none());
+        first.or(is_undated.then_some(self.now_ms))
+    }
+
+    fn month(&self, window: Window) -> Month {
+        let spent = self.costs.since(window.from_ms);
+        let saved = self.savings.since(window);
+        let (measure, result) = outcome(spent, saved);
+        Month {
+            from_utc: utc_text(window.from_ms),
+            to_utc: utc_text(window.to_ms),
+            spent,
+            saved,
+            measure,
+            result,
+        }
     }
 }
 
@@ -165,13 +237,12 @@ impl Window {
 pub fn read(ledger: &Ledger, limit: i64) -> Result<Accounts> {
     let now_ms = ledger.now_ms();
     ledger.read(|connection| {
-        let since_ms = counted_since(connection)?;
-        let mut costs = Costs::all(connection)?;
+        let mut books = Books::open(connection, now_ms, true)?;
         Ok(Accounts {
-            accounts: newest(connection, &mut costs, limit)?,
-            last_30_days: month_on(connection, &costs, last_30_days(now_ms, since_ms))?,
-            since_last_costs: since_last_costs(connection, &costs, now_ms, since_ms)?,
-            judged_from: judged_from(&costs, now_ms, since_ms).map(utc_text),
+            last_30_days: books.last_30_days(),
+            since_last_costs: books.since_last_costs(),
+            judged_from: books.judged_from().map(utc_text),
+            accounts: newest(connection, &mut books, limit)?,
             pause: open_pause(connection)?,
         })
     })
@@ -186,12 +257,10 @@ pub fn judge(ledger: &Ledger) -> Result<Option<Pause>> {
 
 /// `judge`, in a transaction that the caller holds.
 pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> {
-    let mut costs = Costs::all(tx)?;
-    record(ledger, tx, &mut costs)?;
     let now_ms = ledger.now_ms();
-    let since_ms = counted_since(tx)?;
-    let recent = month_on(tx, &costs, last_30_days(now_ms, since_ms))?;
-    let calendar = since_last_costs(tx, &costs, now_ms, since_ms)?;
+    let mut books = Books::open(tx, now_ms, false)?;
+    record(tx, &mut books)?;
+    let (recent, calendar) = (books.last_30_days(), books.since_last_costs());
     let is_red = |month: &Month| month.result < 0.0;
     if let Some(pause) = open_pause(tx)? {
         // Zero is not enough. Who never saves anything would otherwise spend every second month.
@@ -201,7 +270,7 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
         end_in(ledger, tx, "paid")?;
         return Ok(None);
     }
-    let is_time = judged_from(&costs, now_ms, since_ms).is_some_and(|from| now_ms >= from);
+    let is_time = books.judged_from().is_some_and(|from| now_ms >= from);
     // One good month does not make up for the other: who spends every 31 days never has the costs among the last 30.
     let Some(bad) = Some(recent).into_iter().chain(calendar).find(is_red) else {
         return Ok(None);
@@ -223,23 +292,28 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
 /// Writes into the record of each change what its trial has cost and what it has saved in the last 30 days (plan §10.5). What was only
 /// expected before the trial makes room for what was counted.
 pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
-    record(ledger, tx, &mut Costs::all(tx)?)
+    record(tx, &mut Books::open(tx, ledger.now_ms(), false)?)
 }
 
-fn record(ledger: &Ledger, tx: &Transaction<'_>, costs: &mut Costs) -> Result<()> {
-    let sql = "SELECT candidate_id, canary_at IS NOT NULL FROM evolution_candidates LEFT JOIN rollouts USING (candidate_id)";
+fn record(tx: &Transaction<'_>, books: &mut Books) -> Result<()> {
+    let sql = "SELECT candidate_id FROM evolution_candidates";
     let mut statement = tx.prepare_cached(sql)?;
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let all: Vec<(String, bool)> = rows.collect::<rusqlite::Result<_>>()?;
-    let month = last_30_days(ledger.now_ms(), 0);
-    for (candidate_id, had_canary) in all {
+    let rows = statement.query_map([], |row| row.get(0))?;
+    let all: Vec<String> = rows.collect::<rusqlite::Result<_>>()?;
+    // Whatever the owner has said about the pause, the change has saved it.
+    let month = Window {
+        from_ms: books.now_ms - A_MONTH_MS,
+        to_ms: books.now_ms.saturating_add(1),
+    };
+    for candidate_id in all {
         if let Some(run_id) = asked_by(tx, &candidate_id)? {
-            keep_cost(tx, &candidate_id, costs.bill(&run_id, Some(&candidate_id)))?;
+            keep_cost(
+                tx,
+                &candidate_id,
+                books.costs.bill(&run_id, Some(&candidate_id)),
+            )?;
         }
-        if !had_canary {
-            continue;
-        }
-        let Some(saving) = saving_on(tx, &candidate_id, month)? else {
+        let Some(saving) = books.savings.of(&candidate_id, month) else {
             continue;
         };
         let Spent {
@@ -335,13 +409,6 @@ fn counted_since(connection: &Connection) -> Result<i64> {
     Ok(last.as_deref().and_then(utc_millis).unwrap_or(0))
 }
 
-fn last_30_days(now_ms: i64, since_ms: i64) -> Window {
-    Window {
-        from_ms: (now_ms - A_MONTH_MS).max(since_ms),
-        to_ms: now_ms.saturating_add(1),
-    }
-}
-
 /// The first moment of the month of the calendar, in UTC.
 fn month_begin(moment_ms: i64) -> i64 {
     let moment = OffsetDateTime::from_unix_timestamp(moment_ms.div_euclid(1000))
@@ -349,51 +416,6 @@ fn month_begin(moment_ms: i64) -> i64 {
     let day = moment.date();
     let first = day.replace_day(1).unwrap_or(day).midnight().assume_utc();
     first.unix_timestamp().saturating_mul(1000)
-}
-
-/// From the beginning of the last month of the calendar in which something was used, and which is over.
-fn since_last_costs(
-    connection: &Connection,
-    costs: &Costs,
-    now_ms: i64,
-    since_ms: i64,
-) -> Result<Option<Month>> {
-    let begin_ms = month_begin(now_ms);
-    let before = costs.moments().flatten();
-    let Some(last_ms) = before.filter(|at| (since_ms..begin_ms).contains(at)).max() else {
-        return Ok(None);
-    };
-    let window = Window {
-        from_ms: month_begin(last_ms).max(since_ms),
-        to_ms: now_ms.saturating_add(1),
-    };
-    month_on(connection, costs, window).map(Some)
-}
-
-/// The first moment at which a month is judged: a month after the first cost that counts. `None` when nothing was spent.
-fn judged_from(costs: &Costs, now_ms: i64, since_ms: i64) -> Option<i64> {
-    let mut is_any = false;
-    let moments = costs.moments().inspect(|_| is_any = true).flatten();
-    // Whoever has made one while the clock was ahead has made it by now.
-    let first = moments.filter(|at| *at >= since_ms).min();
-    let first = first.map(|first| first.min(now_ms).saturating_add(A_MONTH_MS));
-    // When no date of them reads, nobody can say that it is too early.
-    first.or(is_any.then_some(now_ms))
-}
-
-fn month_on(connection: &Connection, costs: &Costs, window: Window) -> Result<Month> {
-    let (from_utc, to_utc) = window.texts();
-    let spent = costs.since(window.from_ms);
-    let saved = saved_in(connection, window)?;
-    let (measure, result) = outcome(spent, saved);
-    Ok(Month {
-        from_utc,
-        to_utc,
-        spent,
-        saved,
-        measure,
-        result,
-    })
 }
 
 /// What a month comes to, and in which measure. Dollars that are gone for certain and that no known saving brings back are a loss, whatever
@@ -409,131 +431,8 @@ fn outcome(cost: Spent, saved: Spent) -> (Measure, f64) {
     (Measure::Tokens, tokens)
 }
 
-/// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone. A case
-/// whose name does not read any more is taken for one of its own: one damaged record holds up nobody else.
-fn saved_in(connection: &Connection, window: Window) -> Result<Spent> {
-    let mut statement = connection.prepare_cached(
-        "SELECT r.candidate_id, CASE typeof(c.cluster_id) WHEN 'text' THEN c.cluster_id ELSE r.candidate_id END
-         FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
-         JOIN evolution_economics e USING (candidate_id) WHERE r.canary_at IS NOT NULL AND e.exempt_reason IS NULL ORDER BY r.candidate_id",
-    )?;
-    let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
-    let rows: Vec<(String, String)> = rows.collect::<rusqlite::Result<_>>()?;
-    let mut of_cluster: BTreeMap<String, Spent> = BTreeMap::new();
-    for (candidate_id, cluster_id) in rows {
-        let Some(saving) = saving_on(connection, &candidate_id, window)? else {
-            continue;
-        };
-        let best = of_cluster.entry(cluster_id).or_insert(saving.saved);
-        if saving.saved.tokens > best.tokens {
-            *best = saving.saved;
-        }
-    }
-    Ok(of_cluster.into_values().fold(Spent::NOTHING, Spent::plus))
-}
-
-/// What a change has saved in the tasks of this time. `None` when it had no canary, or too few sessions to say anything.
-fn saving_on(
-    connection: &Connection,
-    candidate_id: &str,
-    window: Window,
-) -> Result<Option<Saving>> {
-    let Some(each) = each_task(connection, candidate_id)? else {
-        return Ok(None);
-    };
-    let tasks = tasks_with(connection, candidate_id, window)?;
-    #[allow(clippy::cast_precision_loss)] // A number of tasks.
-    let many = tasks as f64;
-    Ok(Some(Saving {
-        each,
-        tasks,
-        saved: Spent {
-            tokens: whole(each.tokens * many),
-            cost_usd: each.cost_usd.unwrap_or(0.0) * many,
-            // Without a task nothing was saved, and that is known.
-            is_cost_known: each.cost_usd.is_some() || tasks == 0,
-        },
-    }))
-}
-
-#[allow(clippy::cast_possible_truncation)] // It is cut to what the type holds.
-fn whole(number: f64) -> i64 {
-    number.floor() as i64
-}
-
-/// The sessions of the canary fell to the two versions by lot, so their difference comes from the change or from chance.
-fn each_task(connection: &Connection, candidate_id: &str) -> Result<Option<EachTask>> {
-    let mut steps = Steps::default();
-    let mut heard = Heard::with(&mut steps);
-    let mut newest = |arm: &str| -> Result<Vec<Session>> {
-        let mut found = look::sessions(connection, candidate_id, arm, &mut heard)?;
-        // Nobody knows yet what the task of an open one will need.
-        found.retain(|one| !one.is_open);
-        Ok(found.split_off(found.len().saturating_sub(MOST_SESSIONS)))
-    };
-    let (old, new) = (newest("old")?, newest("new")?);
-    let tokens = |sessions: &[Session]| sessions.iter().map(|one| one.tokens).collect::<Vec<_>>();
-    let Some(shift) = surely_less(&tokens(&old), &tokens(&new)) else {
-        return Ok(None);
-    };
-    let dollars = |sessions: &[Session]| {
-        let all: Option<Vec<f64>> = sessions.iter().map(|one| one.cost_usd).collect();
-        all
-    };
-    let cost_usd = dollars(&old)
-        .zip(dollars(&new))
-        .and_then(|(was, is)| surely_less(&was, &is));
-    let count = |sessions: &[Session]| i64::try_from(sessions.len()).unwrap_or(i64::MAX);
-    Ok(Some(EachTask {
-        tokens: shift.max(0.0),
-        cost_usd: cost_usd.map(|one| one.max(0.0)),
-        sessions_old: count(&old),
-        sessions_new: count(&new),
-    }))
-}
-
-/// By how much the new numbers are smaller, at least, with 95 % certainty: the lower end of the interval of Hodges and Lehmann, which looks at
-/// the order of all differences. Numbers of tokens have a long tail, and one huge task must not decide. `None` when so few numbers can say
-/// nothing.
-#[must_use]
-pub fn surely_less(old: &[f64], new: &[f64]) -> Option<f64> {
-    #[allow(clippy::cast_precision_loss)] // Numbers of sessions.
-    let (m, n) = (old.len() as f64, new.len() as f64);
-    let place = (m * n / 2.0 - Z * (m * n * (m + n + 1.0) / 12.0).sqrt()).floor();
-    if !place.is_finite() || place < 1.0 {
-        return None;
-    }
-    let mut differences: Vec<f64> = old
-        .iter()
-        .flat_map(|was| new.iter().map(move |is| was - is))
-        .collect();
-    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
-    // Between 1 and half of all pairs.
-    let place = place as usize - 1;
-    let (_, found, _) = differences.select_nth_unstable_by(place, f64::total_cmp);
-    Some(*found).filter(|one| one.is_finite())
-}
-
-/// Tasks of real work that ended with the new version in this time: those of its canary, and those of sessions that began while it was in use.
-/// Nothing counts from the moment on in which somebody has taken it back.
-/// A task that has asked no model can have saved nothing.
-fn tasks_with(connection: &Connection, candidate_id: &str, window: Window) -> Result<i64> {
-    let sql = "SELECT count(*) FROM rollouts w
-         JOIN runs r JOIN run_origins o USING (run_id) JOIN sessions s ON s.session_id = r.session_id
-         WHERE w.candidate_id = ?1 AND r.parent_run_id IS NULL AND o.origin_id IN ('user', 'cron_run')
-           AND r.state IN ('succeeded', 'failed', 'budget_exhausted') AND r.updated_at >= ?2 AND r.updated_at < ?3
-           AND EXISTS (SELECT 1 FROM budget_entries b WHERE b.run_id = r.run_id AND b.kind != 'refunded')
-           AND r.updated_at < coalesce((SELECT CASE WHEN outcome = 'promoted' THEN NULL ELSE ended_at END FROM change_ends
-                                        WHERE candidate_id = ?1 ORDER BY end_number DESC LIMIT 1), '9999')
-           AND (s.rowid > w.sessions_there OR EXISTS (
-             SELECT 1 FROM session_versions v WHERE v.session_id = r.session_id AND v.candidate_id = ?1 AND v.arm = 'new'))";
-    let (from, to) = window.texts();
-    let mut statement = connection.prepare_cached(sql)?;
-    Ok(statement.query_row(params![candidate_id, from, to], |row| row.get(0))?)
-}
-
 /// The accounts of the newest trials.
-fn newest(connection: &Connection, costs: &mut Costs, limit: i64) -> Result<Vec<Account>> {
+fn newest(connection: &Connection, books: &mut Books, limit: i64) -> Result<Vec<Account>> {
     let mut statement = connection.prepare_cached(
         "SELECT t.trial_id, t.cluster_id, t.artifact_id, t.begun_at_ms, t.run_id, c.candidate_id, c.status, e.exempt_reason, w.approved_at IS NOT NULL
          FROM trials t LEFT JOIN evolution_candidates c USING (trial_id) LEFT JOIN evolution_economics e USING (candidate_id)
@@ -543,13 +442,13 @@ fn newest(connection: &Connection, costs: &mut Costs, limit: i64) -> Result<Vec<
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
         let candidate_id: Option<String> = row.get(5)?;
-        let bill = costs.bill(&row.get::<_, String>(4)?, candidate_id.as_deref());
+        let bill = books
+            .costs
+            .bill(&row.get::<_, String>(4)?, candidate_id.as_deref());
         let status: Option<String> = row.get(6)?;
         let was_read: bool = row.get(8)?;
-        let saving = match &candidate_id {
-            Some(id) => saving_on(connection, id, Window::ALL)?,
-            None => None,
-        };
+        let of_change = |id: &str| books.savings.of(id, Window::ALL);
+        let saving = candidate_id.as_deref().and_then(of_change);
         found.push(Account {
             trial_id: row.get(0)?,
             cluster_id: row.get(1)?,

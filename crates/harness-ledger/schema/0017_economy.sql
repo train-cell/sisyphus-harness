@@ -1,5 +1,8 @@
 -- Whether the changes of the harness pay for themselves (chunk M4.7, plan §10.5).
 
+-- The newest event of all when a change went out of use, or its canary ended. What came later owes it nothing.
+ALTER TABLE rollouts ADD COLUMN ended_through INTEGER;
+
 -- While one of these has no end, the harness begins no trial by itself. The owner ends it, or a month that has saved more than it cost.
 CREATE TABLE economy_pauses (
   pause_number INTEGER PRIMARY KEY AUTOINCREMENT,

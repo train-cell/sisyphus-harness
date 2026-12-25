@@ -138,6 +138,7 @@ fn a_change_that_saves_more_than_it_cost_ends_the_pause() {
             400
         }
     });
+    lab.works_with = Some("rule.short");
     lab.accepted("cand-1", "rule.short", "Μίλα σύντομα.");
     lab.compares("run-compare", 900);
     lab.pass(30 * DAY_MS);
@@ -154,6 +155,10 @@ fn a_change_that_saves_more_than_it_cost_ends_the_pause() {
     for number in 0..5 {
         lab.session(&format!("later-{number}"), PILOT, |_| Task::Good);
     }
+    // One that nobody could finish has saved nothing, and neither has one without the part.
+    lab.session("too-hard", PILOT, |_| Task::Bad);
+    lab.works_with = Some("rule.other");
+    lab.session("without-it", PILOT, |_| Task::Good);
     let told = accounts(&mut lab);
     let saving = &told["accounts"][0]["saving"];
     assert_eq!(

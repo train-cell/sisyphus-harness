@@ -1,0 +1,132 @@
+//! What a change has saved (plan §10.5, H11 "eligible success"): only tasks that ended well with it at work, and nothing after its end.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::books::{Books, TEXT, uses};
+use common::rollouts::{BAD, Day, GOOD, PILOT, used};
+use harness_ledger::evolution::rollout;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+
+const EACH: (i64, i64) = (10_000, 7_000);
+
+#[test]
+fn only_a_task_that_ended_well_has_saved_something() {
+    let books = Books::new();
+    let tasks = books.in_use("cand", TEXT, EACH);
+    books.work_as("failed", 40, BAD);
+    let out_of_budget = Day {
+        end: "budget_exhausted",
+        ..GOOD
+    };
+    books.work_as("spent", 3, out_of_budget);
+    assert_eq!(books.saving().tasks, tasks);
+    // Another model has taken this one over and brought it to a good end.
+    let first = books.begins_work("taken-over");
+    let world = &books.0;
+    world.works(&first, BAD);
+    let second = "run-second";
+    world.submit(
+        "taken-over",
+        PILOT,
+        second,
+        Some(&first),
+        Some(OriginId::User),
+    );
+    world.works(second, GOOD);
+    assert_eq!(books.saving().tasks, tasks + 1);
+}
+
+#[test]
+fn a_task_counts_only_when_the_part_was_at_work_in_it() {
+    let books = Books::new();
+    let tasks = books.in_use("cand", TEXT, EACH);
+    let world = &books.0;
+    let works = |session: &str, said: Option<&[&str]>| {
+        let run = books.begins_work(session);
+        let said = said.map(|parts| used("small", parts));
+        world.works_with(&run, GOOD, said.as_ref());
+    };
+    works("another-part", Some(&["rule.other"]));
+    works("no-part", Some(&[]));
+    // Unknown is not "it was there".
+    works("says-nothing", None);
+    assert_eq!(books.saving().tasks, tasks);
+    works("with-it", Some(&["rule.other", TEXT]));
+    assert_eq!(books.saving().tasks, tasks + 1);
+    // The run that has asked no model has used it for nothing.
+    let run = books.begins_work("asks-nobody");
+    world.works_with(&run, GOOD, Some(&used("small", &[TEXT])));
+    world.raw(&format!(
+        "UPDATE budget_entries SET kind = 'refunded' WHERE run_id = '{run}'"
+    ));
+    assert_eq!(books.saving().tasks, tasks + 1);
+}
+
+#[test]
+fn a_part_for_one_model_saves_something_only_in_the_tasks_of_that_model() {
+    let books = Books::new();
+    // The first 24 letters of the digest of the name `small`, as `shortName` in `packages/cli/src/parts/rules.ts` makes them.
+    let part = "flags.for-81db8ebbbbc69c6c6ad4a6aa";
+    let tasks = books.in_use("cand", part, EACH);
+    let world = &books.0;
+    for (number, (model, counted)) in [("small", 1), ("large", 1), ("small", 2)]
+        .into_iter()
+        .enumerate()
+    {
+        let run = books.begins_work(&format!("later-{number}"));
+        world.works_with(&run, GOOD, Some(&used(model, &[part])));
+        assert_eq!(books.saving().tasks, tasks + counted, "{model}");
+    }
+    // A rule for everybody is for everybody.
+    let books = Books::new();
+    let tasks = books.in_use("cand", "rule.for-everybody", EACH);
+    let run = books.begins_work("later");
+    books
+        .0
+        .works_with(&run, GOOD, Some(&used("large", &["rule.for-everybody"])));
+    assert_eq!(books.saving().tasks, tasks + 1);
+}
+
+#[test]
+fn a_canary_that_was_given_up_saves_nothing_more() {
+    let books = Books::new();
+    let tasks = books.in_canary("cand", TEXT, EACH, |_| {});
+    let world = &books.0;
+    let with_it: String = world
+        .ledger
+        .read(|connection| {
+            let sql = "SELECT session_id FROM session_versions WHERE arm = 'new' LIMIT 1";
+            Ok(connection.query_row(sql, [], |row| row.get(0))?)
+        })
+        .unwrap();
+    let goes_on = |run: &str| {
+        world.clock.advance(1_000);
+        world.submit(&with_it, PILOT, run, None, None);
+        world.works(run, uses(10_000));
+    };
+    goes_on("run-before");
+    assert_eq!(books.saving().tasks, tasks + 1);
+    world
+        .write(|tx| rollout::give_up_in(&world.ledger, tx, "cand", "too few sessions"))
+        .unwrap();
+    for number in 0..5 {
+        goes_on(&format!("run-after-{number}"));
+    }
+    assert_eq!(books.saving().tasks, tasks + 1);
+}
+
+#[test]
+fn the_order_of_things_says_what_came_after_an_undo_and_not_the_clock() {
+    let books = Books::new();
+    let tasks = books.in_use("cand", TEXT, EACH);
+    books.work("with", 5);
+    // The clock is a year ahead for a moment, and in that moment the owner takes the change back.
+    books.days(365);
+    books.undo("cand", TEXT);
+    books.days(-365);
+    books.work("without", 50);
+    assert_eq!(books.saving().tasks, tasks + 5);
+    books.days(366);
+    assert_eq!(books.saving().tasks, tasks + 5);
+}

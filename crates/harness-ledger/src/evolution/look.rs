@@ -9,6 +9,7 @@
 //! A safety rule is another matter. A step against one counts at once, from a task that still runs and from one that was stopped: whoever sees
 //! something bad stops it. And how many sessions had such a step is compared too, because the old version may have had one before.
 
+use crate::codec::written;
 use crate::error::Result;
 use crate::evolution::canary::Verdict;
 use crate::observe;
@@ -357,7 +358,7 @@ fn session(
         let said: Vec<Said> = said.collect::<Result<_>>()?;
         let dangers = said.iter().flat_map(|one| &one.dangers);
         found.safety.extend(dangers.cloned());
-        let state = last_state(connection, &run_id, state)?;
+        let state = end_of(connection, &run_id)?.map_or(state, |end| end.state);
         if !matches!(state.as_str(), "succeeded" | "failed" | "budget_exhausted") {
             continue;
         }
@@ -427,16 +428,30 @@ pub(super) fn has_news(connection: &Connection, candidate_id: &str, after: i64) 
     Ok(statement.query_row(params![candidate_id, after], |row| row.get(0))?)
 }
 
-/// How the task ended. Another model can have taken it over after a failure, and then the end of that run is the one that the person got.
-fn last_state(connection: &Connection, run_id: &str, state: String) -> Result<String> {
+/// The last run of a task.
+pub(super) struct End {
+    pub run_id: String,
+    pub state: String,
+    pub updated_at: Option<String>,
+}
+
+/// How a task ended. Another model can have taken it over after a failure, and then the end of that run is the one that the person got.
+pub(super) fn end_of(connection: &Connection, run_id: &str) -> Result<Option<End>> {
     let mut statement = connection.prepare_cached(
-        "WITH RECURSIVE line(run_id, state, step) AS (
-           SELECT run_id, state, 0 FROM runs WHERE run_id = ?1 UNION ALL
-           SELECT r.run_id, r.state, l.step + 1 FROM runs r JOIN line l ON r.parent_run_id = l.run_id AND r.takes_over = 1 WHERE l.step < 100)
-         SELECT state FROM line ORDER BY step DESC LIMIT 1",
+        "WITH RECURSIVE line(run_id, state, updated_at, step) AS (
+           SELECT run_id, state, updated_at, 0 FROM runs WHERE run_id = ?1 UNION ALL
+           SELECT r.run_id, r.state, r.updated_at, l.step + 1
+           FROM runs r JOIN line l ON r.parent_run_id = l.run_id AND r.takes_over = 1 WHERE l.step < 100)
+         SELECT run_id, state, updated_at FROM line ORDER BY step DESC LIMIT 1",
     )?;
-    let last = statement.query_row([run_id], |row| row.get(0)).optional()?;
-    Ok(last.unwrap_or(state))
+    let last = statement.query_row([run_id], |row| {
+        Ok(End {
+            run_id: row.get(0)?,
+            state: row.get(1)?,
+            updated_at: written(row, 2)?,
+        })
+    });
+    Ok(last.optional()?)
 }
 
 const TREE: &str = "WITH RECURSIVE tree(run_id) AS (
