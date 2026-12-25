@@ -75,6 +75,22 @@ export type SiteMemory<T> =
   | { readonly kind: "answered"; readonly value: T }
   | { readonly kind: "unavailable"; readonly reason: string };
 
+/** One hook as the page shows it: its state, and what it is for (the event at which it runs, and whether it is a security hook). */
+export interface SiteHook {
+  readonly hook_id: string;
+  readonly state: "off" | "ready" | "blocked" | "broken";
+  readonly event: string | null;
+  readonly security: boolean;
+  readonly sha256: string | null;
+  readonly problem: string | null;
+}
+
+/** The hooks that are here, and whether hooks are switched on. A hook runs only when it is on and approved. */
+export interface SiteHooks {
+  readonly is_on: boolean;
+  readonly hooks: readonly SiteHook[];
+}
+
 /** A note as the memory program reads it: its path, its header and its text. Only a note that the AI may see is read at all. */
 export interface SiteMemoryNote {
   readonly rel_path: string;
@@ -107,6 +123,8 @@ export interface Site {
     readonly mode: string;
     readonly limit: number;
   }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
+  /** The hooks of the product and of the person, as the `hooks` command lists them. Reading only. */
+  readonly hooks?: () => Promise<SiteHooks>;
   /** Brings the index of the memory program in line with the files of the person, so that the next question sees them. */
   readonly memorySync?: () => Promise<SiteMemory<null>>;
   /** One note of a project by its ID, or null when the program has no such note that the AI may see. */

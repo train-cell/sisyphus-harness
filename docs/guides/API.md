@@ -115,7 +115,7 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for unpinning a skill (the curator keeps skills) |
 | `POST /api/v1/skills/:id/archive` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for archiving a skill (the curator keeps skills) |
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for restoring a skill (the curator keeps skills) |
-| `GET /api/v1/hooks` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the list of hooks |
+| `GET /api/v1/hooks` | a signed-in session | no | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
 | `GET /api/v1/context-policies` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the context policies |
 | `GET /api/v1/soul` | a session started at this computer | no | none | no | no | SoulText | none | built |
 | `PUT /api/v1/soul` | a session started at this computer | no | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |

@@ -243,6 +243,12 @@ export function surfaceRoutes(app: App, server: Server): void {
     answer(c, await read(session.kernel, (kernel) => kernel.call("ability.hardware", {}))),
   );
 
+  route(app, server, "GET", "/api/v1/hooks", async (c) => {
+    const site = server.ports.site;
+    if (site?.hooks === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
+    return answer(c, await site.hooks());
+  });
+
   route(app, server, "GET", "/api/v1/tokenizer/status", async (c) => {
     const list = await read(systemOf(server), (kernel) =>
       kernel.call("tokenizer.list_profiles", {}),
@@ -297,7 +303,7 @@ async function redactedHits(server: Server, hits: readonly MemoryHit[]): Promise
   return Promise.all(
     hits.map(async (hit) => ({
       ...hit,
-      title: await redactedIn(server, hit.title),
+      title: await redactedIn(server, hit.title ?? ""),
       passage: await redactedIn(server, hit.passage),
     })),
   );

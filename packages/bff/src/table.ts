@@ -516,8 +516,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/hooks", "organs", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the list of hooks"),
+    answer: "SiteHooks: is_on and the hooks, each with its state",
+    needs: ["site"],
+    via: ["flags.list"],
   }),
   row("GET", "/api/v1/context-policies", "organs", "session", {
     scope: "person",
