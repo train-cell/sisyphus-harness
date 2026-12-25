@@ -1,9 +1,8 @@
 /**
  * Changes of the harness itself, in the real kernel of a workshop: proposed, accepted, watched and in use. One thing comes from the test and
- * not from its real maker: the word of the gate, because a whole trial has some thousand attempts. The functions of the ledger write it down
- * (`exam-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
+ * not from its real maker: the word of the gate, because a whole trial has some thousand attempts. The function of the kernel writes it down
+ * (`word-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
  */
-import { spawnSync } from "node:child_process";
 import { createHash, randomUUID } from "node:crypto";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -15,7 +14,7 @@ import {
   type MethodParams,
   Token,
 } from "@harness/protocol";
-import { kernelBinary } from "../../../protocol/test/client/support/real-kernel.ts";
+import { probeWord } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/task.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
 import type { Workshop } from "./workshop.ts";
@@ -192,11 +191,7 @@ export class Changes {
       policy_sha256: createHash("sha256").update(RULES).digest("hex"),
       evidence_sha256: "ab".repeat(32),
     };
-    const probe = join(dirname(kernelBinary()), "exam-probe");
-    const ledger = join(this.#home, "state", "ledger.sqlite");
-    const input = JSON.stringify(said);
-    const done = spawnSync(probe, [ledger, "decision"], { input, encoding: "utf8" });
-    if (done.status !== 0) throw new Error(done.stderr);
+    probeWord(this.#home, JSON.stringify(said));
   }
 
   async yes(id: string): Promise<void> {

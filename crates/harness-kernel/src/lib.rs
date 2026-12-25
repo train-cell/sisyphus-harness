@@ -46,6 +46,7 @@ pub mod table;
 pub mod tokens;
 pub mod troubles;
 pub mod trust;
+pub mod word;
 pub mod workers;
 
 /// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).

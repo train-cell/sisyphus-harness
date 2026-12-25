@@ -82,6 +82,25 @@ function quietComputer(appHome: string): string {
   return folder;
 }
 
+const passphraseOf = (appHome: string): string => join(`${appHome}-machine`, "passphrase");
+
+/**
+ * From its next start on the kernel of this home has a vault on the disk, as a release build. Without it a debug build keeps its keys in its
+ * memory, and no test can write a word of the gate with the mark of that kernel (`word-probe`, which also makes the vault).
+ */
+export function keepSecrets(appHome: string): void {
+  mkdirSync(`${appHome}-machine`, { recursive: true });
+  writeFileSync(passphraseOf(appHome), "μόνο για δοκιμή, 24 letters", { mode: 0o600 });
+  probeWord(appHome, "");
+}
+
+/** Writes down a word of the gate, as the kernel of this home does it. */
+export function probeWord(appHome: string, input: string): void {
+  const probe = join(dirname(kernelBinary()), "word-probe");
+  const done = spawnSync(probe, [appHome, passphraseOf(appHome)], { input, encoding: "utf8" });
+  if (done.status !== 0) throw new Error(done.stderr);
+}
+
 /** Removes every home that this process made. */
 export async function removeHomes(): Promise<void> {
   for (const base of made.splice(0)) await rm(base, { recursive: true, force: true });
@@ -103,10 +122,12 @@ export async function startKernel(appHome: string, fault?: string): Promise<Runn
   const env: NodeJS.ProcessEnv = { HARNESS_SENSORS: quietComputer(appHome), ...process.env };
   delete env.HARNESS_FAULT;
   if (fault !== undefined) env.HARNESS_FAULT = fault;
-  const child = spawn(kernelBinary(), ["--app-home", appHome, "--stop-when-stdin-closes"], {
-    env,
-    stdio: ["pipe", "ignore", "ignore"],
-  });
+  const passphrase = passphraseOf(appHome);
+  const vault = existsSync(passphrase)
+    ? ["--secret-store", "vault", "--vault-passphrase-file", passphrase]
+    : [];
+  const words = ["--app-home", appHome, "--stop-when-stdin-closes", ...vault];
+  const child = spawn(kernelBinary(), words, { env, stdio: ["pipe", "ignore", "ignore"] });
   const exited = new Promise<number | null>((resolveExit) => {
     child.once("exit", (code) => {
       resolveExit(code);

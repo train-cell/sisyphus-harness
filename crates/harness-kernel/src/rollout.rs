@@ -10,6 +10,7 @@ use crate::app::App;
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
 use crate::left;
+use crate::word;
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::brake;
@@ -233,6 +234,7 @@ impl<'a> Way<'a> {
             .guards
             .kill_switch
             .allows(part_of(&self.candidate))?;
+        self.check_word()?;
         let approvals = self.app.trust.approvals()?;
         let ledger = &self.app.ledger;
         let id = &self.candidate.candidate_id;
@@ -260,6 +262,7 @@ impl<'a> Way<'a> {
             Status::Shadow | Status::Canary | Status::Promoted => return Ok(()),
             Status::AwaitingApproval => return Ok(()),
             Status::Evaluating if !self.is_automatic()? => {
+                self.check_word()?;
                 let authors = proposals::get(ledger, id)?.authors;
                 return self.write(|tx| {
                     let level = lowest_in(tx, &authors, 0, ledger.now_ms())?;
@@ -392,6 +395,7 @@ impl<'a> Way<'a> {
     fn check(&self) -> Result<Checked, KernelError> {
         let app = self.app;
         let (ledger, candidate) = (&app.ledger, &self.candidate);
+        self.check_word()?;
         let is_automatic = self.is_automatic()?;
         app.guards.kill_switch.allows(part_of(candidate))?;
         if is_automatic {
@@ -447,6 +451,14 @@ impl<'a> Way<'a> {
             lowest_in(tx, &authors, needed, ledger.now_ms())
         })?;
         Ok(Checked::Yes(level))
+    }
+
+    /// The gate never sees a lesson, so a word about one is not asked for.
+    fn check_word(&self) -> Result<(), KernelError> {
+        if self.is_lesson() {
+            return Ok(());
+        }
+        word::check(self.app, &self.candidate.candidate_id)
     }
 
     /// A yes in the ledger counts only with the mark of this kernel, for this version and this word of the gate.

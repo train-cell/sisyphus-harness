@@ -6,6 +6,7 @@ from __future__ import annotations
 import json
 import os
 import signal
+import sqlite3
 import subprocess
 import time
 from datetime import timedelta
@@ -85,6 +86,19 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     # Asked again, it says the same and does nothing.
     assert bench.prover().prove(bench.candidate_id) == said
     assert len(attempts_in(folder)) == len(ended)
+    # The kernel has put its mark beside this word. Whoever stands on a word looks for the mark
+    # first, and only then at what the word says.
+    assert _stands_on_the_word(bench) == "ERR_PROFILE_UNPROVEN"
+    with sqlite3.connect(bench.desk.home / "state" / "ledger.sqlite", timeout=30) as ledger:
+        ledger.execute("UPDATE gate_decisions SET decision_mark = NULL")
+    assert _stands_on_the_word(bench) == "ERR_APPROVAL_TAMPERED"
+
+
+def _stands_on_the_word(bench: Bench) -> str:
+    wish: Json = {"profile_id": "p-1", "candidate_id": bench.candidate_id}
+    with pytest.raises(KernelError) as refused:
+        bench.desk.system.call("profiles.verify", wish)
+    return refused.value.code
 
 
 def _killed_in_the_middle(bench: Bench) -> None:

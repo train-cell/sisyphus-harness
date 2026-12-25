@@ -10,8 +10,10 @@ use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
 use super::work::{moves, receipt, token_of, worker};
 use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
-use harness_ledger::evolution::{candidates, gate};
+use harness_ledger::evolution::{candidates, gate, rollout};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
+use harness_trust::approvals::{ApprovalKey, Approvals, MemoryApprovals, MemoryDevices};
+use harness_trust::secrets::{Cost, Secret, VaultStore};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
@@ -71,6 +73,8 @@ impl Lab {
         std::fs::write(home.marker("clock"), "0").unwrap();
         std::fs::write(home.marker("passphrase"), "μόνο για δοκιμή, 24 letters").unwrap();
         super::owner_only(&home.marker("passphrase"));
+        // The key is there before the first kernel, in a vault that opens as fast as one may.
+        ApprovalKey::of(&vault_of(&home, Cost::LOWEST)).unwrap();
         let checkout = Checkout::sealed();
         let program = checkout.root.join("target/debug/harness-kernel");
         std::fs::create_dir_all(program.parent().unwrap()).unwrap();
@@ -276,8 +280,47 @@ impl Lab {
         ok(&mut self.system, "promotion.propose", wish);
     }
 
-    /// The word of the gate, with this difference in success.
+    /// The word of the gate, with this difference in success and with the mark of this kernel.
     pub fn decide(&mut self, id: &str, word: &str, decides: &str, difference: f64) {
+        self.say(id, word, decides, difference);
+        self.mark(id);
+    }
+
+    /// The same by somebody who can write into the ledger and does not have the key of the kernel.
+    pub fn forge(&mut self, id: &str, word: &str, decides: &str) {
+        self.say(id, word, decides, 0.0);
+    }
+
+    /// The newest word about a change gets the mark that the kernel gives it.
+    pub fn mark(&self, id: &str) {
+        let ledger = self.ledger();
+        let (word, _) = rollout::word(&ledger, id).unwrap().unwrap();
+        let mark = self.marks().mark_change(&word).unwrap();
+        ledger
+            .write(|tx| rollout::mark_word_in(tx, id, &mark))
+            .unwrap();
+    }
+
+    /// The approvals of this home, with the key from its vault.
+    fn marks(&self) -> Approvals {
+        let key = ApprovalKey::of(&vault_of(&self.home, Cost::NORMAL)).unwrap();
+        Approvals::new(
+            Arc::new(MemoryApprovals::default()),
+            Arc::new(MemoryDevices::default()),
+            key,
+        )
+    }
+
+    /// Another word in the place of the newest one, as whole as somebody without the key can make it.
+    pub fn rewrite(&self, id: &str, said: &str) {
+        let sha256 = sha256(said.as_bytes());
+        self.raw(&format!("UPDATE gate_decisions SET decision_json = '{said}', decision_sha256 = '{sha256}' WHERE candidate_id = '{id}'"));
+        self.any_sql(&format!(
+            "UPDATE rollouts SET decision_sha256 = '{sha256}' WHERE candidate_id = '{id}'"
+        ));
+    }
+
+    fn say(&self, id: &str, word: &str, decides: &str, difference: f64) {
         let ledger = self.ledger();
         let candidate = candidates::get(&ledger, id).unwrap();
         let (state, code) = if word == "accept" {
@@ -480,6 +523,13 @@ impl Begun {
 pub struct Went {
     pub run: String,
     pub arms: BTreeMap<String, String>,
+}
+
+/// The vault of a home. `cost` is the one of a new vault: one that is there keeps its own.
+fn vault_of(home: &Home, cost: Cost) -> VaultStore {
+    let passphrase = std::fs::read(home.marker("passphrase")).unwrap();
+    let place = home.path().join("secrets/vault.enc");
+    VaultStore::open_with(&place, &Secret::new(passphrase).unwrap(), cost).unwrap()
 }
 
 pub fn sha256(bytes: &[u8]) -> String {

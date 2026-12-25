@@ -82,6 +82,36 @@ pub fn yes_of(candidate: &CandidateRecord, decision_sha256: Option<&str>, at: &s
     })
 }
 
+/// The newest word of the gate as the kernel marks it, and the mark that stands beside it. The digest is the one of the whole word, so the
+/// mark holds for this version, the one before it and whoever decides.
+pub fn word(ledger: &Ledger, candidate_id: &str) -> Result<Option<(Value, Option<String>)>> {
+    ledger.read(|connection| word_on(connection, candidate_id))
+}
+
+pub fn word_on(
+    connection: &Connection,
+    candidate_id: &str,
+) -> Result<Option<(Value, Option<String>)>> {
+    let Some(said) = gate::latest_on(connection, candidate_id)? else {
+        return Ok(None);
+    };
+    let sql = "SELECT decision_mark FROM gate_decisions WHERE candidate_id = ?1 ORDER BY decision_number DESC LIMIT 1";
+    let mark = connection.query_row(sql, [candidate_id], |row| written(row, 0))?;
+    let word =
+        serde_json::json!({"candidate_id": candidate_id, "gate_decision_sha256": digest(&said)});
+    Ok(Some((word, mark)))
+}
+
+/// Writes the mark of the kernel beside the newest word of the gate, in the transaction in which that word was written.
+pub fn mark_word_in(tx: &Transaction<'_>, candidate_id: &str, mark: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE gate_decisions SET decision_mark = ?2
+         WHERE decision_number = (SELECT max(decision_number) FROM gate_decisions WHERE candidate_id = ?1)",
+        [candidate_id, mark],
+    )?;
+    Ok(())
+}
+
 fn rule(path: &str, message: impl Into<String>) -> LedgerError {
     LedgerError::ContractRule {
         path: path.into(),

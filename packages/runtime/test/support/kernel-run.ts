@@ -1,6 +1,7 @@
 /** A run in the real kernel: its session, its contract, its worker. */
 import { KernelClient } from "@harness/protocol";
 import {
+  keepSecrets,
   makeHome,
   type RunningKernel,
   startKernel,
@@ -16,8 +17,9 @@ export interface KernelHome {
   readonly owner: KernelClient;
 }
 
-export async function kernelHome(): Promise<KernelHome> {
+export async function kernelHome({ keepsSecrets = false } = {}): Promise<KernelHome> {
   const home = await makeHome();
+  if (keepsSecrets) keepSecrets(home);
   const kernel = await startKernel(home);
   const system = await KernelClient.connect({ appHome: home, as: "system" });
   const owner = await KernelClient.connect({ appHome: home, as: "owner" });

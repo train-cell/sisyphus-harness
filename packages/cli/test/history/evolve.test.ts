@@ -10,7 +10,7 @@ import { Opened } from "../tui/support/desk.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
 });
 beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
 afterEach(closeReplays);
