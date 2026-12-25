@@ -282,6 +282,9 @@ importers:
       '@harness/mcp':
         specifier: workspace:*
         version: link:../mcp
+      '@harness/organ-sdk':
+        specifier: workspace:*
+        version: link:../organ-sdk
       '@harness/orchestrator':
         specifier: workspace:*
         version: link:../orchestrator
