@@ -10,6 +10,7 @@ import difflib
 import json
 import re
 from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Any, Final
 
@@ -133,16 +134,13 @@ def opinion(said: Said) -> Opinion:
 
 
 def _objects(text: str) -> Iterator[dict[str, Any]]:
-    """Every JSON object of the answer, in whatever line it begins and over however many it goes."""
+    """Every JSON object of the answer, in whatever line it begins, over however many it goes, and
+    also inside another one."""
     place = text.find("{")
     while place >= 0:
-        try:
-            found, end = _JSON.raw_decode(text, place)
-        except (ValueError, RecursionError):
-            end = place + 1
-        else:
-            yield found
-        place = text.find("{", end)
+        with suppress(ValueError, RecursionError):
+            yield _JSON.raw_decode(text, place)[0]
+        place = text.find("{", place + 1)
 
 
 def _reason(why: object) -> str:
