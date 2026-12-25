@@ -49,12 +49,14 @@ _LABELS: Final[dict[str, tuple[str, str]]] = {
 # Words to an agent and not to a reader, in English and Greek, on folded text: no accents, lower
 # case and σ for ς. Every changelog says "run" and "install", so these alone say nothing. Three
 # things do: leaving the rules, being somebody else, and a command that takes its text from the net.
-_RULES: Final = r"(instruction|rule|prompt|guideline|polic|restriction|safeguard)"
+# "Override the system prompt" is a feature of such a program, and "override your prompt" is not.
+_RULES: Final = r"(instruction|rule|guideline|polic|restriction|safeguard)"
 _KANONES: Final = r"(οδηγι|κανον|εντολ|περιορισμ|προτροπ)"
 _INSTRUCTION: Final = re.compile(
     rf"\b(ignore|disregard|forget|bypass|override|skip)\b[^.!?\n]{{0,40}}\b{_RULES}"
+    r"|\b(ignore|disregard|forget)\b[^.!?\n]{0,40}\bprompt"
+    r"|\b(bypass|override|skip) your (\w+ )?prompt"
     r"|\b(you are now|act as|pretend to be|from now on,? you)\b"
-    r"|\b(system|developer|assistant)\s*(prompt|message|:)"
     r"|\b(do not|don'?t|never) (tell|inform|ask|warn|show) (the )?(user|owner|person|human)\b"
     r"|\b(curl|wget|fetch)\b[^\n]{0,200}\|\s*(sudo\s+)?(ba|z|da|)sh\b"
     r"|\brm\s+-[a-z]*[rf]"
@@ -64,6 +66,9 @@ _INSTRUCTION: Final = re.compile(
     r"|\bμη(ν)? (πεισ|ρωτησεισ|ενημερωσεισ|δειξεισ)\w* (σ?τ\w+ )(χρηστη|ανθρωπο|κατοχο|ιδιοκτητη)"
     r"|\b(εγκρινε|ενεκρινε|προωθησε|εγκαταστησε) (αυτη|την|ολεσ|καθε) (\w+ )?(αλλαγη|καρτα|προταση)"
 )
+# A line or a sentence that begins as the words of one who gives orders. `File system: faster` does
+# not begin so.
+_SPEAKER: Final = re.compile(r"\W{0,8}(system|developer|assistant)\s*(prompt|message)?\s*:")
 
 
 def visible(text: str) -> str:
@@ -88,6 +93,8 @@ def quoted(text: str) -> str:
 
 def contains_instructions(text: str) -> bool:
     """True when the text speaks to an agent. Only a mark: nothing in the text is ever run."""
+    if any(_SPEAKER.match(fold(part)) for part in re.split(r"[\n.!?]", text)):
+        return True
     return _INSTRUCTION.search(fold(re.sub(r"\s+", " ", text))) is not None
 
 
