@@ -186,6 +186,29 @@ describe("a try gets no right", () => {
     expect(estimate.work?.runs).toBe(2);
   });
 
+  it("and what it has used is in the month, and of no task of the person", async () => {
+    const used = {
+      dialect: "openai",
+      prompt_tokens: 4_000,
+      cached_tokens: 0,
+      completion_tokens: 100,
+    };
+    const paid = (turns: readonly object[]) => turns.map((turn) => ({ ...turn, usage: used }));
+    await shop.scene(paid(WITHOUT));
+    expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
+    await shop.modelSays(paid([YES, ...WITHOUT, ...withIt("pnpm")]));
+    const said = await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"]);
+    expect(yesIn(said)[0]).not.toBe("");
+    const costs = (await shop.cli(["costs", "--json"])).json() as {
+      report: { all: { tries: number; inputFresh: { sum: number } } };
+      shared: { tokens: number };
+    };
+    expect(costs.report.all.tries).toBe(2);
+    // Three requests of the person, and two for each of the two tries.
+    expect(costs.report.all.inputFresh.sum).toBe(3 * 4_000);
+    expect(costs.shared.tokens).toBe(4 * 4_100);
+  });
+
   it("and a tool of a server that is not here is a mistake of the model, and no question", async () => {
     await shop.scene([...WITHOUT]);
     expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
