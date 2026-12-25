@@ -18,7 +18,7 @@ in its message, and it never answers with an empty success.
 | `GET /api/v1/health` | nobody (no session) | yes | none | no | no | Health | `kernel.ping` | built |
 | `GET /api/v1/doctor` | a signed-in session | no | none | no | no | Doctor | `kernel.health`, `kernel.resource_status` | unavailable: the kernel has no method for a doctor report |
 | `GET /api/v1/away` | a signed-in session | no | none | no | no | AwayMode | `kernel.away_mode_status` | built |
-| `POST /api/v1/away` | a session started at this computer | no | `enabled`, `reason` | yes | no | AwayMode | `kernel.away_mode_set` | unavailable: the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet |
+| `POST /api/v1/away` | a session started at this computer | no | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | no | no | Capabilities | none | built |
@@ -80,7 +80,7 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | none | no | no | Page of TurnSnapshot | none | unavailable: the kernel has no method for a list of the turns of a session (the kernel reads one turn at a time) |
+| `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | none | no | no | Page of TurnSummary | `ledger.session_turns` | built |
 | `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
 | `POST /api/v1/sessions/:id/fork` | a signed-in session | no | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
 | `GET /api/v1/blobs/:sha256` | a signed-in session | no | none | no | no | BlobPart | `store.get_blob` | built |
@@ -93,7 +93,7 @@ in its message, and it never answers with an empty success.
 | `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | no | no | GateDecision | `promotion.decision` | built |
 | `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | `command_id`, `candidate_sha256` | yes | no | RolloutStory | `promotion.approve` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
-| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `force_overwrite_drift` | yes | no | RolloutStory | `promotion.roll_back` | unavailable: rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only |
+| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `reason`, `with_later`, `force_overwrite_drift` | yes | no | RolloutStory | `promotion.candidates`, `promotion.roll_back` | built |
 | `POST /api/v1/evolve/grow` | a session started at this computer | no | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
 | `GET /api/v1/evolve/gaps` | a signed-in session | no | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
 | `GET /api/v1/evolve/economics` | a signed-in session | no | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
@@ -105,9 +105,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/organs` | a signed-in session | no | none | no | no | Page of organ IDs | `store.list_organs` | built |
-| `POST /api/v1/organs/:id/enable` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for enabling an organ (archive and restore are there) |
-| `POST /api/v1/organs/:id/disable` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for disabling an organ (archive and restore are there) |
+| `GET /api/v1/organs` | a signed-in session | no | none | no | no | Page of organ IDs, with the IDs that are off in disabled | `store.list_organs` | built |
+| `POST /api/v1/organs/:id/enable` | a session started at this computer | no | `command_id` | yes | no | OrganRestored | `store.enable_organ` | built |
+| `POST /api/v1/organs/:id/disable` | a session started at this computer | no | `command_id` | yes | no | OrganArchived | `store.disable_organ` | built |
 | `POST /api/v1/organs/:id/archive` | a session started at this computer | no | `command_id` | yes | no | ArchivedOrgan | `store.archive_organ` | built |
 | `POST /api/v1/organs/:id/restore` | a session started at this computer | no | `command_id` | yes | no | RestoredOrgan | `store.restore_organ` | built |
 | `GET /api/v1/skills` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the skill catalog (it is the curator's, in Python) |
@@ -153,7 +153,7 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/memory/search` | a signed-in session | no | none | no | no | Page of MemoryHit | `memory.fts_search` | built |
-| `GET /api/v1/memory/galaxy` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the galaxy of nodes and edges |
+| `GET /api/v1/memory/galaxy` | a signed-in session | no | none | no | no | NoteGraph | `memory.graph` | built |
 | `GET /api/v1/memory/note` | a signed-in session | no | none | no | no | NoteHeader | `memory.get_note` | built |
 | `GET /api/v1/memory/probation` | a signed-in session | no | none | no | no | Page of NoteHeader | `memory.list_probation` | built |
 | `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | `command_id`, `content_sha256` | yes | no | ApprovedNote | `memory.approve_probation` | built |
@@ -187,7 +187,7 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/traces` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for a list of traces (only one trace by its ID) |
+| `GET /api/v1/traces` | a signed-in session | no | none | no | no | Page of TraceSummary | `ledger.list_traces` | built |
 | `GET /api/v1/traces/:traceId` | a signed-in session | no | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
 | `GET /metrics` | nobody (no session) | no | none | no | no | text of Prometheus | none | built |
 | `GET /api/v1/hardware/status` | a signed-in session | no | none | no | no | HardwareAnswer | `ability.hardware` | built |
@@ -196,8 +196,8 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/arena/runs` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for a list of arena runs (arena.report reads one experiment) |
-| `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | no | no | ArmCounts | `arena.report` | built |
+| `GET /api/v1/arena/runs` | a signed-in session | no | none | no | no | Page of ArenaRunRow | `arena.list_runs` | built |
+| `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | no | no | ArenaRunReport | `arena.get_run` | built |
 | `GET /api/v1/flags` | a signed-in session | no | none | no | no | Page of FeatureFlag | `flags.list` | built |
 | `PUT /api/v1/flags` | a session started at this computer | no | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.set` | built |
 | `GET /api/v1/profiles` | a signed-in session | no | none | no | no | Page of ModelProfile | `profiles.list` | built |

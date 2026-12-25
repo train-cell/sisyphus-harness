@@ -5,11 +5,20 @@
 import { numberIn } from "../body.ts";
 import { badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
+import { pageOf } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { sessionFor, systemOf } from "./sessions.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 export function snapshotRoutes(app: App, server: Server): void {
+  route(app, server, "GET", "/api/v1/sessions/:id/snapshots", async (c, session) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    const page = await read(systemOf(server), (kernel) =>
+      kernel.call("ledger.session_turns", { session_id: record.session_id, ...pageOf(c) }),
+    );
+    return answer(c, page);
+  });
+
   route(app, server, "GET", "/api/v1/sessions/:id/snapshots/:turn", async (c, session) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
     const turn_index = turnIn(c.req.param("turn"));

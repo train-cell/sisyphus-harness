@@ -88,13 +88,27 @@ describe("a turn of a session", () => {
     expect([words.status, codeOf(words)]).toEqual([400, "ERR_INVALID_REQUEST"]);
   });
 
-  it("has no list of turns, because the kernel reads one turn at a time, and the list says so", async () => {
-    const server = await serve();
-    const browser = await Browser.signIn(server, ALL);
-    const listed = await browser.get("/sessions/session-none/snapshots");
-    expect([listed.status, codeOf(listed)]).toEqual([501, "ERR_UNAVAILABLE"]);
-    expect(JSON.parse(listed.text).error.message).toContain("one turn at a time");
-    const forked = await browser.post("/sessions/session-none/fork", {
+  it("is listed with the turns of its session, and a session of another project is not listed", async () => {
+    const id = await savedSession();
+    const server = await lab.serve({
+      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: "main" } },
+    });
+    const browser = await Browser.signIn(server);
+    const listed = await browser.read<{
+      items: { turn_index: number; model_id: string }[];
+      next_cursor: string | null;
+    }>(`/sessions/${id}/snapshots`);
+    expect(listed.items).toEqual([expect.objectContaining({ turn_index: 0, model_id: "replay" })]);
+    expect(listed.next_cursor).toBeNull();
+    const stranger = await Browser.signIn(server, others);
+    const hidden = await stranger.get(`/sessions/${id}/snapshots`);
+    expect([hidden.status, codeOf(hidden)]).toEqual([404, "ERR_NOT_FOUND"]);
+    // A server without the system connection says so, and does not invent a list.
+    const bareBrowser = await Browser.signIn(await serve(), ALL);
+    const bare = await bareBrowser.get("/sessions/session-none/snapshots");
+    expect([bare.status, codeOf(bare)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect(JSON.parse(bare.text).error.message).toBe(NEEDS.system);
+    const forked = await bareBrowser.post("/sessions/session-none/fork", {
       command_id: "fork-none-1",
       turn: 0,
     });

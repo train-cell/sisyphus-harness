@@ -5,6 +5,9 @@ import { BODY_MS } from "./limits.ts";
 
 export const MOST_BYTES = 1 << 20;
 
+/** How much of a body that is too large is read to its end before the refusal goes out: a fixed cap, so that a route's limit does not decide it. */
+const DRAIN_CAP = 4 << 20;
+
 /** How large a body may be, and how long it may take to arrive. A session has its own numbers (`limits.ts`). */
 export interface BodyLimits {
   readonly most: number;
@@ -21,9 +24,11 @@ export async function bodyOf(
   fields: readonly string[],
   limits: BodyLimits = { most: MOST_BYTES, ms: BODY_MS },
 ): Promise<Fields> {
+  // The body is read to its end before anything is refused, so that a client still sending gets its answer, not a reset.
+  const bytes = await read(request, limits);
   if (!JSON_TYPE.test(request.headers.get("content-type") ?? ""))
     throw new ApiError(415, "ERR_CONTENT_TYPE", "the body has to be application/json");
-  const text = await read(request, limits);
+  const text = decode(bytes);
   let value: JsonValue;
   try {
     value = parseStrict(text, limits.most);
@@ -37,22 +42,30 @@ export async function bodyOf(
   return value as Fields;
 }
 
-async function read(request: Request, { most, ms }: BodyLimits): Promise<string> {
+async function read(request: Request, { most, ms }: BodyLimits): Promise<Uint8Array> {
   const pieces: Uint8Array[] = [];
   let size = 0;
+  let larger = false;
   const reader = request.body?.getReader();
   const late = AbortSignal.timeout(ms);
   for (;;) {
     const next = reader === undefined ? { done: true as const } : await nextPiece(reader, late);
     if (next.done) break;
     size += next.value.length;
-    // The answer goes out at once; the rest of a body that is too large is not read.
-    if (size > most)
+    // A body that is too large is read to its end, up to DRAIN_CAP, and only then refused: a client that is still sending
+    // gets its answer, not a reset. Past that cap the refusal goes out at once.
+    if (size > DRAIN_CAP)
       throw new ApiError(413, "ERR_TOO_LARGE", `the body is larger than ${most} bytes`);
-    pieces.push(next.value);
+    if (size > most) larger = true;
+    else pieces.push(next.value);
   }
+  if (larger) throw new ApiError(413, "ERR_TOO_LARGE", `the body is larger than ${most} bytes`);
+  return Buffer.concat(pieces);
+}
+
+function decode(bytes: Uint8Array): string {
   try {
-    return new TextDecoder("utf-8", { fatal: true }).decode(Buffer.concat(pieces));
+    return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
   } catch {
     throw badRequest("the body is no UTF-8");
   }

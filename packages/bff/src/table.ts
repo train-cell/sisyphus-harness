@@ -184,12 +184,10 @@ export const TABLE: readonly Entry[] = [
     via: ["kernel.away_mode_status"],
   }),
   row("POST", "/api/v1/away", "system", "local", {
-    body: ["enabled", "reason"],
+    body: ["command_id", "enabled", "reason", "until_utc", "may_run", "max_tokens", "max_cost_usd"],
     command: true,
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
-    missing:
-      "the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet",
   }),
   row("GET", "/api/v1/killswitch", "system", "session", {
     answer: "Switches",
@@ -317,9 +315,9 @@ export const TABLE: readonly Entry[] = [
 
   // Time travel and blobs
   row("GET", "/api/v1/sessions/:id/snapshots", "snapshots", "session", {
-    answer: "Page of TurnSnapshot",
-    via: [],
-    missing: KERNEL_NO("a list of the turns of a session (the kernel reads one turn at a time)"),
+    answer: "Page of TurnSummary",
+    needs: ["system"],
+    via: ["ledger.session_turns"],
   }),
   row("GET", "/api/v1/sessions/:id/snapshots/:turn", "snapshots", "session", {
     answer: "TurnSnapshot",
@@ -360,12 +358,10 @@ export const TABLE: readonly Entry[] = [
     via: ["promotion.reject"],
   }),
   row("POST", "/api/v1/evolve/rollback/:artifactId", "evolution", "local", {
-    body: ["command_id", "force_overwrite_drift"],
+    body: ["command_id", "reason", "with_later", "force_overwrite_drift"],
     command: true,
     answer: "RolloutStory",
-    via: ["promotion.roll_back"],
-    missing:
-      "rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only",
+    via: ["promotion.candidates", "promotion.roll_back"],
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     body: ["command_id", "capability"],
@@ -381,18 +377,20 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
-    answer: "Page of organ IDs",
+    answer: "Page of organ IDs, with the IDs that are off in disabled",
     via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("enabling an organ (archive and restore are there)"),
+    answer: "OrganRestored",
+    via: ["store.enable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/disable", "organs", "local", {
+    body: ["command_id"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("disabling an organ (archive and restore are there)"),
+    answer: "OrganArchived",
+    via: ["store.disable_organ"],
   }),
   row("POST", "/api/v1/organs/:id/archive", "organs", "local", {
     body: ["command_id"],
@@ -526,8 +524,8 @@ export const TABLE: readonly Entry[] = [
     via: ["memory.fts_search"],
   }),
   row("GET", "/api/v1/memory/galaxy", "memory", "session", {
-    answer: "none",
-    missing: KERNEL_NO("the galaxy of nodes and edges"),
+    answer: "NoteGraph",
+    via: ["memory.graph"],
   }),
   row("GET", "/api/v1/memory/note", "memory", "session", {
     answer: "NoteHeader",
@@ -620,8 +618,9 @@ export const TABLE: readonly Entry[] = [
 
   // Telemetry and hardware
   row("GET", "/api/v1/traces", "telemetry", "session", {
-    answer: "none",
-    missing: KERNEL_NO("a list of traces (only one trace by its ID)"),
+    answer: "Page of TraceSummary",
+    needs: ["system"],
+    via: ["ledger.list_traces"],
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
     answer: "{ items: SpanRecord[] }",
@@ -639,12 +638,12 @@ export const TABLE: readonly Entry[] = [
 
   // Arena, flags and profiles
   row("GET", "/api/v1/arena/runs", "arena", "session", {
-    answer: "none",
-    missing: KERNEL_NO("a list of arena runs (arena.report reads one experiment)"),
+    answer: "Page of ArenaRunRow",
+    via: ["arena.list_runs"],
   }),
   row("GET", "/api/v1/arena/runs/:id", "arena", "session", {
-    answer: "ArmCounts",
-    via: ["arena.report"],
+    answer: "ArenaRunReport",
+    via: ["arena.get_run"],
   }),
   row("GET", "/api/v1/flags", "arena", "session", {
     answer: "Page of FeatureFlag",

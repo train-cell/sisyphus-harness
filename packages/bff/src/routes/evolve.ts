@@ -4,8 +4,8 @@
  * sessions. The kernel keeps all of it. This server asks it again on each request and keeps nothing of its own.
  */
 import type { MethodName } from "@harness/protocol";
-import { boolIn, boolOptionalIn, type Fields, textIn } from "../body.ts";
-import { badRequest, notFound } from "../errors.ts";
+import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
 import { idIn } from "./runs.ts";
@@ -89,15 +89,110 @@ export function evolveRoutes(app: App, server: Server): void {
     answer(c, await read(session.kernel, (kernel) => kernel.call("kernel.away_mode_status", {}))),
   );
 
+  // An on needs its end and its reason; an off is the kernel's end (until_utc null) and has no reason or limits.
+  route(app, server, "POST", "/api/v1/away", async (c, session, input) => {
+    const enabled = boolIn(input.fields, "enabled");
+    const limits = ["may_run", "max_tokens", "max_cost_usd"].filter(
+      (name) => input.fields[name] !== undefined,
+    );
+    if (!enabled && (input.fields.reason !== undefined || limits.length > 0))
+      throw badRequest("an off has no reason and no limits: send enabled false alone");
+    if (!enabled) {
+      return answer(
+        c,
+        await changeOnce(
+          server,
+          session,
+          input,
+          "kernel.away_mode_set",
+          { until_utc: null },
+          "away-off",
+        ),
+      );
+    }
+    const may_run = input.fields.may_run;
+    if (
+      may_run !== undefined &&
+      (!Array.isArray(may_run) || may_run.some((one) => typeof one !== "string"))
+    )
+      throw badRequest("may_run has to be a list of texts");
+    const max_cost_usd = input.fields.max_cost_usd;
+    if (
+      max_cost_usd !== undefined &&
+      (typeof max_cost_usd !== "number" || !Number.isFinite(max_cost_usd) || max_cost_usd < 0)
+    )
+      throw badRequest("max_cost_usd has to be a number of zero or more");
+    const params: Record<string, unknown> = {
+      until_utc: textIn(input.fields, "until_utc", 64),
+      reason: textIn(input.fields, "reason", 200),
+    };
+    if (may_run !== undefined) params.may_run = may_run;
+    if (input.fields.max_tokens !== undefined)
+      params.max_tokens = numberIn(input.fields, "max_tokens");
+    if (max_cost_usd !== undefined) params.max_cost_usd = max_cost_usd;
+    return answer(
+      c,
+      await changeOnce(server, session, input, "kernel.away_mode_set", params, "away-on"),
+    );
+  });
+
+  // A rollback takes back the promoted version of one part. A rollback over changed files is not offered: the kernel has no such method.
+  route(app, server, "POST", "/api/v1/evolve/rollback/:artifactId", async (c, session, input) => {
+    const artifact_id = idOf(c.req.param("artifactId") ?? "");
+    if (input.fields.force_overwrite_drift === true)
+      throw new ApiError(
+        501,
+        "ERR_UNAVAILABLE",
+        "rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only",
+      );
+    if (
+      input.fields.force_overwrite_drift !== undefined &&
+      input.fields.force_overwrite_drift !== false
+    )
+      throw badRequest("force_overwrite_drift has to be true or false");
+    const reason = textIn(input.fields, "reason", 200);
+    const with_later = boolOptionalIn(input.fields, "with_later");
+    const page = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
+    );
+    const [promoted] = page.items;
+    if (promoted === undefined)
+      throw new ApiError(
+        409,
+        "ERR_INVALID_TRANSITION",
+        "no version of this part is promoted, so there is nothing to roll back",
+      );
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "promotion.roll_back",
+        {
+          candidate_id: promoted.candidate.candidate_id,
+          reason,
+          ...(with_later === undefined ? {} : { with_later }),
+        },
+        "rollback",
+      ),
+    );
+  });
+
   route(app, server, "GET", "/api/v1/ideas", async (c, session) =>
     answer(c, await read(session.kernel, (kernel) => kernel.call("ideas.list", pageOf(c)))),
   );
 
+  route(app, server, "GET", "/api/v1/arena/runs", async (c, session) => {
+    const page = await read(session.kernel, (kernel) => kernel.call("arena.list_runs", pageOf(c)));
+    return answer(c, page);
+  });
+
   route(app, server, "GET", "/api/v1/arena/runs/:id", async (c, session) => {
-    const experiment_id = idOf(idIn(c));
+    const arena_run_id = idOf(idIn(c));
     return answer(
       c,
-      await read(session.kernel, (kernel) => kernel.call("arena.report", { experiment_id })),
+      await read(session.kernel, (kernel) => kernel.call("arena.get_run", { arena_run_id })),
     );
   });
 

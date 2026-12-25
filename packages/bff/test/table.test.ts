@@ -190,6 +190,7 @@ describe("the routes", () => {
     // (the stop of a session needs the system connection, and is refused without it in the list of routes above).
     expect(changes.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
       "DELETE /api/v1/devices/:id",
+      "POST /api/v1/away",
       "PUT /api/v1/killswitch",
       "POST /api/v1/runs",
       "POST /api/v1/runs/:id/cancel",
@@ -199,6 +200,9 @@ describe("the routes", () => {
       "POST /api/v1/approvals/:id/deny",
       "POST /api/v1/evolve/candidates/:id/approve",
       "POST /api/v1/evolve/candidates/:id/reject",
+      "POST /api/v1/evolve/rollback/:artifactId",
+      "POST /api/v1/organs/:id/enable",
+      "POST /api/v1/organs/:id/disable",
       "POST /api/v1/organs/:id/archive",
       "POST /api/v1/organs/:id/restore",
       "POST /api/v1/secrets",

@@ -151,14 +151,16 @@ describe("the queue of candidates", () => {
     expect(reject.status).toBeGreaterThanOrEqual(400);
   });
 
-  it("the economics and an arena report are read through the kernel", async () => {
+  it("the economics and the arena runs are read through the kernel", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server);
     const economics = await browser.read<{ accounts: unknown[] }>("/evolve/economics");
     expect(Array.isArray(economics.accounts)).toBe(true);
-    // The kernel has no experiment of this name, and says so with no arms at all, rather than inventing any.
-    const report = await browser.read<{ counts: unknown[] }>("/arena/runs/exp-unknown-1");
-    expect(report.counts).toEqual([]);
+    // A fresh kernel has no arena run: the list is empty, and a run it does not know is not found rather than invented.
+    const runs = await browser.read<{ items: unknown[] }>("/arena/runs");
+    expect(runs.items).toEqual([]);
+    const unknown = await browser.get("/arena/runs/arn-unknown-1");
+    expect([unknown.status, codeOf(unknown)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 });
 

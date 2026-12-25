@@ -33,6 +33,24 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, { items: hits });
   });
 
+  route(app, server, "GET", "/api/v1/memory/galaxy", async (c, session) => {
+    const project_id = queryText(c, "project_id");
+    if (project_id === undefined)
+      throw badRequest("project_id has to be given: the galaxy is the notes of one project");
+    if (!allows(session.grant, project_id)) throw notFound();
+    const raw = c.req.query("limit");
+    if (raw !== undefined && (!/^[1-9]\d{0,3}$/.test(raw) || Number(raw) > 2000))
+      throw badRequest("limit has to be a whole number from 1 to 2000");
+    const limit = raw === undefined ? undefined : Number(raw);
+    // The answer carries what the kernel left out (left_out, edges_left_out): the page says so, it does not guess.
+    return answer(
+      c,
+      await read(session.kernel, (kernel) =>
+        kernel.call("memory.graph", { project_id, ...(limit === undefined ? {} : { limit }) }),
+      ),
+    );
+  });
+
   route(app, server, "GET", "/api/v1/memory/note", async (c, session) => {
     const note = await noteOf(session, queryText(c, "note_id"));
     return answer(c, note);
@@ -118,6 +136,38 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, page);
   });
 
+  route(app, server, "POST", "/api/v1/organs/:id/enable", async (c, session, input) => {
+    wholePerson(session);
+    const artifact_id = idOf(idIn(c));
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "store.enable_organ",
+        { artifact_id },
+        "organ-enable",
+      ),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/organs/:id/disable", async (c, session, input) => {
+    wholePerson(session);
+    const artifact_id = idOf(idIn(c));
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "store.disable_organ",
+        { artifact_id },
+        "organ-disable",
+      ),
+    );
+  });
+
   route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
     wholePerson(session);
     const artifact_id = idOf(idIn(c));
@@ -159,6 +209,22 @@ export function surfaceRoutes(app: App, server: Server): void {
       kernel.call("tokenizer.list_profiles", {}),
     );
     return answer(c, { items: list.profiles });
+  });
+
+  route(app, server, "GET", "/api/v1/traces", async (c, session) => {
+    const project_id = queryText(c, "project_id");
+    if (project_id !== undefined && !allows(session.grant, project_id)) throw notFound();
+    const page = await read(systemOf(server), (kernel) =>
+      kernel.call("ledger.list_traces", {
+        ...(project_id === undefined ? {} : { project_id }),
+        ...pageOf(c),
+      }),
+    );
+    // A trace of another project is not listed, whatever the kernel gave; so a page may be short.
+    return answer(c, {
+      items: page.items.filter((one) => allows(session.grant, one.project_id ?? undefined)),
+      next_cursor: page.next_cursor,
+    });
   });
 
   route(app, server, "GET", "/api/v1/traces/:traceId", async (c) => {

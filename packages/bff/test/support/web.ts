@@ -75,8 +75,14 @@ export function send(
     if (value !== undefined) given[name] = value;
   return new Promise((done, fail) => {
     const sent = request({ host: "127.0.0.1", port, method, path, headers: given, agent: false });
-    sent.once("error", fail);
+    // A server that answers before it has read a whole body (a 413) may close the connection while the body is still
+    // being written. The answer it sent is the answer; a write that failed after it is not a failure of the request.
+    let answered = false;
+    sent.once("error", (error) => {
+      if (!answered) fail(error);
+    });
     sent.once("response", (response) => {
+      answered = true;
       const pieces: Buffer[] = [];
       response.on("data", (piece: Buffer) => pieces.push(piece));
       response.once("error", fail);
