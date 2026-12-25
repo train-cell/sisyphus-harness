@@ -133,6 +133,8 @@ export {
   codeOf,
   type DiffView,
   MAX_DIFF_LINES,
+  type MovedChange,
+  type MovedStatus,
   type ReviewPort,
   type Ring,
 } from "./whatsapp/review.ts";

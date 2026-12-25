@@ -193,8 +193,15 @@ export class Changes {
     return found.candidate;
   }
 
-  /** The word of the gate. */
-  async decide(id: string, decision: "accept" | "reject"): Promise<void> {
+  /**
+   * The word of the gate. `decides` says who decides after it: the owner, or the gate itself (`automatic`, Ring 2A: the change is then a
+   * line of the daily digest, and no card).
+   */
+  async decide(
+    id: string,
+    decision: "accept" | "reject",
+    decides: "owner" | "automatic" = "owner",
+  ): Promise<void> {
     const candidate = await this.#candidate(id);
     const passed = { state: "passed", code: "PASS" };
     const failed = { state: "failed", code: "REJECT_REGRESSION" };
@@ -202,7 +209,7 @@ export class Changes {
       ...{ format: "gate_decision/1", candidate_id: id, artifact_id: candidate.artifact_id },
       ...{ trust_ring: candidate.trust_ring, candidate_sha256: candidate.candidate_sha256 },
       ...{ baseline_sha256: candidate.baseline_sha256, experiment_id: "plan-of-a-test" },
-      ...{ decision, decides: "owner" },
+      ...{ decision, decides },
       checks: [
         {
           ...{ check: "regression", ...(decision === "accept" ? passed : failed) },

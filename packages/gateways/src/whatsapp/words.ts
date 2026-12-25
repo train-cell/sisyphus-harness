@@ -86,7 +86,13 @@ export const WORDS = {
     rollback_at_computer:
       "A rollback is decided at your computer. Find the change of {artifact} in `{history}`, then take it back with `{command}`.",
     review_off: "Changes cannot be shown here: the program is not connected to them.",
-    digest_change: "Changed itself: {ring} {kind}: {summary}. In use, no card.",
+    digest_head: "These changed by themselves since the last morning:",
+    digest_trying: "Being tried, no card: {ring} {kind} {summary}.",
+    digest_in_use: "In use, decided alone, no card: {ring} {kind} {summary}.",
+    digest_taken_back: "Taken back by itself: {ring} {kind} {summary}, because {why}.",
+    digest_why_choice: "the new version could not choose where the old one could",
+    digest_why_worse: "the sessions with it went worse than before",
+    digest_why_other: "the trial did not hold up",
     reminder_offer:
       "I understood: remind you “{what}”. When: {schedule}. First: {first}. Time zone: {zone}. {notes} Reply yes to keep it.",
     reminder_unclear:
@@ -267,7 +273,13 @@ export const WORDS = {
     rollback_at_computer:
       "Η επαναφορά αποφασίζεται στον υπολογιστή σου. Βρες την αλλαγή του {artifact} στο `{history}` και πάρ' την πίσω με `{command}`.",
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
-    digest_change: "Άλλαξε μόνο του: {ring} {kind}: {summary}. Σε χρήση, χωρίς κάρτα.",
+    digest_head: "Άλλαξαν μόνα τους από το τελευταίο πρωί:",
+    digest_trying: "Σε δοκιμή, χωρίς κάρτα: {ring} {kind} {summary}.",
+    digest_in_use: "Σε χρήση, αποφασίστηκε μόνο του, χωρίς κάρτα: {ring} {kind} {summary}.",
+    digest_taken_back: "Πάρθηκε πίσω μόνο του: {ring} {kind} {summary}, επειδή {why}.",
+    digest_why_choice: "η νέα έκδοση δεν μπορούσε να επιλέξει εκεί όπου μπορούσε η παλιά",
+    digest_why_worse: "οι συνομιλίες με αυτήν πήγαν χειρότερα από πριν",
+    digest_why_other: "η δοκιμή δεν κράτησε",
     reminder_offer:
       "Κατάλαβα: να σου θυμίσω «{what}». Πότε: {schedule}. Πρώτη φορά: {first}. Ζώνη ώρας: {zone}. {notes} Απάντησε ναι για να μείνει.",
     reminder_unclear:

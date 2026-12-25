@@ -42,14 +42,32 @@ export type DiffView =
   | { readonly kind: "lines"; readonly lines: readonly string[] }
   | { readonly kind: "not_shown"; readonly why: "too_big" | "not_text" | "secret" };
 
+/** Where a change is in the kernel, for the digest: being tried (the gate judges its trial, or it is in shadow or canary), in use, or taken back. */
+export type MovedStatus = "evaluating" | "shadow" | "canary" | "promoted" | "rolled_back";
+
+/** A change that has moved since the last digest, as the kernel has it: its status, when it last moved, and why it was taken back. */
+export interface MovedChange {
+  readonly candidate_id: string;
+  readonly ring: Ring;
+  readonly kind: string;
+  readonly summary: string;
+  readonly status: MovedStatus;
+  readonly decides: ChangeFacts["decides"];
+  /** The time of the kernel's last word on the change, in milliseconds. */
+  readonly updated_ms: number;
+  /** The kernel's own words for a change that was taken back; null otherwise. */
+  readonly reason: string | null;
+}
+
 /**
- * What the program gives this layer: the changes that wait, the present state of one of them, and its lines. The program that connects to the
- * kernel is the caller's (the CLI); this layer does not import it.
+ * What the program gives this layer: the changes that wait, the present state of one of them, its lines, and the changes that have moved
+ * (for the digest). The program that connects to the kernel is the caller's (the CLI); this layer does not import it.
  */
 export interface ReviewPort {
   waiting(): Promise<ChangeFacts[]>;
   present(candidate_id: string): Promise<ChangeFacts | null>;
   diff(candidate_id: string): Promise<DiffView>;
+  moved(): Promise<MovedChange[]>;
 }
 
 /** The most lines that a message carries, and the most characters. More than this is looked at at the computer. */
@@ -227,15 +245,42 @@ export function rollbackAnswer(artifact: string, language: Language): string {
   });
 }
 
-/** The lines of the daily digest for the changes that the gate decided alone: a line each, and no card. */
-export function digestLines(facts: readonly ChangeFacts[], language: Language): string[] {
-  return facts
-    .filter((fact) => fact.decides === "automatic" && fact.status !== "rejected")
-    .map((fact) =>
-      say("digest_change", language, {
-        ring: fact.ring,
-        kind: fact.kind,
-        summary: fact.summary,
-      }),
-    );
+/**
+ * A reason that the kernel wrote for a change it took back by itself, in the words of a person. The kernel writes three kinds of reason; any
+ * other one is said in general words, so that no code of the kernel reaches the chat.
+ */
+export function takenBackWhy(reason: string | null, language: Language): string {
+  if (reason?.startsWith("the new version could not choose"))
+    return say("digest_why_choice", language);
+  if (reason?.startsWith("the sessions with it were worse"))
+    return say("digest_why_worse", language);
+  return say("digest_why_other", language);
+}
+
+/**
+ * The lines of the daily digest: the changes that the gate decided alone and that moved in the window `after` < time <= `until`. One line
+ * each, and no card. A change is in the window by its last word in the kernel, so a change that moved before is not told again.
+ */
+export function digestLines(
+  moved: readonly MovedChange[],
+  window: { readonly after: number; readonly until: number },
+  language: Language,
+): string[] {
+  return moved
+    .filter(
+      (change) =>
+        change.decides === "automatic" &&
+        change.updated_ms > window.after &&
+        change.updated_ms <= window.until,
+    )
+    .map((change) => {
+      const fields = { ring: change.ring, kind: change.kind, summary: change.summary };
+      if (change.status === "promoted") return say("digest_in_use", language, fields);
+      if (change.status === "rolled_back")
+        return say("digest_taken_back", language, {
+          ...fields,
+          why: takenBackWhy(change.reason, language),
+        });
+      return say("digest_trying", language, fields);
+    });
 }

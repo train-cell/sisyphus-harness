@@ -2,6 +2,8 @@
  * The alerts of the harness's own scheduled jobs (plan §13, R4, R40 to R43). cron decides when a message is due, holds it through the quiet
  * hours and groups it by key: that is cron's `Messages` queue, and nothing here does it again. A job whose `delivery_channel` is `ALERT_TARGET`
  * writes its messages to that target. This pass moves each message that the kernel releases into a reply to the one subscribed destination.
+ *
+ * The messages that the quiet hours held, and the digest of the changes the gate decided alone (`morning.ts`), go into one morning message.
  */
 import { createHash } from "node:crypto";
 import { type Clock, HELD_BY_QUIET_HOURS } from "@harness/cron";
@@ -10,8 +12,18 @@ import { REPLY_PREFIX } from "../core/echo.ts";
 import type { GatewayEvent } from "../core/gateway.ts";
 import { closeRow, dueRows, enqueueReply, type Row, replyKey } from "../core/outbox.ts";
 import { splitAnswer } from "../core/split.ts";
+import {
+  dayBefore,
+  localDayOf,
+  MorningBook,
+  type MorningState,
+  morningAt,
+  type Sending,
+} from "./morning.ts";
+import { computerZone } from "./owner-rules.ts";
+import { digestLines, type ReviewPort } from "./review.ts";
 import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
-import { languageOf, say } from "./words.ts";
+import { type Language, languageOf, say } from "./words.ts";
 
 /** What WhatsApp takes in one message, in characters, less the marker of our own reply. */
 const MOST_CHARS = 4_000 - REPLY_PREFIX.length;
@@ -25,6 +37,10 @@ export interface AlertsOptions {
   readonly channel: string;
   readonly clock: Clock;
   readonly note: (event: GatewayEvent) => void;
+  /** The owner's time zone: the morning comes at its 07:00. Without it, the zone of this computer. */
+  readonly zone?: string;
+  /** The changes of the kernel, for the digest of the morning. Without it there is no digest. */
+  readonly review?: ReviewPort;
 }
 
 export interface AlertsCount {
@@ -47,20 +63,29 @@ const isHeld = (payload: unknown): boolean =>
   payload !== null &&
   (payload as { readonly held?: unknown }).held === HELD_BY_QUIET_HOURS;
 
+/** One held message that the pass has read: its row and its text. */
+interface Held {
+  readonly row: Row;
+  readonly text: string;
+}
+
 /**
  * Sends the alerts that the kernel releases to the subscribed destination. The urgent ones (cron writes them to be sent at once, as
- * `cron_paused`) go as they come. The ones that the quiet hours held go together, as one morning briefing, once the hold has ended. The reply is written under a key of its own, derived from the key of
- * the message, before the message is closed: a pass that stops in between writes no second reply. Without a subscription, or after its end,
- * the message is closed and told as not wanted, and nothing is sent.
+ * `cron_paused`) go as they come. The ones that the quiet hours held go together, in the morning message, once the hold has ended, with the
+ * digest of the morning when it is due. A reply is written under a key of its own before its rows are closed, so a pass that stops in between
+ * writes no second reply. Without a subscription, or after its end, the message is closed and told as not wanted, and nothing is sent.
  */
 export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   const { kernel, appHome, channel, clock, note } = options;
+  const zone = options.zone ?? computerZone();
+  const morning = MorningBook.open(appHome);
   const subscription = alertsSubscription(appHome);
+  const now = clock.now().getTime();
   let sent = 0;
   let dropped = 0;
-  const now = clock.now().getTime();
-  const held: Array<{ row: Row; text: string }> = [];
-  // A held message (cron writes the end of its hold as `next_retry_utc`) is neither sent nor closed before its time has come.
+  // A morning message that was written and not closed yet is finished first: the same key, the same parts, the same rows.
+  if (morning.state.sending !== undefined) await finishSending(kernel, morning, channel, clock);
+  const held: Held[] = [];
   for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
     if (subscription === undefined || !isSubscribedAt(subscription, now)) {
       const code = subscription === undefined ? "ERR_NOT_SUBSCRIBED" : "ERR_SUBSCRIPTION_ENDED";
@@ -96,42 +121,137 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     await closeRow(kernel, row.outbox_id);
     sent += 1;
   }
-  if (held.length > 0 && subscription !== undefined && isSubscribedAt(subscription, now)) {
-    await sendBriefing(kernel, channel, subscription, held, clock);
-    sent += held.length;
+  const day = localDayOf(now, zone);
+  const digestDue =
+    options.review !== undefined && now >= morningAt(day, zone) && morning.state.done_day !== day;
+  if (
+    (held.length > 0 || digestDue) &&
+    subscription !== undefined &&
+    isSubscribedAt(subscription, now)
+  ) {
+    const digest =
+      digestDue && options.review !== undefined
+        ? await digestOf(options.review, morning.state, zone, day, now)
+        : [];
+    if (held.length === 0 && digest.length === 0) {
+      // Nothing changed: no line and no message. The morning is still done for the day.
+      morning.write({ ...morning.state, done_day: day, window_from_ms: now });
+    } else {
+      await writeMorning(kernel, channel, subscription, morning, clock, {
+        held,
+        digest,
+        day,
+        digestDue,
+        now,
+      });
+      sent += held.length;
+    }
   }
   return { sent, dropped };
 }
 
 /**
- * One message with the held ones, in the order the outbox has them. Its key is made from the keys of the held messages, so that a second
- * pass that finds the same messages writes no second briefing; the messages are closed only after the briefing is written.
+ * The changes of the kernel that moved since the last digest window, as lines in the owner's language. The window starts at the end of the
+ * last one, or at the morning of the day before for the first digest, and ends now: a change is in exactly one digest.
  */
-async function sendBriefing(
+async function digestOf(
+  review: ReviewPort,
+  state: MorningState,
+  zone: string,
+  day: string,
+  now: number,
+): Promise<string[]> {
+  const after = state.window_from_ms ?? morningAt(dayBefore(day, zone), zone);
+  const moved = await review.moved();
+  return digestLines(moved, { after, until: now }, state.language ?? "en");
+}
+
+/**
+ * Writes the morning message: the digest lines and the held messages in one reply. The message is written in the state first, then into the
+ * outbox, then its held rows are closed, and the state is cleared. Everything after the first step is repeated by `finishSending` after a kill.
+ */
+async function writeMorning(
   kernel: KernelClient,
   channel: string,
   subscription: Subscription,
-  held: readonly { readonly row: Row; readonly text: string }[],
+  morning: MorningBook,
+  clock: Clock,
+  {
+    held,
+    digest,
+    day,
+    digestDue,
+    now,
+  }: {
+    readonly held: readonly Held[];
+    readonly digest: readonly string[];
+    readonly day: string;
+    readonly digestDue: boolean;
+    readonly now: number;
+  },
+): Promise<void> {
+  const blocks: string[] = [];
+  const language: Language =
+    digest.length > 0
+      ? (morning.state.language ?? "en")
+      : languageOf(held.map(({ text }) => text).join(" "));
+  if (digest.length > 0) blocks.push([say("digest_head", language), ...digest].join("\n"));
+  if (held.length > 0) {
+    const head = say("alerts_briefing", language, { count: String(held.length) });
+    blocks.push([head, ...held.map(({ text }) => text)].join("\n\n"));
+  }
+  // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
+  const { text: clean } = await kernel.call("trust.redact", { text: blocks.join("\n\n") });
+  // A message with the digest is named by its day and its text; one of held messages only by the keys of those, as before.
+  const name =
+    digest.length > 0
+      ? `morning-${day}-${hashOf([clean])}`
+      : `briefing-${hashOf(held.map(({ row }) => row.idempotency_key))}`;
+  const sending: Sending = {
+    day,
+    key: replyKey(name),
+    chat_id: subscription.destination,
+    parts: splitAnswer(clean, MOST_CHARS, "characters").map((part) => `${REPLY_PREFIX}${part}`),
+    rows: held.map(({ row }) => row.outbox_id),
+    digest: digestDue,
+    window_until_ms: now,
+  };
+  morning.write({ ...morning.state, sending });
+  await finishSending(kernel, morning, channel, clock);
+}
+
+/**
+ * Puts the written morning message into the outbox, closes the rows that it replaces, and clears the state. A message that the outbox has
+ * already is the same message: its key is the same, so nothing is written twice.
+ */
+async function finishSending(
+  kernel: KernelClient,
+  morning: MorningBook,
+  channel: string,
   clock: Clock,
 ): Promise<void> {
-  const language = languageOf(held.map(({ text }) => text).join(" "));
-  const head = say("alerts_briefing", language, { count: String(held.length) });
-  const { text: clean } = await kernel.call("trust.redact", {
-    text: [head, ...held.map(({ text }) => text)].join("\n\n"),
-  });
-  const key = createHash("sha256")
-    .update(held.map(({ row }) => row.idempotency_key).join("\n"))
-    .digest("hex")
-    .slice(0, 32);
+  const sending = morning.state.sending;
+  if (sending === undefined) return;
   await enqueueReply(
     kernel,
     {
       channel,
-      chat_id: subscription.destination,
-      parts: splitAnswer(clean, MOST_CHARS, "characters").map((part) => `${REPLY_PREFIX}${part}`),
-      idempotency_key: replyKey(`briefing-${key}`),
+      chat_id: sending.chat_id,
+      parts: [...sending.parts],
+      idempotency_key: sending.key,
     },
     clock,
   );
-  for (const { row } of held) await closeRow(kernel, row.outbox_id);
+  for (const id of sending.rows) await closeRow(kernel, id);
+  const state = morning.state;
+  morning.write({
+    ...state,
+    ...(sending.digest ? { done_day: sending.day, window_from_ms: sending.window_until_ms } : {}),
+    sending: undefined,
+  });
+}
+
+/** A short name for a few values together, in the form the outbox keys have. */
+function hashOf(values: readonly string[]): string {
+  return createHash("sha256").update(JSON.stringify(values)).digest("hex").slice(0, 32);
 }

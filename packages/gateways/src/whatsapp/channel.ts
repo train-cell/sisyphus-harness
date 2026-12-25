@@ -41,6 +41,7 @@ import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
+import { MorningBook } from "./morning.ts";
 import { computerZone } from "./owner-rules.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { ReminderBook, reminderAnswer } from "./reminders.ts";
@@ -368,7 +369,15 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const alertsPass = (): Promise<void> => {
     alerting = alerting.then(async () => {
       try {
-        await passAlerts({ kernel, appHome, channel: CHANNEL, clock, note });
+        await passAlerts({
+          kernel,
+          appHome,
+          channel: CHANNEL,
+          clock,
+          note,
+          zone: zoneName,
+          ...(options.review === undefined ? {} : { review: options.review }),
+        });
       } catch (error) {
         note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
       }
@@ -591,6 +600,17 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       // Counted, and nothing more: no name and no word of the sender are noted.
       note({ what: "message_refused", code: decision.reason, detail: message.kind });
       return spelled;
+    }
+    // The owner's words set the language of the digest, so that the morning message is said in the chat's language.
+    const ownerText = (message.text ?? "").trim();
+    if (
+      message.kind === "text" &&
+      message.chat_id === ownerChat &&
+      message.sender_id === ownerChat &&
+      ownerText !== ""
+    ) {
+      const language = languageOf(ownerText);
+      if (language !== "both") MorningBook.open(appHome).noteLanguage(language);
     }
     if (message.kind === "voice") return answerVoice(message);
     return (await answerCommandOf(message)) ? undefined : spelled;
