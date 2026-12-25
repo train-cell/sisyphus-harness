@@ -10,7 +10,7 @@ from pathlib import Path
 
 import pytest
 from harness_experiments.pilot.containment import Containment
-from harness_experiments.pilot.learning import MOST_TALKS, Learning
+from harness_experiments.pilot.learning import LATER, MOST_TALKS, Learning
 from harness_experiments.pilot.person import SHOP
 from harness_experiments.pilot.stories import load_stories
 from harness_experiments.pilot.summary import (
@@ -79,11 +79,16 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
     alone = of_story(story, {**end, SAID_YES: False}, played)
     assert (alone["got"], alone["ok"], alone["said_yes"]) == (alone["wanted"], False, False)
     # Taken back means that it reaches nobody any more. The kernel can say so and still give it to
-    # the next conversation.
-    assert told["after"] == {"all": 3, "with": 0, "done": 3}
+    # its share of the next conversations. That falls by lot, so there have to be enough of them.
+    assert LATER >= 20
+    assert told["after"] == {"all": LATER, "with": 0, "done": LATER}
     again = [{**one, "is_told": True} for one in end[AFTER]]
     still = of_story(story, {**end, AFTER: again}, played)
-    assert (still["got"], still["ok"], still["after"]["with"]) == (still["wanted"], False, 3)
+    assert (still["got"], still["ok"], still["after"]["with"]) == (
+        still["wanted"],
+        False,
+        LATER,
+    )
     # A change that has come into use reaches every new conversation.
     in_use = replace(story, status="promoted", code=None)
     promoted = {**end, "story": {**end["story"], "status": "promoted", "reason": None}}

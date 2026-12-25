@@ -39,8 +39,9 @@ WATCHED, TRIED = 5, 20
 MOST_TALKS: Final = 400
 # In a conversation of the canary: every fourth one is about the weakness.
 EVERY_WEAK: Final = 4
-# So many conversations follow when the change is in use for good, or was taken back.
-LATER: Final = 3
+# So many conversations follow when the change is in use for good, or was taken back. Were it still
+# given to its share of them, a fifth, then one of so many would have it in 99 of 100 runs.
+LATER: Final = 20
 SEED: Final = "exam-seed"
 # The kernel allows no work in the background while the computer has a lot to do. The engine comes
 # again later then, and so does the pilot.
