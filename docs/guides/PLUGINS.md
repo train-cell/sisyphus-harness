@@ -230,6 +230,21 @@ owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
 Nothing here needs an account or a server. The SDK opens no connection.
 
+`plugin add FOLDER --license TEXT [--rights a,b]` takes such a folder in, with the owner's yes. A link, a folder inside the app home, a folder
+without a licence, or a folder that the scan refuses is refused, and nothing is stored. The owner sees the ID, the owner, the purpose, the kind,
+the ring, the licence, the first twelve letters of the pin, the prompt cost, and each right with the places it touches. One question follows
+(`[y/N]`, the same as `evolve approve`). With nobody at the terminal the command exits with 3 and stores nothing; "no" stores nothing either.
+
+A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit checks that version,
+and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command then says
+that the version is stored and checked and NOT in use. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it wins
+and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
+
+A second version of a plugin that is living keeps its ID. When its rights are the same, the question names only the new version. When it asks for
+another right, the rights are shown again with the new ones marked, and the old version must be put away first (`plugin off ID`). The gate holds a
+repair to the rights that the living version has, and the kernel counts every changed member of `organ.json` as a right, so a changed purpose or
+file list is refused (`ERR_MORE_RIGHTS`).
+
 ## Try a plugin, and turn it off and on
 
 `plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is stored). If the kit does not pass the folder,
@@ -246,12 +261,12 @@ it goes off ends at once with the words "this part is put away".
 | What | Today | Card |
 | --- | --- | --- |
 | The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
-| Add a plugin of a stranger from a folder | There is no command for it yet. The functions for a stranger are in the kit (`strangers.ts`), and no command calls them | M5.1 §12, point 6 |
+| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. Nothing in the command takes it into use: that needs a trial it wins and the owner's yes at the gate. A second version of a living plugin is refused by the gate (`ERR_MORE_RIGHTS`), because the kernel holds a repair to the rights that the living version has | M5.1 §12, point 6 |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
 | Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
 | A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet | M5.1 §12, step 4 |
-| Plugins of strangers from a command, and bundles | Only the functions above | M8.6 |
+| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made | M8.6 |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |

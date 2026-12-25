@@ -24,7 +24,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
-import { pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
+import { pluginAdd, pluginOff, pluginOn, pluginTry } from "./commands/plugin.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
 import { rollback } from "./commands/rollback.ts";
@@ -57,6 +57,7 @@ export const COMMANDS: readonly Command[] = [
   hooksApprove,
   hooksWithdraw,
   pluginTry,
+  pluginAdd,
   pluginOff,
   pluginOn,
   external,

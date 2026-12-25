@@ -25,7 +25,7 @@ import { tryWords } from "./try-words.ts";
 
 const GOAL = "Try what this plugin does.";
 /** The files of a version of a plugin, as the store takes them: each with its digest and its size, none of them executable. */
-interface StoredFile {
+export interface StoredFile {
   readonly path: string;
   readonly bytes: Uint8Array;
   readonly sha256: string;
@@ -135,7 +135,7 @@ function storedFilesOf(
 }
 
 /** A folder that a try made, and that nothing else is in, goes away with it: a try leaves nothing in the home when it ends. */
-function removeIfEmpty(folder: string): void {
+export function removeIfEmpty(folder: string): void {
   try {
     rmdirSync(folder);
   } catch {
@@ -143,7 +143,7 @@ function removeIfEmpty(folder: string): void {
   }
 }
 
-function isFolder(path: string): boolean {
+export function isFolder(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
@@ -152,7 +152,7 @@ function isFolder(path: string): boolean {
   }
 }
 
-function writeTree(root: string, files: readonly StoredFile[]): void {
+export function writeTree(root: string, files: readonly StoredFile[]): void {
   rmSync(root, { recursive: true, force: true });
   for (const { path, bytes } of files) {
     const target = join(root, path);

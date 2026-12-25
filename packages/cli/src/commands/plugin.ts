@@ -5,6 +5,7 @@ import type { Command, Invocation } from "../command.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { yesOfLive } from "../parts/live-hooks.ts";
+import { addFolder } from "../plugins/add.ts";
 import { tryFolder } from "../plugins/try.ts";
 import { tryWords } from "../plugins/try-words.ts";
 import { hookFolders } from "../work/hook-places.ts";
@@ -19,6 +20,18 @@ export const pluginTry: Command = {
 passes no gate and is not in use. The conversation is of origin test: its tools are there, and nothing it does is counted as use.
   ${BRAND.command} plugin try FOLDER GOAL    the conversation, with GOAL as its first message`,
   run: tryFolder,
+};
+
+export const pluginAdd: Command = {
+  name: "plugin add",
+  places: ["FOLDER"],
+  options: { license: { type: "string" }, rights: { type: "string" } },
+  summary:
+    "add a plugin of somebody else as a candidate: the kit checks it, you say yes to its rights, and the gate decides",
+  help: `The folder must be outside the harness's own folder, and must not be a link. The licence is needed: --license TEXT.
+--rights a,b allows fewer rights than the plugin asks for; a right that it does not declare is refused.
+Nothing of it is in use after this: \`${BRAND.command} plugin try FOLDER "goal"\` tries it in one run.`,
+  run: addFolder,
 };
 
 export const pluginOff: Command = {
