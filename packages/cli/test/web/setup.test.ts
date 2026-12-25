@@ -4,6 +4,7 @@
  */
 import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { SessionMessages } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { Changes, MODEL, SETTING, settingOf } from "../support/changes.ts";
@@ -290,5 +291,56 @@ describe("words for a run that works", () => {
     expect(late).toMatchObject({ status: 409, error: { code: "ERR_NO_OPEN_RUN" } });
     const nobody = await change("POST", "/sessions/session-nobody/steer", { text: "x" });
     expect(nobody.status).toBe(404);
+  }, 180_000);
+
+  it("stay when the run is stopped before it reads them, until the person takes them back", async () => {
+    type Unread = { items: { message_id: string; text: string }[] };
+    const server = await shop.modelSays([bash("sleep 60"), says(text("Ποτέ."))]);
+    const begun = await change<{ run_id: string; session_id: string }>("POST", "/runs", {
+      ...{ goal: "Περίμενε πολύ", mode: "accept_edits" },
+    });
+    const { run_id, session_id } = begun.data;
+    await expect.poll(() => server.player.requests.length).toBe(1);
+    const words = "άλλαξε και το δεύτερο αρχείο";
+    const sent = await change("POST", `/sessions/${session_id}/steer`, { text: words });
+    expect(sent.status, sent.raw).toBe(200);
+    const at = `/runs/${run_id}/unread`;
+    // The run still can read them, so they are nobody else's.
+    expect((await said<Unread>(at)).data).toEqual({ items: [] });
+    const [waits] = await new SessionMessages(shop.at.system, session_id).waiting();
+    const early = await change("POST", `${at}/forget`, { message_id: waits?.id });
+    expect(early).toMatchObject({ status: 409, error: { code: "ERR_CONFLICT" } });
+
+    const { lease_epoch } = await shop.at.system.call("run.get", { run_id });
+    const stopped = await change("POST", `/runs/${run_id}/cancel`, {
+      expected_revision: lease_epoch,
+    });
+    expect(stopped.status, stopped.raw).toBe(200);
+    await expect
+      .poll(async () => (await shop.at.system.call("run.get", { run_id })).state)
+      .toBe("cancelled");
+    const left = await said<Unread>(at);
+    expect(left.data.items).toEqual([{ message_id: waits?.id, text: words }]);
+
+    // Words of one run are not taken back through another one.
+    const other = await change<{ run_id: string }>("POST", "/runs", {
+      ...{ goal: "Πες γεια", mode: "plan" },
+    });
+    const wrong = { message_id: waits?.id };
+    await expect
+      .poll(async () => {
+        const { receipt } = await shop.at.system.call("run.get", { run_id: other.data.run_id });
+        return receipt === undefined;
+      })
+      .toBe(false);
+    const elsewhere = await change(`POST`, `/runs/${other.data.run_id}/unread/forget`, wrong);
+    expect(elsewhere).toMatchObject({ status: 200, data: { forgotten: false } });
+
+    expect(await change("POST", `${at}/forget`, wrong)).toMatchObject({
+      ...{ status: 200, data: { forgotten: true } },
+    });
+    expect((await said<Unread>(at)).data).toEqual({ items: [] });
+    expect((await change("POST", `${at}/forget`, wrong)).data).toEqual({ forgotten: false });
+    expect(JSON.stringify(server.player.requests)).not.toContain(words);
   }, 180_000);
 });

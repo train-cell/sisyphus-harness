@@ -9,6 +9,7 @@ import {
   holdInside,
   type Place,
   placeOf,
+  readFileBytes,
   readTextFile,
   type TextFile,
   ToolError,
@@ -16,7 +17,7 @@ import {
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
-import type { BlobPart, DiffView, Run } from "../wire.ts";
+import type { BlobPart, DiffView, FileText, FileTree, Run } from "../wire.ts";
 import { systemOf } from "./sessions.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -58,8 +59,29 @@ const tooLarge = (size: number): ApiError =>
 function rootOf(server: Server, session: Session): string {
   const { project, root } = server.ports;
   if (project === null || root === null)
-    throw new ApiError(501, "ERR_UNAVAILABLE", "this server was not started in a project");
+    throw new ApiError(
+      400,
+      "ERR_NO_PROJECT",
+      "this server was not started in a project, so the address has to name a run",
+    );
   if (!allows(session.grant, project.id)) throw notFound();
+  return root;
+}
+
+/**
+ * The folder whose files are read. A run can work in a copy of the project, so whoever names a run reads the files where that run works.
+ * The record of the run says where, and the page never does.
+ */
+async function folderFor(
+  server: Server,
+  session: Session,
+  run: string | undefined,
+): Promise<string> {
+  if (run === undefined) return rootOf(server, session);
+  const { root } = (await runFor(session, run)).contract.project;
+  // intentionally ignored: a folder that is not there has no real path, and the next line says so
+  if ((await realpath(root).catch(() => null)) === null)
+    throw new ApiError(409, "ERR_FOLDER_GONE", "the folder in which this run has worked is gone");
   return root;
 }
 
@@ -171,6 +193,53 @@ async function listedIn(
   }
 }
 
+/** A file that the page may show, before anything of it is read. */
+async function fileFor(
+  server: Server,
+  session: Session,
+  run: string | undefined,
+  given: string,
+): Promise<Place> {
+  const place = await placeIn(await folderFor(server, session, run), given);
+  // Refused by the name the page asked for and by the real name, so a link called safe.txt to .env is refused too, before any read.
+  if (holdsSecrets(given.split(/[\\/]+/).join("/")) || holdsSecrets(place.relative))
+    throw new ApiError(
+      403,
+      "ERR_PATH_HIDDEN",
+      "the file holds secrets by its name, so the page does not show it",
+    );
+  return place;
+}
+
+/** The bytes with which a picture begins. The end of its name says nothing about it. */
+const PICTURES: readonly (readonly [string, RegExp])[] = [
+  ["image/png", /^89504e470d0a1a0a/],
+  ["image/jpeg", /^ffd8ff/],
+  ["image/gif", /^474946383[79]61/],
+  ["image/webp", /^52494646.{8}57454250/],
+];
+
+/** A picture as an address that has all of it inside, because the frame that shows it loads nothing. */
+export async function pictureIn(
+  server: Server,
+  session: Session,
+  run: string | undefined,
+  given: string,
+): Promise<string> {
+  const place = await fileFor(server, session, run, given);
+  const bytes = await reading(() => readFileBytes(place));
+  if (bytes === null) throw notFound();
+  const begin = bytes.subarray(0, 12).toString("hex");
+  const type = PICTURES.find(([, begins]) => begins.test(begin))?.[0];
+  if (type === undefined)
+    throw new ApiError(
+      415,
+      "ERR_NO_PICTURE",
+      "the file is no picture that the page can show: it shows PNG, JPEG, GIF and WebP",
+    );
+  return `data:${type};base64,${bytes.toString("base64")}`;
+}
+
 async function heldFolder(place: Place): Promise<HeldFolder> {
   try {
     if (!(await stat(place.absolute)).isDirectory()) throw noFolder();
@@ -186,7 +255,7 @@ const noFolder = () => new ApiError(400, "ERR_PATH_KIND", "the path is not a fol
 export function fileRoutes(app: App, server: Server): void {
   // The folders and the text of the project. A link is listed as a link and never followed: what it points to is not the project's.
   route(app, server, "GET", "/api/v1/files/tree", async (c, session) => {
-    const root = rootOf(server, session);
+    const root = await folderFor(server, session, c.req.query("run"));
     const place = await placeIn(root, c.req.query("path") ?? ".");
     const { shown, truncated } = await listedIn(place);
     const items = shown
@@ -203,22 +272,13 @@ export function fileRoutes(app: App, server: Server): void {
                 ? "link"
                 : "other",
           hidden: !entry.isDirectory() && holdsSecrets(path),
-        };
+        } as const;
       });
-    return answer(c, { path: place.relative, items, truncated });
+    return answer(c, { path: place.relative, items, truncated } satisfies FileTree);
   });
 
   route(app, server, "GET", "/api/v1/files/content", async (c, session) => {
-    const root = rootOf(server, session);
-    const given = c.req.query("path") ?? "";
-    const place = await placeIn(root, given);
-    // Refused by the name the page asked for and by the real name, so a link called safe.txt to .env is refused too, before any read.
-    if (holdsSecrets(given.split(/[\\/]+/).join("/")) || holdsSecrets(place.relative))
-      throw new ApiError(
-        403,
-        "ERR_PATH_HIDDEN",
-        "the file holds secrets by its name, so the page does not show it",
-      );
+    const place = await fileFor(server, session, c.req.query("run"), c.req.query("path") ?? "");
     const file = await textOf(place);
     if (file === null) throw notFound();
     // Every text that leaves the server has the stored secret values replaced by the kernel's redactor, as the other rows do. The digest
@@ -232,7 +292,7 @@ export function fileRoutes(app: App, server: Server): void {
       sha256: file.sha256,
       line_end: file.text.includes("\r\n") ? "\r\n" : file.text.includes("\n") ? "\n" : null,
       redacted: clean.text !== file.text,
-    });
+    } satisfies FileText);
   });
 
   /**

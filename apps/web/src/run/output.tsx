@@ -1,10 +1,10 @@
 /** What a tool or a check has said. It is asked for only when somebody opens it, and it is always shown as text. */
 import { useId, useState } from "react";
+import { useFormat } from "../ui/format.ts";
+import { Box, Button, Wrong } from "../ui/parts.tsx";
+import { firstLines, plain } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import { useContent, wordsIn } from "./data.ts";
-import { useFormat } from "./format.ts";
-import { Box, Button, Wrong } from "./parts.tsx";
-import { firstLines, plain } from "./text.ts";
-import { useWords } from "./words/index.ts";
 
 const FIRST_LINES = 200;
 const MORE_LINES = 2_000;

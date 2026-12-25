@@ -1,0 +1,71 @@
+/* The tokens of the plan (Appendix D), value by value. */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --bg-canvas: #0c0d10;
+  --bg-surface: #14161b;
+  --bg-elevated: #1c1f26;
+  --border-subtle: #262a34;
+  --border-strong: #373c4a;
+  --text-primary: #eceef2;
+  --border-control: #7b8292;
+  --text-secondary: #b4b9c3;
+  --text-muted: #9a9fab;
+  --text-on-amber: #0c0d10;
+  --accent-amber: #e5a03b;
+  --accent-amber-hover: #f2b452;
+  --accent-amber-soft: rgba(229, 160, 59, 0.14);
+  --status-pass: #3fb97c;
+  --status-warn: #e5a03b;
+  --status-fail: #f57b7b;
+}
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg-canvas: #f7f5f0;
+  --bg-surface: #ffffff;
+  --bg-elevated: #f0ece3;
+  --border-subtle: #e2ddd2;
+  --border-strong: #cbc3b4;
+  --text-primary: #17191f;
+  --text-secondary: #4e5463;
+  --border-control: #827765;
+  --text-muted: #5c6270;
+  --text-on-amber: #ffffff;
+  --accent-amber: #875009;
+  --accent-amber-hover: #713f07;
+  --accent-amber-soft: rgba(135, 80, 9, 0.12);
+  --status-pass: #11673c;
+  --status-warn: #875009;
+  --status-fail: #ab3030;
+}
+
+@media (prefers-contrast: more) {
+  :root[data-theme="dark"] {
+    --border-subtle: #7b8292;
+    --border-strong: #b4b9c3;
+    --border-control: #eceef2;
+    --text-secondary: #eceef2;
+    --text-muted: #d5d9e0;
+  }
+  :root[data-theme="light"] {
+    --border-subtle: #827765;
+    --border-strong: #4e5463;
+    --border-control: #17191f;
+    --text-secondary: #17191f;
+    --text-muted: #2f3440;
+  }
+}
+/* Where a person has chosen the colors of the system, backgrounds go away and borders stay. */
+@media (forced-colors: active) {
+  button,
+  [role="tab"] {
+    border: 1px solid ButtonText;
+  }
+  [role="tab"][aria-selected="true"] {
+    border-color: Highlight;
+    border-bottom-width: 4px;
+  }
+  /* A sign has the color of the words beside it. */
+  svg {
+    color: inherit;
+  }
+}

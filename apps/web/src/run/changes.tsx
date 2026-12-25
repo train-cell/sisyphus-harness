@@ -1,34 +1,66 @@
-/** The files that are different since the run has begun, as one unified diff for each file. */
-import type { DiffLine, DiffView } from "@harness/bff/wire";
-import { memo, useState } from "react";
-import { isSignedOut } from "./api.ts";
+/**
+ * The files that are different since the run has begun: a diff for each, in one column or in two, and the file itself as a page where it is
+ * one. A comment on a line becomes an instruction for the run.
+ */
+import type { DiffView, FileText, PreviewKind } from "@harness/bff/wire";
+import { memo, useEffect, useMemo, useState } from "react";
+import { isSignedOut } from "../api/client.ts";
+import { useRead } from "../api/read.ts";
+import { isPicture, previewKindOf } from "../preview/kinds.ts";
+import { isTooLong, Preview, TooLong } from "../preview/preview.tsx";
+import { usePreviewWords } from "../preview/words.ts";
+import { useWide } from "../ui/hooks.ts";
+import { Icon } from "../ui/icons.tsx";
+import { useLayout } from "../ui/layout.ts";
+import { Loaded } from "../ui/loaded.tsx";
+import { Box, Button, State, Wrong } from "../ui/parts.tsx";
+import { exposedName, plain } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import type { useDiff } from "./data.ts";
-import { Icon } from "./icons.tsx";
-import { Box, Button, State, Wrong } from "./parts.tsx";
-import { exposedInText, exposedName, plain } from "./text.ts";
-import { useWords } from "./words/index.ts";
+import { Diff } from "./diff.tsx";
 
 /** More files begin closed, so that the list of them can still be seen at once. */
 const OPEN_FILES = 6;
 const FIRST_LINES = 200;
 
-export function Changes({ diff }: { diff: ReturnType<typeof useDiff> }) {
+interface ChangesProps {
+  readonly diff: ReturnType<typeof useDiff>;
+  readonly run: { readonly run_id: string; readonly session_id: string };
+}
+
+export function Changes({ diff, run }: ChangesProps) {
   const words = useWords();
+  const isWide = useWide();
+  const { diff: look, set } = useLayout();
   const { data, error, isPlaceholderData, isFetching, refetch } = diff;
   const failure = error !== null && !isSignedOut(error) && (
     <Wrong error={error} title={words.changes.failed} onAgain={() => void refetch()} />
   );
   if (data === undefined) return failure || <p role="status">{words.loading}</p>;
   const { files, base_revision } = data;
+  const isSplit = isWide && look === "split";
   return (
     <div className="space-y-4" aria-busy={isFetching}>
       {failure}
-      <p className="text-sm text-secondary">
-        {files.length > 0 && `${words.changes.files(files.length)} · `}
-        {base_revision === null
-          ? words.changes.sinceNothing
-          : words.changes.since(base_revision.slice(0, 12))}
-      </p>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <p className="text-sm text-secondary">
+          {files.length > 0 && `${words.changes.files(files.length)} · `}
+          {base_revision === null
+            ? words.changes.sinceNothing
+            : words.changes.since(base_revision.slice(0, 12))}
+        </p>
+        {/* Two columns need room. A narrow window has one, whatever was chosen in a wide one. */}
+        {isWide && files.length > 0 && (
+          <Button
+            isSmall
+            look="quiet"
+            aria-pressed={isSplit}
+            onClick={() => set({ diff: isSplit ? "unified" : "split" })}
+          >
+            {words.changes.split}
+          </Button>
+        )}
+      </div>
       {isPlaceholderData && (
         <p>
           <State sign="again" tone="warn">
@@ -38,23 +70,39 @@ export function Changes({ diff }: { diff: ReturnType<typeof useDiff> }) {
       )}
       {files.length === 0 && !isPlaceholderData && <p>{words.changes.none}</p>}
       {files.map((file, at) => (
-        <File key={file.path} file={file} isOpen={at < OPEN_FILES} />
+        <File
+          key={file.path}
+          file={file}
+          runId={run.run_id}
+          isOpen={at < OPEN_FILES}
+          isSplit={isSplit}
+        />
       ))}
     </div>
   );
 }
 
+type Changed = DiffView["files"][number];
+
 const File = memo(function File({
   file,
+  runId,
   isOpen,
+  isSplit,
 }: {
-  file: DiffView["files"][number];
+  file: Changed;
+  runId: string;
   isOpen: boolean;
+  isSplit: boolean;
 }) {
   const words = useWords();
+  const preview = usePreviewWords();
+  const [isDrawn, setDrawn] = useState(false);
   const [most, setMost] = useState(FIRST_LINES);
   const { path, how, added, removed, lines, why, by_run } = file;
   const left = lines.length - most;
+  const shown = useMemo(() => lines.slice(0, most), [lines, most]);
+  const kind = how === "deleted" ? null : isPicture(path) ? "picture" : previewKindOf(path);
   const name = exposedName(path);
   return (
     <details
@@ -77,27 +125,26 @@ const File = memo(function File({
         </span>
       </summary>
       <div className="border-t border-subtle">
-        {lines.length > 0 && (
+        {kind !== null && (
+          <div className="space-y-3 border-b border-subtle p-2">
+            <Button isSmall aria-expanded={isDrawn} onClick={() => setDrawn(!isDrawn)}>
+              {isDrawn ? preview.close : preview.open}
+              <span className="sr-only">: {name}</span>
+            </Button>
+            {isDrawn &&
+              (kind === "picture" ? (
+                <Preview name={name} kind={kind} path={path} run={runId} />
+              ) : (
+                <Drawn file={file} runId={runId} kind={kind} />
+              ))}
+          </div>
+        )}
+        {lines.length > 0 && !isDrawn && (
           <Box label={name}>
-            <table className="w-full border-collapse font-mono text-sm">
-              <caption className="sr-only">{name}</caption>
-              <thead className="sr-only">
-                <tr>
-                  <th scope="col">{words.changes.line} −</th>
-                  <th scope="col">{words.changes.line} +</th>
-                  <th scope="col">{words.changes.title}</th>
-                </tr>
-              </thead>
-              <tbody>
-                {lines.slice(0, most).map((line, at) => (
-                  // biome-ignore lint/suspicious/noArrayIndexKey: a line of a diff has no name but its place
-                  <Row key={at} line={line} />
-                ))}
-              </tbody>
-            </table>
+            <Diff path={path} name={name} lines={shown} isSplit={isSplit} />
           </Box>
         )}
-        {left > 0 && (
+        {left > 0 && !isDrawn && (
           <div className="p-2">
             <Button isSmall onClick={() => setMost(most + 1_000)}>
               {words.changes.more(left)}
@@ -110,39 +157,20 @@ const File = memo(function File({
   );
 });
 
-const ROWS: Readonly<Record<DiffLine["sign"], string>> = {
-  "+": "bg-pass/12",
-  "-": "bg-fail/12",
-  " ": "",
-  "~": "text-muted",
-};
-
-function Row({ line: { sign, old, now, text } }: { line: DiffLine }) {
-  const words = useWords();
-  if (sign === "~")
-    return (
-      <tr className="bg-elevated text-muted">
-        <td colSpan={3} className="px-3 py-1 font-sans">
-          ⋯ {words.changes.left}
-        </td>
-      </tr>
-    );
+/** The whole file as it is now, where the run works. The diff has only parts of it. */
+function Drawn({ file, runId, kind }: { file: Changed; runId: string; kind: PreviewKind }) {
+  const name = exposedName(file.path);
+  const found = useRead<FileText>(
+    `/files/content?run=${encodeURIComponent(runId)}&path=${encodeURIComponent(file.path)}`,
+  );
+  const { refetch } = found;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: another diff of the file means another text
+  useEffect(() => void refetch(), [file]);
   return (
-    <tr className={ROWS[sign]}>
-      <td className="w-px px-2 text-end text-muted tabular-nums select-none">{old}</td>
-      <td className="w-px pe-2 text-end text-muted tabular-nums select-none">{now}</td>
-      <td className="pe-3 whitespace-pre">
-        <span aria-hidden="true" className="inline-block w-4 select-none">
-          {sign === "-" ? "−" : sign}
-        </span>
-        {sign !== " " && (
-          <span className="sr-only">
-            {sign === "+" ? words.changes.added : words.changes.removed}:{" "}
-          </span>
-        )}
-        {/* What nobody would see could still be read by a compiler, so it is written out. */}
-        {exposedInText(text)}
-      </td>
-    </tr>
+    <Loaded found={found}>
+      {({ text }) =>
+        isTooLong(text) ? <TooLong /> : <Preview name={name} kind={kind} text={text} />
+      }
+    </Loaded>
   );
 }

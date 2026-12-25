@@ -60,15 +60,19 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only five routes are beyond Appendix C: the session of the page, the capability list, the list of runs, and the device's redeem", () => {
+  it("only nine routes are beyond Appendix C: the session of the page, the capability list, the list of runs, the words that a run had no time to read, the device's redeem, and the frame of a preview", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
         "GET /api/v1/capabilities",
+        "GET /api/v1/files/preview/:id",
         "GET /api/v1/runs",
+        "GET /api/v1/runs/:id/unread",
         "POST /api/v1/devices/pair/redeem",
+        "POST /api/v1/files/preview",
+        "POST /api/v1/runs/:id/unread/forget",
       ].sort(),
     );
   });
@@ -87,6 +91,8 @@ describe("Appendix C", () => {
             entry.path === `${PREFIX}/health` ||
             // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
             entry.path === "/metrics" ||
+            // The text of a preview comes from the page and goes back to it. It says nothing that the page did not have.
+            entry.path.startsWith(`${PREFIX}/files/preview`) ||
             // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
             // `site` port: no kernel method answers it, and the row says so by needing the port.
             entry.needs.includes("site"),

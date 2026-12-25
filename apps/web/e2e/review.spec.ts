@@ -65,7 +65,7 @@ test.describe("one run, from both sides", () => {
     await opens(page, run);
     await expect(card(page)).toContainText("echo μήλο >> a.txt");
     await expect(card(page)).toContainText("every file of the project");
-    await expect(card(page)).toContainText(/No check has run yet \(1\)/);
+    await expect(card(page)).toContainText("The check has not run yet");
     await expect(card(page)).toContainText(/left\)/);
     expect(file()).not.toContain("μήλο");
     await allow(page).click();
@@ -89,7 +89,8 @@ test.describe("one run, from both sides", () => {
   test("begins on the page, is approved in the terminal, and has one receipt", async ({ page }) => {
     await stage.shop.modelSays(adds("κεράσι"));
     await signIn(page, origin(), await web.anotherCode());
-    await expect(page.getByText(/^Project: έργο 1/)).toContainText("branch main");
+    await expect(page.getByRole("heading", { level: 1, name: "έργο 1" })).toBeVisible();
+    await expect(page.getByRole("main").getByText("branch main")).toBeVisible();
     await page.getByRole("button", { name: "Begin" }).click();
     await expect(page.getByRole("textbox", { name: "Task" })).toBeFocused();
     await expect(page.getByText("Write the task first.")).toBeVisible();
@@ -298,7 +299,7 @@ test.describe("one run, from both sides", () => {
     await expect(page.getByRole("textbox")).toBeFocused();
     await page.keyboard.type(await web.anotherCode());
     await press("Enter");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("What should be done?");
+    await expect(page.getByRole("heading", { name: "What should be done?" })).toBeVisible();
     await expect(page.getByRole("link", { name: "Look at it" })).toBeVisible();
     await reach(/^Look at it$/);
     await press("Enter");

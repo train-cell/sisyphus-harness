@@ -35,7 +35,7 @@ is not in its row.
 | `automation` | 2B | |
 | `gateway` | 1 | Host code. |
 | `backend` | 1 | Host code. |
-| `surface` | 1 | A studio panel or a CLI command. |
+| `surface` | 1 | A studio panel or a CLI command. How a panel gets into the Studio: [STUDIO.md](STUDIO.md#add-a-page). |
 | `memory_context` | 2A, 1 | |
 
 A file is at least 2B when it is not UTF-8 text with one of the endings `md`, `json`, `toml`, `yaml` or `txt`; when it is a script

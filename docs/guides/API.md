@@ -46,7 +46,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
 | `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode` | yes | no | Begun | `run.submit` | built |
 | `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView | `run.review` | built |
 | `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `run.events` | built |
@@ -54,6 +54,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
 | `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
+| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[] }: what a person said to this run and it had ended before it read it | `run.get`, `ledger.outbox_pending` | built |
+| `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 
 ## Sessions and approvals
 
@@ -192,7 +194,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/traces` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of TraceSummary | `ledger.list_traces` | built |
 | `GET /api/v1/traces/:traceId` | a signed-in session | no | none | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
 | `GET /metrics` | nobody (no session) | no | none | none | no | no | text of Prometheus | none | built |
-| `GET /api/v1/hardware/status` | a signed-in session | no | none | none | no | no | HardwareAnswer | `ability.hardware` | built |
+| `GET /api/v1/hardware/status` | a signed-in session | no | none | none | no | no | HardwareStatus | `ability.hardware`, `kernel.resource_status` | built |
 
 ## Arena, flags and profiles
 
@@ -208,9 +210,11 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/files/tree` | a signed-in session | no | `path` | none | no | no | FileTree | `run.get` | built |
-| `GET /api/v1/files/content` | a signed-in session | no | `path` | none | no | no | FileText | `run.get` | built |
+| `GET /api/v1/files/tree` | a signed-in session | no | `path`, `run` | none | no | no | FileTree | `run.get` | built |
+| `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
 ## Beyond Appendix C
 
@@ -221,5 +225,9 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[] }: what a person said to this run and it had ended before it read it | `run.get`, `ledger.outbox_pending` | built |
+| `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

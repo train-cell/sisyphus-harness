@@ -12,15 +12,17 @@ import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
 import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
 import { Limits } from "./limits.ts";
 import { Metrics } from "./metrics.ts";
-import { fileFor, HEADERS, type Page } from "./page.ts";
+import { FRAME_HEADERS, fileFor, HEADERS, type Page } from "./page.ts";
 import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
+import { PREVIEW_PATH, Previews } from "./preview/previews.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
 import { cronRoutes } from "./routes/cron.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
+import { previewRoutes } from "./routes/previews.ts";
 import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
@@ -234,7 +236,9 @@ function appOf(server: Server, page: Page): App {
     await next();
     // The group of the row, never the path: a path can carry the ID of a run or of a file.
     server.metrics.request(rowOf(c.req.method, c.req.path)?.group ?? "other", c.res.status);
-    for (const [name, value] of Object.entries(HEADERS)) c.res.headers.set(name, value);
+    const isPreview = c.req.path.startsWith(PREVIEW_PATH) && c.res.ok;
+    for (const [name, value] of Object.entries(isPreview ? FRAME_HEADERS : HEADERS))
+      c.res.headers.set(name, value);
     if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
   });
   // A static path that answers unavailable comes before every route with a name in it, because the first route that fits answers.
@@ -251,6 +255,7 @@ function appOf(server: Server, page: Page): App {
   snapshotRoutes(app, server);
   approvalRoutes(app, server);
   fileRoutes(app, server);
+  previewRoutes(app, server, page, new Previews(server.now));
   systemRoutes(app, server);
   cronRoutes(app, server);
   providerRoutes(app, server);

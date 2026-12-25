@@ -1,17 +1,10 @@
 /** The parts of the page that need no browser: the reducer of the events, the text of others, the stream and the words. */
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
-import {
-  exposed,
-  exposedInText,
-  exposedName,
-  firstLines,
-  partsOf,
-  plain,
-} from "../src/run/text.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
-import { el } from "../src/run/words/el.ts";
-import { en } from "../src/run/words/en.ts";
+import { exposed, exposedInText, exposedName, firstLines, partsOf, plain } from "../src/ui/text.ts";
+import { el } from "../src/words/el.ts";
+import { en } from "../src/words/en.ts";
 
 type Told = readonly [type: string, payload: object];
 /** Events in their order, the first with the number after `after`. */
