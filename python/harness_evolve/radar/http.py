@@ -63,7 +63,7 @@ class NetworkTransport:
         ends = time.monotonic() + deadline_s
         connection = _connection(address, deadline_s)
         try:
-            connection.connect()
+            _connect(connection, ends)
             with _ended_at(connection.sock, ends) as late:
                 try:
                     return _answer(connection, address, headers, max_bytes)
@@ -90,6 +90,30 @@ def _connection(address: Address, deadline_s: float) -> http.client.HTTPConnecti
             address.host, address.port, timeout=deadline_s, context=safe
         )
     return http.client.HTTPConnection(address.host, address.port, timeout=deadline_s)
+
+
+def _connect(connection: http.client.HTTPConnection, ends: float) -> None:
+    """The lookup of a name has no timeout, and each address of a name would get all of it. So a
+    thread connects, and nobody waits for it after the end: it closes what it still gets."""
+    problems: list[Exception] = []
+    is_late = threading.Event()
+
+    def connect() -> None:
+        try:
+            connection.connect()
+        except (OSError, http.client.HTTPException) as problem:
+            problems.append(problem)
+        if is_late.is_set():
+            connection.close()
+
+    beside = threading.Thread(target=connect, daemon=True)
+    beside.start()
+    beside.join(max(0.0, ends - time.monotonic()))
+    if beside.is_alive():
+        is_late.set()
+        raise TimeoutError
+    if problems:
+        raise problems[0]
 
 
 @contextmanager

@@ -4,7 +4,10 @@ feed_site.py)."""
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
+from typing import Any, NoReturn
 
 import pytest
 from harness_evolve.errors import EvolveFailure
@@ -178,6 +181,31 @@ def test_a_server_that_is_not_there_and_one_without_a_certificate_are_refusals()
     with pytest.raises(EvolveFailure) as refused:
         read_feed(gone, NetworkTransport(), policy)
     assert refused.value.code == "ERR_FEED_UNREACHABLE"
+
+
+def test_a_name_that_nobody_answers_for_is_given_up_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """stands in: the lookup of names of the system, which has no timeout and which no test can make
+    slow. Everything else is the real reader."""
+    has_answer = threading.Event()
+
+    def lookup(*_: Any, **__: Any) -> NoReturn:
+        has_answer.wait(30)
+        raise socket.gaierror("nobody knows this name")
+
+    with FeedSite() as site:
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        with pytest.raises(EvolveFailure) as refused:
+            read_feed(
+                feed(site, "/atom.xml", "atom"),
+                NetworkTransport(),
+                site.policy,
+                deadline_s=SHORT_DEADLINE_S,
+            )
+        has_answer.set()
+        assert refused.value.code == "ERR_FEED_TIMEOUT"
+        assert site.paths() == []
 
 
 def test_a_mark_of_another_form_is_not_kept_and_not_sent() -> None:
