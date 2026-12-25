@@ -18,7 +18,7 @@ import { historyOf, pause } from "./again.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
-import { hookFolders } from "./hook-places.ts";
+import { hookFoldersLive } from "./hook-places.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -88,7 +88,11 @@ async function aroundOf(
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
-    ...{ appHome, own: await readOwn(appHome), hookFolders: hookFolders(appHome) },
+    ...{
+      appHome,
+      own: await readOwn(appHome),
+      hookFolders: await hookFoldersLive(kernel, appHome),
+    },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),

@@ -1,4 +1,5 @@
 /** `plugin try`, `plugin off` and `plugin on`: a plugin is tried from a folder, and turned off and on (plan §12, point 6). */
+import { withdrawHook } from "@harness/hooks";
 import { BRAND } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
@@ -47,6 +48,8 @@ async function switchTo(
   const artifact_id = given.places[0] ?? "";
   const owner = await kernel.owner();
   await owner.call(method, { artifact_id });
+  // A hook that is put away loses its yes too, so when it comes back the owner says yes to it again.
+  if (state === "off") await withdrawHook(kernel.appHome, artifact_id);
   output.result({ artifact_id, state }, () =>
     state === "off" ? words.off(artifact_id) : words.on(artifact_id),
   );

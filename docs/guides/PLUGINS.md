@@ -120,6 +120,16 @@ answer, whatever it had printed before. The input and the list of the files can 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`.
 
+## A hook that the store has live
+
+A hook that the store has live is written, whole, into a folder named by its ID under `hooks-live` in the home. That happens each time
+that hooks are looked at, so the folder holds what is live now. It runs only after the owner's yes to exactly its digest (`hooks approve`),
+as a hook in `hooks/` does. A new version is blocked until that yes: a blocked hook refuses the calls it would see, and does not forget
+them. A rollback (or an undo that brings back an earlier version) blocks the hook in the same way. `plugin off ID` puts the plugin away
+and takes the yes back, so `plugin on ID` brings the hook back as "off", and the owner says yes again before it runs.
+
+Not tested: a run that is open while its hook is put away, and the terminal's own list of hooks, which does not show the live ones yet.
+
 ## The tools of a tool pack
 
 A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
@@ -227,7 +237,7 @@ it goes off ends at once with the words "this part is put away".
 | --- | --- | --- |
 | The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
 | Add a plugin of a stranger from a folder | There is no command for it yet. The functions for a stranger are in the kit (`strangers.ts`), and no command calls them | M5.1 §12, point 6 |
-| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
+| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
 | Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |

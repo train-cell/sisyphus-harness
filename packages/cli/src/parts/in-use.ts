@@ -100,7 +100,7 @@ export async function partsIn(folder: string): Promise<PartShelf> {
   };
 }
 
-async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
+export async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
   const found = new Map<string, string>();
   let cursor: string | null = null;
   do {
@@ -117,7 +117,7 @@ async function liveParts(system: System): Promise<ReadonlyMap<string, string>> {
 type Item = { artifact_id: string; current_sha256: string | null };
 
 /** The files that are in place now. What a person has written there counts, and a file that the person has taken away is not there. */
-async function liveFiles(
+export async function liveFiles(
   folder: string,
   manifest: Manifest,
 ): Promise<{ files: Files; isEdited: boolean }> {

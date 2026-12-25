@@ -84,6 +84,8 @@ export interface Place {
   readonly ring: Manifest["ring"];
 }
 export const TOOL_PACK: Place = { kind: "mcp_policy", ring: "ring_2b" };
+/** A hook that a plugin brings: a hook file puts it in ring 2B, and the store keeps it as a `hook`. */
+export const HOOK_PLACE: Place = { kind: "hook", ring: "ring_2b" };
 
 /** The text of every file of a folder, with the names that it has inside it. The modes are not kept: no part of a test has one that runs. */
 export function folderTexts(folder: string): Texts {
