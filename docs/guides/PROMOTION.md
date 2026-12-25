@@ -143,7 +143,20 @@ last word reads which tasks had a second look. Checks of safety and of contracts
 
 The sealed batch is tried once and never again. Its ten families say no when more than a tenth of the attempts are lost, when more tasks get worse
 than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
-and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100.
+and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100, and one that falls to 80% in 65.
+
+So few tasks find a small loss only by luck. A fall of 10 to 12 points fails the sealed batch in 35 to 51 of 100:
+
+| A task is solved | Fails the sealed batch |
+|---|---|
+| from 100% to 90% | 35 of 100 |
+| from 100% to 88% | 49 of 100 |
+| from 95% to 85% | 41 of 100 |
+| from 95% to 83% | 51 of 100 |
+| from 90% to 78% | 51 of 100 |
+
+The open and the private tasks before it are there for such a loss: they accept a change only when a loss of ten points is excluded. The sealed
+batch has another purpose. It is the only one that no earlier change has ever been tried on.
 
 These chances are exact for tasks that are all equally sure. When some are less sure than others, two equal versions lose one more often: in
 10 of 100 played trials at 95% on average, and in 16 at 90% (before: 44 and 60).
