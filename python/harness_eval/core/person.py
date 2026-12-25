@@ -28,6 +28,7 @@ def person_in(folder: Path) -> dict[str, str]:
         try:
             value = settings.line("config", "--file", str(real / ".gitconfig"), "--get", key)
         except CoreError:
-            continue  # The person has not set it.
+            # intentionally ignored: the person has not set it
+            continue
         settings.ask("config", "--file", str(home / ".gitconfig"), key, value)
     return {"HOME": str(home), "USER": about.pw_name, "LOGNAME": about.pw_name}

@@ -244,6 +244,7 @@ class Check:
             try:
                 yield path, before.data.decode() if before else "", file, file.data.decode()
             except UnicodeDecodeError:
+                # intentionally ignored: a picture or a program has no lines that could be read
                 continue
 
     def _hollow(self) -> tuple[Change, int]:

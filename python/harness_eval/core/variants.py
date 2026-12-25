@@ -36,7 +36,6 @@ EMPTY: Final = {
     "tsx": "{}",
     "rust": '{ unimplemented!("nothing is in here") }',
 }
-EMPTY_RUST: Final = "not implemented: nothing is in here"
 
 
 @lru_cache(maxsize=1)
