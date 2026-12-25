@@ -96,6 +96,7 @@ class Repair:
         found = once("found", lambda: self._finds(person))
         [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
         case_id = str(case["case_id"])
+        once("limits", lambda: self._lets_try_again(person))
         once("smaller", lambda: self._tries_smaller(person, case_id))
         once("author", lambda: self._takes_the_exam(person))
         return case_id
@@ -115,13 +116,18 @@ class Repair:
 
     def _begins(self, person: Person) -> Json:
         person.begins()
-        # Its owner lets the harness try again at once. Nobody waits for a day here.
-        limits = {"max_per_cluster": 20, "cooldown_hours": 0, "max_per_day": 20}
-        place = person.home / "config" / "limits.json"
-        place.parent.mkdir(exist_ok=True, mode=0o700)
-        write_atomically(place, json.dumps({"trials": limits}))
         on: Json = person.says("evolve", "on")
         return on
+
+    @staticmethod
+    def _lets_try_again(person: Person) -> Json:
+        """Its owner lets the harness try again at once. Nobody waits for a day here. The played
+        model of a conversation writes this file too, so this comes after the last one."""
+        place = person.home / "config" / "limits.json"
+        limits: Json = json.loads(place.read_text(encoding="utf-8")) if place.is_file() else {}
+        limits["trials"] = {"max_per_cluster": 20, "cooldown_hours": 0, "max_per_day": 20}
+        write_atomically(place, json.dumps(limits))
+        return limits
 
     def _finds(self, person: Person) -> Json:
         return {"observed": person.engine("observe"), "cases": person.engine("cases")}
