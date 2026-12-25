@@ -132,5 +132,6 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     # Attempts while files were imported, or in the clean-up of a module: no single test owns them.
     left = [*_outside_tests, *_attempts]
     if left:
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        # Not the number of a failed test, because a file with that one may run once more (D53).
+        session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
         session.config.get_terminal_writer().line(f"\n{_recorded(left)}", red=True)
