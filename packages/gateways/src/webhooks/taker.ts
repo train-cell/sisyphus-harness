@@ -3,15 +3,17 @@
  * is one that the owner has made, with the rights that the owner gave it. The words of the message start nothing, change nothing and are not
  * given to the job. They stay in the row, for a person who wants to know what came.
  */
-import type { CronService } from "@harness/cron";
+import type { Clock, CronService } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import type { Trouble } from "../core/listen.ts";
-import { closeRow, waitingRows } from "../core/outbox.ts";
+import { closeRow, dueRows } from "../core/outbox.ts";
 import { type HookConfig, roomOf } from "./config.ts";
 
 export interface TakerOptions {
   readonly kernel: KernelClient;
   readonly calendar: Pick<CronService, "emit">;
+  /** The time of the rooms: a row whose time of next attempt has not come waits. */
+  readonly clock: Clock;
   readonly hooks: ReadonlyMap<string, HookConfig>;
   readonly note: (trouble: Trouble) => void;
   /** A test passes a hook that may end the process at a named point. Production passes nothing. */
@@ -23,7 +25,7 @@ export async function takeWebhooks(options: TakerOptions): Promise<number> {
   const { kernel, calendar, hooks, note } = options;
   let started = 0;
   for (const hook of hooks.values()) {
-    for (const row of await waitingRows(kernel, roomOf(hook.name))) {
+    for (const row of await dueRows(kernel, roomOf(hook.name), options.clock)) {
       try {
         // The row names this one message, so after a stop here the same jobs are not started again.
         const jobs = await calendar.emit(hook.event, row.outbox_id);

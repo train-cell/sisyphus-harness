@@ -31,7 +31,9 @@ export const gatewayQuestions: Command = {
   summary: "messages to you of which nobody knows whether they arrived",
   help: `What comes after such a message in the same chat waits until you say what to do: ${BRAND.command} gateway answer ID ANSWER`,
   async run({ output, kernel, look }) {
-    const questions = kernel.hasHome ? await openQuestions(await kernel.system()) : [];
+    const questions = kernel.hasHome
+      ? await openQuestions(await kernel.system(), new SystemClock())
+      : [];
     output.result({ questions }, () =>
       questions.length === 0
         ? "nothing waits for your answer"

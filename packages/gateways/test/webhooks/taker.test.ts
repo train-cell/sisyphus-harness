@@ -38,6 +38,7 @@ describe("takeWebhooks", () => {
     takeWebhooks({
       kernel: home.system,
       calendar: calendarOf(),
+      clock: new SystemClock(),
       hooks: HOOKS,
       note: (trouble) => troubles.push(trouble),
     });
@@ -114,7 +115,9 @@ describe("takeWebhooks", () => {
     await job("ημερολόγιο", "calendar_changed");
     await send({ a: 1 });
     const none = { kernel: home.system, calendar: calendarOf(), hooks: checkHooks([]) };
-    expect(await takeWebhooks({ ...none, note: () => undefined })).toBe(0);
+    expect(await takeWebhooks({ ...none, clock: new SystemClock(), note: () => undefined })).toBe(
+      0,
+    );
     const [row] = await waitingRows(home.system, "webhook/calendar");
     expect(row?.state).toBe("pending");
     expect(await take()).toBe(1);

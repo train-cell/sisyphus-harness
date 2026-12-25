@@ -63,6 +63,15 @@ export async function waitingRows(kernel: KernelClient, target: string): Promise
   }
 }
 
+/**
+ * The rows of a target that are due: the time of their next attempt has come. A row that is written with a later time waits, and the rows
+ * behind it are still read. The kernel does not look at that time, so the read does (cron holds a message through its quiet hours so).
+ */
+export async function dueRows(kernel: KernelClient, target: string, clock: Clock): Promise<Row[]> {
+  const now = clock.now().getTime();
+  return (await waitingRows(kernel, target)).filter((row) => Date.parse(row.next_retry_utc) <= now);
+}
+
 /** Closes a row. Somebody who was faster has done the same, and that is no error. */
 export async function closeRow(kernel: KernelClient, outboxId: string): Promise<void> {
   try {

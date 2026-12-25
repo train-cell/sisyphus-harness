@@ -12,6 +12,7 @@ const calendar = new CronService({ call: kernel.call.bind(kernel), clock: new Sy
 await takeWebhooks({
   kernel,
   calendar,
+  clock: new SystemClock(),
   hooks: HOOKS,
   note: (trouble) => process.stderr.write(`${JSON.stringify(trouble)}\n`),
   at: (point) => faultPoint(point),

@@ -8,7 +8,7 @@ import { type Clock, HELD_BY_QUIET_HOURS } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";
 import type { GatewayEvent } from "../core/gateway.ts";
-import { closeRow, enqueueReply, type Row, replyKey, waitingRows } from "../core/outbox.ts";
+import { closeRow, dueRows, enqueueReply, type Row, replyKey } from "../core/outbox.ts";
 import { splitAnswer } from "../core/split.ts";
 import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
 import { languageOf, say } from "./words.ts";
@@ -60,10 +60,8 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   let dropped = 0;
   const now = clock.now().getTime();
   const held: Array<{ row: Row; text: string }> = [];
-  for (const row of await waitingRows(kernel, ALERT_TARGET)) {
-    // cron holds a message through its quiet hours by writing the end of the hold as `next_retry_utc`. The read of pending rows does not look at
-    // that time, so this pass does: a held message stays where it is, neither sent nor closed, until its time has come.
-    if (Date.parse(row.next_retry_utc) > now) continue;
+  // A held message (cron writes the end of its hold as `next_retry_utc`) is neither sent nor closed before its time has come.
+  for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
     if (subscription === undefined || !isSubscribedAt(subscription, now)) {
       const code = subscription === undefined ? "ERR_NOT_SUBSCRIBED" : "ERR_SUBSCRIPTION_ENDED";
       note({ what: "message_refused", code, detail: row.idempotency_key });

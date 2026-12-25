@@ -3,7 +3,7 @@ import { SimClock, SystemClock } from "@harness/cron";
 import { KernelClient } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { Attempts } from "../../src/core/attempts.ts";
-import { replyKey, waitingRows } from "../../src/core/outbox.ts";
+import { dueRows, replyKey, targetOf, waitingRows } from "../../src/core/outbox.ts";
 import { answerQuestion, type OwnerAnswer, openQuestions } from "../../src/core/questions.ts";
 import { type DeliveryResult, MockTransport, type OutboundMessage } from "../../src/core/types.ts";
 import { OutboxWorker } from "../../src/core/worker.ts";
@@ -25,6 +25,7 @@ describe("OutboxWorker", () => {
     await home.close();
   });
   const keys = (): string[] => channel.arrived().map((item) => item.key);
+  const systemClock = new SystemClock();
   const part = (name: string, index = 0): string => `${replyKey(name)}/${index}`;
   /** What the gateway has left behind in the outbox, whatever it is. */
   const leftovers = async (): Promise<string[]> => {
@@ -33,7 +34,7 @@ describe("OutboxWorker", () => {
     return rows.flat().map((row) => row.idempotency_key);
   };
   const answerOnly = async (answer: OwnerAnswer): Promise<void> => {
-    const [question, ...more] = await openQuestions(home.system);
+    const [question, ...more] = await openQuestions(home.system, systemClock);
     if (question === undefined) throw new Error("no question waits");
     expect(more).toEqual([]);
     await answerQuestion(home.system, question.outbox_id, answer, new SystemClock());
@@ -131,7 +132,7 @@ describe("OutboxWorker", () => {
       expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 2 });
       expect(await worker.drain()).toEqual({ ...NOTHING, asked: 1, waiting: 2 });
       expect(await worker.drain()).toEqual({ ...NOTHING, waiting: 2 });
-      expect(await openQuestions(home.system)).toMatchObject([
+      expect(await openQuestions(home.system, systemClock)).toMatchObject([
         {
           reason: "unsure_delivery",
           chat_id: "chat-1",
@@ -160,7 +161,9 @@ describe("OutboxWorker", () => {
     expect((await worker.pass()).asked).toBe(1);
     await answerOnly("again");
     expect((await worker.pass()).asked).toBe(1);
-    expect((await openQuestions(home.system)).map((one) => one.reason)).toEqual(["refused"]);
+    expect((await openQuestions(home.system, systemClock)).map((one) => one.reason)).toEqual([
+      "refused",
+    ]);
     await answerOnly("again");
     expect((await worker.pass()).asked).toBe(1);
     await answerOnly("again");
@@ -175,7 +178,7 @@ describe("OutboxWorker", () => {
     const worker = workerOn(home.system, channel);
     await worker.pass();
     await worker.pass();
-    const [question] = await openQuestions(home.system);
+    const [question] = await openQuestions(home.system, systemClock);
     const id = question?.outbox_id ?? "";
     const clock = new SystemClock();
     await answerQuestion(home.system, id, "arrived", clock);
@@ -187,7 +190,7 @@ describe("OutboxWorker", () => {
       next_retry_utc: clock.now().toISOString(),
     });
     await worker.pass();
-    const [malformed] = await openQuestions(home.system);
+    const [malformed] = await openQuestions(home.system, systemClock);
     expect(malformed).toMatchObject({ reason: "malformed", choices: ["drop"] });
     const about = malformed?.outbox_id ?? "";
     await expect(answerQuestion(home.system, about, "again", clock)).rejects.toThrow(/drop/);
@@ -338,5 +341,28 @@ describe("OutboxWorker", () => {
     await worker.drain();
     await worker.drain();
     expect(keys()).toEqual([part("reply-5")]);
+  });
+
+  it("a row whose time of next attempt has not come waits, and the rows behind it are still read", async () => {
+    const sim = new SimClock("2026-12-25T07:00:00Z");
+    const target = targetOf("mock");
+    const row = (name: string, nextRetry: string) =>
+      home.system.call("ledger.outbox_enqueue", {
+        target,
+        key: replyKey(name),
+        payload: { ...reply(name, "chat-1", [name]), parts: [name] },
+        next_retry_utc: nextRetry,
+      });
+    // Thirty-five rows wait until nine o'clock, and the one that is due comes after them: more than a page of rows is ahead of it.
+    const later = Array.from({ length: 35 }, (_, at) => `later-${at}`);
+    for (const name of later) await row(name, "2026-12-25T09:00:00.000Z");
+    await row("due", "2026-12-25T06:00:00.000Z");
+    const dueKeys = async (): Promise<string[]> =>
+      (await dueRows(home.system, target, sim)).map((one) => one.idempotency_key);
+    expect(await dueKeys()).toEqual([replyKey("due")]);
+    expect(await waitingRows(home.system, target)).toHaveLength(36);
+    // Three hours later the held rows are due, and they come in their order.
+    sim.advance(3 * 60 * 60 * 1000);
+    expect(await dueKeys()).toEqual([...later.map((name) => replyKey(name)), replyKey("due")]);
   });
 });
