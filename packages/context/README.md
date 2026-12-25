@@ -8,7 +8,6 @@ of the project and the writer of summaries come in from outside.
 | `buildPrefix`, `Conversation` | Tools and prompt, then files of the project and notes, then messages that are only added. The prefix has a version and a SHA-256 |
 | `Conversation.propose`, `apply` | A change of model, effort or tools says what it costs before it happens |
 | `Notices`, `withNotices`, `readGit` | Date, git and changed files as messages, through the `steering` door of the runtime |
-| `StartGate` | The first agent warms the cache, the others wait for it. A local server gets one request at a time |
 | `reserve`, `Room` | Room in the order rules, task, answer, how-to rules, evidence. What is left out is named. Something essential that does not fit is `NoRoomError` with choices |
 | `KernelCounter`, `countText` | Counts that say `exact` or `estimated`, or that nobody can count |
 | `withEvidence`, `KernelEvidence` | The lines of a long output that matter, and `evidence://<id>` for the rest. Another project gets nothing |

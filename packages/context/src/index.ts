@@ -105,7 +105,6 @@ export {
   type PrefixTool,
   type StablePrefix,
 } from "./prefix/prefix.ts";
-export { type GateOptions, type Started, StartGate } from "./prefix/start-gate.ts";
 export {
   type CompactionPolicy,
   NoRoomError,
