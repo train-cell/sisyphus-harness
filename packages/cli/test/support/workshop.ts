@@ -5,7 +5,7 @@ import { join } from "node:path";
 import type { ReplayServer } from "@harness/testkit";
 import {
   kernelBinary,
-  removeHomes,
+  removeHome,
   stopKernelAt,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
@@ -64,7 +64,8 @@ export class Workshop {
     this.at.owner.close();
     await stopKernelAt(this.at.home);
     await this.at.kernel.exited;
-    await removeHomes();
+    // Only its own home: a test can have another workshop open beside this one.
+    await removeHome(this.at.home);
   }
 
   git(...words: string[]): string {
