@@ -70,7 +70,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
-| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open |
+| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open. A rewind that was killed is ended by the next one, which finishes its work; `rewind` of the killed one's ID undoes what it did |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
@@ -421,6 +421,17 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 | `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
 | `profiles/` | how to work with a model, one file for each |
 | `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
+
+### Bring back what the harness changed
+
+`rewind last` brings back the files that the harness changed in the newest run that changed a file, and keeps what a person has changed since:
+
+```
+$ rewind last --yes
+✓ brought back 3 files, took away 1 file. This rewind is run-…: `rewind run-…` brings those changes back.
+```
+
+The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows"), and its files are not touched.
 
 ### Models
 
