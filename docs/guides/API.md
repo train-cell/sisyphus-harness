@@ -54,7 +54,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
 | `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
-| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[] }: what a person said to this run and it had ended before it read it | `run.get`, `ledger.outbox_pending` | built |
+| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 
 ## Sessions and approvals
@@ -226,7 +226,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
-| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[] }: what a person said to this run and it had ended before it read it | `run.get`, `ledger.outbox_pending` | built |
+| `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |

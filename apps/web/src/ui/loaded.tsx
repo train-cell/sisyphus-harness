@@ -93,3 +93,9 @@ export function Partial({ children }: { children: ReactNode }) {
     </Notice>
   );
 }
+
+/** Stars stand where a stored secret was. What is shown is not the whole text. */
+export function Redacted() {
+  const words = useWords();
+  return <Notice tone="warn" sign="warn" title={words.redacted} />;
+}

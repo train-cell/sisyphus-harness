@@ -321,7 +321,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
     answer:
-      "{ items: UnreadWords[] }: what a person said to this run and it had ended before it read it",
+      "{ items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it",
     inPlan: false,
     needs: ["system", "talk"],
     via: ["run.get", "ledger.outbox_pending"],

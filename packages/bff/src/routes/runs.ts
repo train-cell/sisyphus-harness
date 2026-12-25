@@ -159,7 +159,8 @@ export function runRoutes(app: App, server: Server): void {
     const { run_id, session_id, receipt } = await runFor(session, idIn(c));
     // A run that works still reads them.
     const items = receipt === undefined ? [] : await talkOf(server).unread({ session_id, run_id });
-    return answer(c, { items });
+    // Words with a hidden secret in them are not the words of the person any more, so no run may begin with them.
+    return answer(c, { items }, 200, null, { tells: true });
   });
 
   route(app, server, "POST", "/api/v1/runs/:id/unread/forget", async (c, session, input) => {

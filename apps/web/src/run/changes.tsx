@@ -12,7 +12,7 @@ import { usePreviewWords } from "../preview/words.ts";
 import { useWide } from "../ui/hooks.ts";
 import { Icon } from "../ui/icons.tsx";
 import { useLayout } from "../ui/layout.ts";
-import { Loaded } from "../ui/loaded.tsx";
+import { Loaded, Redacted } from "../ui/loaded.tsx";
 import { Box, Button, State, Wrong } from "../ui/parts.tsx";
 import { exposedName, plain } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
@@ -168,9 +168,12 @@ function Drawn({ file, runId, kind }: { file: Changed; runId: string; kind: Prev
   useEffect(() => void refetch(), [file]);
   return (
     <Loaded found={found}>
-      {({ text }) =>
-        isTooLong(text) ? <TooLong /> : <Preview name={name} kind={kind} text={text} />
-      }
+      {({ text, redacted }) => (
+        <>
+          {redacted && <Redacted />}
+          {isTooLong(text) ? <TooLong /> : <Preview name={name} kind={kind} text={text} />}
+        </>
+      )}
     </Loaded>
   );
 }

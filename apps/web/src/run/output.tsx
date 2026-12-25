@@ -1,6 +1,7 @@
 /** What a tool or a check has said. It is asked for only when somebody opens it, and it is always shown as text. */
 import { useId, useState } from "react";
 import { useFormat } from "../ui/format.ts";
+import { Redacted } from "../ui/loaded.tsx";
 import { Box, Button, Wrong } from "../ui/parts.tsx";
 import { firstLines, plain } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
@@ -42,6 +43,7 @@ export function Output({ runId, handle, of, label, isMessage = false }: OutputPr
       <div id={id} hidden={!isOpen}>
         {isOpen && data === undefined && error === null && <p role="status">{words.loading}</p>}
         {error !== null && <Wrong error={error} onAgain={() => void refetch()} />}
+        {data?.isRedacted && <Redacted />}
         {data !== undefined && (
           <Lines
             text={isMessage ? wordsIn(data.text) : data.text}

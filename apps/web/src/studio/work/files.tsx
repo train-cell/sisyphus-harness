@@ -15,9 +15,9 @@ import { isTooLong, Preview, TooLong } from "../../preview/preview.tsx";
 import { usePreviewWords } from "../../preview/words.ts";
 import { linkTo, pathTo, runPath, useNamed } from "../../ui/address.ts";
 import { Icon } from "../../ui/icons.tsx";
-import { Empty, Loaded, Partial } from "../../ui/loaded.tsx";
+import { Empty, Loaded, Partial, Redacted } from "../../ui/loaded.tsx";
 import { Page } from "../../ui/page.tsx";
-import { Button, LinkButton, Notice } from "../../ui/parts.tsx";
+import { Button, LinkButton } from "../../ui/parts.tsx";
 import { exposedName, oneLine } from "../../ui/text.ts";
 
 const HERE = "/work/files";
@@ -206,7 +206,7 @@ function TextFile({ runId, path }: FileProps) {
       <Loaded found={found}>
         {({ text, redacted }) => (
           <>
-            {redacted && <Notice tone="warn" sign="warn" title={words.files.redacted} />}
+            {redacted && <Redacted />}
             {isDrawn && kind !== null ? (
               <Drawn name={name} kind={kind} text={text} path={path} />
             ) : (

@@ -50,6 +50,7 @@ export interface Content {
   readonly text: string;
   readonly shown: number;
   readonly total: number;
+  readonly isRedacted: boolean;
 }
 
 const HANDLE = /^evidence:\/\/([0-9a-f]{64})$/;
@@ -64,7 +65,10 @@ export function useContent(runId: string, handle: string | null, isWanted: boole
         signal,
       });
       const bytes = Uint8Array.from(atob(part.data_base64), (sign) => sign.charCodeAt(0));
-      return { text: new TextDecoder().decode(bytes), shown: bytes.length, total: part.total };
+      return {
+        text: new TextDecoder().decode(bytes),
+        ...{ shown: bytes.length, total: part.total, isRedacted: part.redacted },
+      };
     },
     enabled: isWanted && sha256 !== undefined,
     staleTime: Number.POSITIVE_INFINITY,

@@ -15,6 +15,7 @@ import { LinedText } from "../preview/lined-text.tsx";
 import { usePreviewWords } from "../preview/words.ts";
 import { useFormat } from "../ui/format.ts";
 import { Icon, type Sign } from "../ui/icons.tsx";
+import { Redacted } from "../ui/loaded.tsx";
 import { Button, State, TONES, type Tone } from "../ui/parts.tsx";
 import { Prose } from "../ui/safe-text.tsx";
 import { oneLine } from "../ui/text.ts";
@@ -303,10 +304,11 @@ function Kept({ runId, handle, saidAs }: { runId: string; handle: string; saidAs
   const { data, error, refetch } = useContent(runId, handle, true);
   if (data !== undefined) {
     const text = wordsIn(data.text);
-    return saidAs === undefined ? (
-      <Prose text={text} most={200} />
-    ) : (
-      <Said id={saidAs} text={text} />
+    return (
+      <>
+        {data.isRedacted && <Redacted />}
+        {saidAs === undefined ? <Prose text={text} most={200} /> : <Said id={saidAs} text={text} />}
+      </>
     );
   }
   if (error === null) return <p className="text-secondary">{words.loading}</p>;

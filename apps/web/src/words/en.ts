@@ -17,6 +17,7 @@ export const en = {
   old: { title: "The server does not answer, so this may be old" },
   missing: "This is not there yet",
   partial: "Some of this is missing",
+  redacted: "Secrets were taken out of this text.",
   sent: {
     no: "Leave it as it is",
     sending: "Sending…",
@@ -135,6 +136,8 @@ export const en = {
     sending: "Sending…",
     steered: "Sent. The run reads it after the step that it does now.",
     unread: "The run had ended before it read this",
+    unreadHidden:
+      "A secret is hidden in this (***), so no run can begin with it from here. Write it anew without the secret.",
     beginWith: "Begin a new run with it",
     forget: "Leave it",
   },
@@ -406,13 +409,24 @@ export const en = {
     title: "This does not work now",
     code: "Code",
     codes: {
-      ERR_NOT_FOUND: "There is no such run here, or this page may not see it.",
+      ERR_NOT_FOUND: "This is not here, or this page may not see it.",
       ERR_UNAVAILABLE: "This is not available here.",
       ERR_UNREACHABLE: "The server does not answer.",
       ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
       ERR_CONNECTION_LOST: "The kernel does not answer.",
       ERR_KERNEL_NOT_RUNNING: "The kernel does not run.",
       ERR_TOO_MANY: "Too many at once. Try again in a moment.",
+      ERR_HAS_SECRET:
+        "A secret is hidden in what you have seen (***), and saving this would put the stars in its place. Change it at your computer, or write that part anew.",
+      ERR_NO_OPEN_RUN:
+        "The run had ended before it could read this. Send it again to begin a new one.",
+      ERR_PATH_HIDDEN: "It holds secrets, or belongs to git, so the page does not show it.",
+      ERR_NO_PICTURE:
+        "This is no picture that the page can show. It shows PNG, JPEG, GIF and WebP.",
+      ERR_FILE_TOO_LARGE: "The file is too large for the page. Open it at your computer.",
+      ERR_FILE_BINARY: "The file is no text, so the page does not show it.",
+      ERR_PATH_CHANGED: "The file changed while the page read it. Try again.",
+      ERR_FOLDER_GONE: "The folder in which this run has worked is gone.",
     } as Readonly<Record<string, string>>,
     page: "The page has made a mistake. Load it again. The run is not touched by this.",
   },

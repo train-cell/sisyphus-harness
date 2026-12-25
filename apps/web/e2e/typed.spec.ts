@@ -1,6 +1,7 @@
 /**
  * What a person types stays theirs (plan §7.7 "Comments", H13): it is not lost while something else happens, it stays with the line that they
- * have seen, and it says what they have seen. The kernel, the command, the files and the page are real.
+ * have seen, and it says what they have seen. Where a secret is hidden from them, the page says so. The kernel, the command, the files and
+ * the page are real.
  * stands in: the replay server, for a real model, which would cost money.
  */
 import { writeFileSync } from "node:fs";
@@ -16,7 +17,7 @@ let run = "";
 const origin = () => new URL(web.url).origin;
 
 test.beforeAll(async () => {
-  const shop = await Workshop.open();
+  const shop = await Workshop.open({ keepsSecrets: true });
   stage = Stage.in(shop);
   await shop.scene([
     bash("printf 'δύο\\nτρία\\n' > a.txt", "c1"),
@@ -181,4 +182,92 @@ test("the focus stays near when a comment goes away", async ({ page }) => {
   const sent = page.getByText(/^Sent\. The run reads them/);
   await expect(sent).toBeVisible();
   await expect(page.locator(":focus")).toContainText("Sent. The run reads them");
+});
+
+/** A run that is stopped before it could read these words. */
+async function leaves(page: Page, goal: string, words: string): Promise<string> {
+  await stage.shop.modelSays([bash("date", "c1"), says(text("Ποτέ."))]);
+  const left = await stage.begins(goal, "--mode", "accept-edits");
+  await page.goto(`${origin()}/runs/${left}`);
+  await expect(page.getByRole("button", { name: /^Allow/ }).first()).toBeVisible();
+  const say = page.getByRole("textbox", { name: "Tell the run something" });
+  await say.fill(words);
+  await say.press("ControlOrMeta+Enter");
+  await expect(page.getByText(/^Sent\. The run reads it/)).toBeVisible();
+  await page.getByRole("button", { name: "Stop", exact: true }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Stop the run" }).click();
+  await expect(late(page)).toContainText(words);
+  return left;
+}
+const late = (page: Page) =>
+  page.getByRole("region", { name: "The run had ended before it read this" });
+const begins = (page: Page) => page.getByRole("button", { name: "Begin a new run with it" });
+/** The runs of the session in which this run was. */
+async function runsBeside(left: string): Promise<number> {
+  const { system } = stage.shop.at;
+  const { session_id } = await system.call("run.get", { run_id: left });
+  return (await system.call("run.list", { session_id })).runs.length;
+}
+
+test("words that a run did not read begin one new run, also out of several windows", async ({
+  page,
+  context,
+}) => {
+  await signIn(page, origin(), await web.anotherCode());
+  const left = await leaves(page, "Τι ώρα είναι;", "Και τι μέρα;");
+  // Two more windows show the same words. One presses at the same moment, and one when everything is over.
+  const [second, third] = [await context.newPage(), await context.newPage()];
+  for (const one of [second, third]) {
+    await one.goto(`${origin()}/runs/${left}`);
+    await expect(begins(one)).toBeVisible();
+  }
+  await stage.shop.modelSays([says(text("Παρασκευή.")), says(text("Σάββατο."))]);
+  await Promise.all([begins(page).click(), begins(second).click()]);
+  for (const one of [page, second]) {
+    await expect(one).not.toHaveURL(new RegExp(`${left}$`));
+    await expect(one.getByText("Παρασκευή.")).toBeVisible();
+  }
+  expect(new URL(page.url()).pathname).toBe(new URL(second.url()).pathname);
+  await begins(third).click();
+  await expect(late(third)).toHaveCount(0);
+  expect(await runsBeside(left)).toBe(2);
+});
+
+test("words with a stored secret in them begin no run, and the page says why", async ({ page }) => {
+  await signIn(page, origin(), await web.anotherCode());
+  const left = await leaves(page, "Ποιος είναι;", "Ο κωδικός είναι korydallos_7741.");
+  await stage.shop.at.owner.call("trust.secret_set", { name: "door", value: "korydallos_7741" });
+  await page.reload();
+  await expect(late(page)).toContainText("Ο κωδικός είναι ***.");
+  await expect(late(page)).toContainText("A secret is hidden in this");
+  await expect(begins(page)).toHaveCount(0);
+  await late(page).getByRole("button", { name: "Leave it" }).click();
+  await expect(late(page)).toHaveCount(0);
+  expect(await runsBeside(left)).toBe(1);
+});
+
+test("a text in which a secret is hidden says so, wherever it is shown", async ({ page }) => {
+  // The word is no secret yet, or the kernel would not run a command with it.
+  const word = "amvrosia_9306";
+  await stage.shop.modelSays([says(text("Έτοιμο."))]);
+  const checked = await stage.begins("Ρώτα την πόρτα", "--check", `echo ${word}`);
+  await expect
+    .poll(async () => (await stage.shop.at.system.call("run.get", { run_id: checked })).state)
+    .toBe("succeeded");
+  write("door.html", `<p>The word is ${word}.</p>\n`);
+  await stage.shop.at.owner.call("trust.secret_set", { name: "gate", value: word });
+  await signIn(page, `${origin()}/runs/${checked}`, await web.anotherCode());
+
+  await page.getByRole("tab", { name: /^Checks/ }).click();
+  const checks = page.getByRole("tabpanel", { name: /^Checks/ });
+  await checks.getByRole("button", { name: /^What it said/ }).click();
+  await expect(checks.getByText("***")).toBeVisible();
+  await expect(checks.getByText("Secrets were taken out of this text.")).toBeVisible();
+
+  await page.getByRole("tab", { name: /^Changes/ }).click();
+  const file = page.locator("details").filter({ hasText: "door.html" });
+  await file.getByRole("button", { name: "Show as a page" }).click();
+  await expect(page.frameLocator("iframe").getByText("The word is ***.")).toBeVisible();
+  const changes = page.getByRole("tabpanel", { name: /^Changes/ });
+  await expect(changes.getByText("Secrets were taken out of this text.")).toBeVisible();
 });

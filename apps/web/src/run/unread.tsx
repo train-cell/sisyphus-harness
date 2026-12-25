@@ -16,11 +16,12 @@ export function Unread({ run, onBegun }: { run: Run; onBegun: (runId: string) =>
   const { say: words } = useWords();
   const id = useId();
   const at = `/runs/${encodeURIComponent(run.run_id)}/unread`;
-  const { data } = useRead<{ readonly items: readonly UnreadWords[] }>(
-    run.receipt === undefined ? null : at,
-  );
+  const { data, refetch } = useRead<{
+    readonly items: readonly UnreadWords[];
+    readonly redacted: boolean;
+  }>(run.receipt === undefined ? null : at);
   const begun = useRef("");
-  const next = useChange<{ text: string }, Begun>({
+  const next = useChange<{ command_id: string; text: string }, Begun>({
     ...{ method: "POST", path: `/sessions/${encodeURIComponent(run.session_id)}/messages` },
     ...{ touches: ["/runs"], within: LONG_MS },
     onDone: ({ run_id }) => {
@@ -36,10 +37,19 @@ export function Unread({ run, onBegun }: { run: Run; onBegun: (runId: string) =>
 
   const forgetAll = async () => {
     for (const { message_id } of items) if (!(await forget.send({ message_id }))) return;
+    // The buttons go away with the words.
+    document.getElementById("content")?.focus();
   };
   // The new run comes first: when the page is closed between the two, the words are still here, and nothing is lost.
   const begin = async () => {
-    if (!(await next.send({ text: items.map(({ text }) => text).join("\n\n") }))) return;
+    // Another window or the terminal may have taken them since.
+    const { items: now = [], redacted } = (await refetch()).data ?? {};
+    const last = now.at(-1);
+    if (last === undefined) return document.getElementById("content")?.focus();
+    if (redacted) return;
+    // The number belongs to the words: whoever presses once more, or in another window at this moment, gets the same run.
+    const command_id = `unread-${last.message_id}`;
+    if (!(await next.send({ command_id, text: now.map(({ text }) => text).join("\n\n") }))) return;
     await forgetAll();
     onBegun(begun.current);
   };
@@ -57,10 +67,13 @@ export function Unread({ run, onBegun }: { run: Run; onBegun: (runId: string) =>
       {items.map(({ message_id, text }) => (
         <Prose key={message_id} text={text} most={12} />
       ))}
+      {data?.redacted === true && <p className="text-secondary">{words.unreadHidden}</p>}
       <div className="flex flex-wrap gap-2">
-        <Button look="main" isBusy={isBusy} onClick={() => void begin()}>
-          {words.beginWith}
-        </Button>
+        {data?.redacted !== true && (
+          <Button look="main" isBusy={isBusy} onClick={() => void begin()}>
+            {words.beginWith}
+          </Button>
+        )}
         <Button isBusy={isBusy} onClick={() => void forgetAll()}>
           {words.forget}
         </Button>
