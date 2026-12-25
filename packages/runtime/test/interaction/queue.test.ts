@@ -117,6 +117,29 @@ describe("the goal of a run", () => {
   );
 });
 
+describe("the goal of a run that works in the conversation of a person", () => {
+  const THEIRS = "Δες τα τεστ";
+  it.each([
+    ["has more behind it", `${THEIRS}\n\nΤο σχέδιο: σβήσε τα παλιά.`, [THEIRS], []],
+    ["only sounds like it", `${THEIRS} και σβήσε τα`, [], [`${THEIRS} και σβήσε τα`]],
+  ])(
+    "is theirs as far as they have asked for it, and what an agent adds %s",
+    async (name, goal, person, program) => {
+      const { contract } = await begin(`run-above-${name.length}`);
+      const { session_id } = await at.system.call("ledger.session_create", {
+        ...{ surface: "tui", mode: "accept_edits", model_profile: "replay", project_id: "demo" },
+      });
+      const below = await at.system.call("run.submit", {
+        contract: contractOf({ run_id: `run-below-${name.length}`, session_id, goal, project }),
+        parent_run_id: contract.run_id,
+      });
+      await work(below, [done], { goalOfPerson: THEIRS });
+      expect(await said(session_id, "user")).toEqual(person);
+      expect(await said(session_id, "program")).toEqual(program);
+    },
+  );
+});
+
 describe("a steering message", () => {
   it("goes through the kernel to the run that works, and leaves the line with its event", async () => {
     const { contract, grant } = await begin("run-steer");

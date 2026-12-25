@@ -164,6 +164,9 @@ describe("the view of a run", () => {
       "steer: ο κωδικός είναι 1234",
       "note: a hook has refused this message: όχι κωδικοί",
     ]);
+    // What the harness itself wanted to say to the model was no message of the person.
+    view.show(ev("status", { phase: "prompt_refused", reason: "όχι σημειώσεις" }));
+    expect(short(view)).toHaveLength(3);
   });
 
   it("shows checks, repairs and the receipt, and no check twice", () => {
