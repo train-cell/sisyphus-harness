@@ -1,6 +1,7 @@
 /**
  * What a command says (plan H12). The result goes to stdout, everything else to stderr. With `--json` stdout has one JSON value and
- * nothing more, with `--jsonl` one JSON value in each line, also when the command fails.
+ * nothing more, unless the command answers again while it runs (`more`). With `--jsonl` one JSON value in each line, also when the
+ * command fails.
  */
 import { realpathSync } from "node:fs";
 import type { Writable } from "node:stream";
@@ -60,6 +61,14 @@ export class Output {
   /** One of many values. With `--json` there are none, because the result says it all. */
   event(value: unknown): void {
     if (this.form === "jsonl") this.#write(`${JSON.stringify(value)}\n`);
+  }
+
+  /**
+   * One more value after the result, for a command that answers again while it runs: `web --json --print-code` gives a code for each line
+   * that is typed on its stdin. A person reads the notes on stderr, so nothing is written for one here.
+   */
+  more(value: unknown): void {
+    if (this.form !== "human") this.#write(`${JSON.stringify(value)}\n`);
   }
 
   /** Lines for people on stdout. */
