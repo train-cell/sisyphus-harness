@@ -5,17 +5,18 @@
 
 use super::artifacts::artifact_id_of;
 use super::store::sha256_param;
-use super::{Context, command_key, decode, only_keys, write, write_with};
+use super::{Context, command_key, decode, given, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::gate;
+use crate::left;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
 use crate::troubles::Trouble;
+use harness_ledger::Space;
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::Proposal;
 use harness_ledger::evolution::rollout::{self, Choice, Story};
-use harness_ledger::{Space, journal};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -45,7 +46,10 @@ fn step<T: DeserializeOwned + Serialize>(
     let story = rollout::story(&context.app.ledger, &candidate_id)?;
     // The end of a change is written down on a full disk too, and a step forward is not taken then.
     let space = match story.status {
-        Status::Rejected | Status::RolledBack | Status::Undecided => Space::Reserve,
+        Status::Rejected | Status::RolledBack | Status::Undecided => {
+            left::tidy_held(app);
+            Space::Reserve
+        }
         _ => Space::Normal,
     };
     let answer = told(story)?;
@@ -144,16 +148,36 @@ struct UndoRequest {
     /// The later changes of the same part go too.
     #[serde(default)]
     with_later: bool,
+    /// The `live` of `store.check_drift`: the edited files that the owner has seen and lets go. A copy of them stays in the store.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    edited_sha256: Option<Option<String>>,
 }
 
-/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off.
+/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off. Files that a person has edited are
+/// overwritten only when the owner names them.
 pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     step(
         context,
         "promotion.roll_back",
         params,
         |ask: &UndoRequest| {
-            steps::roll_back(context.app, &ask.candidate_id, &ask.reason, ask.with_later)?;
+            if ask.edited_sha256.is_some() && *context.principal != Principal::Owner {
+                return Err(KernelError::new(
+                    -32001,
+                    "ERR_DENIED",
+                    "only the owner lets files go that somebody has edited",
+                ));
+            }
+            let undo = steps::Undo {
+                reason: &ask.reason,
+                with_later: ask.with_later,
+                edited: ask.edited_sha256.as_ref().map(Option::as_deref),
+            };
+            steps::roll_back(context.app, &ask.candidate_id, undo)?;
             Ok(ask.candidate_id.clone())
         },
     )
@@ -236,13 +260,8 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     }
     let rules = gate::rules()?;
     let unreadable = app.ledger.write_with(Space::Reserve, |tx| {
-        let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id)?;
-        for id in open.in_canary() {
-            // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
-            if journal::open_for(tx, id)?.is_none() && rollout::has_news_in(tx, id)? {
-                steps::look_in(app, tx, id, rules)?;
-            }
-        }
+        let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id, &rules.watch)?;
+        rollout::look_at_in(&app.ledger, tx, open.in_canary(), &rules.watch)?;
         Ok(open.unreadable)
     })?;
     for candidate_id in unreadable {
@@ -253,9 +272,16 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             detail: "a part of its record does not read, so its trial has ended",
         });
     }
+    left::tidy(app);
+    // A version that cannot be read is not whole.
+    let is_whole = |part: &str, sha256: &str| {
+        let artifacts = &app.store.artifacts;
+        artifacts.is_whole(part, sha256).unwrap_or(false)
+    };
     let versions = app.ledger.write(|tx| {
         let may_serve = |proposal: &Proposal| steps::may_serve(app, tx, proposal);
-        rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve)
+        let (run_id, watch) = (&ask.run_id, &rules.watch);
+        rollout::versions_in(&app.ledger, tx, run_id, watch, may_serve, is_whole)
     })?;
     Ok(json!({"versions": versions}))
 }

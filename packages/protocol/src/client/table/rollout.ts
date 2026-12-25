@@ -95,6 +95,11 @@ export interface UndoRequest {
   readonly reason: string;
   /** The caller knows that later changes of the same part go with it. */
   readonly with_later?: boolean;
+  /**
+   * The `live` of `store.check_drift`: the edited files that the owner has seen and lets go, or null when they were deleted. The store keeps a
+   * copy of them. Only the owner may say this.
+   */
+  readonly edited_sha256?: string | null;
 }
 
 /** What the old and the new version would have chosen in the same place. `error` when a version could not choose. */
@@ -364,7 +369,12 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
     ...step,
     principals: OWNER_SYSTEM,
     types: { params: "UndoRequest", result: "RolloutStory" },
-    params: object<UndoRequest>({ candidate_id: str, reason: str, with_later: optional(bool) }),
+    params: object<UndoRequest>({
+      candidate_id: str,
+      reason: str,
+      with_later: optional(bool),
+      edited_sha256: optional(nullable(str)),
+    }),
   },
   "promotion.rollout": { ...step, principals: OWNER_SYSTEM, writes: false, repeat: "none" },
   "promotion.versions": {

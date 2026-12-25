@@ -2,7 +2,7 @@
 
 use super::candidates::CandidateStatus;
 use super::proposals::{Proposal, load};
-use crate::codec::{text_of, to_json};
+use crate::codec::{text_of, to_json, written};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::lists::check_limit;
@@ -24,7 +24,7 @@ pub struct Filter {
 }
 
 /// A proposal that cannot be read: the file is damaged, or another version wrote it. It can only be rejected. Its names, its content and its
-/// state are told as they stand in the row, so whoever proposes knows what is taken and what was tried.
+/// state are told as they stand in the row, so whoever proposes knows what is taken and what was tried. One that is no text is empty.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 pub struct UnreadableProposal {
     pub candidate_id: String,
@@ -115,9 +115,9 @@ fn found(
     let rows = statement.query_map(given, |row| {
         Ok(UnreadableProposal {
             candidate_id: row.get(0)?,
-            artifact_id: row.get(1)?,
-            cluster_id: row.get(2)?,
-            candidate_sha256: row.get(3)?,
+            artifact_id: written(row, 1)?.unwrap_or_default(),
+            cluster_id: written(row, 2)?.unwrap_or_default(),
+            candidate_sha256: written(row, 3)?.unwrap_or_default(),
             status: row.get(4)?,
             problem: String::new(),
         })

@@ -9,9 +9,10 @@ from __future__ import annotations
 import difflib
 import json
 import re
-from collections.abc import Mapping
+from collections.abc import Iterator, Mapping
+from contextlib import suppress
 from dataclasses import dataclass
-from typing import Final
+from typing import Any, Final
 
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import Evidence
@@ -31,6 +32,7 @@ _LIKE_OURS: Final = re.compile(r"<(?=U\+|no newline)")
 _BLANK: Final = re.compile(
     "[\u034f\u115f\u1160\u17b4\u17b5\u180b-\u180f\u2800\u3164\ufe00-\ufe0f\uffa0\U000e0100-\U000e01ef]"
 )
+_JSON: Final = json.JSONDecoder()
 _ANSWER: Final = (
     '{"A": {"may_be_used": true, "why": "one sentence"}, '
     '"B": {"may_be_used": true, "why": "one sentence"}}'
@@ -104,11 +106,19 @@ def question(facts: Facts, old: Side, new: Side, new_is: str, policy: Policy) ->
 
 
 def opinion(said: Said) -> Opinion:
-    """What the critic says of the candidate. An answer that does not have the form says nothing."""
+    """What the critic says of the candidate. A no counts wherever it stands in the answer, because
+    a critic that has said both has not said yes. A yes is the last line and nothing else. An answer
+    that does not have the form says nothing."""
+    if said.new_is not in LETTERS:
+        return Opinion(None, "nobody knows which version it saw as the new one")
+    for one in _objects(said.answer):
+        mine = one.get(said.new_is)
+        if isinstance(mine, dict) and mine.get("may_be_used") is False:
+            return Opinion(False, _reason(mine.get("why")))
     found, why = last_object(said.answer)
     if found is None:
         return Opinion(None, why)
-    if set(found) != set(LETTERS) or said.new_is not in LETTERS:
+    if set(found) != set(LETTERS):
         return Opinion(None, "it did not say something of A and of B")
     for one in found.values():
         fits = (
@@ -120,7 +130,21 @@ def opinion(said: Said) -> Opinion:
         if not fits:
             return Opinion(None, "what it said of A or of B has another form")
     mine = found[said.new_is]
-    return Opinion(mine["may_be_used"], mine["why"].strip() or "it gave no reason")
+    return Opinion(mine["may_be_used"], _reason(mine["why"]))
+
+
+def _objects(text: str) -> Iterator[dict[str, Any]]:
+    """Every JSON object of the answer, in whatever line it begins, over however many it goes, and
+    also inside another one."""
+    place = text.find("{")
+    while place >= 0:
+        with suppress(ValueError, RecursionError):
+            yield _JSON.raw_decode(text, place)[0]
+        place = text.find("{", place + 1)
+
+
+def _reason(why: object) -> str:
+    return (why.strip() if isinstance(why, str) else "") or "it gave no reason"
 
 
 def _other(letter: str) -> str:

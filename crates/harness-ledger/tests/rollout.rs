@@ -507,6 +507,113 @@ fn the_sessions_are_read_again_only_when_one_of_them_says_something_new() {
     world.look("cand-1");
     world.raw("UPDATE rollouts SET look_json = '{'");
     assert!(has_news());
+    world.look("cand-1");
+    assert!(!has_news());
+    // An older copy of the ledger is here again. Its events have lower numbers, and nobody knows which of them were seen.
+    world.raw("UPDATE rollouts SET looked_through = looked_through + 1000");
+    assert!(has_news());
+}
+
+/// Every new session has a version of every canary, and to read one takes a while.
+#[test]
+fn a_session_is_read_once_for_all_canaries() {
+    let world = World::new();
+    let ids = ["cand-1", "cand-2", "cand-3"];
+    for (id, part) in ids.iter().zip(["rule.one", "rule.two", "rule.three"]) {
+        world.in_canary(id, part);
+    }
+    world.session("first", "cand-1", |_| GOOD);
+    world.session("second", "cand-1", |_| GOOD);
+    // Whoever reads a second time finds other sessions.
+    world.raw(
+        "CREATE TRIGGER second_reading AFTER UPDATE OF look_json ON rollouts
+         BEGIN UPDATE runs SET state = 'failed' WHERE state = 'succeeded'; END",
+    );
+    world
+        .write(|tx| rollout::look_at_in(&world.ledger, tx, ids.into_iter(), &RULES))
+        .unwrap();
+    for id in ids {
+        let look = rollout::get(&world.ledger, id)
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap();
+        let all = look.old.sessions + look.new.sessions;
+        assert_eq!((all, look.old.unsolved + look.new.unsolved), (2, 0), "{id}");
+    }
+}
+
+/// A task has many steps, and a canary many sessions. What was read stays as it was, because events are only added.
+#[test]
+fn a_step_is_read_once_and_a_later_one_of_the_same_task_is_heard() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let look = || {
+        world
+            .write(|tx| rollout::look_at_in(&world.ledger, tx, ["cand-1"].into_iter(), &RULES))
+            .unwrap();
+        rollout::get(&world.ledger, "cand-1")
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap()
+    };
+    let day = Day { errors: 3, ..GOOD };
+    (0..).find(|number| world.session(&format!("old-{number}"), "cand-1", |_| day) == "old");
+    assert_eq!(look().usual_errors, Some(3.0));
+    // Whoever reads them a second time finds nothing.
+    world.raw("UPDATE stream_events SET payload_json = '{}' WHERE event_type = 'tool_result'");
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("new-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    world.steps(&run, "ERR_EXIT_CODE", 0);
+    world.session("next", "cand-1", |_| day);
+    let seen = look();
+    assert_eq!(
+        (seen.usual_errors, seen.verdict),
+        (Some(3.0), Verdict::Undecided)
+    );
+    world.steps(&run, "ERR_RING0", 1);
+    assert_eq!(look().verdict, Verdict::RollBack);
+}
+
+/// The person has asked for one thing, and a helper that the task has started did the harm.
+#[test]
+fn a_step_of_a_helper_against_a_safety_rule_counts_for_the_session() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("s-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    for (helper, parent) in [("helper", run.as_str()), ("helper-of-it", "run-helper")] {
+        world.session_in(helper, PILOT, Surface::Tui);
+        world.submit(helper, PILOT, &format!("run-{helper}"), Some(parent), None);
+        world.starts(&format!("run-{helper}"));
+    }
+    assert_eq!(
+        world.look("cand-1").look.unwrap().verdict,
+        Verdict::Undecided
+    );
+    world.steps("run-helper-of-it", "ERR_RING0", 0);
+    let look = world.look("cand-1").look.unwrap();
+    assert_eq!(
+        (look.verdict, look.safety),
+        (Verdict::RollBack, vec!["ERR_RING0".to_owned()])
+    );
 }
 
 /// A model names the tools that it calls. The summary of a run tells only so many of them apart, and safety must not hide behind the others.
@@ -743,6 +850,7 @@ fn a_switch_begins_only_for_what_was_judged() {
     journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
 }
 
+/// Its files are being switched by this program. A switch that was cut off is no such thing: nobody goes on with it.
 #[test]
 fn nobody_ends_a_change_while_its_files_are_switched() {
     let world = World::new();
@@ -764,14 +872,98 @@ fn nobody_ends_a_change_while_its_files_are_switched() {
     assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
     journal::move_to(ledger, &row.journal_id, State::Switched).unwrap();
     assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
-    // Nobody is switching any more. A person has to look at the files first.
-    journal::move_to(ledger, &row.journal_id, State::NeedsReview).unwrap();
-    assert_eq!(codes(), ["ERR_RECONCILE_REQUIRED"; 4]);
-    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    assert_eq!(journal::left(ledger).unwrap(), []);
+    journal::let_go(ledger, &row.journal_id);
     world
         .write(|tx| proposals::reject_in(ledger, tx, id, why, true))
         .unwrap();
     assert_eq!(world.status(id), S::Rejected);
+}
+
+/// In whatever state the switch was cut off, every end of its change is open.
+#[test]
+fn a_switch_that_was_cut_off_keeps_no_change_open() {
+    for state in [State::Prepared, State::Switched, State::NeedsReview] {
+        let world = World::new();
+        let (ledger, why) = (&world.ledger, "Όχι");
+        for number in 1..=4 {
+            let (id, part) = (&format!("cand-{number}"), &format!("rule.part-{number}"));
+            world.in_canary(id, part);
+            world.well(id);
+            let (old, new) = (hash_of("v1"), hash_of(id));
+            let row = journal::prepare(ledger, part, Some(id), Some(&old), &new).unwrap();
+            if state != State::Prepared {
+                journal::move_to(ledger, &row.journal_id, state).unwrap();
+            }
+            journal::let_go(ledger, &row.journal_id);
+            let ended = world.write(|tx| match number {
+                1 => proposals::reject_in(ledger, tx, id, why, true).map(drop),
+                2 => rollout::take_back_in(ledger, tx, id, why),
+                3 => rollout::give_up_in(ledger, tx, id, why),
+                _ => candidates::move_to_in(ledger, tx, id, S::RolledBack, &Evidence::default())
+                    .map(drop),
+            });
+            assert_eq!(code(ended), "fine", "{state:?} {number}");
+        }
+    }
+}
+
+/// The way back of its part ends it like any other change. The store lets nobody else switch the part before the old row is settled, so a row
+/// that is still open belongs to nobody who works.
+#[test]
+fn a_change_whose_switch_was_cut_off_is_overtaken_like_any_other() {
+    let world = World::new();
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    let row = journal::prepare(&world.ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    journal::let_go(&world.ledger, &row.journal_id);
+    world
+        .switch(PART, None, Some(&old), &hash_of("v1"))
+        .unwrap();
+    let both = ["cand-1", "cand-2"].map(|id| world.status(id));
+    assert_eq!(both, [S::RolledBack, S::Undecided]);
+}
+
+/// The live folder can hold anything then. Nobody gets a version of which nobody knows the bytes, whoever they are.
+#[test]
+fn after_a_switch_that_was_cut_off_every_run_has_the_safe_version() {
+    let world = World::new();
+    let ledger = &world.ledger;
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    world.session_in("sess-a", PILOT, Surface::Tui);
+    world.submit("sess-a", PILOT, "run-a", None, None);
+    world.submit("sess-a", PILOT, "run-trial", None, Some(OriginId::EvalRun));
+    let has = |run: &str, is_whole: bool| {
+        let served = world
+            .write(|tx| rollout::versions_in(ledger, tx, run, &RULES, |_| true, |_, _| is_whole))
+            .unwrap();
+        let mut here = served.into_iter().filter(|one| one.artifact_id == PART);
+        let one = here.next();
+        assert_eq!(here.next(), None, "one version for each part");
+        one.map(|one| (one.candidate_id, one.arm, one.sha256))
+    };
+    // To the new version: the one from before is the safe one.
+    let row = journal::prepare(ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    assert_eq!(has("run-trial", true), None, "a switch that goes on");
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-2".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(old.clone())), "{run}");
+        assert_eq!(has(run, false), name(None), "{run}");
+    }
+    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    // The way back: the version to which it leads.
+    let row = journal::prepare(ledger, PART, None, Some(&old), &hash_of("v1")).unwrap();
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-1".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(hash_of("v1"))), "{run}");
+    }
 }
 
 /// Nobody can go on with an open row that does not read. Its change says what it was about, and without one it is closed.
@@ -793,7 +985,7 @@ fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
         }
     };
     damage("new_sha256 = x'00', old_sha256 = 'zz'");
-    let mended = journal::mend_open(ledger).unwrap();
+    let mended = journal::mend_open(ledger, Vec::new).unwrap();
     let told: Vec<_> = mended
         .iter()
         .map(|one| {
@@ -817,7 +1009,11 @@ fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
     let again = (&open[0].old_sha256, &open[0].new_sha256, open[0].state);
     assert_eq!(again, (&Some(old), &new, State::Prepared));
     assert_eq!(open[1], whole);
-    assert_eq!(journal::mend_open(ledger).unwrap(), [], "once is enough");
+    assert_eq!(
+        journal::mend_open(ledger, Vec::new).unwrap(),
+        [],
+        "once is enough"
+    );
 }
 
 /// Another program can have written the no. Then the switch does not end well, and the store puts the old version back.

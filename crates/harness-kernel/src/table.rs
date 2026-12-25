@@ -954,6 +954,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("CandidateRejection"))
         .answers(Answer::Shape("EndedCandidate"))
         .repeats(Repeat::CommandId),
+    row(
+        "promotion.check_part",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("CandidateRef"))
+    .answers(Answer::Shape("ConformanceReceipt"))
+    .repeats(Repeat::CommandId),
     row("promotion.evaluate", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("EvaluateRequest"))
         .answers(Answer::Shape("Evaluated"))
@@ -1781,6 +1791,7 @@ pub const SHAPES: &[Shape] = &[
             ("candidate_id", "string"),
             ("reason", "string"),
             ("with_later", "?boolean"),
+            ("edited_sha256", "?string|null"),
         ],
     },
     Shape {

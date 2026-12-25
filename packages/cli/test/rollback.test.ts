@@ -17,7 +17,7 @@ const [ONE = "", , THREE = "", FOUR = ""] = WORDS.map((word) => ruleOf(word)["RU
 
 /** Four versions that a person has taught, one after the other. A version that was never in use is none to go back to. */
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
   for (const [index, word] of WORDS.entries())
     digests = [...digests, await changes.taught(`lesson-${index}`, RULE, ruleOf(word))];

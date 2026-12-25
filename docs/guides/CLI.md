@@ -739,14 +739,16 @@ another moment for a skill. Nothing of it comes into use before you have said ye
 harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
-  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.
+  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
+  network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
   them before the question. When another one has come while the question stood there, nothing is taken back and you are asked anew. The
   version before comes back byte for byte.
 - **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
-  and end with 7.
+  and end with 7. `undo CHANGE --force-overwrite-drift` lets these edits go: it shows that before the question, keeps a copy of the files
+  and says where it is. When you edit them once more while the question stands there, nothing is written over.
 - **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
 - **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
   that you have kept with `evolve keep`. When a comparison could not say whether all changes together do good, `evolve` tells you, and

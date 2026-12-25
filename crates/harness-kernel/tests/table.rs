@@ -52,6 +52,7 @@ const ADDED: &[(&str, &str)] = &[
     ("arena.get_run", "M7.1"),
     ("arena.list_runs", "M7.1"),
     ("arena.look", "M4.3"),
+    ("promotion.check_part", "M5.1"),
     ("promotion.accounts", "M4.7"),
     ("promotion.approve", "M4.4"),
     ("promotion.ask_critic", "M4.3"),

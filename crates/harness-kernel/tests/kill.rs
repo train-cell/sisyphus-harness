@@ -128,6 +128,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
     ),
     (
+        "kernel.roll_back.after_overwrite",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_over_edited_files_that_is_cut_off_is_ended_by_the_same_call",
+    ),
+    (
         "kernel.roll_back.before_switch",
         "harness-kernel/tests/rollout_kill.rs::an_undo_that_is_cut_off_is_ended_by_the_same_call",
     ),
@@ -142,6 +146,10 @@ const DRIVEN: &[(&str, &str)] = &[
     (
         "kernel.settle_drift.before_compare",
         "harness-kernel/tests/last_good.rs::an_undo_does_not_wait_for_a_comparison",
+    ),
+    (
+        "kernel.settle_drift.before_act",
+        "harness-kernel/tests/last_good.rs::a_comparison_says_nothing_about_versions_that_are_live_since",
     ),
 ];
 

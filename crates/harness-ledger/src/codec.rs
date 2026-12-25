@@ -2,6 +2,7 @@
 
 use crate::error::{LedgerError, Result};
 use harness_protocol::canonical::{canonical_json, canonical_sha256};
+use rusqlite::Row;
 use serde::Serialize;
 use serde::de::DeserializeOwned;
 use serde_json::Value;
@@ -20,6 +21,13 @@ pub fn text_of<T: Serialize>(value: &T) -> Result<String> {
 pub fn enum_of<T: DeserializeOwned>(text: &str) -> Result<T> {
     serde_json::from_value(Value::String(text.to_owned()))
         .map_err(|_| LedgerError::Corrupt(format!("stored value {text:?} is not known")))
+}
+
+/// A text that a person or a model has written, or a name that they chose. It explains and decides nothing, so one that is no text any more is
+/// as good as none: it keeps nobody from ending a change, from working or from seeing the rest.
+pub fn written(row: &Row<'_>, at: usize) -> rusqlite::Result<Option<String>> {
+    let stored = row.get_ref(at)?;
+    Ok(stored.as_str().ok().map(str::to_owned))
 }
 
 /// The canonical text of a JSON value: the bytes that digests are taken over.

@@ -93,6 +93,36 @@ fn an_undo_that_is_cut_off_is_ended_by_the_same_call() {
 }
 
 #[test]
+fn an_undo_over_edited_files_that_is_cut_off_is_ended_by_the_same_call() {
+    const MINE: &str = "Δικά μου λόγια.\n";
+    let points = [
+        "kernel.roll_back.after_overwrite",
+        "kernel.roll_back.before_switch",
+    ];
+    for point in points.into_iter().chain(SWITCH) {
+        let mut lab = Lab::new();
+        lab.in_use("cand-1", PART, OLD);
+        lab.in_use("cand-2", PART, NEW);
+        std::fs::write(lab.live_file(PART), MINE).unwrap();
+        let edited = lab.edited(PART);
+        let ask = json!({"command_id": "the-same", "candidate_id": "cand-2", "reason": "Δεν μου άρεσε", "edited_sha256": edited});
+        lab.killed_at(point, "promotion.roll_back", &ask);
+        // At each moment the words of the person are somewhere: in the part itself, or beside it.
+        let is_kept = lab.edits_kept(PART, &edited) == Some(MINE.to_owned());
+        let lies_there = lab.live_files().into_values().any(|text| text == MINE);
+        assert!(is_kept || lies_there, "{point}");
+        let story = ok(&mut lab.owner, "promotion.roll_back", ask);
+        assert_eq!(story["status"], "rolled_back", "{point}");
+        assert_eq!(live(&mut lab, "cand-2"), Some(text(OLD)), "{point}");
+        assert_eq!(
+            lab.edits_kept(PART, &edited).as_deref(),
+            Some(MINE),
+            "{point}"
+        );
+    }
+}
+
+#[test]
 fn the_first_version_of_a_part_goes_away_whole_also_after_a_kill() {
     for point in SWITCH {
         let mut lab = Lab::new();

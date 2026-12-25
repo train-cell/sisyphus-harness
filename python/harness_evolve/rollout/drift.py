@@ -181,8 +181,8 @@ class Drift:
         if folder.name.startswith(OPEN):
             good = canonical_sha256(standing["state"]["items"])
             live = canonical_sha256(standing["live"])
-            versions = {name: good[:12] for name in ("baseline", "baseline-again")}
-            arms = self._tried.arms(folder, places, versions | {CANDIDATE: live[:12]})
+            versions = {"baseline": good, "baseline-again": good, CANDIDATE: live}
+            arms = self._tried.arms(folder, places, versions)
             subject = Subject(
                 candidate_id=pair.state_id,
                 artifact_id=EVERY_PART,
@@ -220,8 +220,12 @@ class Drift:
             host_env=dict(os.environ),
             prices=self._prices,
             is_live=self._tried.is_live,
-            stops=lambda: self._stops(pair),
+            stops=lambda: self._before_an_attempt(folder, pair),
         )
+
+    def _before_an_attempt(self, folder: Path, pair: Pair) -> str | None:
+        self._told.so_far(folder)
+        return self._stops(pair)
 
     def _stops(self, pair: Pair) -> str | None:
         """Asked before each attempt: why nobody goes on with this comparison now."""

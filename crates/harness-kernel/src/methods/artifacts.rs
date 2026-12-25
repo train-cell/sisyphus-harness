@@ -259,6 +259,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     // The archive gives the digest of the live folder's inventory, which is known before the act.
     let plan = || -> Result<Value, KernelError> {
         organs::check_free(&context.app.ledger, id)?;
+        crate::left::give_up(context.app, id)?;
         let digest = context.app.store.artifacts.planned_archive_digest(id)?;
         Ok(json!({
             "kind": "archive",
@@ -275,6 +276,8 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         plan,
         || {
             organs::check_free(&context.app.ledger, id)?;
+            // A call without a command has no plan.
+            crate::left::give_up(context.app, id)?;
             let digest = context.app.store.artifacts.archive(id)?;
             Ok(json!({"artifact_id": id, "archived_sha256": digest}))
         },

@@ -1,5 +1,6 @@
 /** `undo` and `/undo`: a change that the harness has made in itself goes back, on a word of the person (plan §4 rule 6, §10.4, H12). */
 import { appendFileSync, chmodSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { cells } from "../../src/show/look.ts";
@@ -11,7 +12,7 @@ import { Opened } from "../tui/support/desk.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
 });
 beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
@@ -91,8 +92,50 @@ describe("undo", () => {
     const done = await shop.cli(["undo", "lesson-mine", "--yes"], inGreek());
     expect(done.exit).toBe(7);
     expect(done.out).toContain("με το χέρι");
+    expect(done.out).toContain("undo lesson-mine --force-overwrite-drift");
     expect(rule()).toContain("Από μένα");
     expect(await statusOf("lesson-mine")).toBe("promoted");
+  });
+
+  it("writes over the edited file when the person asks for that, and says where the copy is", async () => {
+    const words = ["undo", "lesson-mine", "--force-overwrite-drift"];
+    const edited = rule();
+    const no = await shop.cli(words, answers(["Take this back?", "n"]));
+    expect([no.exit, rule()]).toEqual([3, edited]);
+    expect(no.err).toContain("They are written over, and a copy of them stays.");
+    // Somebody writes on while the question stands there: nobody has agreed to lose that.
+    const meanwhile = await shop.cli(
+      words,
+      answers([
+        "Take this back?",
+        () => {
+          appendFileSync(changes.liveFile(RULE, "RULE.md"), "- Και κάτι ακόμη\n");
+          return "yes";
+        },
+      ]),
+    );
+    expect(meanwhile.exit).toBe(7);
+    expect(rule()).toBe(`${edited}- Και κάτι ακόμη\n`);
+    expect(await statusOf("lesson-mine")).toBe("promoted");
+
+    const yes = await shop.cli([...words, "--json"], answers(["Take this back?", "yes"]));
+    expect(yes.exit, yes.err).toBe(0);
+    const { copy_of_edits } = yes.json() as { copy_of_edits: string };
+    expect(readFileSync(join(copy_of_edits, "RULE.md"), "utf8")).toContain("Και κάτι ακόμη");
+    expect(rule()).toContain("Γράφε σύντομα");
+    expect(rule()).not.toContain("Από μένα");
+    expect(await statusOf("lesson-mine")).toBe("rolled_back");
+  });
+
+  it("goes the ordinary way with that option when nobody has edited anything", async () => {
+    await changes.taught("lesson-plain", RULE, ruleOf("Χωρίς αλλαγές με το χέρι"));
+    const done = await shop.cli(
+      ["undo", "lesson-plain", "--yes", "--force-overwrite-drift"],
+      inGreek(),
+    );
+    expect(done.exit, done.err).toBe(0);
+    expect(done.out).not.toContain("με το χέρι είναι στο");
+    expect(rule()).toContain("Γράφε σύντομα");
   });
 
   it("works with every switch off, also for a change that is only on trial", async () => {

@@ -33,7 +33,7 @@ the same arm, and then the folder has every part. The critic is a program as a J
 ## Whose word it takes
 
 A change never reaches the evidence. The one who runs its trial is the engine of the installation, with the key of the system, and it can
-be wrong or be started twice. So the gate takes from it only what it cannot find out itself.
+be wrong or be started twice. So the gate takes from it only what it cannot find out itself, and what it does take is named below.
 
 - **When.** The kernel writes with its own clock when the trial was registered, when it heard of each run, and when a look at unseen tasks
   was asked for. A time in the call decides nothing. A run that began before its trial was registered, or before the kernel had heard of it,
@@ -41,13 +41,34 @@ be wrong or be started twice. So the gate takes from it only what it cannot find
   (`REJECT_LOOK_NOT_COUNTED`). Five seconds are allowed between the clock of a journal and the one of the kernel.
 - **What.** The gate loads the tasks itself: the open suites of its own installation, and the batches and examples of the home. The family of
   a task, whether it is protected, how much it may use and what is in it come from there. A declaration that says anything else is refused
-  (`REJECT_NOT_DECLARED`).
-- **How it went.** The gate reads the journals itself, and the digest of each one has to be the one that the kernel was told.
+  (`REJECT_NOT_DECLARED`). So is one task that stands there twice as two families, and an open task that is said to be one that nobody
+  has seen.
+- **What is compared.** The arms of a trial may differ in one thing: the folder with the files of the part, and the version that is written
+  beside it. The program and its other words, the model, how its usage is read and whether it runs on this computer have to be the same,
+  or a part that does nothing would look good beside a dearer model (`REJECT_NOT_DECLARED`).
+- **How it went.** The gate reads the journals itself. The digest of each one has to be the one that the kernel was told at its end, and
+  every attempt in it the one that the kernel was told before the next one began. So a run whose numbers somebody did not like cannot be
+  cut off and made again (`REJECT_EVIDENCE_CHANGED`).
 
-**What this does not stop.** Whoever has the key of the system and writes a whole false journal, line by line and in the right order of
-time, can still deceive the gate. The runner and the gate belong to the same user on the same computer, and nothing on it can tell such a
-journal from a real one (`docs/guides/ARENA.md` says the same of the journal and its head). This is one more reason why nothing goes into use by itself
-before Ring 0 is sealed: until then a person has the last word after every accept.
+### What this does not stop
+
+Whoever has the key of the system and wants to deceive the gate still can. The runner and the gate belong to the same user on the same
+computer, and nothing on it can tell what they make up from something real (`docs/guides/ARENA.md` says the same of the journal and its
+head). These are the ways that we know:
+
+- They write a whole false journal, line by line and in the right order of time, and tell the kernel the same.
+- They keep an attempt with a bad result from the kernel, take it out of the journal and make it again. The kernel knows only what it is
+  told.
+- They change what the same words lead to while the new version works: another program behind the name in the command, another model behind
+  the name of a model on this computer, or other files in the folder of the part. The driver compares that folder with the store after
+  every stage. The gate does not.
+- They make the unseen tasks themselves. A batch does not say how its tasks were made. The gate finds one task that stands there twice,
+  word for word. It does not find one that was changed in a single word, or one that was chosen because the new version is good at it.
+- They make the runs that show what is usual again until those suit them. The kernel hears of a trial when it is declared, and those runs
+  come before.
+
+This is one more reason why nothing goes into use by itself before Ring 0 is sealed: until then a person has the last word after every
+accept.
 
 ## What a trial is
 
@@ -123,7 +144,20 @@ last word reads which tasks had a second look. Checks of safety and of contracts
 
 The sealed batch is tried once and never again. Its ten families say no when more than a tenth of the attempts are lost, when more tasks get worse
 than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
-and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100.
+and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100, and one that falls to 80% in 65.
+
+So few tasks find a small loss only by luck. A fall of 10 to 12 points fails the sealed batch in 35 to 51 of 100:
+
+| A task is solved | Fails the sealed batch |
+|---|---|
+| from 100% to 90% | 35 of 100 |
+| from 100% to 88% | 49 of 100 |
+| from 95% to 85% | 41 of 100 |
+| from 95% to 83% | 51 of 100 |
+| from 90% to 78% | 51 of 100 |
+
+The open and the private tasks before it are there for such a loss: they accept a change only when a loss of ten points is excluded. The sealed
+batch has another purpose. It is the only one that no earlier change has ever been tried on.
 
 These chances are exact for tasks that are all equally sure. When some are less sure than others, two equal versions lose one more often: in
 10 of 100 played trials at 95% on average, and in 16 at 90% (before: 44 and 60).
@@ -144,7 +178,8 @@ and B, with every line and the numbers of the open tasks. The kernel draws which
   before it, so there the critic can tell which side is the new one. Characters that a reader would not see have a mark, for example
   `<U+200B>`, and so has a last line without its end. Two contents that are not the same never look the same.
 - **A no** counts whoever says it, and it stays: also from a run that was cancelled or that failed later, also beside a yes, and also when
-  it was said in an earlier trial of the same version.
+  it was said in an earlier trial of the same version. When one answer has a no and a yes about the new version, it is a no, whichever
+  comes last and wherever it stands. The no has to be in the form that the question asks for: "do not use B" in plain words is none.
 - **A yes** counts when the model has a measured level (`bench model`): 1 for Ring 2, 2 for Ring 1. It is the first whole answer to the
   question of this trial that counts. When that one cannot be read, nobody is asked again until somebody says yes. A critic that also
   wrote a part of the change is named as correlated.
@@ -187,13 +222,15 @@ this page, because a skill serves every project.
 again at the switches, the rules, the live version, the new version, your yes, the levels of the models, the brake and the state of the
 computer before each step.
 
-- **A step that was cut off** is finished or taken back when the kernel starts again. There is never a half of a change.
+- **A step that was cut off** is finished or taken back when the kernel starts again. There is never a half of a change. When you have edited
+  the files in between, `doctor` names the part, and it waits for you: your no or your undo ends the change, and your files stay.
 - **A canary that goes wrong** goes back without help, also in conversations that are open.
 - **Two changes of one part** never go together. When another version of the part comes into use, the change that was made for the old one
   ends, and may be proposed again.
 - **A lesson of yours** goes from your yes into use at once.
 - **A day** has room for five changes, whoever wrote them, and for three by models of level 1. Your lessons are not counted.
-- **Going back always works**, also on a full disk, with a damaged record, and with every switch off.
+- **Going back always works**, also on a full disk, with a damaged record, and with every switch off. A part that cannot go back, because
+  you have edited it or its earlier version is damaged, is named, and all others go.
 - **What was predicted** (cost, time, what it repairs) stands beside what the gate and the canary have measured, for each change that came
   to its end.
 
@@ -243,7 +280,33 @@ to task, and the head of a column is the average of the old version. A number sa
 - **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
   attempts. The less sure the harness is of its open tasks, the fewer good changes it can prove.
 - **One attempt in a hundred that runs in a circle** no longer takes the proof away: a saving of 40% passes in 61 of 100 trials (before: 2).
+- **Loops that are rare and very dear** are the weak point. See below.
 - **A saving of 40% that takes 30% more time** was a no in each of 400 trials.
+
+### Rare loops
+
+A version can save 40% of the tokens in most attempts and lose all of it again in a few that run away. It should pass in no more than 5 of
+100 trials. It passes more often than that when the old version solves every task:
+
+| Of the attempts run away | and then use | Accepted, tasks solved in 100% | in 95% |
+|---|---|---|---|
+| 28 of 1,000 | 25 times as much | 8 of 100 | 3 of 100 |
+| 14 of 1,000 | 50 times | 12 | 4 |
+| 7 of 1,000 | 100 times | 16 | 5 |
+| 35 of 10,000 | 200 times | 24 | 11 |
+
+In the proof each such attempt counts as four times the usual, and only the sum of all attempts has what it really used. The 400 attempts of
+the new version at private tasks have few of these loops, or none.
+
+We have tried a stricter rule: when only the new version runs away, as many loops count as may stand behind the few that came up. It costs
+nothing when nothing runs away. But it does not close the gap. The last row still passes in 15 of 100, because nobody can count a loop
+that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
+of 23 when the old version solves 95%. So the rule is not there.
+
+In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
+count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
+table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
+each one used stands only in the journals of the trial (`attempts.jsonl`).
 
 ## The rules
 
@@ -263,7 +326,8 @@ A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a re
 
 Before each attempt the money that is gone is compared with what was set aside. A program says only at its end what it has used, so one attempt
 can go over its part. When the others have used less, the trial goes on. When the rest is not enough any more for all attempts that are
-left, the trial ends, and the change stays undecided with the numbers as its reason.
+left, the trial ends, and the change stays undecided with the numbers as its reason. The reason names the version that used too much. When
+it is the old one, or both, the trial needs more money. When it is only the new one, that says something about the change.
 
 A limit of the day has to hold what is set aside: about 65 million tokens. With a model that costs money, the dollars grow in the same
 ratio. When it does not fit, the change waits and nothing is begun.

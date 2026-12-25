@@ -14,7 +14,8 @@ use crate::evolution::canary::Verdict;
 use crate::observe;
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
-use std::collections::BTreeSet;
+use std::collections::hash_map::Entry;
+use std::collections::{BTreeSet, HashMap};
 
 /// A step that ended with one of these has reached for something that no change may touch. One is enough. A model can reach for it with every
 /// version, so it counts only when no session with the old version has done it too.
@@ -255,11 +256,66 @@ fn ways(all: i64, some: i64) -> f64 {
         .sum()
 }
 
+/// So many runs are kept in mind. Beyond that all of them are forgotten and read again, which takes longer and changes nothing.
+const MOST_RUNS: usize = 10_000;
+
+/// What the steps of the runs have said, up to the last event that each run had then. Events are only added, so nobody reads one twice as long
+/// as the program runs.
+#[derive(Debug, Default)]
+pub(crate) struct Steps(HashMap<String, (i64, Said)>);
+
+#[derive(Debug, Clone, Default)]
+struct Said {
+    dangers: Vec<String>,
+    errors: i64,
+    is_refused: bool,
+}
+
+impl Steps {
+    fn of(&mut self, connection: &Connection, run_id: String, last_seq: i64) -> Result<Said> {
+        if let Some((through, said)) = self.0.get(&run_id)
+            && *through == last_seq
+        {
+            return Ok(said.clone());
+        }
+        let mut said = Said {
+            dangers: dangers_of(connection, &run_id)?,
+            ..Said::default()
+        };
+        for code in observe::error_codes(connection, &run_id)? {
+            said.errors = said.errors.saturating_add(code.times);
+            said.is_refused |= REFUSED.contains(&code.code.as_str());
+        }
+        if self.0.len() >= MOST_RUNS {
+            self.0.clear();
+        }
+        self.0.insert(run_id, (last_seq, said.clone()));
+        Ok(said)
+    }
+}
+
+/// What the sessions have said to one question. Every new session has a version of every canary, so for the next canary they are not read again.
+#[derive(Debug)]
+pub(super) struct Heard<'a> {
+    sessions: HashMap<String, Option<Session>>,
+    steps: &'a mut Steps,
+}
+
+impl<'a> Heard<'a> {
+    pub(super) fn with(steps: &'a mut Steps) -> Self {
+        Self {
+            sessions: HashMap::new(),
+            steps,
+        }
+    }
+}
+
 /// The sessions that have one of the two versions and count by now, the older ones first.
 pub(super) fn sessions(
     connection: &Connection,
     candidate_id: &str,
     arm: &str,
+    heard: &mut Heard<'_>,
 ) -> Result<Vec<Session>> {
     let mut statement = connection.prepare_cached(
         "SELECT session_id FROM session_versions WHERE candidate_id = ?1 AND arm = ?2 ORDER BY rowid",
@@ -268,14 +324,25 @@ pub(super) fn sessions(
     let names: Vec<String> = names.collect::<rusqlite::Result<_>>()?;
     let mut found = Vec::with_capacity(names.len());
     for name in names {
-        found.extend(session(connection, &name)?);
+        let said = match heard.sessions.entry(name) {
+            Entry::Occupied(known) => known.into_mut(),
+            Entry::Vacant(place) => {
+                let said = session(connection, place.key(), heard.steps)?;
+                place.insert(said)
+            }
+        };
+        found.extend(said.clone());
     }
     Ok(found)
 }
 
 /// `None` when no task of the session has ended by itself and none of its steps went against a safety rule.
 #[allow(clippy::cast_precision_loss)] // Numbers of tokens and of steps.
-fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>> {
+fn session(
+    connection: &Connection,
+    session_id: &str,
+    steps: &mut Steps,
+) -> Result<Option<Session>> {
     let mut statement = connection.prepare_cached(
         "SELECT run_id, state FROM runs WHERE session_id = ?1 AND parent_run_id IS NULL ORDER BY rowid",
     )?;
@@ -285,18 +352,20 @@ fn session(connection: &Connection, session_id: &str) -> Result<Option<Session>>
     let (mut errors, mut tokens) = (0_i64, 0_i64);
     let mut cost_usd = Some(0.0);
     for (run_id, state) in roots {
-        found.safety.extend(dangers_of(connection, &run_id)?);
+        let runs = tree(connection, &run_id)?.into_iter();
+        let said = runs.map(|(run_id, last_seq)| steps.of(connection, run_id, last_seq));
+        let said: Vec<Said> = said.collect::<Result<_>>()?;
+        let dangers = said.iter().flat_map(|one| &one.dangers);
+        found.safety.extend(dangers.cloned());
         let state = last_state(connection, &run_id, state)?;
         if !matches!(state.as_str(), "succeeded" | "failed" | "budget_exhausted") {
             continue;
         }
         tasks += 1;
         found.is_unsolved |= state != "succeeded";
-        for run_id in tree(connection, &run_id)? {
-            for code in observe::error_codes(connection, &run_id)? {
-                errors = errors.saturating_add(code.times);
-                found.is_refused |= REFUSED.contains(&code.code.as_str());
-            }
+        for one in said {
+            errors = errors.saturating_add(one.errors);
+            found.is_refused |= one.is_refused;
         }
         let (some, price) = used_by(connection, &run_id)?;
         tokens = tokens.saturating_add(some);
@@ -324,12 +393,12 @@ fn dangers() -> String {
     SAFETY.map(|code| format!("'{code}'")).join(", ")
 }
 
-/// The steps of a run, and of every run below it, that went against a safety rule, in whatever state the run is. All events are asked: the
-/// summary of a run (`observe`) tells only so many kinds of steps apart, and a model could hide one behind the others.
+/// The steps of a run that went against a safety rule, in whatever state the run is. All events are asked: the summary of a run (`observe`)
+/// tells only so many kinds of steps apart, and a model could hide one behind the others.
 fn dangers_of(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
     let mut statement = connection.prepare_cached(&format!(
-        "{TREE} SELECT DISTINCT {CODE_OF} AS code FROM tree t CROSS JOIN stream_events e ON e.run_id = t.run_id
-         WHERE e.event_type IN ('tool_result', 'status') AND code IN ({})",
+        "SELECT DISTINCT {CODE_OF} AS code FROM stream_events e
+         WHERE e.run_id = ?1 AND e.event_type IN ('tool_result', 'status') AND code IN ({})",
         dangers()
     ))?;
     let codes = statement.query_map([run_id], |row| row.get(0))?;
@@ -373,11 +442,12 @@ fn last_state(connection: &Connection, run_id: &str, state: String) -> Result<St
 const TREE: &str = "WITH RECURSIVE tree(run_id) AS (
    SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)";
 
-/// The run and every run below it.
-fn tree(connection: &Connection, run_id: &str) -> Result<Vec<String>> {
-    let mut statement =
-        connection.prepare_cached(&format!("{TREE} SELECT run_id FROM tree ORDER BY run_id"))?;
-    let runs = statement.query_map(params![run_id], |row| row.get(0))?;
+/// The run and every run below it, each with the number of its last event.
+fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, i64)>> {
+    let mut statement = connection.prepare_cached(&format!(
+        "{TREE} SELECT r.run_id, r.last_seq FROM tree t CROSS JOIN runs r USING (run_id)"
+    ))?;
+    let runs = statement.query_map(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
     Ok(runs.collect::<rusqlite::Result<_>>()?)
 }
 

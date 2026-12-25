@@ -1,0 +1,41 @@
+{
+  "organ_id": "memory-context-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο μνήμης με δύο θέσεις, το προφίλ και το έργο (template: a memory slot with a checked write)",
+  "kind": "memory_context",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    },
+    {
+      "permission": "memory_read",
+      "scopes": ["."]
+    }
+  ],
+  "prompt_cost_tokens": 272,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Αφαίρεση των θέσεων της μνήμης", "Διαγραφή του φακέλου της μνήμης"],
+  "files": []
+}
