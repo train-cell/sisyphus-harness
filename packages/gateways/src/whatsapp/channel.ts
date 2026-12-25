@@ -516,15 +516,26 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    * One text part of an answer. Its sound goes out first when the chat's choice and the voice say so, and its text follows unless the choice
    * is sound only. A sound that is not sent, or a voice that is off or fails, leaves the text to come: the text is never lost for the sound.
    */
+  /** The summary that is spoken for a text: its first line that has words in it. */
+  const summaryOf = (words: string): string => {
+    const first = words.split("\n").find((line) => line.trim() !== "");
+    return first === undefined ? words : first.trim();
+  };
+
   const sendPart = async (message: OutboundMessage, index: number): Promise<DeliveryResult> => {
     const mode = modes.of(message.chat_id);
     const cameAsVoice = message.reply_to !== undefined && heardIds.has(message.reply_to);
     const choice = answerMode(mode, cameAsVoice);
     if (hearer === undefined || choice === "text" || plainKeys.has(message.idempotency_key))
       return transport.send(message, index);
-    // The marker of a text reply is not spoken: the words are the answer.
+    // The marker of a text reply is not spoken: the words are the answer. With `both` only the summary, the first line, is spoken; the
+    // text that follows it has all of the answer, so what cannot be heard (a diff, the counts, the command) is still read.
     const words = (message.parts[index] ?? "").replace(new RegExp(`^${REPLY_PREFIX}`, "u"), "");
-    const reply = await hearer.reply(words, mode, cameAsVoice);
+    const reply = await hearer.reply(
+      choice === "both" ? summaryOf(words) : words,
+      mode,
+      cameAsVoice,
+    );
     if (reply.note !== undefined)
       note({ what: "answer_failed", code: "ERR_VOICE_OUT", detail: reply.note });
     if (reply.sound === undefined) return transport.send(message, index);

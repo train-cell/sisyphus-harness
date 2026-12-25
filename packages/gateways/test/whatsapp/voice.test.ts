@@ -262,7 +262,7 @@ describe("voice", () => {
     await expect
       .poll(() => texts())
       .toContain(
-        `${REPLY_PREFIX}Answers: always with sound.\n${say("voice_sound_not_sent", "en")}`,
+        `${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.\n${say("voice_sound_not_sent", "en")}`,
       );
     channel.push(from("/voice text"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always text.`);
@@ -278,7 +278,9 @@ describe("voice out", () => {
   it("/voice audio: the answer to a typed text comes as sound, and its text is not sent", async () => {
     await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
     channel.push(from("/voice audio"));
-    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
     channel.push(from("hello there"));
     await expect.poll(() => sounds()).toEqual([`sound:${answerOf("hello there")}`]);
     expect(channel.sounds()[0]?.mimetype).toBe("audio/ogg; codecs=opus");
@@ -300,7 +302,7 @@ describe("voice out", () => {
     await expect
       .poll(() => texts())
       .toContain(
-        `${REPLY_PREFIX}Answers: always with sound.\n${say("voice_sound_not_sent", "en")}`,
+        `${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.\n${say("voice_sound_not_sent", "en")}`,
       );
     channel.push(from("hello there"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
@@ -310,7 +312,9 @@ describe("voice out", () => {
   it("when the speech program fails, the answer comes as text, and no sound is sent", async () => {
     await start({ STAND_IN_TEXT: "unused", STAND_IN_SAY: "fail" }, ["hear", "speak"]);
     channel.push(from("/voice audio"));
-    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
     channel.push(from("hello there"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
     expect(heardLines().filter((line) => line.startsWith("say "))).toHaveLength(1);
@@ -321,7 +325,9 @@ describe("voice out", () => {
     await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
     channel.refuseSounds(true);
     channel.push(from("/voice audio"));
-    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
     channel.push(from("hello there"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("hello there")}`);
     expect(channel.sounds()).toEqual([]);
@@ -330,13 +336,28 @@ describe("voice out", () => {
   it("the sound is gone from the temporary folder after its turn", async () => {
     await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
     channel.push(from("/voice audio"));
-    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}Answers: always with sound.`);
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
     channel.push(from("hello there"));
     await expect.poll(() => sounds()).toHaveLength(1);
     await expect.poll(() => tmpFiles()).toEqual([]);
   });
 
-  it("in auto, a spoken question is answered as sound, its echo stays text, and a typed one is answered as text", async () => {
+  it("with both, the sound speaks the first line of the answer, and the text carries all of it", async () => {
+    await start({ STAND_IN_TEXT: "first part\nsecond part", STAND_IN_LANGUAGE: "en" }, [
+      "hear",
+      "speak",
+    ]);
+    channel.push(voiceFrom());
+    await expect.poll(() => sounds()).toEqual([`sound:${answerOf("first part")}`]);
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}${answerOf("first part\nsecond part")}`);
+    expect(sounds()).toHaveLength(1);
+  });
+
+  it("in auto, a spoken question is answered with sound and then text, its echo stays text, and a typed one is answered as text", async () => {
     await start({ STAND_IN_TEXT: "what is the status", STAND_IN_LANGUAGE: "en" }, [
       "hear",
       "speak",
@@ -344,7 +365,7 @@ describe("voice out", () => {
     channel.push(voiceFrom());
     await expect.poll(() => sounds()).toEqual([`sound:${answerOf("what is the status")}`]);
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}I heard: “what is the status”`);
-    expect(texts()).not.toContain(`${REPLY_PREFIX}${answerOf("what is the status")}`);
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("what is the status")}`);
     channel.push(from("and now typed"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("and now typed")}`);
     expect(sounds()).toHaveLength(1);
