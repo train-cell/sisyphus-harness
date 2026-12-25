@@ -44,8 +44,9 @@ buttons. Which runs stand there is kept in this browser and nowhere else.
 
 **Comments.** Press the number of a line, in a change, in a file, in the source of a preview or in an answer of the agent (its plan, for example:
 "Comment on its lines"), and write what should happen there. With the keyboard: `Tab` reaches the numbers, the arrows go from line to line, `Enter`
-opens the field and `Ctrl+Enter` keeps the comment. The comments wait in this window until you send them. Then they are one instruction with the
-file, the line, the line itself and your words. A run at work gets it after the step that it does, an ended one goes on with a new run in the same
+opens the field and `Ctrl+Enter` keeps the comment. While you write, the lines stay as they are, also when the file changes. The comments wait in
+this window until you send them. Then they are one instruction with the file, the line, the line itself and your words. Signs that nobody sees are
+written out in it (`⟨U+200B⟩`), so a file cannot say anything in your name. A run at work gets it after the step that it does, an ended one goes on with a new run in the same
 session, and comments on the files of the project become the goal of a new task.
 
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
@@ -56,6 +57,7 @@ what background work waits for. It asks only while it is open.
 - Begin a run in the four modes, open a run by its ID, and see which runs wait for an answer.
 - Follow a run from its first event. The page keeps to the end while you are there, and stays where you read when you go up.
 - Stand in many windows at once. Each one follows its run over one WebSocket, up to 16 of one browser, and says so when there are more.
+- Keep what you have typed and not sent, also in another tab, another pane or a narrower window. Closing the page forgets it.
 - Say what it does not know. When no answer comes within 30 seconds (60 for a new run and for the changes), a yes, a stop or a new run is
   shown as uncertain, never as done or refused, and can be sent again without doing it twice.
 - Read the changes since the commit of the run, with the files that the run wrote apart from those of anybody else, the checks with their
@@ -165,5 +167,5 @@ PAGE_PICTURES=/some/folder pnpm exec playwright test -c apps/web/playwright.conf
 their own and answer as a recorded model, so they need no network. `scripts/check.sh --full` runs them as the step `test-browser`.
 
 The messages between both sides are the types in `packages/bff/src/wire.ts`. The page has three places for what it knows: TanStack Query
-for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`) and the comments
-that are not sent yet (`src/preview/comments.ts`).
+for what the server says, one reducer (`src/run/timeline.ts`) for the events of a run, and small stores for what only this browser knows: the look (`src/ui/layout.ts`), the panes (`src/studio/work/split-store.ts`), the comments
+that are not sent yet (`src/preview/comments.ts`) and the words that stand in a field (`src/ui/draft.ts`).

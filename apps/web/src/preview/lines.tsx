@@ -11,9 +11,17 @@ import {
   useRef,
   useState,
 } from "react";
+import { useDraft } from "../ui/draft.ts";
 import { Icon } from "../ui/icons.tsx";
 import { Button } from "../ui/parts.tsx";
-import { type Comment, type Place, useAllComments, useComments } from "./comments.ts";
+import {
+  type Comment,
+  type Place,
+  placeOf,
+  seenOf,
+  useAllComments,
+  useComments,
+} from "./comments.ts";
 import { usePreviewWords } from "./words.ts";
 
 /** What the comments are about, or null where nobody can comment. */
@@ -65,6 +73,7 @@ export function LineNumber({ line, isBefore = false, isFirst, isOpen, onOpen }: 
     <button
       type="button"
       data-line={line}
+      data-before={isBefore}
       tabIndex={isFirst ? 0 : -1}
       aria-label={words.line(line, isBefore)}
       title={words.line(line, isBefore)}
@@ -103,7 +112,20 @@ export function LineComments({
       <td colSpan={columns} className="border-y border-amber p-3 font-sans whitespace-normal">
         <div className="sticky start-3 max-w-prose space-y-3">
           {mine.map((comment) => (
-            <Written key={comment.id} topic={topic} comment={comment} />
+            <Written
+              key={comment.id}
+              topic={topic}
+              comment={comment}
+              now={place}
+              onDrop={(button) =>
+                button
+                  .closest("table")
+                  ?.querySelector<HTMLElement>(
+                    `[data-line="${place.line}"][data-before="${place.isBefore}"]`,
+                  )
+                  ?.focus()
+              }
+            />
           ))}
           {isOpen && <Writing topic={topic} place={place} onClose={onClose} />}
         </div>
@@ -112,21 +134,39 @@ export function LineComments({
   );
 }
 
-export function Written({ topic, comment }: { topic: string; comment: Comment }) {
+interface WrittenProps {
+  readonly topic: string;
+  readonly comment: Comment;
+  /** The line under which it stands. The comment was perhaps written when another text stood there, and then it shows its own. */
+  readonly now?: Place;
+  /** The button goes away with the comment, and the focus needs another place. */
+  readonly onDrop: (button: HTMLElement) => void;
+}
+
+export function Written({ topic, comment, now, onDrop }: WrittenProps) {
   const words = usePreviewWords();
   const drop = useAllComments((all) => all.drop);
+  const seen = seenOf(comment);
   return (
     <div className="flex items-start gap-3">
       <Icon sign="text" className="mt-1 text-amber" />
       <div className="min-w-0 flex-1">
         <p className="text-sm text-muted">{words.mine}</p>
+        {seen !== "" && (now === undefined || seenOf(now) !== seen) && (
+          <p className="line-clamp-2 font-mono text-sm text-secondary [overflow-wrap:anywhere]">
+            {seen}
+          </p>
+        )}
         <p className="whitespace-pre-wrap">{comment.text}</p>
       </div>
       <Button
         isSmall
         look="quiet"
-        aria-label={`${words.drop}: ${words.at(comment.called ?? comment.path, comment.line, comment.isBefore)}`}
-        onClick={() => drop(topic, new Set([comment.id]))}
+        aria-label={`${words.drop}: ${placeOf(comment, words)}`}
+        onClick={({ currentTarget }) => {
+          onDrop(currentTarget);
+          drop(topic, new Set([comment.id]));
+        }}
       >
         {words.drop}
       </Button>
@@ -137,7 +177,8 @@ export function Written({ topic, comment }: { topic: string; comment: Comment })
 function Writing({ topic, place, onClose }: { topic: string; place: Place; onClose: () => void }) {
   const words = usePreviewWords();
   const add = useAllComments((all) => all.add);
-  const [text, setText] = useState("");
+  const { path, line, isBefore } = place;
+  const { text, write } = useDraft(`comment ${topic} ${path} ${isBefore} ${line}`);
   const [isEmpty, setEmpty] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   useEffect(() => field.current?.focus(), []);
@@ -149,6 +190,10 @@ function Writing({ topic, place, onClose }: { topic: string; place: Place; onClo
       return;
     }
     add(topic, place, text);
+    leave();
+  };
+  const leave = () => {
+    write("");
     onClose();
   };
   return (
@@ -163,7 +208,7 @@ function Writing({ topic, place, onClose }: { topic: string; place: Place; onClo
         maxLength={4_000}
         value={text}
         onChange={(event) => {
-          setText(event.target.value);
+          write(event.target.value);
           setEmpty(false);
         }}
         onKeyDown={(event) => {
@@ -181,7 +226,7 @@ function Writing({ topic, place, onClose }: { topic: string; place: Place; onClo
         <Button isSmall look="main" onClick={keep}>
           {words.keep}
         </Button>
-        <Button isSmall onClick={onClose}>
+        <Button isSmall onClick={leave}>
           {words.leave}
         </Button>
       </div>
@@ -191,6 +236,7 @@ function Writing({ topic, place, onClose }: { topic: string; place: Place; onClo
 
 /** Which line of a table has its field open. The number gets the focus back when the field closes. */
 export function useOpenLine(): {
+  readonly isAny: boolean;
   readonly isOpen: (line: number | null, isBefore: boolean) => boolean;
   readonly toggle: (line: number | null, isBefore: boolean) => void;
   readonly close: () => void;
@@ -200,6 +246,7 @@ export function useOpenLine(): {
   const keyOf = (line: number | null, isBefore: boolean) =>
     `${isBefore ? "before" : "now"} ${line}`;
   return {
+    isAny: open !== null,
     isOpen: (line, isBefore) => line !== null && open === keyOf(line, isBefore),
     toggle: (line, isBefore) => {
       const key = keyOf(line, isBefore);
@@ -212,4 +259,11 @@ export function useOpenLine(): {
       from.current?.focus();
     },
   };
+}
+
+/** While somebody writes about a line, the lines stay as they were when they began. The newer ones come when the field is closed. */
+export function useStill<T>(value: T, isHeld: boolean): T {
+  const [still, setStill] = useState(value);
+  if (!isHeld && still !== value) setStill(value);
+  return isHeld ? still : value;
 }

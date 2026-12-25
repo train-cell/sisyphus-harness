@@ -5,7 +5,7 @@ import { exposedInText } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { Code } from "./code.tsx";
 import { useColors, useSeen } from "./colors.ts";
-import { LineComments, LineNumber, onLineKeys, useOpenLine } from "./lines.tsx";
+import { LineComments, LineNumber, onLineKeys, useOpenLine, useStill } from "./lines.tsx";
 import { usePreviewWords } from "./words.ts";
 
 export interface TextProps {
@@ -20,13 +20,15 @@ export interface TextProps {
 
 const FIRST_LINES = 500;
 
-export function LinedText({ name, text, path, called }: TextProps) {
+export function LinedText({ name, path, called, ...given }: TextProps) {
   const words = usePreviewWords();
   const all = useWords();
   const open = useOpenLine();
+  const text = useStill(given.text, open.isAny);
   const [most, setMost] = useState(FIRST_LINES);
   const lines = useMemo(() => {
-    const found = text.split(/\r\n|\r|\n/);
+    // The tools of the agent count like this, and a comment names the number.
+    const found = text.split("\n").map((line) => line.replace(/\r$/, ""));
     // The end of the last line is no line of its own.
     if (found.at(-1) === "") found.pop();
     return found;

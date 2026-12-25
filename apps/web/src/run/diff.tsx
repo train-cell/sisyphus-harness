@@ -4,7 +4,7 @@ import { Fragment, useMemo, useRef } from "react";
 import { Code } from "../preview/code.tsx";
 import { type Pieces, useColors, useSeen } from "../preview/colors.ts";
 import type { Place } from "../preview/comments.ts";
-import { LineComments, LineNumber, onLineKeys, useOpenLine } from "../preview/lines.tsx";
+import { LineComments, LineNumber, onLineKeys, useOpenLine, useStill } from "../preview/lines.tsx";
 import { exposedInText } from "../ui/text.ts";
 import { useWords } from "../words/index.ts";
 import { pairsOf } from "./diff-rows.ts";
@@ -63,11 +63,12 @@ function useDiffColors(
   return (line) => found.get(line);
 }
 
-export function Diff({ path, name, lines, isSplit }: DiffProps) {
+export function Diff({ path, name, isSplit, ...given }: DiffProps) {
   const words = useWords();
   const table = useRef<HTMLTableElement>(null);
-  const colorsOf = useDiffColors(path, lines, useSeen(table));
   const open = useOpenLine();
+  const lines = useStill(given.lines, open.isAny);
+  const colorsOf = useDiffColors(path, lines, useSeen(table));
   const pairs = useMemo(() => (isSplit ? pairsOf(lines) : []), [isSplit, lines]);
   const first = lines.find(({ sign }) => sign !== "~") ?? null;
   const placeOf = (line: DiffLine): Place => ({

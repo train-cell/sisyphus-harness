@@ -142,12 +142,14 @@ function Pane({ pane: { key, runId }, name, runs, projects, isBox, isNew }: Pane
     document.querySelector<HTMLElement>("#content")?.focus();
   };
   const onRun = (next: string) => put(key, next);
-  if (runId === null) return <Choose {...{ name, runs, projects, isBox, isNew, onRun, onClose }} />;
+  if (runId === null)
+    return <Choose {...{ pane: key, name, runs, projects, isBox, isNew, onRun, onClose }} />;
   return <RunPane key={runId} {...{ runId, runs: runs ?? [], isBox, onRun, onClose }} />;
 }
 
 /** A pane where nothing stands yet. */
 function Choose({
+  pane,
   name,
   runs: all,
   projects,
@@ -155,12 +157,16 @@ function Choose({
   isNew,
   onRun,
   onClose,
-}: Omit<PaneOfProps, "pane"> & { onRun: (runId: string) => void; onClose: () => void }) {
+}: Omit<PaneOfProps, "pane"> & {
+  /** Its key. */
+  pane: number;
+  onRun: (runId: string) => void;
+  onClose: () => void;
+}) {
   const { split } = useWorkWords();
   const { project } = useSigned();
   const words = useWords();
   const { panes } = useWorkspaceSplitStore();
-  const [goal, setGoal] = useState("");
   const runs = all ?? [];
   const isShown = ({ run_id }: Listed) => panes.some(({ runId }) => runId === run_id);
   const left = runs.filter((run) => isOwn(run) && !isShown(run));
@@ -203,8 +209,7 @@ function Choose({
           {/* Where another run already writes, a copy of its own keeps the two apart. */}
           {all !== undefined && (
             <Begin
-              goal={goal}
-              onGoal={setGoal}
+              draft={`pane ${pane}`}
               onBegun={onRun}
               first={isBusyHere ? "worktree" : "ask"}
               rows={3}

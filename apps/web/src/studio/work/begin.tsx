@@ -5,48 +5,47 @@ import { useChange } from "../../api/change.ts";
 import { LONG_MS } from "../../api/client.ts";
 import { useSigned } from "../../api/session.ts";
 import { Outcome } from "../../ui/consequence.tsx";
+import { useDraft } from "../../ui/draft.ts";
 import { Button, Notice } from "../../ui/parts.tsx";
 import { useWords } from "../../words/index.ts";
 
 interface BeginProps {
-  readonly goal: string;
-  readonly onGoal: (goal: string) => void;
+  /** Where the goal is kept while the person writes it. */
+  readonly draft: string;
   readonly onBegun: (runId: string) => void;
   /** What stands chosen at first. Beside another run that writes, it is a copy of its own. */
   readonly first?: RunMode;
   readonly rows?: number;
 }
 
-export function Begin({ goal, onGoal, onBegun, first = "ask", rows = 6 }: BeginProps) {
+export function Begin({ draft, onBegun, first = "ask", rows = 6 }: BeginProps) {
   const words = useWords();
   const { project } = useSigned();
+  const { text: goal, write, sent } = useDraft(draft);
   const id = useId();
   const [mode, setMode] = useState<RunMode>(first);
   const [isEmpty, setEmpty] = useState(false);
   const field = useRef<HTMLTextAreaElement>(null);
   const { state, send } = useChange<{ goal: string; mode: RunMode }, Begun>({
     ...{ method: "POST", path: "/runs", touches: ["/runs"], within: LONG_MS },
-    onDone: ({ run_id }) => {
-      onGoal("");
-      onBegun(run_id);
-    },
+    onDone: ({ run_id }) => onBegun(run_id),
   });
   const isBusy = state.at === "sending";
 
-  const begin = (event: FormEvent) => {
+  const begin = async (event: FormEvent) => {
     event.preventDefault();
     if (goal.trim() === "") {
       setEmpty(true);
       field.current?.focus();
       return;
     }
-    void send({ goal, mode });
+    if (await send({ goal, mode })) sent(goal);
   };
 
   if (project === null)
     return <p className="max-w-prose text-secondary">{words.start.noProject}</p>;
   return (
-    <form noValidate onSubmit={begin} className="space-y-5">
+    <form noValidate onSubmit={(event) => void begin(event)} className="space-y-5">
       <div className="space-y-1.5">
         <label htmlFor={`${id}-goal`} className="block font-medium">
           {words.start.goal}
@@ -57,7 +56,7 @@ export function Begin({ goal, onGoal, onBegun, first = "ask", rows = 6 }: BeginP
           rows={rows}
           value={goal}
           onChange={(event) => {
-            onGoal(event.target.value);
+            write(event.target.value);
             setEmpty(false);
           }}
           aria-invalid={isEmpty}

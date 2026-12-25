@@ -4,6 +4,7 @@ import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "rea
 import { useChange } from "../api/change.ts";
 import { LONG_MS } from "../api/client.ts";
 import { Outcome } from "../ui/consequence.tsx";
+import { useDraft } from "../ui/draft.ts";
 import { Button } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
 
@@ -20,27 +21,23 @@ export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps)
   const { say: words } = useWords();
   const id = useId();
   const field = useRef<HTMLTextAreaElement>(null);
-  const [text, setText] = useState("");
+  const { text, write, sent } = useDraft(`say ${sessionId}`);
   const [isEmpty, setEmpty] = useState(false);
   /** Where the last words went. The run can end in the meantime, and their answer still belongs to their way. */
   const [way, setWay] = useState<"steer" | "message">("steer");
   const at = `/sessions/${encodeURIComponent(sessionId)}`;
   const steer = useChange<{ text: string }>({
     ...{ method: "POST", path: `${at}/steer`, touches: ["/runs"] },
-    onDone: () => setText(""),
   });
   const message = useChange<{ text: string }, Begun>({
     ...{ method: "POST", path: `${at}/messages`, touches: ["/runs"], within: LONG_MS },
-    onDone: ({ run_id }) => {
-      setText("");
-      onBegun(run_id);
-    },
+    onDone: ({ run_id }) => onBegun(run_id),
   });
   const { state } = way === "steer" ? steer : message;
   const isBusy = state.at === "sending";
   const name = isAtWork ? words.toRun : words.toSession;
 
-  const send = (event?: FormEvent) => {
+  const send = async (event?: FormEvent) => {
     event?.preventDefault();
     if (isBusy) return;
     if (text.trim() === "") {
@@ -49,16 +46,20 @@ export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps)
       return;
     }
     setWay(isAtWork ? "steer" : "message");
-    void (isAtWork ? steer : message).send({ text });
+    if (await (isAtWork ? steer : message).send({ text })) sent(text);
   };
   const onKeyDown = (event: KeyboardEvent) => {
     if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
     event.preventDefault();
-    send();
+    void send();
   };
 
   return (
-    <form noValidate onSubmit={send} className="space-y-1.5 border-t border-subtle py-3">
+    <form
+      noValidate
+      onSubmit={(event) => void send(event)}
+      className="space-y-1.5 border-t border-subtle py-3"
+    >
       <label htmlFor={id} className={isShort ? "sr-only" : "block text-sm font-medium"}>
         {name}
       </label>
@@ -70,7 +71,7 @@ export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps)
           placeholder={isShort ? name : undefined}
           value={text}
           onChange={(event) => {
-            setText(event.target.value);
+            write(event.target.value);
             setEmpty(false);
             if (state.at === "done") (way === "steer" ? steer : message).reset();
           }}

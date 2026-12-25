@@ -8,11 +8,11 @@ import { useOpenApprovals } from "../../api/approvals.ts";
 import { isSignedOut } from "../../api/client.ts";
 import { useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
-import { useTask } from "../../preview/task.ts";
 import { endOf, proofOf } from "../../run/proof.ts";
 import { folderOf } from "../../run/record.ts";
 import { Trouble } from "../../run/trouble.tsx";
 import { go, isRunId, linkTo, runPath } from "../../ui/address.ts";
+import { TASK } from "../../ui/draft.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
@@ -134,10 +134,9 @@ function Proof({ runs }: { runs: readonly Listed[] }) {
 
 function Next() {
   const words = useWords();
-  const { goal, write } = useTask();
   return (
     <Part title={words.start.title}>
-      <Begin goal={goal} onGoal={write} onBegun={(runId) => go(runPath(runId))} />
+      <Begin draft={TASK} onBegun={(runId) => go(runPath(runId))} />
     </Part>
   );
 }

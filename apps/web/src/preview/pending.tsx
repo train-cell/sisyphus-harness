@@ -1,14 +1,14 @@
 /** The comments that wait, and where they go: into the run that works, into the next run of its session, or into a new task. */
 import type { Begun } from "@harness/bff/wire";
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { useChange } from "../api/change.ts";
 import { LONG_MS } from "../api/client.ts";
 import { go, runPath } from "../ui/address.ts";
 import { Outcome } from "../ui/consequence.tsx";
+import { TASK, useDraft } from "../ui/draft.ts";
 import { Button, LinkButton, State } from "../ui/parts.tsx";
-import { instructionOf, useAllComments, useComments } from "./comments.ts";
+import { instructionOf, placeOf, useAllComments, useComments } from "./comments.ts";
 import { Written } from "./lines.tsx";
-import { useTask } from "./task.ts";
 import { usePreviewWords } from "./words.ts";
 
 /** The comments on the files and the answers of a run. `isAtWork`: it still reads what a person sends. */
@@ -33,9 +33,16 @@ export function PendingForRun({ sessionId, isAtWork }: { sessionId: string; isAt
     if (await next.send({ text: instructionOf(comments, words) })) drop(sessionId, ids);
   };
 
+  /** The button goes away with the comments, so the focus goes to the words that say how it went. */
+  const said = useRef<HTMLDivElement>(null);
+  const isSent = sent.state.at === "done";
+  useEffect(() => {
+    if (isSent) said.current?.focus();
+  }, [isSent]);
+
   if (comments.length === 0)
     return (
-      <div role="status" className="empty:hidden">
+      <div ref={said} role="status" tabIndex={-1} className="empty:hidden">
         {steer.state.at === "done" && way === "steer" && (
           <State sign="check" tone="good">
             {words.steered}
@@ -69,7 +76,7 @@ export function PendingForTask({ projectId }: { projectId: string }) {
   const words = usePreviewWords();
   const comments = useComments(projectId);
   const drop = useAllComments((all) => all.drop);
-  const write = useTask(({ write }) => write);
+  const goal = useDraft(TASK);
   if (comments.length === 0) return null;
   return (
     <Pending topic={projectId}>
@@ -77,7 +84,9 @@ export function PendingForTask({ projectId }: { projectId: string }) {
       <Button
         look="main"
         onClick={() => {
-          write(instructionOf(comments, words));
+          // What the person has written there already stays.
+          const before = goal.text.trimEnd();
+          goal.write(`${before === "" ? "" : `${before}\n\n`}${instructionOf(comments, words)}`);
           drop(projectId, new Set(comments.map(({ id }) => id)));
           go("/");
         }}
@@ -91,19 +100,22 @@ export function PendingForTask({ projectId }: { projectId: string }) {
 function Pending({ topic, children }: { topic: string; children: React.ReactNode }) {
   const words = usePreviewWords();
   const comments = useComments(topic);
+  const title = useRef<HTMLParagraphElement>(null);
+  const onDrop = () =>
+    (comments.length > 1 ? title.current : document.getElementById("content"))?.focus();
   return (
     <section
       aria-label={words.waiting(comments.length)}
       className="space-y-3 rounded-md border border-amber bg-surface p-4"
     >
-      <p className="font-medium">{words.waiting(comments.length)}</p>
+      <p ref={title} tabIndex={-1} className="font-medium">
+        {words.waiting(comments.length)}
+      </p>
       <ul className="space-y-3">
         {comments.map((comment) => (
           <li key={comment.id}>
-            <p className="font-mono text-sm text-secondary">
-              {words.at(comment.called ?? comment.path, comment.line, comment.isBefore)}
-            </p>
-            <Written topic={topic} comment={comment} />
+            <p className="font-mono text-sm text-secondary">{placeOf(comment, words)}</p>
+            <Written topic={topic} comment={comment} onDrop={onDrop} />
           </li>
         ))}
       </ul>
