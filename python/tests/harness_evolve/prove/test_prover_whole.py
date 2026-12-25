@@ -53,6 +53,13 @@ def asks_the_critic(bench: Bench, model: PlayedModel, experiment_id: str) -> Non
     assert done.returncode == 0, done.stderr + done.stdout
 
 
+def tokens_of_the_trials(bench: Bench) -> list[int]:
+    """What the only trial has cost in its account, and in the month."""
+    told = bench.desk.system.call("promotion.accounts", {"limit": 10})
+    [account] = told["accounts"]
+    return [account["cost"]["tokens"], told["last_30_days"]["spent"]["tokens"]]
+
+
 def critic_check(said: Json) -> Json:
     [found] = [one for one in said["decision"]["checks"] if one["check"] == "critic"]
     return dict(found)
@@ -85,11 +92,18 @@ def test_a_cure_without_enough_open_tasks_uses_up_nothing_unseen(
     # The owner has stored a word that stands in both versions. A model does not get it.
     template = str(CAREFUL["template_id"])
     bench.desk.owner.call("trust.secret_set", {"name": "a.word", "value": template})
+    before = tokens_of_the_trials(bench)
     with played_model() as model:
         verdict = {"may_be_used": True, "why": "δεν βρήκα κάτι"}
         model.answer = "I found nothing.\n" + json.dumps({"A": verdict, "B": verdict})
         asks_the_critic(bench, model, trial["experiment_id"])
         [asked] = model.asked
+    # Its trial pays for it, once, in the account and in the month (plan §10.5).
+    after = tokens_of_the_trials(bench)
+    assert [now - then for now, then in zip(after, before, strict=True)] == [440, 440]
+    runs = bench.desk.system.call("run.list", {})["runs"]
+    [critic] = [run for run in runs if run["project_id"] == "change-critic"]
+    assert critic["origin_id"] == "evolve_trial"
     question = json.dumps(asked["messages"], ensure_ascii=False)
     assert "Two versions of the same part" in question
     assert '\\"trigger_ratio\\":0.9' in question

@@ -4,7 +4,7 @@
 use super::rollouts::{DAY, Day, GOOD, PILOT, World};
 use super::runs::{RUN, SESSION};
 use harness_ledger::budget::{self, Reservation};
-use harness_ledger::evolution::accounts::{self, Accounts, Saving};
+use harness_ledger::evolution::accounts::{self, Account, Accounts, Saving};
 use harness_ledger::evolution::proposals::NewProposal;
 use harness_ledger::evolution::rollout;
 use harness_ledger::trials::{self, NewTrial};
@@ -27,6 +27,13 @@ impl Books {
 
     pub fn read(&self) -> Accounts {
         accounts::read(&self.0.ledger, 200).unwrap()
+    }
+
+    /// The account of the trial of this change.
+    pub fn account_of(&self, candidate_id: &str) -> Account {
+        let mut all = self.read().accounts.into_iter();
+        all.find(|one| one.candidate_id.as_deref() == Some(candidate_id))
+            .expect("a trial with this change")
     }
 
     /// Looks at the month, as before each trial.
@@ -128,7 +135,7 @@ impl Books {
         edit: impl FnOnce(&mut NewProposal),
     ) -> i64 {
         let with_it = self.in_canary(id, artifact, each, edit);
-        self.into_use(id, artifact);
+        self.comes_into_use(id, artifact);
         with_it
     }
 
@@ -158,7 +165,7 @@ impl Books {
         with_it
     }
 
-    pub fn into_use(&self, id: &str, artifact: &str) {
+    pub fn comes_into_use(&self, id: &str, artifact: &str) {
         let world = &self.0;
         world.look(id);
         let base = world.candidate(id).baseline_sha256;

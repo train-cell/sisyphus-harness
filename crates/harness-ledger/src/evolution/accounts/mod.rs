@@ -7,6 +7,9 @@
 //!
 //! A change that repairs something wrong or unsafe does not have to pay for itself. It is shown, and the month does not count it.
 
+mod costs;
+
+use self::costs::{Bill, Costs, asked_by};
 use crate::clock::{utc_millis, utc_text};
 use crate::codec::{canonical, check_id, enum_of, from_stored, to_json};
 use crate::error::Result;
@@ -163,12 +166,12 @@ pub fn read(ledger: &Ledger, limit: i64) -> Result<Accounts> {
     let now_ms = ledger.now_ms();
     ledger.read(|connection| {
         let since_ms = counted_since(connection)?;
+        let mut costs = Costs::all(connection)?;
         Ok(Accounts {
-            accounts: newest(connection, limit)?,
-            last_30_days: month_on(connection, last_30_days(now_ms, since_ms))?,
-            since_last_costs: since_last_costs(connection, now_ms, since_ms)?,
-            judged_from: first_cost(connection, since_ms)?
-                .map(|first| utc_text(first.saturating_add(A_MONTH_MS))),
+            accounts: newest(connection, &mut costs, limit)?,
+            last_30_days: month_on(connection, &costs, last_30_days(now_ms, since_ms))?,
+            since_last_costs: since_last_costs(connection, &costs, now_ms, since_ms)?,
+            judged_from: judged_from(&costs, now_ms, since_ms).map(utc_text),
             pause: open_pause(connection)?,
         })
     })
@@ -183,11 +186,12 @@ pub fn judge(ledger: &Ledger) -> Result<Option<Pause>> {
 
 /// `judge`, in a transaction that the caller holds.
 pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> {
-    record_in(ledger, tx)?;
+    let mut costs = Costs::all(tx)?;
+    record(ledger, tx, &mut costs)?;
     let now_ms = ledger.now_ms();
     let since_ms = counted_since(tx)?;
-    let recent = month_on(tx, last_30_days(now_ms, since_ms))?;
-    let calendar = since_last_costs(tx, now_ms, since_ms)?;
+    let recent = month_on(tx, &costs, last_30_days(now_ms, since_ms))?;
+    let calendar = since_last_costs(tx, &costs, now_ms, since_ms)?;
     let is_red = |month: &Month| month.result < 0.0;
     if let Some(pause) = open_pause(tx)? {
         // Zero is not enough. Who never saves anything would otherwise spend every second month.
@@ -197,7 +201,7 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
         end_in(ledger, tx, "paid")?;
         return Ok(None);
     }
-    let is_time = first_cost(tx, since_ms)?.is_some_and(|first| now_ms - first >= A_MONTH_MS);
+    let is_time = judged_from(&costs, now_ms, since_ms).is_some_and(|from| now_ms >= from);
     // One good month does not make up for the other: who spends every 31 days never has the costs among the last 30.
     let Some(bad) = Some(recent).into_iter().chain(calendar).find(is_red) else {
         return Ok(None);
@@ -219,13 +223,19 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
 /// Writes into the record of each change what its trial has cost and what it has saved in the last 30 days (plan §10.5). What was only
 /// expected before the trial makes room for what was counted.
 pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
+    record(ledger, tx, &mut Costs::all(tx)?)
+}
+
+fn record(ledger: &Ledger, tx: &Transaction<'_>, costs: &mut Costs) -> Result<()> {
     let sql = "SELECT candidate_id, canary_at IS NOT NULL FROM evolution_candidates LEFT JOIN rollouts USING (candidate_id)";
     let mut statement = tx.prepare_cached(sql)?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
     let all: Vec<(String, bool)> = rows.collect::<rusqlite::Result<_>>()?;
     let month = last_30_days(ledger.now_ms(), 0);
     for (candidate_id, had_canary) in all {
-        record_cost_in(tx, &candidate_id)?;
+        if let Some(run_id) = asked_by(tx, &candidate_id)? {
+            keep_cost(tx, &candidate_id, costs.bill(&run_id, Some(&candidate_id)))?;
+        }
         if !had_canary {
             continue;
         }
@@ -245,18 +255,20 @@ pub fn record_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<()> {
     Ok(())
 }
 
-/// The cost of one trial, as soon as nothing is put aside for it any more. A trial that has asked nobody keeps the number that it came with.
+/// The cost of the trial of one change.
 pub fn record_cost_in(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
-    let sql = "SELECT t.run_id FROM evolution_candidates c JOIN trials t USING (trial_id) WHERE c.candidate_id = ?1";
-    let run_id: Option<String> = tx
-        .prepare_cached(sql)?
-        .query_row([candidate_id], |row| row.get(0))
-        .optional()?;
-    let Some(run_id) = run_id else {
+    let Some(run_id) = asked_by(tx, candidate_id)? else {
         return Ok(());
     };
-    let (cost, set_aside_tokens) = cost_of(tx, &run_id)?;
-    if cost == Spent::NOTHING || set_aside_tokens > 0 {
+    let bill = Costs::of_change(tx, &run_id)?.bill(&run_id, Some(candidate_id));
+    keep_cost(tx, candidate_id, bill)
+}
+
+/// Writes down what a trial has cost, as soon as nothing is put aside for it any more. One that has asked nobody keeps the number that it came
+/// with.
+fn keep_cost(tx: &Transaction<'_>, candidate_id: &str, bill: Bill) -> Result<()> {
+    let cost = bill.used;
+    if cost == Spent::NOTHING || bill.aside.tokens > 0 {
         return Ok(());
     }
     tx.execute(
@@ -339,66 +351,45 @@ fn month_begin(moment_ms: i64) -> i64 {
     first.unix_timestamp().saturating_mul(1000)
 }
 
-fn since_last_costs(connection: &Connection, now_ms: i64, since_ms: i64) -> Result<Option<Month>> {
-    let sql = format!(
-        "WITH RECURSIVE {EXEMPT} SELECT max(b.created_at) FROM {FOR_ITSELF} AND b.created_at >= ?1 AND b.created_at < ?2"
-    );
-    let last: Option<String> = connection.query_row(
-        &sql,
-        [utc_text(since_ms), utc_text(month_begin(now_ms))],
-        |row| row.get(0),
-    )?;
-    let Some(last_ms) = last.as_deref().and_then(utc_millis) else {
+/// From the beginning of the last month of the calendar in which something was used, and which is over.
+fn since_last_costs(
+    connection: &Connection,
+    costs: &Costs,
+    now_ms: i64,
+    since_ms: i64,
+) -> Result<Option<Month>> {
+    let begin_ms = month_begin(now_ms);
+    let before = costs.moments().flatten();
+    let Some(last_ms) = before.filter(|at| (since_ms..begin_ms).contains(at)).max() else {
         return Ok(None);
     };
     let window = Window {
         from_ms: month_begin(last_ms).max(since_ms),
         to_ms: now_ms.saturating_add(1),
     };
-    month_on(connection, window).map(Some)
+    month_on(connection, costs, window).map(Some)
 }
 
-/// The runs of trials that do not have to pay for themselves.
-const EXEMPT: &str = "exempt(run_id) AS (
-   SELECT t.run_id FROM trials t JOIN evolution_candidates c USING (trial_id) JOIN evolution_economics e USING (candidate_id)
-   WHERE e.exempt_reason IS NOT NULL
-   UNION SELECT r.run_id FROM runs r JOIN exempt x ON r.parent_run_id = x.run_id)";
-/// Money that the harness has spent for its own changes. What is only put aside is not spent.
-const FOR_ITSELF: &str = "budget_entries b JOIN run_origins o USING (run_id)
-   WHERE o.origin_id IN ('evolve_trial', 'growth_trial') AND b.kind IN ('settled', 'uncertain') AND b.run_id NOT IN (SELECT run_id FROM exempt)";
-const SUMS: &str =
-    "coalesce(sum(b.tokens), 0), coalesce(sum(b.cost_usd), 0.0), count(*) = count(b.cost_usd)";
-
-fn spent(row: &rusqlite::Row<'_>) -> rusqlite::Result<Spent> {
-    Ok(Spent {
-        tokens: row.get(0)?,
-        cost_usd: row.get(1)?,
-        is_cost_known: row.get(2)?,
-    })
+/// The first moment at which a month is judged: a month after the first cost that counts. `None` when nothing was spent.
+fn judged_from(costs: &Costs, now_ms: i64, since_ms: i64) -> Option<i64> {
+    let mut is_any = false;
+    let moments = costs.moments().inspect(|_| is_any = true).flatten();
+    // Whoever has made one while the clock was ahead has made it by now.
+    let first = moments.filter(|at| *at >= since_ms).min();
+    let first = first.map(|first| first.min(now_ms).saturating_add(A_MONTH_MS));
+    // When no date of them reads, nobody can say that it is too early.
+    first.or(is_any.then_some(now_ms))
 }
 
-/// When the harness has first spent something that counts.
-fn first_cost(connection: &Connection, since_ms: i64) -> Result<Option<i64>> {
-    let sql = format!(
-        "WITH RECURSIVE {EXEMPT} SELECT min(b.created_at) FROM {FOR_ITSELF} AND b.created_at >= ?1"
-    );
-    let first: Option<String> =
-        connection.query_row(&sql, [utc_text(since_ms)], |row| row.get(0))?;
-    Ok(first.as_deref().and_then(utc_millis))
-}
-
-fn month_on(connection: &Connection, window: Window) -> Result<Month> {
+fn month_on(connection: &Connection, costs: &Costs, window: Window) -> Result<Month> {
     let (from_utc, to_utc) = window.texts();
-    let sql = format!(
-        "WITH RECURSIVE {EXEMPT} SELECT {SUMS} FROM {FOR_ITSELF} AND b.created_at >= ?1 AND b.created_at < ?2"
-    );
-    let cost = connection.query_row(&sql, [&from_utc, &to_utc], spent)?;
+    let spent = costs.since(window.from_ms);
     let saved = saved_in(connection, window)?;
-    let (measure, result) = outcome(cost, saved);
+    let (measure, result) = outcome(spent, saved);
     Ok(Month {
         from_utc,
         to_utc,
-        spent: cost,
+        spent,
         saved,
         measure,
         result,
@@ -542,7 +533,7 @@ fn tasks_with(connection: &Connection, candidate_id: &str, window: Window) -> Re
 }
 
 /// The accounts of the newest trials.
-fn newest(connection: &Connection, limit: i64) -> Result<Vec<Account>> {
+fn newest(connection: &Connection, costs: &mut Costs, limit: i64) -> Result<Vec<Account>> {
     let mut statement = connection.prepare_cached(
         "SELECT t.trial_id, t.cluster_id, t.artifact_id, t.begun_at_ms, t.run_id, c.candidate_id, c.status, e.exempt_reason, w.approved_at IS NOT NULL
          FROM trials t LEFT JOIN evolution_candidates c USING (trial_id) LEFT JOIN evolution_economics e USING (candidate_id)
@@ -551,8 +542,8 @@ fn newest(connection: &Connection, limit: i64) -> Result<Vec<Account>> {
     let mut rows = statement.query([limit])?;
     let mut found = Vec::new();
     while let Some(row) = rows.next()? {
-        let (cost, set_aside_tokens) = cost_of(connection, &row.get::<_, String>(4)?)?;
         let candidate_id: Option<String> = row.get(5)?;
+        let bill = costs.bill(&row.get::<_, String>(4)?, candidate_id.as_deref());
         let status: Option<String> = row.get(6)?;
         let was_read: bool = row.get(8)?;
         let saving = match &candidate_id {
@@ -567,8 +558,8 @@ fn newest(connection: &Connection, limit: i64) -> Result<Vec<Account>> {
             candidate_id,
             status: status.as_deref().map(enum_of).transpose()?,
             exempt_reason: row.get(7)?,
-            cost,
-            set_aside_tokens,
+            cost: bill.used,
+            set_aside_tokens: bill.aside.tokens,
             reading_minutes: if was_read { READING_MINUTES } else { 0.0 },
             saving,
         });
@@ -578,21 +569,6 @@ fn newest(connection: &Connection, limit: i64) -> Result<Vec<Account>> {
 
 /// What the run of a trial and all runs below it have used for certain. What is only put aside, or what nobody has reported, is no cost yet.
 pub(super) fn used_in(connection: &Connection, run_id: &str) -> Result<Spent> {
-    Ok(sums_of(connection, run_id, ["settled", "settled"])?)
-}
-
-/// What the run of a trial and all runs below it have used, and what is still put aside for them.
-fn cost_of(connection: &Connection, run_id: &str) -> Result<(Spent, i64)> {
-    let cost = sums_of(connection, run_id, ["settled", "uncertain"])?;
-    let open = sums_of(connection, run_id, ["reserved", "reserved"])?;
-    Ok((cost, open.tokens))
-}
-
-fn sums_of(connection: &Connection, run_id: &str, kinds: [&str; 2]) -> rusqlite::Result<Spent> {
-    let sql = format!(
-        "WITH RECURSIVE tree(run_id) AS (SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
-         SELECT {SUMS} FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind IN (?2, ?3)"
-    );
-    let mut statement = connection.prepare_cached(&sql)?;
-    statement.query_row(params![run_id, kinds[0], kinds[1]], spent)
+    let mut costs = Costs::below(connection, run_id)?;
+    Ok(costs.bill(run_id, None).settled)
 }
