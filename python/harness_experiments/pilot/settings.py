@@ -18,7 +18,10 @@ from harness_experiments.pilot.stories import E6, Stories
 
 # How a played model behaves: its code, and its window with the made-up prices. Whoever changes one
 # of them has another model, and the stored results say nothing about that one.
-PLAYED: Final = ("arm.py", "arm.ts", "critic.ts", "played.ts", "session.ts", "../models.json")
+PLAYED: Final = (
+    *("arm.py", "arm.ts", "critic.ts", "played.ts", "session.ts", "turn.ts"),
+    "../models.json",
+)
 # Everything that a run reads in this checkout. The program of the kernel stands beside it.
 PROGRAM: Final = (
     "python/harness_*",
