@@ -101,7 +101,7 @@ function contractOf(runId: string, root: string): TaskContract {
   };
 }
 
-/** The tool host of the test: the work of a call, with nothing else. */
+/** The tool host of the test: the work of a call, with nothing else. stands in: the tools of a model, which need a model and a kernel; the work is a real change of files. */
 function standIn(work: () => Promise<void>): ToolHost {
   return {
     tools: [],
@@ -427,6 +427,7 @@ describe("a rewind", () => {
     await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
     const plan = await planOf(h);
     expect(plan.actions.map((action) => action.path)).toEqual(["a.txt"]);
+    // intentionally ignored: a folder that was never made is empty too
     expect(await readdir(h.scratch).catch(() => [])).toEqual([]);
   });
 

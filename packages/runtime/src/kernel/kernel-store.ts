@@ -399,7 +399,7 @@ export class KernelRunStore implements RunStore {
   #renewals(every: number): void {
     if (every <= 0) return;
     this.#renewal = setInterval(() => {
-      // A renewal that fails is no end of the run: the calls of the run say so themselves, as they do without it.
+      // intentionally ignored: a renewal that fails is no end of the run; the calls of the run say so themselves, as they do without it.
       this.#renew().catch(() => undefined);
     }, every);
     this.#renewal.unref();
