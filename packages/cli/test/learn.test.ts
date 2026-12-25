@@ -1,6 +1,7 @@
 /** `learn`, `learn on` and `learn off`, `learn FOCUS` and the look after each task, in a real kernel, with a played model (plan §9.2, H12). */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
+import type { EvolutionAccounts } from "@harness/protocol";
 import { LEARNING_FLAGS as RUNTIME_FLAGS } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -206,6 +207,10 @@ describe("a correction in a real conversation", () => {
     expect(flat(said)).toContain("τίποτα δεν ισχύει πριν από το ναι σου");
     expect(flat(said)).toContain("ένδειξη, όχι απόδειξη");
     expect(await notesOf(shop)).toEqual(["proposed"]);
+    // What the two tries have used is shown, and no month counts it (plan §10.5, D41).
+    const told = (await shop.cli(["evolve", "costs", "--json"])).json() as EvolutionAccounts;
+    expect(told.lessons.last_30_days.tokens).toBeGreaterThan(0);
+    expect(told.last_30_days.spent.tokens).toBe(0);
   });
 
   for (const language of LANGUAGES) {

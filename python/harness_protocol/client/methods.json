@@ -8107,6 +8107,28 @@
                 }
               }
             }
+          },
+          "lessons": {
+            "t": "object",
+            "fields": {
+              "last_30_days": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "set_aside_tokens": {
+                "t": "int"
+              }
+            }
           }
         }
       }

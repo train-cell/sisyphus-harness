@@ -174,6 +174,9 @@ you can refuse it, so that its part is free again.
   A conversation whose numbers are damaged is left out, and `doctor` names it.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
+- **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
+  used in the last 30 days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  lesson, so this is one sum for all of them.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.

@@ -1511,7 +1511,12 @@ pub const SHAPES: &[Shape] = &[
             ("since_last_costs", "MonthResult|null"),
             ("judged_from", "string|null"),
             ("pause", "EconomyPause|null"),
+            ("lessons", "LessonCosts"),
         ],
+    },
+    Shape {
+        name: "LessonCosts",
+        fields: &[("last_30_days", "Spent"), ("set_aside_tokens", "integer")],
     },
     Shape {
         name: "GoOnRequest",
