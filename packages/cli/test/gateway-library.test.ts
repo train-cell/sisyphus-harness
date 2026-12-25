@@ -7,15 +7,15 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
+import { installStandIn } from "../../gateways/test/support/standin-library.ts";
 import { StandInServer } from "../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const STANDIN = fileURLToPath(
-  new URL("../../gateways/test/support/whatsapp-standin.mjs", import.meta.url),
-);
+/** The fixed file of the stand-in: a test that names it in the environment must not get it loaded. */
+const STANDIN_FILE = new URL("../../gateways/test/support/whatsapp-standin.mjs", import.meta.url);
 const OWNER = "15555550100";
 const ASSISTANT = "15555550199";
 const NUMBERS = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
@@ -48,12 +48,14 @@ function pairedSession(): string {
   return folder;
 }
 
-/** The library mode, started with the stand-in of the tests and the server that the test gives. */
+/**
+ * The library mode, started with the stand-in of the tests and the server that the test gives. The stand-in is put into the library folder of
+ * the home, as the owner puts the library there; the environment names no file.
+ */
 function libraryGateway(server: StandInServer) {
+  installStandIn(shop.at.home, server.url);
   return startGatewayProcess(shop, {
     APP_GATEWAY_MODE: "library",
-    APP_WHATSAPP_LIBRARY_MODULE: STANDIN,
-    STANDIN_SERVER: server.url,
     ...NUMBERS,
   });
 }
@@ -77,6 +79,28 @@ describe("the library mode of the gateway, through the stand-in and the server",
     await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(answerOf(server, 0).startsWith(REPLY_PREFIX)).toBe(true);
     expect(await gateway.stop()).toBe(0);
+  });
+
+  it("the environment names no library: a file named there is not loaded, and the owner is told where the library goes", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    pairedSession();
+    server.goOnline();
+    // The library is not in its place. The file that the environment names is the stand-in, and it must not be loaded from there.
+    rmSync(join(shop.at.home, "gateways", "whatsapp", "library"), { recursive: true, force: true });
+    onTestFinished(() => {
+      installStandIn(shop.at.home, server.url);
+    });
+    const started = await startGatewayProcess(shop, {
+      APP_GATEWAY_MODE: "library",
+      APP_WHATSAPP_LIBRARY_MODULE: fileURLToPath(STANDIN_FILE),
+      ...NUMBERS,
+    });
+    // The first line of the program's output is its answer: an error that names the library and its place, and no connection.
+    expect(JSON.stringify(started.first)).toContain("not installed");
+    expect(JSON.stringify(started.first)).toContain("library");
+    expect(server.connections).toBe(0);
   });
 
   it("a connection that is cut is opened again, and the next message is answered", async () => {

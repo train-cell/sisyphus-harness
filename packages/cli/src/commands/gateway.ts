@@ -15,7 +15,6 @@ import {
   gatewayModeOf,
   isOn,
   type LibraryModule,
-  libraryModuleOf,
   librarySocket,
   listTokens,
   loadSocketLibrary,
@@ -238,12 +237,8 @@ const untilStopped = (interrupted: AbortSignal): Promise<void> =>
   });
 
 /**
- * The library mode is the real transport. This build does not connect it: when the library is missing the owner is told what to install, and
- * when it is there the owner is told that the mock mode is the one that runs here. Both end with exit 6.
- */
-/**
- * The library's transport: the library is loaded (only when the switch is on, and only if it is there), the socket is made over it with the
- * session of this plugin, and the channel connects it. Nothing connects here.
+ * The library's transport: the library is loaded from its one place (only when the switch is on, and only if it is there), the socket is made
+ * over it with the session of this plugin, and the channel connects it when it starts.
  */
 async function libraryTransport(
   system: KernelClient,
@@ -251,11 +246,10 @@ async function libraryTransport(
   account: string,
   aliases: ReadonlyMap<string, string>,
   note: (line: string) => void,
-  specifier: string,
 ): Promise<SocketTransport> {
   let library: unknown;
   try {
-    library = await loadSocketLibrary(system, specifier);
+    library = await loadSocketLibrary(system, appHome);
   } catch (error) {
     throw new NotAvailable(`${messageOf(error)}. Next: ${BRAND.command} gateway whatsapp status`);
   }
@@ -342,14 +336,7 @@ async function connectWhatsapp(
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
   const transport: ChannelTransport =
     task.mode === "library"
-      ? await libraryTransport(
-          system,
-          appHome,
-          account,
-          rules.aliases,
-          note,
-          libraryModuleOf(io.env),
-        )
+      ? await libraryTransport(system, appHome, account, rules.aliases, note)
       : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   const channel = await startWhatsapp({
     kernel: system,

@@ -6,19 +6,20 @@
  * `flags set gateway.whatsapp on`.
  */
 import { existsSync } from "node:fs";
-import { createRequire } from "node:module";
 import { join } from "node:path";
 import {
   allowApprovals,
   connectionKeptAt,
   denyApprovals,
+  installCommandOf,
   isOn,
-  libraryModuleOf,
-  loadSocketLibrary,
+  libraryEntryOf,
+  libraryFolderOf,
   type OwnerRules,
   ownerRulesOf,
   PAIR_PROGRAM,
   PAIRING_EXIT,
+  type PairingNext,
   packageVersionAt,
   pairedNumberAt,
   pairedSessionAt,
@@ -26,10 +27,11 @@ import {
   pluginFolder,
   removePluginFolder,
   runPairing,
-  SOCKET_LIBRARY,
   say,
   setupPlan,
+  WAIT,
   WHATSAPP_FLAG,
+  waitSecondsOf,
 } from "@harness/gateways";
 import { BRAND } from "@harness/protocol";
 import { askYes, Person } from "../ask.ts";
@@ -44,7 +46,7 @@ const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" }
 export const gatewayWhatsapp: Command = {
   name: "gateway whatsapp",
   places: ["ACTION"],
-  options: {},
+  options: { wait: { type: "string" } },
   summary:
     "the WhatsApp channel: its status, its set-up, its removal, and the approvals of the owner's account",
   help: `ACTION is one of:
@@ -53,6 +55,7 @@ export const gatewayWhatsapp: Command = {
   status            whether the channel is on, set up, and its library installed
   setup             what is still to do, step by step. It stops before the pairing of your phone, which you start yourself
   remove            takes the device back and deletes the folder of the channel, after a question. Nothing else is touched
+Options (setup): --wait SECONDS   the time that the owner has to take the code, from 30 to 600 (180 by default)
 Example: ${BRAND.command} gateway whatsapp allow-approvals`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
@@ -105,20 +108,30 @@ async function status(invocation: Invocation): Promise<ExitCode> {
     (invocation.io.env.APP_WHATSAPP_ACCOUNT ?? "") !== "";
   const numbers = hasOwner && hasAccount;
   // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
-  const library = on
-    ? await loadSocketLibrary(system, libraryModuleOf(invocation.io.env)).then(
-        () => "installed",
-        () => "not installed",
-      )
-    : "not checked";
-  // The version is read from the installed package only when the library is there; the paired session and the connection come from files.
-  const version = on && library === "installed" ? installedVersion() : null;
+  const place = on ? libraryPlaceOf(kernel.appHome) : null;
+  const version = place?.entry ? packageVersionAt(place.entry) : null;
+  const libraryLine =
+    place === null
+      ? "not checked, because the channel is off"
+      : place.problem !== null
+        ? `not safe: ${place.problem}`
+        : place.entry !== null
+          ? `installed${version === null ? "" : `, version ${version}`}, in ${libraryFolderOf(kernel.appHome)}`
+          : `not installed. Its place is ${libraryFolderOf(kernel.appHome)}; the owner puts it there by hand, with: ${installCommandOf(kernel.appHome)}`;
+  const library =
+    place === null
+      ? "not checked"
+      : place.problem !== null
+        ? "not safe"
+        : place.entry !== null
+          ? "installed"
+          : "not installed";
   const paired = pairedSessionAt(join(folder, "session"));
   const connected = on && connectionKeptAt(join(folder, "connection.json"));
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
     `numbers: ${numbers ? "given (the owner's file, the paired session or APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT)" : "not given: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}${fileProblem === undefined ? "" : `; the owner's file is not right: ${fileProblem}`}`,
-    `library: ${on ? (version === null ? library : `${library}, version ${version}`) : "not checked, because the channel is off"}`,
+    `library: ${libraryLine}`,
     `paired: ${paired ? "yes, the session folder holds a paired device" : "no: pair it with gateway whatsapp setup"}`,
     `connected: ${connected ? "yes, the gateway process that has the connection is running" : "no"}`,
   ];
@@ -128,47 +141,51 @@ async function status(invocation: Invocation): Promise<ExitCode> {
   return EXIT.success;
 }
 
-/** The version of the installed library, or null when it is not found or is not that package. */
-function installedVersion(): string | null {
+/**
+ * The library in its one place: the file that it is loaded from, or the sentence that says why the place cannot be used. Only the place is
+ * looked at here: nothing is loaded.
+ */
+function libraryPlaceOf(appHome: string): { entry: string | null; problem: string | null } {
   try {
-    return packageVersionAt(createRequire(import.meta.url).resolve(SOCKET_LIBRARY));
-  } catch {
-    // intentionally ignored: a library that cannot be found has no version to show.
-    return null;
-  }
-}
-
-/** The library is looked for, never loaded: finding it says that it can be installed, and nothing more. */
-function libraryInstalled(): boolean {
-  try {
-    createRequire(import.meta.url).resolve(SOCKET_LIBRARY);
-    return true;
-  } catch {
-    // intentionally ignored: a library that cannot be found is simply not installed.
-    return false;
+    return { entry: libraryEntryOf(appHome), problem: null };
+  } catch (error) {
+    return {
+      entry: null,
+      problem: error instanceof Error ? error.message : "the place cannot be read",
+    };
   }
 }
 
 /**
  * The setup: the notice and the steps. Then, at a terminal and after the owner's yes, the pairing starts as a program of ours in a process of
- * its own, with the phone number that the owner types. With `--json` nothing is paired, and the result says where to do it.
+ * its own, with the phone number that the owner types, and the time that `--wait` gives. With `--json` nothing is paired, and the result says
+ * where to do it.
  */
 async function setup(invocation: Invocation): Promise<ExitCode> {
-  const { io, kernel, output, look } = invocation;
+  const { io, kernel, output, look, given } = invocation;
+  const waited = given.options.wait;
+  const seconds = waited === undefined ? WAIT.default : waitSecondsOf(["--wait", String(waited)]);
+  if (seconds === null)
+    throw new UsageError(`--wait takes a whole number of seconds, from ${WAIT.min} to ${WAIT.max}`);
   const system = await kernel.system();
   const plan = await setupPlan(system, "both");
   const command = `${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on`;
-  const next = pairingNextOf(
-    {
-      person: hasPerson(io),
-      json: output.form !== "human",
-      switchOn: await isOn(system, WHATSAPP_FLAG),
-      libraryThere: libraryInstalled(),
-      sessionThere: existsSync(join(pluginFolder(kernel.appHome), "session", "creds.json")),
-      switchCommand: command,
-    },
-    "both",
-  );
+  const place = libraryPlaceOf(kernel.appHome);
+  const next: PairingNext =
+    place.problem !== null
+      ? { kind: "sentence", text: place.problem }
+      : pairingNextOf(
+          {
+            person: hasPerson(io),
+            json: output.form !== "human",
+            switchOn: await isOn(system, WHATSAPP_FLAG),
+            libraryThere: place.entry !== null,
+            libraryCommand: installCommandOf(kernel.appHome),
+            sessionThere: existsSync(join(pluginFolder(kernel.appHome), "session", "creds.json")),
+            switchCommand: command,
+          },
+          "both",
+        );
   const lines = [
     look.quiet(plan.notice),
     ...plan.steps.map((step) => `${MARK[step.state]} ${step.text}`),
@@ -200,7 +217,7 @@ async function setup(invocation: Invocation): Promise<ExitCode> {
   }
   const run = await runPairing({
     command: [process.execPath, PAIR_PROGRAM],
-    args: [],
+    args: ["--wait", String(seconds)],
     parent: io.env,
     added: { APP_HOME: kernel.appHome, APP_PAIRING_PHONE: phone.trim() },
     terminal: true,

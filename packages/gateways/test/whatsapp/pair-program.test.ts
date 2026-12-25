@@ -201,6 +201,7 @@ describe("the setup command: when it may start the pairing", () => {
     json: false,
     switchOn: true,
     libraryThere: true,
+    libraryCommand: "the install command",
     sessionThere: false,
     switchCommand: "app flags set gateway.whatsapp on",
   };

@@ -91,6 +91,20 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 | delivery status | `lib/Types/Events.d.ts:69`, `:93` | `'messages.update'`, `'message-receipt.update'` |
 | pairing by code | `lib/Socket/socket.d.ts:52` | `requestPairingCode(phoneNumber, customPairingCode?)` |
 
+## Where the library goes, and how it is checked
+
+The library has one place: `$APP_HOME/gateways/whatsapp/library/node_modules/baileys`. The folder `library` must have mode 0700 and belong to you, and no link may be on the way to it. A link, or a folder that others may write, is refused in one sentence, and nothing is read through it. Nothing else is read for the library, and no environment variable can point the program at another file.
+
+The owner puts the library there by hand. `gateway whatsapp setup` prints this command when the library is missing, and never runs it:
+
+    mkdir -m 700 -p '<APP_HOME>/gateways/whatsapp/library' && npm install --prefix '<APP_HOME>/gateways/whatsapp/library' --ignore-scripts baileys@7.3.0
+
+`--ignore-scripts` leaves out the `preinstall` of the package (see above). The owner runs the checks of this section before any install that compiles the native parts. The version is the one that was read.
+
+`gateway whatsapp status` says `library: installed, version X, in <place>` when it finds the package there, `not installed. Its place is <place>` when it does not, and `not safe: <why>` when the place is a link or is not mode 0700. It does not load the library to say so.
+
+The time that the owner has to take a pairing code is `gateway whatsapp setup --wait SECONDS`, from 30 to 600, and 180 by default. A value outside that range is refused before anything starts.
+
 ## Not in this build (open or owner-side)
 
 - **Real connection and pairing.** The owner pairs the phone, in a separate process, with a cleaned environment. This layer never pairs a device.
@@ -106,4 +120,4 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 - **The socket** (`socket.ts`) holds the calls the plugin makes to the WhatsApp library and nothing else, the mapping of a raw message to the core's shape (forwarded, edited, bot, own echo, voice note, mention), and the marks of its own parts (`outgoing.ts`). The library is not installed and not loaded here. Its raw shapes must be checked with the real library before its first use (pending-live). A send that throws is uncertain, and `lookup` decides.
 - **A change between the card and the yes** is refused when the run uses the approval, not at the yes: a changed file gives `ERR_APPROVAL_DRIFT`, and a commit of the project in between gives `ERR_STALE_BASE` (trace R68). The kernel is not changed for this.
 
-Tests: `packages/gateways/test/whatsapp/`. Run them with a kernel binary built from this worktree. Tests and demos set `APP_GATEWAY_MODE=mock`: the process helper does so unless a test asks for another mode. A test that reaches the library mode without a module of its own fails, because the library is not installed here; the test `in the library mode without the library` shows that. The tests of the library mode name their module with `APP_WHATSAPP_LIBRARY_MODULE` (an absolute path): the stand-in `packages/gateways/test/support/whatsapp-standin.mjs` has the library's names and speaks HTTP with a server that the test starts on this computer (`packages/gateways/test/support/whatsapp-server.ts`). Nothing reaches WhatsApp there, and no phone is paired. The pairing's time is set by `APP_PAIRING_TIMEOUT_MS` (in milliseconds) for the tests. The owner's install sets neither variable.
+Tests: `packages/gateways/test/whatsapp/`. Run them with a kernel binary built from this worktree. Tests and demos set `APP_GATEWAY_MODE=mock`: the process helper does so unless a test asks for another mode. A test that reaches the library mode without a module of its own fails, because the library is not installed here; the test `in the library mode without the library` shows that. The tests of the library mode put the stand-in into the library folder of their own temporary home, the place where the owner puts the library by hand (`installStandIn` in `packages/gateways/test/support/standin-library.ts`). The stand-in is a copy of the fixed file `packages/gateways/test/support/whatsapp-standin.mjs`, which has the library's names and reads the address of its server from a data file beside it; the server is `packages/gateways/test/support/whatsapp-server.ts`, and it runs on this computer. Nothing reaches WhatsApp there, and no phone is paired. The program reads the library from that place only, so the tests walk the same way the owner's install does. The pairing's time is given by `--wait` (30 to 600 seconds), which a test gives too.

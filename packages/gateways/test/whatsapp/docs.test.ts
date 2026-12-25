@@ -53,11 +53,17 @@ describe("the guide", () => {
       "connected:",
       "connection.json",
       "Tests and demos set `APP_GATEWAY_MODE=mock`",
-      "APP_WHATSAPP_LIBRARY_MODULE",
-      "APP_PAIRING_TIMEOUT_MS",
+      "library/node_modules/baileys",
+      "--ignore-scripts",
+      "--wait",
       "stand-in",
     ])
       expect(GUIDE).toContain(text);
+  });
+
+  it("the guide names no environment variable that a person could use to load another file", () => {
+    expect(GUIDE).not.toContain("APP_WHATSAPP_LIBRARY_MODULE");
+    expect(GUIDE).not.toContain("APP_PAIRING_TIMEOUT_MS");
   });
 
   it("names what a second copy of each command does: one job, one pause, one subscription, no change to the memory", () => {

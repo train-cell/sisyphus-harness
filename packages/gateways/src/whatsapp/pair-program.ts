@@ -14,7 +14,7 @@ import {
   SILENT,
   setSessionRights,
 } from "./library-socket.ts";
-import { libraryModuleOf } from "./loader.ts";
+import { installCommandOf, libraryEntryOf } from "./loader.ts";
 import { say } from "./words.ts";
 
 /** How the pairing ended. Only `paired` leaves a session behind. */
@@ -119,25 +119,55 @@ export async function pairSession(
   return outcome;
 }
 
-/** The program as a process of its own: it reads its settings from its environment only, and exits with a code that says how it ended. */
-/** The time that the owner has to take the code: three minutes, or `APP_PAIRING_TIMEOUT_MS` (for the tests) when that is a whole number of milliseconds. */
-export function pairingTimeoutOf(env: Readonly<Record<string, string | undefined>>): number {
-  const value = Number(env.APP_PAIRING_TIMEOUT_MS ?? "");
-  return Number.isInteger(value) && value > 0 ? value : 180_000;
+/** The time the owner has to take the code, in seconds: `gateway whatsapp setup --wait` gives it, from 30 to 600, and 180 by default. */
+export const WAIT = { min: 30, max: 600, default: 180 } as const;
+
+/** The seconds that `--wait` gives in the arguments, or null when the value is not a whole number from 30 to 600. */
+export function waitSecondsOf(args: readonly string[]): number | null {
+  const at = args.indexOf("--wait");
+  if (at === -1) return WAIT.default;
+  const value = args[at + 1] ?? "";
+  const seconds = Number(value);
+  return /^\d+$/u.test(value) && seconds >= WAIT.min && seconds <= WAIT.max ? seconds : null;
 }
 
+/**
+ * The program as a process of its own: it reads the home and the phone from its environment and the time from its arguments, and exits with
+ * a code that says how it ended.
+ */
 async function main(): Promise<void> {
   const home = process.env.APP_HOME ?? "";
   const phone = process.env.APP_PAIRING_PHONE ?? "";
   const write = (line: string): void => {
     process.stdout.write(`${line}\n`);
   };
+  const seconds = waitSecondsOf(process.argv.slice(2));
+  if (seconds === null) {
+    write(`--wait takes a whole number of seconds, from ${WAIT.min} to ${WAIT.max}`);
+    process.exitCode = 1;
+    return;
+  }
+  const missing = say("pair_library_missing", "both", { command: installCommandOf(home) });
+  let entry: string | null;
+  try {
+    entry = libraryEntryOf(home);
+  } catch (error) {
+    // The place is not safe: the sentence says what is wrong with it, and nothing is read from it.
+    write(error instanceof Error ? error.message : String(error));
+    process.exitCode = 1;
+    return;
+  }
+  if (entry === null) {
+    write(missing);
+    process.exitCode = PAIRING_EXIT.missing;
+    return;
+  }
   let library: LibraryModule;
   try {
-    library = (await import(libraryModuleOf(process.env))) as LibraryModule;
+    library = (await import(pathToFileURL(entry).href)) as LibraryModule;
   } catch {
-    // intentionally ignored: the library is missing, and the owner is told so in words.
-    write(say("pair_library_missing", "both"));
+    // intentionally ignored: the library in its place cannot be loaded, and the owner is told so in words.
+    write(missing);
     process.exitCode = PAIRING_EXIT.missing;
     return;
   }
@@ -149,7 +179,7 @@ async function main(): Promise<void> {
       folder,
       phone,
       out: write,
-      timeoutMs: pairingTimeoutOf(process.env),
+      timeoutMs: seconds * 1_000,
       signal: controller.signal,
     });
     process.exitCode = PAIRING_EXIT[outcome];

@@ -15,12 +15,11 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { PAIR_PROGRAM, PAIRING_EXIT } from "../../src/index.ts";
+import { installStandIn } from "../support/standin-library.ts";
 import { PAIRING_CODE, StandInServer } from "../support/whatsapp-server.ts";
 
-const STANDIN = fileURLToPath(new URL("../support/whatsapp-standin.mjs", import.meta.url));
 const PHONE = "15555550101";
 
 let home: string;
@@ -41,8 +40,8 @@ interface Run {
 }
 
 /** The program, started with its own environment and nothing else: the variables of the pairing and the stand-in. */
-function startPairing(env: Record<string, string>): Run {
-  const child = spawn(process.execPath, [PAIR_PROGRAM], {
+function startPairing(env: Record<string, string> = {}, args: readonly string[] = []): Run {
+  const child = spawn(process.execPath, [PAIR_PROGRAM, ...args], {
     env: { PATH: process.env.PATH ?? "", APP_HOME: home, APP_PAIRING_PHONE: PHONE, ...env },
     stdio: ["ignore", "pipe", "pipe"],
   });
@@ -62,22 +61,19 @@ function startPairing(env: Record<string, string>): Run {
   return { child, out: () => out, exited };
 }
 
-/** The environment that makes the program use the stand-in and the server of the test. */
-function standInEnv(server: StandInServer, timeoutMs = 20_000): Record<string, string> {
+/** The stand-in is put into the library folder of the test's home, and the server of the test is up for the pairing connection. */
+function standIn(server: StandInServer): void {
   // A device that is not paired yet connects to the server to get its code: the connection of the pairing is open.
   server.goOnline();
-  return {
-    APP_WHATSAPP_LIBRARY_MODULE: STANDIN,
-    STANDIN_SERVER: server.url,
-    APP_PAIRING_TIMEOUT_MS: String(timeoutMs),
-  };
+  installStandIn(home, server.url);
 }
 
 describe("the pairing program, as a process, with the stand-in and a server", () => {
   it("the code is shown, the phone takes it, and the session is kept for the owner only: exit 0", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
-    const run = startPairing(standInEnv(server));
+    standIn(server);
+    const run = startPairing();
     await expect.poll(() => run.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
     server.acceptPairing();
     expect(await run.exited).toBe(PAIRING_EXIT.paired);
@@ -90,15 +86,28 @@ describe("the pairing program, as a process, with the stand-in and a server", ()
   it("a time over ends with exit 4, and leaves no session", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
-    const run = startPairing(standInEnv(server, 1_500));
+    standIn(server);
+    // The shortest time that the owner may give is 30 seconds: the test waits for the program to end, not for a number of its own.
+    const run = startPairing({}, ["--wait", "30"]);
     expect(await run.exited).toBe(PAIRING_EXIT.timeout);
+    expect(existsSync(join(folder, "creds.json"))).toBe(false);
+  }, 60_000);
+
+  it("a --wait outside 30 to 600 seconds is refused at the start: exit 1, and nothing is paired", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    standIn(server);
+    const run = startPairing({}, ["--wait", "0"]);
+    expect(await run.exited).toBe(1);
+    expect(run.out()).toContain("30 to 600");
     expect(existsSync(join(folder, "creds.json"))).toBe(false);
   });
 
   it("Ctrl-C ends with exit 130, and leaves no session", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
-    const run = startPairing(standInEnv(server));
+    standIn(server);
+    const run = startPairing();
     await expect.poll(() => run.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
     run.child.kill("SIGINT");
     expect(await run.exited).toBe(PAIRING_EXIT.interrupted);
@@ -109,7 +118,8 @@ describe("the pairing program, as a process, with the stand-in and a server", ()
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
     server.refusedPhones.add(PHONE);
-    const run = startPairing(standInEnv(server));
+    standIn(server);
+    const run = startPairing();
     expect(await run.exited).toBe(PAIRING_EXIT.refused);
     expect(existsSync(join(folder, "creds.json"))).toBe(false);
   });
@@ -124,7 +134,8 @@ describe("the pairing program, as a process, with the stand-in and a server", ()
       JSON.stringify({ registered: true, me: { id: "15555550199:1@s.whatsapp.net" } }),
       { mode: 0o600 },
     );
-    const run = startPairing(standInEnv(server));
+    standIn(server);
+    const run = startPairing();
     expect(await run.exited).toBe(1);
     expect(run.out()).not.toContain(PAIRING_CODE);
     expect(JSON.parse(readFileSync(creds, "utf8"))).toMatchObject({ registered: true });

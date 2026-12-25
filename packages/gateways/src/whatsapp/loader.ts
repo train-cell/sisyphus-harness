@@ -1,13 +1,15 @@
 /**
- * The WhatsApp library (plan §13: Baileys, an unofficial client). It is not in this repository, and nothing installs it. It is loaded only when
- * the owner has switched the channel on, and then only if it is there. Without it the owner is told what to install, by hand.
+ * The WhatsApp library (plan §13: Baileys, an unofficial client). It is not in this repository, and nothing installs it. It has one place, the
+ * library folder of the plugin, which the owner fills by hand. It is loaded only when the owner has switched the channel on, and then only from
+ * that place. Without it the owner is told where it goes and the command that puts it there.
  */
-import { existsSync, readFileSync } from "node:fs";
-import { dirname, isAbsolute, join } from "node:path";
+import { existsSync, lstatSync, readFileSync, type Stats } from "node:fs";
+import { dirname, isAbsolute, join, relative, resolve, sep } from "node:path";
 import { pathToFileURL } from "node:url";
 import type { KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
 import { isOn } from "../core/switch.ts";
+import { pluginFolder } from "./paths.ts";
 
 /** The switch of the channel: a flag of the kernel that only the owner can turn. A flag without a row is off. */
 export const WHATSAPP_FLAG = { flag_id: "gateway.whatsapp" } as const;
@@ -15,36 +17,115 @@ export const WHATSAPP_FLAG = { flag_id: "gateway.whatsapp" } as const;
 /** The package that speaks the WhatsApp Web protocol. Its version, licence and install scripts are checked by the owner before a real use. */
 export const SOCKET_LIBRARY = "baileys";
 
+/** The version that was read and checked (Baileys 7.3.0, MIT; see docs/guides/WHATSAPP.md). The owner installs this one, by hand. */
+export const SOCKET_VERSION = "7.3.0";
+
+/** The one folder of the library: `$APP_HOME/gateways/whatsapp/library`, mode 0700, the owner's own. Nothing else is read for it. */
+export const libraryFolderOf = (appHome: string): string => join(pluginFolder(appHome), "library");
+
+/** The package folder in that place: `node_modules/baileys`. */
+export const libraryDirOf = (appHome: string): string =>
+  join(libraryFolderOf(appHome), "node_modules", SOCKET_LIBRARY);
+
 /**
- * What is loaded as the library: the package by its name, or, for the tests of this repository, the module file that
- * `APP_WHATSAPP_LIBRARY_MODULE` names by an absolute path. The owner's install does not set it.
+ * The command that the owner runs by hand: it makes the folder with mode 0700, and installs the version that was read, without the install
+ * scripts of the package. This code never runs it; `setup` prints it.
  */
-export function libraryModuleOf(env: Readonly<Record<string, string | undefined>>): string {
-  const path = env.APP_WHATSAPP_LIBRARY_MODULE;
-  if (path === undefined || path === "") return SOCKET_LIBRARY;
-  if (!isAbsolute(path))
-    throw new GatewayError(
-      "ERR_WHATSAPP_LIBRARY_PATH",
-      "APP_WHATSAPP_LIBRARY_MODULE must be an absolute path to the module",
-    );
-  return pathToFileURL(path).href;
+export function installCommandOf(appHome: string): string {
+  const folder = quoted(libraryFolderOf(appHome));
+  return `mkdir -m 700 -p ${folder} && npm install --prefix ${folder} --ignore-scripts ${SOCKET_LIBRARY}@${SOCKET_VERSION}`;
 }
 
-/** Loads the library, and only when the switch is on. Any other error is passed on as it is. */
-export async function loadSocketLibrary(
-  kernel: KernelClient,
-  specifier: string = SOCKET_LIBRARY,
-): Promise<unknown> {
+function quoted(text: string): string {
+  return `'${text.replaceAll("'", "'\\''")}'`;
+}
+
+/** The status of a path that is not followed: null when nothing is there. */
+function linkStatOf(path: string): Stats | null {
+  try {
+    return lstatSync(path);
+  } catch (error) {
+    if (error instanceof Error && "code" in error && error.code === "ENOENT") return null;
+    throw error;
+  }
+}
+
+function refused(sentence: string): GatewayError {
+  return new GatewayError("ERR_WHATSAPP_LIBRARY_PLACE", sentence);
+}
+
+/**
+ * The file that the library is loaded from, or null when it is not installed in its place. A place that is not safe is refused in a sentence:
+ * a link on the way, a part that is not a folder, a library folder that is not mode 0700 or not the owner's, or an entry that leaves the
+ * package. Nothing is read through a link.
+ */
+export function libraryEntryOf(appHome: string): string | null {
+  const library = libraryFolderOf(appHome);
+  const dir = libraryDirOf(appHome);
+  for (const folder of [
+    join(appHome, "gateways"),
+    pluginFolder(appHome),
+    library,
+    join(library, "node_modules"),
+    dir,
+  ]) {
+    const stat = linkStatOf(folder);
+    if (stat === null) return null;
+    if (stat.isSymbolicLink())
+      throw refused(
+        `${folder} is a link: the library is read only from its own folder, with no link on the way`,
+      );
+    if (!stat.isDirectory()) throw refused(`${folder} is not a folder`);
+  }
+  const libraryStat = linkStatOf(library);
+  if (libraryStat === null) return null;
+  if ((libraryStat.mode & 0o777) !== 0o700 || libraryStat.uid !== process.getuid?.())
+    throw refused(
+      `the library folder ${library} must have mode 0700 and belong to you: set it with chmod 700 ${quoted(library)}`,
+    );
+  const packageFile = join(dir, "package.json");
+  const packageStat = linkStatOf(packageFile);
+  if (packageStat === null) return null;
+  if (packageStat.isSymbolicLink() || !packageStat.isFile())
+    throw refused(`${packageFile} is not a file`);
+  let main: unknown;
+  try {
+    main = (JSON.parse(readFileSync(packageFile, "utf8")) as { main?: unknown }).main;
+  } catch {
+    // intentionally ignored: the sentence below says what is wrong, and the owner reinstalls the package.
+    throw refused(`${packageFile} cannot be read: install the library again, by hand`);
+  }
+  const name = typeof main === "string" ? main : "index.js";
+  const entry = resolve(dir, name);
+  const rest = relative(dir, entry);
+  if (rest === "" || rest === ".." || rest.startsWith(`..${sep}`) || isAbsolute(rest))
+    throw refused(`the entry of the library leaves its folder: ${name}`);
+  const file = linkStatOf(entry);
+  if (file === null) return null;
+  if (file.isSymbolicLink() || !file.isFile())
+    throw refused(`the entry of the library is a link or not a file: ${entry}`);
+  return entry;
+}
+
+/** The sentence that says the library is not in its place, with the place and the command that puts it there by hand. */
+export function notInstalledOf(appHome: string, why = "is not installed"): GatewayError {
+  return new GatewayError(
+    "ERR_WHATSAPP_NOT_INSTALLED",
+    `the WhatsApp library (${SOCKET_LIBRARY}) ${why} in ${libraryFolderOf(appHome)}. Install the version that was checked, by hand, with: ${installCommandOf(appHome)}`,
+  );
+}
+
+/** Loads the library from its place, and only when the switch is on. Any other error is passed on as it is. */
+export async function loadSocketLibrary(kernel: KernelClient, appHome: string): Promise<unknown> {
   if (!(await isOn(kernel, WHATSAPP_FLAG)))
     throw new GatewayError("ERR_WHATSAPP_OFF", "the WhatsApp channel is off");
+  const entry = libraryEntryOf(appHome);
+  if (entry === null) throw notInstalledOf(appHome);
   try {
-    return await import(specifier);
+    return await import(pathToFileURL(entry).href);
   } catch (error) {
     if (error instanceof Error && "code" in error && error.code === "ERR_MODULE_NOT_FOUND")
-      throw new GatewayError(
-        "ERR_WHATSAPP_NOT_INSTALLED",
-        `the WhatsApp library (${SOCKET_LIBRARY}) is not installed; the owner installs the version that was checked, by hand`,
-      );
+      throw notInstalledOf(appHome, "is not complete: a package that it needs is missing");
     throw error;
   }
 }

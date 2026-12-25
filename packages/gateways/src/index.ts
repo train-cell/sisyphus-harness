@@ -94,10 +94,15 @@ export {
   pairedSessionAt,
 } from "./whatsapp/library-socket.ts";
 export {
-  libraryModuleOf,
+  installCommandOf,
+  libraryDirOf,
+  libraryEntryOf,
+  libraryFolderOf,
   loadSocketLibrary,
+  notInstalledOf,
   packageVersionAt,
   SOCKET_LIBRARY,
+  SOCKET_VERSION,
   WHATSAPP_FLAG,
 } from "./whatsapp/loader.ts";
 export {
@@ -109,7 +114,13 @@ export {
 } from "./whatsapp/memory.ts";
 export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
 export { computerZone, type OwnerRules, ownerRulesOf } from "./whatsapp/owner-rules.ts";
-export { PAIRING_EXIT, type PairingOutcome, pairSession } from "./whatsapp/pair-program.ts";
+export {
+  PAIRING_EXIT,
+  type PairingOutcome,
+  pairSession,
+  WAIT,
+  waitSecondsOf,
+} from "./whatsapp/pair-program.ts";
 export {
   PAIR_PROGRAM,
   PAIRING_ENV_KEYS,

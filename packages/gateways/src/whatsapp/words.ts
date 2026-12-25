@@ -128,7 +128,7 @@ export const WORDS = {
     pair_session_there:
       "A session is there already, so nothing is paired again. To pair a phone again, take the device back first with `gateway whatsapp remove`.",
     pair_library_missing:
-      "The WhatsApp library is not installed, so there is nothing to pair with.",
+      "The WhatsApp library is not installed, so there is nothing to pair with. Install it by hand first, with: {command}",
     pair_terminal:
       "Pairing starts only at a terminal, after your yes. Run `gateway whatsapp setup` there.",
     not_built: "This command is not connected in this build yet.",
@@ -294,7 +294,7 @@ export const WORDS = {
     pair_session_there:
       "Υπάρχει ήδη συνεδρία, γι' αυτό δεν συζεύγνυται ξανά τίποτα. Για νέα σύζευξη, πρώτα απόσυρε τη συσκευή με `gateway whatsapp remove`.",
     pair_library_missing:
-      "Η βιβλιοθήκη του WhatsApp δεν είναι εγκατεστημένη, οπότε δεν υπάρχει με τι να γίνει σύζευξη.",
+      "Η βιβλιοθήκη του WhatsApp δεν είναι εγκατεστημένη, οπότε δεν υπάρχει με τι να γίνει σύζευξη. Εγκατάστησέ τη πρώτα με το χέρι, με: {command}",
     pair_terminal:
       "Η σύζευξη ξεκινά μόνο σε τερματικό, μετά το δικό σου ναι. Τρέξε εκεί το `gateway whatsapp setup`.",
     not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",

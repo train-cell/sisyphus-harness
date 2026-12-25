@@ -14,8 +14,10 @@ export interface PairingAsk {
   /** Is the command asked for JSON? Then nothing is paired. */
   readonly json: boolean;
   readonly switchOn: boolean;
-  /** Is the library installed (found, not loaded)? */
+  /** Is the library installed in its place (found, not loaded)? */
   readonly libraryThere: boolean;
+  /** The command that puts the library in its place, by hand, for the sentence that says so. Nothing runs it. */
+  readonly libraryCommand: string;
   /** Is there a session already? */
   readonly sessionThere: boolean;
   /** The command that turns the switch on, for the sentence that says so. */
@@ -36,7 +38,11 @@ export function pairingNextOf(ask: PairingAsk, language: Language): PairingNext 
       kind: "sentence",
       text: say("setup_switch_off", language, { command: ask.switchCommand }),
     };
-  if (!ask.libraryThere) return { kind: "sentence", text: say("pair_library_missing", language) };
+  if (!ask.libraryThere)
+    return {
+      kind: "sentence",
+      text: say("pair_library_missing", language, { command: ask.libraryCommand }),
+    };
   if (ask.sessionThere) return { kind: "sentence", text: say("pair_session_there", language) };
   return { kind: "pair" };
 }

@@ -86,6 +86,16 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     expect(existsSync(join(shop.at.home, "gateways", "whatsapp"))).toBe(false);
   });
 
+  it("setup takes --wait SECONDS for the pairing, from 30 to 600: another value is refused, and 600 is taken", async () => {
+    const refused = await runCli(["gateway", "whatsapp", "setup", "--wait", "5", "--json"]);
+    expect(refused.code).not.toBe(0);
+    expect(`${refused.out}${refused.err}`).toContain("30 to 600");
+    const taken = await runCli(["gateway", "whatsapp", "setup", "--wait", "600", "--json"]);
+    expect(taken.code).toBe(0);
+    // With --json nothing is paired, whatever the time is.
+    expect(JSON.parse(taken.out)).toMatchObject({ pairing: expect.any(String) });
+  });
+
   it("status says the channel is off, that no numbers are given, and that the library is not checked, because the channel is off", async () => {
     const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
     expect(run.code).toBe(0);

@@ -4,16 +4,15 @@
  */
 import { chmodSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { dirname, join } from "node:path";
-import { fileURLToPath, pathToFileURL } from "node:url";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
+import { libraryDirOf } from "../../src/whatsapp/loader.ts";
 import type { RawMessage, WhatsAppSocket } from "../../src/whatsapp/socket.ts";
+import { installStandIn } from "../support/standin-library.ts";
 import { StandInServer } from "../support/whatsapp-server.ts";
 
-const STANDIN = pathToFileURL(
-  join(dirname(fileURLToPath(import.meta.url)), "../support/whatsapp-standin.mjs"),
-).href;
 const JID = "15555550100@s.whatsapp.net";
 
 let home: string;
@@ -38,22 +37,22 @@ beforeEach(() => {
 afterEach(async () => {
   for (const socket of sockets.splice(0)) await socket.close();
   for (const server of servers) await server.close();
-  delete process.env.STANDIN_SERVER;
   rmSync(home, { recursive: true, force: true });
 });
 
-/** A server on this computer, online, for one test. */
+/** A server on this computer, online, for one test. The stand-in is put into the library folder of the test's home, pointed at it. */
 async function server(): Promise<StandInServer> {
   const made = await StandInServer.start();
   made.goOnline();
   servers.push(made);
-  process.env.STANDIN_SERVER = made.url;
+  installStandIn(home, made.url);
   return made;
 }
 
-/** The module of the stand-in, as a library: the names are the library's. */
+/** The module of the stand-in, read from the library folder of the test's home: the names are the library's. */
 async function library(): Promise<LibraryModule> {
-  return (await import(STANDIN)) as unknown as LibraryModule;
+  const entry = pathToFileURL(join(libraryDirOf(home), "index.mjs")).href;
+  return (await import(entry)) as unknown as LibraryModule;
 }
 
 /** One connection of the plugin over the stand-in: it is open when this returns. */

@@ -1,11 +1,17 @@
 /**
  * The stand-in for the WhatsApp library in the tests of the library mode (plan §13, H14 P4). It has the library's names: the default export
- * `makeWASocket`, `useMultiFileAuthState` and `DisconnectReason`. It speaks HTTP with the test's server, whose address is in `STANDIN_SERVER`,
- * and nothing else: it reaches no WhatsApp server and pairs no phone.
+ * `makeWASocket`, `useMultiFileAuthState` and `DisconnectReason`. It speaks HTTP with the test's server, whose address is in `standin.json` next to
+ * this file (the test writes it beside the copy), and nothing else: it reaches no WhatsApp server and pairs no phone.
  */
 import { EventEmitter } from "node:events";
+import { readFileSync } from "node:fs";
 import { readFile, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+
+// The address of the test's server: a data file next to this file, so that the program that starts the stand-in passes nothing on.
+const { server: base } = JSON.parse(
+  readFileSync(new URL("./standin.json", import.meta.url), "utf8"),
+);
 
 export const DisconnectReason = {
   connectionClosed: 428,
@@ -31,7 +37,6 @@ export async function useMultiFileAuthState(folder) {
 }
 
 export default function makeWASocket(config) {
-  const base = process.env.STANDIN_SERVER;
   const events = new EventEmitter();
   const creds = config.auth.creds;
   let stopped = false;
