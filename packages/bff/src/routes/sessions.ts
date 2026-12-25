@@ -3,13 +3,14 @@
  * in its ledger, which belongs to the system principal. A server without that connection, or without the port for a message, says so.
  */
 import { textIn } from "../body.ts";
-import { ApiError, badRequest, notFound } from "../errors.ts";
+import { ApiError, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
+import { limitIn, ofEachProject, optional, queryText, USUAL_LISTED } from "../query.ts";
 import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import { idIn, modeIn, reasonIn, requireRevision, stream } from "./runs.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { type App, answer, route, type Server } from "./web.ts";
 
 const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
@@ -17,17 +18,15 @@ const LONGEST_NAME = 200;
 export function sessionRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
     const project_id = queryText(c, "project_id");
-    const limit = limitIn(c.req.query("limit"));
-    const page = await read(systemOf(server), (kernel) =>
-      kernel.call("ledger.session_list", {
-        ...(project_id === undefined ? {} : { project_id }),
-        ...(limit === undefined ? {} : { limit }),
-      }),
-    );
-    // A session of another project is not shown, whatever the kernel listed.
-    return answer(c, {
-      sessions: page.sessions.filter((one) => allows(session.grant, one.project_id ?? undefined)),
+    const limit = limitIn(c.req.query("limit")) ?? USUAL_LISTED;
+    const found = await ofEachProject(session.grant, project_id, async (project) => {
+      const { sessions } = await read(systemOf(server), (kernel) =>
+        kernel.call("ledger.session_list", { limit, ...optional("project_id", project) }),
+      );
+      return sessions;
     });
+    found.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
+    return answer(c, { sessions: found.slice(0, limit) });
   });
 
   route(app, server, "POST", "/api/v1/sessions", async (c, session, input) => {
@@ -207,20 +206,4 @@ export async function sessionFor(server: Server, session: Session, session_id: s
   );
   if (!allows(session.grant, record.project_id ?? undefined)) throw notFound();
   return record;
-}
-
-export function queryText(c: Request, name: string): string | undefined {
-  const value = c.req.query(name);
-  if (value === undefined) return undefined;
-  if (value.trim() === "" || [...value].length > LONGEST_NAME)
-    throw badRequest(`${name} has to be a text with 1 to ${LONGEST_NAME} letters`);
-  return value;
-}
-
-export function limitIn(value: string | undefined): number | undefined {
-  if (value === undefined) return undefined;
-  const limit = Number(value);
-  if (!/^\d+$/.test(value) || limit < 1 || limit > 200)
-    throw badRequest("limit has to be a whole number from 1 to 200");
-  return limit;
 }

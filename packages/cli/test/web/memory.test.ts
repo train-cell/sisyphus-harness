@@ -126,7 +126,7 @@ describe("the memory search through the page", () => {
     "question %i (%s) finds its note first, with its score and its parts",
     async (_, question, note) => {
       const { status, data } = await look(
-        `/api/v1/memory/search?project=${PROJECT}&q=${encodeURIComponent(question)}`,
+        `/api/v1/memory/search?project_id=${PROJECT}&q=${encodeURIComponent(question)}`,
       );
       expect(status).toBe(200);
       const found = data as {
@@ -147,8 +147,8 @@ describe("the memory search through the page", () => {
   );
 
   it("a question that only a hidden note answers finds nothing, and the answer does not say that anything was hidden", async () => {
-    const hidden = await look(`/api/v1/memory/search?project=${PROJECT}&q=Nightjar`);
-    const nothing = await look(`/api/v1/memory/search?project=${PROJECT}&q=ξενοδοχείο`);
+    const hidden = await look(`/api/v1/memory/search?project_id=${PROJECT}&q=Nightjar`);
+    const nothing = await look(`/api/v1/memory/search?project_id=${PROJECT}&q=ξενοδοχείο`);
     expect(hidden.status).toBe(200);
     expect((hidden.data as { items: unknown[] }).items).toEqual([]);
     expect(hidden.text).not.toMatch(/Nightjar|noai|private|plan|budget|tag\b/i);
@@ -160,7 +160,7 @@ describe("the memory search through the page", () => {
   it("a query that is not a text, or a project that the page does not name, is refused as a request", async () => {
     const bare = await look("/api/v1/memory/search?q=θύρα");
     expect([bare.status, JSON.parse(bare.text).error.code]).toEqual([400, "ERR_INVALID_REQUEST"]);
-    const unknownMode = await look(`/api/v1/memory/search?project=${PROJECT}&q=θύρα&mode=magic`);
+    const unknownMode = await look(`/api/v1/memory/search?project_id=${PROJECT}&q=θύρα&mode=magic`);
     expect(unknownMode.status).toBe(400);
   }, 60_000);
 });
@@ -168,7 +168,7 @@ describe("the memory search through the page", () => {
 describe("the note by its path through the page", () => {
   it("a visible note is read by its path, with its body", async () => {
     const { status, data } = await look(
-      `/api/v1/memory/note?project=${PROJECT}&path=10_episodic/dyn.md`,
+      `/api/v1/memory/note?project_id=${PROJECT}&path=10_episodic/dyn.md`,
     );
     expect(status).toBe(200);
     expect(JSON.stringify(data)).toContain("δεν αλλάζει");
@@ -177,9 +177,9 @@ describe("the note by its path through the page", () => {
   it.each(["20_semantic/plan.md", "20_semantic/tag.md", "20_semantic/private/budget.md"])(
     "a hidden note at %s gives the same answer as a path that is not there",
     async (path) => {
-      const hidden = await look(`/api/v1/memory/note?project=${PROJECT}&path=${path}`);
+      const hidden = await look(`/api/v1/memory/note?project_id=${PROJECT}&path=${path}`);
       const missing = await look(
-        `/api/v1/memory/note?project=${PROJECT}&path=20_semantic/nothing.md`,
+        `/api/v1/memory/note?project_id=${PROJECT}&path=20_semantic/nothing.md`,
       );
       expect(hidden.status).toBe(404);
       expect(hidden.text).toBe(missing.text);
@@ -204,12 +204,12 @@ describe("a stored secret that a note holds", () => {
       `---\nid: note-secret-note\nproject: ${PROJECT}\norigin: user\nvalid_from: ${HOUR}\ntitle: Κωδικός συστήματος\n---\nΟ κωδικός είναι ${value} για το σύστημα.\n`,
     );
     const found = await look(
-      `/api/v1/memory/search?project=${PROJECT}&q=${encodeURIComponent("κωδικός σύστημα")}`,
+      `/api/v1/memory/search?project_id=${PROJECT}&q=${encodeURIComponent("κωδικός σύστημα")}`,
     );
     expect(found.status).toBe(200);
     expect(found.text).not.toContain(value);
     expect(found.text).toContain("για το σύστημα");
-    const note = await look(`/api/v1/memory/note?project=${PROJECT}&path=${path}`);
+    const note = await look(`/api/v1/memory/note?project_id=${PROJECT}&path=${path}`);
     expect(note.status).toBe(200);
     expect(note.text).not.toContain(value);
     expect(note.text).toContain("για το σύστημα");

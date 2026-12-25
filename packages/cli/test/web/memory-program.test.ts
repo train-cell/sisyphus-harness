@@ -49,7 +49,7 @@ afterAll(async () => {
 
 const search = async () => {
   const response = await ask(
-    `/api/v1/memory/search?project=${PROJECT}&q=${encodeURIComponent("θύρα")}`,
+    `/api/v1/memory/search?project_id=${PROJECT}&q=${encodeURIComponent("θύρα")}`,
   );
   return {
     status: response.status,

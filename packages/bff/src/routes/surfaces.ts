@@ -8,11 +8,12 @@ import { type ContractTypes, contractSchemas } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { idOf, read } from "../kernel.ts";
+import { limitIn, oneOf, pageOf, queryText } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { NEEDS } from "../table.ts";
-import { changeOnce, pageOf } from "./evolve.ts";
+import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
-import { limitIn, queryText, systemOf } from "./sessions.ts";
+import { systemOf } from "./sessions.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
@@ -23,11 +24,12 @@ const DEFAULT_LIMIT = 20;
 
 export function surfaceRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/memory/search", async (c, session) => {
-    const project = projectOf(c, session, "project");
+    const project = projectOf(c, session);
     const query = c.req.query("q");
     if (query === undefined || query.trim() === "" || [...query].length > LONGEST_QUERY)
       throw badRequest(`q has to be a text with 1 to ${LONGEST_QUERY} letters`);
-    const mode = modeIn(c.req.query("mode"));
+    // The memory program picks the steps by itself when none is named (`auto`).
+    const mode = oneOf(c, "mode", MODES) ?? "auto";
     const limit = limitIn(c.req.query("limit")) ?? DEFAULT_LIMIT;
     const site = server.ports.site;
     const asked =
@@ -71,7 +73,7 @@ export function surfaceRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "GET", "/api/v1/memory/note", async (c, session) => {
-    const project = projectOf(c, session, "project");
+    const project = projectOf(c, session);
     const path = queryText(c, "path");
     // A path that is not a note of a layer, or that is in a private folder, gets the answer of a path that is not there.
     if (path === undefined || !notePathOk(path)) throw notFound();
@@ -306,27 +308,20 @@ async function redactedValue(server: Server, value: unknown): Promise<unknown> {
 }
 
 /** The project a read is for. It is named, and a session that may not see it is told that there is no such project. */
-function projectOf(c: Request, session: Session, name = "project_id"): string {
-  const project_id = queryText(c, name);
-  if (project_id === undefined) throw badRequest(`name the ${name}`);
+function projectOf(c: Request, session: Session): string {
+  const project_id = queryText(c, "project_id");
+  if (project_id === undefined) throw badRequest("name the project_id");
   if (!allows(session.grant, project_id)) throw notFound();
   return project_id;
 }
 
-const MODES: readonly string[] = ["auto", "keyword", "hybrid", "deep"];
+const MODES = ["auto", "keyword", "hybrid", "deep"] as const;
 const LAYER_FOLDERS: readonly string[] = [
   "00_working",
   "10_episodic",
   "20_semantic",
   "30_procedural",
 ];
-
-/** The way the search is made: the memory program picks the steps by itself when none is named (`auto`). */
-function modeIn(value: string | undefined): string {
-  if (value === undefined) return "auto";
-  if (MODES.includes(value)) return value;
-  throw badRequest(`mode has to be one of ${MODES.join(", ")}`);
-}
 
 /**
  * A folder that is private, as the memory program names it: `private`, with any marks on its letters and in any case. A note in such a

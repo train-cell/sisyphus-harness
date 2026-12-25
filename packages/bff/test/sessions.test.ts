@@ -254,6 +254,17 @@ describe("the answers", () => {
     expect((await send(server, "GET", "/api/v1/health")).headers["cache-control"]).toBe("no-store");
   });
 
+  it("have the page at every address of the Studio, and at no other", async () => {
+    const server = await serve();
+    for (const path of ["/", "/runs/run-1", "/review", "/learn/memory", "/settings/models/local"])
+      expect([path, (await send(server, "GET", path)).text]).toEqual([
+        path,
+        expect.stringContaining("<title>page"),
+      ]);
+    for (const path of ["/admin", "/learning", "/learn/", "/learn/a/b/c/d", "/learn/%2e%2e", "/m"])
+      expect([path, (await send(server, "GET", path)).status]).toEqual([path, 404]);
+  });
+
   it("serve only the files of the page, whatever the address says", async () => {
     const server = await serve();
     expect((await send(server, "GET", "/assets/page-1.js")).status).toBe(200);

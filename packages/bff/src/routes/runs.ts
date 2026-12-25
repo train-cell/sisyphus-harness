@@ -1,11 +1,21 @@
 /** One run: begin it, read it, follow it, stop it. */
+import { contractSchemas } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
+import {
+  limitIn,
+  ofEachProject,
+  oneOf,
+  optional,
+  queryText,
+  USUAL_LISTED,
+  wordOf,
+} from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { follow } from "../stream/follow.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
-import { RUN_MODES, type RunMode, type RunView } from "../wire.ts";
+import { RUN_MODES, type RunList, type RunMode, type RunView } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
 import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
@@ -14,6 +24,25 @@ const LONGEST_REASON = 500;
 
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
+
+  route(app, server, "GET", "/api/v1/runs", async (c, session) => {
+    const asked = {
+      ...optional("session_id", queryText(c, "session_id")),
+      ...optional("origin_id", wordOf(c, "origin_id", contractSchemas.OriginId)),
+      ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
+    };
+    const limit = limitIn(c.req.query("limit")) ?? USUAL_LISTED;
+    const project_id = queryText(c, "project_id");
+    const found = await ofEachProject(session.grant, project_id, async (project) => {
+      const { runs } = await read(session.kernel, (kernel) =>
+        kernel.call("run.list", { ...asked, limit, ...optional("project_id", project) }),
+      );
+      return runs;
+    });
+    found.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
+    const list: RunList = { runs: found.slice(0, limit) };
+    return answer(c, list);
+  });
 
   route(app, server, "POST", "/api/v1/runs", async (c, session, input) => {
     const wish = {

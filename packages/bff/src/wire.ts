@@ -90,6 +90,11 @@ export interface RunView {
   };
 }
 
+/** Runs, the newest first. The goal of each is its beginning. */
+export interface RunList {
+  readonly runs: readonly MethodResults["run.list"]["runs"][number][];
+}
+
 export interface NewRun {
   readonly command_id: string;
   readonly goal: string;

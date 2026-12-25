@@ -21,18 +21,18 @@ describe("memory", () => {
     const whole = await Browser.signIn(server);
     const bare = await whole.get("/memory/search?q=anything");
     expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
-    const unknown = await whole.get("/memory/search?q=anything&project=demo&mode=magic");
+    const unknown = await whole.get("/memory/search?q=anything&project_id=demo&mode=magic");
     expect([unknown.status, codeOf(unknown)]).toEqual([400, "ERR_INVALID_REQUEST"]);
     // Without the memory program the kernel's full-text search still answers, and says why the program does not.
     const found = await whole.read<{
       items: unknown[];
       worker: { available: boolean; reason: string };
-    }>("/memory/search?q=anything&project=demo");
+    }>("/memory/search?q=anything&project_id=demo");
     expect(Array.isArray(found.items)).toBe(true);
     expect(found.worker.available).toBe(false);
     expect(found.worker.reason.length).toBeGreaterThan(10);
     const other = await Browser.signIn(server, elsewhere);
-    const hidden = await other.get("/memory/search?q=anything&project=demo");
+    const hidden = await other.get("/memory/search?q=anything&project_id=demo");
     expect([hidden.status, codeOf(hidden)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
@@ -40,16 +40,16 @@ describe("memory", () => {
     const server = await lab.serve();
     const whole = await Browser.signIn(server);
     // Without the program the note says that it is unavailable, and makes up no note.
-    const unavailable = await whole.get("/memory/note?project=demo&path=20_semantic/unknown.md");
+    const unavailable = await whole.get("/memory/note?project_id=demo&path=20_semantic/unknown.md");
     expect(unavailable.status).toBe(501);
     expect(codeOf(unavailable)).toBe("ERR_UNAVAILABLE");
-    const private_ = await whole.get("/memory/note?project=demo&path=20_semantic/private/a.md");
-    const notThere = await whole.get("/memory/note?project=demo&path=20_semantic/nothing.md");
+    const private_ = await whole.get("/memory/note?project_id=demo&path=20_semantic/private/a.md");
+    const notThere = await whole.get("/memory/note?project_id=demo&path=20_semantic/nothing.md");
     expect(private_.status).toBe(notThere.status);
     expect(private_.text).toBe(notThere.text);
     const other = await Browser.signIn(server, elsewhere);
     // This lab has no memory program, so the unavailable answer comes first, and it names no note for any session.
-    const hidden = await other.get("/memory/note?project=demo&path=20_semantic/a.md");
+    const hidden = await other.get("/memory/note?project_id=demo&path=20_semantic/a.md");
     expect(hidden.status).toBeGreaterThanOrEqual(400);
     expect(hidden.text).not.toMatch(/"body"|"members"/);
   });
@@ -197,7 +197,7 @@ describe("the hits that the memory program sends, as the page checks them", () =
     const found = await whole.read<{
       items: { note_id: string; conflicts_with?: string[] }[];
       worker: { available: boolean };
-    }>(`/memory/search?q=${encodeURIComponent("λέξη")}&project=demo`);
+    }>(`/memory/search?q=${encodeURIComponent("λέξη")}&project_id=demo`);
     expect(found.worker.available).toBe(true);
     expect(found.items.map((item) => item.note_id)).toEqual(["note-open", "note-shared"]);
     // The conflict names a note that is not shown, so it is not shown either: the page does not name a hidden note by its ID.
@@ -207,7 +207,7 @@ describe("the hits that the memory program sends, as the page checks them", () =
   it("a hit that the program answers in another form is refused as unavailable, and no hit of it is shown", async () => {
     const server = await lab.serve({ ports: programWith([{ note_id: "note-broken" }]) });
     const whole = await Browser.signIn(server);
-    const found = await whole.get(`/memory/search?q=${encodeURIComponent("λέξη")}&project=demo`);
+    const found = await whole.get(`/memory/search?q=${encodeURIComponent("λέξη")}&project_id=demo`);
     expect([found.status, codeOf(found)]).toEqual([503, "ERR_UNAVAILABLE"]);
     expect(found.text).not.toContain("note-broken");
   });

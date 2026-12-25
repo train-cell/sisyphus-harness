@@ -45,6 +45,7 @@ function lineOf(entry: Entry): string {
     `\`${entry.method} ${entry.path}\``,
     WHO[entry.who],
     yes(entry.mobile),
+    list(entry.query),
     list(entry.body),
     yes(entry.command),
     yes(entry.revision),
@@ -63,8 +64,8 @@ export function renderApiGuide(table: readonly Entry[] = TABLE): string {
     return [
       `## ${GROUPS[group]}`,
       "",
-      "| Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |",
-      "|---|---|---|---|---|---|---|---|---|",
+      "| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |",
+      "|---|---|---|---|---|---|---|---|---|---|",
       ...rows.map(lineOf),
       "",
     ];
@@ -78,8 +79,8 @@ export function renderApiGuide(table: readonly Entry[] = TABLE): string {
           "",
           "These routes are not in Appendix C. The page uses them, or asks what the server has.",
           "",
-          "| Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |",
-          "|---|---|---|---|---|---|---|---|---|",
+          "| Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |",
+          "|---|---|---|---|---|---|---|---|---|---|",
           ...outside.map(lineOf),
           "",
         ];
@@ -95,7 +96,8 @@ export function renderApiGuide(table: readonly Entry[] = TABLE): string {
     "",
     "`Who may call`: `a session started at this computer` is a sign-in from the terminal. A paired device never gets it. `Mobile` says",
     "whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` with the reason",
-    "in its message, and it never answers with an empty success.",
+    "in its message, and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any",
+    "other one is refused, so a slip of the pen never changes an answer.",
     "",
   ];
   return [...head, ...sections, ...extra].join("\n");

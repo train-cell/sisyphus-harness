@@ -5,7 +5,8 @@
  */
 import { boolOptionalIn, type Fields, textIn } from "../body.ts";
 import { idOf, read } from "../kernel.ts";
-import { changeOnce, pageOf } from "./evolve.ts";
+import { pageOf } from "../query.ts";
+import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 

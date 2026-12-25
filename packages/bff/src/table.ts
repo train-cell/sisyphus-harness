@@ -26,6 +26,8 @@ export interface Entry {
   readonly mobile: boolean;
   /** Fields of the body. Any other field is refused. */
   readonly body: readonly string[];
+  /** The words behind the question mark, each at most once. Any other word is refused, so a slip of the pen never changes an answer. */
+  readonly query: readonly string[];
   /** A change that needs a command ID. */
   readonly command: boolean;
   /** A change that needs the expected revision. */
@@ -51,10 +53,13 @@ export type Need = "system" | "continue" | "talk" | "device" | "project" | "site
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
+/** The words of a list that comes in pages. */
+const PAGE: readonly string[] = ["limit", "cursor"];
 
 interface Options {
   readonly mobile?: boolean;
   readonly body?: readonly string[];
+  readonly query?: readonly string[];
   readonly command?: boolean;
   readonly revision?: boolean;
   readonly answer?: string;
@@ -76,6 +81,7 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
     who,
     mobile: options.mobile ?? false,
     body: options.body ?? NONE,
+    query: options.query ?? NONE,
     command: options.command ?? false,
     revision: options.revision ?? false,
     answer: options.answer ?? "none",
@@ -245,6 +251,13 @@ export const TABLE: readonly Entry[] = [
   }),
 
   // Runs
+  row("GET", "/api/v1/runs", "runs", "session", {
+    query: ["project_id", "session_id", "origin_id", "open", "limit"],
+    scope: "project",
+    answer: "{ runs: RunSummary[] }, the newest first; open=true leaves out what has ended",
+    inPlan: false,
+    via: ["run.list"],
+  }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
     body: ["command_id", "goal", "mode"],
@@ -296,6 +309,7 @@ export const TABLE: readonly Entry[] = [
 
   // Sessions, chat and live approvals
   row("GET", "/api/v1/sessions", "sessions", "session", {
+    query: ["project_id", "limit"],
     scope: "project",
     answer: "Page of Session; project_id and limit narrow it",
     mobile: true,
@@ -376,6 +390,7 @@ export const TABLE: readonly Entry[] = [
 
   // Time travel and blobs
   row("GET", "/api/v1/sessions/:id/snapshots", "snapshots", "session", {
+    query: PAGE,
     scope: "project",
     answer: "Page of TurnSummary",
     needs: ["system"],
@@ -396,6 +411,7 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.fork_session"],
   }),
   row("GET", "/api/v1/blobs/:sha256", "snapshots", "session", {
+    query: ["run", "offset"],
     scope: "project",
     answer: "BlobPart",
     via: ["store.get_blob"],
@@ -403,6 +419,7 @@ export const TABLE: readonly Entry[] = [
 
   // Evolution and self-growth
   row("GET", "/api/v1/evolve/queue", "evolution", "session", {
+    query: ["artifact_id", "cluster_id", "status", ...PAGE],
     scope: "person",
     answer: "ProposalPage",
     via: ["promotion.candidates", "store.check_drift"],
@@ -448,6 +465,7 @@ export const TABLE: readonly Entry[] = [
     missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
+    query: ["since"],
     scope: "person",
     answer: "{ items: GapCount[] }",
     needs: ["system"],
@@ -456,6 +474,7 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
+    query: PAGE,
     scope: "person",
     answer: "Page of organ IDs, with the IDs that are off in disabled",
     via: ["store.list_organs"],
@@ -644,22 +663,26 @@ export const TABLE: readonly Entry[] = [
 
   // Memory and galaxy
   row("GET", "/api/v1/memory/search", "memory", "session", {
+    query: ["project_id", "q", "mode", "limit"],
     scope: "project",
     answer: "MemorySearch: items of MemoryHit (with score and parts), mode, worker",
     via: ["memory.fts_search"],
   }),
   row("GET", "/api/v1/memory/galaxy", "memory", "session", {
+    query: ["project_id", "limit"],
     scope: "project",
     answer: "NoteGraph",
     via: ["memory.graph"],
   }),
   row("GET", "/api/v1/memory/note", "memory", "session", {
+    query: ["project_id", "path"],
     scope: "project",
     answer: "SiteMemoryNote, by path",
     needs: ["site"],
     via: [],
   }),
   row("GET", "/api/v1/memory/probation", "memory", "session", {
+    query: ["project_id", ...PAGE],
     scope: "project",
     answer: "Page of NoteHeader",
     via: ["memory.list_probation"],
@@ -681,6 +704,7 @@ export const TABLE: readonly Entry[] = [
 
   // Cron, gateways and voice
   row("GET", "/api/v1/cron", "cron", "session", {
+    query: PAGE,
     scope: "person",
     answer: "CronPage",
     via: ["cron.list"],
@@ -751,6 +775,7 @@ export const TABLE: readonly Entry[] = [
 
   // Telemetry and hardware
   row("GET", "/api/v1/traces", "telemetry", "session", {
+    query: ["project_id", ...PAGE],
     scope: "project",
     answer: "Page of TraceSummary",
     needs: ["system"],
@@ -776,6 +801,7 @@ export const TABLE: readonly Entry[] = [
 
   // Arena, flags and profiles
   row("GET", "/api/v1/arena/runs", "arena", "session", {
+    query: PAGE,
     scope: "person",
     answer: "Page of ArenaRunRow",
     via: ["arena.list_runs"],
@@ -786,6 +812,7 @@ export const TABLE: readonly Entry[] = [
     via: ["arena.get_run"],
   }),
   row("GET", "/api/v1/flags", "arena", "session", {
+    query: PAGE,
     scope: "person",
     answer: "Page of FeatureFlag",
     via: ["flags.list"],
@@ -807,21 +834,25 @@ export const TABLE: readonly Entry[] = [
     via: ["flags.set"],
   }),
   row("GET", "/api/v1/profiles", "arena", "session", {
+    query: PAGE,
     scope: "person",
     answer: "Page of ModelProfile",
     via: ["profiles.list"],
   }),
   row("GET", "/api/v1/evolve/economics", "evolution", "session", {
+    query: ["limit"],
     scope: "person",
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
   }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
+    query: PAGE,
     scope: "person",
     answer: "Page of IdeaCard",
     via: ["ideas.list"],
   }),
   row("GET", "/api/v1/sessions/search", "sessions", "session", {
+    query: ["q", "project_id", "session_id", "branch", "outcome", "since", "until", ...PAGE],
     scope: "project",
     answer: "Page of EntryHit",
     via: ["ledger.session_search"],
@@ -854,18 +885,21 @@ export const TABLE: readonly Entry[] = [
 
   // Files and preview
   row("GET", "/api/v1/files/tree", "files", "session", {
+    query: ["path"],
     scope: "project",
     needs: ["project"],
     answer: "FileTree",
     via: ["run.get"],
   }),
   row("GET", "/api/v1/files/content", "files", "session", {
+    query: ["path"],
     scope: "project",
     needs: ["project"],
     answer: "FileText",
     via: ["run.get"],
   }),
   row("GET", "/api/v1/files/diff", "files", "session", {
+    query: ["run"],
     scope: "project",
     answer: "DiffView",
     via: ["run.review"],

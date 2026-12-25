@@ -5,7 +5,7 @@
 import { numberIn } from "../body.ts";
 import { badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
-import { pageOf } from "./evolve.ts";
+import { pageOf } from "../query.ts";
 import { idIn } from "./runs.ts";
 import { sessionFor, systemOf } from "./sessions.ts";
 import { type App, answer, route, type Server } from "./web.ts";

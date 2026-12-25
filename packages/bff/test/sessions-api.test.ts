@@ -6,7 +6,7 @@
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { Ports } from "../src/ports.ts";
 import { NEEDS } from "../src/table.ts";
-import type { Begun, RunView } from "../src/wire.ts";
+import type { Begun, RunList, RunView } from "../src/wire.ts";
 import { isType, Lab, seqsIn, until } from "./support/lab.ts";
 import { ALL, Browser, codeOf, dataOf, serve } from "./support/web.ts";
 
@@ -74,6 +74,52 @@ describe("the sessions of the page", () => {
       mode: "yolo",
     });
     expect([bad.status, codeOf(bad)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+  });
+});
+
+describe("the list of runs", () => {
+  const ids = async (browser: Browser, words = "") =>
+    (await browser.read<RunList>(`/runs${words}`)).runs.map((one) => one.run_id);
+
+  it("has the newest first, and only those that work when the page wants that", async () => {
+    const first = await lab.run("run-list-first");
+    await lab.run("run-list-second");
+    await first.ends();
+    const browser = await Browser.signIn(await withPort());
+    const all = await ids(browser);
+    expect(all.indexOf("run-list-second")).toBeLessThan(all.indexOf("run-list-first"));
+    expect(all).toContain("run-list-first");
+    const open = await ids(browser, "?open=true");
+    expect(open).toContain("run-list-second");
+    expect(open).not.toContain("run-list-first");
+    const ended = (await browser.read<RunList>("/runs")).runs.find(
+      (one) => one.run_id === "run-list-first",
+    );
+    expect(ended).toMatchObject({ project_id: "demo", state: "cancelled", origin_id: "user" });
+    const id = await sessionOf(browser, "run-list-second");
+    expect(await ids(browser, `?session_id=${id}`)).toEqual(["run-list-second"]);
+    expect(await ids(browser, "?origin_id=cron_run")).toEqual([]);
+    expect(await ids(browser, "?limit=1")).toHaveLength(1);
+  });
+
+  it("gives a session for some projects all of its own, however many newer ones others have", async () => {
+    await lab.run("run-list-other", "other-project");
+    for (const at of [1, 2, 3]) await lab.run(`run-list-newer-${at}`);
+    const server = await withPort();
+    const narrow = await Browser.signIn(server, { projects: new Set(["other-project"]) });
+    expect(await ids(narrow, "?limit=1")).toEqual(["run-list-other"]);
+    expect(await ids(narrow, "?project_id=demo")).toEqual([]);
+    const { sessions } = await narrow.read<{ sessions: Shown[] }>("/sessions?limit=1");
+    expect(sessions.map((one) => one.project_id)).toEqual(["other-project"]);
+    expect(await ids(await Browser.signIn(server, others))).toEqual([]);
+  });
+
+  it("refuses a word that the contract does not have", async () => {
+    const browser = await Browser.signIn(await withPort());
+    for (const words of ["origin_id=nobody", "open=yes", "open=false", "limit=0", "limit=201"]) {
+      const said = await browser.get(`/runs?${words}`);
+      expect([words, said.status, codeOf(said)]).toEqual([words, 400, "ERR_INVALID_REQUEST"]);
+    }
   });
 });
 

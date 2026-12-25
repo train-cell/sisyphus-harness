@@ -9,7 +9,7 @@ import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { type BodyLimits, bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
 import type { Commands } from "../commands.ts";
-import { ApiError, apiErrorOf } from "../errors.ts";
+import { ApiError, apiErrorOf, badRequest } from "../errors.ts";
 import { BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
 import type { Pairings } from "../pairing.ts";
@@ -98,6 +98,18 @@ export function entryOf(method: Method, path: string): Entry {
  */
 export const servedHere = (server: Server, entry: Entry): boolean => !server.home || entry.mobile;
 
+/** The words behind the question mark: each at most once, and none that the row does not name. */
+function wordsAreKnown(c: Request, entry: Entry): void {
+  const names = [...new URL(c.req.url).searchParams.keys()];
+  if (new Set(names).size === names.length && names.every((name) => entry.query.includes(name)))
+    return;
+  throw badRequest(
+    entry.query.length === 0
+      ? "this address takes no words behind the question mark"
+      : `behind the question mark this address knows ${entry.query.join(", ")}, each once`,
+  );
+}
+
 /** Reads the body as the row says it has to be. A change without a command ID or without its revision is refused here. */
 async function inputOf(c: Request, entry: Entry, limits: BodyLimits): Promise<Input> {
   const reads = entry.method !== "GET" && (entry.body.length > 0 || entry.command);
@@ -156,6 +168,7 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
+    wordsAreKnown(c, entry);
     return handle(c, session, await inputOf(c, entry, limitsOf(server, session)));
   });
 }
@@ -179,9 +192,10 @@ export function openRoute(
   if (!servedHere(server, entry)) return;
   server.registered.add(keyOf(entry));
   // No session has sent it, so it gets the smallest body that a device may send.
-  app.on(method, path, async (c) =>
-    handle(c, await inputOf(c, entry, { most: LIMITS.device.bodyBytes, ms: BODY_MS })),
-  );
+  app.on(method, path, async (c) => {
+    wordsAreKnown(c, entry);
+    return handle(c, await inputOf(c, entry, { most: LIMITS.device.bodyBytes, ms: BODY_MS }));
+  });
 }
 
 /** A route of the table whose kernel method is missing: it says so, with the same session rule as the built route. */

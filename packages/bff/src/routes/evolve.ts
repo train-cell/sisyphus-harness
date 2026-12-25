@@ -3,19 +3,19 @@
  * radar of ideas, arena reports, the queue of candidates with their approval and rejection, the economics, the gaps, and the search of
  * sessions. The kernel keeps all of it. This server asks it again on each request and keeps nothing of its own.
  */
-import type { MethodName } from "@harness/protocol";
+import { contractSchemas, type MethodName } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
+import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { idIn } from "./runs.ts";
-import { limitIn, queryText, systemOf } from "./sessions.ts";
-import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
+import { systemOf } from "./sessions.ts";
+import { type App, answer, type Input, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
 const LONGEST_REASON = 500;
 const LONGEST_QUERY = 500;
-const LONGEST_CURSOR = 512;
 const DEFAULT_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 20;
 
@@ -222,7 +222,7 @@ export function evolveRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/evolve/queue", async (c, session) => {
     const artifact_id = queryText(c, "artifact_id");
     const cluster_id = queryText(c, "cluster_id");
-    const status = statusIn(c.req.query("status"));
+    const status = oneOf(c, "status", CANDIDATE_STATUSES);
     const paging = pageOf(c, DEFAULT_LIMIT);
     const page = await read(session.kernel, (kernel) =>
       kernel.call("promotion.candidates", {
@@ -297,14 +297,8 @@ export function evolveRoutes(app: App, server: Server): void {
   );
 
   route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
-    const since_utc = queryText(c, "since");
-    // The form that the kernel writes: the date, the time to the millisecond, and Z. Any other text is not a time of the kernel.
-    if (
-      since_utc === undefined ||
-      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(since_utc) ||
-      Number.isNaN(Date.parse(since_utc))
-    )
-      throw badRequest("since has to be a UTC time of the form 2026-01-01T00:00:00.000Z");
+    const since_utc = timeIn(c, "since");
+    if (since_utc === undefined) throw badRequest("since has to be a UTC time: from when on");
     const gaps = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_gaps", { since_utc }),
     );
@@ -319,11 +313,17 @@ export function evolveRoutes(app: App, server: Server): void {
     const project_id = queryText(c, "project_id");
     if (project_id === undefined && session.grant.projects !== null)
       throw badRequest("name the project_id to search in: this session sees only some projects");
-    const limit = limitIn(c.req.query("limit")) ?? DEFAULT_SEARCH_LIMIT;
+    const { limit = DEFAULT_SEARCH_LIMIT, cursor } = pageOf(c);
     const page = await read(session.kernel, (kernel) =>
       kernel.call("ledger.session_search", {
         query,
         limit,
+        ...optional("cursor", cursor),
+        ...optional("session_id", queryText(c, "session_id")),
+        ...optional("git_branch", queryText(c, "branch")),
+        ...optional("outcome", wordOf(c, "outcome", contractSchemas.TerminalState)),
+        ...optional("since", timeIn(c, "since")),
+        ...optional("until", timeIn(c, "until")),
         ...(project_id === undefined
           ? { all_projects: true }
           : { project_id, all_projects: false }),
@@ -335,18 +335,6 @@ export function evolveRoutes(app: App, server: Server): void {
       next_cursor: page.next_cursor,
     });
   });
-}
-
-/** The page's paging: the limit and the cursor it sent, which the kernel checks. */
-export function pageOf(c: Request, fallback?: number): { limit?: number; cursor?: string } {
-  const limit = limitIn(c.req.query("limit")) ?? fallback;
-  const cursor = c.req.query("cursor");
-  if (cursor !== undefined && (cursor.trim() === "" || [...cursor].length > LONGEST_CURSOR))
-    throw badRequest(`cursor has to be a text of 1 to ${LONGEST_CURSOR} letters`);
-  return {
-    ...(limit === undefined ? {} : { limit }),
-    ...(cursor === undefined ? {} : { cursor }),
-  };
 }
 
 /**
@@ -407,14 +395,6 @@ const CANDIDATE_STATUSES = [
   "staged",
   "undecided",
 ] as const;
-
-function statusIn(value: string | undefined): (typeof CANDIDATE_STATUSES)[number] | undefined {
-  if (value === undefined) return undefined;
-  const found = CANDIDATE_STATUSES.find((one) => one === value);
-  if (found === undefined)
-    throw badRequest(`status has to be one of: ${CANDIDATE_STATUSES.join(", ")}`);
-  return found;
-}
 
 /** A flag's value as the kernel has it: a switch, a number or a text, with the value of its kind. */
 function flagValueIn(

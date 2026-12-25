@@ -10,7 +10,7 @@ import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
 import type { BlobPart, DiffView, Run } from "../wire.ts";
 import { systemOf } from "./sessions.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { type App, answer, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
 const PART_BYTES = 1 << 20;
@@ -245,7 +245,7 @@ export function fileRoutes(app: App, server: Server): void {
   const looks = new Map<string, Promise<DiffView>>();
 
   route(app, server, "GET", "/api/v1/files/diff", async (c, session) => {
-    const run = await runFor(session, only(c, ["run"]).get("run") ?? "");
+    const run = await runFor(session, c.req.query("run") ?? "");
     const key = `${session.id}/${run.run_id}/${run.last_seq}`;
     const look =
       looks.get(key) ??
@@ -281,10 +281,9 @@ export function fileRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/blobs/:sha256", async (c, session) => {
     const sha256 = c.req.param("sha256") ?? "";
     if (!/^[0-9a-f]{64}$/.test(sha256)) throw notFound();
-    const words = only(c, ["run", "offset"]);
-    const typed = words.get("offset") ?? "0";
+    const typed = c.req.query("offset") ?? "0";
     if (!/^\d{1,12}$/.test(typed)) throw badRequest("offset has to be a whole number");
-    const run = await runFor(session, words.get("run") ?? "");
+    const run = await runFor(session, c.req.query("run") ?? "");
     // Content belongs to a project. The kernel gives it to no other one, whoever asks.
     const { project_id } = run;
     if (project_id === undefined) throw notFound();
@@ -313,15 +312,6 @@ export function fileRoutes(app: App, server: Server): void {
 /** Only files of the project are looked at, whatever a record says. */
 const isInside = (path: string): boolean =>
   !isAbsolute(path) && !path.split(/[\\/]/).includes("..");
-
-/** The words behind the question mark, each at most once and none that nobody knows. */
-function only(c: Request, names: readonly string[]): ReadonlyMap<string, string> {
-  const words = [...new URL(c.req.url).searchParams];
-  const found = new Map(words);
-  if (found.size !== words.length || words.some(([name]) => !names.includes(name)))
-    throw badRequest("the address has a word that is not known here");
-  return found;
-}
 
 function refuseBinary(): never {
   throw new ApiError(400, "ERR_FILE_BINARY", "the file is not text, so the page does not show it");

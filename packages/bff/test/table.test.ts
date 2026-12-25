@@ -60,13 +60,14 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only four routes are beyond Appendix C: the session of the page, the capability list, and the device's redeem", () => {
+  it("only five routes are beyond Appendix C: the session of the page, the capability list, the list of runs, and the device's redeem", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
         "DELETE /api/v1/auth/session",
         "GET /api/v1/auth/session",
         "GET /api/v1/capabilities",
+        "GET /api/v1/runs",
         "POST /api/v1/devices/pair/redeem",
       ].sort(),
     );
@@ -152,6 +153,27 @@ describe("the routes", () => {
         expect([key, codeOf(answer)]).not.toEqual([key, "ERR_UNAVAILABLE"]);
       }
     }
+  });
+
+  it("an address with a word that its row does not name, or with one of its words twice, is refused", async () => {
+    const server = await serve();
+    const browser = await Browser.signIn(server);
+    for (const entry of TABLE) {
+      if (entry.method !== "GET" || entry.who === "public") continue;
+      if (missingOf(entry, NO_PORTS) !== null) continue;
+      const [known] = entry.query;
+      const wrong = ["projekt=x", ...(known === undefined ? [] : [`${known}=1&${known}=1`])];
+      for (const words of wrong) {
+        const at = `${sample(entry.path)}?${words}`;
+        const said = await ask(server, browser, entry.method, at);
+        expect([at, said.status, codeOf(said)]).toEqual([at, 400, "ERR_INVALID_REQUEST"]);
+      }
+    }
+    // A change says everything in its body, so nothing of it stands in an address.
+    const change = await ask(server, browser, "POST", "/api/v1/auth/ws-ticket?now=1", {});
+    expect([change.status, codeOf(change)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Who is not signed in hears nothing about the words of an address.
+    expect(codeOf(await send(server, "GET", "/api/v1/runs?projekt=x"))).toBe("ERR_SESSION");
   });
 
   it("capabilities list what is there and what is missing, with the reason", async () => {
