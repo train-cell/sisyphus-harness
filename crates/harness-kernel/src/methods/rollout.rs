@@ -8,6 +8,7 @@ use super::store::sha256_param;
 use super::{Context, command_key, decode, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::gate;
+use crate::left;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
 use crate::troubles::Trouble;
@@ -45,7 +46,10 @@ fn step<T: DeserializeOwned + Serialize>(
     let story = rollout::story(&context.app.ledger, &candidate_id)?;
     // The end of a change is written down on a full disk too, and a step forward is not taken then.
     let space = match story.status {
-        Status::Rejected | Status::RolledBack | Status::Undecided => Space::Reserve,
+        Status::Rejected | Status::RolledBack | Status::Undecided => {
+            left::tidy_held(app);
+            Space::Reserve
+        }
         _ => Space::Normal,
     };
     let answer = told(story)?;
@@ -239,7 +243,7 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id)?;
         for id in open.in_canary() {
             // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
-            if journal::open_for(tx, id)?.is_none() && rollout::has_news_in(tx, id)? {
+            if !journal::is_under_way(&app.ledger, tx, id)? && rollout::has_news_in(tx, id)? {
                 steps::look_in(app, tx, id, rules)?;
             }
         }
@@ -253,9 +257,15 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             detail: "a part of its record does not read, so its trial has ended",
         });
     }
+    left::tidy(app);
+    // A version that cannot be read is not whole.
+    let is_whole = |part: &str, sha256: &str| {
+        let artifacts = &app.store.artifacts;
+        artifacts.is_whole(part, sha256).unwrap_or(false)
+    };
     let versions = app.ledger.write(|tx| {
         let may_serve = |proposal: &Proposal| steps::may_serve(app, tx, proposal);
-        rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve)
+        rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve, is_whole)
     })?;
     Ok(json!({"versions": versions}))
 }

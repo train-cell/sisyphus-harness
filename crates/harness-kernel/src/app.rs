@@ -175,6 +175,7 @@ impl App {
                 app.instance_id
             ),
         );
+        crate::left::tidy(&app);
         crate::goods::resume(&app);
         Ok(app)
     }

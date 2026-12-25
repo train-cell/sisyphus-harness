@@ -20,6 +20,7 @@ pub mod goods;
 pub mod guards;
 pub mod home;
 pub mod intents;
+pub mod left;
 pub mod line;
 pub mod lock;
 pub mod logs;

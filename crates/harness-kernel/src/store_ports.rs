@@ -272,6 +272,10 @@ impl Journal for LedgerJournal {
         settled.map(drop).map_err(from_ledger)
     }
 
+    fn let_go(&self, journal_id: &str) {
+        journal::let_go(&self.ledger, &self.ledger_id(journal_id));
+    }
+
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError> {
         let rows = journal::open_rows(&self.ledger).map_err(from_ledger)?;
         rows.into_iter().map(from_row).collect()

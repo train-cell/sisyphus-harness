@@ -146,7 +146,7 @@ impl ArtifactStore {
                         state: PromotionState::Prepared,
                         updated_at: UtcTime(self.now()),
                     };
-                    self.deps().journal.prepare(&row)?;
+                    let _under_way = self.begin(&row)?;
                     let done = self
                         .install_live(artifact_id, Some(digest), &tag, &live)
                         .and_then(|()| self.finish_row(artifact_id, &tag));

@@ -743,6 +743,7 @@ fn a_switch_begins_only_for_what_was_judged() {
     journal::prepare(&world.ledger, PART, Some("cand-1"), Some(&old), &new).unwrap();
 }
 
+/// Its files are being switched by this program. A switch that was cut off is no such thing: nobody goes on with it.
 #[test]
 fn nobody_ends_a_change_while_its_files_are_switched() {
     let world = World::new();
@@ -764,14 +765,80 @@ fn nobody_ends_a_change_while_its_files_are_switched() {
     assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
     journal::move_to(ledger, &row.journal_id, State::Switched).unwrap();
     assert_eq!(codes(), ["ERR_SWITCH_UNDER_WAY"; 4]);
-    // Nobody is switching any more. A person has to look at the files first.
-    journal::move_to(ledger, &row.journal_id, State::NeedsReview).unwrap();
-    assert_eq!(codes(), ["ERR_RECONCILE_REQUIRED"; 4]);
-    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    assert_eq!(journal::left(ledger).unwrap(), []);
+    journal::let_go(ledger, &row.journal_id);
     world
         .write(|tx| proposals::reject_in(ledger, tx, id, why, true))
         .unwrap();
     assert_eq!(world.status(id), S::Rejected);
+}
+
+/// In whatever state the switch was cut off, every end of its change is open.
+#[test]
+fn a_switch_that_was_cut_off_keeps_no_change_open() {
+    for state in [State::Prepared, State::Switched, State::NeedsReview] {
+        let world = World::new();
+        let (ledger, why) = (&world.ledger, "Όχι");
+        for number in 1..=4 {
+            let (id, part) = (&format!("cand-{number}"), &format!("rule.part-{number}"));
+            world.in_canary(id, part);
+            world.well(id);
+            let (old, new) = (hash_of("v1"), hash_of(id));
+            let row = journal::prepare(ledger, part, Some(id), Some(&old), &new).unwrap();
+            if state != State::Prepared {
+                journal::move_to(ledger, &row.journal_id, state).unwrap();
+            }
+            journal::let_go(ledger, &row.journal_id);
+            let ended = world.write(|tx| match number {
+                1 => proposals::reject_in(ledger, tx, id, why, true).map(drop),
+                2 => rollout::take_back_in(ledger, tx, id, why),
+                3 => rollout::give_up_in(ledger, tx, id, why),
+                _ => candidates::move_to_in(ledger, tx, id, S::RolledBack, &Evidence::default())
+                    .map(drop),
+            });
+            assert_eq!(code(ended), "fine", "{state:?} {number}");
+        }
+    }
+}
+
+/// The live folder can hold anything then. Nobody gets a version of which nobody knows the bytes, whoever they are.
+#[test]
+fn after_a_switch_that_was_cut_off_every_run_has_the_safe_version() {
+    let world = World::new();
+    let ledger = &world.ledger;
+    world.in_use("cand-1", PART, "v1");
+    world.in_canary_by("cand-2", PART, "cand-1", &[]);
+    world.well("cand-2");
+    let (old, new) = (hash_of("cand-1"), hash_of("cand-2"));
+    world.session_in("sess-a", PILOT, Surface::Tui);
+    world.submit("sess-a", PILOT, "run-a", None, None);
+    world.submit("sess-a", PILOT, "run-trial", None, Some(OriginId::EvalRun));
+    let has = |run: &str, is_whole: bool| {
+        let served = world
+            .write(|tx| rollout::versions_in(ledger, tx, run, |_| true, |_, _| is_whole))
+            .unwrap();
+        let mut here = served.into_iter().filter(|one| one.artifact_id == PART);
+        let one = here.next();
+        assert_eq!(here.next(), None, "one version for each part");
+        one.map(|one| (one.candidate_id, one.arm, one.sha256))
+    };
+    // To the new version: the one from before is the safe one.
+    let row = journal::prepare(ledger, PART, Some("cand-2"), Some(&old), &new).unwrap();
+    assert_eq!(has("run-trial", true), None, "a switch that goes on");
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-2".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(old.clone())), "{run}");
+        assert_eq!(has(run, false), name(None), "{run}");
+    }
+    journal::move_to(ledger, &row.journal_id, State::Reverted).unwrap();
+    // The way back: the version to which it leads.
+    let row = journal::prepare(ledger, PART, None, Some(&old), &hash_of("v1")).unwrap();
+    journal::let_go(ledger, &row.journal_id);
+    for run in ["run-a", "run-trial"] {
+        let name = |sha256| Some(("cand-1".to_owned(), "old".to_owned(), sha256));
+        assert_eq!(has(run, true), name(Some(hash_of("v1"))), "{run}");
+    }
 }
 
 /// Nobody can go on with an open row that does not read. Its change says what it was about, and without one it is closed.

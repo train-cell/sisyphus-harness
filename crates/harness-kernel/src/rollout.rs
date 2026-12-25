@@ -9,6 +9,7 @@ use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::gate::{self, Rules};
+use crate::left;
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::brake;
@@ -389,6 +390,8 @@ impl<'a> Way<'a> {
         {
             return Ok(Checked::TooLate("the rules of the gate are others now"));
         }
+        // The live version says nothing about the world while a switch of the part is not at its end.
+        left::check_none(app, &candidate.artifact_id)?;
         let artifacts = &app.store.artifacts;
         let live = artifacts.current(&candidate.artifact_id)?;
         if live != candidate.baseline_sha256 {
@@ -510,6 +513,10 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         ));
     }
     let (part, before) = (&story.artifact_id, story.before_sha256.as_deref());
+    // A switch that was cut off leads nowhere any more. It can have been the way back of this very change.
+    if left::give_up(app, part)? {
+        return roll_back(app, id, reason, with_later);
+    }
     // A file that a person has edited stays, and nothing is written down.
     app.store.artifacts.check_change(part, before)?;
     ledger.write_with(Space::Reserve, |tx| {

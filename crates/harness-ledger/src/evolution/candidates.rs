@@ -7,7 +7,7 @@ use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
 use crate::error::{LedgerError, Result};
 use crate::evolution::rollout::{self, DecidedBy};
 use crate::evolution::{brake, canary};
-use crate::journal::{self, JournalState};
+use crate::journal;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -278,7 +278,7 @@ pub fn move_to_in(
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
     check_step(tx, candidate_id, to)?;
-    check_no_switch(tx, candidate_id)?;
+    check_no_switch(ledger, tx, candidate_id)?;
     write_move(ledger, tx, candidate_id, to, evidence)?;
     load(tx, candidate_id)
 }
@@ -304,7 +304,7 @@ pub(super) fn end_in(
 ) -> Result<Columns> {
     let before = must_have(tx, candidate_id)?;
     check_move(before.status, to)?;
-    check_no_switch(tx, candidate_id)?;
+    check_no_switch(ledger, tx, candidate_id)?;
     write_move(ledger, tx, candidate_id, to, &Evidence::default())?;
     Ok(before)
 }
@@ -331,14 +331,11 @@ fn check_move(from: CandidateStatus, to: CandidateStatus) -> Result<()> {
     })
 }
 
-/// While the files of its part are switched, nobody moves a candidate: the switch would bring it into use against a no.
-fn check_no_switch(connection: &Connection, candidate_id: &str) -> Result<()> {
-    let Some(state) = journal::open_for(connection, candidate_id)? else {
+/// While this program switches the files of its part, nobody moves a candidate: the switch would bring it into use against a no. A switch that
+/// was cut off stands in nobody's way: whoever ends the change then ends its switch too.
+fn check_no_switch(ledger: &Ledger, connection: &Connection, candidate_id: &str) -> Result<()> {
+    if !journal::is_under_way(ledger, connection, candidate_id)? {
         return Ok(());
-    };
-    if state == JournalState::NeedsReview {
-        let what = "a switch of this change was cut off, and somebody has edited the files of the part since";
-        return Err(LedgerError::ReconcileRequired(what.into()));
     }
     Err(LedgerError::Refused {
         code: SWITCH_UNDER_WAY,

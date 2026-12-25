@@ -30,22 +30,30 @@ enum Event {
     Fail(PromotionState),
     /// Whoever keeps the journal does not let the switch end, because the change that it brings has ended.
     Refuse,
+    /// No step can be written down from here on.
+    Lock,
 }
 
 /// A journal on disk with one event that happens at the first step that it fits.
 struct Meddled {
     journal: FileJournal,
     event: Mutex<Option<Event>>,
+    /// The rows of the switches that are under way.
+    under_way: Mutex<Vec<String>>,
 }
 
 impl Journal for Meddled {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         self.journal.prepare(row)?;
+        self.under_way
+            .lock()
+            .unwrap()
+            .push(row.journal_id.0.clone());
         let mut event = self.event.lock().unwrap();
         match &*event {
             Some(Event::Edit(path, text)) => fs::write(path, text).expect("the person saves"),
             Some(Event::Hide(from, to)) => fs::rename(from, to).expect("the file is moved"),
-            Some(Event::Fail(_) | Event::Refuse) | None => return Ok(()),
+            Some(Event::Fail(_) | Event::Refuse | Event::Lock) | None => return Ok(()),
         }
         *event = None;
         Ok(())
@@ -56,6 +64,9 @@ impl Journal for Meddled {
         if matches!(&*event, Some(Event::Fail(step)) if *step == to) {
             *event = None;
             return Err(StoreError::new(ErrorCode::LowDisk, "no space left"));
+        }
+        if matches!(&*event, Some(Event::Lock)) {
+            return Err(StoreError::new(ErrorCode::Locked, "somebody else writes"));
         }
         // It stays a no, however often somebody asks.
         if matches!(&*event, Some(Event::Refuse)) && to == PromotionState::Finalized {
@@ -69,6 +80,10 @@ impl Journal for Meddled {
 
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError> {
         self.journal.list_open()
+    }
+
+    fn let_go(&self, id: &str) {
+        self.under_way.lock().unwrap().retain(|one| one != id);
     }
 }
 
@@ -87,6 +102,7 @@ impl Bench {
         let journal = Arc::new(Meddled {
             journal: FileJournal::open(root.join("journal.jsonl")).unwrap(),
             event: Mutex::new(None),
+            under_way: Mutex::default(),
         });
         let deps = Deps {
             clock: Arc::new(FixedClock::new(1_767_225_600)),
@@ -186,6 +202,28 @@ fn an_edit_while_a_forced_overwrite_copies_the_first_edit_is_kept_too() {
     assert_eq!(text(&copy.join("ΟΔΗΓΙΕΣ.md")), "the second edit");
     assert_eq!(text(&file), "πρώτη");
     assert_eq!(read_pointer(&bench.root, "tool-force"), first);
+}
+
+/// Whoever asks whether a part is being switched gets a no when nobody works on it any more, also when its row could not be closed.
+#[test]
+fn a_switch_is_under_way_only_as_long_as_somebody_works_on_it() {
+    let bench = Bench::new();
+    let artifacts = &bench.store.artifacts;
+    let (first, second) = bench.promoted("tool-left");
+    artifacts.promote("tool-left", &second).unwrap();
+    artifacts.rollback("tool-left", &first).unwrap();
+    fs::write(bench.live_file("tool-left"), "μια αλλαγή").unwrap();
+    artifacts.force_overwrite_drift("tool-left").unwrap();
+    let under_way = || bench.journal.under_way.lock().unwrap().clone();
+    assert_eq!(under_way(), Vec::<String>::new());
+    bench.happens(Event::Lock);
+    let refused = artifacts.promote("tool-left", &second);
+    assert_eq!(
+        refused.expect_err("nothing is written").code(),
+        ErrorCode::Locked
+    );
+    assert_eq!(bench.journal.list_open().unwrap().len(), 1);
+    assert_eq!(under_way(), Vec::<String>::new());
 }
 
 /// A crash after the live folder was moved aside and before it was compared. The folder holds the edit.

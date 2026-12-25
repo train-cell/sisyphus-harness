@@ -20,6 +20,9 @@ pub trait Journal: Send + Sync {
     /// Rows that are not yet finalized or reverted, including rows that need a person.
     fn list_open(&self) -> Result<Vec<PromotionJournal>, StoreError>;
 
+    /// The switch of this row is no longer under way in this process. A row that is still open then was cut off.
+    fn let_go(&self, _journal_id: &str) {}
+
     fn mark_switched(&self, journal_id: &str, at: &str) -> Result<(), StoreError> {
         self.move_to(journal_id, PromotionState::Switched, at)
     }

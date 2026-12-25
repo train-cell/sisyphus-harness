@@ -16,7 +16,7 @@ use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Sta
 use crate::evolution::gate;
 use crate::evolution::look::{self, Look, Rules};
 use crate::evolution::proposals::{self, Proposal};
-use crate::journal::{self, JournalRow};
+use crate::journal::{self, JournalRow, Safe};
 use crate::ledger::Ledger;
 use crate::runs::origins_in;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
@@ -501,7 +501,7 @@ fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open>
         match read {
             Some(here) => found.changes.extend(here),
             // While its files are switched it cannot end. The next session comes by again.
-            None if journal::open_for(tx, &candidate_id)?.is_some() => {}
+            None if journal::is_under_way(ledger, tx, &candidate_id)? => {}
             None => {
                 give_up_in(ledger, tx, &candidate_id, DOES_NOT_READ)?;
                 found.unreadable.push(candidate_id);
@@ -514,18 +514,24 @@ fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open>
 /// Which versions a run has to use. What is not named here has its live version. A session keeps what it got first, also when a change comes
 /// into use meanwhile: nothing that a model was told is another text a moment later. Only a version that was taken back goes at once.
 /// `may_serve` says for a candidate whether new sessions may get it: a switch that is off, or a brake that holds, takes the new version away
-/// from them.
+/// from them. `is_whole` says whether the bytes of a stored version are the ones of its digest.
 pub fn versions_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     run_id: &str,
     may_serve: impl Fn(&Proposal) -> bool,
+    is_whole: impl Fn(&str, &str) -> bool,
 ) -> Result<Vec<Served>> {
-    let mut served = Vec::new();
+    let mut served = instead_of_left_in(ledger, tx, is_whole)?;
     let Some(place) = place_of(tx, run_id)? else {
         return Ok(served);
     };
+    let left: Vec<String> = served.iter().map(|one| one.artifact_id.clone()).collect();
+    let is_left = |artifact_id: &str| left.iter().any(|one| one == artifact_id);
     for (tried, proposal) in open_in(ledger, tx, &place)?.changes {
+        if is_left(&proposal.candidate.artifact_id) {
+            continue;
+        }
         let arm = if proposal.candidate.status == Status::Shadow {
             if !may_serve(&proposal) {
                 continue;
@@ -556,7 +562,39 @@ pub fn versions_in(
             arm,
         });
     }
-    served.extend(kept_in(tx, &place)?);
+    let kept = kept_in(tx, &place)?.into_iter();
+    served.extend(kept.filter(|one| !is_left(&one.artifact_id)));
+    Ok(served)
+}
+
+/// What every run has of the parts whose switch was cut off, also a trial: the version that nobody has said no to, and nothing when its bytes
+/// are not known. The live folder can hold anything then.
+fn instead_of_left_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    is_whole: impl Fn(&str, &str) -> bool,
+) -> Result<Vec<Served>> {
+    let mut served = Vec::new();
+    for left in journal::left_on(ledger, tx)? {
+        // A way back is named after the change that it takes away.
+        let change = if left.is_way_back {
+            let live = journal::line_on(tx, &left.artifact_id)?.pop();
+            live.and_then(|live| live.candidate_id)
+        } else {
+            left.candidate_id
+        };
+        // Without a change that reads, the row or the part has to do as a name.
+        let change = change.or(left.journal_id);
+        served.push(Served {
+            candidate_id: change.unwrap_or_else(|| left.artifact_id.clone()),
+            sha256: match left.safe {
+                Safe::Version(sha256) if is_whole(&left.artifact_id, &sha256) => Some(sha256),
+                _ => None,
+            },
+            artifact_id: left.artifact_id,
+            arm: "old".to_owned(),
+        });
+    }
     Ok(served)
 }
 
@@ -971,9 +1009,11 @@ pub fn story(ledger: &Ledger, candidate_id: &str) -> Result<Story> {
     ledger.read(|connection| story_on(connection, candidate_id))
 }
 
-/// Whether a run could have another version than the live one: a change is in its shadow or its canary, or has come into use.
+/// Whether a run could have another version than the live one: a change is in its shadow or its canary, or has come into use, or a switch is
+/// not at its end.
 pub fn is_any_served(ledger: &Ledger) -> Result<bool> {
-    let sql = "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary', 'promoted'))";
+    let sql = "SELECT EXISTS (SELECT 1 FROM evolution_candidates WHERE status IN ('shadow', 'canary', 'promoted'))
+                   OR EXISTS (SELECT 1 FROM promotion_journal WHERE state NOT IN ('finalized', 'reverted'))";
     ledger.read(|connection| Ok(connection.query_row(sql, [], |row| row.get(0))?))
 }
 

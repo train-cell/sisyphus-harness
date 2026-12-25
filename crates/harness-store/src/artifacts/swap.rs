@@ -22,11 +22,12 @@ use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestT
 use super::drift::{LiveState, folder_state};
 use super::recover::RecoveryAction;
 use super::tree::{canonical_mode, copy_verified, make_dirs, resolve_inside, version_digest};
-use super::{ArtifactStore, check_digest, check_id};
+use super::{ArtifactStore, StagedState, check_digest, check_id};
 use crate::clock::utc_text;
 use crate::error::{ErrorCode, StoreError};
 use crate::fault;
 use crate::fsx;
+use crate::ports::Journal;
 
 /// The IDs and the time of a rollback receipt, chosen before the switch (see `ArtifactStore::plan_rollback`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -80,6 +81,18 @@ pub(super) struct Switch {
     pub(super) previous: Option<String>,
     pub(super) live: Option<String>,
     pub(super) journal_id: Option<String>,
+}
+
+/// A switch that this process works on. However the work ends, also with a panic, nobody goes on with it then.
+pub(super) struct UnderWay<'a> {
+    journal: &'a dyn Journal,
+    journal_id: String,
+}
+
+impl Drop for UnderWay<'_> {
+    fn drop(&mut self) {
+        self.journal.let_go(&self.journal_id);
+    }
 }
 
 /// Directories that hold the files of `files`, deepest first, for an fsync of each.
@@ -345,7 +358,7 @@ impl ArtifactStore {
                 state: PromotionState::Prepared,
                 updated_at: UtcTime(self.now()),
             };
-            self.deps().journal.prepare(&row)?;
+            let _under_way = self.begin(&row)?;
             if let Err(failure) = self.switch_steps(id, target, &journal_id, &live) {
                 self.settle_failure(&row, &live, failure)?;
             }
@@ -354,6 +367,16 @@ impl ArtifactStore {
                 live: live_digest,
                 journal_id: Some(journal_id),
             })
+        })
+    }
+
+    /// Writes the intent of a switch down.
+    pub(super) fn begin(&self, row: &PromotionJournal) -> Result<UnderWay<'_>, StoreError> {
+        let journal = self.deps().journal.as_ref();
+        journal.prepare(row)?;
+        Ok(UnderWay {
+            journal,
+            journal_id: row.journal_id.0.clone(),
         })
     }
 
@@ -379,10 +402,28 @@ impl ArtifactStore {
             return Err(nothing_to_roll_back());
         }
         let live = self.live_state(id)?;
-        if !live.matches(current.as_deref()) {
+        if !live.matches(current.as_deref()) && !self.is_left_out(id, current.as_deref(), &live)? {
             return Err(live_differs());
         }
         Ok((current, live))
+    }
+
+    /// Whether a part has no live files because its active version is damaged (`give_up_switches`). Then no work of a person is lost.
+    fn is_left_out(
+        &self,
+        id: &str,
+        current: Option<&str>,
+        live: &LiveState,
+    ) -> Result<bool, StoreError> {
+        match (current, live) {
+            (Some(digest), LiveState::Absent) => Ok(!self.is_whole(id, digest)?),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether a stored version is there with exactly the bytes of its digest.
+    pub fn is_whole(&self, artifact_id: &str, digest: &str) -> Result<bool, StoreError> {
+        Ok(self.staged_state(artifact_id, digest)? == StagedState::Complete)
     }
 
     /// The steps of a switch after its row is prepared.

@@ -66,6 +66,13 @@ impl FileJournal {
         })
     }
 
+    /// The state of a row, also of one that is closed.
+    #[allow(dead_code)] // Not every test file asks.
+    pub fn state_of(&self, journal_id: &str) -> Option<PromotionState> {
+        let rows = lock(&self.rows).ok()?;
+        rows.get(journal_id).map(|row| row.state)
+    }
+
     fn append(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         let value = serde_json::to_value(row)
             .map_err(|_| StoreError::new(ErrorCode::Internal, "a journal row cannot be written"))?;
