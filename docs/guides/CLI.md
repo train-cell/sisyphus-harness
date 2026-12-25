@@ -45,7 +45,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn |
 | `costs` | what the tasks of this month have cost, by kind of task |
-| `fork RUN` | another way from an earlier turn. It gets no approval of the first way |
+| `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer |
 | `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
@@ -70,7 +70,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
-| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open. A rewind that was killed is ended by the next one, which finishes its work; `rewind` of the killed one's ID undoes what it did |
+| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. It names each file before it asks. A change of somebody else stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open. A rewind that was killed is ended by the next one, which finishes its work; `rewind` of the killed one's ID undoes what it did |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
@@ -424,12 +424,23 @@ Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Fold
 
 ### Bring back what the harness changed
 
-`rewind last` brings back the files that the harness changed in the newest run that changed a file, and keeps what a person has changed since:
+`rewind last` brings back the files that the harness changed in your last run, and keeps what somebody else has changed since. With the ID of a session it is the newest run of that session that changed a file:
 
 ```
-$ rewind last --yes
-✓ brought back 3 files, took away 1 file. This rewind is run-…: `rewind run-…` brings those changes back.
+$ rewind last
+run-…: 1 file back, 1 file taken away, 1 file stays as it is
+  away  notes/new.md
+  back  src/main.ts
+! kept README.md: changed after the harness by somebody else, so it stays
+Bring these files back? [y/N] y
+✓ brought back 1 file, took away 1 file. This rewind is run-…: `rewind run-…` brings those changes back.
 ```
+
+At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing.
+
+What it does not cover: files that git ignores (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+
+The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
 The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows"), and its files are not touched.
 

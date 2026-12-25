@@ -59,7 +59,9 @@ export const rewind: Command = {
   help: `TARGET is a session, or a run: its ID, the beginning of one, or "last". A rewind is a run too: rewind RUN undoes the rewind with that ID.
   --turn N        undo from turn N on (the whole run without it)
   -y, --yes       do not ask again. Needed where there is no terminal
-A change of a person after the harness stays, and is named. A file that nobody can know about is not touched.`,
+The files are named before you are asked. Without a terminal and without --yes that is all it does.
+A change of somebody else after the harness stays, and is named. A file that nobody can know about is not touched. What git ignores was
+never kept, and neither was a file of more than 16 MiB.`,
   run: start,
 };
 
@@ -416,11 +418,15 @@ const isPart = (run: { readonly parent_run_id?: string | null | undefined }): bo
 /** So many files are named to a person at a terminal, and so many that stay. */
 const MOST_NAMES = 40;
 
+/** `f2` before `f10`. */
+const inOrder = new Intl.Collator("en", { numeric: true }).compare;
+
 /** What a rewind will do to each file, and what it leaves alone. */
 function effectLines(plan: Plan, look: Look, most: number): string[] {
-  const files = plan.actions.map(({ path, to }) =>
-    lineOf(to === null ? "  away  " : "  back  ", path, look),
-  );
+  const files = plan.actions
+    .map(({ path, to }) => ({ path, before: to === null ? "  away  " : "  back  " }))
+    .sort((one, other) => one.before.localeCompare(other.before) || inOrder(one.path, other.path))
+    .map(({ path, before }) => lineOf(before, path, look));
   return [...first(files, most), ...first(stayLines(plan, look), most)];
 }
 
