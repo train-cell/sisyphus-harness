@@ -161,10 +161,11 @@ you can refuse it, so that its part is free again.
 `evolve costs` shows it, and the kernel works it out from its own records:
 
 - **Spent** is everything that the runs of a trial have used: the model that wrote, the comparison and the critic, also when nothing came
-  of it or somebody stopped it.
+  of it or somebody stopped it. The month counts the same, and each run once.
 - **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
   difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
+  The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens.

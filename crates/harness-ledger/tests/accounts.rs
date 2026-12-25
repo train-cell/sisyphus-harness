@@ -344,8 +344,7 @@ fn a_change_for_another_case_adds_its_own_saving() {
 fn a_repair_of_something_wrong_does_not_have_to_pay_for_itself() {
     let books = Books::new();
     let world = &books.0;
-    world.propose("cand", TEXT, "cand", |new| {
-        new.economics.exempt_reason = Some("correctness".into());
+    world.repair("cand", TEXT, |new| {
         new.economics.expected_saving_30d_tokens = None;
     });
     books.spends("trial", 80_000, None);

@@ -8,6 +8,7 @@
 use super::candidates::{wish, written};
 use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
+use super::seen::taught;
 use super::work::{moves, receipt, token_of, worker};
 use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
 use harness_ledger::evolution::{candidates, gate, rollout};
@@ -255,10 +256,12 @@ impl Lab {
         wish
     }
 
-    /// What a person has taught, as the engine writes it down for them.
+    /// What a person has taught, as the learning and then the engine write it down for them.
     pub fn lesson(&mut self, id: &str, artifact: &str, words: &str) {
         let kind = ("prompt_module", "ring_2a");
-        let wish = self.wish_for(id, id, artifact, kind, words);
+        let (case, said) = taught(id, artifact);
+        ok(&mut self.system, "ledger.record_telemetry", said);
+        let wish = self.wish_for(&case, id, artifact, kind, words);
         ok(&mut self.system, "promotion.propose", wish);
     }
 

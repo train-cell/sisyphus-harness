@@ -9220,7 +9220,7 @@
       "repeat": "command_id",
       "types": {
         "params": "ProposeRequest",
-        "result": "Proposal"
+        "result": "Proposed"
       },
       "params": {
         "t": "command",
@@ -9338,6 +9338,12 @@
           },
           "is_untried": {
             "t": "bool"
+          },
+          "no_exemption": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }

@@ -1165,8 +1165,12 @@ the gate says the same.
 
 **The month (M4.7).** `promotion.accounts` works everything out when it is asked, from the entries of the budget and from real sessions, so there is
 no second bookkeeping that could differ. A cost is what the runs of a trial and all runs below them have settled, with an entry of unknown end as its
-full reservation. A trial that brought no change costs, too. Before each trial the kernel looks at the month in a transaction of its own and writes a
-pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. Lessons of the owner are free of it, and with a
+full reservation, whatever origin a run below has said. The run of a critic has another project and therefore no run above it (`run.submit` refuses
+one from another project). It says the origin `evolve_trial`, and the trial that pays for it is found by its question, as the gate finds its answer.
+A trial that brought no change costs, too. `promotion.propose` looks up the case of a change in the telemetry (`evolution/cases.rs`). When it
+finds neither two tasks that went wrong nor a lesson of a person, the change has to pay for itself, whatever `exempt_reason` said, and
+`no_exemption` in the answer says so. No case of today is one of safety, so `correctness` is the only reason that is given. Before each trial the kernel looks at the month in a transaction of its own and writes a
+pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. Lessons of the owner are free of it when the telemetry knows them (the name of the case is not enough), and with a
 `cluster_id` `promotion.go_on` lets one trial of one case through and leaves the pause. Costs from before the owner's word do not count again.
 
 **The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a

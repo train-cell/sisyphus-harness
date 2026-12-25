@@ -136,6 +136,23 @@ impl World {
 
     /// What a person has taught, as the engine writes it down for them.
     pub fn lesson(&self, id: &str, artifact: &str, case: &str) {
+        self.propose_for(id, artifact, case, |_| {});
+    }
+
+    /// A change that repairs what has failed twice in real work, so it need not pay for itself.
+    pub fn repair(&self, id: &str, artifact: &str, edit: impl FnOnce(&mut NewProposal)) {
+        let case = super::cases::failed_twice(&self.ledger);
+        self.propose_for(id, artifact, case, edit);
+    }
+
+    /// A change for this case.
+    pub fn propose_for(
+        &self,
+        id: &str,
+        artifact: &str,
+        case: &str,
+        edit: impl FnOnce(&mut NewProposal),
+    ) {
         let wish = NewTrial {
             cluster_id: case.into(),
             artifact_id: artifact.into(),
@@ -146,6 +163,7 @@ impl World {
         let mut new = proposal(id, &begun.unwrap().trial_id, id);
         new.candidate.artifact_id = artifact.into();
         new.candidate.cluster_id = case.into();
+        edit(&mut new);
         self.write(|tx| proposals::propose_in(&self.ledger, tx, &new))
             .unwrap();
     }

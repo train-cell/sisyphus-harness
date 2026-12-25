@@ -83,6 +83,9 @@ fn a_trial_that_has_begun_goes_on() {
 fn what_a_person_wants_goes_on_and_only_their_word_ends_the_pause() {
     let mut lab = after_a_bad_month();
     assert_eq!(code_of(&lab.trial("case-third", "rule.third")), NEGATIVE);
+    // The name of a lesson is not enough: nobody has taught this one.
+    let named = lab.trial("lesson-anything", "rule.anything");
+    assert_eq!(code_of(&named), NEGATIVE);
     // What they teach is their own business.
     lab.taught("lesson-1", "rule.mine", "Μίλα μου ελληνικά.");
     // The engine cannot give itself the word.
