@@ -20,6 +20,7 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
+export { type HeldFolder, holdInside } from "./files/held-folder.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
 export { readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
@@ -32,6 +33,11 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export { HELPER_MS, type Helped, type HelperDesk, helperTool } from "./own/helper.ts";
+export type { MemoryDesk } from "./own/memory.ts";
+export { type NoteDesk, noteTool } from "./own/note.ts";
+export { pastTool } from "./own/past.ts";
+export { recallTool } from "./own/recall.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
 export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";
@@ -48,7 +54,8 @@ export { schemaProblem } from "./schema/admit.ts";
 export { problems, type Schema } from "./schema/check.ts";
 export {
   ALL_OFF,
-  defaultToolFlags,
+  OWN_TOOL_FLAGS,
+  type OwnTool,
   TOOL_FLAGS,
   type ToolSettings,
   toolSettings,

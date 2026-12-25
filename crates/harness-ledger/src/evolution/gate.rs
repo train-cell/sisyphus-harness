@@ -10,7 +10,7 @@ use crate::arena::{
     self, Allowance, KnownLook, KnownRun, Look, NewExperiment, Split, look_in, registration_on,
     runs_on,
 };
-use crate::codec::{canonical, check_contract, digest, parse_stored};
+use crate::codec::{canonical, check_contract, digest, parse_stored, written};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::measured::unreadable;
@@ -20,6 +20,7 @@ use crate::sessions;
 use harness_protocol::contracts_generated::run_generated::RunState;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde_json::Value;
+use std::collections::HashMap;
 
 /// The longest reason that is kept, in letters. The contract `IdeaCard` allows as much.
 const LONGEST_REASON: usize = 1000;
@@ -203,6 +204,50 @@ fn answers_on(
                 found.push(answer_of(connection, &run_id, asked, *is_of_this_trial)?);
             }
         }
+    }
+    Ok(found)
+}
+
+/// Every run in which a critic was asked, with the change that it was asked about, the oldest first. A run answers the newest question with its
+/// words that came before it. For the accounts, which leave a record out that does not read. `is_known` names the runs that they have already.
+pub(super) fn critics_on(
+    connection: &Connection,
+    is_known: impl Fn(&str) -> bool,
+) -> Result<Vec<(String, String)>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT runs_before, question_sha256, candidate_id FROM critic_questions
+         WHERE typeof(runs_before) = 'integer' AND typeof(question_sha256) = 'text' ORDER BY runs_before, rowid",
+    )?;
+    let rows = statement.query_map([], |row| {
+        Ok((row.get(0)?, (row.get::<_, String>(1)?, row.get(2)?)))
+    })?;
+    let questions: Vec<(i64, (String, String))> = rows.collect::<rusqlite::Result<_>>()?;
+    let Some((first, _)) = questions.first() else {
+        return Ok(Vec::new());
+    };
+    let mut asked: HashMap<String, Vec<(i64, String)>> = HashMap::new();
+    for (runs_before, (question, change)) in &questions {
+        let known = asked.entry(question.clone()).or_default();
+        known.push((*runs_before, change.clone()));
+    }
+    let mut runs = connection
+        .prepare_cached("SELECT rowid, run_id FROM runs WHERE rowid > ?1 ORDER BY rowid")?;
+    let mut goal = connection.prepare_cached(
+        "SELECT CASE WHEN json_valid(contract_json) THEN json_extract(contract_json, '$.goal') END FROM runs WHERE rowid = ?1",
+    )?;
+    let mut rows = runs.query([first])?;
+    let mut found = Vec::new();
+    while let Some(row) = rows.next()? {
+        let (number, run_id): (i64, String) = (row.get(0)?, row.get(1)?);
+        if is_known(&run_id) {
+            continue;
+        }
+        let Some(goal) = goal.query_row([number], |row| written(row, 0))? else {
+            continue;
+        };
+        let questions = asked.get(&sha256_hex(&goal)).into_iter().flatten();
+        let newest = questions.rev().find(|(before, _)| number > *before);
+        found.extend(newest.map(|(_, change)| (run_id, change.clone())));
     }
     Ok(found)
 }

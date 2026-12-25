@@ -20,6 +20,8 @@ const CRITIC: Kind = {
   title: "Two versions",
   mode: "ask",
   tools: [],
+  // The trial of the change pays for it. It has a folder of its own, so it cannot stand below the run of the trial.
+  origin_id: "evolve_trial",
   judged: {
     by: "gate",
     how: "The promotion gate reads the answer",

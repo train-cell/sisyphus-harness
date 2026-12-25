@@ -1,11 +1,12 @@
 /** Signing in with the code of the terminal, the session itself, and tickets for a WebSocket. */
 import { deleteCookie, setCookie } from "hono/cookie";
-import { bodyOf, textIn } from "../body.ts";
-import type { Session } from "../sessions.ts";
-import { API, type NewSession, type NewTicket, type SessionView } from "../wire.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { textIn } from "../body.ts";
+import { SESSION_SECONDS, type Session } from "../sessions.ts";
+import type { NewSession, NewTicket, SessionView } from "../wire.ts";
+import { type App, answer, openRoute, type Request, route, type Server } from "./web.ts";
 
-const PATH = "/auth/session";
+/** What this program says of itself in the view of a session. */
+const OWN = ["expires_at", "command"];
 
 export function authRoutes(app: App, server: Server): void {
   const { ports, sessions } = server;
@@ -16,26 +17,37 @@ export function authRoutes(app: App, server: Server): void {
   });
 
   // The only change without a session. The guard has seen that it comes from the page itself.
-  app.post(`${API}${PATH}`, async (c) => {
-    const code = textIn(await bodyOf(c.req.raw, ["code"]), "code", 64);
+  openRoute(app, server, "POST", "/api/v1/auth/session", async (c, { fields }) => {
+    const code = textIn(fields, "code", 64);
     const { key, session } = sessions.begin(code);
     setCookie(c, server.cookie(), key, {
       httpOnly: true,
       sameSite: "Strict",
-      path: API,
-      maxAge: Math.floor((session.expiresAt - server.now()) / 1_000),
+      path: "/api/v1",
+      maxAge: SESSION_SECONDS,
+      secure: server.secure,
     });
     server.onSignIn();
     const signedIn: NewSession = { ...view(session), csrf_token: session.csrf };
-    return answer(c, signedIn, 201);
+    try {
+      return await answer(c, signedIn, 201, null, { asIs: ["csrf_token", ...OWN] });
+    } catch (error) {
+      // Without this answer nobody has the token of the page, so the session is of no use to anybody.
+      sessions.end(session);
+      throw error;
+    }
   });
-  route(app, server, "GET", PATH, (c, session) => answer(c, view(session)));
-  route(app, server, "DELETE", PATH, (c, session) => {
+  route(app, server, "GET", "/api/v1/auth/session", (c, session) =>
+    answer(c, view(session), 200, null, { asIs: OWN }),
+  );
+  route(app, server, "DELETE", "/api/v1/auth/session", (c, session) => {
     sessions.end(session);
-    deleteCookie(c, server.cookie(), { path: API });
+    deleteCookie(c, server.cookie(), { path: "/api/v1", secure: server.secure });
     return answer(c, null);
   });
-  route(app, server, "POST", "/auth/ws-ticket", (c: Request, session) =>
-    answer(c, { ticket: sessions.ticket(session) } satisfies NewTicket, 201),
+  route(app, server, "POST", "/api/v1/auth/ws-ticket", (c: Request, session) =>
+    answer(c, { ticket: sessions.ticket(session) } satisfies NewTicket, 201, null, {
+      asIs: ["ticket"],
+    }),
   );
 }

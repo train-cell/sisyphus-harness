@@ -28,6 +28,7 @@ it("lists every flag of the program, all off", async () => {
     "context.output_filters",
     "context.read_cache",
     "context.triggered_rules",
+    "evolve.homeostasis",
     "evolve.observe",
     "evolve.propose",
     "evolve.radar",
@@ -48,6 +49,10 @@ it("lists every flag of the program, all off", async () => {
     "skills.fitting",
     "tools.code_mode",
     "tools.deferral",
+    "tools.helper",
+    "tools.note",
+    "tools.past",
+    "tools.recall",
     "tools.shortlist",
     "trust.auto_review",
   ]);

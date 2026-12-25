@@ -14,46 +14,84 @@ export interface Finding {
   readonly line: number;
 }
 
-/** Shapes of keys and tokens that are real credentials. Each pattern needs the whole shape, so ordinary words do not match. */
+/**
+ * Shapes of keys and tokens that are real credentials. Each pattern needs the whole shape, so ordinary words do not match. Every part has a
+ * greatest length: a line of millions of letters that a stranger has written must not hold up the scan.
+ */
 const SECRETS: readonly RegExp[] = [
-  /\bsk-[A-Za-z0-9_-]{20,}/,
-  /\bAKIA[0-9A-Z]{16}\b/,
-  /\bgh[pousr]_[A-Za-z0-9]{36,}/,
-  /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
-  /\bAIza[0-9A-Za-z_-]{35}\b/,
-  /-----BEGIN [A-Z ]*PRIVATE KEY-----/,
-  // A named secret with a long value: `api_key = "..."`, `password: ...`.
-  /\b(?:api[_-]?key|secret|token|password)\b\s*[:=]\s*["']?[A-Za-z0-9_+/=-]{16,}/i,
+  /\bsk-[A-Za-z0-9_-]{20}/,
+  /\b(?:AKIA|ASIA)[0-9A-Z]{16}\b/,
+  /\bgh[opusr]_[A-Za-z0-9]{30}/,
+  /\bgithub_pat_[A-Za-z0-9_]{40}/,
+  /\bglpat-[A-Za-z0-9_-]{20}/,
+  /\bxox[abeoprs]-[A-Za-z0-9-]{10}/,
+  /\bAIza[0-9A-Za-z_-]{35}/,
+  /\b(?:hf|npm)_[A-Za-z0-9]{30}/,
+  /\beyJ[A-Za-z0-9_-]{8,2000}\.eyJ[A-Za-z0-9_-]{8,4000}\.[A-Za-z0-9_-]{16}/,
+  /-----BEGIN (?:[A-Z0-9]{1,20} ){0,4}PRIVATE KEY-----/,
+  /\b(?:Bearer|Basic)\s{1,4}(?=[A-Za-z+/_.~=-]{0,60}\d)[A-Za-z0-9+/_.~=-]{16}/,
+];
+/** A named secret with a long value: `api_key = "…"`, `"password": "…"`, `SERVICE_TOKEN=…`. */
+const NAMED =
+  /(?:api[_-]?key|secret|token|passw(?:or)?d|passphrase|κωδικ[όο]ς|συνθηματικ[όο])["']?\s{0,4}[:=]\s{0,4}["']?([A-Za-z0-9_+/=-]{16,200})(.?)/giu;
+
+/** True when a line holds a credential. A call or a member of a program after the sign is no value: `token = tokenOfTheSession()`. */
+function holdsSecret(line: string): boolean {
+  if (SECRETS.some((pattern) => pattern.test(line))) return true;
+  return [...line.matchAll(NAMED)].some(([, , after]) => after !== "(" && after !== ".");
+}
+
+/** From and to, both included. The kernel refuses the same signs in a name (`names.rs`). */
+const UNSEEN: readonly (readonly [number, number])[] = [
+  [0x00, 0x08],
+  [0x0b, 0x0c],
+  [0x0e, 0x1f],
+  [0x7f, 0x9f],
+  [0xad, 0xad],
+  [0x34f, 0x34f],
+  [0x61c, 0x61c],
+  [0x115f, 0x1160],
+  [0x17b4, 0x17b5],
+  [0x180b, 0x180f],
+  [0x200b, 0x200f],
+  [0x2028, 0x202e],
+  [0x2060, 0x206f],
+  [0x3164, 0x3164],
+  [0xfeff, 0xfeff],
+  [0xffa0, 0xffa0],
+  [0xfff0, 0xfffb],
+  [0x1bca0, 0x1bca3],
+  [0x1d173, 0x1d17a],
+  [0xe0000, 0xe0fff],
 ];
 
+/** The sign that joins several emoji into one. There a reader sees what it does, so it is not looked for in the lines of a text. */
+const JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)\u200d(?=\p{Extended_Pictographic})/gu;
+
 /**
- * True when the text has a character that a reader does not see but a program does: a control character other than tab, line
- * feed and carriage return, a zero-width mark, a bidirectional control, the byte-order mark or a tag character. The code points are
- * checked one by one, so no pattern of this file has a control character in it.
+ * True when the text has a sign that a reader does not see and a program does: a control character other than tab, line feed and carriage
+ * return, a mark without a width, one that turns the direction of the text, or a tag. The numbers are compared one by one, so this file has
+ * no such sign in it.
  */
 export function hiddenIn(text: string): boolean {
   for (const char of text) {
     const code = char.codePointAt(0) ?? 0;
-    if (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d) return true;
-    if (code === 0x7f || code === 0xfeff) return true;
-    if (code >= 0x200b && code <= 0x200f) return true;
-    if (code >= 0x202a && code <= 0x202e) return true;
-    if (code >= 0x2060 && code <= 0x2069) return true;
-    if (code >= 0xe0000 && code <= 0xe007f) return true;
+    if (UNSEEN.some(([from, to]) => code >= from && code <= to)) return true;
   }
   return false;
 }
 
 /** Home folders of people, which are written as `/Users/<name>` or `/home/<name>`. The name `example` is the placeholder. */
-const HOME_PATH = /\/(?:Users|home)\/([^/\s"'`]+)/g;
+const HOME_PATH = /\/(?:Users|home)\/([^/\s"'`]{1,64})/g;
 /** Mail addresses. Only the example domains are placeholders. */
-const MAIL = /[A-Za-z0-9._%+-]+@([A-Za-z0-9.-]+\.[A-Za-z]{2,})/g;
+const MAIL = /[A-Za-z0-9._%+-]{1,64}@([A-Za-z0-9.-]{1,253}\.[A-Za-z]{2,63})/g;
 const EXAMPLE_DOMAIN = /^example\.(com|org|net)$/;
 /** Telephone numbers in international form. The only placeholder is +1 555 555 0100. */
-const PHONE = /(?<![\w+])\+\d[\d ()-]{6,}\d/g;
+const PHONE = /(?<![\w+])\+\d[\d ()-]{6,30}\d/g;
 const PHONE_PLACEHOLDER = "15555550100";
 
-/** Every finding in the text of the files, in file and line order. Files that are not text are not read. */
+/** Every finding in the text of the files, in file and line order. A file that is no text is refused, so none is passed over. */
 export function findingsOf(
   files: readonly { readonly path: string; readonly bytes: Uint8Array }[],
 ): Finding[] {
@@ -71,9 +109,9 @@ export function scanBytes(path: string, bytes: Uint8Array): Finding[] {
   const lines = decodeText(path, bytes).split("\n");
   lines.forEach((line, index) => {
     const at = index + 1;
-    for (const pattern of SECRETS)
-      if (pattern.test(line)) found.push({ code: "ERR_SECRET", path, line: at });
-    if (hiddenIn(line)) found.push({ code: "ERR_HIDDEN_CHARACTER", path, line: at });
+    if (holdsSecret(line)) found.push({ code: "ERR_SECRET", path, line: at });
+    if (hiddenIn(line.replaceAll(JOINER, "")))
+      found.push({ code: "ERR_HIDDEN_CHARACTER", path, line: at });
     for (const match of line.matchAll(HOME_PATH))
       if (match[1] !== "example") found.push({ code: "ERR_PERSONAL_DATA", path, line: at });
     for (const match of line.matchAll(MAIL))

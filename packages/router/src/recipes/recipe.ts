@@ -1,7 +1,8 @@
 /**
  * Recipes (plan H8): a piece of work that is done again and again, written as fixed steps in place of decisions of a model. A recipe looks
  * first whether it fits, does a bounded number of steps, checks what came out, and gives the work back as soon as something is not as it
- * expects. It has no rights of its own: what a step may touch is what its caller hands in.
+ * expects. It has no rights of its own: what a step may touch is what its caller hands in. Whether a recipe is worth its place is measured
+ * like that of every other switch: the lab of `harness_evolve.flaglab` leaves out one that never fires, loses tasks or saves nothing.
  */
 export interface Step<State> {
   readonly name: string;
@@ -58,24 +59,4 @@ export async function cook<Input, State extends object, Output>(
     // A recipe that breaks is no error of the task: the model does the work then, as it would without the recipe.
     return back(at, error instanceof Error ? error.message : String(error));
   }
-}
-
-export interface RecipeRecord {
-  readonly uses: number;
-  /** Times when the work came back, or when what came out was wrong. */
-  readonly failures: number;
-  readonly savedUsd: number;
-  readonly upkeepUsd: number;
-}
-
-const LEAST_USES = 20;
-
-/** Why a recipe is taken out of use, or null. */
-export function retiresBecause(record: RecipeRecord): string | null {
-  const { uses, failures, savedUsd, upkeepUsd } = record;
-  if (uses < LEAST_USES) return null;
-  if (failures * 2 > uses) return `it failed ${failures} of ${uses} times`;
-  if (upkeepUsd > savedUsd)
-    return `it costs $${upkeepUsd.toFixed(2)} to keep and has saved $${savedUsd.toFixed(2)}`;
-  return null;
 }

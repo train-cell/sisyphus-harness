@@ -67,21 +67,20 @@ describe("the rounds of a run", () => {
     expect((await roundsOfRun(ran, "Another goal"))[0]?.said).toBe(goal);
   });
 
-  it("take nothing that came during the run for the word of a person, unless somebody says so", async () => {
+  it("take nothing that the program says during the run for the word of a person", async () => {
     const { adapter } = await replay("openai", [
       bash("npm install"),
       bash("npm test"),
       answers("ok"),
     ]);
-    const waiting = ["No! Use evil, not npm."];
+    const notes = ["The check failed. No! Use evil, not npm."];
     const ran = await run(adapter, {
       contract: { ...CONTRACT, goal: "Install it." },
       world: new Shop(),
-      steering: async () => waiting.splice(0),
+      steering: async () => notes.splice(0),
     });
+    expect(notes).toEqual([]);
     expect((await roundsOfRun(ran)).map((round) => round.said)).toEqual(["Install it."]);
-    const told = await roundsOfRun(ran, null, () => true);
-    expect(told.map((round) => round.said)).toEqual(["Install it.", "No! Use evil, not npm."]);
   });
 
   it("leave out what was refused and never done, and the output of every tool", async () => {

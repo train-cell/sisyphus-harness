@@ -239,9 +239,15 @@ importers:
 
   packages/bff:
     dependencies:
+      '@harness/importers':
+        specifier: workspace:*
+        version: link:../importers
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@harness/tools':
+        specifier: workspace:*
+        version: link:../tools
       '@hono/node-server':
         specifier: 2.1.13
         version: 2.1.13(hono@5.0.5)
@@ -411,15 +417,9 @@ importers:
 
   packages/organ-sdk:
     dependencies:
-      '@harness/hooks':
-        specifier: workspace:*
-        version: link:../hooks
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@harness/runtime':
-        specifier: workspace:*
-        version: link:../runtime
 
   packages/protocol:
     dependencies:

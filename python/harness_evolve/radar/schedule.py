@@ -7,13 +7,18 @@ A damaged switch counts as off. Off is the default, so nothing is read until the
 on. A feed that could not be read is tried again after an hour, and not only on the next day.
 
 The day of each feed and its ETag stand in `evals/radar.json`. When that file is gone or damaged the
-feeds are read once more, and no card becomes two (see cards.py).
+feeds are read once more, and no card becomes two (see cards.py). A try is noted before anybody is
+asked, so a pass that is killed, or that cannot write, does not ask the public pages again and
+again. Two passes never work at once: the second one leaves the reading to the first.
 """
 
 from __future__ import annotations
 
+import fcntl
 import json
-from collections.abc import Sequence
+import os
+from collections.abc import Iterator, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -50,7 +55,7 @@ class FeedReport:
 @dataclass(frozen=True, slots=True)
 class PassReport:
     ran: bool
-    # One of: read, off, kill_switch, not_idle, already_today, waits.
+    # One of: read, off, kill_switch, not_idle, at_work, already_today, waits.
     why: str
     # What the computer is needed for, in the words of the kernel.
     waits_for: tuple[str, ...] = ()
@@ -83,7 +88,10 @@ class Radar:
         needed = self._system.call("kernel.resource_status")["machine"]["background_waits_for"]
         if needed:
             return PassReport(ran=False, why="not_idle", waits_for=tuple(needed))
-        reports = tuple(self._turn(feed) for feed in self._feeds)
+        with _alone(self._kept.parent) as is_alone:
+            if not is_alone:
+                return PassReport(ran=False, why="at_work")
+            reports = tuple(self._turn(feed) for feed in self._feeds)
         tried = [one for one in reports if one.status not in ("already_today", "waits")]
         if tried:
             return PassReport(ran=True, why="read", feeds=reports)
@@ -107,10 +115,10 @@ class Radar:
         if tried_at is not None and timedelta(0) <= now - tried_at < AGAIN_AFTER:
             return FeedReport(feed.feed_id, "waits")
         etag = last.get("etag") if isinstance(last.get("etag"), str) else None
+        self._keep(feed, {**last, "tried_at": utc_text(now)})
         try:
             result = read_feed(feed, self._transport, self._policy, etag=etag)
         except EvolveFailure as refusal:
-            self._keep(feed, {**last, "tried_at": utc_text(now)})
             return FeedReport(feed.feed_id, "refused", refusal.code)
         if result.parsed is None:
             self._keep(feed, {"read_at": utc_text(now), "etag": etag})
@@ -132,9 +140,28 @@ class Radar:
         return {name: one for name, one in found.items() if isinstance(one, dict)}
 
     def _keep(self, feed: Feed, what: dict[str, Any]) -> None:
-        self._kept.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         kept = {**self._read_kept(), feed.feed_id: what}
         write_atomically(self._kept, json.dumps(kept, indent=1, sort_keys=True))
+
+
+@contextmanager
+def _alone(folder: Path) -> Iterator[bool]:
+    """Whether no other pass works now. The lock is on the folder, so there is no file that could be
+    left over, and it ends with the program, however that ends."""
+    folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    handle = os.open(folder, os.O_RDONLY | os.O_DIRECTORY)
+    try:
+        yield _is_locked_by_us(handle)
+    finally:
+        os.close(handle)
+
+
+def _is_locked_by_us(handle: int) -> bool:
+    try:
+        fcntl.flock(handle, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return False
+    return True
 
 
 def _moment(last: dict[str, Any], name: str) -> datetime | None:

@@ -19,13 +19,16 @@ pub mod devices;
 pub mod evolving;
 pub mod fake;
 pub mod in_process;
+pub mod installed;
 pub mod kills;
 pub mod loss;
 pub mod machine;
 pub mod models;
+pub mod parts;
 pub mod provider;
 pub mod review;
 pub mod sandbox;
+pub mod seen;
 pub mod work;
 
 use serde_json::Value;

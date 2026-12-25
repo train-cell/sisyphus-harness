@@ -33,7 +33,7 @@ import { Lineage, type OriginOf } from "./origin.ts";
 import { type Decision, type OwnFile, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
-import { type IsOfPerson, recordedInKernel, roundsOf } from "./record.ts";
+import { recordedInKernel, roundsOf } from "./record.ts";
 import { type Claim, claimOf, ruleOf } from "./rule.ts";
 import { StoreShelf } from "./shelf.ts";
 import type { SkillDesk } from "./skill-desk.ts";
@@ -58,7 +58,6 @@ export interface LearnerDeps {
   /** The files in which the person keeps rules for the AI, such as `AGENTS.md`. They are only read. */
   readonly ownFiles?: () => Promise<readonly OwnFile[]>;
   readonly flags?: readonly ContractTypes["FeatureFlag"][];
-  readonly isOfPerson?: IsOfPerson;
   readonly digestNow?: DigestNow;
 }
 
@@ -173,7 +172,7 @@ export class Learner {
 
   /** The rounds of these runs, or null when one of them is no work of a person. */
   async #rounds(runs: readonly string[]): Promise<Round[] | null> {
-    const { system, originOf, isOfPerson, project } = this.#deps;
+    const { system, originOf, project } = this.#deps;
     const rounds: Round[] = [];
     const lineage = new Lineage(system, originOf);
     for (const runId of runs) {
@@ -184,7 +183,7 @@ export class Learner {
       // What a helper did belongs to its task. Its goal is not in the words of the person.
       if (!(await lineage.hasOwnGoal(recorded.run))) continue;
       const before = await lineage.goalBefore(recorded.run);
-      rounds.push(...(await roundsOf(recorded, before, isOfPerson)));
+      rounds.push(...(await roundsOf(recorded, before)));
     }
     return rounds;
   }

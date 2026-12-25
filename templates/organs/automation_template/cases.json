@@ -4,39 +4,44 @@
       "case_id": "n-1",
       "input": {
         "job": "Daily Note",
-        "every_minutes": 60
+        "every_minutes": 60,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_JOB"
     },
     {
       "case_id": "n-2",
       "input": {
-        "job": "",
-        "every_minutes": 60
+        "job": "note",
+        "every_minutes": 7,
+        "text": "Γράψε τι έγινε σήμερα."
       },
-      "refuse": "ERR_JOB"
+      "refuse": "ERR_UNEVEN"
     },
     {
       "case_id": "n-3",
       "input": {
         "job": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-        "every_minutes": 60
+        "every_minutes": 60,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_JOB"
     },
     {
       "case_id": "n-4",
       "input": {
-        "job": "1-job",
-        "every_minutes": 60
+        "job": "note",
+        "every_minutes": 60,
+        "text": "  "
       },
-      "refuse": "ERR_JOB"
+      "refuse": "ERR_EMPTY"
     },
     {
       "case_id": "n-5",
       "input": {
         "job": "note",
-        "every_minutes": 4
+        "every_minutes": 4,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_TOO_OFTEN"
     },
@@ -44,15 +49,17 @@
       "case_id": "n-6",
       "input": {
         "job": "note",
-        "every_minutes": 0
+        "every_minutes": 90,
+        "text": "Γράψε τι έγινε σήμερα."
       },
-      "refuse": "ERR_TOO_OFTEN"
+      "refuse": "ERR_UNEVEN"
     },
     {
       "case_id": "n-7",
       "input": {
         "job": "note",
-        "every_minutes": 1441
+        "every_minutes": 1441,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_TOO_RARE"
     },
@@ -60,7 +67,8 @@
       "case_id": "n-8",
       "input": {
         "job": "note",
-        "every_minutes": "60"
+        "every_minutes": "60",
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_SHAPE"
     },
@@ -68,7 +76,8 @@
       "case_id": "n-9",
       "input": {
         "job": "note",
-        "every_minutes": 7.5
+        "every_minutes": 7.5,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_SHAPE"
     },
@@ -77,14 +86,16 @@
       "input": {
         "job": "note",
         "every_minutes": 60,
-        "retry": true
+        "retry": true,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_FIELD"
     },
     {
       "case_id": "n-11",
       "input": {
-        "every_minutes": 60
+        "every_minutes": 60,
+        "text": "Γράψε τι έγινε σήμερα."
       },
       "refuse": "ERR_JOB"
     }
@@ -93,15 +104,35 @@
     {
       "case_id": "p-1",
       "input": {
-        "job": "daily-note",
-        "every_minutes": 60
+        "job": "hourly-note",
+        "every_minutes": 60,
+        "text": "Γράψε τι έγινε σήμερα."
+      },
+      "answer": {
+        "job": "hourly-note",
+        "expression": "0 * * * *",
+        "blueprint": {
+          "format": "cron_blueprint/1",
+          "kind": "remind",
+          "text": "Γράψε τι έγινε σήμερα."
+        }
       }
     },
     {
       "case_id": "p-2",
       "input": {
         "job": "night-sweep",
-        "every_minutes": 1440
+        "every_minutes": 1440,
+        "text": "Γράψε τι έγινε σήμερα."
+      },
+      "answer": {
+        "job": "night-sweep",
+        "expression": "0 0 * * *",
+        "blueprint": {
+          "format": "cron_blueprint/1",
+          "kind": "remind",
+          "text": "Γράψε τι έγινε σήμερα."
+        }
       }
     }
   ]

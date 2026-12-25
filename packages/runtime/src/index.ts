@@ -5,7 +5,6 @@ export { REFUSALS, type RefusalCode } from "./checks/codes.ts";
 export { type Clock, systemClock } from "./clock.ts";
 export { RuntimeError } from "./errors.ts";
 export {
-  defaultRows,
   type FeatureFlag,
   FlagSet,
   RUNTIME_FLAGS,
@@ -19,6 +18,7 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { ShortenWishes } from "./interaction/shorten.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
@@ -36,16 +36,16 @@ export { type Artifact, textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,
-  learningFlagRows,
   learningIsOn,
 } from "./learning/flags.ts";
 export type { Redact } from "./learning/guard.ts";
 export type { Act, Round } from "./learning/history.ts";
 export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
 export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export { locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
 export type { OwnFile } from "./learning/place.ts";
-export { type IsOfPerson, recordedInKernel, roundsOf } from "./learning/record.ts";
+export { recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
@@ -121,7 +121,7 @@ export {
 export type { Draft } from "./record/draft.ts";
 export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
 export type { RecordedEvent } from "./record/events.ts";
-export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { RECORD_FLAG, screenMayBeRecorded } from "./record/flags.ts";
 export { macRecorder } from "./record/mac-recorder.ts";
 export {
   MemoryFinder,

@@ -6,7 +6,7 @@ import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
-import { TOOL_FLAGS } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
@@ -36,6 +36,7 @@ export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
 export const OBSERVE = "evolve.observe";
 export const PROPOSE = "evolve.propose";
 export const RADAR = "evolve.radar";
+export const HOMEOSTASIS = "evolve.homeostasis";
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: OBSERVE,
@@ -49,10 +50,14 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
     flag_id: RADAR,
     what: "Reads the public release pages of six other agent programs once a day, and keeps short idea cards. It sends nothing about you",
   },
+  {
+    flag_id: HOMEOSTASIS,
+    what: "Counts for 30 days what each plugin is used for and costs, and marks the ones that nobody uses. Putting one away takes the gate or your yes",
+  },
 ].map(asSwitch);
 
 /**
- * The two switches of learning from the words of the person (plan §9.2). The rows come from `learningFlagRows` in the runtime;
+ * The two switches of learning from the words of the person (plan §9.2). The runtime has the same list under the same name;
  * a test keeps this list and that one equal, so a flag that is added there is not missing here.
  */
 export const LEARNING_FLAGS: readonly KnownFlag[] = [
@@ -72,6 +77,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(RUNTIME_FLAGS),
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
+  ...Object.values(OWN_TOOL_FLAGS).map(asSwitch),
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   HOOKS,

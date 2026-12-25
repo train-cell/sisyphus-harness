@@ -19,12 +19,6 @@ export interface RecordedRun {
   read(handles: readonly string[]): Promise<string>;
 }
 
-/**
- * True when a message that came in during the run is from the person. The loop puts its own words there too, and so do
- * finished jobs, so without this question none of them counts as the word of a person.
- */
-export type IsOfPerson = (runId: string, seq: number) => boolean;
-
 type Payload = { readonly [name: string]: unknown };
 
 /** A round while it is read. */
@@ -34,7 +28,6 @@ type Open = { -readonly [name in keyof Round]: Round[name] } & { acts: Act[] };
 export async function roundsOf(
   { run, events, read }: RecordedRun,
   earlierGoal: string | null = null,
-  isOfPerson: IsOfPerson = () => false,
 ): Promise<Round[]> {
   const rounds: Open[] = [];
   const calls = new Map<string, { values: Payload; toolClass: string | null }>();
@@ -43,13 +36,13 @@ export async function roundsOf(
     if (!Array.isArray(handles) || handles.length === 0) return null;
     return JSON.parse(await read(handles as string[])) as Message;
   };
-  for (const { event_type, payload: given, run_seq } of events) {
+  for (const { event_type, payload: given } of events) {
     const payload = given as Payload;
     const turn = typeof payload.turn === "number" ? payload.turn : 0;
     const round = rounds.at(-1);
     if (payload.phase === "input") {
-      const isHeard =
-        payload.role === "user" || (payload.role === "steer" && isOfPerson(run.run_id, run_seq));
+      // What the program says itself, a failed check or the end of a job, has the role `program` and is nobody's word.
+      const isHeard = payload.role === "user" || payload.role === "steer";
       const message = isHeard ? await messageOf(payload) : null;
       if (message === null) continue;
       const text = textOf(message);

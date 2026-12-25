@@ -78,14 +78,17 @@ export interface CheckRunner {
   run(check: AcceptanceCheck, signal: AbortSignal): Promise<CheckResult>;
 }
 
-/** What the user has written since the last question, oldest first. Each text is given out once. */
+/** What the program has to say since the last question, oldest first. Each text is given out once. The words of a person come with the inbox. */
 export type Steering = () => Promise<readonly string[]>;
 
 /** A message that waits in the record for this run. */
 export interface WaitingMessage {
   readonly id: string;
   readonly text: string;
-  /** The model has to read it before it changes anything more: calls that change something and have not begun are not run. */
+  /**
+   * A person has written it, so the model has to read it before it changes anything more: calls that change something and have not begun are
+   * not run. False for what the program says, for example how a job has ended.
+   */
   readonly holds: boolean;
 }
 

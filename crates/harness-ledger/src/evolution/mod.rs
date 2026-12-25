@@ -5,6 +5,7 @@ pub mod accounts;
 pub mod brake;
 pub mod canary;
 pub mod candidates;
+pub mod cases;
 pub mod conformance;
 pub mod contracts;
 pub mod economics;

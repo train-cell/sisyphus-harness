@@ -196,9 +196,14 @@ pub fn live_folder(home: &Home, artifact_id: &str) -> PathBuf {
 
 /// Sends `method` to a kernel that is armed at `point`, and kills it there.
 pub fn killed_at(home: &Home, point: &str, method: &str, params: &Value) {
+    killed_as(home, system, point, method, params);
+}
+
+/// The same with another caller than the harness itself.
+pub fn killed_as(home: &Home, who: fn(&Home) -> Client, point: &str, method: &str, params: &Value) {
     let (mut doomed, marker) = doomed_at(home, point);
     wait_for_socket(&home.socket());
-    let mut client = system(home);
+    let mut client = who(home);
     client.send_raw(
         &json!({"jsonrpc": "2.0", "id": "armed", "method": method, "params": params}).to_string(),
     );

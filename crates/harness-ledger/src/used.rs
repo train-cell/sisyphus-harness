@@ -6,6 +6,7 @@
 
 use crate::error::{LedgerError, Result};
 use crate::flags::ANY_MODEL;
+use crate::migrate::sha256_hex;
 use crate::observe::stored;
 use rusqlite::{Connection, Transaction, params};
 use serde::{Deserialize, Serialize};
@@ -19,8 +20,6 @@ const MOST: i64 = 1_000_000_000;
 const LONGEST_ID: usize = 128;
 const LONGEST_MODEL: usize = 512;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-/// The figure of a flag is about so many days, today included.
-const DAYS: i64 = 30;
 
 /// How often a flag changed what the run did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -145,6 +144,10 @@ fn rule(path: &str, message: &str) -> LedgerError {
 
 /// What the worker has said with the end of a run. The kernel writes it right before the end, and nothing comes after that.
 pub(crate) fn in_event(event: &Value) -> Option<UsedParts> {
+    said_in(event).map(Into::into)
+}
+
+fn said_in(event: &Value) -> Option<Used> {
     let said = event["payload"].as_object()?;
     if said.get("phase")? != "used" {
         return None;
@@ -152,7 +155,45 @@ pub(crate) fn in_event(event: &Value) -> Option<UsedParts> {
     let used: Used = serde_json::from_value(said.get("used")?.clone()).ok()?;
     // Whoever can write into the record could have put anything there.
     used.check().ok()?;
-    Some(used.into())
+    Some(used)
+}
+
+/// The parts that were at work in a task: those with which one of its runs has asked a model. A part for one model (`rule.for-…`, named by
+/// `packages/cli/src/parts/rules.ts` after the digest of the model) was at work only in a run of that model. What nobody has said is not
+/// among them. The names are in small letters, because `rule.a` and `RULE.A` are one part, and one task counts once for it.
+pub(crate) fn at_work_in(connection: &Connection, first_run: &str) -> Result<BTreeSet<String>> {
+    let mut statement = connection.prepare_cached(
+        "WITH RECURSIVE task(run_id) AS (
+           SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN task t ON r.parent_run_id = t.run_id)
+         SELECT (SELECT e.payload_json FROM stream_events e WHERE e.run_id = t.run_id AND e.event_type = 'status'
+                 ORDER BY e.run_seq DESC LIMIT 1)
+         FROM task t WHERE EXISTS (SELECT 1 FROM budget_entries b WHERE b.run_id = t.run_id AND b.kind != 'refunded')",
+    )?;
+    let mut rows = statement.query([first_run])?;
+    let mut found = BTreeSet::new();
+    while let Some(row) = rows.next()? {
+        let Some(used) = said_in(&stored::json(row, 0)) else {
+            continue;
+        };
+        let model = sha256_hex(&used.model_id);
+        let parts = used
+            .parts
+            .into_iter()
+            .map(|one| one.part_id.to_ascii_lowercase());
+        found
+            .extend(parts.filter(|part| model_of(part).is_none_or(|only| model.starts_with(only))));
+    }
+    Ok(found)
+}
+
+/// The beginning of the digest of the only model that a part is for. `None` when it is for all of them.
+fn model_of(part_id: &str) -> Option<&str> {
+    let (_, only) = part_id.split_once(".for-")?;
+    let is_digest = only.len() == 24
+        && only
+            .bytes()
+            .all(|one| matches!(one, b'0'..=b'9' | b'a'..=b'f'));
+    is_digest.then_some(only)
 }
 
 /// What a task used: the runs that took it over one after the other, and all their helpers. `None` when none of them has said it. When one of
@@ -217,17 +258,15 @@ pub(crate) fn count_in(tx: &Transaction<'_>, used: &Used, now_ms: i64) -> Result
     Ok(())
 }
 
-fn day(now_ms: i64) -> i64 {
+/// The day of a moment, counted from 1970 in UTC.
+pub(crate) fn day(now_ms: i64) -> i64 {
     now_ms.div_euclid(DAY_MS)
 }
 
-/// The first day that counts for the figure of a flag.
-pub(crate) fn since(now_ms: i64) -> i64 {
-    day(now_ms) - DAYS + 1
-}
-
-/// The uses of a flag as a column of a statement over `feature_flags`, whose parameter `:since` is the first day. The row for every model has
-/// the uses of all models.
+/// The uses of a flag in the last 30 days, as a column of a statement over `feature_flags`, whose parameter `:today` is the last one of them.
+/// A day after it was dated by a clock that was ahead. The row for every model has the uses of all models. Every run reads the flags, so a
+/// count that does not read is left out and takes no flag away, and the sum is a number that every program reads exactly.
 pub(crate) const TIMES: &str =
-    "(SELECT coalesce(sum(u.times), 0) FROM flag_uses u WHERE u.flag_id = feature_flags.flag_id
-     AND feature_flags.model_id IN ('*', u.model_id) AND u.day >= :since)";
+    "(SELECT CAST(min(total(u.times), 9007199254740991.0) AS INTEGER) FROM flag_uses u WHERE u.flag_id = feature_flags.flag_id
+     AND feature_flags.model_id IN ('*', u.model_id) AND u.day > :today - 30 AND u.day <= :today
+     AND typeof(u.times) = 'integer' AND u.times > 0)";

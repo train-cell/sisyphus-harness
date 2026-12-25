@@ -17,6 +17,10 @@ pub(crate) fn is_deceptive(character: char) -> bool {
 /// invisible marks. The case goes up and down again, so the final sigma and `ß` fold too.
 #[must_use]
 pub fn fold(name: &str) -> String {
+    if name.is_ascii() {
+        // The same for these, and nearly all names are such ones.
+        return name.to_ascii_lowercase();
+    }
     name.nfd()
         .filter(|character| !is_skipped(*character))
         .flat_map(char::to_uppercase)
@@ -37,6 +41,17 @@ pub enum Star {
     Everything,
     /// Within one name; `**` crosses folders. The form of rule files.
     OneName,
+}
+
+/// False when the text cannot fit, because a piece of plain letters of the pattern is not in it. It is much faster than the whole
+/// comparison, and most names fit no pattern at all. Whatever stands after a set (`[a-z]`) is not looked at.
+pub(crate) fn may_fit(pattern: &str, text: &str) -> bool {
+    let plain = pattern.split('[').next().unwrap_or_default();
+    let mut pieces = plain.split(['*', '?']);
+    let first = pieces.next().unwrap_or_default();
+    // `**/` also stands for no folder at all, and then its `/` is not there.
+    text.starts_with(first)
+        && pieces.all(|piece| text.contains(piece.strip_prefix('/').unwrap_or(piece)))
 }
 
 /// True when the whole text fits the pattern (`*`, `?`, `[a-z]`, `[!a]`).
@@ -159,6 +174,7 @@ fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use proptest::prelude::*;
 
     #[test]
     fn names_that_a_disk_treats_as_one_fold_to_one_text() {
@@ -170,6 +186,39 @@ mod tests {
         assert_eq!(fold("STRASSE"), fold("straße"));
         assert_ne!(fold("φακελος"), fold("φάκελος"));
         assert_ne!(fold("git"), fold(".git"));
+    }
+
+    #[test]
+    fn plain_letters_fold_the_short_way_to_the_same_text() {
+        for letter in (0..=127_u8).map(char::from) {
+            let name = format!("a{letter}B");
+            let long: String = format!("{name}ά")
+                .nfd()
+                .filter(|character| !is_skipped(*character))
+                .flat_map(char::to_uppercase)
+                .flat_map(char::to_lowercase)
+                .nfc()
+                .collect();
+            assert_eq!(format!("{}ά", fold(&name)), long, "{name:?}");
+        }
+    }
+
+    /// A few of these pieces in a row. Single letters by chance would hardly ever fit.
+    fn made_of(pieces: &'static [&'static str]) -> impl Strategy<Value = String> {
+        prop::collection::vec(prop::sample::select(pieces), 0..6).prop_map(|all| all.concat())
+    }
+
+    proptest! {
+        #![proptest_config(ProptestConfig::with_cases(4_000))]
+        #[test]
+        fn nothing_that_fits_is_left_out_by_the_quick_look(
+            pattern in made_of(&["**/", "**", "*", "?", "/**", "a", "b.a", "/", "[ab]", "[!a]", "["]),
+            text in made_of(&["a", "b.a", "/", "b", "[", "a/"]),
+        ) {
+            for star in [Star::Everything, Star::OneName] {
+                prop_assert!(!glob_matches(&pattern, &text, star) || may_fit(&pattern, &text));
+            }
+        }
     }
 
     #[test]

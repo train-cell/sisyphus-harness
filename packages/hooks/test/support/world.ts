@@ -172,12 +172,13 @@ export const inputOf = (extra: Partial<HookInput> = {}): HookInput => ({
 
 export const never = new AbortController().signal;
 
-/** The wardens of the kernel of this home: one beside each command that runs now. */
-function wardensOf(home: string): number[] {
+/** The programs that the kernel of this home has started, each with its number and its words. */
+function childrenOf(home: string): string[] {
   return kernelsOf(home).flatMap((kernel) => {
-    const words = ["-P", String(kernel), "-f", "sandbox-warden"];
-    const { stdout } = spawnSync("/usr/bin/pgrep", words, { encoding: "utf8" });
-    return stdout.split("\n").filter(Boolean).map(Number);
+    const { stdout } = spawnSync("/usr/bin/pgrep", ["-P", String(kernel), "-fl", "."], {
+      encoding: "utf8",
+    });
+    return stdout.split("\n").filter(Boolean);
   });
 }
 
@@ -190,12 +191,18 @@ export async function named(name: string): Promise<void> {
   }
 }
 
-/** Waits until a command of this kernel runs. */
+/**
+ * Waits until a command of this kernel runs, and gives the wardens, one beside each command. A warden comes first: whoever kills it before
+ * the command is there has lost nothing, because the kernel does not begin the command then.
+ */
 export async function running(home: string): Promise<number[]> {
   const until = Date.now() + 60_000;
   for (;;) {
-    const wardens = wardensOf(home);
-    if (wardens.length > 0) return wardens;
+    const children = childrenOf(home);
+    const wardens = children.filter((words) => words.includes("sandbox-warden"));
+    // Its other helpers are the kernel itself with another word.
+    const hasBegun = children.some((words) => !words.includes("harness-kernel"));
+    if (wardens.length > 0 && hasBegun) return wardens.map((words) => Number.parseInt(words, 10));
     if (Date.now() > until) throw new Error("no command has begun");
     await pause(20);
   }

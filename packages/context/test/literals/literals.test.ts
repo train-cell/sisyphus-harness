@@ -1,13 +1,7 @@
 /** Literals survive Greek and English (plan 7.6, H6). The cases of `evals/contracts` say what a literal is. */
 import { describe, expect, it } from "vitest";
 import { findLiterals } from "../../src/literals/find.ts";
-import {
-  markOf,
-  maskLiterals,
-  restoreLiterals,
-  restoreSome,
-  rewriteAround,
-} from "../../src/literals/mask.ts";
+import { markOf, maskLiterals, restoreLiterals, restoreSome } from "../../src/literals/mask.ts";
 import { contractCases } from "../support/contracts.ts";
 import { picker, randomFrom } from "../support/random.ts";
 
@@ -54,7 +48,7 @@ describe("every literal of the contract", () => {
   it.each(cases)("$id: $text", async ({ text, literals }) => {
     const masked = maskLiterals(text);
     expect(restoreLiterals(masked.text, masked)).toBe(text);
-    const rewritten = await rewriteAround(text, roughly);
+    const rewritten = restoreLiterals(roughly(masked.text), masked);
     for (const literal of literals) expect(rewritten).toContain(literal);
   });
 });

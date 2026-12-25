@@ -2,14 +2,16 @@
  * Taking a change of the harness back (plan §10.4): one question, after everything that it takes along was shown. It asks no switch and no
  * model. A file that a person has edited since is written over only when they have asked for that, and a copy of it stays.
  */
+
 import { randomUUID } from "node:crypto";
 import { join } from "node:path";
+import type { AnyChange } from "@harness/bff/wire";
 import type { KernelClient, RolloutStory } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { fit, type Look } from "../show/look.ts";
-import { type AnyChange, allChanges, CAN_GO, idOf, shortChange, whatOf } from "./changes.ts";
+import { allChanges, CAN_GO, idOf, shortChange, whatOf } from "./changes.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;

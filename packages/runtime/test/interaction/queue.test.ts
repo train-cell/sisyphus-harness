@@ -9,6 +9,7 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import {
+  type Kernel,
   MAX_MESSAGE_CHARS,
   type SessionMessage,
   SessionMessages,
@@ -78,6 +79,25 @@ const contractFor = (sessionId: string) => (message: SessionMessage, runId: stri
 /** The words that a session has from people, in the order in which they came. */
 const said = (session_id: string, role = "steer") => saidIn(at.system, { session_id }, role);
 
+describe("the goal of a run", () => {
+  it("is the word of a person only when no other run has asked for it", async () => {
+    const { contract, grant } = await begin("run-lead");
+    const session = await at.system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "accept_edits", model_profile: "replay", project_id: "demo" },
+    });
+    const goal = "Δες τα τεστ και πες τι λείπει.";
+    const below = await at.system.call("run.submit", {
+      contract: contractOf({ run_id: "run-below", session_id: session.session_id, goal, project }),
+      parent_run_id: "run-lead",
+    });
+    await work(below, [done]);
+    await work(grant, [done]);
+    expect(await said(contract.session_id, "user")).toEqual([contract.goal]);
+    expect(await said(session.session_id, "user")).toEqual([]);
+    expect(await said(session.session_id, "program")).toEqual([goal]);
+  });
+});
+
 describe("a steering message", () => {
   it("goes through the kernel to the run that works, and leaves the line with its event", async () => {
     const { contract, grant } = await begin("run-steer");
@@ -99,6 +119,33 @@ describe("a steering message", () => {
     expect(bodies[1]).toMatch(/πρώτα αυτό.*then that/s);
     expect(await said(contract.session_id)).toEqual(["πρώτα αυτό", "then that"]);
     expect(await messages.waiting()).toEqual([]);
+  });
+
+  it("for a run that ends at this very moment is told as one that waits, unless the run had read it", async () => {
+    for (const reads of [false, true]) {
+      const run_id = `run-ends-${reads}`;
+      const { contract } = await begin(run_id);
+      const end = () => at.owner.call("run.cancel", { command_id: `end-${run_id}`, run_id });
+      let written: string | null = null;
+      // stands in: the moment at which the run ends, which nobody can meet from outside: before the words are written down, or after it has
+      // taken them out of the line. Every call goes to the real kernel, and its answers come from there.
+      const call = (async (method: "run.get", params: never) => {
+        if ((method as string) === "ledger.outbox_enqueue") {
+          if (!reads) await end();
+          const reply = await at.system.call("ledger.outbox_enqueue", params);
+          written = reply.outbox.outbox_id;
+          if (!reads) return reply;
+          await at.system.call("ledger.outbox_ack", { outbox_id: written });
+          await end();
+          return reply;
+        }
+        return at.system.call(method, params);
+      }) as Kernel["call"];
+      const messages = new SessionMessages({ call }, contract.session_id);
+      const sent = await messages.steer(run_id, "και κάτι ακόμη");
+      expect(sent).toEqual({ id: written, kind: reads ? "steer" : "queue" });
+      expect(await messages.withdraw(sent.id)).toBe(!reads);
+    }
   });
 
   it("is only for its own run and session, and has words", async () => {

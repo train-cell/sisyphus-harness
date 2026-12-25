@@ -2,10 +2,11 @@
  * `web`: the page that follows, reviews and approves a run, on this computer only (plan Appendix C, H13). Everything that the page can do
  * goes through the same functions as in the terminal. The code for signing in stands in the terminal and nowhere else.
  */
+import { readFile } from "node:fs/promises";
+import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
-import type { Ports, WebOptions, WebServer } from "@harness/bff";
+import type { HomeOptions, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
-import { isForOutside } from "@harness/orchestrator";
 import { BRAND } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
@@ -13,16 +14,18 @@ import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
-import { KernelDoor } from "../kernel.ts";
+import { appHomeOf } from "../kernel.ts";
 import { findRun } from "../runs.ts";
-import { askForRun } from "../work/ask-for-run.ts";
+import { portsOf } from "../web/ports.ts";
+import { siteOf } from "../web/site.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
 import { runsText } from "./history.ts";
 
 const MOST_NAMED = 50;
 const LAST_LOOK_MS = 2_000;
-/** So long the files are compared for the page, which waits a little longer. */
-const LOOK_MS = 45_000;
+
+/** The port of the home-network address when none is given. */
+const HOME_PORT = 7421;
 
 export const web: Command = {
   name: "web",
@@ -31,12 +34,20 @@ export const web: Command = {
     port: { type: "string" },
     project: { type: "string", short: "C" },
     "print-code": { type: "boolean" },
+    "home-lan": { type: "string" },
+    "home-port": { type: "string" },
+    cert: { type: "string" },
+    key: { type: "string" },
   },
   summary: "follow, review and approve a run in the browser, on this computer only",
   help: `RUN opens the page at this run. It is an ID, the beginning of one, or "last".
   --port N            the port (${DEFAULT_PORT}). 0 takes a free one
   -C, --project DIR   the page sees only this project. Without it, it sees all runs, and begins new ones in the folder you are in
   --print-code        show the code for signing in also where there is no terminal, for example in a script
+  --home-lan ADDR     also open the mobile routes, over HTTPS, on this one private address of this computer (for example 192.168.1.20)
+  --home-port N       the port of that address (${HOME_PORT}). 0 takes a free one
+  --cert FILE         the certificate for that address, as PEM (needed with --home-lan)
+  --key FILE          its private key, as PEM (needed with --home-lan)
 
 The page asks for the code that stands here. A code is good for one browser and for ten minutes. Enter shows another one.
 Ctrl-C closes the page and signs every browser out. Runs that work in the background go on.`,
@@ -61,12 +72,20 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     if (showsCode && server !== null)
       output.note(`${look.quiet("code for the page:")} ${look.strong(server.code(grant))}`);
   };
+  const home = await homeOf(given);
+  // The setup of the person, and the memory program of the page: a program starts with its first question and ends with the page.
+  const site = siteOf(appHomeOf(io.env), { env: io.env, root: found?.ref.root ?? null });
   server = await open(startWeb, {
-    ports: portsOf(io, found),
+    ports: portsOf(io, found, site),
     page: await readPage(PAGE_FOLDER),
     port: portIn(given),
+    ...(home === undefined ? {} : { home: home.options }),
     onSignIn: () => output.note(look.quiet("· a browser has signed in. Enter shows another code")),
   });
+  if (home !== undefined && server.homeOrigin !== null)
+    output.note(
+      look.quiet(`· on the home network: ${server.homeOrigin} (${home.name}), mobile routes only`),
+    );
   const url = `${server.origin}${runId === null ? "/" : `/runs/${runId}`}`;
   try {
     output.result({ url }, () => `${look.good("✓")} the page is open at ${look.strong(url)}`);
@@ -78,9 +97,56 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     await untilStopped(io, showCode);
   } finally {
     await server.close();
+    await site.close();
   }
   output.note(look.quiet(`· the page is closed. ${await stillOpen(invocation, only)}`));
   return EXIT.success;
+}
+
+/**
+ * The home-network listener, only when the person asks for it: one private address of this computer, which the BFF checks by its rules
+ * (a refusal names its rule), and the certificate and key that the person gives. The server makes no certificate of its own.
+ */
+async function homeOf(
+  given: Invocation["given"],
+): Promise<{ options: HomeOptions; name: string } | undefined> {
+  const requested = textOf(given, "home-lan");
+  const certFile = textOf(given, "cert");
+  const keyFile = textOf(given, "key");
+  if (requested === undefined) {
+    if (
+      certFile !== undefined ||
+      keyFile !== undefined ||
+      numberOf(given, "home-port") !== undefined
+    )
+      throw new UsageError(
+        "--cert, --key and --home-port go with --home-lan, which names the address",
+      );
+    return undefined;
+  }
+  if (certFile === undefined || keyFile === undefined)
+    throw new UsageError(
+      "--home-lan needs --cert and --key: the certificate and its key, as PEM files",
+    );
+  const port = numberOf(given, "home-port") ?? HOME_PORT;
+  if (port > 65_535) throw new UsageError("--home-port takes a number up to 65535");
+  const { chooseHomeAddress, HomeAddressError } = await import("@harness/bff");
+  let choice: { address: string; name: string };
+  try {
+    choice = chooseHomeAddress(requested, networkInterfaces());
+  } catch (error) {
+    if (error instanceof HomeAddressError) throw new UsageError(`${error.message} (${error.code})`);
+    throw error;
+  }
+  let cert: string;
+  let key: string;
+  try {
+    cert = await readFile(certFile, "utf8");
+    key = await readFile(keyFile, "utf8");
+  } catch {
+    throw new UsageError("--cert and --key have to be PEM files that this computer can read");
+  }
+  return { options: { address: choice.address, port, cert, key }, name: choice.name };
 }
 
 /** What has not ended when the page is closed. Whoever has pressed Ctrl-C does not wait long for it. */
@@ -145,51 +211,5 @@ async function untilStopped(io: Io, onLine: () => void): Promise<void> {
     });
   } finally {
     lines.close();
-  }
-}
-
-function portsOf(io: Io, found: FoundProject | null): Ports {
-  return {
-    // Each session has a connection of its own, and it ends with the session.
-    openKernel: () => new KernelDoor(io.env).owner(),
-    command: BRAND.command,
-    project:
-      found === null
-        ? null
-        : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
-    branch: ({ session_id }) => branchOf(io, session_id),
-    needsTerminal: ({ contract }) => isForOutside(contract.privacy),
-    begin:
-      found === null
-        ? null
-        : ({ goal, mode }) =>
-            askForRun(io, found.ref.root, ["--mode", mode.replaceAll("_", "-")], goal),
-    changes: async ({ contract }, written, signal) => {
-      // No other command waits for the files of the interface in the terminal.
-      const [{ Before }, { whyOf }] = await Promise.all([
-        import("../tui/changes.ts"),
-        import("../tui/once-more.ts"),
-      ]);
-      const { project, base_revision } = contract;
-      const late = AbortSignal.timeout(LOOK_MS);
-      const until = AbortSignal.any([signal, late]);
-      try {
-        return await Before.clean(project.root, base_revision, until).changes(written);
-      } catch (error) {
-        const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
-        throw new NotAvailable(`the files of the project cannot be read: ${why}`);
-      }
-    },
-  };
-}
-
-/** Its own connection each time: one that was kept would not survive another kernel. */
-async function branchOf(io: Io, session_id: string): Promise<string | null> {
-  const kernel = new KernelDoor(io.env);
-  try {
-    const system = await kernel.system();
-    return (await system.call("ledger.session_get", { session_id })).git_branch ?? null;
-  } finally {
-    await kernel.close();
   }
 }

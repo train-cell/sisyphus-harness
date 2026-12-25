@@ -3,21 +3,19 @@
  * settings that the model really got. Everything here is the real program with the real kernel, store and memory program.
  * stands in: the replay server, for a real model, which would cost money.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import type { UsedParts } from "@harness/protocol";
-import { CAREFUL } from "@harness/router";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { usedIn } from "../src/work/used.ts";
 import { Changes, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
 import { heardOf } from "./support/heard.ts";
+import { measured } from "./support/profile.ts";
 import { Workshop } from "./support/workshop.ts";
 
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
 });
 beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
@@ -113,16 +111,9 @@ it("a script of the model counts once for each time that it ran", async () => {
     return (await shop.at.system.call("run.events", { run_id, limit: 1 })).events[0]?.payload;
   };
   // A model that nobody has measured gets no scripts, so the flag changes nothing for it.
-  const setup = (await run()) as { model: string; model_version: string };
+  await run();
   expect(await timesOf("tools.code_mode")).toBe(0);
-  const folder = join(shop.at.home, "profiles");
-  mkdirSync(folder);
-  const profile = {
-    ...{ profile_id: "mine", model_id: "replay-model", model_version: setup.model_version },
-    ...{ settings: { ...CAREFUL, code_mode: true }, status: "verified" },
-    updated_at: "2026-12-23T10:00:00Z",
-  };
-  writeFileSync(join(folder, "a.json"), JSON.stringify(profile));
+  await measured(shop, { code_mode: true });
   expect(await run()).toMatchObject({ profile: { id: "mine", source: "owner" } });
   expect(await timesOf("tools.code_mode")).toBe(2);
   await turned("tools.code_mode", "off");

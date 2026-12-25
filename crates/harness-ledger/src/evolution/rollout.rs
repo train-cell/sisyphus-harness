@@ -1198,6 +1198,14 @@ fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {
     })
 }
 
+/// Whether the newest word about this version of a part is a no: its change was refused or taken back.
+pub fn was_taken_back_on(connection: &Connection, artifact_id: &str, sha256: &str) -> Result<bool> {
+    let sql = "SELECT status IN ('rejected', 'rolled_back', 'undecided') FROM evolution_candidates
+               WHERE artifact_id = ?1 AND candidate_sha256 = ?2 ORDER BY rowid DESC LIMIT 1";
+    let said = connection.query_row(sql, [artifact_id, sha256], |row| row.get(0));
+    Ok(said.optional()?.unwrap_or(false))
+}
+
 /// The moment so many days ago.
 #[must_use]
 pub fn days_ago(ledger: &Ledger, days: i64) -> String {

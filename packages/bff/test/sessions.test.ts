@@ -4,7 +4,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { readPage } from "../src/page.ts";
-import { MISSING } from "../src/routes/catalog.ts";
+import { TABLE } from "../src/table.ts";
 import type { HealthInside, NewSession } from "../src/wire.ts";
 import {
   ALL,
@@ -23,22 +23,14 @@ afterEach(closeServers);
 
 const START = Date.parse("2026-03-02T10:00:00Z");
 
-/** The routes of one run that this build has. */
-const BUILT = [
-  ["GET", "/auth/session"],
-  ["DELETE", "/auth/session"],
-  ["POST", "/auth/ws-ticket"],
-  ["POST", "/runs"],
-  ["GET", "/runs/run-1"],
-  ["GET", "/runs/run-1/events"],
-  ["GET", "/runs/run-1/receipt"],
-  ["POST", "/runs/run-1/cancel"],
-  ["GET", "/approvals"],
-  ["POST", "/approvals/appr-1/approve"],
-  ["POST", "/approvals/appr-1/deny"],
-  ["GET", "/files/diff"],
-  ["GET", `/blobs/${"a".repeat(64)}`],
-] as const;
+/** Every route of the table below the prefix that needs a session: the table is the one list of them. */
+const ROUTES = TABLE.filter(({ path, who }) => path.startsWith("/api/v1/") && who !== "public").map(
+  ({ method, path }) => [method, path.slice("/api/v1".length)] as const,
+);
+/** The routes of the table that this build does not have, with the reason in the table. */
+const UNBUILT = TABLE.filter(
+  ({ path, missing }) => path.startsWith("/api/v1/") && missing !== null,
+);
 
 describe("the code of the terminal", () => {
   it("opens one session, once", async () => {
@@ -93,9 +85,11 @@ describe("a session", () => {
     const [cookie = ""] = [answer.headers["set-cookie"] ?? ""].flat();
     const [pair = "", ...rules] = cookie.split("; ");
     expect(pair).toMatch(new RegExp(`^session_${portOf(server)}=[\\w-]{43}$`));
-    expect(rules).toEqual(
-      expect.arrayContaining(["HttpOnly", "SameSite=Strict", "Path=/api/v1", "Max-Age=43200"]),
-    );
+    expect(rules).toEqual(expect.arrayContaining(["HttpOnly", "SameSite=Strict", "Path=/api/v1"]));
+    // Twelve hours, less the moments between the two. It never lives longer than its session.
+    const age = Number(rules.find((rule) => rule.startsWith("Max-Age="))?.slice("Max-Age=".length));
+    expect(age).toBeLessThanOrEqual(43_200);
+    expect(age).toBeGreaterThan(43_100);
     const key = pair.split("=")[1] ?? "";
     expect(answer.text).not.toContain(key);
     const { csrf_token, ...session } = dataOf<NewSession>(answer);
@@ -110,7 +104,7 @@ describe("a session", () => {
   it("is not open to a program on another port that got the cookie from the browser", async () => {
     const server = await serve();
     const browser = await Browser.signIn(server);
-    const reads = [...BUILT, ...MISSING.map(({ method, path }) => [method, path] as const)]
+    const reads = [...ROUTES]
       .filter(([method]) => method === "GET")
       .map(([, path]) => `/api/v1${path.replace(/:\w+/g, "x")}`);
     expect(reads.length).toBeGreaterThan(20);
@@ -128,11 +122,9 @@ describe("a session", () => {
     const server = await serve();
     const { origin } = server;
     const headers = { origin, "content-type": "application/json", "x-csrf-token": "x" };
-    const missing = MISSING.map(
-      ({ method, path }) => [method, path.replace(/:\w+/g, "x")] as const,
-    );
+    const missing = ROUTES.map(([method, path]) => [method, path.replace(/:\w+/g, "x")] as const);
     expect(missing.length).toBeGreaterThan(70);
-    for (const [method, path] of [...BUILT, ...missing]) {
+    for (const [method, path] of missing) {
       const answer = await send(
         server,
         method,
@@ -156,7 +148,7 @@ describe("a session", () => {
   it("is not enough for a change: the token of the page has to come with it", async () => {
     const server = await serve();
     const browser = await Browser.signIn(server);
-    const changes = [...BUILT, ...MISSING.map(({ method, path }) => [method, path] as const)];
+    const changes = [...ROUTES];
     const refused: Answer[] = [];
     for (const [method, path] of changes) {
       if (method === "GET") continue;
@@ -220,15 +212,15 @@ describe("the answers", () => {
   it("say that a part is not built, and never make one up", async () => {
     const server = await serve();
     const browser = await Browser.signIn(server);
-    for (const { method, path } of MISSING) {
-      const at = path.replace(/:\w+/g, "x");
+    for (const { method, path, missing } of UNBUILT) {
+      const at = path.slice("/api/v1".length).replace(/:\w+/g, "x");
       const answer =
         method === "GET" ? await browser.get(at) : await browser.change(method, at, {});
       expect([method, path, answer.status]).toEqual([method, path, 501]);
       expect(JSON.parse(answer.text)).toEqual({
         v: 1,
         ok: false,
-        error: { code: "ERR_UNAVAILABLE", message: "this part is not built yet", retry: "never" },
+        error: { code: "ERR_UNAVAILABLE", message: missing, retry: "never" },
       });
     }
     const nowhere = await browser.get("/nothing");
@@ -262,6 +254,17 @@ describe("the answers", () => {
     expect((await send(server, "GET", "/api/v1/health")).headers["cache-control"]).toBe("no-store");
   });
 
+  it("have the page at every address of the Studio, and at no other", async () => {
+    const server = await serve();
+    for (const path of ["/", "/runs/run-1", "/review", "/learn/memory", "/settings/models/local"])
+      expect([path, (await send(server, "GET", path)).text]).toEqual([
+        path,
+        expect.stringContaining("<title>page"),
+      ]);
+    for (const path of ["/admin", "/learning", "/learn/", "/learn/a/b/c/d", "/runs", "/m"])
+      expect([path, (await send(server, "GET", path)).status]).toEqual([path, 404]);
+  });
+
   it("serve only the files of the page, whatever the address says", async () => {
     const server = await serve();
     expect((await send(server, "GET", "/assets/page-1.js")).status).toBe(200);
@@ -272,6 +275,7 @@ describe("the answers", () => {
       "/etc/passwd",
       "/runs/",
       "/runs/a/b",
+      "/learn/%2e%2e",
       "/package.json",
       "/assets/page-2.js",
     ]) {

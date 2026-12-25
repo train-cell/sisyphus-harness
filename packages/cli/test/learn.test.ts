@@ -3,7 +3,7 @@ import { execFileSync, spawn } from "node:child_process";
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
-import { learningFlagRows } from "@harness/runtime";
+import { LEARNING_FLAGS as RUNTIME_FLAGS } from "@harness/runtime";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -142,7 +142,7 @@ describe("learn on and learn off", () => {
 
 describe("the flags of learning", () => {
   it("are the flags that the runtime keeps for learning, no more and no less", () => {
-    const runtime = learningFlagRows("2026-01-01T00:00:00.000Z").map(({ flag_id }) => flag_id);
+    const runtime = Object.values(RUNTIME_FLAGS).map(({ flag_id }): string => flag_id);
     expect(LEARNING_FLAGS.map(({ flag_id }) => flag_id).sort()).toEqual(runtime.sort());
   });
 

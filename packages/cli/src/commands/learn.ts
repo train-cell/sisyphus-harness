@@ -4,13 +4,14 @@
  * command.
  */
 import { randomUUID } from "node:crypto";
+import { isDamaged } from "@harness/bff/wire";
 import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, sayYes, waiting } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
-import { allChanges, changeOf, changeText, isDamaged, whatOf } from "../history/changes.ts";
+import { allChanges, changeOf, changeText, whatOf } from "../history/changes.ts";
 import { type Language, languageOf } from "../history/language.ts";
 import { setFlagsAll } from "../history/status.ts";
 import { type Words, wordsIn } from "../history/words.ts";

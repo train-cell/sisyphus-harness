@@ -1,9 +1,11 @@
 /** What a run has changed in the files, line by line, against what was there before it began (plan §14, H12). */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -16,6 +18,8 @@ import { Before, compared, type FileChange } from "../../src/tui/changes.ts";
 
 let root = "";
 let kept = "";
+/** A folder that is not of the project. */
+let out = "";
 const git = (...words: string[]) =>
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t", ...words]);
 const put = (name: string, text: string | Buffer) => writeFileSync(join(root, name), text);
@@ -25,6 +29,7 @@ const signs = (change: FileChange | undefined) =>
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "δοκιμή-")));
   kept = realpathSync(mkdtempSync(join(tmpdir(), "kept-")));
+  out = realpathSync(mkdtempSync(join(tmpdir(), "out-")));
   git("init", "--quiet", "-b", "main");
   put("a.txt", "ένα\nδύο\nτρία\n");
   put("old.txt", "x\n");
@@ -33,7 +38,7 @@ beforeEach(() => {
   git("commit", "--quiet", "-m", "first");
 });
 afterEach(() => {
-  for (const folder of [root, kept]) rmSync(folder, { recursive: true, force: true });
+  for (const folder of [root, kept, out]) rmSync(folder, { recursive: true, force: true });
 });
 
 describe("the changes of a run", () => {
@@ -104,6 +109,60 @@ describe("the changes of a run", () => {
       ["to the pipe", why],
     ]);
   });
+
+  it("show nothing from outside through a folder that a command has exchanged for a link", async () => {
+    mkdirSync(join(root, "dir"));
+    put("dir/a.txt", "of the project\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "second");
+    put("dir/mine.txt", "mine\n");
+    const before = await Before.look(root, kept);
+    put("dir/new.txt", "of the run\n");
+    renameSync(join(root, "dir"), join(root, "away"));
+    // The same names, so every look at a path finds a plain file.
+    for (const name of ["a.txt", "mine.txt", "new.txt"])
+      writeFileSync(join(out, name), "outside\n");
+    symlinkSync(out, join(root, "dir"));
+    const changes = await before.changes(["dir/new.txt", "../out.txt"]);
+    expect(JSON.stringify(changes)).not.toContain('"outside"');
+    const shown = changes.map((one) => [one.path, one.how, one.why ?? signs(one)]);
+    const why = "its folder leads to another place now, so it is not shown";
+    expect(shown).toEqual([
+      ["../out.txt", "changed", why],
+      ["away/a.txt", "new", ["+of the project"]],
+      ["away/mine.txt", "new", ["+mine"]],
+      ["away/new.txt", "new", ["+of the run"]],
+      // Where a link leads is shown, and no more of it.
+      ["dir", "new", [`+${out}`]],
+      ["dir/a.txt", "deleted", ["-of the project"]],
+      ["dir/mine.txt", "deleted", ["-mine"]],
+      ["dir/new.txt", "changed", why],
+    ]);
+  });
+
+  it("show nothing from outside either while a command exchanges the folder again and again", async () => {
+    mkdirSync(join(root, "dir"));
+    const names = Array.from({ length: 12 }, (_, at) => `n${at}.txt`);
+    for (const name of names) {
+      put(`dir/${name}`, "of the project\n");
+      writeFileSync(join(out, name), "outside\n");
+    }
+    const before = Before.clean(root, git("rev-parse", "HEAD").toString().trim());
+    const stop = join(kept, "stop");
+    const turns = 'until [ -e "$2" ]; do mv dir away; ln -s "$1" dir; rm dir; mv away dir; done';
+    const child = spawn("/bin/sh", ["-c", turns, "sh", out, stop], { cwd: root, stdio: "ignore" });
+    const ended = new Promise((done) => child.once("exit", done));
+    try {
+      const paths = names.map((name) => `dir/${name}`);
+      for (let look = 0; look < 12; look += 1) {
+        const changes = await before.changes(paths);
+        expect(JSON.stringify(changes)).not.toContain('"outside"');
+      }
+    } finally {
+      writeFileSync(stop, "");
+      await ended;
+    }
+  }, 60_000);
 
   it("are not looked at any more when nobody waits for them", async () => {
     const end = new AbortController();

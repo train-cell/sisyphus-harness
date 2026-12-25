@@ -14,7 +14,7 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
-import { learningFlagRows } from "../../src/learning/flags.ts";
+import { LEARNING_FLAGS } from "../../src/learning/flags.ts";
 import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
@@ -23,6 +23,7 @@ import { MemoryProgram } from "../../src/learning/skill-desk.ts";
 import { type ReplayPlace, replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { runTask } from "../../src/loop/run-task.ts";
+import { switchRow } from "../support/flag-row.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
 import { allowAll, contractOf, passes, TestClock } from "../support/made-up.ts";
 import { replay } from "../support/replay.ts";
@@ -144,10 +145,7 @@ export class Talk {
 
 export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
-export const ON = learningFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
-  ...row,
-  value: { kind: "switch", value: true } as const,
-}));
+export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
 export const memoryProgram = (home: string) =>
   new MemoryProgram({

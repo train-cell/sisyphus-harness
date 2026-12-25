@@ -23,11 +23,19 @@ import {
   type RuntimeFlag,
   screenMayBeRecorded,
 } from "@harness/runtime";
-import { TOOL_FLAGS, toolSettings } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VoiceFlags } from "../../../voice/src/flags.ts";
+import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
-import { EVOLVE_FLAGS, type FeatureFlag, KNOWN_FLAGS, storedFlags } from "../../src/work/flags.ts";
+import {
+  EVOLVE_FLAGS,
+  type FeatureFlag,
+  isOn,
+  KNOWN_FLAGS,
+  storedFlags,
+} from "../../src/work/flags.ts";
+import { OwnTools } from "../../src/work/own-tools.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -145,6 +153,18 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...readersOf(TOOL_FLAGS, (name) =>
     fromRows((rows) => toolSettings(MODEL, rows)[TOOL_FIELDS[name]]),
   ),
+  ...readersOf(OWN_TOOL_FLAGS, (name) =>
+    fromRows((flags) =>
+      new OwnTools({
+        appHome: shop.at.home,
+        modelId: MODEL,
+        flags,
+        system: shop.at.system,
+        // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
+        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+      }).tools.some((tool) => tool.name === name),
+    ),
+  ),
   ...readersOf(ORCHESTRATION_FLAGS, (name) =>
     fromRows((rows) => wayIsOn(ORCHESTRATION_FLAGS[name], MODEL, rows)),
   ),
@@ -159,6 +179,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 

@@ -138,6 +138,12 @@ export interface RunningKernel {
 }
 
 /**
+ * A freshly built kernel needs long for its first start: macOS looks at a new program first, and many test files start
+ * it in the same second. One that ends is noticed at once, so only a kernel that hangs costs this time.
+ */
+const KERNEL_WAIT_MS = 60_000;
+
+/**
  * Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT value.
  *
  * The kernel is started with `--stop-when-stdin-closes` and its standard input is a pipe that this program holds. The
@@ -164,15 +170,17 @@ export async function startKernel(
     });
   });
   const socket = join(appHome, "run", "kernel.sock");
-  const deadline = Date.now() + 10_000;
+  const deadline = Date.now() + KERNEL_WAIT_MS;
   for (;;) {
-    if (child.exitCode !== null) {
-      throw new Error(`the kernel stopped at start with code ${child.exitCode}`);
+    if (child.exitCode !== null || child.signalCode !== null) {
+      throw new Error(
+        `the kernel stopped at start with code ${child.exitCode ?? child.signalCode}`,
+      );
     }
     if (existsSync(socket) && (await accepts(socket))) break;
     if (Date.now() > deadline) {
       child.kill("SIGKILL");
-      throw new Error("the kernel did not open its socket within 10 seconds");
+      throw new Error("the kernel did not open its socket within a minute");
     }
     await new Promise((done) => setTimeout(done, 25));
   }
@@ -195,10 +203,10 @@ export async function stopKernelAt(appHome: string): Promise<void> {
   // intentionally ignored: a home with no running kernel has no socket to ask, so there is nothing to stop
   await systemCall(appHome, "kernel.shutdown", {}).catch(() => undefined);
   const socketPath = join(appHome, "run", "kernel.sock");
-  const until = Date.now() + 10_000;
+  const until = Date.now() + KERNEL_WAIT_MS;
   // The socket closes first; the process ends when its ledger is closed.
   while ((await accepts(socketPath)) || kernelsOf(appHome).length > 0) {
-    if (Date.now() > until) throw new Error("the kernel did not stop within 10 seconds");
+    if (Date.now() > until) throw new Error("the kernel did not stop within a minute");
     await new Promise((done) => setTimeout(done, 25));
   }
 }
