@@ -453,6 +453,8 @@ class TaskRun {
 
   /** The last point before money and time are spent on a turn. */
   async #beforeRequest(context: AgentContext): Promise<{ context: AgentContext } | undefined> {
+    // The turn begins here, before its context is assembled, so that the spans of the context lie inside it.
+    const startedMs = this.#clock.now();
     this.#leaveIfStopped();
     const spend = this.#spent();
     // The last part of the time belongs to the checks: they say where the work stands, and one more request would not.
@@ -469,7 +471,8 @@ class TaskRun {
     this.#endTurn();
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
-    this.#turnEnd = this.#deps.trace?.turn(spend.turns, { language_mix: this.#language }) ?? null;
+    this.#turnEnd =
+      this.#deps.trace?.turn(spend.turns, { language_mix: this.#language }, startedMs) ?? null;
     this.#leaveIfStopped();
     this.#stopped.asks(messages ?? (context.messages as Message[]));
     return messages === null ? undefined : { context: { ...context, messages } };

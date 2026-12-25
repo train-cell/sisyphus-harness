@@ -80,7 +80,7 @@ export class KernelTrace implements RunTrace {
     return this.#lastError;
   }
 
-  turn(turn: number, attributes: SpanAttributes): EndSpan {
+  turn(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan {
     const id = turnSpanId(this.#runId, this.#epoch, turn);
     const own = {
       session_id: this.#sessionId,
@@ -88,7 +88,7 @@ export class KernelTrace implements RunTrace {
       ...this.#root,
       ...attributes,
     };
-    return this.#begin(NAME_OF_TURN, turn, null, id, own);
+    return this.#begin(NAME_OF_TURN, turn, null, id, own, startedMs);
   }
 
   call(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan {

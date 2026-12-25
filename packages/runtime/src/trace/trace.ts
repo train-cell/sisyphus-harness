@@ -24,8 +24,11 @@ export type SpanAttributes = Readonly<Record<string, SpanValue>>;
 export type EndSpan = (attributes?: SpanAttributes, status?: SpanStatus) => void;
 
 export interface RunTrace {
-  /** Begins the turn of one request. It has no parent. Its ID is `turnSpanId`. */
-  turn(turn: number, attributes: SpanAttributes): EndSpan;
+  /**
+   * Begins the turn of one request. It has no parent. Its ID is `turnSpanId`. `startedMs` is when the turn began, which is before
+   * its context is assembled; without it the turn begins now.
+   */
+  turn(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan;
   /**
    * Begins one attempt of a model request in a turn. `startedMs` is when the attempt really began, when the loop writes the span
    * only at its end; without it the span begins now.
