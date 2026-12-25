@@ -59,7 +59,10 @@ pub fn go_on(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
 /// Refuses a trial after a month that has cost more than it saved, unless the owner has asked for this one. The pause begins and ends in a
 /// transaction of its own before (`accounts::judge`), because a refusal writes nothing.
 pub fn check_month(tx: &Transaction<'_>, cluster_id: &str) -> harness_ledger::Result<()> {
-    let Some(pause) = accounts::open_pause(tx)? else {
+    // The word of the owner is for the next trial of this case, also when nothing waits now. Left over, it would let one through in a pause of
+    // which they had not heard yet.
+    let is_wanted = accounts::take_wish_in(tx, cluster_id)?;
+    let Some(pause) = accounts::open_pause(tx)?.filter(|_| !is_wanted) else {
         return Ok(());
     };
     // A pause whose record does not read holds as well.
@@ -67,9 +70,6 @@ pub fn check_month(tx: &Transaction<'_>, cluster_id: &str) -> harness_ledger::Re
         || "in a month whose record does not read".to_owned(),
         |month| format!("from {} to {}", month.from_utc, month.to_utc),
     );
-    if accounts::take_wish_in(tx, cluster_id)? {
-        return Ok(());
-    }
     Err(refused(
         -32005,
         "ERR_MONTH_NEGATIVE",

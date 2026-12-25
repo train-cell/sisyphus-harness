@@ -1172,8 +1172,9 @@ finds neither two tasks that went wrong nor a lesson of a person, the change has
 `no_exemption` in the answer says so. No case of today is one of safety, so `correctness` is the only reason that is given. Before each trial the kernel looks at the month in a transaction of its own and writes a
 pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. All costs and savings are read once for that, so the
 work grows with the number of sessions and not with its square. What a change saves ends at a place in the list of events
-(`rollouts.ended_through`), written by the one step through which every change of a state goes. Lessons of the owner are free of it when the telemetry knows them (the name of the case is not enough), and with a
-`cluster_id` `promotion.go_on` lets one trial of one case through and leaves the pause. What was up to the owner's word does not count again: the end of the pause keeps the newest `rowid` of `budget_entries` and
+(`rollouts.ended_through`), written by the one step through which every change of a state goes. Lessons of the owner are free of it when the telemetry knows them. The name of the case is not enough: its ending has to be the digest of the
+part and the project in which the owner said it, so one lesson has one case there. With a `cluster_id` `promotion.go_on` lets the next trial of one
+case through and leaves the pause. That trial uses the word up also when nothing waits, so no old word lets one through in a later pause. What was up to the owner's word does not count again: the end of the pause keeps the newest `rowid` of `budget_entries` and
 the newest `seq_id` of `stream_events` and no time, because a word that was given while the clock was ahead would exclude all costs until then. A
 pause whose record does not read holds, `promotion.go_on` ends it, and `kernel.health` names it (it asks anew each time, so what is put in order
 is gone from the list). It names a number of tokens that is none in the same way, with the change in whose canary the session was.

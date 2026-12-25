@@ -136,6 +136,22 @@ fn what_a_person_wants_goes_on_and_only_their_word_ends_the_pause() {
 }
 
 #[test]
+fn a_word_for_one_trial_is_used_up_by_the_next_one_also_when_nothing_waits() {
+    let mut lab = Lab::new();
+    let wish = json!({"cluster_id": "case-first"});
+    ok(&mut lab.owner, "promotion.go_on", wish);
+    assert!(
+        lab.trial("CASE-first", "rule.first")
+            .get("result")
+            .is_some()
+    );
+    lab.compares("run-compare", 900);
+    lab.pass(31 * DAY_MS);
+    // The word was for the trial of last month. This one would spend again after a month that did not pay.
+    assert_eq!(code_of(&lab.trial("case-first", "rule.first")), NEGATIVE);
+}
+
+#[test]
 fn a_pause_that_nobody_can_read_is_named_and_the_owner_gets_out_of_it() {
     let mut lab = after_a_bad_month();
     assert_eq!(code_of(&lab.trial("case-third", "rule.third")), NEGATIVE);

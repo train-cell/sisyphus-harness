@@ -376,6 +376,14 @@ fn a_wish_of_the_owner_is_good_for_one_trial() {
     assert!(!takes("case-2"));
     assert!(takes("case-1"));
     assert!(!takes("case-1"), "two wishes for one case are one");
+    // The trials of a case are counted whatever the letters are, and so is the word of the owner.
+    for case in ["case-1", "CASE-1"] {
+        world
+            .write(|tx| accounts::wish_in(&world.ledger, tx, case))
+            .unwrap();
+    }
+    assert!(takes("Case-1"));
+    assert!(!takes("case-1") && !takes("CASE-1"));
     let code = world.refused(|tx| accounts::wish_in(&world.ledger, tx, "μια υπόθεση"));
     assert_eq!(code, "ERR_SCHEMA_PATTERN");
 }
