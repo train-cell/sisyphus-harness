@@ -74,14 +74,17 @@ async function status(invocation: Invocation): Promise<ExitCode> {
   const numbers = ["APP_WHATSAPP_OWNER", "APP_WHATSAPP_ACCOUNT"].every(
     (name) => (invocation.io.env[name] ?? "") !== "",
   );
-  const library = await loadSocketLibrary(system).then(
-    () => "installed",
-    () => "not installed",
-  );
+  // The library is looked for only while the channel is on: with the channel off, "not installed" would state a fact nobody has checked.
+  const library = on
+    ? await loadSocketLibrary(system).then(
+        () => "installed",
+        () => "not installed",
+      )
+    : "not checked";
   const lines = [
     `channel: ${on ? "on" : "off"} (${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on|off)`,
     `numbers: ${numbers ? "given in APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT" : "not given: set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT"}`,
-    `library: ${library}`,
+    `library: ${on ? library : "not checked, because the channel is off"}`,
   ];
   output.result({ on, numbers, library }, () => lines.map((line) => look.quiet(line)).join("\n"));
   return EXIT.success;

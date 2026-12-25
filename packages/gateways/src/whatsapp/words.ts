@@ -63,6 +63,7 @@ export const WORDS = {
     fact_regression_ok: "regression suite OK",
     fact_regression_failed: "regression suite FAILED",
     fact_regression_not: "regression suite not measured",
+    fact_regression_not_needed: "regression suite not needed for this change",
     fact_critic: "Critic {verdict}",
     fact_critic_not: "Critic not measured",
     change_at_computer_card: "Lines: `diff {id}`. Yes or no is said at your computer: `{command}`.",
@@ -82,7 +83,8 @@ export const WORDS = {
     change_owner_merges_reply:
       "[{id}] is a change of the core: the owner merges it at the computer. The phone never merges it (ERR_OWNER_MERGES).",
     change_at_computer: "The phone cannot decide [{id}]. Say it at your computer: `{command}`.",
-    rollback_at_computer: "A rollback is decided at your computer: `{command}` ({artifact}).",
+    rollback_at_computer:
+      "A rollback is decided at your computer. Find the change of {artifact} in `{history}`, then take it back with `{command}`.",
     review_off: "Changes cannot be shown here: the program is not connected to them.",
     digest_change: "Changed itself: {ring} {kind}: {summary}. In use, no card.",
     reminder_offer:
@@ -202,6 +204,7 @@ export const WORDS = {
     fact_regression_ok: "σουίτα παλινδρόμησης ΟΚ",
     fact_regression_failed: "σουίτα παλινδρόμησης ΑΠΕΤΥΧΕ",
     fact_regression_not: "σουίτα παλινδρόμησης δεν έχει μετρηθεί",
+    fact_regression_not_needed: "σουίτα παλινδρόμησης δεν χρειάζεται για αυτή την αλλαγή",
     fact_critic: "Κριτής {verdict}",
     fact_critic_not: "Κριτής δεν έχει μετρηθεί",
     change_at_computer_card:
@@ -223,7 +226,8 @@ export const WORDS = {
       "Το [{id}] είναι αλλαγή του πυρήνα: τη συγχωνεύει ο ιδιοκτήτης στον υπολογιστή. Το τηλέφωνο δεν τη συγχωνεύει ποτέ (ERR_OWNER_MERGES).",
     change_at_computer:
       "Το τηλέφωνο δεν αποφασίζει για το [{id}]. Πες το στον υπολογιστή σου: `{command}`.",
-    rollback_at_computer: "Η επαναφορά αποφασίζεται στον υπολογιστή σου: `{command}` ({artifact}).",
+    rollback_at_computer:
+      "Η επαναφορά αποφασίζεται στον υπολογιστή σου. Βρες την αλλαγή του {artifact} στο `{history}` και πάρ' την πίσω με `{command}`.",
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
     digest_change: "Άλλαξε μόνο του: {ring} {kind}: {summary}. Σε χρήση, χωρίς κάρτα.",
     reminder_offer:

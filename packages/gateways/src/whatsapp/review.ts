@@ -84,7 +84,9 @@ function factsOf(facts: ChangeFacts, language: Language): string {
       ? say("fact_regression_ok", language)
       : facts.regression === "failed"
         ? say("fact_regression_failed", language)
-        : say("fact_regression_not", language);
+        : facts.regression === "not_needed"
+          ? say("fact_regression_not_needed", language)
+          : say("fact_regression_not", language);
   const critic =
     facts.critic === null
       ? say("fact_critic_not", language)
@@ -213,11 +215,15 @@ export async function answerChange(
   });
 }
 
-/** The answer to `rollback <artifact>`: a device has no right to roll a version back, so the owner does it at the computer. */
+/**
+ * The answer to `rollback <artifact>`: a device has no right to roll a version back, so the owner does it at the computer. `undo` takes a
+ * change, not an artifact, so the answer says where the change is listed.
+ */
 export function rollbackAnswer(artifact: string, language: Language): string {
   return say("rollback_at_computer", language, {
     artifact,
-    command: `${BRAND.command} undo ${artifact}`,
+    history: `${BRAND.command} history --changes`,
+    command: `${BRAND.command} undo CHANGE`,
   });
 }
 

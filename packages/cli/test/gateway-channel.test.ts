@@ -86,10 +86,11 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     expect(existsSync(join(shop.at.home, "gateways", "whatsapp"))).toBe(false);
   });
 
-  it("status says the channel is off, that no numbers are given, and that the library is not installed", async () => {
+  it("status says the channel is off, that no numbers are given, and that the library is not checked, because the channel is off", async () => {
     const run = await runCli(["gateway", "whatsapp", "status", "--json"]);
     expect(run.code).toBe(0);
-    expect(JSON.parse(run.out)).toEqual({ on: false, numbers: false, library: "not installed" });
+    // The library is not looked for while the channel is off: "not installed" would say a fact that nobody has checked.
+    expect(JSON.parse(run.out)).toEqual({ on: false, numbers: false, library: "not checked" });
   });
 
   it("in the mock mode, a message of the owner is answered, and SIGTERM ends the process cleanly", async () => {

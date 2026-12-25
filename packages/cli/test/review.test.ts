@@ -256,10 +256,13 @@ describe("a change that waits for the owner", () => {
     expect(reply()).toContain(`${BRAND.command} evolve approve cand-one`);
   });
 
-  it("rollback names the computer command, and a foreign sender is refused", async () => {
+  it("rollback names the computer command that takes a change back, and a foreign sender is refused", async () => {
     await start();
     await say(`rollback ${SETTING}`);
-    await expect.poll(() => reply()).toContain(`${BRAND.command} undo ${SETTING}`);
+    // `undo` takes a CHANGE, not an artifact: the reply says where the change is listed, and names `undo CHANGE`.
+    await expect.poll(() => reply()).toContain(`${BRAND.command} undo CHANGE`);
+    expect(reply()).toContain(`${BRAND.command} history --changes`);
+    expect(reply()).not.toContain(`${BRAND.command} undo ${SETTING}`);
     channel.push(from(`rollback ${SETTING}`, { sender_id: OTHER_ID, chat_id: OTHER_ID }));
     // A foreign sender gets no answer: an owner's command after it shows that the channel has taken the message.
     await say("/status");
