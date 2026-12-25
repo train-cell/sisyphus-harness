@@ -2,15 +2,9 @@
  * What the person decides about the changes of the harness, on the screen and with one key: `/undo`, `/evolve approve` and `/evolve reject`
  * (plan §7.4, §10.4, H13). Everything that the word brings is shown first.
  */
+import type { AnyChange } from "@harness/bff/wire";
 import { afterYes, readable, sayNo, sayYes, waiting } from "../history/approval.ts";
-import {
-  type AnyChange,
-  aboutOf,
-  checkLines,
-  findChange,
-  idOf,
-  whatOf,
-} from "../history/changes.ts";
+import { aboutOf, checkLines, findChange, idOf, whatOf } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { fileLines } from "../history/lines.ts";
 import { laterLines, takeBack, undoOf } from "../history/undo.ts";

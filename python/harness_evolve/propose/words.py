@@ -130,6 +130,12 @@ _TAUGHT: Final[Say] = (
 )
 
 
+BEGAN_AS_REPORT: Final[Say] = (
+    "This search began with --report-only, so nothing was set aside for the comparison of the "
+    "gate, and nothing is proposed.",
+    "Αυτή η αναζήτηση ξεκίνησε με --report-only, οπότε δεν κρατήθηκε τίποτα για τη σύγκριση του "
+    "ελέγχου και δεν προτείνεται τίποτα.",
+)
 CHEAPER: Final[Say] = (
     "solved as before, with fewer tokens",
     "λύνεται όπως πριν, με λιγότερα tokens",

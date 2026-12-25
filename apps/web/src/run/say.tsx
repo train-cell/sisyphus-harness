@@ -1,0 +1,97 @@
+/** The line in which a person speaks to a run: into the one that works, or as the beginning of the next one in the same session. */
+import type { Begun } from "@harness/bff/wire";
+import { type FormEvent, type KeyboardEvent, useId, useRef, useState } from "react";
+import { useChange } from "../api/change.ts";
+import { LONG_MS } from "../api/client.ts";
+import { Outcome } from "../ui/consequence.tsx";
+import { useDraft } from "../ui/draft.ts";
+import { Button } from "../ui/parts.tsx";
+import { useWords } from "../words/index.ts";
+
+interface SayProps {
+  readonly sessionId: string;
+  /** It still reads what a person sends. */
+  readonly isAtWork: boolean;
+  readonly onBegun: (runId: string) => void;
+  /** In a pane there is little room, so the name stands inside of the field, and only a screen reader hears the hint. */
+  readonly isShort?: boolean;
+}
+
+export function Say({ sessionId, isAtWork, onBegun, isShort = false }: SayProps) {
+  const { say: words } = useWords();
+  const id = useId();
+  const field = useRef<HTMLTextAreaElement>(null);
+  const { text, write, sent } = useDraft(`say ${sessionId}`);
+  const [isEmpty, setEmpty] = useState(false);
+  /** Where the last words went. The run can end in the meantime, and their answer still belongs to their way. */
+  const [way, setWay] = useState<"steer" | "message">("steer");
+  const at = `/sessions/${encodeURIComponent(sessionId)}`;
+  const steer = useChange<{ text: string }>({
+    ...{ method: "POST", path: `${at}/steer`, touches: ["/runs"] },
+  });
+  const message = useChange<{ text: string }, Begun>({
+    ...{ method: "POST", path: `${at}/messages`, touches: ["/runs"], within: LONG_MS },
+    onDone: ({ run_id }) => onBegun(run_id),
+  });
+  const { state } = way === "steer" ? steer : message;
+  const isBusy = state.at === "sending";
+  const name = isAtWork ? words.toRun : words.toSession;
+
+  const send = async (event?: FormEvent) => {
+    event?.preventDefault();
+    if (isBusy) return;
+    if (text.trim() === "") {
+      setEmpty(true);
+      field.current?.focus();
+      return;
+    }
+    setWay(isAtWork ? "steer" : "message");
+    if (await (isAtWork ? steer : message).send({ text })) sent(text);
+  };
+  const onKeyDown = (event: KeyboardEvent) => {
+    if (event.key !== "Enter" || !(event.metaKey || event.ctrlKey)) return;
+    event.preventDefault();
+    void send();
+  };
+
+  return (
+    <form
+      noValidate
+      onSubmit={(event) => void send(event)}
+      className="space-y-1.5 border-t border-subtle py-3"
+    >
+      <label htmlFor={id} className={isShort ? "sr-only" : "block text-sm font-medium"}>
+        {name}
+      </label>
+      <div className="flex flex-wrap items-end gap-2">
+        <textarea
+          ref={field}
+          id={id}
+          rows={isShort ? 1 : 2}
+          placeholder={isShort ? name : undefined}
+          value={text}
+          onChange={(event) => {
+            write(event.target.value);
+            setEmpty(false);
+            if (state.at === "done") (way === "steer" ? steer : message).reset();
+          }}
+          onKeyDown={onKeyDown}
+          aria-invalid={isEmpty}
+          aria-describedby={`${id}-hint ${id}-problem`}
+          className="block min-w-0 flex-1 basis-40 rounded-md border border-control bg-surface px-3 py-2"
+        />
+        <Button type="submit" isBusy={isBusy}>
+          {isBusy ? words.sending : words.send}
+        </Button>
+      </div>
+      <p id={`${id}-hint`} className={isShort ? "sr-only" : "text-sm text-muted"}>
+        {isAtWork ? words.steers : words.begins}
+      </p>
+      <p id={`${id}-problem`} role="alert" className="text-fail empty:hidden">
+        {isEmpty ? words.empty : ""}
+      </p>
+      {/* A run that has ended reads nothing any more. Words that it left stand beside this (`unread.tsx`). */}
+      <Outcome state={state} done={way === "steer" && isAtWork ? words.steered : undefined} />
+    </form>
+  );
+}

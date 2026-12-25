@@ -20,9 +20,10 @@ export {
   type ShownLine,
 } from "./files/edit-format.ts";
 export type { Change, EditWatch } from "./files/edit-watch.ts";
+export { type HeldFolder, holdInside } from "./files/held-folder.ts";
 export { type Place, placeOf } from "./files/place.ts";
 export { type NewVersion, replaceFile } from "./files/replace.ts";
-export { readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
+export { readFileBytes, readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
 export {
   type CommandAsk,
   type CommandEnd,

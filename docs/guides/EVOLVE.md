@@ -30,7 +30,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `rank` | the cases in the order of their turn, with what a change would save and cost |
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
-| `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `learned` | proposes the lessons that you have taught with your corrections and that wait. No command of the program collects corrections yet, so it finds none |
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
@@ -105,9 +105,10 @@ name of the model. The tasks are the open ones of `evals/dev`, or those of `--su
 1. Every switch is off, and each task is done three times. That shows what a task usually needs.
 2. Each switch is tried alone, in an order that nobody chooses (`--seed` gives another one). One that does nothing without another
    one is tried together with it.
-3. Then two at a time, but none that has lost tasks and none that has changed nothing.
+3. Then two at a time, but none that did harm alone and none that is known to have changed nothing.
 4. Those that helped are taken away one after the other. One stays only when it is worse without it.
-5. The set that is left is compared with what is switched on for this model now.
+5. The set that is left is compared with what is switched on for this model now. A switch that was not tried stands in the set as it
+   does now, so what is proposed is exactly what was measured.
 
 In every comparison the first set runs twice, and all of them take turns. A difference counts only when it is larger than the one
 between runs of the same set, and a saving below 5 % does not count. This is a search on a few tasks and no proof. A better set becomes one proposed
@@ -118,14 +119,17 @@ change, and the gate tries it on hundreds of tasks that nobody has seen, like ev
 | helps | a solved task needs fewer tokens, and no task was lost for it |
 | solves more tasks | but it saves nothing. Whether that is worth it, you decide |
 | no difference | not more than two runs of the same differ |
-| harms | it loses tasks, or it needs more tokens for the same |
+| harms | it loses tasks, or it needs more tokens for the same. This is a careful word: with one switch in a comparison chance alone gives it in 4 to 9 of 100 cases |
 | never changed anything | it was on, and it had nothing to do in any run. The program itself says that at the end of each run, and when one run did not say it, no switch gets this word |
 | no room in the budget | it was not tried |
-| you have decided | there is a row of yours for exactly this model. Nobody tries another setting |
+| you have decided | there is a row of yours for exactly this model. Nobody tries another setting, and nobody tries a switch that needs one which you have switched off |
 
 **The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
 run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
-aside. A comparison begins only when all of it fits. A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
+aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
+all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
+Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
+task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
 more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 

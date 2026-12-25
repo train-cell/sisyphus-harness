@@ -200,3 +200,22 @@ def test_a_line_that_is_too_long_is_the_last_one(lab: Lab) -> None:
     assert one == {"id": "1", "ok": []}
     assert two["error"]["code"] == "ERR_LINE_TOO_LARGE"
     assert (program.process.returncode, errors) == (0, b"")
+
+
+def test_a_note_is_read_by_its_path_and_a_hidden_one_is_not_there(
+    lab: Lab, program: Program
+) -> None:
+    lab.file("10_episodic/open.md", body="Η θύρα του API είναι 4470.")
+    lab.file("10_episodic/hidden.md", body="Η θύρα είναι μυστική #noai")
+    lab.file("10_episodic/ai-no.md", body="Η θύρα είναι μυστική", members="ai: no\n")
+    lab.file("10_episodic/private/inside.md", body="Η θύρα είναι μυστική")
+    seen = program.ok("inspect_at", project=PROJECT, rel_path="10_episodic/open.md")
+    assert seen["rel_path"] == "10_episodic/open.md"
+    assert "4470" in seen["body"]
+    missing = program.ask("inspect_at", project=PROJECT, rel_path="10_episodic/nothing.md")
+    assert missing["error"]["code"] == "ERR_NOT_FOUND"
+    # A hidden note and a private one give the very answer that a path which is not there gives.
+    for path in ("10_episodic/hidden.md", "10_episodic/ai-no.md", "10_episodic/private/inside.md"):
+        assert program.ask("inspect_at", project=PROJECT, rel_path=path) == missing, path
+    other = program.ask("inspect_at", project="proj-other", rel_path="10_episodic/open.md")
+    assert other == missing

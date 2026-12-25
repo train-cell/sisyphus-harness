@@ -4,12 +4,15 @@
  */
 import {
   BackgroundCompaction,
+  type CompactionInput,
   type CompactionPolicy,
+  type CompactionPorts,
   type CompactionResult,
   type CompactionStep,
   type ContextFlags,
   type ContextMessage,
   Conversation,
+  compact,
   compactWhenFull,
   extractSummary,
   KernelCounter,
@@ -27,7 +30,8 @@ import {
 } from "@harness/context";
 import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
-import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
+import type { ContextDoor, ModelInfo, ShortenWishes, TaskContract } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -51,6 +55,8 @@ export interface RunContextOptions {
   readonly onShortened?: () => void;
   /** What the model has before it in the next request, without the prompt. */
   readonly onMessages?: (messages: readonly ContextMessage[]) => void;
+  /** What a person has asked for: the conversation made shorter now, however full the window is. */
+  readonly wishes: Pick<ShortenWishes, "waiting" | "done">;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
   /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
@@ -165,15 +171,19 @@ export function runContext(options: RunContextOptions): RunContext {
       ...{ readState, handoffs, snapshots, counter, signal },
       ...(onStep === undefined ? {} : { onStep }),
     };
+    const wishes = await options.wishes.waiting();
     const compacting =
-      beside === null
-        ? compactWhenFull({ flags, room, policy }, input, ports)
-        : beside.atBorder({ room, policy, input, ports });
+      wishes.length > 0
+        ? shortened(input, history, ports)
+        : beside === null
+          ? compactWhenFull({ flags, room, policy }, input, ports)
+          : beside.atBorder({ room, policy, input, ports });
     const compacted = await compacting.catch((error): CompactionResult => {
       // Nothing is stored yet when a hook refuses, so the run goes on with the conversation as it is.
       if (signal.aborted || !(error instanceof HookError)) throw error;
       return { outcome: "rejected", conversation, code: error.code, lost: [], diff: null };
     });
+    await options.wishes.done(wishes);
     if (compacted?.outcome === "compacted") {
       options.onShortened?.();
       options.onMessages?.(compacted.conversation.messages);
@@ -218,6 +228,26 @@ export function runContext(options: RunContextOptions): RunContext {
       }
     },
   };
+}
+
+/**
+ * The compaction that a person has asked for. The rules write the summary, so the same conversation gives the same one, and no model is
+ * paid for it. At most the newer half stays as it is: a short conversation would otherwise stay whole.
+ */
+async function shortened(
+  input: CompactionInput,
+  history: number,
+  ports: Omit<CompactionPorts, "writer">,
+): Promise<CompactionResult> {
+  const keepTokens = Math.min(input.keepTokens, Math.floor(history / 2));
+  try {
+    return await compact({ ...input, keepTokens }, { ...ports, writer: extractSummary });
+  } catch (error) {
+    if (ports.signal?.aborted) throw error;
+    // The run did not need it: it goes on with the conversation as it is, and says why.
+    const { conversation } = input;
+    return { outcome: "rejected", conversation, code: codeOf(error), lost: [], diff: null };
+  }
 }
 
 type Language = ContractTypes["LanguagePreference"];

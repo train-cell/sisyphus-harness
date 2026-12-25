@@ -10,7 +10,9 @@
     "./wire": "./src/wire.ts"
   },
   "dependencies": {
+    "@harness/importers": "workspace:*",
     "@harness/protocol": "workspace:*",
+    "@harness/tools": "workspace:*",
     "@hono/node-server": "2.1.13",
     "hono": "5.0.5",
     "ws": "8.23.4"

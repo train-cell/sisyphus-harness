@@ -2,7 +2,9 @@
  * `undo`, `restore` and `evolve …`: what the harness changes in itself, in the hands of the person (plan §4 rule 6, §10.4, H12, Appendix J4).
  * Whatever goes back asks no model and no switch.
  */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -12,7 +14,6 @@ import { fit, wrapped } from "../show/look.ts";
 import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
 import {
-  type AnyChange,
   aboutOf,
   allChanges,
   changeOf,
@@ -20,7 +21,6 @@ import {
   findChange,
   idOf,
   shortChange,
-  standingOf,
   whatOf,
 } from "./changes.ts";
 import { accountsText } from "./costs.ts";

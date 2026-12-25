@@ -104,7 +104,7 @@ test.describe("a server that never answers", () => {
     await expect(page.getByRole("button", { name: "Stopping…" })).toBeVisible();
     await page.clock.fastForward(31_000);
     await expect(page.getByRole("dialog").getByRole("status")).toHaveText(/^No answer came/);
-    await expect(page.getByText(/^Stopped/)).toHaveCount(0);
+    await expect(page.getByRole("main").getByText(/^Stopped/)).toHaveCount(0);
   });
 
   test("leaves the beginning of a run uncertain, and the same task begins once", async ({

@@ -1,0 +1,200 @@
+/**
+ * What a person has set up on this computer, for the page's `site` port (plan Appendix C): the doctor, the skills, the senders of webhooks,
+ * the servers of MCP tools and the policies of the context. Each one is the function behind the command, or the reading that a run makes.
+ */
+
+import { join } from "node:path";
+import type {
+  Site,
+  SiteModelPolicies,
+  SitePolicies,
+  SitePolicy,
+  SiteToolServer,
+  SiteToolServers,
+} from "@harness/bff";
+import {
+  dropOwnServer,
+  type FoundServer,
+  readOwn,
+  readProject,
+  setOwnServer,
+} from "@harness/importers";
+import { BRAND } from "@harness/protocol";
+import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
+import type { MemoryProgram } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
+import { findingsOf } from "../doctor/checks.ts";
+import { NotAvailable } from "../errors.ts";
+import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
+import { inTurn } from "../in-turn.ts";
+import { type KernelDoor, kernelFor } from "../kernel.ts";
+import { readModels } from "../models/settings.ts";
+import { storedParts } from "../parts/in-use.ts";
+import { policyId, policyIn } from "../parts/rules.ts";
+import { policyOf } from "../parts/run-parts.ts";
+import { storedProfiles } from "../work/profile.ts";
+import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
+
+type Env = Readonly<Record<string, string | undefined>>;
+
+type OneAtATime = <T>(job: () => Promise<T>) => Promise<T>;
+
+type SetupSite = Pick<
+  Site,
+  | "doctor"
+  | "skills"
+  | "changeSkill"
+  | "senders"
+  | "addSender"
+  | "dropSender"
+  | "toolServers"
+  | "addToolServer"
+  | "dropToolServer"
+  | "contextPolicies"
+>;
+
+/** So long the doctor may look. Each of its checks has a shorter limit of its own. */
+const DOCTOR_MS = 60_000;
+const OWN_SERVERS = "config/mcp.json";
+
+export function setupSiteOf(given: {
+  readonly appHome: string;
+  readonly env: Env;
+  /** The folder of the project of the page, if it has one. */
+  readonly root: string | null;
+  readonly program: MemoryProgram | null;
+  /** Within this page, so that many changes at once do not open many connections to the kernel. */
+  readonly oneAtATime: OneAtATime;
+}): SetupSite {
+  const { appHome, env, root, program, oneAtATime } = given;
+  const withKernel = kernelFor(env);
+  const serversInTurn = (change: () => Promise<void>): Promise<void> =>
+    oneAtATime(() => withKernel((kernel) => inTurn(kernel, OWN_SERVERS, change)));
+  return {
+    doctor: () =>
+      withKernel(async (kernel) => {
+        const signal = AbortSignal.timeout(DOCTOR_MS);
+        const checks = await findingsOf({ env, kernel, signal, asksServers: true });
+        return { is_ready: checks.every(({ state }) => state !== "missing"), checks };
+      }),
+    skills: () => asked(program, (client) => client.ask("skills", { project_root: root ?? "" })),
+    changeSkill: async (skill, change) => {
+      const person = memoryProgramOf(appHome, { asOwner: true });
+      if (person === null) throw new NotAvailable(NOT_SET_UP);
+      try {
+        return change === "pin" || change === "unpin"
+          ? await person.ask("pin_skill", { skill, pinned: change === "pin" })
+          : await person.ask(`${change}_skill`, { skill });
+      } finally {
+        await person.close();
+      }
+    },
+    senders: () => withKernel(sendersOf),
+    addSender: ({ name, event, secret, replaces }) =>
+      oneAtATime(() =>
+        withKernel(async (kernel) => {
+          const value = secret ?? newSecret();
+          await setSender(kernel, { name, event, secret: value }, { replaces });
+          return { name, event, path: `/hooks/${name}`, value: secret === null ? value : null };
+        }),
+      ),
+    dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
+    toolServers: () => toolServersOf(appHome, root),
+    addToolServer: ({ name, settings, replaces }) =>
+      serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
+    dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
+    contextPolicies: () => withKernel((kernel) => policiesOf(kernel, root)),
+  };
+}
+
+/** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
+async function toolServersOf(appHome: string, root: string | null): Promise<SiteToolServers> {
+  const own = await readOwn(appHome);
+  const project = root === null ? null : await readProject(root);
+  const names = new Set(own.servers.map(({ settings }) => settings.name));
+  const isServerNote = ({ path }: { readonly path: string }) => /mcp\.json/.test(path);
+  return {
+    servers: [
+      ...own.servers.map((server) => viewOf(server, "own", false)),
+      ...(project?.servers ?? []).map((server) =>
+        viewOf(server, "project", names.has(server.settings.name)),
+      ),
+    ],
+    notes: [...own.notes, ...(project?.notes ?? [])].filter(isServerNote),
+  };
+}
+
+function viewOf(
+  { settings, path, without }: FoundServer,
+  from: "own" | "project",
+  is_hidden: boolean,
+): SiteToolServer {
+  const isProgram = settings.kind === "stdio";
+  return {
+    name: settings.name,
+    kind: settings.kind,
+    runs: isProgram ? [settings.command, ...(settings.args ?? [])].join(" ") : settings.url,
+    variables: Object.keys((isProgram ? settings.env : settings.headers) ?? {}),
+    ...{ from, path, is_hidden, without },
+  };
+}
+
+/** Reading only, and no model server is asked. A profile names its exact version, so the page can say which one it was made for. */
+async function policiesOf(kernel: KernelDoor, root: string | null): Promise<SitePolicies> {
+  const system = await kernel.system();
+  const { appHome } = kernel;
+  const [models, stored, owner, project, shelf] = await Promise.all([
+    readModels(appHome),
+    storedProfiles(system),
+    readProfiles("owner", appHome),
+    root === null ? { profiles: [] } : readProfiles("project", join(root, BRAND.homeDir)),
+    storedParts(system, appHome, null),
+  ]);
+  const all = [
+    ...owner.profiles,
+    ...project.profiles,
+    ...stored.map((profile) => ({ profile, source: "stored" as const })),
+  ];
+  const ids = new Set([
+    ...models.providers.flatMap((provider) => provider.models.map(({ id }) => id)),
+    ...all.map(({ profile }) => profile.model_id),
+  ]);
+  const learned = async (modelId: string): Promise<SiteModelPolicies["learned"]> => {
+    const artifact_id = policyId(modelId);
+    try {
+      const part = await shelf.read(artifact_id);
+      if (part === null || part.sha256 === null) return null;
+      return { artifact_id, sha256: part.sha256, ...numbersOf(policyIn(part.files)) };
+    } catch (error) {
+      return { artifact_id, problem: `it cannot be read (${codeOf(error)})` };
+    }
+  };
+  return {
+    order: ["owner", "project", "learned", "stored", "default"],
+    default: numbersOf(policyOf(CAREFUL)),
+    models: await Promise.all(
+      [...ids].sort().map(async (model_id) => ({
+        model_id,
+        learned: await learned(model_id),
+        profiles: all
+          .filter(({ profile }) => profile.model_id === model_id)
+          .map(({ profile, source }) => ({
+            ...named(profile),
+            source,
+            ...numbersOf(policyOf(profile.settings)),
+          })),
+      })),
+    ),
+  };
+}
+
+const named = ({ profile_id, status, model_version }: ModelProfile) => ({
+  profile_id,
+  status,
+  model_version,
+});
+
+const numbersOf = ({ trigger_ratio, procedural_allowance_tokens }: SitePolicy): SitePolicy => ({
+  trigger_ratio,
+  procedural_allowance_tokens,
+});

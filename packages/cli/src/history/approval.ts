@@ -1,21 +1,13 @@
 /** The word of the person about a change that waits for it (plan §7.4, §10.1). It counts for the version that was on the screen. */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, isDamaged, isLesson, standingOf } from "@harness/bff/wire";
 import type { KernelClient, Proposal, RolloutStory } from "@harness/protocol";
 import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import type { FileChange } from "../tui/changes.ts";
-import {
-  type AnyChange,
-  type Change,
-  changeOf,
-  findChange,
-  idOf,
-  isDamaged,
-  isLesson,
-  shortChange,
-  standingOf,
-} from "./changes.ts";
+import { type Change, changeOf, findChange, idOf, shortChange } from "./changes.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;

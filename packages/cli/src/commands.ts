@@ -8,6 +8,7 @@ import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
+import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
@@ -40,6 +41,10 @@ export const COMMANDS: readonly Command[] = [
   tui,
   watch,
   web,
+  devices,
+  devicesAllow,
+  devicesDisallow,
+  devicesRemove,
   review,
   approve,
   deny,

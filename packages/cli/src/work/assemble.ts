@@ -38,6 +38,7 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
@@ -369,6 +370,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       ...(hooks === null
         ? {}
         : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );
@@ -461,6 +463,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    context_window: model.info.contextWindow,
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,

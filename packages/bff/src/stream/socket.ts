@@ -6,10 +6,12 @@ import type { IncomingMessage, Server } from "node:http";
 import type { Duplex } from "node:stream";
 import { parseStrict } from "@harness/protocol";
 import { type WebSocket, WebSocketServer } from "ws";
+import type { Cleaner } from "../clean.ts";
 import { ApiError, apiErrorOf, badRequest, failureOf } from "../errors.ts";
 import { type Address, check } from "../guard.ts";
 import { runFor } from "../kernel.ts";
-import type { Session, Sessions } from "../sessions.ts";
+import { stillPaired } from "../paired.ts";
+import type { Session, SessionKind, Sessions } from "../sessions.ts";
 import {
   API_VERSION,
   type SocketMessage,
@@ -17,7 +19,8 @@ import {
   STREAM_PROTOCOL,
   TICKET_PREFIX,
 } from "../wire.ts";
-import { type FollowRequest, follow } from "./follow.ts";
+import { followClean } from "./clean.ts";
+import type { FollowRequest } from "./follow.ts";
 import type { Places } from "./places.ts";
 import { ALIVE_MS } from "./sse.ts";
 
@@ -30,7 +33,11 @@ const MOST_SOCKETS = 32;
 
 export interface SocketOptions {
   readonly sessions: Sessions;
+  /** Whose sessions this listener takes. */
+  readonly kind: SessionKind;
   readonly places: Places;
+  /** Takes the stored secrets out of what is sent. */
+  readonly cleaner: Cleaner;
   readonly address: () => Address;
   readonly follow?: Pick<FollowRequest, "limits" | "pauseMs">;
   readonly aliveMs?: number;
@@ -51,7 +58,7 @@ export function serveSockets(server: Server, options: SocketOptions): { close():
       check(request, options.address(), true);
       if (sockets.clients.size >= MOST_SOCKETS)
         throw new ApiError(429, "ERR_TOO_MANY_STREAMS", "too many windows are open", "safe");
-      session = sessionOf(request, options.sessions);
+      session = sessionOf(request, options);
     } catch (error) {
       refuse(socket, apiErrorOf(error));
       return;
@@ -66,14 +73,17 @@ export function serveSockets(server: Server, options: SocketOptions): { close():
   };
 }
 
-function sessionOf(request: IncomingMessage, sessions: Sessions): Session {
+function sessionOf(
+  request: IncomingMessage,
+  { sessions, kind }: Pick<SocketOptions, "sessions" | "kind">,
+): Session {
   const words = (request.headers["sec-websocket-protocol"] ?? "")
     .split(",")
     .map((one) => one.trim());
   const [protocol, ticket, ...more] = words;
   if (protocol !== STREAM_PROTOCOL || more.length > 0 || ticket?.startsWith(TICKET_PREFIX) !== true)
     throw new ApiError(401, "ERR_TICKET", "a WebSocket needs a ticket");
-  const session = sessions.redeem(ticket.slice(TICKET_PREFIX.length));
+  const session = sessions.redeem(ticket.slice(TICKET_PREFIX.length), kind);
   if (session === null)
     throw new ApiError(401, "ERR_TICKET", "this ticket is not valid any more", "safe");
   return session;
@@ -157,17 +167,20 @@ class Line {
     this.#runs.set(runId, end);
     const signal = AbortSignal.any([end.signal, this.#session.ended]);
     const read = async () => {
-      // Whether the session may see the run is asked for each stream anew.
+      // Whether the session may see the run is asked for each stream anew, and whether its device is still paired.
+      await stillPaired(this.#options.sessions, this.#session);
       await runFor(this.#session, runId);
       const line = this.#session.kernel;
-      for await (const message of follow({ line, runId, after, signal, ...this.#options.follow })) {
+      const request = { line, runId, after, signal, ...this.#options.follow };
+      for await (const message of followClean(request, this.#options.cleaner)) {
         this.#say({ run_id: runId, ...message });
         await this.#drained(signal);
       }
     };
     read()
-      .catch((error: unknown) => {
-        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(error) });
+      .catch(async (error: unknown) => {
+        const clean = await this.#options.cleaner.failure(error);
+        if (!signal.aborted) this.#say({ run_id: runId, type: "failure", error: failureOf(clean) });
       })
       .finally(() => {
         this.#runs.delete(runId);

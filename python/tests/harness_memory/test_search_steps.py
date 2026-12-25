@@ -363,3 +363,36 @@ def test_a_vector_has_length_one() -> None:
         with pytest.raises(MemoryFailure):
             unit(wrong)
     assert isinstance(unit([1.0]), array)
+
+
+@pytest.mark.parametrize("mode", ["hybrid", "deep"])
+def test_a_passage_shows_no_part_of_a_stored_secret(desk: Desk, mode: str) -> None:
+    """A piece can end in the middle of a secret. Whoever hides the whole word afterwards does not
+    find it any more, so what is left of it would be read."""
+    # Made here, so that no secret stands in a file. It is a sentence, as a person chooses one.
+    secret = " ".join(f"part{at}x" for at in range(1, 13))
+    desk.lab.owner.call("trust.secret_set", {"name": "door", "value": secret})
+    desk.day("near", f"Το αυτοκίνητο {'και κάτι ακόμα ' * 15} {secret} τέλος.")
+    desk.day("far", f"Το αυτοκίνητο {'και κάτι ακόμα ' * 63} {secret} τέλος.")
+    desk.day("open", "Το όχημα είναι εδώ.")
+    desk.search.learn()
+    answer = desk.search.search(PROJECT, "vehicle", mode=mode)
+    said = {hit["note_id"].removeprefix("note-"): hit["passage"] for hit in answer.hits}
+    assert set(said) == {"near", "far", "open"}
+    assert "part" not in "".join(said.values()), said
+    assert said["open"] == "Το όχημα είναι εδώ."
+    # What the kernel shows of such a note is there still.
+    assert said["near"].startswith("Το αυτοκίνητο και κάτι") and said["far"].startswith("Το αυτοκ")
+    for hit in answer.hits:
+        _is_a_hit(hit)
+
+
+def test_many_large_notes_are_looked_at_for_secrets(lab: Lab) -> None:
+    """Together they are larger than one message to the kernel."""
+    secret = "-".join(f"part{at}x" for at in range(1, 5))
+    lab.owner.call("trust.secret_set", {"name": "door", "value": secret})
+    texts = ["λόγια " * 23_000 for _ in range(20)]
+    texts[3] += secret
+    texts[17] = f"{secret} {texts[17]}"
+    assert lab.index.with_secrets(texts) == {3, 17}
+    assert lab.index.with_secrets([]) == set()

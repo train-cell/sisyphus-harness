@@ -1,7 +1,8 @@
 # The command line (`sisyphus`)
 
 How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
-`packages/cli/src/bin.ts`. It needs Node 26 and the built kernel (`scripts/setup.sh`). `packages/cli/test/guide.test.ts` reads this
+`packages/cli/src/bin.ts`. It needs Node 26, the packages (`scripts/setup.sh`) and the built kernel (`cargo build --locked --workspace`
+after `source scripts/env.sh`). `packages/cli/test/guide.test.ts` reads this
 guide: every command, option, exit code and example in it is checked against the program.
 
 Each command explains itself with `--help`.
@@ -28,6 +29,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
+| `devices allow ID` | lets a paired phone answer questions for you, from the next question on |
+| `devices disallow ID` | it only reads from now on |
+| `devices remove ID` | withdraws a phone. It is out at once, at every page |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
 | `gateway tokens` | which programs have one |
@@ -85,7 +90,6 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
@@ -643,7 +647,7 @@ the model that its server gave.
 ```
 
 - It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
-  and the run says so. `setup` in `events RUN` shows the version that a model has now.
+  and the run says so. `setup` in `explain RUN --json` shows the version that the model of a run had (`model_version`).
 - Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
 - A file never makes a profile verified, whatever its `status` says. Only a measurement does.
 - When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
@@ -744,9 +748,10 @@ sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A correction that you gave twice, or a weakness that comes again and again, can become a line for the model, a setting for one model, or
-another moment for a skill. Nothing of it comes into use before you have said yes, unless you have switched on `evolve auto on` for the
-harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
+meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
+into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
+change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
