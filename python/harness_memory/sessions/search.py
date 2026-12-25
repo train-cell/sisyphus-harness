@@ -14,8 +14,9 @@ from harness_memory.errors import MemoryFailure
 from harness_memory.sessions.link import Link
 from harness_memory.vault.index import Caller, Json
 
-ROLES: Final = ("user", "assistant", "tool", "summary", "steer")
-# A person types these two: a request, and a correction while the work goes on.
+ROLES: Final = ("user", "assistant", "tool", "summary", "steer", "program")
+# A person types these two: a request, and a correction while the work goes on. What the harness
+# itself says to the model has the role `program`.
 OF_THE_PERSON: Final = frozenset({"user", "steer"})
 # In these conversations no person sits in front of the harness. What stands there as the turn of a
 # user is the goal of a scheduled job.

@@ -79,6 +79,25 @@ const contractFor = (sessionId: string) => (message: SessionMessage, runId: stri
 /** The words that a session has from people, in the order in which they came. */
 const said = (session_id: string, role = "steer") => saidIn(at.system, { session_id }, role);
 
+describe("the goal of a run", () => {
+  it("is the word of a person only when no other run has asked for it", async () => {
+    const { contract, grant } = await begin("run-lead");
+    const session = await at.system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "accept_edits", model_profile: "replay", project_id: "demo" },
+    });
+    const goal = "Δες τα τεστ και πες τι λείπει.";
+    const below = await at.system.call("run.submit", {
+      contract: contractOf({ run_id: "run-below", session_id: session.session_id, goal, project }),
+      parent_run_id: "run-lead",
+    });
+    await work(below, [done]);
+    await work(grant, [done]);
+    expect(await said(contract.session_id, "user")).toEqual([contract.goal]);
+    expect(await said(session.session_id, "user")).toEqual([]);
+    expect(await said(session.session_id, "program")).toEqual([goal]);
+  });
+});
+
 describe("a steering message", () => {
   it("goes through the kernel to the run that works, and leaves the line with its event", async () => {
     const { contract, grant } = await begin("run-steer");

@@ -349,7 +349,7 @@ fn with_sessions() -> (common::Home, Ledger, NoteRecord) {
     said(&ledger, "sess-2", "steer");
     session(&ledger, "sess-empty", PROJECT, "tui", None);
     session(&ledger, "sess-program", PROJECT, "tui", None);
-    for role in ["assistant", "tool", "summary"] {
+    for role in ["assistant", "tool", "summary", "program"] {
         said(&ledger, "sess-program", role);
     }
     let stored = put(

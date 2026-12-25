@@ -45,7 +45,6 @@ export { type Conversation, Learner, type LearnerDeps } from "./learning/learner
 export { locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
 export type { OwnFile } from "./learning/place.ts";
-export type { IsOfPerson } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,

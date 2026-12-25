@@ -70,6 +70,7 @@ def test_who_said_it_is_never_mixed_up(lab: Lab, sessions: Sessions) -> None:
     said = {found.role: found.by_person for found in page.found}
     assert said == {
         "user": True, "steer": True, "assistant": False, "tool": False, "summary": False,
+        "program": False,
     }  # fmt: skip
     for found in page.found:
         opened = sessions.open(PROJECT, found.link)

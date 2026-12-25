@@ -81,8 +81,8 @@ export class KernelSnapshots implements SnapshotStore {
   async save(input: SnapshotInput): Promise<void> {
     const { conversation, pinned } = input;
     const project = pinned.project_id;
-    // The prefix has position 0. The contract has no role for it, and "steer" is the one for words of the host.
-    const manifest = await this.#refs(project, 0, "steer", conversation.prefix);
+    // The prefix has position 0. It is what the program says before anybody else.
+    const manifest = await this.#refs(project, 0, "program", conversation.prefix);
     for (const [at, message] of conversation.messages.entries()) {
       manifest.push(...(await this.#refs(project, at + 1, roleOf(message), message)));
     }

@@ -170,6 +170,8 @@ class TaskRun {
   #results: CheckResult[] = [];
   /** Gives back the place in the line. */
   #leaveLine: () => void = () => undefined;
+  /** Another run has asked for this one, so its goal is no word of a person. */
+  #isBelow = false;
   #answer = "";
   #answerHandles: readonly string[] = [];
 
@@ -201,6 +203,7 @@ class TaskRun {
         "the record has another contract for this run",
       );
     }
+    this.#isBelow = opened.run.parent_run_id !== undefined;
     this.#control.listenToStore(store.interrupted);
     this.#control.listenToCaller(this.#deps.signal);
     const stopTimer = this.#limitTime(opened.run.created_at);
@@ -355,7 +358,7 @@ class TaskRun {
       await turns(prompts, messages);
       for (let next = this.#stopped.take(); next !== null; next = this.#stopped.take()) {
         if (this.#control.stop !== null) break;
-        await turns([], [...next.before, await this.#say(next.text)]);
+        await turns([], [...next.before, await this.#say(next.text, "program")]);
       }
     } catch (error) {
       if (!(error instanceof Left)) this.#control.broken(error);
@@ -604,12 +607,10 @@ class TaskRun {
   async #onPrompt(message: Message, turn: number): Promise<void> {
     const asked = message.role === "user" ? this.#deps.goalMessage : undefined;
     try {
-      await this.#journal.input(
-        message,
-        turn,
-        message.role === "system" ? "system" : "user",
-        asked,
-      );
+      await this.#journal.input(message, turn, message.role === "system" ? "system" : "user", {
+        delivers: asked,
+        below: this.#isBelow,
+      });
     } catch (error) {
       if (asked === undefined || codeOf(error) !== "ERR_NOT_FOUND") throw error;
       // Whoever wrote it took it back before the work began.
@@ -635,10 +636,10 @@ class TaskRun {
   /** New words for the model: first what the runtime has to say, then what came for it meanwhile. */
   async #steer(): Promise<AgentMessage[]> {
     if (this.#control.stop !== null) return [];
-    const fromUser = (await this.#deps.steering?.()) ?? [];
+    const notes = (await this.#deps.steering?.()) ?? [];
     const said: AgentMessage[] = [];
-    for (const text of [...this.#corrections.splice(0), ...fromUser]) {
-      said.push(await this.#say(text));
+    for (const text of [...this.#corrections.splice(0), ...notes]) {
+      said.push(await this.#say(text, "program"));
     }
     return [...said, ...(await this.#take())];
   }
@@ -650,9 +651,9 @@ class TaskRun {
     // At its limit the run asks no more, so nobody would read them. They go on waiting, and begin the next task.
     if (this.#spent().reached() !== null) return [];
     const said: AgentMessage[] = [];
-    for (const { id, text } of await inbox()) {
+    for (const { id, text, holds } of await inbox()) {
       try {
-        said.push(await this.#say(text, id));
+        said.push(await this.#say(text, holds ? "steer" : "program", id));
       } catch (error) {
         // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
@@ -663,9 +664,9 @@ class TaskRun {
   }
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
-  async #say(content: string, delivers?: string): Promise<Message> {
+  async #say(content: string, role: "steer" | "program", delivers?: string): Promise<Message> {
     const message: Message = { role: "user", content, timestamp: this.#clock.now() };
-    await this.#journal.input(message, this.#spent().turns, "steer", delivers);
+    await this.#journal.input(message, this.#spent().turns, role, { delivers });
     this.#recorded.add(message);
     return message;
   }
@@ -686,7 +687,8 @@ class TaskRun {
       payload: { phase: "repair", round: this.#repairs },
       nextState: "running",
     });
-    return [await this.#say(repairText(checks, this.#results)), ...(await this.#take())];
+    const failed = repairText(checks, this.#results);
+    return [await this.#say(failed, "program"), ...(await this.#take())];
   }
 
   /** False when only a person could decide, or when nothing has to pass. */

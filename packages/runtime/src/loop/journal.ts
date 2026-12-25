@@ -85,15 +85,23 @@ export class Journal {
     return this.#writing;
   }
 
-  /** `delivers` is the ID of the waiting message that this one is. */
+  /**
+   * `user` is the goal, `steer` what a person says while the run works, `program` what the harness says itself. `delivers` is the ID of the
+   * waiting message that this one is.
+   */
   input(
     message: Message,
     turn: number,
-    role: "system" | "user" | "steer",
-    delivers?: string,
+    role: "system" | "user" | "steer" | "program",
+    {
+      delivers,
+      below = false,
+    }: { readonly delivers?: string | undefined; readonly below?: boolean } = {},
   ): Promise<void> {
+    // The goal of a run below another one is written by that one, and by no person.
+    const by = role === "user" && below ? "program" : role;
     return this.#inOrder(async () => {
-      const entry = role === "system" ? {} : { entry: { role, turn, text: textOf(message) } };
+      const entry = by === "system" ? {} : { entry: { role: by, turn, text: textOf(message) } };
       await this.event({
         type: "status",
         payload: { phase: "input", turn, role },
