@@ -335,6 +335,9 @@ importers:
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
+      '@harness/voice':
+        specifier: workspace:*
+        version: link:../voice
     devDependencies:
       '@harness/testkit':
         specifier: workspace:*

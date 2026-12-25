@@ -67,6 +67,10 @@ export const WORDS = {
       "Saved. It waits for your confirmation before anyone can find it: \u201c{title}\u201d.",
     memory_refused: "This note is not kept.",
     memory_which_project: "Which project? Write its name first, for example #harness.",
+    voice_off: "Voice notes are off, so please write your message.",
+    voice_long: "This voice note is too long: send a shorter one or write it.",
+    voice_failed: "I could not hear this voice note, so please write it.",
+    voice_sound_not_sent: "The sound is not sent in this version: the answers come as text.",
     help: "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
   },
   el: {
@@ -137,6 +141,11 @@ export const WORDS = {
       "Αποθηκεύτηκε. Περιμένει την επιβεβαίωσή σου πριν μπορέσει να βρεθεί: \u201c{title}\u201d.",
     memory_refused: "Αυτή η σημείωση δεν κρατιέται.",
     memory_which_project: "Ποιο έργο; Γράψε πρώτα το όνομά του, για παράδειγμα #harness.",
+    voice_off: "Τα ηχητικά μηνύματα είναι κλειστά, γράψε το μήνυμά σου.",
+    voice_long: "Αυτό το ηχητικό είναι πολύ μεγάλο: στείλε ένα μικρότερο ή γράψε το.",
+    voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",
+    voice_sound_not_sent:
+      "Ο ήχος δεν στέλνεται σε αυτή την έκδοση: οι απαντήσεις έρχονται ως κείμενο.",
     help: "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
   },
 } as const;

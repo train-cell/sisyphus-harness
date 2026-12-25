@@ -10,7 +10,8 @@
   },
   "dependencies": {
     "@harness/cron": "workspace:*",
-    "@harness/protocol": "workspace:*"
+    "@harness/protocol": "workspace:*",
+    "@harness/voice": "workspace:*"
   },
   "devDependencies": {
     "@harness/testkit": "workspace:*",

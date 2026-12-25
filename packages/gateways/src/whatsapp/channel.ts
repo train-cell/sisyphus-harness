@@ -6,6 +6,7 @@
  */
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
+import { Voice, VoiceModes } from "@harness/voice";
 import { Allowlist, checkRules } from "../core/allow.ts";
 import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
@@ -38,6 +39,7 @@ import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
+import { SoundCache, type VoiceWiring } from "./voice.ts";
 import { languageOf, say } from "./words.ts";
 
 /** The name of this channel in the outbox, the lock and the rules. */
@@ -67,6 +69,8 @@ export interface WhatsAppOptions {
   readonly bindings?: readonly Binding[];
   /** The memory program, when one runs. Without it the memory commands say that they are not connected. */
   readonly memory?: MemoryPort;
+  /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
+  readonly voice?: VoiceWiring;
   readonly note: (event: GatewayEvent) => void;
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
@@ -133,23 +137,23 @@ function spelledAs(raw: unknown, aliases: ReadonlyMap<string, string>): unknown 
 }
 
 /**
- * The transport of the channel with the commands in front. Each message gets its IDs in one spelling first. A message that is a command of
- * the owner is answered here; any other message goes to the core. A command that cannot be answered yet throws: the transport then brings it
- * again, in its own order.
+ * The transport of the channel with the commands in front. Each message gets its IDs in one spelling first, and then `route` decides: it
+ * answers the message itself (undefined), or passes it on to the core (the message). A message that `route` cannot answer yet throws: the
+ * transport then brings it again, in its own order.
  */
 class CommandTransport implements ChannelTransport {
   readonly #inner: MockTransport;
   readonly #spell: (raw: unknown) => unknown;
-  readonly #answer: (message: unknown) => Promise<boolean>;
+  readonly #route: (spelled: unknown) => Promise<unknown>;
 
   constructor(
     inner: MockTransport,
     spell: (raw: unknown) => unknown,
-    answer: (message: unknown) => Promise<boolean>,
+    route: (spelled: unknown) => Promise<unknown>,
   ) {
     this.#inner = inner;
     this.#spell = spell;
-    this.#answer = answer;
+    this.#route = route;
   }
 
   get traits(): ChannelTraits {
@@ -169,9 +173,9 @@ class CommandTransport implements ChannelTransport {
   }
   onMessage(handler: (message: InboundMessage) => unknown): void {
     this.#inner.onMessage(async (raw) => {
-      const spelled = this.#spell(raw);
-      if (await this.#answer(spelled)) return undefined;
-      return handler(spelled as InboundMessage);
+      const next = await this.#route(this.#spell(raw));
+      if (next === undefined) return undefined;
+      return handler(next as InboundMessage);
     });
   }
 }
@@ -188,6 +192,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   if (!(await isOn(kernel, WHATSAPP_FLAG)))
     throw new GatewayError("ERR_WHATSAPP_OFF", "the WhatsApp channel is off");
   ensurePluginFolder(appHome);
+  // The audio that an earlier process left in the temporary folder goes now, before any message is taken.
+  const sounds = SoundCache.open(appHome);
+  const wiring = options.voice;
+  const hearer =
+    wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
+  const modes = new VoiceModes();
   const aliases = options.aliases ?? new Map<string, string>();
   const account = canonicalId(options.account, aliases) ?? options.account;
   const ownerChat = canonicalId(options.ownerChat, aliases) ?? options.ownerChat;
@@ -232,6 +242,20 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return sweeping;
   };
 
+  /** `/voice auto|text|audio`: the answer for the choice, and the note that the sound is not sent in this version. */
+  const voiceModeAnswer = (
+    chat: string,
+    text: string,
+    language: ReturnType<typeof languageOf>,
+  ): string => {
+    const reply = modes.command(chat, text);
+    if (reply === null)
+      throw new GatewayError("ERR_VOICE_COMMAND", "the text is not a /voice command");
+    const words =
+      language === "el" ? reply.el : language === "en" ? reply.en : `${reply.el}\n${reply.en}`;
+    return modes.of(chat) === "text" ? words : `${words}\n${say("voice_sound_not_sent", language)}`;
+  };
+
   /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
   const answerFor = async (
     message: InboundMessage,
@@ -247,6 +271,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       return answerCard(kernel, book, message, command, language, clock, (params) =>
         resolveWithDevice(appHome, params),
       );
+    if (command.kind === "voice")
+      return voiceModeAnswer(message.chat_id, message.text ?? "", language);
     if (command.kind !== "recall" && command.kind !== "remember")
       return answerCommand(kernel, language, command);
     // The memory of a chat is the memory of the project that the chat is bound to, or of the only project there is.
@@ -262,33 +288,74 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return answerCommand(kernel, language, command, memory);
   };
 
-  /** Answers one command of the owner. False when the message is not one for this function, and the core takes it. */
-  const answerCommandOf = async (spelled: unknown): Promise<boolean> => {
-    let message: InboundMessage;
-    try {
-      message = parseInbound(spelled);
-    } catch (error) {
-      // A message that cannot be read is the core's to refuse and count.
-      if (error instanceof GatewayError) return false;
-      throw error;
+  /** One reply of the minute. Past the limit the message is brought again later, in its order: nothing is lost. */
+  const takeSlot = (): void => {
+    if (limit.take(CHANNEL)) {
+      isFull = false;
+      return;
     }
-    if (message.channel !== CHANNEL || message.account !== account) return false;
-    if (message.chat_kind !== "private" || message.kind !== "text" || isOwnEcho(message))
-      return false;
-    // A forwarded text is another person's words: it is never a command, and never an answer to a card.
-    if (message.forwarded === true) return false;
-    if (!allow.decide(message).answer) return false;
+    const detail = "the replies of this minute are used up, and what came after them waits";
+    if (!isFull) note({ what: "limit_reached", code: "ERR_REPLY_LIMIT", detail });
+    isFull = true;
+    throw new GatewayError("ERR_REPLY_LIMIT", detail);
+  };
+
+  /** Sends a reply to the message through the durable outbox. `tag` keeps the kinds of reply apart in their keys. */
+  const replyTo = async (message: InboundMessage, text: string, tag: string): Promise<void> => {
+    // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
+    const { text: clean } = await kernel.call("trust.redact", { text });
+    await enqueueReply(
+      kernel,
+      {
+        channel: CHANNEL,
+        chat_id: message.chat_id,
+        reply_to: message.message_id,
+        parts: partsOf(clean),
+        idempotency_key: replyKey(`${tag}${messageKey(message)}`),
+      },
+      clock,
+    );
+  };
+
+  /**
+   * A voice note of the owner. It is heard here, and its words go on to the core as a request, typed by the person: they are never read
+   * as a command. Undefined when the answer is already sent (voice off, too long, failed); else the message with the heard words.
+   */
+  const answerVoice = async (message: InboundMessage): Promise<InboundMessage | undefined> => {
+    takeSlot();
+    if (wiring === undefined || hearer === undefined || !wiring.flags.isOn("hear")) {
+      await replyTo(message, say("voice_off", "both"), "v");
+      return undefined;
+    }
+    let heard: Awaited<ReturnType<Voice["hear"]>>;
+    try {
+      const sound = await wiring.fetchSound(message.media_ref ?? "");
+      heard = await sounds.turn(sound, (bytes) => hearer.hear(bytes, true));
+    } catch (error) {
+      note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+      await replyTo(message, say("voice_failed", "both"), "v");
+      return undefined;
+    }
+    if (heard.kind === "write") {
+      const word =
+        heard.code === "ERR_VOICE_OFF"
+          ? "voice_off"
+          : heard.code === "ERR_VOICE_LONG"
+            ? "voice_long"
+            : "voice_failed";
+      await replyTo(message, say(word, "both"), "v");
+      return undefined;
+    }
+    await replyTo(message, heard.echo, "h");
+    return { ...message, kind: "text", text: heard.text };
+  };
+
+  /** Answers one typed command of the owner. False when the message is not one for this function, and the core takes it. */
+  const answerCommandOf = async (message: InboundMessage): Promise<boolean> => {
     const text = (message.text ?? "").trim();
     const command = commandOf(text);
     if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
-    if (!limit.take(CHANNEL)) {
-      const detail = "the replies of this minute are used up, and what came after them waits";
-      if (!isFull) note({ what: "limit_reached", code: "ERR_REPLY_LIMIT", detail });
-      isFull = true;
-      // The transport brings this message again, in its order: nothing is lost.
-      throw new GatewayError("ERR_REPLY_LIMIT", detail);
-    }
-    isFull = false;
+    takeSlot();
     const language = languageOf(text);
     let answer: string;
     try {
@@ -301,27 +368,33 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
       answer = say("answer_failed", language);
     }
-    // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
-    const { text: clean } = await kernel.call("trust.redact", { text: answer });
-    await enqueueReply(
-      kernel,
-      {
-        channel: CHANNEL,
-        chat_id: message.chat_id,
-        reply_to: message.message_id,
-        parts: partsOf(clean),
-        idempotency_key: replyKey(`c${messageKey(message)}`),
-      },
-      clock,
-    );
+    await replyTo(message, answer, "c");
     return true;
   };
 
-  const wrapped = new CommandTransport(
-    transport,
-    (raw) => spelledAs(raw, aliases),
-    answerCommandOf,
-  );
+  /**
+   * The route of each message: a message that is not for this channel, or that the owner did not allow, goes to the core. A voice note and a
+   * typed command are answered here. Everything else goes to the core, which answers it.
+   */
+  const routeMessage = async (spelled: unknown): Promise<unknown> => {
+    let message: InboundMessage;
+    try {
+      message = parseInbound(spelled);
+    } catch (error) {
+      // A message that cannot be read is the core's to refuse and count.
+      if (error instanceof GatewayError) return spelled;
+      throw error;
+    }
+    if (message.channel !== CHANNEL || message.account !== account) return spelled;
+    if (message.chat_kind !== "private" || isOwnEcho(message)) return spelled;
+    // A forwarded text is another person's words: it is never a command, and never an answer to a card.
+    if (message.forwarded === true) return spelled;
+    if (!allow.decide(message).answer) return spelled;
+    if (message.kind === "voice") return answerVoice(message);
+    return (await answerCommandOf(message)) ? undefined : spelled;
+  };
+
+  const wrapped = new CommandTransport(transport, (raw) => spelledAs(raw, aliases), routeMessage);
   await sweep();
   const running = await startChannel({
     transport: wrapped,
@@ -339,6 +412,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       clearInterval(timer);
       await sweeping;
       await running.close();
+      await options.voice?.program.close();
     },
   };
 }
