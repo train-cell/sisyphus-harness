@@ -132,10 +132,10 @@ class Homeostasis:
         protected = self._protected()
         reading = read(self._system, self._app_home, now)
         done.problems += reading.problems
+        # Without the list or the accounts nothing is written. The person still sees what there is.
+        apply = apply and protected is not None and reading.has_records
         if protected is None:
-            # Nothing is decided and nothing is written. The person still sees what there is.
             done.problems.append(Problem("list_damaged", PROTECTED))
-            apply = False
         found = [] if protected is None else twins(self._system, reading.accounts)
         for account in with_overlap(reading.accounts, found):
             decision = decide(account, now, automatic=automatic, protected=protected)

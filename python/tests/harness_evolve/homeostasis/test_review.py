@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import timedelta
@@ -327,6 +328,27 @@ def test_a_damaged_list_decides_nothing(desk: Desk, written: str) -> None:
     assert [row["applied"] for row in done.accounts] == [False, False]
     desk.homeostasis().approve_archive(DECLARED)
     assert desk.away() == [DECLARED]
+
+
+def test_a_damaged_account_decides_nothing_and_blocks_no_person(desk: Desk) -> None:
+    """The kernel gives no account then. The way back needs none."""
+    install_files(desk.lab, DECLARED, "context_policy", text_only())
+    install_files(desk.lab, "memory-other", "context_policy", text_only(OTHER_PURPOSE))
+    desk.review()
+    with sqlite3.connect(desk.lab.home / "state" / "ledger.sqlite", timeout=5) as ledger:
+        ledger.execute(
+            "UPDATE organ_metrics SET state_since_utc = 'χθες' WHERE organ_id = ?",
+            ("memory-other",),
+        )
+    desk.idle(DECLARED)
+    done = desk.review()
+    assert (done.steps, len(done.accounts)) == ([], 2)
+    assert done.problems == [Problem("accounts_damaged", "ledger.organ_accounts", "ERR_INTERNAL")]
+    assert [row["applied"] for row in done.accounts] == [False, False]
+    desk.homeostasis().approve_archive(DECLARED)
+    assert desk.away() == [DECLARED]
+    desk.homeostasis().restore(DECLARED)
+    assert desk.away() == []
 
 
 def test_a_pin_in_the_archive_stops_no_review(desk: Desk) -> None:

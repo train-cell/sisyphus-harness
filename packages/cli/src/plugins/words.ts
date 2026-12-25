@@ -80,6 +80,8 @@ const EN = {
   notes: "What could not be looked at",
   problems: {
     list_damaged: (file: string) => `your list of what stays cannot be read: ${file} in the home`,
+    accounts_damaged: () =>
+      "the account of a plugin is damaged in the ledger, so every plugin looks new and nothing is changed",
     many_runs: (count: string) =>
       `more than ${count} runs are open, so any plugin may be at work. ${run} history --open --all shows them, and ${run} cancel ends one`,
     unreadable_run: (id: string) =>
@@ -179,6 +181,8 @@ const EL: Words = {
   problems: {
     list_damaged: (file) =>
       `η λίστα σου με όσα μένουν δεν διαβάζεται: ${file} στον φάκελο του προγράμματος`,
+    accounts_damaged: () =>
+      "ο λογαριασμός ενός πρόσθετου χάλασε στο ledger, οπότε όλα φαίνονται νέα και δεν αλλάζει τίποτα",
     many_runs: (count) =>
       `είναι ανοιχτές πάνω από ${count} εργασίες, οπότε ίσως χρησιμοποιούν οποιοδήποτε πρόσθετο. Το ${run} history --open --all τις δείχνει, το ${run} cancel κλείνει μία`,
     unreadable_run: (id) =>

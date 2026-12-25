@@ -92,6 +92,11 @@ class Reading:
     # The account that the kernel holds for each plugin, as it was read.
     records: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
+    @property
+    def has_records(self) -> bool:
+        """Without them every plugin looks new, so nothing may be decided or written for all."""
+        return all(problem.code != "accounts_damaged" for problem in self.problems)
+
 
 WINDOW: Final = timedelta(days=30)
 # A scheduled job that used a plugin this long ago keeps it (the same as the curator's for skills).
@@ -131,8 +136,15 @@ def read(
     """The accounts of all parts that homeostasis looks after, as the kernel has them now."""
     usage = _usage(system, now - WINDOW)
     long_usage = _usage(system, now - SCHEDULED_FOR)
-    records = {row["organ_id"]: row for row in pages(system, "ledger.organ_accounts")}
-    found = Reading(records=dict(records))
+    found = Reading()
+    records = found.records
+    try:
+        records |= {row["organ_id"]: row for row in pages(system, "ledger.organ_accounts")}
+    except KernelError as problem:
+        if problem.code != "ERR_INTERNAL":
+            raise
+        # One row in the ledger is damaged, and the kernel then gives none of them.
+        found.problems.append(Problem("accounts_damaged", "ledger.organ_accounts", problem.code))
     at_work = _at_work(system, now, found.problems)
     artifacts = app_home / "store" / "artifacts"
     seen: set[str] = set()
