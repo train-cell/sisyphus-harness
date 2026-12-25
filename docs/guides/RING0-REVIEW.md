@@ -2,7 +2,7 @@
 
 For the owner, to read before `scripts/seal_ring0.sh` (`docs/PLAN.md` §6.3). You need to read code. You do not need to know this project.
 
-Numbers and names are from commit `26891d12` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come
+Numbers and names are from commit `ff3d107a` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come
 back later, count again: the commands stand beside the numbers. No checkout of this project has been sealed so far. What is said here about a
 sealed one was read in the code, not tried.
 
@@ -87,7 +87,7 @@ scripts/trace.py                        # no finished part without evidence
 cargo build --locked --release -p harness-kernel
 ```
 
-The last full check on main was green on commit `2fe93765`, and since then only papers have changed. Run it again on the exact commit that you
+The last full check on main was green on commit `ec2641c8`, and since then only papers have changed. Run it again on the exact commit that you
 seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so use the harness itself in another shell, without that name.
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
@@ -263,7 +263,7 @@ What git ignores is not in the seal. The script asks git, so your personal ignor
 
 ## 4. Attacks to try
 
-Every test below exists. Those marked `# ran` were run for this page and passed, on commit `691a38d2`, whose code is the same. The Rust tests were not
+Every test below exists. Those marked `# ran` were run for this page and passed, on commit `964794b8`, whose code is the same. The Rust tests were not
 run for this page; they are part of the full check. The first two lines build for some time.
 
 ```bash
