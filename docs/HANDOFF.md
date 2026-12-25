@@ -90,23 +90,23 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 02:00. Build gate M0 has passed (tag `m0-build`), 33 of 61 chunks are on main, M6.2 is the last one. Decision D27: a
-reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is gate M2, M4.3, M4.4, M4.7,
-then M4.5, M4.6 and M4.8, then M5.1 and what stands on it. The briefs of all reviews stand in `.cache/briefs/review-*.md`.
+State of 2026-12-25, 08:45. Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`), 33 of 61 chunks are on main, M6.2 is the last
+one. Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is M4.3, M4.4,
+then M4.7, M4.5, M4.6 and M4.8 together, then M5.1 and what stands on it. The briefs of all reviews stand in `.cache/briefs/review-*.md`.
 
-- `.worktrees/next` (detached) holds everything of M4 and M6.2 joined, without the last repairs of M4.3 and M4.4. New chunks begin from it.
-- M4.3 (`build/M4.3`): the fixer works on the findings of the second review. Then a look of the orchestrator, and the landing.
-- M4.4 (`build/M4.4`, joined with the repaired M4.3): a second look found eight more points in the way back and at damaged records. They
-  are being repaired now. Then a look of the orchestrator, and the landing.
-- M4.5, M4.6, M4.7: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
-- M4.8 (pilot): lives in `next` from now on. All rows have their code. The final run comes after M4.3 and M4.4 have their last repairs;
-  the results of single stories lie in `.cache/scratch/keep/pilot-results`.
-- Gate M2 (`build/gate-M2`): built, waits for its review and a new full check, because the slow tests of the model bench were divided.
-- Gate M3 (`build/gate-M3`): the learner is being completed, the full check had 13 red tests.
-- Real tests (`build/real-tests`) and a repair of the sandbox (`build/sandbox-leftovers`, Ring 0): the second reviewer reads both.
-- M5.1 (`build/M5.1`, plugins): built. The orchestrator writes the part of the kernel that runs the kit and keeps the receipt (decision
-  D50), an Opus reviewer completes the kit. M5.2 and M5.4 are built and wait for reviewers who complete them.
-- M6.4 (`build/M6.4`, WhatsApp): two of eight steps are done, the builder goes on. No real account is ever paired here.
+- `.worktrees/join2` (`build/next-2`) holds everything of M4 and M6.2 joined. New chunks begin from it.
+- M4.3 and M4.4 (`build/M4.3`, `build/M4.4`): reviewed, repaired and joined with gate M2. They land now, one after the other.
+- `build/land-batch` (decisions D53, D54): a second look at a test file that failed, and several chunks in one landing. The first review is
+  done, the second one runs. It goes in with M4.4.
+- M4.7 (`build/M4.7-fix`): the findings of the first review are being repaired, then the second look.
+- M4.5, M4.6, `build/connect` and `build/after-M2`: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
+- M4.8 (pilot): lives in `build/next-2`. The final run comes after M4.7 and M4.5 have their last repairs; the results of single stories lie in
+  `.cache/scratch/keep/pilot-results`.
+- M5.1 (`build/grown`, plugins that a run really uses, D51): the second review runs. M5.4 is reviewed. M5.2 waits for its reviewer.
+- Gate M3 (`build/gate-M3`): built, waits for its review; the first findings stand in `review-gate-M3.md`.
+- M6.4 (`build/M6.4`, WhatsApp): the sixth of its steps is being built. No real account is ever paired here.
+- M7.1 (`build/M7.1`, the whole local API): the orchestrator writes the last part, the routes of what a person sets up. Then two reviews.
+- The spans of a turn (§15, `build/spans`): being built.
 - M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
