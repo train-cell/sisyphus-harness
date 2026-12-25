@@ -10,6 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { flipping } from "../../tools/test/support/flipper.ts";
 import { Lab } from "./support/lab.ts";
 import { ALL, Browser, codeOf } from "./support/web.ts";
 
@@ -261,6 +262,39 @@ describe("the files of the project", () => {
     expect(swaps).toBe(24);
     expect(leaks).toEqual([]);
   });
+
+  it("a folder that a command turns into a link and back all the time shows only what is inside", async () => {
+    const away = join(outside, "away");
+    await mkdir(join(folder, "flips", "in"), { recursive: true });
+    await mkdir(join(away, "in"), { recursive: true });
+    for (const at of [".", "in"]) {
+      await writeFile(join(folder, "flips", at, "a.txt"), "inside");
+      await writeFile(join(away, at, "a.txt"), "OUTSIDE-SECRET-8813");
+      await writeFile(join(away, at, "outside-only-entry.txt"), "x");
+    }
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const flipper = await flipping(join(folder, "flips"), away);
+    const shown = new Set<string>();
+    try {
+      // One browser asks 600 times in a minute at most.
+      for (let round = 0; round < 140; round += 1)
+        for (const answer of await Promise.all([
+          browser.get("/files/content?path=flips/a.txt"),
+          browser.get("/files/content?path=flips/in/a.txt"),
+          browser.get("/files/tree?path=flips"),
+          browser.get("/files/tree?path=flips/in"),
+        ]))
+          shown.add(
+            /OUTSIDE-SECRET-8813|outside-only-entry/.exec(answer.text)?.[0] ?? `${answer.status}`,
+          );
+      expect(flipper.isWorking()).toBe(true);
+    } finally {
+      await flipper.stop();
+    }
+    expect([...shown].filter((one) => !/^\d+$/.test(one))).toEqual([]);
+    expect(shown).toContain("200");
+  }, 120_000);
 
   it("a folder of more than 500 entries shows the first 500 that the disk gives, in name order, and says that there are more", async () => {
     const many = join(folder, "many");

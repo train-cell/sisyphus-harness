@@ -1,10 +1,18 @@
 /** What a run has changed, and content that the record keeps by its digest. The files of the project are read here inside it only. */
-import { constants, type Dirent } from "node:fs";
-import { type FileHandle, open, opendir, realpath, stat } from "node:fs/promises";
+import type { Dirent } from "node:fs";
+import { opendir, realpath, stat } from "node:fs/promises";
 import { isAbsolute } from "node:path";
 import { isPrivateFile } from "@harness/importers";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
-import { type Place, placeOf, readTextFile, type TextFile, ToolError } from "@harness/tools";
+import {
+  type HeldFolder,
+  holdInside,
+  type Place,
+  placeOf,
+  readTextFile,
+  type TextFile,
+  ToolError,
+} from "@harness/tools";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
@@ -108,9 +116,6 @@ async function reading<T>(run: () => Promise<T>): Promise<T> {
   }
 }
 
-/** The reads of a file or a folder open it once, without following a link and without waiting for a pipe; what is read is checked on that handle. */
-const HELD = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-
 /** The system code of a failed call (ELOOP, ENOENT), when it has one. */
 const systemCodeOf = (error: unknown): string | undefined => (error as NodeJS.ErrnoException).code;
 
@@ -138,35 +143,19 @@ async function textOf(place: Place): Promise<TextFile | null> {
 }
 
 /**
- * The first entries of a folder that the page shows, in the order the disk gives them, and whether there are more. The folder is held open
- * while its names are read, and it is checked again after the read: a folder that was swapped for another during the read is refused, and
- * so is a path that is not its own real path any more. Only as many names as are shown are read.
+ * The first entries of a folder that the page shows, in the order the disk gives them, and whether there are more. The names are read from
+ * the folder that is held open and not from its path, so a folder that a command exchanges for a link meanwhile shows nothing of the other
+ * place. A path that is not its own real path any more after the read is refused. Only as many names as are shown are read.
  */
 async function listedIn(
-  absolute: string,
+  place: Place,
 ): Promise<{ readonly shown: Dirent[]; readonly truncated: boolean }> {
-  let handle: FileHandle;
+  const folder = await reading(() => heldFolder(place));
   try {
-    handle = await open(absolute, HELD | constants.O_DIRECTORY);
-  } catch (error) {
-    if (systemCodeOf(error) === "ELOOP")
-      throw new ApiError(
-        403,
-        "ERR_PATH_OUTSIDE",
-        "that folder is outside the project, through a link",
-      );
-    if (systemCodeOf(error) === "ENOENT") throw notFound();
-    throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
-  }
-  try {
-    const held = await handle.stat();
-    const dir = await opendir(absolute).catch(() => {
-      throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
-    });
     const shown: Dirent[] = [];
     let truncated = false;
     // Leaving the loop early closes the folder again.
-    for await (const entry of dir) {
+    for await (const entry of await opendir(folder.pathOf("."))) {
       if (hiddenPart([entry.name])) continue;
       if (shown.length === TREE_ENTRIES) {
         truncated = true;
@@ -174,24 +163,32 @@ async function listedIn(
       }
       shown.push(entry);
     }
-    // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
-    const after = await stat(absolute).catch(() => null);
-    if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
-    // A folder on the way can have become a link during the read: a path that is no longer its own real path is refused too.
     // intentionally ignored: a path that cannot be followed any more is refused as changed, which is the same answer
-    if ((await realpath(absolute).catch(() => null)) !== absolute) throw changed();
+    if ((await realpath(place.absolute).catch(() => null)) !== place.absolute) throw changed();
     return { shown, truncated };
   } finally {
-    await handle.close();
+    await folder.close();
   }
 }
+
+async function heldFolder(place: Place): Promise<HeldFolder> {
+  try {
+    if (!(await stat(place.absolute)).isDirectory()) throw noFolder();
+    return await holdInside(place, "itself");
+  } catch (error) {
+    if (error instanceof ToolError || error instanceof ApiError) throw error;
+    throw systemCodeOf(error) === "ENOENT" ? notFound() : noFolder();
+  }
+}
+
+const noFolder = () => new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
 
 export function fileRoutes(app: App, server: Server): void {
   // The folders and the text of the project. A link is listed as a link and never followed: what it points to is not the project's.
   route(app, server, "GET", "/api/v1/files/tree", async (c, session) => {
     const root = rootOf(server, session);
     const place = await placeIn(root, c.req.query("path") ?? ".");
-    const { shown, truncated } = await listedIn(place.absolute);
+    const { shown, truncated } = await listedIn(place);
     const items = shown
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0))
       .map((entry) => {

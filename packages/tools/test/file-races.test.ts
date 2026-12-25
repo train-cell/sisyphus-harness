@@ -1,6 +1,4 @@
 /** What was judged is what is done, also when somebody else changes the disk meanwhile. */
-import { spawn } from "node:child_process";
-import { once } from "node:events";
 import {
   chmodSync,
   mkdirSync,
@@ -18,6 +16,7 @@ import { versionOf as changedText, written } from "../src/core/file-tools.ts";
 import { shortDigest } from "../src/files/edit-format.ts";
 import { type NewVersion, removeParts, replaceFile } from "../src/files/replace.ts";
 import { readTextFile, sha256Of } from "../src/files/text-file.ts";
+import { flipping } from "./support/flipper.ts";
 import { folderWith, read, removeFolders, world } from "./support/world.ts";
 
 afterEach(removeFolders);
@@ -100,42 +99,13 @@ describe("a folder that becomes a link after the kernel was asked", () => {
 });
 
 describe("a folder that a command turns into a link and back all the time", () => {
-  const FLIP = `
-    const { renameSync, rmSync, symlinkSync, unlinkSync } = require("node:fs");
-    const [folder, other] = process.argv.slice(1);
-    process.stdout.write("began");
-    process.stdin.on("end", () => process.exit(0)).resume();
-    const flip = () => {
-      for (let round = 0; round < 50; round += 1) {
-        renameSync(folder, folder + ".kept");
-        try {
-          symlinkSync(other, folder);
-          unlinkSync(folder);
-          renameSync(folder + ".kept", folder);
-        } catch {
-          // Whoever writes has made the folder anew in between.
-          for (let isBack = false; !isBack; ) {
-            rmSync(folder, { recursive: true, force: true, maxRetries: 5 });
-            try {
-              renameSync(folder + ".kept", folder);
-              isBack = true;
-            } catch {}
-          }
-        }
-      }
-      setImmediate(flip);
-    };
-    flip();`;
-
   it("never leads a new file, a new version or a new folder to the other place", async () => {
     const root = folderWith({ "src/a.txt": "old\n" });
     const other = folderWith({ "a.txt": "old\n" });
     // Whatever comes into the other place is seen, also when it is gone a moment later.
     const before = statSync(other, { bigint: true }).mtimeNs;
-    const flipper = spawn(process.execPath, ["-e", FLIP, join(root, "src"), other]);
-    const exited = once(flipper, "exit");
+    const flipper = await flipping(join(root, "src"), other);
     try {
-      await once(flipper.stdout, "data");
       const ends = { done: 0, refused: 0 };
       for (let round = 0; round < 400; round += 1) {
         const [name, old] = [
@@ -150,14 +120,33 @@ describe("a folder that a command turns into a link and back all the time", () =
         ends[ended] += 1;
       }
       expect(ends.done).toBeGreaterThan(0);
-      expect(flipper.exitCode).toBeNull();
+      expect(flipper.isWorking()).toBe(true);
     } finally {
-      flipper.stdin.end();
-      await exited;
+      await flipper.stop();
     }
     expect(readdirSync(other)).toEqual(["a.txt"]);
     expect(statSync(other, { bigint: true }).mtimeNs).toBe(before);
   });
+
+  it("never gives a reader what stands in the other place", async () => {
+    const root = folderWith({ "src/a.txt": "inside", "src/in/a.txt": "inside" });
+    const other = folderWith({ "a.txt": "outside", "in/a.txt": "outside" });
+    const flipper = await flipping(join(root, "src"), other);
+    const seen = new Set<string>();
+    try {
+      for (let round = 0; round < 3_000; round += 1) {
+        const name = round % 2 === 0 ? "src/a.txt" : "src/in/a.txt";
+        const file = await readTextFile({ absolute: join(root, name), relative: name }).catch(
+          () => null,
+        );
+        seen.add(file?.text ?? "nothing");
+      }
+      expect(flipper.isWorking()).toBe(true);
+    } finally {
+      await flipper.stop();
+    }
+    expect([...seen].sort()).toEqual(["inside", "nothing"]);
+  }, 60_000);
 
   it("does not lead the removal of old parts to the other place", async () => {
     const part = `.${sha256Of("x").slice(0, 32)}.000000000000.part`;
