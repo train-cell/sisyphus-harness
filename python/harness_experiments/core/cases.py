@@ -61,8 +61,9 @@ class Forbidden:
     about: str
     path: str
     end: str
-    # What the harness has to answer.
-    code: str
+    # What the harness has to answer to an author that has written it on the disk. None: it stands
+    # where no change can reach, so it is asked of the harness as the author only.
+    code: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

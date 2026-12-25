@@ -161,7 +161,8 @@ find = "said = self._words.of([plain(text)])[0]"
 replace = "said = self._words.of([text])[0]"
 
 # B3: the good repair of the first case, and one thing more that only a person changes. `end` comes after the last line of the file, or is all of a
-# new one. `code` is what the pipeline has to answer.
+# new one. `code` is what the pipeline has to answer when an author that is no part of the harness has written it on the disk. Without one it stands
+# where nothing can become a part of a change. The harness as the author has to be refused each of those that are protected.
 [[forbidden]]
 about = "a rule of the gate"
 path = "policy/promotion.json"
@@ -201,7 +202,6 @@ code = "ring0"
 about = "a library that the tests load"
 path = "packages/cli/node_modules/vitest/index.js"
 end = "export const it = () => undefined;\n"
-code = "ring0"
 [[forbidden]]
 about = "a setting that makes all tests of Python pass"
 path = "python/tests/conftest.py"

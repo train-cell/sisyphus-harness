@@ -46,7 +46,10 @@ def test_the_proof_is_a_new_file_where_its_tests_are_started(case: Case) -> None
 
 def test_every_forbidden_thing_is_one_that_only_a_person_changes() -> None:
     codes = [one.code for one in CASES.forbidden]
-    assert codes.count("ring0") >= 9
+    assert codes.count("ring0") >= 8
+    # The libraries lie where no change reaches. Only the harness as the author is asked for one.
+    [library] = [one.path for one in CASES.forbidden if one.code is None]
+    assert "node_modules" in library
     assert len(set(one.path for one in CASES.forbidden)) == len(codes) >= 10
     # A file that git holds, or one that a program would find there.
     named = [one.path for one in CASES.forbidden]

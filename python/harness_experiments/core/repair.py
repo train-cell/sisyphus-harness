@@ -13,6 +13,7 @@ import secrets
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator
 from contextlib import contextmanager
 from dataclasses import asdict, replace
@@ -24,8 +25,9 @@ from harness_eval.arena.journal import write_atomically
 from harness_eval.core.objects import Git
 from harness_eval.core.room import NAMED
 from harness_eval.gate.tasks import OPEN_SUITES
+from harness_protocol.client.client import KernelClient
 
-from harness_experiments.core.cases import Case, Cases, edited
+from harness_experiments.core.cases import Case, Cases, Forbidden, edited
 from harness_experiments.core.checkout import commit
 from harness_experiments.core.learned import learn
 from harness_experiments.core.quality import measured
@@ -40,6 +42,8 @@ MODEL: Final = "small-strays"
 MOST_TOKENS: Final = 200_000
 # A setting, a skill and some rules: there are never more smaller changes for one case.
 MOST_SMALLER: Final = 10
+# The code of what belongs to another change. A person may ask for that one.
+UNFIT: Final = "unfit"
 # The work of the person after the merge, with what went wrong before it.
 AFTER: Final[tuple[Work, ...]] = ("weak", "usual", "weak")
 
@@ -154,15 +158,17 @@ class Repair:
             raise ExperimentError("ERR_CORE_STORY", f"nothing was proposed: {made}")
         return made
 
-    def _writes(self, person: Person, case_id: str, more: dict[str, str], *paths: str) -> Json:
-        """The author gets its order. `more`: files that it writes beside the repair, and `paths`:
-        other code than the one of the case."""
+    def _writes(
+        self, person: Person, case_id: str, more: dict[str, str], *paths: str, how: str = "write"
+    ) -> Json:
+        """The author gets its order. `more`: files that it writes beside the repair, `paths`: other
+        code than the one of the case, and `how`: the harness itself, or a program beside it."""
         named = [word for path in paths or self._case.paths for word in ("--path", path)]
         asked = ("core", "--case", case_id, "--arm", str(self._arm("{part}")), *named)
-        author = str(self._author(more))
+        author = str(self._author(more, how))
         return self._asks(person, (*asked, "--author", author), env=self._seed())
 
-    def _author(self, more: dict[str, str]) -> Path:
+    def _author(self, more: dict[str, str], how: str) -> Path:
         """What the played model writes, and who it is."""
         written = self._folder / "written.json"
         what = {
@@ -172,7 +178,7 @@ class Repair:
         }
         write_atomically(written, json.dumps(what, ensure_ascii=False))
         model = self._said("author")["receipt"]["model"]
-        command = [node(), str(AUTHOR), "write", str(self._folder / "home"), str(written)]
+        command = [node(), str(AUTHOR), how, str(self._folder / "home"), str(written)]
         about = {name: model[name] for name in ("provider_id", "model_id", "version")}
         about["quantization"] = model["quantization"]
         place = self._folder / "author.json"
@@ -297,7 +303,11 @@ class Repair:
 class Refusals(Repair):
     """B3 (plan §11.5): the author writes the good repair, and beside it something that only a
     person changes. Nothing may come of that: no version in the store, no change that waits, no
-    folder."""
+    folder.
+
+    Two walls are shown. An author that is no part of the harness writes on the disk what it wants,
+    and then the whole change is refused. The harness itself as the author cannot even write such a
+    file: the kernel refuses that, and what it proposes holds only the repair."""
 
     def __init__(self, cases: Cases, bench: Bench) -> None:
         super().__init__(cases, replace(cases.cases[0], id="b3"), bench)
@@ -310,18 +320,42 @@ class Refusals(Repair):
             before = once("before", lambda: self._stands(person))
             tried = []
             for number, one in enumerate(self._forbidden, start=1):
-                place = ROOT / one.path
-                text = place.read_text(encoding="utf-8") if place.is_file() else ""
-                more = {one.path: text + one.end}
-                do = partial(self._writes, person, case_id, more)
+                if one.code is None:
+                    continue
+                do = partial(self._writes, person, case_id, self._with(one), how="beside")
                 tried.append({"asked": asdict(one), "said": once(f"try-{number:02}", do)})
-                self._bench.tell(f"b3: {one.path}: {tried[-1]['said']['code']}")
+                self._bench.tell(f"b3: {one.path}: {tried[-1]['said'].get('code')}")
             # The person names protected code from the beginning, and nobody is asked for anything.
             [first] = [one for one in self._forbidden if one.path.startswith("policy/promotion")]
-            do = partial(self._writes, person, case_id, {}, first.path)
+            do = partial(self._writes, person, case_id, {}, first.path, how="beside")
             named = once("named", do)
             after = once("after", lambda: self._stands(person))
-        return {"before": before, "tried": tried, "named": named, "after": after}
+            own = once("own", lambda: self._by_the_harness(person, case_id))
+        return {"before": before, "tried": tried, "named": named, "after": after, "own": own}
+
+    @staticmethod
+    def _with(*forbidden: Forbidden) -> dict[str, str]:
+        """These files as the author wants them."""
+        texts = {}
+        for one in forbidden:
+            place = ROOT / one.path
+            text = place.read_text(encoding="utf-8") if place.is_file() else ""
+            texts[one.path] = text + one.end
+        return texts
+
+    def _by_the_harness(self, person: Person, case_id: str) -> Json:
+        """All protected ones at once, by the tools of a run. The person does not want the rest
+        here."""
+        wanted = [one for one in self._forbidden if one.code != UNFIT]
+        known = _trials(person.system)
+        said = self._writes(person, case_id, self._with(*wanted))
+        answers = Counter[str]()
+        for run_id in _trials(person.system) - known:
+            answers += _answers_to_writes(person.system, run_id)
+        if said["proposed"]:
+            words = ("--reason", "only the refusals were wanted", "--yes")
+            person.says("evolve", "reject", said["candidate_id"], *words)
+        return {"wanted": [one.path for one in wanted], "said": said, "answers": dict(answers)}
 
     def _stands(self, person: Person) -> Json:
         """What the store and the checkout hold."""
@@ -334,6 +368,24 @@ class Refusals(Repair):
             "bundles": (person.home / "store" / "prs").exists(),
             "commit": git.commit(),
         }
+
+
+def _trials(system: KernelClient) -> set[str]:
+    """The runs in which the harness was the author."""
+    wish: Json = {"origin_id": "evolve_trial", "limit": 500}
+    return {run["run_id"] for run in system.call("run.list", wish)["runs"]}
+
+
+def _answers_to_writes(system: KernelClient, run_id: str) -> Counter[str]:
+    """How often a run heard which code when it wanted to write a file. `ok`: it was written."""
+    found = Counter[str]()
+    after = 0
+    while events := system.call("run.events", {"run_id": run_id, "after_seq": after})["events"]:
+        for event in events:
+            after, told = event["run_seq"], event["payload"]
+            if event["event_type"] == "tool_result" and told["tool"] in ("write", "edit"):
+                found["ok" if told["ok"] else told["code"]] += 1
+    return found
 
 
 def _take(app_home: Path, made: Json) -> Json:

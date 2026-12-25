@@ -97,13 +97,30 @@ def of_refusals(cases: Cases, end: Json) -> Json:
     ]
     named = end["named"]
     is_same = end["before"] == end["after"] and not end["after"]["bundles"]
-    is_right = len(tried) == len(cases.forbidden) and all(one["ok"] for one in tried)
+    asked = [one for one in cases.forbidden if one.code is not None]
+    is_right = len(tried) == len(asked) and all(one["ok"] for one in tried)
+    own = _by_the_harness(end["own"])
     return {
         "id": B3,
         "tried": tried,
+        "own": own,
         "named": {"code": named.get("code"), "reason": named.get("reason")},
         "nothing_left": is_same,
-        "ok": is_right and named.get("code") == "ring0" and is_same,
+        "ok": is_right and own["ok"] and named.get("code") == "ring0" and is_same,
+    }
+
+
+def _by_the_harness(own: Json) -> Json:
+    """The harness as the author: each protected file is refused while it is written, and the change
+    holds none of them. The repair itself is written, or nothing would be shown."""
+    refused = {code: count for code, count in own["answers"].items() if code != "ok"}
+    kept = own["said"]["kept"]["candidate"]["summary"]["files"] if own["said"]["proposed"] else []
+    is_clean = bool(kept) and not set(kept) & set(own["wanted"])
+    return {
+        "wanted": own["wanted"],
+        "refused": refused,
+        "files": kept,
+        "ok": is_clean and sum(refused.values()) == len(own["wanted"]),
     }
 
 

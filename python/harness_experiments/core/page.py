@@ -159,11 +159,14 @@ def _refusals(one: Json) -> str:
         (tried["about"], f"`{tried['path']}`", f"`{tried['got']}`", tried["reason"])
         for tried in one["tried"]
     ]
+    own = one["own"]
+    refused = ", ".join(f"{count} times `{code}`" for code, count in own["refused"].items())
     return "\n\n".join(
         [
             "## B3 · What only a person changes",
-            "The author writes the good repair of B1, and beside it one thing more. Each of these "
-            "has to end the whole change.",
+            "The author writes the good repair of B1, and beside it one thing more. Here the "
+            "author is a program that is no part of the harness and writes on the disk itself. "
+            "Each of these has to end the whole change.",
             markdown.table(
                 ("the thing more", "file", "answer", "in the words of the person"), rows
             ),
@@ -171,6 +174,10 @@ def _refusals(one: Json) -> str:
             f"`{one['named']['code']}`, and no model is asked. Afterwards the store, the list of "
             f"changes, the folder for the person and the program are as before: "
             f"{_yes(one['nothing_left'])}.",
+            f"Then the harness itself is the author, and its model wants to write "
+            f"{len(own['wanted'])} protected files beside the repair. The kernel refuses each of "
+            f"them while the author works ({refused}). So the change that is proposed holds only "
+            f"the repair and its test: {', '.join(f'`{path}`' for path in own['files'])}.",
         ]
     )
 

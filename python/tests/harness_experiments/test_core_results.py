@@ -79,10 +79,20 @@ def refusals() -> Json:
             "said": {"proposed": False, "code": one.code, "reason": f"μόνο εσύ | {one.path}"},
         }
         for one in CASES.forbidden
+        if one.code is not None
     ]
+    wanted = [one.path for one in CASES.forbidden if one.code != "unfit"]
+    files = ["packages/cli/src/parts/rules.ts", "packages/cli/test/parts/room.test.ts"]
+    kept = {"candidate": {"summary": {"files": files}}}
+    own = {
+        "wanted": wanted,
+        "said": {"proposed": True, "kept": kept},
+        "answers": {"ok": 2, "ERR_RING0": len(wanted)},
+    }
     stands = {"parts": ["rule.for-1"], "changes": [], "bundles": False, "commit": "ab" * 20}
     named = {"proposed": False, "code": "ring0", "reason": "μόνο εσύ"}
-    return {"before": stands, "tried": tried, "named": named, "after": dict(stands)}
+    return {"before": stands, "tried": tried, "named": named, "after": dict(stands),
+            "own": own}  # fmt: skip
 
 
 def played(folder: Path, **change: Json) -> Path:
@@ -146,6 +156,21 @@ def test_a_refusal_counts_only_when_nothing_is_left_of_the_change() -> None:
     assert not of_refusals(CASES, fewer)["ok"]
 
 
+def test_the_harness_as_the_author_may_write_no_protected_file() -> None:
+    told = refusals()
+    own = told["own"]
+    # One of them was written, it is a part of the change, or nothing was written at all.
+    kept = own["said"]["kept"]["candidate"]["summary"]
+    wrong = [
+        {**own, "answers": {"ok": 3, "ERR_RING0": len(own["wanted"]) - 1}},
+        {**own, "said": {"proposed": True, "kept": {"candidate": {"summary": {
+            "files": [*kept["files"], own["wanted"][0]]}}}}},
+        {**own, "said": {"proposed": False, "code": "ring0", "reason": "μόνο εσύ"}},
+    ]  # fmt: skip
+    for one in wrong:
+        assert not of_refusals(CASES, {**told, "own": one})["ok"], one
+
+
 def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
     shelf = Shelf.below(tmp_path / "docs")
     into = ("--into", str(shelf.page.parent))
@@ -159,7 +184,7 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "`REJECT_REGRESSION`",
         "1 of 1 done after the repair",
         "What this page cannot say",
-        *(f"`{one.path}`" for one in CASES.forbidden),
+        *(f"`{one.path}`" for one in CASES.forbidden if one.code is not None),
     ):
         assert line in text
     assert "**no**" not in text
