@@ -10,7 +10,7 @@ use crate::rollout::readable_items;
 use crate::troubles::Trouble;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::goods::{self, GoodState, Reason, Restore, Step};
-use harness_ledger::{Connection, LedgerError, Space};
+use harness_ledger::{Connection, LedgerError, Space, is_unreadable};
 use harness_store::{ErrorCode, StoreError};
 use serde_json::{Value, json};
 use std::sync::PoisonError;
@@ -57,15 +57,29 @@ fn planned(app: &App, state: &GoodState, why: Reason) -> Result<Vec<Step>, Kerne
     Ok(steps)
 }
 
-/// Brings the parts back to this state, also on a full disk. The caller holds `App::store_acts`.
+/// Brings the parts back to this state, also on a full disk. The caller holds `App::store_acts`. One that was cut off is ended first: a plan
+/// that reads is gone through, and one that does not is replaced by the new one, which holds all that is not back yet.
 pub fn restore(app: &App, state: &GoodState, why: Reason) -> Result<Value, KernelError> {
-    if let Some(open) = goods::open_restore(&app.ledger)? {
-        finish(app, &open)?;
+    match goods::open_restore(&app.ledger) {
+        Ok(Some(open)) => drop(finish(app, &open)?),
+        Ok(None) => {}
+        Err(error) if is_unreadable(&error) => {}
+        Err(error) => return Err(error.into()),
     }
     let steps = planned(app, state, why)?;
-    let restore = app.ledger.write_with(Space::Reserve, |tx| {
-        goods::begin_restore_in(&app.ledger, tx, state, why, &steps)
+    let (restore, unreadable) = app.ledger.write_with(Space::Reserve, |tx| {
+        let unreadable = goods::end_unreadable_in(&app.ledger, tx)?;
+        let restore = goods::begin_restore_in(&app.ledger, tx, state, why, &steps)?;
+        Ok((restore, unreadable))
     })?;
+    if unreadable > 0 {
+        app.troubles.tell(Trouble {
+            code: "ERR_LEDGER_CORRUPT",
+            artifact_id: None,
+            candidate_id: None,
+            detail: "the record of a way back to the last good state did not read, and it was planned anew",
+        });
+    }
     crate::fault::point("kernel.restore.after_plan");
     finish(app, &restore)
 }
@@ -77,22 +91,31 @@ pub fn resume(app: &App) {
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
-    let done = match goods::open_restore(&app.ledger) {
+    let line = match go_on(app) {
         Ok(None) => return,
-        Ok(Some(open)) => finish(app, &open).map(|result| {
+        Ok(Some(result)) => {
             tell_what_stays(app, &result);
-            open.restore_id
-        }),
-        Err(error) => Err(error.into()),
-    };
-    let line = match done {
-        Ok(id) => format!("the way back {id} went on and is at its end"),
+            let id = result["restore_id"].as_str().unwrap_or_default();
+            format!("the way back {id} went on and is at its end")
+        }
         Err(error) => format!(
             "the way back to the last good state stays open: {}",
             error.code
         ),
     };
     logs::line(&app.home, &line);
+}
+
+fn go_on(app: &App) -> Result<Option<Value>, KernelError> {
+    let unreadable = app.ledger.read(goods::unreadable_on)?;
+    if let Some((_, why)) = unreadable.last() {
+        // It led to the newest good state. One that the owner has kept since is what they want now.
+        let state = goods::newest(&app.ledger)?;
+        let state = state.ok_or_else(|| LedgerError::NotFound("a good state".into()))?;
+        return restore(app, &state, *why).map(Some);
+    }
+    let open = goods::open_restore(&app.ledger)?;
+    open.map(|open| finish(app, &open)).transpose()
 }
 
 /// Nobody waits for this answer, so whoever looks at the health of the kernel hears of it.

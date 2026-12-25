@@ -325,26 +325,79 @@ fn after_so_many_changes_or_days_the_whole_is_looked_at() {
     assert_eq!(last_good(&mut lab)["due"], "days");
 }
 
+/// As long as nobody knows what a way back has moved, nothing comes into use. The owner is not nobody: whoever goes back again ends it.
 #[test]
 fn a_way_back_that_nobody_can_read_stops_everything_that_goes_by_itself() {
     let mut lab = Lab::new();
     lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
     let state = keep(&mut lab);
-    lab.in_canary("cand-2", "rule.two", "Μίλα ελληνικά.");
-    lab.sessions("cand-2", 20, |_| Task::Good);
+    lab.in_use("cand-2", "rule.one", "Κακό ένα.");
+    lab.in_canary("cand-3", "rule.two", "Μίλα ελληνικά.");
+    lab.sessions("cand-3", 20, |_| Task::Good);
     let id = state["state_id"].as_str().unwrap();
     lab.any_sql(&format!(
         "INSERT INTO restores (restore_id, state_id, why, plan_json, begun_at) VALUES ('back-1', '{id}', 'owner', '[7]', '2026-12-24T00:00:00.000Z')"
     ));
-    lab.again(&[]);
-    assert_eq!(lab.step_refused(PROMOTE, "cand-2"), "ERR_LEDGER_CORRUPT");
-    let ask = json!({"state_id": id});
-    assert_eq!(
-        lab.owner_refused("store.restore_good", ask),
-        "ERR_LEDGER_CORRUPT"
+    assert_eq!(lab.step_refused(PROMOTE, "cand-3"), "ERR_LEDGER_CORRUPT");
+    assert_eq!(names(&last_good(&mut lab)["back"]["parts"]), ["rule.one"]);
+    let done = restore(&mut lab, &state);
+    assert_eq!(names(&done["parts"]), ["rule.one"], "{done}");
+    assert_eq!(lab.status("cand-2"), "rolled_back");
+    // It is named, and it says of itself that nobody went on with it.
+    assert_eq!(unread(&mut lab), 1);
+    let said = lab.word(
+        "SELECT result_json FROM restores WHERE restore_id = 'back-1' AND ended_at IS NOT NULL",
     );
-    // One that can be read and moves nothing any more goes on by itself.
-    lab.any_sql("UPDATE restores SET plan_json = '[]'");
-    lab.again(&[]);
-    assert_eq!(lab.step(PROMOTE, "cand-2")["status"], "promoted");
+    assert!(said.contains("ERR_LEDGER_CORRUPT"), "{said}");
+    assert_eq!(lab.step(PROMOTE, "cand-3")["status"], "promoted");
+}
+
+/// So many ways back were told as unreadable.
+fn unread(lab: &mut Lab) -> usize {
+    let is_it = |one: &&Value| one["code"] == "ERR_LEDGER_CORRUPT" && one["artifact_id"].is_null();
+    lab.troubles().iter().filter(is_it).count()
+}
+
+/// It was cut off in the middle, so one part is back and the other one is not. What it wanted is known without its plan.
+#[test]
+fn a_way_back_that_does_not_read_is_planned_anew_at_the_start() {
+    for what in [
+        "plan_json = '[7]'",
+        "plan_json = 'nothing'",
+        "plan_json = x'00ff'",
+        "state_id = x'00ff'",
+        "restore_id = x'00ff'",
+    ] {
+        let mut lab = Lab::new();
+        lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+        lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+        let good = lab.live_files();
+        let state = keep(&mut lab);
+        lab.in_use("cand-3", "rule.one", "Κακό ένα.");
+        lab.in_use("cand-4", "rule.two", "Κακό δύο.");
+        let ask = json!({"command_id": "back", "state_id": state["state_id"]});
+        lab.dead_at("kernel.restore.after_part", "store.restore_good", &ask);
+        // From outside, as no program of ours would do it.
+        let ledger = lab.home.path().join("state/ledger.sqlite");
+        let sql =
+            format!("PRAGMA foreign_keys = OFF; UPDATE restores SET {what} WHERE ended_at IS NULL");
+        harness_ledger::Connection::open(ledger)
+            .unwrap()
+            .execute_batch(&sql)
+            .unwrap();
+        lab.next_kernel();
+        assert_eq!(lab.live_files(), good, "{what}");
+        let both = ["cand-3", "cand-4"].map(|id| lab.status(id));
+        assert_eq!(both, ["rolled_back", "rolled_back"], "{what}");
+        assert_eq!(
+            lab.count("SELECT count(*) FROM restores WHERE ended_at IS NULL"),
+            0,
+            "{what}"
+        );
+        assert_eq!(unread(&mut lab), 1, "{what}");
+        // The next start has nothing to say about it.
+        lab.again(&[]);
+        assert_eq!(unread(&mut lab), 0, "{what}");
+        lab.in_use("cand-5", "rule.one", "Κράτα και τον κλάδο.");
+    }
 }
