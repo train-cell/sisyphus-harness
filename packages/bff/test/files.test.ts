@@ -188,6 +188,32 @@ describe("the files of the project", () => {
     expect(example.text).toBe("TOKEN=put-your-own-here\n");
   });
 
+  it("a text file above 512 KiB is refused with its size, and one at that size is read, also when every sign grows in the kernel's line", async () => {
+    // A control sign is written as six signs in the JSON of a line, so 512 KiB of them is 3 MiB: under the kernel's 4 MiB line.
+    const limit = 512 * 1024;
+    await writeFile(join(folder, "quotes-at-limit.txt"), '"'.repeat(limit));
+    await writeFile(join(folder, "quotes-over.txt"), '"'.repeat(limit + 1));
+    await writeFile(join(folder, "controls-at-limit.txt"), "\u0001".repeat(limit));
+    await writeFile(join(folder, "controls-over.txt"), "\u0001".repeat(1 << 20));
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const quotes = await browser.read<{ text: string }>("/files/content?path=quotes-at-limit.txt");
+    expect(quotes.text).toBe('"'.repeat(limit));
+    const controls = await browser.read<{ text: string }>(
+      "/files/content?path=controls-at-limit.txt",
+    );
+    expect(controls.text).toBe("\u0001".repeat(limit));
+    for (const [name, size] of [
+      ["quotes-over.txt", limit + 1],
+      ["controls-over.txt", 1 << 20],
+    ] as const) {
+      const big = await browser.get(`/files/content?path=${name}`);
+      expect([big.status, codeOf(big)]).toEqual([413, "ERR_FILE_TOO_LARGE"]);
+      expect(big.text).toContain(`${size} bytes`);
+      expect(big.text).toContain("open it at your computer");
+    }
+  });
+
   it("a pipe in the project is refused at once: nothing waits for somebody to write into it", async () => {
     await run("mkfifo", [join(folder, "pipe")]);
     const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });

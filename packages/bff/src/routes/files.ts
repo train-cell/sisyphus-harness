@@ -32,8 +32,19 @@ const holdsSecrets = (path: string): boolean => isPrivateFile(path);
 /** The most entries that a folder lists at once. */
 const TREE_ENTRIES = 500;
 
-/** The most bytes of a file that the page reads at once. */
-const FILE_BYTES = 8 << 20;
+/**
+ * The most bytes of a text file that the page shows. The kernel takes a line of 4 MiB at most, and it gets the text as JSON, where a
+ * control sign grows to six signs. 512 KiB of them is 3 MiB, so the text of every file under this size fits in one line.
+ */
+const TEXT_BYTES = 512 << 10;
+
+/** The answer for a file that the page does not show: its size, and where the whole of it can be read. */
+const tooLarge = (size: number): ApiError =>
+  new ApiError(
+    413,
+    "ERR_FILE_TOO_LARGE",
+    `the file has ${size} bytes, and the page shows up to ${TEXT_BYTES} bytes of text: open it at your computer`,
+  );
 
 /** The folder of the project of this server, for a session that may see the project. */
 function rootOf(server: Server, session: Session): string {
@@ -120,6 +131,7 @@ async function bytesOf(absolute: string): Promise<Buffer | null> {
     const held = await handle.stat();
     if (!held.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
     if (held.dev !== seen.dev || held.ino !== seen.ino) throw changed();
+    if (held.size > TEXT_BYTES) throw tooLarge(held.size);
     // Read from this handle only, and never more than the limit: a file that grew since the look is refused, not read whole.
     const parts: Buffer[] = [];
     let total = 0;
@@ -128,12 +140,7 @@ async function bytesOf(absolute: string): Promise<Buffer | null> {
       const { bytesRead } = await handle.read(chunk, 0, chunk.length, null);
       if (bytesRead === 0) break;
       total += bytesRead;
-      if (total > FILE_BYTES)
-        throw new ApiError(
-          413,
-          "ERR_FILE_TOO_LARGE",
-          `the file is larger than ${FILE_BYTES} bytes`,
-        );
+      if (total > TEXT_BYTES) throw tooLarge(total);
       parts.push(chunk.subarray(0, bytesRead));
     }
     // The name still points at the file that was read.
