@@ -409,6 +409,18 @@ importers:
         specifier: workspace:*
         version: link:../testkit
 
+  packages/organ-sdk:
+    dependencies:
+      '@harness/hooks':
+        specifier: workspace:*
+        version: link:../hooks
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@harness/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+
   packages/protocol:
     dependencies:
       zod:

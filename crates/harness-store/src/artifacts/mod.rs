@@ -20,7 +20,6 @@ mod tree;
 
 use std::collections::HashMap;
 use std::fs::{self, File, OpenOptions};
-use std::io::Read;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
@@ -275,16 +274,14 @@ impl ArtifactStore {
             ));
         }
 
-        let mut shebang = Vec::new();
+        let mut not_plain = Vec::new();
         for file in &checked.files {
             let source = resolve_inside(candidate, &file.path.0)?;
-            let mut head = Vec::new();
-            File::open(&source)?.take(2).read_to_end(&mut head)?;
-            if head == b"#!" {
-                shebang.push(file.path.0.clone());
+            if !ring::is_plain(File::open(&source)?)? {
+                not_plain.push(file.path.0.clone());
             }
         }
-        let needed = effective_ring(&checked, &shebang);
+        let needed = effective_ring(&checked, &not_plain);
         if rank(checked.ring) < rank(needed) {
             return Err(StoreError::new(
                 ErrorCode::RingTooLow,

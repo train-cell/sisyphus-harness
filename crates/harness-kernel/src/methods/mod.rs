@@ -240,6 +240,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.accounts" => Some(accounts::accounts),
         "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
+        "promotion.check_part" => Some(gate::check_part),
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),

@@ -4,10 +4,9 @@
 //! A right belongs to its place in a file: what one permission may touch says nothing about another one. And a rule that went can have been the one
 //! that protected somebody. So every member that came, went or changed counts, except a few of which we know that they give nobody a right.
 
-use super::ring::file_floor;
+use super::ring;
 use super::{Part, Parts, head};
 use crate::names::is_invisible;
-use harness_protocol::contracts_generated::artifact_generated::TrustRing;
 use harness_protocol::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
@@ -75,7 +74,7 @@ pub(super) fn more(old: &Parts, new: &Parts) -> Vec<String> {
 }
 
 fn is_program(path: &str, part: &Part) -> bool {
-    file_floor(path, part.executable, part.bytes.starts_with(b"#!")) != TrustRing::Ring2a
+    ring::is_program(path, part.executable, part.bytes.starts_with(b"#!"))
 }
 
 /// What is asked for in a file that is not the same.

@@ -19,6 +19,8 @@ fi
 pnpm install --frozen-lockfile ${offline[@]+"${offline[@]}"}
 uv sync --locked ${offline[@]+"${offline[@]}"}
 cargo fetch --locked ${offline[@]+"${offline[@]}"}
+# The kernel starts its own programs with these two and never looks into the search path of a caller.
+ln -sfn "$(command -v node)" .venv/bin/node
 # The commit hook, for this repository only. An unpacked archive inside another repository must not
 # change the settings of that one, and a hook folder that somebody chose stays.
 if [ "$(git rev-parse --show-toplevel 2>/dev/null || true)" = "$HARNESS_ROOT" ]; then
