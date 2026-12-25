@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::evolving::Lab;
+use common::evolving::{Lab, Task};
 use common::kills::promote;
 use common::machine::{ok, refused};
 use serde_json::json;
@@ -103,4 +103,66 @@ fn the_soul_and_what_is_not_in_use_need_the_owner() {
     }
     let nobody = json!({"artifact_id": "rule.nobody"});
     assert_eq!(refused(&mut lab.system, AWAY, nobody), "ERR_NOT_FOUND");
+}
+
+/// A part that goes away takes the ground from the change that is on trial: after 20 good sessions it would end as `undecided`.
+#[test]
+fn nothing_goes_away_while_a_change_of_it_is_open() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", RULE, "Κράτα το έργο.");
+    lab.in_use("cand-other", "rule.other", "Γράψε καθαρά.");
+    lab.autopromote(true);
+    let rule = json!({"artifact_id": RULE});
+    let held = |lab: &mut Lab, state: &str| {
+        assert_eq!(lab.status("cand-2"), state);
+        // The same part in other letters is the same part.
+        for id in [RULE, "Rule.Follow-Up"] {
+            let answer = lab.system.call(AWAY, json!({"artifact_id": id}));
+            let error = &answer["error"];
+            assert_eq!(
+                error["data"]["code"], "ERR_CANDIDATE_OPEN",
+                "{state} {id}: {answer}"
+            );
+            let said = error["message"].as_str().unwrap();
+            assert!(said.contains("cand-2") && said.contains(state), "{said}");
+            assert!(said.contains("reject the change"), "{said}");
+        }
+        assert!(lab.live(RULE).is_some());
+    };
+    lab.propose("cand-2", RULE, "Κράτα το έργο μικρό.", |_| {});
+    held(&mut lab, "staged");
+    lab.decide("cand-2", "accept", "owner", 0.0);
+    lab.step("promotion.start_shadow", "cand-2");
+    held(&mut lab, "awaiting_approval");
+    lab.approve("cand-2");
+    held(&mut lab, "approved");
+    lab.step("promotion.start_shadow", "cand-2");
+    held(&mut lab, "shadow");
+    lab.step("promotion.start_canary", "cand-2");
+    lab.sessions("cand-2", 20, |_| Task::Good);
+    held(&mut lab, "canary");
+    // A change says nothing about another part.
+    ok(&mut lab.system, AWAY, json!({"artifact_id": "rule.other"}));
+    // So it ends as its trial says, and then nothing holds the part any more.
+    let story = lab.step("promotion.promote", "cand-2");
+    assert_eq!(story["status"], "promoted", "{story}");
+    ok(&mut lab.system, AWAY, rule);
+    assert_eq!(lab.live(RULE), None);
+}
+
+#[test]
+fn the_owner_puts_a_part_away_or_ends_its_open_change_first() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", RULE, "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.other", "Γράψε καθαρά.");
+    lab.autopromote(true);
+    lab.propose("cand-3", RULE, "Κράτα το έργο μικρό.", |_| {});
+    lab.propose("cand-4", "rule.other", "Γράψε σύντομα.", |_| {});
+    ok(&mut lab.owner, AWAY, json!({"artifact_id": RULE}));
+    let other = json!({"artifact_id": "rule.other"});
+    let code = refused(&mut lab.system, AWAY, other.clone());
+    assert_eq!(code, "ERR_CANDIDATE_OPEN");
+    let no = json!({"candidate_id": "cand-4", "reason": "Δεν το θέλω."});
+    ok(&mut lab.owner, "promotion.reject", no);
+    ok(&mut lab.system, AWAY, other);
 }

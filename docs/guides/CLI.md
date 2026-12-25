@@ -807,6 +807,8 @@ rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
   files somebody has changed in the archive does not come back.
 - **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
   run works with, that may be any plugin. The run is named then, and `cancel` ends it.
+- **While a change of a plugin is open, no review puts the plugin away** (`ERR_CANDIDATE_OPEN`). Let the change end or refuse it; you can put
+  the plugin away yourself at any time.
 
 `plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. No review
 begins by itself yet, so nothing is marked or put away before you call it. `plugins restore` also turns on what was turned off. Skills are

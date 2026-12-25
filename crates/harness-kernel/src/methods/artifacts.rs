@@ -8,7 +8,7 @@ use super::{Context, act, decode};
 use crate::errors::KernelError;
 use crate::session::Principal;
 use harness_guards::killswitch::Part;
-use harness_ledger::evolution::organs;
+use harness_ledger::evolution::{organs, proposals};
 use harness_ledger::{Space, journal};
 use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactKind, ArtifactManifest, OriginKind, TrustRing,
@@ -256,7 +256,8 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
 }
 
 /// The harness puts away by itself only a text that is in use, only while the owner lets such changes go through, and nothing that somebody
-/// has edited (plan H3, the gate of Ring 2A). `SOUL.md` is the owner's (see `proposed.rs`). The owner may always.
+/// has edited (plan H3, the gate of Ring 2A). `SOUL.md` is the owner's (see `proposed.rs`). While a change of the part is open, the part stays:
+/// without its live version the change could not end as its trial says. The owner may always.
 fn may_put_away(context: &Context<'_>, id: &str) -> Result<(), KernelError> {
     if *context.principal == Principal::Owner {
         return Ok(());
@@ -283,6 +284,13 @@ fn may_put_away(context: &Context<'_>, id: &str) -> Result<(), KernelError> {
         return needs_the_owner("this part runs, so only the owner puts it away");
     }
     guards.auto_promote.allows()?;
+    if let Some((change, status)) = proposals::open_change(&context.app.ledger, id)? {
+        let why = format!(
+            "the change {change} of this part is open ({status}), so the part stays. Wait until the change has ended, or reject the \
+             change, or put the part away as the owner"
+        );
+        return Err(KernelError::new(-32002, "ERR_CANDIDATE_OPEN", why));
+    }
     if artifacts.check_drift(id)?.drifted {
         return Err(StoreError::new(
             ErrorCode::HumanDriftDetected,
