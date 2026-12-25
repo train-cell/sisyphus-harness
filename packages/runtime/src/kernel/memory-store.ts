@@ -148,7 +148,7 @@ export class MemoryRunStore implements RunStore {
   }
 
   #keepMessage({ content, entry }: KeptMessage): MessageNames {
-    const names = { message: this.#keep(content) };
+    const names = content === undefined ? {} : { message: this.#keep(content) };
     if (entry === undefined) return names;
     const id = `entry-${this.entries.length + 1}`;
     this.entries.push({ ...entry, id });
