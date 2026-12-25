@@ -107,6 +107,35 @@ describe("the excerpt for the phone", () => {
       await closeReplays();
     }
   }, 300_000);
+
+  it("a stored secret that the cut of the excerpt goes through is taken out before the cut, so none of its letters is shown", async () => {
+    const shop = await Workshop.open({ keepsSecrets: true });
+    const closing = new AbortController();
+    try {
+      await shop.at.owner.call("trust.secret_set", { name: "phone-task-cut", value: SECRET });
+      // The excerpt keeps 1,500 letters. The one line of the new file is placed so that the secret begins six letters before that cut: the
+      // header of the file (25 letters) and the letters before the secret make 1,494 letters in all.
+      const before = "a".repeat(1_500 - 31);
+      await shop.scene([
+        writes("notes.txt", `${before}${SECRET}\n`, "w4"),
+        says(text("Έγραψα το αρχείο.")),
+      ]);
+      const session_id = await sessionFor(shop, OWNER_CHAT);
+      const done = await portOf(shop, closing.signal).run({
+        project_id: projectId(shop.root),
+        goal: "γράψε το αρχείο",
+        key: KEY,
+        session_id,
+      });
+      expect(done.state).toBe("succeeded");
+      expect(done.diff).toContain("notes.txt");
+      expect(done.diff).not.toContain("clave");
+    } finally {
+      closing.abort();
+      await shop.close();
+      await closeReplays();
+    }
+  }, 300_000);
 });
 
 describe("a run that no worker has taken", () => {

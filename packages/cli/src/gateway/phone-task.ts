@@ -22,6 +22,8 @@ import { MOST_BYTES, secretNamed, withoutSecretSections } from "./files.ts";
 /** The most of a diff that the phone gets: a readable part, not the whole of it. */
 const MOST_LINES = 40;
 const MOST_CHARS = 1_500;
+/** The letters of a diff that are judged for stored secrets: eight times the excerpt, so that a secret which starts in the excerpt is whole. */
+const JUDGED_CHARS = 12_000;
 
 export interface PhoneProject {
   /** The ID that the channel knows the project by. */
@@ -147,7 +149,8 @@ async function finishedRun(
       added: linesWith(shown, "+"),
       removed: linesWith(changes.diff, "-"),
     };
-    diff = await redactedText(options.system, excerpt(shown));
+    // The stored secrets are taken out before the excerpt is cut: a secret that starts in the excerpt is whole in the judged letters.
+    diff = excerpt(await redactedText(options.system, shown.slice(0, JUDGED_CHARS)));
   }
   return {
     state: end.state,
