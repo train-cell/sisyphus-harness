@@ -20,7 +20,7 @@ from harness_eval.gate.evidence import NO_WALL, NOT_NOW, SCORER, WAITS, Runs
 from harness_eval.gate.facts import States
 from harness_eval.gate.paired import chance_of_loss, shares_of
 from harness_eval.gate.policy import Policy
-from harness_eval.gate.trial import EVERY_PART, REGRESSION, STEADY
+from harness_eval.gate.trial import EVERY_PART, REGRESSION, STEADY, more_than_the_part
 from harness_eval.stats import Claim
 
 # These runs say nothing about the two states, and nobody could choose that: other ones are made.
@@ -109,3 +109,5 @@ def _check_declaration(states: States, runs: Runs, policy: Policy) -> None:
     for what, is_right in wanted:
         if not is_right:
             raise GateError(AGAIN, f"the comparison was registered for {what}")
+    if (more := more_than_the_part(trial)) is not None:
+        raise GateError(AGAIN, f"it compares more than the parts: {more}")
