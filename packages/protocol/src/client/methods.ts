@@ -30,6 +30,8 @@ import type { ProviderMethods } from "./table/provider.ts";
 import { providerSpecs } from "./table/provider.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
+import type { RolloutMethods } from "./table/rollout.ts";
+import { rolloutSpecs } from "./table/rollout.ts";
 import type { RouteMethods } from "./table/route.ts";
 import { routeSpecs } from "./table/route.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -62,6 +64,7 @@ export interface MethodTable
     ProviderMethods,
     AbilityMethods,
     PromotionMethods,
+    RolloutMethods,
     RouteMethods {}
 
 export type MethodName = keyof MethodTable;
@@ -92,6 +95,7 @@ const JOINED = {
   ...providerSpecs,
   ...abilitySpecs,
   ...promotionSpecs,
+  ...rolloutSpecs,
   ...routeSpecs,
 };
 

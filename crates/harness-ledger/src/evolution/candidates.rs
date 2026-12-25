@@ -1,15 +1,20 @@
 //! Candidates: a proposed change to an artifact, moving through the states of plan §10.1. Each move has an
-//! explicit table, and promotion has gates: an approved decision, an eval receipt, a conformance receipt for
-//! the riskier rings, and proven economics (plan §10.3 and §10.5).
+//! explicit table, and each step towards use has gates: the newest word of the gate, a conformance receipt for the riskier rings, the
+//! yes of the owner or a change that is worth its trial, and a canary that ended well (`rollout`).
 
 use crate::blobs;
-use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of};
+use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of, written};
 use crate::error::{LedgerError, Result};
-use crate::evolution::economics;
+use crate::evolution::rollout::{self, DecidedBy};
+use crate::evolution::{brake, canary};
+use crate::journal;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+
+/// The code of a refusal that is over in a moment: the files of the change are switched right now.
+pub const SWITCH_UNDER_WAY: &str = "ERR_SWITCH_UNDER_WAY";
 
 /// The three modes of a candidate.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -91,8 +96,6 @@ pub struct NewCandidate {
 /// The evidence that a move may need.
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Evidence {
-    /// The approval that allowed it.
-    pub approval_id: Option<String>,
     /// The eval receipt.
     pub eval_receipt_sha256: Option<String>,
     /// The conformance receipt.
@@ -124,6 +127,73 @@ pub struct CandidateRecord {
     pub summary: Value,
 }
 
+impl CandidateRecord {
+    /// Whether it is what a person has taught (`brake::is_lesson`).
+    #[must_use]
+    pub fn is_lesson(&self) -> bool {
+        brake::is_lesson(&self.cluster_id, &self.artifact_type, Some(self.trust_ring))
+    }
+}
+
+/// What the columns of a candidate say. They read also when a text in the row, or a record beside it, is damaged, so the end of a change
+/// needs nothing else: nobody has to keep a harmful one because of a damaged row.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Columns {
+    pub candidate_id: String,
+    pub artifact_id: String,
+    pub cluster_id: String,
+    pub artifact_type: String,
+    /// `None` when the ring does not read. Then it is no lesson, and its end counts.
+    pub trust_ring: Option<TrustRing>,
+    pub status: CandidateStatus,
+    pub reason: Option<String>,
+}
+
+impl Columns {
+    /// Whether it is what a person has taught (`brake::is_lesson`).
+    #[must_use]
+    pub fn is_lesson(&self) -> bool {
+        brake::is_lesson(&self.cluster_id, &self.artifact_type, self.trust_ring)
+    }
+}
+
+/// The columns of a candidate, or `None` when there is no row. Only its state has to read. A part whose name does not is known by the switch
+/// that brought it.
+pub fn columns_on(connection: &Connection, id: &str) -> Result<Option<Columns>> {
+    connection
+        .query_row(
+            "SELECT status, artifact_id, cluster_id, artifact_type, reason, trust_ring,
+                    (SELECT j.artifact_id FROM promotion_journal j WHERE j.candidate_id = c.candidate_id ORDER BY j.rowid DESC LIMIT 1)
+             FROM evolution_candidates c WHERE candidate_id = ?1",
+            [id],
+            |row| Ok(read_columns(row, id)),
+        )
+        .optional()?
+        .transpose()
+}
+
+fn read_columns(row: &Row<'_>, id: &str) -> Result<Columns> {
+    let name = |at: usize| Ok::<_, LedgerError>(written(row, at)?.unwrap_or_default());
+    Ok(Columns {
+        candidate_id: id.to_owned(),
+        artifact_id: written(row, 1)?.map_or_else(|| name(6), Ok)?,
+        cluster_id: name(2)?,
+        artifact_type: name(3)?,
+        trust_ring: written(row, 5)?.and_then(|ring| enum_of(&ring).ok()),
+        status: enum_of(&row.get::<_, String>(0)?)?,
+        reason: written(row, 4)?,
+    })
+}
+
+/// The same for a candidate that has to be there.
+pub(super) fn must_have(connection: &Connection, id: &str) -> Result<Columns> {
+    columns_on(connection, id)?.ok_or_else(|| missing(id))
+}
+
+fn missing(id: &str) -> LedgerError {
+    LedgerError::NotFound(format!("candidate {id}"))
+}
+
 /// True when the candidate table allows the move.
 #[must_use]
 pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
@@ -133,12 +203,14 @@ pub fn allowed(from: CandidateStatus, to: CandidateStatus) -> bool {
     };
     matches!(
         (from, to),
-        (Staged, Evaluating | Rejected | Undecided)
-            | (Evaluating, Shadow | Rejected | Undecided)
-            | (Shadow, Canary | AwaitingApproval | Rejected | Undecided)
-            | (Canary, AwaitingApproval | RolledBack | Rejected | Undecided)
+        // Only a lesson of a person goes from here to its owner.
+        (Staged, Evaluating | AwaitingApproval | Rejected | Undecided)
+            | (Evaluating, Shadow | AwaitingApproval | Rejected | Undecided)
             | (AwaitingApproval, Approved | Rejected | Undecided)
-            | (Approved, Promoted | RolledBack)
+            // And only a lesson goes from here into use at once.
+            | (Approved, Shadow | Promoted | RolledBack | Rejected | Undecided)
+            | (Shadow, Canary | RolledBack | Rejected | Undecided)
+            | (Canary, Promoted | RolledBack | Rejected | Undecided)
             | (Promoted, RolledBack)
             | (Undecided, Evaluating | Rejected)
     )
@@ -207,55 +279,101 @@ pub fn move_to_in(
     to: CandidateStatus,
     evidence: &Evidence,
 ) -> Result<CandidateRecord> {
-    let current = load(tx, candidate_id)?;
-    if !allowed(current.status, to) {
-        return Err(LedgerError::InvalidTransition {
-            from: text_of(&current.status)?,
-            to: text_of(&to)?,
-        });
+    check_step(tx, candidate_id, to)?;
+    check_no_switch(ledger, tx, candidate_id)?;
+    write_move(ledger, tx, candidate_id, to, evidence)?;
+    load(tx, candidate_id)
+}
+
+/// Whether the candidate may take this step now. It changes nothing.
+pub(super) fn check_step(
+    connection: &Connection,
+    candidate_id: &str,
+    to: CandidateStatus,
+) -> Result<CandidateRecord> {
+    let current = load(connection, candidate_id)?;
+    check_move(current.status, to)?;
+    check_gates(connection, &current, to)?;
+    Ok(current)
+}
+
+/// Ends a candidate, also one in whose row something does not read. Its state decides as always.
+pub(super) fn end_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+) -> Result<Columns> {
+    let before = must_have(tx, candidate_id)?;
+    check_move(before.status, to)?;
+    check_no_switch(ledger, tx, candidate_id)?;
+    write_move(ledger, tx, candidate_id, to, &Evidence::default())?;
+    Ok(before)
+}
+
+/// Follows what has happened already: the live version is another one now. The gates were asked before, and only the state can refuse it: a
+/// change that has ended meanwhile does not come into use, and the store puts its switch back.
+pub(super) fn settle_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    current: &Columns,
+    to: CandidateStatus,
+) -> Result<()> {
+    check_move(current.status, to)?;
+    write_move(ledger, tx, &current.candidate_id, to, &Evidence::default())
+}
+
+fn check_move(from: CandidateStatus, to: CandidateStatus) -> Result<()> {
+    if allowed(from, to) {
+        return Ok(());
     }
-    if matches!(to, CandidateStatus::Approved | CandidateStatus::Promoted) {
-        gate_approval(tx, evidence)?;
-        if evidence.eval_receipt_sha256.is_none() {
-            return Err(LedgerError::ContractRule {
-                path: "/eval_receipt_sha256".into(),
-                message: "a change needs an eval receipt before it is approved".into(),
-            });
-        }
+    Err(LedgerError::InvalidTransition {
+        from: text_of(&from)?,
+        to: text_of(&to)?,
+    })
+}
+
+/// While this program switches the files of its part, nobody moves a candidate: the switch would bring it into use against a no. A switch that
+/// was cut off stands in nobody's way: whoever ends the change then ends its switch too.
+fn check_no_switch(ledger: &Ledger, connection: &Connection, candidate_id: &str) -> Result<()> {
+    if !journal::is_under_way(ledger, connection, candidate_id)? {
+        return Ok(());
     }
-    if to == CandidateStatus::Promoted {
-        if current.trust_ring != TrustRing::Ring2a && evidence.conformance_receipt_sha256.is_none()
-        {
-            return Err(LedgerError::ContractRule {
-                path: "/conformance_receipt_sha256".into(),
-                message: "this ring needs a conformance receipt".into(),
-            });
-        }
-        gate_economics(tx, candidate_id)?;
-    }
+    Err(LedgerError::Refused {
+        code: SWITCH_UNDER_WAY,
+        rpc: -32004,
+        message: "the files of this change are being switched now; ask again".into(),
+    })
+}
+
+fn write_move(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidate_id: &str,
+    to: CandidateStatus,
+    evidence: &Evidence,
+) -> Result<()> {
     tx.execute(
-            "UPDATE evolution_candidates SET status = ?2, updated_at = ?3, approval_id = COALESCE(?4, approval_id),
-                 eval_receipt_sha256 = COALESCE(?5, eval_receipt_sha256),
-                 conformance_receipt_sha256 = COALESCE(?6, conformance_receipt_sha256),
-                 critic_verdict = COALESCE(?7, critic_verdict)
-             WHERE candidate_id = ?1",
-            params![
-                candidate_id,
-                text_of(&to)?,
-                ledger.now(),
-                evidence.approval_id,
-                evidence.eval_receipt_sha256,
-                evidence.conformance_receipt_sha256,
-                evidence.critic_verdict
-            ],
-        )?;
+        "UPDATE evolution_candidates SET status = ?2, updated_at = ?3,
+             eval_receipt_sha256 = COALESCE(?4, eval_receipt_sha256),
+             conformance_receipt_sha256 = COALESCE(?5, conformance_receipt_sha256),
+             critic_verdict = COALESCE(?6, critic_verdict)
+         WHERE candidate_id = ?1",
+        params![
+            candidate_id,
+            text_of(&to)?,
+            ledger.now(),
+            evidence.eval_receipt_sha256,
+            evidence.conformance_receipt_sha256,
+            evidence.critic_verdict
+        ],
+    )?;
     let receipts = [
         &evidence.eval_receipt_sha256,
         &evidence.conformance_receipt_sha256,
     ];
     let receipts = receipts.into_iter().flatten().map(String::as_str);
-    blobs::refer(tx, "evidence", candidate_id, receipts)?;
-    load(tx, candidate_id)
+    blobs::refer(tx, "evidence", candidate_id, receipts)
 }
 
 /// Reads one candidate.
@@ -263,46 +381,64 @@ pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<CandidateRecord> {
     ledger.read(|connection| load(connection, candidate_id))
 }
 
-/// The approval must exist and be approved by a person, and it is not consumed by a change yet.
-fn gate_approval(tx: &Transaction<'_>, evidence: &Evidence) -> Result<()> {
-    let approval = evidence.approval_id.as_deref().ok_or_else(|| {
-        LedgerError::ApprovalRequired("a change needs a person's approval".into())
-    })?;
-    let status: Option<String> = tx
-        .query_row(
-            "SELECT status FROM pending_approvals WHERE approval_id = ?1",
-            [approval],
-            |row| row.get(0),
-        )
-        .optional()?;
-    match status.as_deref() {
-        Some("approved") => Ok(()),
-        Some(_) => Err(LedgerError::ApprovalRequired(
-            "the approval is not approved".into(),
-        )),
-        None => Err(LedgerError::NotFound(format!("approval {approval}"))),
-    }
-}
-
-/// Promotion needs proven economics: either a safety or correctness reason that exempts it, or measured
-/// savings over 30 days that are more than the trial cost.
-fn gate_economics(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
-    let refused = |message: &str| LedgerError::ContractRule {
-        path: "/economics".into(),
-        message: message.into(),
-    };
-    let economics = economics::get_on(tx, candidate_id)?
-        .ok_or_else(|| refused("promotion needs an economics record"))?;
-    if economics.exempt_reason.is_some() || economics.has_paid_back() {
+/// Everything that a step towards use stands on, looked at again at each of them. A step away from it needs nothing.
+fn check_gates(
+    connection: &Connection,
+    current: &CandidateRecord,
+    to: CandidateStatus,
+) -> Result<()> {
+    use CandidateStatus::{Approved, AwaitingApproval, Canary, Promoted, Shadow};
+    if !matches!(to, AwaitingApproval | Approved | Shadow | Canary | Promoted) {
         return Ok(());
     }
-    Err(refused(
-        "the measured savings are not more than the trial cost yet",
-    ))
+    let is_lesson = current.is_lesson();
+    let is_short = matches!(
+        (current.status, to),
+        (CandidateStatus::Staged, AwaitingApproval) | (Approved, Promoted)
+    );
+    if is_short && !is_lesson {
+        return Err(LedgerError::InvalidTransition {
+            from: text_of(&current.status)?,
+            to: text_of(&to)?,
+        });
+    }
+    let way = rollout::load_on(connection, &current.candidate_id)?;
+    if !is_lesson {
+        let accepted = rollout::accepted_on(connection, current)?;
+        if accepted.is_none() || accepted != way.decision_sha256 {
+            return Err(LedgerError::ApprovalRequired(
+                "the gate has not accepted this version, or has said something new since".into(),
+            ));
+        }
+        if current.trust_ring != TrustRing::Ring2a && current.conformance_receipt_sha256.is_none() {
+            return Err(LedgerError::ContractRule {
+                path: "/conformance_receipt_sha256".into(),
+                message: "this ring needs a conformance receipt".into(),
+            });
+        }
+    }
+    // Who decides stands in the word of the gate. A row that says less than that word does not count.
+    let is_automatic = way.decided_by == DecidedBy::Automatic
+        && !is_lesson
+        && rollout::who_decides(connection, current)? == DecidedBy::Automatic;
+    if to != AwaitingApproval && !is_automatic && way.approved_at.is_none() {
+        return Err(LedgerError::ApprovalRequired(
+            "a change needs the approval of the owner".into(),
+        ));
+    }
+    let has_ended_well = way
+        .look
+        .is_some_and(|look| look.verdict == canary::Verdict::Keep);
+    if to == Promoted && !is_lesson && !has_ended_well {
+        return Err(LedgerError::ApprovalRequired(
+            "the canary of this change has not ended well".into(),
+        ));
+    }
+    Ok(())
 }
 
 /// Reads one candidate on a connection that the caller holds.
-pub(super) fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
+pub fn load(connection: &Connection, id: &str) -> Result<CandidateRecord> {
     let row = connection
         .query_row(
             "SELECT created_at, updated_at, mode, cluster_id, artifact_id, organ_kind, artifact_type, trust_ring,
@@ -313,7 +449,7 @@ pub(super) fn load(connection: &Connection, id: &str) -> Result<CandidateRecord>
             |row| Ok(read(row, id)),
         )
         .optional()?;
-    row.unwrap_or_else(|| Err(LedgerError::NotFound(format!("candidate {id}"))))
+    row.unwrap_or_else(|| Err(missing(id)))
 }
 
 fn read(row: &Row<'_>, id: &str) -> Result<CandidateRecord> {

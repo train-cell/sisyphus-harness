@@ -57,7 +57,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, preference, history } = work;
+  const { appHome, own, hookFolders, preference, parts, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal } = work;
@@ -112,6 +112,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         around: {
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
+          ...(parts === undefined ? {} : { parts }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         talk: history?.entry ?? null,

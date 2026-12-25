@@ -191,8 +191,8 @@ def a_bench(tmp_path: Path, open_suites: tuple[Path, ...]) -> Iterator[Bench]:
         desk.switches(True, True)
         made = Bench(desk, tmp_path, open_suites, None)  # type: ignore[arg-type]
         now = tmp_path / "now"
-        now.mkdir()
-        (now / "compaction.json").write_text(json.dumps(CAREFUL))
+        (now / SETTING).mkdir(parents=True)
+        (now / SETTING / "compaction.json").write_text(json.dumps(CAREFUL))
         made.does()
         case = using(a_case(CONTEXT_LOSS, case_id=CASE_ID), SEEN)
         shown = reproduce(desk.system, desk.home, case, made.arm(str(now)))

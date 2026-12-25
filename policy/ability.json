@@ -10,5 +10,7 @@
   "counted_days": 30,
   "small": ["small_change", "no_solution"],
   "large": ["large_change"],
-  "small_size": { "files": 4, "lines": 200 }
+  "small_size": { "files": 4, "lines": 200 },
+  "in_a_row": { "model": 3, "all": 5 },
+  "daily": { "level_1": 3, "level_2": 5 }
 }

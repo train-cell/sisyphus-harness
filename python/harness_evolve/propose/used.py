@@ -50,8 +50,11 @@ def folder_for(app_home: Path, candidate_id: str) -> Path | None:
 
 def used_by(app_home: Path, candidate_id: str) -> Used:
     folder = folder_for(app_home, candidate_id)
-    if folder is None:
-        return Used(0, 0.0)
+    return Used(0, 0.0) if folder is None else used_in(folder)
+
+
+def used_in(folder: Path) -> Used:
+    """All runs of one trial together."""
     try:
         attempts = [one for place in _runs(folder) for one in _attempts(place)]
     except ArenaError:

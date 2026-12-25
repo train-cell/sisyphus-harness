@@ -8,10 +8,10 @@ does not fit is a fault with its place. Such a trial proves nothing, whatever it
 from __future__ import annotations
 
 from collections.abc import Iterable, Iterator, Mapping
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, fields
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Final
+from typing import Any, Final, Protocol
 
 from harness_protocol.arena_run_generated import ArenaAttempt
 from harness_protocol.canonical import canonical_sha256
@@ -25,7 +25,7 @@ from harness_eval.arena.record import Attempt
 from harness_eval.arena.task import Suite as Loaded
 from harness_eval.arena.task import load_suite
 from harness_eval.gate.again import second_look
-from harness_eval.gate.facts import Facts
+from harness_eval.gate.facts import Facts, KnownRun, Look, Registration
 from harness_eval.gate.tasks import OPEN_SUITES, one_as_two, places_of
 from harness_eval.gate.trial import (
     BASELINE,
@@ -70,11 +70,23 @@ class Fault:
     text: str
 
 
-@dataclass(frozen=True)
-class Evidence:
-    """Everything that a decision is made from. The same evidence gives the same decision."""
+class Register(Protocol):
+    """What the kernel has written down about the runs of a trial."""
 
-    facts: Facts
+    @property
+    def registration(self) -> Registration | None: ...
+
+    @property
+    def runs(self) -> tuple[KnownRun, ...]: ...
+
+    @property
+    def looks(self) -> tuple[Look, ...]: ...
+
+
+@dataclass(frozen=True)
+class Runs:
+    """What the journals of a trial say, compared with the declaration and with the kernel."""
+
     trial: Trial
     # The attempts of each stage, and those of the runs from before for each measured stage.
     rows: Mapping[str, tuple[AttemptRow, ...]] = field(default_factory=dict)
@@ -84,14 +96,31 @@ class Evidence:
     journals: tuple[str, ...] = ()
 
 
+@dataclass(frozen=True)
+class Evidence(Runs):
+    """Everything that a decision is made from. The same evidence gives the same decision."""
+
+    facts: Facts = field(kw_only=True)
+
+
 def gather(facts: Facts, folder: Path, open_suites: tuple[Path, ...] = OPEN_SUITES) -> Evidence:
-    """`folder` has the declaration and one folder for each run. It lies in the home of the kernel,
-    beside the batches. The open suites are those of this installation."""
+    """`folder` lies in the home of the kernel, beside the batches. The open suites are those of
+    this installation."""
     trial = read(folder / FILE)
-    reader = _Reader(facts, trial, folder)
-    for name, places in places_of(folder, trial, open_suites).items():
+    found = read_runs(facts, trial, folder, places_of(folder, trial, open_suites))
+    given = {one.name: getattr(found, one.name) for one in fields(Runs)}
+    return Evidence(**given, facts=facts)
+
+
+def read_runs(
+    register: Register, trial: Trial, folder: Path, places: Mapping[str, tuple[Path, ...]]
+) -> Runs:
+    """`folder` has the declaration and one folder for each run. In `places` lie the tasks of each
+    stage."""
+    reader = _Reader(register, trial, folder)
+    for name, lie in places.items():
         if name in trial.stages:
-            reader.compare_with_tasks(name, places)
+            reader.compare_with_tasks(name, lie)
     usual = {
         name: tuple(reader.stage(name, trial.stages[name], usual=True))
         for name in sorted(trial.usual)
@@ -106,7 +135,7 @@ def gather(facts: Facts, folder: Path, open_suites: tuple[Path, ...] = OPEN_SUIT
         again = second_look(trial, rows[REGRESSION])
         rows[PROTECTED] = tuple(reader.stage(PROTECTED, again, usual=False))
     reader.compare_with_register()
-    return Evidence(facts, trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
+    return Runs(trial, rows, usual, tuple(reader.faults), tuple(reader.journals))
 
 
 @dataclass(frozen=True, slots=True)
@@ -127,8 +156,8 @@ def results_of(attempts: Iterable[Attempt], arm: str) -> tuple[int, str]:
 
 
 class _Reader:
-    def __init__(self, facts: Facts, trial: Trial, folder: Path) -> None:
-        self.facts = facts
+    def __init__(self, register: Register, trial: Trial, folder: Path) -> None:
+        self.register = register
         self.trial = trial
         self.folder = folder
         self.faults: list[Fault] = []
@@ -180,7 +209,7 @@ class _Reader:
         """A run that goes on later shows every attempt that the kernel was told of. It can have one
         more, because the last one is told before the next begins, and one that has no verdict yet
         is told later. So only as many or fewer say something."""
-        known = {run.arena_run_id: run for run in self.facts.runs}
+        known = {run.arena_run_id: run for run in self.register.runs}
         try:
             header, attempts, _ = run_so_far(self.folder / place)
             of_arms = dict(header["run"]["arena_run_ids"])
@@ -206,7 +235,7 @@ class _Reader:
             ("the Python", same["python_sha256"], trial.python_sha256),
             ("the arms", same["arms"], arms),
             ("the label", labels["experiment_id"], None if usual else trial.experiment_id),
-            ("the purpose", labels["purpose"], "baseline" if usual else "candidate"),
+            ("the purpose", labels["purpose"], "baseline" if usual else trial.purpose),
         ]
         if usual:
             named = run.journal_sha256 in trial.usual[name]
@@ -234,18 +263,18 @@ class _Reader:
         """First the kernel hears of a trial, then of a run or of a look at unseen tasks, and only
         then the first attempt begins. The kernel has written down when it heard."""
         first = min(run.began_utc, run.run["started_utc"])
-        registration = self.facts.registration
+        registration = self.register.registration
         if registration is not None and _is_before(first, registration.registered_utc):
             text = f"{place}: the run began before the trial was registered"
             self.faults.append(Fault(name, TOO_LATE, text))
         ours = set(run.run["arena_run_ids"].values())
-        told = [one.told_utc for one in self.facts.runs if one.arena_run_id in ours]
+        told = [one.told_utc for one in self.register.runs if one.arena_run_id in ours]
         if any(when is None or _is_before(run.began_utc, when) for when in told):
             text = f"{place}: the run was made before the kernel heard of it"
             self.faults.append(Fault(name, TOO_LATE, text))
         counted = [
             look.asked_utc
-            for look in self.facts.looks
+            for look in self.register.looks
             if look.experiment_id == self.trial.experiment_id
             and look.suite_sha256 == run.same["suite_sha256"]
         ]
@@ -257,7 +286,7 @@ class _Reader:
         """The kernel knows every run that has begun for this trial. One that nobody shows was kept
         back, and one that it does not know was made somewhere else. It was told of each attempt
         while the run was going on. So a journal that was cut and made again shows other ones."""
-        known = {run.arena_run_id: run for run in self.facts.runs}
+        known = {run.arena_run_id: run for run in self.register.runs}
         # What cannot be read at this moment may be any of them.
         is_unread = any(fault.code == NOT_NOW for fault in self.faults)
         for run_id in sorted(known.keys() - self._seen.keys()) if not is_unread else ():

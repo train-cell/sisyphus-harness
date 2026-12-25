@@ -5,7 +5,7 @@ ones of the project in front of us. Each is read in place.
 from __future__ import annotations
 
 import os
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 from contextlib import suppress
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -80,18 +80,20 @@ class Sources:
         self._defaults = defaults
         self._system = system
 
-    def read(self, project_root: Path | None = None) -> Shelf:
+    def read(
+        self, project_root: Path | None = None, versions: Mapping[str, str] | None = None
+    ) -> Shelf:
         """Every skill that there is now. A project has to be one that the person trusts: its texts
-        go to the AI."""
+        go to the AI. `versions` has the digest of another version than the live one, or "" when the
+        store shall give none."""
         shelf = Shelf()
+        others = versions or {}
+        places = [(name, f"{name}/live") for name in self.live() if name not in others]
+        places += [(name, f"{name}/versions/{sha256}") for name, sha256 in others.items() if sha256]
         installed = {
             found.id
-            for artifact in self.live()
-            if (
-                found := shelf.take(
-                    self._store, f"{artifact}/live", skill_id=artifact, source=INSTALLED
-                )
-            )
+            for name, place in sorted(places)
+            if (found := shelf.take(self._store, place, skill_id=name, source=INSTALLED))
         }
         for name in shelf.folders(self._defaults, ""):
             # A newer version of a skill that comes with the harness keeps its ID and takes its

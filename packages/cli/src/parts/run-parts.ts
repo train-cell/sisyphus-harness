@@ -1,0 +1,139 @@
+/** Everything that the harness has learned and one run works with, and beside it what a change that is only watched would have chosen. */
+import type { Room } from "@harness/context";
+import type { KernelClient } from "@harness/protocol";
+import type { TaskContract } from "@harness/runtime";
+import { messageOf } from "../cause.ts";
+import type { RunProfile } from "../work/profile.ts";
+import { type PartShelf, partsIn, storedParts, type UsedPart } from "./in-use.ts";
+import { type Count, choose, type Learned, learnedFor, type Policy, wordsOf } from "./rules.ts";
+import { Shadows } from "./shadow.ts";
+import { fittingSkill, memoryProgram, otherVersions } from "./skill.ts";
+
+export interface RunPartsGiven {
+  readonly system: Pick<KernelClient, "call">;
+  readonly appHome: string;
+  /** For a trial: the folder that has the parts, in place of the store. */
+  readonly folder: string | undefined;
+  readonly contract: TaskContract;
+  readonly modelId: string;
+  readonly count: Count;
+  readonly note: (text: string) => void;
+}
+
+/** A person has written these profiles, so nothing that was learned changes what they say. */
+const OF_A_PERSON = ["owner", "project"];
+const NO_PARTS: PartShelf = {
+  ids: [],
+  watched: [],
+  read: async () => null,
+  readWatched: async () => new Map(),
+};
+
+export class RunParts {
+  readonly #given: RunPartsGiven;
+  readonly #shelf: PartShelf;
+  readonly #learned: Learned;
+  readonly #shadows: Shadows;
+  readonly #used: UsedPart[] = [];
+
+  static async open(given: RunPartsGiven): Promise<RunParts> {
+    const { system, appHome, folder, contract, modelId, note } = given;
+    const { run_id, project } = contract;
+    const { project_id: projectId } = project;
+    const shelf =
+      folder === undefined
+        ? await storedParts(system, appHome, run_id).catch((error: unknown) => {
+            // The task of the person does not wait for this. It goes on as if nothing had been learned.
+            note(
+              `what was learned cannot be read, so this task goes without it: ${messageOf(error)}`,
+            );
+            return NO_PARTS;
+          })
+        : await partsIn(folder);
+    const learned = await learnedFor({ shelf, modelId, projectId, note });
+    const shadows = await Shadows.open(shelf, { system, runId: run_id, projectId, modelId });
+    return new RunParts(given, shelf, learned, shadows);
+  }
+
+  private constructor(given: RunPartsGiven, shelf: PartShelf, learned: Learned, shadows: Shadows) {
+    this.#given = given;
+    this.#shelf = shelf;
+    this.#learned = learned;
+    this.#shadows = shadows;
+  }
+
+  /** The profile with the learned setting in it. */
+  settle(profile: RunProfile): RunProfile {
+    const { policy, used } = this.#learned;
+    const isOverruled = OF_A_PERSON.includes(profile.source);
+    const isPolicy = ({ id }: UsedPart) => id.startsWith("context.");
+    this.#used.push(...used.filter((part) => !isPolicy(part) || !isOverruled));
+    if (policy === null || isOverruled) return profile;
+    const { trigger_ratio, procedural_allowance_tokens } = policy;
+    const settings = {
+      ...profile.settings,
+      compaction_point_ratio: trigger_ratio,
+      procedural_allowance_tokens,
+    };
+    return { ...profile, settings };
+  }
+
+  /** The learned rules for the prompt, as far as they have room. */
+  async words({ settings }: RunProfile): Promise<{ id: string; text: string }[]> {
+    const { count, note } = this.#given;
+    const policy = policyOf(settings);
+    const chosen = await choose(this.#learned.rules, policy.procedural_allowance_tokens, count);
+    if (chosen.leftOut > 0)
+      note(
+        `${chosen.leftOut === 1 ? "one learned rule has" : `${chosen.leftOut} learned rules have`} no room in the ${policy.procedural_allowance_tokens} tokens for them`,
+      );
+    await this.#shadows.see(this.#learned, policy, count);
+    return wordsOf(chosen);
+  }
+
+  /** The text of the skill that fits the goal, for the model. Null when there is none. */
+  async skill(): Promise<string | null> {
+    const { appHome, contract, note } = this.#given;
+    const desk = memoryProgram(appHome);
+    if (desk === null) {
+      note("no skill was looked for: Python is not set up. In a checkout: scripts/setup.sh");
+      return null;
+    }
+    const { goal, project } = contract;
+    const [projectId, projectRoot] = [project.project_id, project.root];
+    try {
+      const shelf = this.#shelf;
+      const found = await fittingSkill({ desk, shelf, goal, projectId, projectRoot, note });
+      if (found?.used != null) this.#used.push(found.used);
+      else if (found?.text != null) this.#used.push({ id: found.id, sha256: null, arm: "live" });
+      const versions = await otherVersions(shelf);
+      await this.#shadows.seeSkills(found?.id ?? null, (more) =>
+        desk.choose(goal, projectRoot, { ...versions, ...more }),
+      );
+      return found?.text ?? null;
+    } finally {
+      await desk.close();
+    }
+  }
+
+  /** What the run works with, for its record. */
+  get used(): readonly UsedPart[] {
+    return this.#used;
+  }
+
+  /** Before each request, with the profile of the run. */
+  look(room: Room, policy: Policy): void {
+    this.#shadows.look(room, policy);
+  }
+
+  close(): Promise<void> {
+    return this.#shadows.close();
+  }
+}
+
+/** The settings of a profile as the policy that they are. */
+export const policyOf = (settings: RunProfile["settings"]): Policy => ({
+  trigger_ratio: settings.compaction_point_ratio,
+  template_id: "handoff-1",
+  procedural_allowance_tokens: settings.procedural_allowance_tokens,
+});

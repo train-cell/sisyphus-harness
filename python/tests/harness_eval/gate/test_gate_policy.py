@@ -62,6 +62,7 @@ def test_the_file_says_what_the_plan_says() -> None:
     assert (rules.protected.repetitions, rules.protected.fewer) == (9, 2)
     assert (rules.sealed.families, rules.sealed.repetitions) == (10, 3)
     assert (rules.drift.promotions, rules.drift.margin, rules.drift.pairs) == (10, 0.05, 500)
+    assert (rules.canary.share, rules.canary.sessions, rules.canary.looks) == (0.2, 20, 20)
 
 
 @pytest.mark.parametrize(
@@ -102,6 +103,10 @@ def test_the_file_says_what_the_plan_says() -> None:
         to(0.6, "rollback", "margin"),
         to(0.1, "drift", "margin"),
         to(499, "drift", "pairs"),
+        to(0, "drift", "most_lost"),
+        to(19, "canary", "looks"),
+        to(0, "canary", "days"),
+        to(0, "shadow", "sessions"),
         # Another form.
         to("promotion_policy/2", "format"),
         to(1, "more"),

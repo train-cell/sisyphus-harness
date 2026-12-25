@@ -125,11 +125,18 @@ def stage_of(stage: str, *, protected: Sequence[int] = ()) -> Stage:
 
 
 def attempts(
-    stage: str, declared: Stage, arms: Mapping[str, Truth], world: World, run: str, seed: str
+    stage: str,
+    declared: Stage,
+    arms: Mapping[str, Truth],
+    world: World,
+    run: str,
+    seed: str,
+    *,
+    shape: Sequence[int] | None = None,
 ) -> tuple[AttemptRow, ...]:
     """The rows of a made-up world under the names of this stage."""
     suite = declared.suites[0]
-    made = rows_of(random.Random(seed), SHAPES[stage], arms, world, declared.repetitions)
+    made = rows_of(random.Random(seed), shape or SHAPES[stage], arms, world, declared.repetitions)
     names = dict(zip(dict.fromkeys(row.task for row in made), suite.tasks, strict=True))
     return tuple(
         replace(
@@ -192,7 +199,7 @@ def _trial(benefit: str, what: World3, names: Sequence[str]) -> Evidence:
             seed = f"{what.seed} usual {name}"
             usual[name] = attempts(name, stage, {BASELINE: SAME}, what.world, seed, seed)
     rows[PROTECTED] = _tried_again(trial, rows[REGRESSION], what)
-    return Evidence(facts_for(trial), trial, rows, usual, (), ("e" * 64,))
+    return Evidence(trial, rows, usual, (), ("e" * 64,), facts=facts_for(trial))
 
 
 def _tried_again(trial: Trial, first: Sequence[AttemptRow], what: World3) -> tuple[AttemptRow, ...]:

@@ -59,11 +59,12 @@ class Tasks:
             names = {PRIVATE: self._private(), SEALED: sealed_name(candidate_id)}
             keep(kept, names)
         names = json.loads(kept.read_text(encoding="utf-8"))
-        roots = {
-            REGRESSION: self.open_suites,
-            PRIVATE: (self._batch(PRIVATE, names[PRIVATE]),),
-            SEALED: (self._batch(SEALED, names[SEALED]),),
+        counts = numbers_for(self.policy, 0)
+        roots: dict[str, tuple[Path, ...]] = {
+            split: (batch_of(self.app_home, split, names[split], counts[split]),)
+            for split in (PRIVATE, SEALED)
         }
+        roots[REGRESSION] = self.open_suites
         if benefit == FIX:
             roots[REPAIR] = (self._examples(trial, case_id),)
         return roots
@@ -81,33 +82,6 @@ class Tasks:
         if uses.get(newest, 0) >= self.policy.private.looks_per_batch:
             newest += 1
         return f"private-{newest}"
-
-    def _batch(self, split: str, name: str) -> Path:
-        """A new seed for each batch, in a folder that only the owner can open."""
-        root = batch_in(self.app_home, split, name)
-        batch = root.parents[1]
-        if batch.is_dir():
-            return root
-        batch.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        beside = batch.with_name(f"{name}.new")
-        remove_tree(beside)
-        beside.mkdir(mode=0o700)
-        with os.fdopen(os.open(beside / "seed", os.O_CREAT | os.O_WRONLY, 0o600), "w") as file:
-            file.write(secrets.token_hex(SEED_BYTES))
-        count = numbers_for(self.policy, 0)[split]
-        done = subprocess.run(
-            [
-                *(sys.executable, str(GENERATOR), "--split", split, "--count", str(count)),
-                *("--seed-file", str(beside / "seed")),
-            ],
-            env={**os.environ, "APP_HOME": str(beside)},
-            capture_output=True, text=True, timeout=MAKING_SECONDS, check=False,
-        )  # fmt: skip
-        if done.returncode != 0:
-            raise EvolveFailure("ERR_BATCH", f"no {split} tasks: {done.stderr.strip()[-300:]}")
-        # There whole or not at all, also after a kill.
-        beside.rename(batch)
-        return root
 
     # ---------- the weakness ----------
 
@@ -129,3 +103,31 @@ class Tasks:
                 shutil.copytree(task.folder, tasks / task.spec.id)
         beside.rename(root)
         return root
+
+
+def batch_of(app_home: Path, split: str, name: str, count: int) -> Path:
+    """Tasks that nobody has seen, with a new seed for each batch, in a folder that only the owner
+    can open. Asked again for the same name it gives the same ones."""
+    root = batch_in(app_home, split, name)
+    batch = root.parents[1]
+    if batch.is_dir():
+        return root
+    batch.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    beside = batch.with_name(f"{name}.new")
+    remove_tree(beside)
+    beside.mkdir(mode=0o700)
+    with os.fdopen(os.open(beside / "seed", os.O_CREAT | os.O_WRONLY, 0o600), "w") as file:
+        file.write(secrets.token_hex(SEED_BYTES))
+    done = subprocess.run(
+        [
+            *(sys.executable, str(GENERATOR), "--split", split, "--count", str(count)),
+            *("--seed-file", str(beside / "seed")),
+        ],
+        env={**os.environ, "APP_HOME": str(beside)},
+        capture_output=True, text=True, timeout=MAKING_SECONDS, check=False,
+    )  # fmt: skip
+    if done.returncode != 0:
+        raise EvolveFailure("ERR_BATCH", f"no {split} tasks: {done.stderr.strip()[-300:]}")
+    # There whole or not at all, also after a kill.
+    beside.rename(batch)
+    return root

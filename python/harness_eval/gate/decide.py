@@ -32,6 +32,7 @@ from harness_eval.gate.trial import (
     REGRESSION,
     REPAIR,
     SEALED,
+    STEADY,
     more_than_the_part,
 )
 
@@ -174,6 +175,7 @@ def _registration(evidence: Evidence, policy: Policy) -> Check:
         text = "this trial was not registered before its first run"
         return failed("registration", "REJECT_NOT_REGISTERED", text)
     wanted = (
+        ("something else", trial.benefit != STEADY),
         ("another candidate", trial.candidate_id == facts.candidate_id == found.candidate_id),
         ("another part", trial.artifact_id == facts.artifact_id),
         ("another version", trial.candidate_sha256 == facts.candidate_sha256),

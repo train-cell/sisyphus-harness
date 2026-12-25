@@ -95,8 +95,8 @@ ALLOWANCES: Final = (300, 500, 600, 700)
 TRIGGERS: Final = (0.6, 0.7, 0.8, 0.9)
 _SETTING: Final[Mapping[str, Say]] = {
     _ALLOWANCE: (
-        "Keep {new} instead of {old} tokens of how-to rules when a conversation is shortened.",
-        "Κράτα {new} αντί για {old} tokens από τους κανόνες όταν συντομεύεται μια συζήτηση.",
+        "Leave room for {new} instead of {old} tokens of learned rules and how-to lines.",
+        "Άφησε χώρο για {new} αντί για {old} tokens από κανόνες που έχουν μαθευτεί και οδηγίες.",
     ),
     _TRIGGER: (
         "Shorten a conversation when {new:.0%} of the window is full instead of {old:.0%}.",

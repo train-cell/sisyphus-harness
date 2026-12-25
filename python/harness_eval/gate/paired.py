@@ -75,5 +75,16 @@ def chance_of_wins(wins: int, losses: int) -> float:
     return float(ways / 2**tosses)
 
 
+def chance_of_loss(solved: int, tries: int, solved_before: int, tries_before: int) -> float:
+    """How often luck alone gives at most so many solved tries now, when nothing has changed: the
+    exact test of Fisher for one task."""
+    solved_of_all, everything = solved + solved_before, tries + tries_before
+    ways = sum(
+        math.comb(solved_of_all, count) * math.comb(everything - solved_of_all, tries - count)
+        for count in range(max(0, tries - (everything - solved_of_all)), solved + 1)
+    )
+    return float(ways / math.comb(everything, tries))
+
+
 def wins_and_losses(shares: Sequence[Shares]) -> tuple[int, int]:
     return sum(one.gain > 0 for one in shares), sum(one.gain < 0 for one in shares)

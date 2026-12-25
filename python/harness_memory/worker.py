@@ -69,6 +69,7 @@ _FITS: Final[dict[str, Callable[[Any], bool]]] = {
     "list[str]": _is_words,
     "tuple[str, ...]": _is_words,
     "Json": lambda value: isinstance(value, dict),
+    "Json | None": lambda value: value is None or isinstance(value, dict),
 }
 
 

@@ -28,6 +28,7 @@ from harness_dev.repo import (
     has_uncommitted_changes,
 )
 from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, RESULT_FILE
+from harness_dev.second_look import SecondLook, look_again
 from harness_dev.steps import (
     FAILED,
     NOT_APPLICABLE,
@@ -108,7 +109,8 @@ def run_steps(steps: list[Step], context: Context) -> dict[str, tuple[Outcome, f
 
     def execute(step: Step) -> tuple[Outcome, float]:
         started = time.monotonic()
-        (context.log_dir / f"{step.name}.log").unlink(missing_ok=True)
+        for log in (f"{step.name}.log", f"{step.name}.again.log"):
+            (context.log_dir / log).unlink(missing_ok=True)
         try:
             reason = why_skipped(step, context)
             outcome = Outcome(NOT_APPLICABLE, reason) if reason else step.run(context)
@@ -142,7 +144,11 @@ def tree_of(root: Path) -> str:
 
 
 def write_report(
-    context: Context, finished: dict[str, tuple[Outcome, float]], ok: bool, tree: str
+    context: Context,
+    finished: dict[str, tuple[Outcome, float]],
+    ok: bool,
+    tree: str,
+    looks: list[SecondLook],
 ) -> None:
     tests: dict[str, str] = {}
     for outcome, _seconds in finished.values():
@@ -163,6 +169,7 @@ def write_report(
             for name, (outcome, seconds) in finished.items()
         },
         "tests": dict(sorted(tests.items())),
+        "second_look": looks,
     }
     # Escaped text: a test title may hold half a character, which no file encoding can store.
     text = json.dumps(report, indent=1)
@@ -204,13 +211,15 @@ def main(argv: list[str] | None = None) -> int:
     mode = "full" if options.full else "changed" if options.changed else "default"
     changed = changed_files(root) if options.changed else []
     languages = languages_of(changed) if options.changed else set(EVERY)
-    log_dir = report_path(root, mode).parent
-    log_dir.mkdir(parents=True, exist_ok=True)
-    context = Context(root, mode, languages, changed, log_dir)
     # A run with chosen steps is never the proof of a whole run, whatever its mode.
     label = "partial" if options.only else mode
     if options.only and os.environ.get("HARNESS_NO_NETWORK") == "1":
         label = NO_NETWORK  # `scripts/no-network.sh` says so, and the gates ask for this run.
+    log_dir = report_path(root, label).parent
+    # The landing of a gate runs both. The logs of the full check must still be there afterwards.
+    log_dir = log_dir / NO_NETWORK if label == NO_NETWORK else log_dir
+    log_dir.mkdir(parents=True, exist_ok=True)
+    context = Context(root, mode, languages, changed, log_dir)
     # Whatever happens now, no older report may pass for the result of this run.
     report_path(root, label).unlink(missing_ok=True)
     started, before = time.monotonic(), tree_of(root)
@@ -223,6 +232,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{wall.status:<15}{NETWORK_CLOSED}  {wall.note}")
         steps = steps if wall.status == PASSED else []
     finished |= run_steps(steps, context)
+    looks = look_again(context, finished)
+    for look in looks:
+        step, words = look["step"], "passed" if look["passed"] else "failed again"
+        print(f"second look    {step:<18}{look['file']} {words}")
     if options.full or label == NO_NETWORK:
         same = tree_of(root) == before
         note = "" if same else "files changed while the check ran"
@@ -230,7 +243,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{finished['same-files'][0].status:<15}same-files  {note}")
     failed = [name for name, (outcome, _s) in finished.items() if outcome.status == FAILED]
     context.mode = label
-    write_report(context, finished, not failed, before)
+    write_report(context, finished, not failed, before, looks)
     if options.full and not options.only:
         # The trace reads the report of this very run, so it comes last.
         (log_dir / "trace.log").unlink(missing_ok=True)
@@ -239,7 +252,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{outcome.status:<15}trace  {outcome.note}")
         if outcome.status == FAILED:
             failed.append("trace")
-        write_report(context, finished, not failed, before)
+        write_report(context, finished, not failed, before, looks)
+    for look in looks:
+        for name in look["tests"]:
+            print(f"seen twice: {name}")
     return summary(label, finished, failed, time.monotonic() - started)
 
 

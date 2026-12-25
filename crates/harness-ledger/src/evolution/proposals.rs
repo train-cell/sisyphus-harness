@@ -3,10 +3,11 @@
 //! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
 use crate::budget;
-use crate::codec::{check_id, check_word, enum_of, from_stored, text_of, to_json};
-use crate::error::{LedgerError, Result};
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json, written};
+use crate::error::{LedgerError, Result, is_unreadable};
+use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
-    self, CandidateRecord, CandidateStatus, Evidence, Mode, NewCandidate,
+    self, CandidateRecord, CandidateStatus, Columns, Evidence, Mode, NewCandidate,
 };
 use crate::evolution::contracts::{self, ChangeContract, says_something};
 use crate::evolution::economics::{self, Economics};
@@ -239,7 +240,7 @@ fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
                 new.change_key,
                 new.candidate.mode == Mode::OrganicGrowth
             ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, written(row, 2)?)),
         )
         .optional()?;
     let Some((candidate_id, status, reason)) = known else {
@@ -273,15 +274,55 @@ pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) 
 }
 
 /// Rejects a candidate for good, with the reason that whoever proposes the same again will read. One that nobody can read any more is
-/// rejected too, or its artifact would be closed for ever.
+/// rejected too, or its artifact would be closed for ever. The no of a person is a failure of the change, and so is every no after the gate
+/// has accepted it: from there on something has spoken against it. When the engine gives up on one before, because it cannot pay for the trial
+/// for example, that says nothing about who wrote it.
 pub fn reject_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     reason: &str,
+    is_the_owner: bool,
 ) -> Result<Ended> {
     check_reason(reason)?;
-    end_anyway(ledger, tx, candidate_id, CandidateStatus::Rejected, reason)
+    let to = CandidateStatus::Rejected;
+    let word = word_of_the_gate(tx, candidate_id)?;
+    let before = end_anyway(ledger, tx, candidate_id, to, reason)?;
+    if is_the_owner || word != Word::NoAccept {
+        brake::note_in(ledger, tx, &before, Outcome::Failed)?;
+    }
+    Ok(ended(candidate_id, to, reason))
+}
+
+/// What the newest word of the gate is for whoever ends a change.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum Word {
+    Accept,
+    /// It has said something else, or nothing at all.
+    NoAccept,
+    Unreadable,
+}
+
+fn word_of_the_gate(connection: &Connection, candidate_id: &str) -> Result<Word> {
+    match gate::latest_on(connection, candidate_id) {
+        Err(error) if is_unreadable(&error) => Ok(Word::Unreadable),
+        Err(error) => Err(error),
+        Ok(Some(said)) if said["decision"] == "accept" => Ok(Word::Accept),
+        Ok(_) => Ok(Word::NoAccept),
+    }
+}
+
+fn ended(candidate_id: &str, status: CandidateStatus, reason: &str) -> Ended {
+    Ended {
+        candidate_id: candidate_id.to_owned(),
+        status,
+        reason: reason.to_owned(),
+    }
+}
+
+/// Reads one proposal.
+pub fn get(ledger: &Ledger, candidate_id: &str) -> Result<Proposal> {
+    ledger.read(|connection| load(connection, candidate_id))
 }
 
 /// Makes room for the next change of the artifact when the trial of this one is over for a reason that is not about it: its time is over,
@@ -294,15 +335,26 @@ pub fn lapse_in(
     reason: &str,
 ) -> Result<Ended> {
     check_reason(reason)?;
-    let is_accepted =
-        gate::latest_on(tx, candidate_id)?.is_some_and(|last| last["decision"] == "accept");
+    let has_begun = || -> Result<bool> {
+        let status = candidates::must_have(tx, candidate_id)?.status;
+        Ok(!matches!(
+            status,
+            CandidateStatus::Staged | CandidateStatus::Evaluating
+        ))
+    };
+    let is_accepted = match word_of_the_gate(tx, candidate_id)? {
+        Word::Accept => true,
+        Word::NoAccept => false,
+        // Nobody works with it before its way has begun, so a damaged word keeps no part closed.
+        Word::Unreadable => has_begun()?,
+    };
     if is_accepted {
         return Err(rule("/is_untried", "the gate has accepted this change"));
     }
     let to = CandidateStatus::Undecided;
-    let ended = end_anyway(ledger, tx, candidate_id, to, reason)?;
+    end_anyway(ledger, tx, candidate_id, to, reason)?;
     may_come_again(tx, candidate_id)?;
-    Ok(ended)
+    Ok(ended(candidate_id, to, reason))
 }
 
 /// The new version has begun to run in the trial of this candidate. The runs that show what is usual have only the old one.
@@ -325,7 +377,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-fn check_reason(reason: &str) -> Result<()> {
+pub(super) fn check_reason(reason: &str) -> Result<()> {
     if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",
@@ -335,29 +387,20 @@ fn check_reason(reason: &str) -> Result<()> {
     Ok(())
 }
 
-/// Ends a candidate, also one in whose row something does not read.
-fn end_anyway(
+/// Ends a candidate with this reason, also one in whose row something does not read. The answer is what it was before.
+pub(super) fn end_anyway(
     ledger: &Ledger,
     tx: &Transaction<'_>,
     candidate_id: &str,
     to: CandidateStatus,
     reason: &str,
-) -> Result<Ended> {
-    match end_in(ledger, tx, candidate_id, to, reason, &Evidence::default()) {
-        Err(LedgerError::Corrupt(_)) => {
-            end_unreadable(ledger, tx, candidate_id, to)?;
-            keep_reason(tx, candidate_id, reason)?;
-        }
-        other => other?,
-    }
-    Ok(Ended {
-        candidate_id: candidate_id.to_owned(),
-        status: to,
-        reason: reason.to_owned(),
-    })
+) -> Result<Columns> {
+    let before = candidates::end_in(ledger, tx, candidate_id, to)?;
+    keep_reason(tx, candidate_id, reason)?;
+    Ok(before)
 }
 
-/// Moves a candidate to where it stays, with the reason.
+/// Moves a candidate to where it stays, with the reason and with what speaks for it.
 pub(super) fn end_in(
     ledger: &Ledger,
     tx: &Transaction<'_>,
@@ -370,7 +413,7 @@ pub(super) fn end_in(
     keep_reason(tx, candidate_id, reason)
 }
 
-fn keep_reason(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result<()> {
+pub(super) fn keep_reason(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result<()> {
     tx.execute(
         "UPDATE evolution_candidates SET reason = ?2, is_untried = 0 WHERE candidate_id = ?1",
         [candidate_id, reason],
@@ -378,34 +421,8 @@ fn keep_reason(tx: &Transaction<'_>, candidate_id: &str, reason: &str) -> Result
     Ok(())
 }
 
-/// The same move for a row in which something else does not read. Its state decides as always, when that reads.
-fn end_unreadable(
-    ledger: &Ledger,
-    tx: &Transaction<'_>,
-    candidate_id: &str,
-    to: CandidateStatus,
-) -> Result<()> {
-    let status: String = tx.query_row(
-        "SELECT status FROM evolution_candidates WHERE candidate_id = ?1",
-        [candidate_id],
-        |row| row.get(0),
-    )?;
-    let is_final = enum_of(&status).is_ok_and(|from| !candidates::allowed(from, to));
-    if is_final {
-        return Err(LedgerError::InvalidTransition {
-            from: status,
-            to: text_of(&to)?,
-        });
-    }
-    tx.execute(
-        "UPDATE evolution_candidates SET status = ?3, updated_at = ?2 WHERE candidate_id = ?1",
-        params![candidate_id, ledger.now(), text_of(&to)?],
-    )?;
-    Ok(())
-}
-
 /// One proposal with everything that belongs to it.
-pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
+pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     let candidate = candidates::load(connection, candidate_id)?;
     let missing = |what: &str| LedgerError::Corrupt(format!("{candidate_id} has no {what}"));
     let (trial_id, change_key, authors, reason, is_untried): (
@@ -417,7 +434,7 @@ pub(super) fn load(connection: &Connection, candidate_id: &str) -> Result<Propos
     ) = connection.query_row(
         "SELECT trial_id, change_key, authors_json, reason, is_untried FROM evolution_candidates WHERE candidate_id = ?1",
         [candidate_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, written(row, 3)?, row.get(4)?)),
     )?;
     Ok(Proposal {
         candidate,

@@ -17,20 +17,37 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.observe.record import Json
+from harness_evolve.propose.rank import Amount
 from harness_evolve.propose.used import used_by
 
 SESSION: Final = "evolve-engine"
+# What the engine works on is the program itself. The home of the owner is never a project.
+PROJECT: Final = "harness"
+ROOT: Final = str(Path(__file__).resolve().parents[3])
 # A candidate that did not stay.
 GONE: Final = frozenset({"rejected", "rolled_back", "undecided"})
 # When no record says who has served a task.
 NOBODY: Final = "unknown"
+# The gate has not accepted a candidate, or nobody has moved it since.
+ON_TRIAL: Final = frozenset({"staged", "evaluating"})
 DECIDED: Final = "its candidate did not stay"
+IN_USE: Final = "its change is in use"
 TOO_LATE: Final = "its time is over"
 # A change that nobody could try is no worse for that, so it may be proposed again.
 NOT_TRIED: Final = "nobody has tried it in its time"
 # So begins the case of a lesson. It has one example, and that proves nothing.
 OF_A_LESSON: Final = "lesson-"
+# A person can read and judge lines in words, and nothing else (`harness_ledger`, `brake.rs`).
+TAUGHT: Final = ("prompt_module", "ring_2a")
 LAST_STATES: Final = frozenset({"succeeded", "failed", "cancelled", "budget_exhausted"})
+
+
+def is_taught(candidate: Json) -> bool:
+    """Lines that a person has taught wait only for the yes of that person. Everything else that the
+    learning has made, such as a skill, goes through the gate like every other change."""
+    of_a_lesson = str(candidate["cluster_id"]).startswith(OF_A_LESSON)
+    # Of one that the kernel cannot read there are only the names.
+    return of_a_lesson and (candidate.get("artifact_type"), candidate.get("trust_ring")) == TAUGHT
 
 
 def candidate_of(asks: str) -> str:
@@ -49,10 +66,10 @@ def writes_of(asks: str) -> str:
 def tidy(
     system: KernelClient, app_home: Path, clock: Clock, candidates: Callable[[], Iterable[Json]]
 ) -> list[str]:
-    """Ends the trials whose candidate did not stay and those that nobody can finish in time, and
-    gives back the money that they did not use. The owner can reject a candidate whenever they want,
-    and then nobody of ours is there. `candidates` reads all of them, the newest first. Answers with
-    the runs of the trials that still have no candidate.
+    """Ends the trials whose change is in use or did not stay and those that nobody can finish in
+    time, and gives back the money that they did not use. The owner can reject a candidate whenever
+    they want, and then nobody of ours is there. `candidates` reads all of them, the newest first.
+    Answers with the runs of the trials that still have no candidate.
 
     A change whose time is over does not stay open, because no other one could take its turn. Only a
     lesson does: it waits for a person, and a person has time."""
@@ -64,8 +81,9 @@ def tidy(
     for one in candidates():
         candidate = one["candidate"]
         run = waits.pop(candidate["candidate_id"], None)
-        if run is not None and candidate["status"] in GONE:
-            close(system, app_home, run["run_id"], DECIDED)
+        if run is not None and candidate["status"] in (*GONE, "promoted"):
+            why = DECIDED if candidate["status"] in GONE else IN_USE
+            close(system, app_home, run["run_id"], why)
         elif run is not None and is_late(system, clock, run["run_id"]):
             _too_late(system, app_home, candidate, run["run_id"])
         if not waits:
@@ -86,10 +104,18 @@ def is_late(system: KernelClient, clock: Clock, asks: str) -> bool:
 
 def _too_late(system: KernelClient, app_home: Path, candidate: Json, asks: str) -> None:
     name = candidate["candidate_id"]
-    decision = system.call("promotion.decision", {"candidate_id": name})
+    try:
+        decision = system.call("promotion.decision", {"candidate_id": name})
+    except KernelError as problem:
+        if problem.code != "ERR_LEDGER_CORRUPT":
+            raise
+        # Once its way has begun, a person ends it. Until then a damaged word closes no part.
+        if candidate["status"] not in ON_TRIAL:
+            return
+        decision = {"decision": "damaged"}
     if decision is not None and decision["decision"] == "accept":
         return
-    if not candidate["cluster_id"].startswith(OF_A_LESSON):
+    if not is_taught(candidate):
         make_room(system, name, NOT_TRIED if decision is None else TOO_LATE)
     close(system, app_home, asks, TOO_LATE)
 
@@ -156,6 +182,72 @@ def provider_in(contract: Json) -> str:
     """Who is asked in the comparison. A model that writes stands behind it."""
     providers: list[str] = contract["privacy"]["allowed_providers"]
     return providers[0] if providers else NOBODY
+
+
+def make_session(system: KernelClient, session_id: str) -> None:
+    """A job without a person has a conversation of its own, in which nobody speaks."""
+    wish: Json = {
+        "command_id": f"{session_id}.create",
+        "session_id": session_id,
+        "surface": "cron",
+        "mode": "ask",
+        "model_profile": "none",
+        "project_id": PROJECT,
+    }
+    try:
+        system.call("ledger.session_get", {"session_id": session_id})
+    except KernelError as problem:
+        if problem.code != "ERR_NOT_FOUND":
+            raise
+        system.call("ledger.session_create", wish)
+
+
+def submit(
+    system: KernelClient,
+    session_id: str,
+    run_id: str,
+    goal: str,
+    most: Amount,
+    providers: list[str],
+    ends: str,
+    *,
+    above: tuple[str, str] | None = None,
+) -> None:
+    """A run that has money and works with no file. `above` is the run that it belongs to, and the
+    origin that it has."""
+    caps: Json = {"max_tokens": most.tokens}
+    if most.dollars is not None:
+        caps["max_cost_usd"] = most.dollars
+    of_above = {} if above is None else {"parent_run_id": above[0], "origin_id": above[1]}
+    contract: Json = {
+        "run_id": run_id,
+        "session_id": session_id,
+        "project": {
+            "project_id": PROJECT,
+            "root": ROOT,
+            "root_sha256": hashlib.sha256(ROOT.encode()).hexdigest(),
+            "display_name": "harness",
+        },
+        "base_revision": None,
+        "contract_revision": 1,
+        "goal": goal,
+        "acceptance_checks": [
+            {
+                "check_id": "gate",
+                "kind": "person",
+                "description": "the promotion gate decides",
+                "target": "promotion.evaluate",
+                "required": True,
+            }
+        ],
+        "mode": "ask",
+        "editable_scope": [],
+        "tool_classes": [],
+        "privacy": {"local_only": False, "allowed_providers": list(dict.fromkeys(providers))},
+        "caps": caps,
+        "deadline_utc": ends,
+    }
+    system.call("run.submit", {"command_id": f"{run_id}.submit", "contract": contract, **of_above})
 
 
 def run_of(system: KernelClient, run_id: str) -> Json | None:

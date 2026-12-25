@@ -17,7 +17,7 @@ import pytest
 from harness_eval.arena.journal import HEAD
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
 from harness_evolve.propose import Proposal
-from harness_evolve.prove.prover import REGISTERED
+from harness_evolve.prove.told import REGISTERED
 from harness_protocol.client import KernelError
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import a_case, goes_live, held_tokens

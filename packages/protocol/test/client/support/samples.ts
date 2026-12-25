@@ -38,7 +38,7 @@ function contractSample(name: string): unknown {
   return enumSample(name);
 }
 
-/** A value the checker of this description accepts. A `never` description has none. */
+/** A value the checker of this description accepts. */
 export function sample(desc: Desc): unknown {
   switch (desc.t) {
     case "str":
@@ -69,8 +69,6 @@ export function sample(desc: Desc): unknown {
       return Object.fromEntries(
         Object.entries(desc.fields).map(([key, field]) => [key, sample(field)]),
       );
-    case "never":
-      throw new Error("a never description has no sample");
   }
 }
 

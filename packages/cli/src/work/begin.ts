@@ -31,6 +31,8 @@ export interface Job {
   readonly testsBefore?: TestsBefore;
   /** Several agents do it. `null` when they have begun already, and then the record says how. */
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
+  /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
+  readonly parts?: string;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }

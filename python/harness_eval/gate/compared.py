@@ -9,7 +9,7 @@ from typing import Final
 
 from harness_eval.gate.again import at_once, lost_again, second_look
 from harness_eval.gate.decision import Check, failed, left_open, passed, rounded
-from harness_eval.gate.evidence import NOT_DECLARED, Evidence
+from harness_eval.gate.evidence import NOT_DECLARED, Evidence, Runs
 from harness_eval.gate.paired import (
     Shares,
     chance_of_wins,
@@ -65,7 +65,7 @@ class OnOpenTasks:
 
 
 @dataclass(frozen=True, slots=True)
-class _Needed:
+class Needed:
     pairs: int
     families: int
     repetitions: int
@@ -73,14 +73,14 @@ class _Needed:
 
 def on_open_tasks(evidence: Evidence, policy: Policy) -> OnOpenTasks:
     rules = policy.regression
-    needed = _Needed(rules.pairs, rules.families, rules.repetitions)
-    found = _comparison(evidence, policy, REGRESSION)
+    needed = Needed(rules.pairs, rules.families, rules.repetitions)
+    found = comparison(evidence, policy, REGRESSION)
     if isinstance(found, Check):
         return OnOpenTasks(found, replace(found, check="benefit"), replace(found, check="cost"))
     return OnOpenTasks(
         _not_worse(evidence, REGRESSION, found, needed, policy),
         _saving(found, policy.benefit.target),
-        _cost(evidence, REGRESSION, found, rules.most_growth),
+        dearer(evidence, REGRESSION, found, rules.most_growth),
     )
 
 
@@ -89,12 +89,12 @@ def on_private_tasks(evidence: Evidence, policy: Policy) -> Check:
     a repair how many more or fewer are solved. This is where a saving is proven: nobody could
     choose the change by these tasks, and there are enough families of them."""
     rules = policy.private
-    needed = _Needed(rules.pairs, rules.families, rules.repetitions)
-    found = _comparison(evidence, policy, PRIVATE)
+    needed = Needed(rules.pairs, rules.families, rules.repetitions)
+    found = comparison(evidence, policy, PRIVATE)
     if isinstance(found, Check):
         return replace(found, check=PRIVATE, text="the run on unseen tasks cannot be compared")
     not_worse = _not_worse(evidence, PRIVATE, found, needed, policy)
-    checks = [not_worse, _cost(evidence, PRIVATE, found, policy.regression.most_growth)]
+    checks = [not_worse, dearer(evidence, PRIVATE, found, policy.regression.most_growth)]
     value = not_worse.value
     if evidence.trial.benefit != FIX:
         effect = found.ratios[found.primary].per_solved
@@ -203,7 +203,7 @@ def _repair_by_numbers(shares: Sequence[Shares], policy: Policy) -> Check:
     return passed("benefit", "the examples of the weakness go right now", gain, noise)
 
 
-def _comparison(evidence: Evidence, policy: Policy, stage: str) -> Comparison | Check:
+def comparison(evidence: Runs, policy: Policy, stage: str) -> Comparison | Check:
     """The statistics, from the single attempts and the values that the earlier runs show."""
     try:
         plan = evidence.trial.plan(stage, evidence.usual[stage], policy)
@@ -246,18 +246,36 @@ def _protected(evidence: Evidence, name: str, policy: Policy) -> _Protected:
 
 
 def _not_worse(
-    evidence: Evidence, stage: str, found: Comparison, needed: _Needed, policy: Policy
+    evidence: Evidence, stage: str, found: Comparison, needed: Needed, policy: Policy
 ) -> Check:
-    name, margin = "regression", policy.regression.margin
-    points = None if found.success is None else found.success.estimate
-    reasons = {reason.code: reason.text for reason in found.reasons}
     protected = _protected(evidence, stage, policy)
     if protected.lost:
+        points = None if found.success is None else found.success.estimate
         text = f"a protected task is solved less often: {', '.join(protected.lost[:3])}"
-        return failed(name, LOST, text, points)
+        return failed("regression", LOST, text, points)
+    is_hidden = bool(protected.hidden)
+    said = within(found, needed, policy.regression.margin, is_hidden=is_hidden)
+    if said.state != "passed":
+        return said
+    if protected.waiting:
+        text = "a protected task was solved less often, so both versions do it once more: "
+        text += ", ".join(protected.waiting[:3])
+        return left_open(said.check, AGAIN, text, said.value)
+    if protected.cleared:
+        text = f"{said.text}; solved less often once and not again: "
+        return replace(said, text=text + ", ".join(protected.cleared[:3]))
+    return said
+
+
+def within(found: Comparison, needed: Needed, margin: float, *, is_hidden: bool = False) -> Check:
+    """Whether a loss of more than the margin is excluded. `is_hidden`: an incident of ours leaves
+    open whether something is lost."""
+    name = "regression"
+    points = None if found.success is None else found.success.estimate
+    reasons = {reason.code: reason.text for reason in found.reasons}
     if "loss-proven" in reasons:
         return failed(name, WORSE, reasons["loss-proven"], points, -margin)
-    if protected.hidden or "loss-behind-incidents" in reasons:
+    if is_hidden or "loss-behind-incidents" in reasons:
         text = "an incident of ours hides whether something is lost"
         return left_open(name, INCIDENTS, text, points)
     for what, there, least in (
@@ -274,14 +292,7 @@ def _not_worse(
     if "not-worse-proven" not in reasons:
         text = reasons.get("loss-not-excluded", "nothing is proven")
         return left_open(name, UNDECIDED, text, points, -margin)
-    if protected.waiting:
-        text = "a protected task was solved less often, so both versions do it once more: "
-        text += ", ".join(protected.waiting[:3])
-        return left_open(name, AGAIN, text, points)
-    text = reasons["not-worse-proven"]
-    if protected.cleared:
-        text += f"; solved less often once and not again: {', '.join(protected.cleared[:3])}"
-    return passed(name, text, points, -margin)
+    return passed(name, reasons["not-worse-proven"], points, -margin)
 
 
 def _saving(found: Comparison, target: float) -> Check:
@@ -297,7 +308,7 @@ def _saving(found: Comparison, target: float) -> Check:
     return passed("benefit", text, value, target)
 
 
-def _cost(evidence: Evidence, stage: str, found: Comparison, most: float) -> Check:
+def dearer(evidence: Runs, stage: str, found: Comparison, most: float) -> Check:
     """Nothing may become dearer on the side: neither money, nor tokens, nor time. A growth is a no
     when it is proven. A repair saves nothing, so its price has to be known."""
     proven = {
@@ -321,7 +332,7 @@ def _cost(evidence: Evidence, stage: str, found: Comparison, most: float) -> Che
     return passed("cost", "a solved task needs no more than allowed", primary.estimate, most)
 
 
-def _unpriced(evidence: Evidence, stage: str, found: Comparison) -> Metric | None:
+def _unpriced(evidence: Runs, stage: str, found: Comparison) -> Metric | None:
     """What nobody can compare: the tokens, or the money unless the declaration says that nobody
     knows it. An arm that costs nothing at all needs no comparison."""
     problem = found.ratios[Metric.TOKENS].problem

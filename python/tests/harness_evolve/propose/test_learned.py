@@ -4,19 +4,29 @@
 from __future__ import annotations
 
 import json
+from datetime import timedelta
 
 import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.propose import NoProposal, Proposal, propose_learned
 from harness_evolve.propose.learned import LESSONS
 from harness_evolve.propose.operators import Draft
-from harness_evolve.propose.part import RULE, Part
+from harness_evolve.propose.part import RULE, SKILL, Part
 from harness_evolve.propose.stage import stage
 from harness_protocol.canonical import canonical_json
+from harness_protocol.client import KernelError
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import Desk, goes_live, held_tokens, stored
+from tests.harness_evolve.propose.propose_support import (
+    Desk,
+    a_case,
+    goes_live,
+    held_tokens,
+    shown,
+    stored,
+)
 
 NAME = "rule.learned-0123456789abcdef"
+SKILL_NAME = "skill.commit"
 PNPM = "Χρησιμοποίησε `pnpm`, όχι `npm`."
 YARN = "Χρησιμοποίησε `yarn`, όχι `pnpm`."
 ENGLISH = "Use `git log -5`."
@@ -40,6 +50,18 @@ def lesson(line: str, why: str = "nothing_fits", number: int = 0) -> Json:
     }
 
 
+def skill_waits(desk: Desk, version: str = "1.0.0") -> str:
+    """The same line in a skill, as the learning writes it when a request belongs to one."""
+    kept = [lesson(PNPM, "same_kind_of_work")]
+    text = "---\nname: commit\ndescription: Writes a commit.\n---\n# Commit\n"
+    files = {
+        "SKILL.md": f"{text}- Στο project `shop`: {PNPM}\n".encode(),
+        LESSONS: f"{canonical_json({'format': 1, 'lessons': kept})}\n".encode(),
+    }
+    before = Part(SKILL_NAME, SKILL, version, None, {})
+    return stage(desk.system, desk.home, Draft(before, files, "a lesson", 1), "session-gone")
+
+
 def waits(desk: Desk, version: str, text: list[str], kept: list[Json] | str) -> str:
     """A version that the learning could have left in the store."""
     lessons = kept if isinstance(kept, str) else canonical_json({"format": 1, "lessons": kept})
@@ -59,9 +81,9 @@ def free(desk: Desk) -> None:
     )
 
 
-def answers(desk: Desk) -> list[Proposal | NoProposal]:
+def answers(desk: Desk, part: str = NAME) -> list[Proposal | NoProposal]:
     found = propose_learned(desk.proposer(), desk.system, desk.home)
-    return [answer for name, answer in found if name == NAME]
+    return [answer for name, answer in found if name == part]
 
 
 def test_a_lesson_costs_nothing_also_when_its_conversation_is_gone(desk: Desk) -> None:
@@ -141,3 +163,40 @@ def test_lessons_that_cannot_be_read_stop_everything_with_a_name(desk: Desk) -> 
     with pytest.raises(EvolveFailure, match="cannot be read") as failure:
         answers(desk)
     assert failure.value.code == "ERR_LESSONS"
+
+
+def test_a_skill_goes_through_the_gate_also_when_it_holds_a_lesson(desk: Desk) -> None:
+    """A person can judge lines in words. A skill is more than that, so its whole comparison is paid
+    for, no yes brings it into use without the gate, and it does not wait for ever."""
+    free(desk)
+    sha256 = skill_waits(desk)
+    [made] = answers(desk, SKILL_NAME)
+    assert isinstance(made, Proposal), made
+    assert (made.sha256, made.kept["candidate"]["artifact_type"]) == (sha256, "skill")
+    assert made.kept["candidate"]["cluster_id"].startswith("lesson-")
+    assert held_tokens(desk)[0] > 100_000
+    wish: Json = {"candidate_id": made.candidate_id, "candidate_sha256": sha256}
+    with pytest.raises(KernelError) as refused:
+        desk.owner.call("promotion.approve", wish)
+    assert refused.value.code == "ERR_APPROVAL_REQUIRED"
+
+    desk.clock.advance(timedelta(days=60))
+    desk.proposer().propose(a_case(), shown(a_case()))
+    [ended] = [one for one in desk.candidates() if one["candidate"]["artifact_id"] == SKILL_NAME]
+    assert (ended["candidate"]["status"], ended["is_untried"]) == ("undecided", True)
+    # Nobody has said no to it, so it gets another trial.
+    [again] = answers(desk, SKILL_NAME)
+    assert isinstance(again, Proposal), again
+    assert again.sha256 == sha256
+
+
+def test_a_rule_that_waits_for_its_person_costs_nothing_and_stays(desk: Desk) -> None:
+    waits(desk, "1.0.0", [PNPM], [lesson(PNPM)])
+    [made] = answers(desk)
+    assert isinstance(made, Proposal), made
+    desk.clock.advance(timedelta(days=60))
+    desk.proposer().propose(a_case(), shown(a_case()))
+    [kept] = [one for one in desk.candidates() if one["candidate"]["artifact_id"] == NAME]
+    assert kept["candidate"]["status"] == "staged"
+    wish: Json = {"candidate_id": made.candidate_id, "candidate_sha256": made.sha256}
+    assert desk.owner.call("promotion.approve", wish)["status"] == "approved"

@@ -54,7 +54,8 @@
   },
   "sealed": { "families": 10, "repetitions": 3, "looks_per_candidate": 1, "looks_per_batch": 1 },
   "critic": { "most_letters": 60000 },
-  "canary": { "share": 0.2, "sessions": 20 },
+  "shadow": { "sessions": 5, "days": 14 },
+  "canary": { "share": 0.2, "sessions": 20, "looks": 20, "days": 30 },
   "rollback": { "margin": 0.1, "most_growth": 1.1, "level": 0.05 },
-  "drift": { "promotions": 10, "days": 30, "margin": 0.05, "pairs": 500 }
+  "drift": { "promotions": 10, "days": 30, "margin": 0.05, "pairs": 500, "most_lost": 0.05 }
 }

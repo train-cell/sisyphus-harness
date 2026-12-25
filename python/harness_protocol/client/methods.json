@@ -27,6 +27,75 @@
         }
       }
     },
+    "ability.brake": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "BrakeNow"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "everybody": {
+            "t": "object",
+            "fields": {
+              "failed": {
+                "t": "int"
+              },
+              "candidates": {
+                "t": "list",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "holds": {
+                "t": "bool"
+              }
+            }
+          },
+          "models": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "provider_id": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "row": {
+                  "t": "object",
+                  "fields": {
+                    "failed": {
+                      "t": "int"
+                    },
+                    "candidates": {
+                      "t": "list",
+                      "of": {
+                        "t": "str"
+                      }
+                    },
+                    "holds": {
+                      "t": "bool"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "ability.end_exam": {
       "principals": [
         "system"
@@ -325,7 +394,8 @@
               "other_exercises",
               "too_old",
               "damaged",
-              "no_rules"
+              "no_rules",
+              "braked"
             ]
           },
           "text": {
@@ -370,6 +440,12 @@
                   }
                 }
               }
+            }
+          },
+          "failed_in_a_row": {
+            "t": "list",
+            "of": {
+              "t": "str"
             }
           },
           "newest": {
@@ -457,6 +533,28 @@
                       "t": "int"
                     },
                     "lines": {
+                      "t": "int"
+                    }
+                  }
+                },
+                "in_a_row": {
+                  "t": "object",
+                  "fields": {
+                    "model": {
+                      "t": "int"
+                    },
+                    "all": {
+                      "t": "int"
+                    }
+                  }
+                },
+                "daily": {
+                  "t": "object",
+                  "fields": {
+                    "level_1": {
+                      "t": "int"
+                    },
+                    "level_2": {
                       "t": "int"
                     }
                   }
@@ -528,7 +626,8 @@
               "other_exercises",
               "too_old",
               "damaged",
-              "no_rules"
+              "no_rules",
+              "braked"
             ]
           },
           "text": {
@@ -573,6 +672,12 @@
                   }
                 }
               }
+            }
+          },
+          "failed_in_a_row": {
+            "t": "list",
+            "of": {
+              "t": "str"
             }
           },
           "newest": {
@@ -660,6 +765,28 @@
                       "t": "int"
                     },
                     "lines": {
+                      "t": "int"
+                    }
+                  }
+                },
+                "in_a_row": {
+                  "t": "object",
+                  "fields": {
+                    "model": {
+                      "t": "int"
+                    },
+                    "all": {
+                      "t": "int"
+                    }
+                  }
+                },
+                "daily": {
+                  "t": "object",
+                  "fields": {
+                    "level_1": {
+                      "t": "int"
+                    },
+                    "level_2": {
                       "t": "int"
                     }
                   }
@@ -783,6 +910,51 @@
           },
           "kept": {
             "t": "int"
+          }
+        }
+      }
+    },
+    "ability.release_brake": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "BrakeRelease",
+        "result": "BrakeReleased"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "model": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "object",
+                  "fields": {
+                    "provider_id": {
+                      "t": "str"
+                    },
+                    "model_id": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "released": {
+            "t": "bool"
           }
         }
       }
@@ -2798,6 +2970,70 @@
         "name": "BudgetEntry"
       }
     },
+    "guards.set_autopromote": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "AutoPromoteChange",
+        "result": "Switches"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "enabled": {
+              "t": "bool"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "evolution_enabled": {
+            "t": "bool"
+          },
+          "growth_enabled": {
+            "t": "bool"
+          },
+          "fault": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "autopromote": {
+            "t": "object",
+            "fields": {
+              "switched_on": {
+                "t": "bool"
+              },
+              "may_promote": {
+                "t": "bool"
+              },
+              "unsealed": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "fault": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "guards.set_killswitch": {
       "principals": [
         "owner",
@@ -3312,6 +3548,32 @@
           },
           "clients": {
             "t": "int"
+          },
+          "troubles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "detail": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }
@@ -6971,6 +7233,262 @@
         "name": "ModelProfile"
       }
     },
+    "promotion.approve": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ChangeApproval",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "candidate_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
+      }
+    },
     "promotion.ask_critic": {
       "principals": [
         "system"
@@ -7188,6 +7706,128 @@
         }
       }
     },
+    "promotion.drift_check": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "DriftStanding"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "state": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "state_id": {
+                  "t": "str"
+                },
+                "why": {
+                  "t": "enum",
+                  "v": [
+                    "first",
+                    "drift_check",
+                    "owner"
+                  ]
+                },
+                "items": {
+                  "t": "json"
+                },
+                "through": {
+                  "t": "int"
+                },
+                "experiment_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "made_at": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "since": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "changes": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "automatic": {
+                  "t": "int"
+                },
+                "success": {
+                  "t": "num"
+                }
+              }
+            }
+          },
+          "due": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "promotions",
+                "days",
+                "losses"
+              ]
+            }
+          },
+          "compared": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "experiment_id": {
+                  "t": "str"
+                },
+                "verdict": {
+                  "t": "enum",
+                  "v": [
+                    "fine",
+                    "worse",
+                    "undecided"
+                  ]
+                },
+                "code": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                },
+                "difference": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                }
+              }
+            }
+          },
+          "live": {
+            "t": "json"
+          },
+          "live_sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "promotion.evaluate": {
       "principals": [
         "system"
@@ -7283,6 +7923,319 @@
               "is_untried": {
                 "t": "bool"
               }
+            }
+          }
+        }
+      }
+    },
+    "promotion.note_shadow": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ShadowNote",
+        "result": "ShadowSeen"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "run_id": {
+              "t": "str"
+            },
+            "choices": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "what": {
+                    "t": "str"
+                  },
+                  "old_choice": {
+                    "t": "str"
+                  },
+                  "new_choice": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "sessions": {
+            "t": "int"
+          },
+          "choices": {
+            "t": "int"
+          },
+          "different": {
+            "t": "int"
+          },
+          "errors": {
+            "t": "int"
+          }
+        }
+      }
+    },
+    "promotion.promote": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRef",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
             }
           }
         }
@@ -7462,6 +8415,1240 @@
           },
           "reason": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "promotion.roll_back": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "UndoRequest",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "reason": {
+              "t": "str"
+            },
+            "with_later": {
+              "t": "optional",
+              "of": {
+                "t": "bool"
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "promotion.rollout": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "CandidateRef",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "promotion.settle_drift": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 630000,
+      "types": {
+        "params": "DriftSettlement",
+        "result": "DriftSettled"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "experiment_id": {
+              "t": "str"
+            },
+            "state_id": {
+              "t": "str"
+            },
+            "live_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "compared": {
+            "t": "object",
+            "fields": {
+              "experiment_id": {
+                "t": "str"
+              },
+              "verdict": {
+                "t": "enum",
+                "v": [
+                  "fine",
+                  "worse",
+                  "undecided"
+                ]
+              },
+              "code": {
+                "t": "str"
+              },
+              "reason": {
+                "t": "str"
+              },
+              "difference": {
+                "t": "nullable",
+                "of": {
+                  "t": "num"
+                }
+              }
+            }
+          },
+          "state": {
+            "t": "object",
+            "fields": {
+              "state_id": {
+                "t": "str"
+              },
+              "why": {
+                "t": "enum",
+                "v": [
+                  "first",
+                  "drift_check",
+                  "owner"
+                ]
+              },
+              "items": {
+                "t": "json"
+              },
+              "through": {
+                "t": "int"
+              },
+              "experiment_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "made_at": {
+                "t": "str"
+              }
+            }
+          },
+          "restore": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "restore_id": {
+                  "t": "str"
+                },
+                "state_id": {
+                  "t": "str"
+                },
+                "why": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "drift_check"
+                  ]
+                },
+                "parts": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "artifact_id": {
+                        "t": "str"
+                      },
+                      "from_sha256": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "to_sha256": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "left": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "artifact_id": {
+                        "t": "str"
+                      },
+                      "code": {
+                        "t": "str"
+                      },
+                      "detail": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "promotion.start_canary": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRef",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "promotion.start_shadow": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ShadowRequest",
+        "result": "RolloutStory"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            },
+            "pilot_project_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
+      }
+    },
+    "promotion.versions": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "RunRef",
+        "result": "ServedVersions"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "versions": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "artifact_id": {
+                  "t": "str"
+                },
+                "candidate_id": {
+                  "t": "str"
+                },
+                "sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "arm": {
+                  "t": "enum",
+                  "v": [
+                    "old",
+                    "new",
+                    "kept",
+                    "shadow"
+                  ]
+                }
+              }
+            }
           }
         }
       }
@@ -8953,7 +11140,7 @@
       "repeat": "command_id",
       "types": {
         "params": "ArtifactRef",
-        "result": "none"
+        "result": "RolloutStory"
       },
       "params": {
         "t": "command",
@@ -8973,7 +11160,234 @@
         "keeps": false
       },
       "result": {
-        "t": "never"
+        "t": "object",
+        "fields": {
+          "candidate_id": {
+            "t": "str"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
+            "t": "str"
+          },
+          "status": {
+            "t": "contract",
+            "name": "CandidateStatus"
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "way": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "candidate_id": {
+                  "t": "str"
+                },
+                "decided_by": {
+                  "t": "enum",
+                  "v": [
+                    "owner",
+                    "automatic"
+                  ]
+                },
+                "decision_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "level": {
+                  "t": "int"
+                },
+                "pilot_project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "approved_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "shadow_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "canary_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "promoted_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "undo_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "look": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "old": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "new": {
+                        "t": "object",
+                        "fields": {
+                          "sessions": {
+                            "t": "int"
+                          },
+                          "unsolved": {
+                            "t": "int"
+                          },
+                          "refused": {
+                            "t": "int"
+                          },
+                          "with_more_errors": {
+                            "t": "int"
+                          },
+                          "dearer": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "usual_errors": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "usual_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "new_tokens": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "num"
+                        }
+                      },
+                      "safety": {
+                        "t": "list",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "triggers": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "code": {
+                              "t": "str"
+                            },
+                            "old_share": {
+                              "t": "num"
+                            },
+                            "new_share": {
+                              "t": "num"
+                            },
+                            "chance": {
+                              "t": "num"
+                            }
+                          }
+                        }
+                      },
+                      "verdict": {
+                        "t": "enum",
+                        "v": [
+                          "keep",
+                          "roll_back",
+                          "undecided"
+                        ]
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "watched": {
+            "t": "object",
+            "fields": {
+              "sessions": {
+                "t": "int"
+              },
+              "choices": {
+                "t": "int"
+              },
+              "different": {
+                "t": "int"
+              },
+              "errors": {
+                "t": "int"
+              }
+            }
+          },
+          "before_sha256": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "later": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "is_damaged": {
+            "t": "bool"
+          },
+          "waits_for": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "owner",
+                "choices",
+                "sessions"
+              ]
+            }
+          }
+        }
       }
     },
     "store.archive_organ": {
@@ -9155,6 +11569,228 @@
         "name": "ArtifactManifest"
       }
     },
+    "store.keep_good": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "LiveRef",
+        "result": "GoodState"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "live_sha256": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "state_id": {
+            "t": "str"
+          },
+          "why": {
+            "t": "enum",
+            "v": [
+              "first",
+              "drift_check",
+              "owner"
+            ]
+          },
+          "items": {
+            "t": "json"
+          },
+          "through": {
+            "t": "int"
+          },
+          "experiment_id": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "made_at": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "store.last_good": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "LastGood"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "state": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "state_id": {
+                  "t": "str"
+                },
+                "why": {
+                  "t": "enum",
+                  "v": [
+                    "first",
+                    "drift_check",
+                    "owner"
+                  ]
+                },
+                "items": {
+                  "t": "json"
+                },
+                "through": {
+                  "t": "int"
+                },
+                "experiment_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "made_at": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "since": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "changes": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "automatic": {
+                  "t": "int"
+                },
+                "success": {
+                  "t": "num"
+                }
+              }
+            }
+          },
+          "due": {
+            "t": "nullable",
+            "of": {
+              "t": "enum",
+              "v": [
+                "promotions",
+                "days",
+                "losses"
+              ]
+            }
+          },
+          "compared": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "experiment_id": {
+                  "t": "str"
+                },
+                "verdict": {
+                  "t": "enum",
+                  "v": [
+                    "fine",
+                    "worse",
+                    "undecided"
+                  ]
+                },
+                "code": {
+                  "t": "str"
+                },
+                "reason": {
+                  "t": "str"
+                },
+                "difference": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "num"
+                  }
+                }
+              }
+            }
+          },
+          "back": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "parts": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "artifact_id": {
+                        "t": "str"
+                      },
+                      "from_sha256": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      },
+                      "to_sha256": {
+                        "t": "nullable",
+                        "of": {
+                          "t": "str"
+                        }
+                      }
+                    }
+                  }
+                },
+                "left": {
+                  "t": "list",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "artifact_id": {
+                        "t": "str"
+                      },
+                      "code": {
+                        "t": "str"
+                      },
+                      "detail": {
+                        "t": "str"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "live_sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "store.list_artifacts": {
       "principals": [
         "owner",
@@ -9324,6 +11960,87 @@
               "evidence",
               "permanent"
             ]
+          }
+        }
+      }
+    },
+    "store.restore_good": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "StateRef",
+        "result": "RestoreDone"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "state_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "restore_id": {
+            "t": "str"
+          },
+          "state_id": {
+            "t": "str"
+          },
+          "why": {
+            "t": "enum",
+            "v": [
+              "owner",
+              "drift_check"
+            ]
+          },
+          "parts": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "artifact_id": {
+                  "t": "str"
+                },
+                "from_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "to_sha256": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
+          },
+          "left": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "artifact_id": {
+                  "t": "str"
+                },
+                "code": {
+                  "t": "str"
+                },
+                "detail": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }

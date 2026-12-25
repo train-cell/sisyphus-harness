@@ -1,5 +1,5 @@
-//! Change contracts: what a change is expected to fix and risk, its cost and time, and how to undo it. The
-//! result is written once, so the prediction can be compared with what happened (plan §10.1 and Appendix A).
+//! Change contracts: what a change is expected to fix and risk, its cost and time, and how to undo it (plan §10.1 and Appendix A). What it
+//! has really brought is written beside it when it ends (`prediction.rs`).
 
 use crate::blobs;
 use crate::codec::{canonical, check_contract, from_stored, parse_stored, to_json};
@@ -123,22 +123,6 @@ fn check_words(input: &ChangeContract) -> Result<()> {
 pub(super) fn says_something(text: &str) -> bool {
     text.chars().any(|sign| {
         sign.is_alphanumeric() && !matches!(sign, '\u{115f}' | '\u{1160}' | '\u{3164}' | '\u{ffa0}')
-    })
-}
-
-/// Writes the measured result next to the prediction, once. It is a `PredictionResult`.
-pub fn record_result(ledger: &Ledger, candidate_id: &str, result: &Value) -> Result<()> {
-    check_contract("PredictionResult", result)?;
-    ledger.write(|tx| {
-        let changed = tx.execute(
-            "UPDATE change_contracts SET result_json = ?2 WHERE candidate_id = ?1 AND result_json IS NULL",
-            params![candidate_id, canonical(result)],
-        )?;
-        if changed == 1 {
-            return blobs::refer_in(tx, "evidence", candidate_id, [result]);
-        }
-        get_on(tx, candidate_id)?;
-        Err(LedgerError::CommandConflict)
     })
 }
 

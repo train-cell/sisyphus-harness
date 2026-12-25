@@ -256,7 +256,7 @@ def measured_in(
     }
     done = subprocess.run(
         [str(kernel_binary().with_name("exam-probe")), str(home / "state" / "ledger.sqlite")],
-        input=json.dumps(told), capture_output=True, text=True, timeout=60, check=False,
+        input=json.dumps(told), capture_output=True, text=True, timeout=PATIENCE_S, check=False,
     )  # fmt: skip
     assert done.returncode == 0, done.stderr
 

@@ -8,6 +8,7 @@ use super::{Context, act, decode};
 use crate::errors::KernelError;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::organs;
+use harness_ledger::{Space, journal};
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
@@ -70,7 +71,7 @@ struct ArtifactRef {
     sha256: String,
 }
 
-fn artifact_id_of(text: &str) -> Result<&str, KernelError> {
+pub(super) fn artifact_id_of(text: &str) -> Result<&str, KernelError> {
     if is_id(text) {
         Ok(text)
     } else {
@@ -154,26 +155,19 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
             "answer": {"artifact_id": manifest.artifact_id.0, "sha256": manifest.sha256.0},
         }))
     };
-    act(context, "store.stage_candidate", params, plan, || {
-        check_switch(context, &manifest)?;
-        check_candidate(context, &name)?;
-        let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
-        Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
-    })
-}
-
-/// `store.approve_and_promote`: a version becomes live only with the receipt of the promotion gate, which the approval of a person
-/// is a part of. The gate comes with M4.4, so every call is refused here after its parameters are checked. The
-/// switch itself is tested in the store (`harness-store/tests/switch.rs`).
-pub fn approve_and_promote(_context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ArtifactRef = decode(params)?;
-    artifact_id_of(&request.artifact_id)?;
-    sha256_param(&json!({"sha256": request.sha256}))?;
-    Err(KernelError::new(
-        -32005,
-        "ERR_APPROVAL_REQUIRED",
-        "promotion needs the receipt of the promotion gate, which this build does not have (M4.4)",
-    ))
+    act(
+        Space::Normal,
+        context,
+        "store.stage_candidate",
+        params,
+        plan,
+        || {
+            check_switch(context, &manifest)?;
+            check_candidate(context, &name)?;
+            let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
+            Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+        },
+    )
 }
 
 /// `store.rollback`: moves the live pointer back to an earlier version. The store reads no policy flag for it.
@@ -188,6 +182,7 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         // A rollback that the store would refuse is refused here, before an intent is written: the refusal is the
         // store's own, and an intent exists only for a rollback that may run. A repeat finds the stored answer first.
         let promoted = context.app.store.artifacts.check_rollback(id, &digest)?;
+        check_goes_back(context, id, &digest)?;
         // The receipt reports the live version as it was before the switch, which is the promoted one: the switch
         // refuses a live folder that differs from it (`harness-store/tests/switch.rs` pins this receipt).
         let receipt = ArtifactStore::rollback_receipt(id, &planned, &promoted, &promoted);
@@ -199,14 +194,36 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             "answer": serde_json::to_value(&receipt).map_err(|_| KernelError::internal())?,
         }))
     };
-    act(context, "store.rollback", params, plan, || {
-        let receipt = context
-            .app
-            .store
-            .artifacts
-            .rollback_planned(id, &digest, &planned)?;
-        serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
-    })
+    act(
+        Space::Reserve,
+        context,
+        "store.rollback",
+        params,
+        plan,
+        || {
+            // A call without a command has no plan.
+            check_goes_back(context, id, &digest)?;
+            let receipt = context
+                .app
+                .store
+                .artifacts
+                .rollback_planned(id, &digest, &planned)?;
+            serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+        },
+    )
+}
+
+/// Going back needs no gate, so it leads only to a version that came before the live one.
+fn check_goes_back(context: &Context<'_>, id: &str, digest: &str) -> Result<(), KernelError> {
+    let line = journal::line(&context.app.ledger, id)?;
+    if line.iter().any(|one| one.sha256 == digest) {
+        return Ok(());
+    }
+    Err(KernelError::new(
+        -32005,
+        "ERR_APPROVAL_REQUIRED",
+        "this version does not come before the live one, so only the gate brings it into use",
+    ))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -235,6 +252,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     // The archive gives the digest of the live folder's inventory, which is known before the act.
     let plan = || -> Result<Value, KernelError> {
         organs::check_free(&context.app.ledger, id)?;
+        crate::left::give_up(context.app, id)?;
         let digest = context.app.store.artifacts.planned_archive_digest(id)?;
         Ok(json!({
             "kind": "archive",
@@ -243,11 +261,20 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "archived_sha256": digest},
         }))
     };
-    act(context, "store.archive_organ", params, plan, || {
-        organs::check_free(&context.app.ledger, id)?;
-        let digest = context.app.store.artifacts.archive(id)?;
-        Ok(json!({"artifact_id": id, "archived_sha256": digest}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.archive_organ",
+        params,
+        plan,
+        || {
+            organs::check_free(&context.app.ledger, id)?;
+            // A call without a command has no plan.
+            crate::left::give_up(context.app, id)?;
+            let digest = context.app.store.artifacts.archive(id)?;
+            Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+        },
+    )
 }
 
 /// `store.restore_organ`: restores an archived organ to its live folder (system only).
@@ -263,8 +290,15 @@ pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "restored": true},
         }))
     };
-    act(context, "store.restore_organ", params, plan, || {
-        context.app.store.artifacts.restore(id)?;
-        Ok(json!({"artifact_id": id, "restored": true}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.restore_organ",
+        params,
+        plan,
+        || {
+            context.app.store.artifacts.restore(id)?;
+            Ok(json!({"artifact_id": id, "restored": true}))
+        },
+    )
 }

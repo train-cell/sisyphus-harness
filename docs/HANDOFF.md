@@ -73,7 +73,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 ## How to continue
 
 - One chunk: `scripts/worktree.sh M1.4` prepares the folder and the trace file, `scripts/land.sh M1.4`
-  merges it after both reviews, with the full check.
+  merges it after both reviews, with the full check. Several finished ones land as a batch, with one
+  check (`docs/guides/BUILD-AGENTS.md`).
 - One gate: write `docs/trace/gate-M1.md`, then `scripts/gate.py M1`.
 - The whole plan: `scripts/trace.py --all`.
 

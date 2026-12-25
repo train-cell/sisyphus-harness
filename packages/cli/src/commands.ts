@@ -30,6 +30,7 @@ import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
+import { EVOLVING } from "./history/commands.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -79,6 +80,7 @@ export const COMMANDS: readonly Command[] = [
   benchHardware,
   benchModel,
   rollback,
+  ...EVOLVING,
   evalCompare,
   evalExperiment,
   doctor,

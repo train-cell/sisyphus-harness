@@ -7,6 +7,7 @@ trial, and the batches that nobody has seen beside the trials, in the home of th
 
 from __future__ import annotations
 
+import hashlib
 import json
 import re
 from collections.abc import Iterable, Mapping
@@ -30,6 +31,12 @@ PRIVATE_NAME: Final = re.compile(r"private-([1-9][0-9]*)")
 def sealed_name(candidate_id: str) -> str:
     """A sealed batch belongs to one candidate."""
     return f"{SEALED}-{candidate_id}"
+
+
+def drift_name(state_id: str, live_sha256: str) -> str:
+    """The unseen tasks of the comparison of two states belong to these two."""
+    pair = f"{state_id}\n{live_sha256}"
+    return f"drift-{hashlib.sha256(pair.encode()).hexdigest()[:24]}"
 
 
 def batch_in(app_home: Path, split: str, name: str) -> Path:
@@ -78,3 +85,16 @@ def places_of(
         PRIVATE: (batch_in(app_home, PRIVATE, private),),
         SEALED: (batch_in(app_home, SEALED, sealed),),
     }
+
+
+def places_of_states(
+    folder: Path,
+    state_id: str,
+    live: Mapping[str, str],
+    open_suites: tuple[Path, ...] = OPEN_SUITES,
+) -> Mapping[str, tuple[Path, ...]]:
+    """The same for the comparison of two states, which has all of its tasks in one stage. Without
+    unseen ones there are too few families for a yes, and the open ones can still show a loss."""
+    name = drift_name(state_id, canonical_sha256(dict(live)))
+    unseen = batch_in(folder.parents[2], PRIVATE, name)
+    return {REGRESSION: (*open_suites, *((unseen,) if unseen.is_dir() else ()))}

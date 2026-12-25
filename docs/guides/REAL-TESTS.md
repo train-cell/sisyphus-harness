@@ -65,6 +65,23 @@ these by hand:
 - **A program of a stranger:** one fixed program that reads from a data file how it has to behave. A
   test writes no new program, because macOS looks at each new one at its first start.
 
+## When a test fails only sometimes
+
+`scripts/check.sh` runs about 9,000 tests at once. A test that asks how long something takes can be too
+slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
+once more, alone, when everything else has ended (D53). It counts as passed only when every test of the
+file is there again and passes; only one that was skipped at first may be skipped again. A hook that
+fails (`beforeAll`, `afterAll`) is a failure of its file, also when no test failed. Nobody looks again
+when more than three files failed, when a test file did not run, when a program crashed, hung or could
+not be read, when a Python file tried to leave the computer outside of its tests, or when another step
+failed. The run without a network follows the same rule.
+
+Such a pass is never silent. The end of the check says `seen twice: <test>`, the report has it under
+`second_look`, the evidence ledger and the gate name it, and both logs stay
+(`.cache/check/<step>.log` and `<step>.again.log`; the run without a network has its own below
+`.cache/check/no-network/`). A name that comes back is a fault: of the code, or
+of a limit in the test that is too small. Find out which one, and repair that.
+
 ## Counts
 
 Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did

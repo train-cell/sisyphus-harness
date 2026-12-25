@@ -144,9 +144,10 @@ def declare(
         stages[name] = Stage(from_suites(suites), limits, size.repetitions[name], size.seed)
     if seen is None:
         raise GateError(WRONG, "a trial has the open suites")
+    again = size.repetitions.get(PROTECTED)
     protected = stages[REGRESSION].only(lambda task: task.protected)
-    if protected.suites:
-        stages[PROTECTED] = replace(protected, repetitions=size.repetitions[PROTECTED])
+    if protected.suites and again is not None:
+        stages[PROTECTED] = replace(protected, repetitions=again)
     trial = Trial(
         candidate_id=subject.candidate_id,
         artifact_id=subject.artifact_id,
@@ -211,7 +212,7 @@ def run_stage(
             limits,
         )
         name = trial.experiment_id
-        found.append(_run(ground, limited, turns, out, settings, "candidate", name, began))
+        found.append(_run(ground, limited, turns, out, settings, trial.purpose, name, began))
     return tuple(found)
 
 

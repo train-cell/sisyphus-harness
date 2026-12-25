@@ -7,6 +7,8 @@ reproduce  tries the examples of one case with an arm of the arena
 propose    shows the case again and proposes one change for it. Nothing in use changes
 prove      tries a proposed change as the gate asks for it, and says what the gate has decided
 learned    makes proposals of the lessons that a person has taught and that wait
+rollout    asks for the next step of every accepted change: shadow, canary, in use, or back
+drift      compares all live parts together with the last good state, when the kernel says it is due
 
 Both switches are off until the owner switches them on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
@@ -24,7 +26,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
-from harness_eval.usage import load_prices
+from harness_eval.usage import PriceTable, load_prices
 from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
 
@@ -43,15 +45,17 @@ from harness_evolve.propose import (
     rank,
 )
 from harness_evolve.prove import CommandCritic, Prover, Tried
+from harness_evolve.rollout import Drift, Way
 
 # These let others work in the arena.
-TRIES: Final = ("reproduce", "propose", "prove")
+TRIES: Final = ("reproduce", "propose", "prove", "drift")
+OF_A_CASE: Final = ("reproduce", "propose")
 
 
 def _options(arguments: list[str] | None) -> argparse.Namespace:
     options = argparse.ArgumentParser(prog="harness_evolve", description=__doc__)
     commands = options.add_subparsers(dest="command", required=True)
-    for name in ("observe", "cases", "rank", "learned", *TRIES):
+    for name in ("observe", "cases", "rank", "learned", "rollout", *TRIES):
         command = commands.add_parser(name)
         command.add_argument("--app-home", type=Path, required=True)
         if name == "prove":
@@ -62,15 +66,15 @@ def _options(arguments: list[str] | None) -> argparse.Namespace:
                 help="a program, as a JSON list of words, that lets a model look for a reason "
                 "against the change. Without one the change waits, and no unseen task is used up",
             )
-        elif name in TRIES:
+        elif name in OF_A_CASE:
             command.add_argument("--case", required=True)
         if name in TRIES:
             command.add_argument(
                 "--arm",
                 type=Path,
                 required=True,
-                help="one arm, as JSON. For `prove` {part} in its command is the folder with the "
-                "files of one version",
+                help="one arm, as JSON. For `prove` and `drift` {part} in its command is a folder "
+                "that has the files of each part below the name of the part",
             )
             command.add_argument("--allow-live", action="store_true", help="it is a real model")
             command.add_argument("--prices", type=Path)
@@ -113,6 +117,11 @@ def _found(system: KernelClient, given: argparse.Namespace) -> object:
         return [{"artifact_id": artifact_id, **_said(made)} for artifact_id, made in found]
     if given.command == "prove":
         return _proved(system, given)
+    if given.command == "rollout":
+        return [asdict(step) for step in Way(system, given.app_home, clock).go()]
+    if given.command == "drift":
+        tried, prices = _tried(given)
+        return Drift(system, given.app_home, clock, tried, prices=prices).check()
     overview = open_cases(system, clock)
     if given.command == "cases":
         return asdict(overview)
@@ -141,10 +150,14 @@ def _proved(system: KernelClient, given: argparse.Namespace) -> object:
         if not (isinstance(words, list) and words and all(isinstance(one, str) for one in words)):
             raise EvolveFailure("ERR_CRITIC", "the file of the critic is no list of words")
         critic = CommandCritic(words)
-    tried = Tried(_object(given.arm, "ERR_ARM", "the file holds no arm"), given.allow_live)
-    prices = None if given.prices is None else load_prices(given.prices)
+    tried, prices = _tried(given)
     prover = Prover(system, given.app_home, SystemClock(), tried, critic, prices=prices)
     return prover.prove(given.candidate)
+
+
+def _tried(given: argparse.Namespace) -> tuple[Tried, PriceTable | None]:
+    tried = Tried(_object(given.arm, "ERR_ARM", "the file holds no arm"), given.allow_live)
+    return tried, None if given.prices is None else load_prices(given.prices)
 
 
 def _said(made: Proposal | NoProposal) -> dict[str, Any]:

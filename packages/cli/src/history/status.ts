@@ -1,0 +1,125 @@
+/** Whether the harness changes itself now, who was stopped, and what waits for the person. */
+import { randomUUID } from "node:crypto";
+import type { KernelClient, MethodResults } from "@harness/protocol";
+import { facts, type Look, wrapped } from "../show/look.ts";
+import {
+  EVERY_MODEL,
+  EVOLVE_FLAGS,
+  isOn,
+  OBSERVE,
+  PROPOSE,
+  storedFlags,
+  storeFlag,
+} from "../work/flags.ts";
+import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import type { Language } from "./language.ts";
+import { type Words, wordsIn } from "./words.ts";
+
+export interface EvolveStatus {
+  readonly switches: MethodResults["guards.killswitch_status"];
+  /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
+  readonly features: { readonly observe: boolean; readonly propose: boolean };
+  readonly brake: MethodResults["ability.brake"];
+  /** How all changes together compare with the last good state. */
+  readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
+  /** Changes on their way, the newest first. */
+  readonly open: readonly AnyChange[];
+}
+
+/** What the kernel says about a file that was never written. */
+const NOT_THERE = "missing";
+const OPEN = ["staged", "evaluating", "awaiting_approval", "approved", "shadow", "canary"];
+
+export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
+  const [switches, brake, { due, compared }, rows] = await Promise.all([
+    system.call("guards.killswitch_status", {}),
+    system.call("ability.brake", {}),
+    system.call("store.last_good", {}),
+    storedFlags(system),
+  ]);
+  const features = {
+    observe: isOn(OBSERVE, EVERY_MODEL, rows),
+    propose: isOn(PROPOSE, EVERY_MODEL, rows),
+  };
+  const open: AnyChange[] = [];
+  for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
+  return { switches, features, brake, drift: { due, compared }, open };
+}
+
+/**
+ * For a person it is one switch. Below it are the features of the engine and the kill switch of the kernel, which every step asks again. The
+ * kill switch goes off first and on last, so a command that is cut off leaves nothing on that is only half switched.
+ */
+export async function switchAll(owner: KernelClient, on: boolean): Promise<void> {
+  const flags = async () => {
+    const rows = await storedFlags(owner);
+    for (const flag of EVOLVE_FLAGS) {
+      const before = rows.find(
+        ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
+      );
+      if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
+        await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
+    }
+  };
+  const wish = { command_id: randomUUID(), evolution_enabled: on, growth_enabled: on };
+  if (on) await flags();
+  await owner.call("guards.set_killswitch", wish);
+  if (!on) await flags();
+}
+
+export function statusText(
+  { switches, features, brake, drift, open }: EvolveStatus,
+  language: Language,
+  look: Look,
+) {
+  const words = wordsIn(language);
+  const { evolution_enabled, growth_enabled, fault, autopromote } = switches;
+  const said = (isOn: boolean) => (isOn ? words.on : words.off);
+  // Nobody has said anything about them yet: that is a plain off.
+  const isBroken = fault !== null && fault !== NOT_THERE;
+  const held = [
+    ...(brake.everybody.holds ? [words.brakeHolds(words.everybody, brake.everybody.failed)] : []),
+    ...brake.models
+      .filter(({ row }) => row.holds)
+      .map((one) => words.brakeHolds(`${one.provider_id}/${one.model_id}`, one.row.failed)),
+  ];
+  const waits = open.filter((one) => standingOf(one) === "awaiting_approval").length;
+  const title = waits === 0 ? words.changes : `${words.changes} · ${words.waiting(waits)}`;
+  return [
+    facts(
+      [
+        [words.looks, said(features.observe)],
+        [words.engine, isBroken ? words.broken : said(features.propose && evolution_enabled)],
+        [words.growth, isBroken ? words.broken : said(features.propose && growth_enabled)],
+        [words.alone, aloneText(autopromote, words)],
+      ],
+      look.width,
+    ),
+    held.length === 0
+      ? words.brakeFree
+      : [
+          ...held.map((line) => look.warn(wrapped(`! ${line}`, look.width))),
+          look.quiet(wrapped(words.release, look.width)),
+        ].join("\n"),
+    ...(isUnclear(drift) ? [unclearText(words, look)] : []),
+    open.length === 0
+      ? words.noneOpen
+      : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
+  ].join("\n\n");
+}
+
+/** The comparison has given no answer. It is not made a second time, so only the person can say how it goes on. */
+export const isUnclear = ({ due, compared }: EvolveStatus["drift"]): boolean =>
+  due !== null && compared?.verdict === "undecided";
+export const unclearText = (words: Words, look: Look): string =>
+  [
+    look.warn(wrapped(`! ${words.unclear}`, look.width)),
+    wrapped(words.untilThen, look.width),
+    look.quiet(wrapped(words.decide, look.width)),
+  ].join("\n");
+
+const aloneText = (state: EvolveStatus["switches"]["autopromote"], words: Words): string => {
+  if (state.fault !== null && state.fault !== NOT_THERE) return words.broken;
+  if (!state.switched_on) return words.off;
+  return state.may_promote ? words.on : words.needsSeal;
+};

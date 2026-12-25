@@ -72,7 +72,7 @@ describe("what the command line advises", () => {
   it.each([
     [`Follow it with: ${BRAND.command} watch 831cc7039c51`, "Follow it with: /watch 831cc7039c51"],
     [`See: ${BRAND.command} models`, "See: /models"],
-    [`the newest: ${BRAND.command} history`, "the newest: /runs"],
+    [`the newest: ${BRAND.command} history`, "the newest: /history"],
     [`ask with ${BRAND.command} models find abc`, "ask with /models find abc"],
     [
       "Go into the project, or name it with --project",

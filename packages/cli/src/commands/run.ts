@@ -1,4 +1,6 @@
 /** `run GOAL`: a task from its goal to its receipt (plan H12). The same run can be watched, answered and stopped from any other terminal. */
+import { stat } from "node:fs/promises";
+import { resolve } from "node:path";
 import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
@@ -61,6 +63,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    parts: { type: "string" },
     tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
@@ -83,6 +86,7 @@ ${BUDGET_HELP}
   --session ID        go on with this one
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
+  --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
 ${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
@@ -94,6 +98,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
+  const parts = await partsFolder(given, io.cwd);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const { goal: words, from } = await spelledOut(
@@ -271,6 +276,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
+    ...(parts === null ? {} : { parts }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
   if (atTerminal) output.note(beginText(grant.run.contract, project.branch, look));
@@ -286,6 +292,17 @@ export function preferenceIn(given: Given, usual: Preference = "balanced"): Pref
   if (known === undefined)
     throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
   return known;
+}
+
+async function partsFolder(given: Given, cwd: string): Promise<string | null> {
+  const typed = textOf(given, "parts");
+  if (typed === undefined) return null;
+  const folder = resolve(cwd, typed);
+  // intentionally ignored: whatever the reason is, there is no such folder for us, and that is said
+  const found = await stat(folder).catch(() => null);
+  if (found?.isDirectory() !== true)
+    throw new UsageError(`--parts names a folder, and ${typed} is none`);
+  return folder;
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>
