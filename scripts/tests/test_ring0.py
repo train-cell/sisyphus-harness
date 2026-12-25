@@ -126,14 +126,17 @@ def test_a_link_inside_ring0_is_refused(sandbox_repo: Path) -> None:
 
 def test_every_protected_path_has_a_reviewer() -> None:
     owners = (REPO / ".github/CODEOWNERS").read_text(encoding="utf-8")
-    listed = {line.split()[0] for line in owners.splitlines() if line and line[0] != "#"}
+    lines = [line.split() for line in owners.splitlines() if line and line[0] != "#"]
+    # The last line that fits a file decides. One without a name would take the reviewer away again.
+    assert [line for line in lines if len(line) < 2 or not line[1].startswith("@")] == []
     wanted = set()
     for rule in ring0.patterns(REPO):
         anywhere = rule.startswith("**/")
         name = rule.removeprefix("**/")
         name = name.removesuffix("**") if name.endswith("/**") else name
         wanted.add(name if anywhere else f"/{name}")
-    assert wanted - listed == set()
+    # Who decides about the project needs a reviewer too, and is no part of Ring 0.
+    assert {line[0] for line in lines} == wanted | {"/GOVERNANCE.md"}
 
 
 def test_the_python_part_refuses_to_seal_without_a_person(sandbox_repo: Path) -> None:
