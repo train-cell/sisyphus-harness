@@ -41,7 +41,7 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
     source: CORE,
     toolClass: "shell",
     changes: true,
-    description: `Runs a shell command in a sandbox: no network, no home folder, writing only where this run may. For search use rg, for a list ls. Ends after ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most). With background set to true it starts a job that goes on after this turn (${BACKGROUND_SECONDS / 60} minutes unless seconds says more, ${BACKGROUND_MOST_SECONDS} at most); the job tool lists, reads and stops it.`,
+    description: `Runs a shell command in a sandbox: no network, no home folder, writing only where this run may. For search use rg, for a list ls. Ends after ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most). With background set to true it starts a job that goes on after this turn and ends with its run (${BACKGROUND_SECONDS / 60} minutes unless seconds says more, ${BACKGROUND_MOST_SECONDS} at most); the job tool lists, reads and stops it.`,
     parameters: {
       type: "object",
       properties: {

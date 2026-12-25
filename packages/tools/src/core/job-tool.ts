@@ -72,7 +72,11 @@ export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
           if (action === "read") {
             const offset = typeof values.offset === "number" ? values.offset : 0;
             const output = await kernel.jobRead(String(jobId), offset, limit);
-            const piece = wholePiece(Buffer.from(output.data_hex, "hex"), limit);
+            const piece = wholePiece(
+              Buffer.from(output.data_hex, "hex"),
+              limit,
+              output.job.state === "running",
+            );
             const from = output.offset + piece.from;
             const next = output.offset + piece.to;
             const head = `[job ${output.job.job_id} ${output.job.state}, bytes ${from}-${next} of ${output.total}]`;

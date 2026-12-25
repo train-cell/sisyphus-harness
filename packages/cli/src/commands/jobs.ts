@@ -58,7 +58,11 @@ export const jobsRead: Command = {
     const owner = await kernel.owner();
     const read = await owner.call("jobs.read", { job_id, offset, limit });
     // Whole letters at both ends: the text says where it begins and where the next read begins, so that nothing is read twice.
-    const piece = wholePiece(Buffer.from(read.data_hex, "hex"), limit);
+    const piece = wholePiece(
+      Buffer.from(read.data_hex, "hex"),
+      limit,
+      read.job.state === "running",
+    );
     const from = read.offset + piece.from;
     const next = read.offset + piece.to;
     const value = {

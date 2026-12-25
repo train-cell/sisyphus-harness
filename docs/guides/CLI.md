@@ -67,7 +67,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
-| `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session |
+| `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. `rewind rewind:ID` undoes a rewind. It is refused while a run of the project is open |
