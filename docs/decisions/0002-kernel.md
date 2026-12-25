@@ -438,13 +438,16 @@ Appendix A has the table `organ_metrics`, and Appendix B no method that reads or
   the last use, and the version that is installed. A curator calls it.
 - **`ledger.organ_accounts`** (owner, system) lists the accounts, a page at a time.
 - **`ledger.pin_organ`** (owner) pins an organ or lets it go. `record_organ` has no member for it, so no curator can take a pin away.
-- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment.
+- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment, and how many runs had it at hand without
+  a need for it. Only with the second number can somebody say that nobody needs it.
 
 Rules:
 
 - **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
-  organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
-  a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
+  organ, whoever asks. Without a pin the kernel archives for the owner, with every switch off too. For the system it holds the gate of the
+  ring itself (plan H3): only a version of `ring_2a` (else `ERR_APPROVAL_REQUIRED`), only while evolution runs (`ERR_EVOLUTION_OFF`) and
+  the owner lets automatic changes through in a sealed checkout (`ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`), and never a part that
+  somebody has edited (`ERR_HUMAN_DRIFT_DETECTED`). Bringing a part back asks for none of this.
 - **What counts as use.** The worker says it with the receipt (`run.finish`, below), and the observer writes it into the event of the task
   (`task_done` or `task_fail`): `metadata.organs` is `{"used": [{"part_id", "tokens"}], "offered": [], "wrong": [], "missed": []}`. `tokens`
   is what the part added to the prompt, null when nobody counted it. `offered` are the parts that the task could have worked with and did

@@ -6,10 +6,13 @@ use super::records::Listing;
 use super::store::sha256_param;
 use super::{Context, act, decode};
 use crate::errors::KernelError;
+use crate::session::Principal;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::organs;
 use harness_ledger::{Space, journal};
-use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
+use harness_protocol::contracts_generated::artifact_generated::{
+    ArtifactManifest, OriginKind, TrustRing,
+};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
 use harness_store::{ArtifactStore, ErrorCode, OrganState, StoreError};
@@ -252,6 +255,36 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     }))
 }
 
+/// The harness puts away by itself only what is text, only while the owner lets such changes go through, and nothing that somebody has
+/// edited (plan H3, the gate of Ring 2A). The owner may always.
+fn may_put_away(context: &Context<'_>, id: &str) -> Result<(), KernelError> {
+    if *context.principal == Principal::Owner {
+        return Ok(());
+    }
+    let (guards, artifacts) = (&context.app.guards, &context.app.store.artifacts);
+    guards.kill_switch.allows(Part::Evolution)?;
+    let Some(live) = artifacts.current(id)? else {
+        // Nothing is live, and the store has its own word for that.
+        return Ok(());
+    };
+    if artifacts.get_manifest(id, &live)?.ring != TrustRing::Ring2a {
+        return Err(KernelError::new(
+            -32005,
+            "ERR_APPROVAL_REQUIRED",
+            "this part runs, so only the owner puts it away",
+        ));
+    }
+    guards.auto_promote.allows()?;
+    if artifacts.check_drift(id)?.drifted {
+        return Err(StoreError::new(
+            ErrorCode::HumanDriftDetected,
+            "somebody has edited this part, so only the owner puts it away",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// `store.archive_organ`: puts an organ away with every byte it has. What the owner pinned stays.
 pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
@@ -259,6 +292,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     // The archive gives the digest of the live folder's inventory, which is known before the act.
     let plan = || -> Result<Value, KernelError> {
         organs::check_free(&context.app.ledger, id)?;
+        may_put_away(context, id)?;
         crate::left::give_up(context.app, id)?;
         let digest = context.app.store.artifacts.planned_archive_digest(id)?;
         Ok(json!({
@@ -277,6 +311,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         || {
             organs::check_free(&context.app.ledger, id)?;
             // A call without a command has no plan.
+            may_put_away(context, id)?;
             crate::left::give_up(context.app, id)?;
             let digest = context.app.store.artifacts.archive(id)?;
             Ok(json!({"artifact_id": id, "archived_sha256": digest}))

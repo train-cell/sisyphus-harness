@@ -25,6 +25,7 @@ from tests.harness_protocol.client_support import (
     kill_kernel,
     make_home,
     remove_homes,
+    sealed_kernel,
     start_kernel,
 )
 
@@ -75,7 +76,7 @@ def _start(home: Path) -> subprocess.Popen[bytes]:
             (machine / name).write_text(text)
     os.environ["HARNESS_SENSORS"] = str(machine)
     try:
-        return start_kernel(home)
+        return start_kernel(home, program=sealed_kernel())
     finally:
         del os.environ["HARNESS_SENSORS"]
 
@@ -112,6 +113,12 @@ class Lab:
         while self._status()["machine"]["battery_percent"] != percent:
             assert time.monotonic() < until, "the kernel never saw the battery"
             time.sleep(0.05)
+
+    def automatic(self, on: bool = True) -> None:
+        """The owner turns automatic changes on or off. Ring 0 of this kernel is sealed."""
+        wish: JsonObject = {"evolution_enabled": True, "growth_enabled": True}
+        self.owner.call("guards.set_killswitch", wish)
+        self.owner.call("guards.set_autopromote", {"enabled": on})
 
     def _status(self) -> Any:
         return self.system.call("kernel.resource_status", {})

@@ -183,7 +183,7 @@ fn the_artifact_and_organ_lists_page_with_a_limit_and_a_cursor() {
     );
     let none = owner.call("store.list_organs", json!({}));
     assert_eq!(none["result"]["items"], json!([]), "{none}");
-    let archived = system.call("store.archive_organ", json!({"artifact_id": "tool-a"}));
+    let archived = owner.call("store.archive_organ", json!({"artifact_id": "tool-a"}));
     assert!(archived.get("result").is_some(), "archived: {archived}");
     let organs = owner.call("store.list_organs", json!({}));
     assert_eq!(organs["result"]["items"], json!(["tool-a"]), "{organs}");
@@ -255,7 +255,7 @@ fn only_the_owner_turns_a_part_off_and_on() {
     }
     let on = owner.call("store.enable_organ", tool.clone());
     assert_eq!(on["result"]["restored"], json!(true), "{on}");
-    let archived = system.call("store.archive_organ", tool);
+    let archived = owner.call("store.archive_organ", tool);
     assert!(archived.get("result").is_some(), "{archived}");
     let organs = owner.call("store.list_organs", json!({}));
     assert_eq!(
