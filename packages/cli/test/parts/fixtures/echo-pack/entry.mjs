@@ -28,7 +28,9 @@ export async function run(input) {
     throw refuse("ERR_TEXT");
   if (args.text === "which") return { version: VERSION };
   if (args.text === "wait") {
-    await new Promise((done) => setTimeout(done, 4_000));
+    // Eight seconds, under the wall limit of a tool pack (ten: WALL_MS in packages/cli/src/parts/toolpacks.ts): the tests of a run that waits make
+    // their change in that time.
+    await new Promise((done) => setTimeout(done, 8_000));
     return { echo: args.text };
   }
   if (args.text === "inside") return { ok: false, echo: args.text };

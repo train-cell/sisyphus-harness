@@ -6,7 +6,6 @@
  * by the kernel's own function (`Changes`): it stands in for a whole trial of the arena, some two thousand attempts. Everything after the
  * word is the kernel's own work.
  */
-import { execFileSync } from "node:child_process";
 import { chmodSync, readdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -91,12 +90,16 @@ async function run(goal: string, turns: unknown[], mode = "ask") {
   return { done, requests, runId };
 }
 
-/** Whether a program of a part is at work now: its command line names its entry file, which the kernel runs in the part's folder. */
-async function atWork(): Promise<boolean> {
+/**
+ * Whether the call of the tool that waits is in flight: the model has been sent its third request, and its answer is that call. The model
+ * is sent the answer of the call only after the call has ended, so until a fourth request the run is open and the call has not ended.
+ */
+async function callInFlight(server: {
+  player: { requests: readonly unknown[] };
+}): Promise<boolean> {
   const until = Date.now() + 30_000;
   while (Date.now() < until) {
-    const listing = execFileSync("/bin/ps", ["-Ao", "args="], { encoding: "utf8" });
-    if (listing.split("\n").some((line) => line.includes("entry.mjs"))) return true;
+    if (server.player.requests.length >= 3) return true;
     await new Promise((done) => setTimeout(done, 50));
   }
   return false;
@@ -208,7 +211,7 @@ describe("a tool pack in use, called by the model through tool_search", () => {
     const turns = [...callWith("wait", "w"), ...callWith("which", "y"), says(text("Τέλος."))];
     const server = await shop.modelSays(turns);
     const started = shop.cli(["run", "Περίμενε", "-m", "ask", "--json"]);
-    const working = await atWork();
+    const working = await callInFlight(server);
     const attempt = await changes.tried("echo-pack-2", PACK, v2(), TOOL_PACK).then(
       () => "accepted",
       (error: unknown) => String(error),
@@ -235,7 +238,7 @@ describe("a tool pack in use, called by the model through tool_search", () => {
       says(text("Τέλος.")),
     ]);
     const started = shop.cli(["run", "Κράτα το", "-m", "ask", "--json"]);
-    const working = await atWork();
+    const working = await callInFlight(server);
     if (working) await shop.at.owner.call("store.archive_organ", { artifact_id: PACK });
     const done = await started;
     expect(done.exit, done.out + done.err).toBe(0);
