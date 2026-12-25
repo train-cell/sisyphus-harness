@@ -25,6 +25,8 @@ from harness_memory.vault.index import Index, Json
 from harness_memory.vault.sync import Known, Problem, Sync
 
 _NAME_LETTERS: Final = 60
+# The origin of what a person has said. The kernel lets two conversations confirm nothing else.
+_PERSON: Final = "user"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -37,7 +39,7 @@ class Claim:
     body: str
     about: str = ""
     tags: tuple[str, ...] = ()
-    origin: str = "user"
+    origin: str = _PERSON
     revision: str = ""
     evidence: tuple[str, ...] = ()
     confidence: float | None = None
@@ -137,13 +139,14 @@ class Vault:
     # Remember
 
     def remember(self, claim: Claim, *, session: str = "") -> Remembered:
-        """Keeps a claim. A claim that is there already gets the session as another observation."""
+        """Keeps a claim. A claim that is there already gets the session as another observation, when
+        a person has said it there. A model that repeats it has observed nothing."""
         with self.fresh():
             known = self._same(claim)
             is_new = known is None
             if known is None:
                 known = self._write(claim, session)
-            elif session:
+            elif session and claim.origin == _PERSON:
                 self._observe(known, session)
             return self._settled(known.note_id, is_new=is_new)
 
@@ -353,7 +356,7 @@ class Vault:
             lacks = {
                 "id": f"note-{secrets.token_hex(12)}",
                 "project": project,
-                "origin": "user",
+                "origin": _PERSON,
                 "valid_from": times.text_of(datetime.now(UTC)),
             }
             missing: dict[str, header.Value | bool | float | None] = {
