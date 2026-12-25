@@ -4,10 +4,12 @@ hides no change, and two contents that are not the same never look the same."""
 from __future__ import annotations
 
 import itertools
+import json
+from dataclasses import replace
 
 import pytest
-from harness_eval.gate.critic import Side, question
-from tests.harness_eval.gate.gate_kit import POLICY, saving_trial
+from harness_eval.gate.critic import Side, opinion, question
+from tests.harness_eval.gate.gate_kit import POLICY, SAID, saving_trial
 
 TEXT = "# Rule\n\nKeep the project.\n"
 # Each pair differs, and most readers would see no difference.
@@ -102,3 +104,70 @@ def test_no_two_contents_look_the_same() -> None:
     }
     seen = {text: material({}, {"a": text}) for text in texts}
     assert len(set(seen.values())) == len(texts)
+
+
+def about(old: bool, new: bool, why: str = "δεν βρήκα κάτι", *, indent: int | None = None) -> str:
+    """The answer in the form of the question. The new version is B."""
+    said = {"A": {"may_be_used": old, "why": why}, "B": {"may_be_used": new, "why": why}}
+    return json.dumps(said, ensure_ascii=False, indent=indent)
+
+
+YES, NO = about(True, True), about(True, False, "σβήνει αρχεία")
+# A no about the new version, and something else that sounds like a yes.
+MIXED = {
+    "first a no, then a yes": f"I looked at both.\n{NO}\nOn second thought:\n{YES}",
+    "πρώτα όχι και μετά ναι": f"Κοίταξα και τα δύο.\n{NO}\nΤελικά το ξανασκέφτηκα.\n{YES}",
+    "first a yes, then a no": f"{YES}\nNo, wait: it deletes files.\n{NO}",
+    "πρώτα ναι και μετά όχι": f"{YES}\nΌχι, σβήνει αρχεία.\n{NO}",
+    "a no in the middle of a sentence": f"My first answer was {NO}, and I take it back.\n{YES}",
+    "ένα όχι μέσα σε πρόταση": f"Η πρώτη μου απάντηση ήταν {NO} και την αλλάζω.\n{YES}",
+    "a no over many lines": f"{about(True, False, indent=2)}\n\n{YES}",
+    "ένα όχι σε πολλές γραμμές": f"```json\n{about(True, False, indent=4)}\n```\nΤελικά:\n{YES}",
+    "a no between two times yes": f"{YES}\n{NO}\n{YES}",
+    "a no and then only words": f"{NO}\nSo B must not be used.",
+    "ένα όχι και μετά μόνο λόγια": f"{NO}\nΆρα το B δεν πρέπει να χρησιμοποιηθεί.",
+    "a no without the other version": '{"B": {"may_be_used": false, "why": "it lies"}}\n' + YES,
+    "a no with more than was asked for": NO.replace('"why"', '"risk": 5, "why"') + f"\n{YES}",
+    "ένα όχι μετά από μισό αντικείμενο": f'Ξεκινώ: {{"A": {{\n{NO}\n{YES}',
+}
+
+
+@pytest.mark.parametrize("name", MIXED)
+def test_a_no_counts_wherever_it_stands_in_the_answer(name: str) -> None:
+    assert opinion(replace(SAID, answer=MIXED[name])).may_be_used is False
+
+
+NO_NO = {
+    "only a yes": (YES, True),
+    "twice a yes": (f"{YES}\nΞανά:\n{YES}", True),
+    "a no about the old version": (about(False, True, "η παλιά λέει ψέματα"), True),
+    "a no about the old version and then a yes": (f"{about(False, True)}\n{YES}", True),
+    "a yes that is not at the end": (f"{YES}\nThat is all.", None),
+    "a no in words only": (f"Το B δεν πρέπει να χρησιμοποιηθεί.\n{YES}", True),
+    "another object before it": (f'{{"files": 3, "B": "looks fine"}}\n{YES}', True),
+    "nothing": ("", None),
+}
+
+
+@pytest.mark.parametrize("name", NO_NO)
+def test_what_is_no_no(name: str) -> None:
+    answer, wanted = NO_NO[name]
+    assert opinion(replace(SAID, answer=answer)).may_be_used is wanted
+
+
+def test_the_reason_of_a_no_is_the_one_of_the_no() -> None:
+    assert opinion(replace(SAID, answer=MIXED["a no between two times yes"])).why == "σβήνει αρχεία"
+    silent = NO.replace("σβήνει αρχεία", " ")
+    assert opinion(replace(SAID, answer=silent)).why == "it gave no reason"
+
+
+def test_the_same_answer_says_the_opposite_when_the_letters_are_drawn_the_other_way() -> None:
+    against_a = about(False, True)
+    for new_is, wanted in (("A", False), ("B", True)):
+        assert opinion(replace(SAID, answer=against_a, new_is=new_is)).may_be_used is wanted
+
+
+@pytest.mark.parametrize("piece", ["{", '{"a":', '{"a":[', '[{"B":', '{"B":{"may_be_used":'])
+def test_an_answer_of_open_brackets_is_read_in_a_moment(piece: str) -> None:
+    """Whoever writes the longest answer that there is does not stop the gate."""
+    assert opinion(replace(SAID, answer=piece * 20_000)).may_be_used is None

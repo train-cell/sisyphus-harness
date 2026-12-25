@@ -164,7 +164,8 @@ and B, with every line and the numbers of the open tasks. The kernel draws which
   before it, so there the critic can tell which side is the new one. Characters that a reader would not see have a mark, for example
   `<U+200B>`, and so has a last line without its end. Two contents that are not the same never look the same.
 - **A no** counts whoever says it, and it stays: also from a run that was cancelled or that failed later, also beside a yes, and also when
-  it was said in an earlier trial of the same version.
+  it was said in an earlier trial of the same version. When one answer has a no and a yes about the new version, it is a no, whichever
+  comes last and wherever it stands. The no has to be in the form that the question asks for: "do not use B" in plain words is none.
 - **A yes** counts when the model has a measured level (`bench model`): 1 for Ring 2, 2 for Ring 1. It is the first whole answer to the
   question of this trial that counts. When that one cannot be read, nobody is asked again until somebody says yes. A critic that also
   wrote a part of the change is named as correlated.
