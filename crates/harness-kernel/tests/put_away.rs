@@ -77,3 +77,30 @@ fn what_runs_and_what_somebody_has_edited_needs_the_owner() {
     );
     ok(&mut lab.owner, AWAY, script);
 }
+
+/// Nobody but the owner changes `SOUL.md` (plan H3, `proposed.rs`), so nobody else puts it away. What has no version in use waits for its
+/// owner, or a person has laid it there: the gate has not seen it, whatever its ring is.
+#[test]
+fn the_soul_and_what_is_not_in_use_need_the_owner() {
+    let mut lab = Lab::new();
+    let version = lab.stage_as("soul", "soul_module", "ring_2a", "Μίλα απλά.");
+    lab.kernel.stop();
+    promote(&lab.home, "soul", &version);
+    lab.again(&[]);
+    lab.stage_as("tool.waits", "hook", "ring_2b", "Μετράει λέξεις.");
+    lab.stage_as("rule.mine", "prompt_module", "ring_2a", "Κράτα το έργο.");
+    let mine = lab.home.path().join("store/artifacts/rule.mine/live");
+    std::fs::create_dir_all(&mine).unwrap();
+    std::fs::write(mine.join("RULE.md"), "Δικό μου κείμενο.").unwrap();
+    for id in ["soul", "tool.waits", "rule.mine"] {
+        let one = json!({"artifact_id": id});
+        assert_eq!(
+            refused(&mut lab.system, AWAY, one.clone()),
+            "ERR_APPROVAL_REQUIRED",
+            "{id}"
+        );
+        ok(&mut lab.owner, AWAY, one);
+    }
+    let nobody = json!({"artifact_id": "rule.nobody"});
+    assert_eq!(refused(&mut lab.system, AWAY, nobody), "ERR_NOT_FOUND");
+}

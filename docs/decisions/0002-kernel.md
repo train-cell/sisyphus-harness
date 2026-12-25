@@ -445,9 +445,10 @@ Rules:
 
 - **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
   organ, whoever asks. Without a pin the kernel archives for the owner, with every switch off too. For the system it holds the gate of the
-  ring itself (plan H3): only a version of `ring_2a` (else `ERR_APPROVAL_REQUIRED`), only while evolution runs (`ERR_EVOLUTION_OFF`) and
-  the owner lets automatic changes through in a sealed checkout (`ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`), and never a part that
-  somebody has edited (`ERR_HUMAN_DRIFT_DETECTED`). Bringing a part back asks for none of this.
+  ring itself (plan H3): only a version of `ring_2a` that is in use and is not `SOUL.md` (else `ERR_APPROVAL_REQUIRED`), only while
+  evolution runs (`ERR_EVOLUTION_OFF`) and the owner lets automatic changes through in a sealed checkout (`ERR_AUTOPROMOTE_OFF`,
+  `ERR_RING0_UNSEALED`), and never a part that somebody has edited (`ERR_HUMAN_DRIFT_DETECTED`). Bringing a part back asks for none of
+  this.
 - **What counts as use.** The worker says it with the receipt (`run.finish`, below), and the observer writes it into the event of the task
   (`task_done` or `task_fail`): `metadata.organs` is `{"used": [{"part_id", "tokens"}], "offered": [], "wrong": [], "missed": []}`. `tokens`
   is what the part added to the prompt, null when nobody counted it. `offered` are the parts that the task could have worked with and did

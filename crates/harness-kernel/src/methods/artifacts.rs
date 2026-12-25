@@ -11,7 +11,7 @@ use harness_guards::killswitch::Part;
 use harness_ledger::evolution::organs;
 use harness_ledger::{Space, journal};
 use harness_protocol::contracts_generated::artifact_generated::{
-    ArtifactManifest, OriginKind, TrustRing,
+    ArtifactKind, ArtifactManifest, OriginKind, TrustRing,
 };
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
@@ -255,24 +255,32 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     }))
 }
 
-/// The harness puts away by itself only what is text, only while the owner lets such changes go through, and nothing that somebody has
-/// edited (plan H3, the gate of Ring 2A). The owner may always.
+/// The harness puts away by itself only a text that is in use, only while the owner lets such changes go through, and nothing that somebody
+/// has edited (plan H3, the gate of Ring 2A). `SOUL.md` is the owner's (see `proposed.rs`). The owner may always.
 fn may_put_away(context: &Context<'_>, id: &str) -> Result<(), KernelError> {
     if *context.principal == Principal::Owner {
         return Ok(());
     }
+    let needs_the_owner =
+        |why: &'static str| Err(KernelError::new(-32005, "ERR_APPROVAL_REQUIRED", why));
     let (guards, artifacts) = (&context.app.guards, &context.app.store.artifacts);
     guards.kill_switch.allows(Part::Evolution)?;
     let Some(live) = artifacts.current(id)? else {
-        // Nothing is live, and the store has its own word for that.
-        return Ok(());
+        return match artifacts.organ_state(id)? {
+            // It waits for its owner, or a person has laid it there. The gate has seen nothing of it.
+            OrganState::Live => {
+                needs_the_owner("no version of this part is in use, so only the owner puts it away")
+            }
+            // Nothing is here or it is away already, and the store has its own words for that.
+            _ => Ok(()),
+        };
     };
-    if artifacts.get_manifest(id, &live)?.ring != TrustRing::Ring2a {
-        return Err(KernelError::new(
-            -32005,
-            "ERR_APPROVAL_REQUIRED",
-            "this part runs, so only the owner puts it away",
-        ));
+    let manifest = artifacts.get_manifest(id, &live)?;
+    if manifest.kind == ArtifactKind::SoulModule {
+        return needs_the_owner("only the owner decides about SOUL.md");
+    }
+    if manifest.ring != TrustRing::Ring2a {
+        return needs_the_owner("this part runs, so only the owner puts it away");
     }
     guards.auto_promote.allows()?;
     if artifacts.check_drift(id)?.drifted {
