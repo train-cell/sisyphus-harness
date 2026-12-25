@@ -129,6 +129,7 @@ async function bytesOf(absolute: string): Promise<Buffer | null> {
       parts.push(chunk.subarray(0, bytesRead));
     }
     // The name still points at the file that was read.
+    // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
     const after = await stat(absolute).catch(() => null);
     if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
     return Buffer.concat(parts);
@@ -159,6 +160,7 @@ async function listedIn(absolute: string): Promise<Dirent[]> {
     const listed = await readdir(absolute, { withFileTypes: true }).catch(() => {
       throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
     });
+    // intentionally ignored: a name that is gone now is refused below as changed, which is the same answer
     const after = await stat(absolute).catch(() => null);
     if (after === null || after.dev !== held.dev || after.ino !== held.ino) throw changed();
     return listed;
