@@ -19,10 +19,13 @@ from harness_evolve.observe.record import Json
 # no place of their own.
 REFUSALS: Final[Mapping[str, str]] = {
     "ERR_BUSY": "{0} works at the overlay now",
+    "ERR_BUSY_HOME": "another home of the harness changes the files of this checkout now",
     "ERR_HUMAN_DRIFT": "written meanwhile by somebody, so nothing else was changed: {all}",
     "ERR_HUMAN_DRIFT_OPEN": "not committed yet: {all}",
     "ERR_HUMAN_DRIFT_HALVES": "chosen for the next commit of git in another version than on the "
     "disk: {all}",
+    "ERR_HUMAN_DRIFT_WAY": "nothing has changed. Something that git does not hold stands where new "
+    "files would come: {all}. Move it to another place first",
     "ERR_HUMAN_DRIFT_INDEX": "nothing has changed: meanwhile somebody has chosen other files for "
     "the next commit of git",
     "ERR_STALE_SHOWN": "the checkout stands on another commit than the one that was shown",
@@ -37,6 +40,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "ERR_NOT_FOUND_SOURCE": "there is no {0}",
     "ERR_INVALID_SOURCE": "git cannot read {0}: {1}",
     "ERR_INVALID_SOURCE_NAME": "{0} has more than one state. Choose one with --release: {rest}",
+    "ERR_INVALID_SOURCE_OWN": "{0} stands on your own overlay, and that is no release. Name the "
+    "release with --release. There are: {rest}",
     "ERR_NOT_FOUND_IN_SOURCE": "{0} is not in {1}",
     "ERR_INVALID_SAME": "the overlay stands on {0} already",
     "ERR_INVALID_OLDER": "{0} is older than the release under the overlay. Back to an earlier "
@@ -49,10 +54,18 @@ REFUSALS: Final[Mapping[str, str]] = {
     "are different: {all}",
     "ERR_UPDATE_RED": "nothing has changed. The new version did not pass `{0}`; everything that it "
     "said is in {1}: {rest}",
+    "ERR_UPDATE_RED_TIME": "nothing has changed. `{0}` of the new version was ended after {2} "
+    "minutes, which is as long as it may take; everything that it said is in {1}: {rest}",
+    "ERR_UPDATE_RED_OUTPUT": "nothing has changed. `{0}` of the new version was ended because it "
+    "said more than {2} MB; the beginning of that is in {1}: {rest}",
+    "ERR_UPDATE_RED_DISK": "nothing has changed. `{0}` of the new version was ended because the "
+    "disk is nearly full; everything that it said is in {1}: {rest}",
     "ERR_RECONCILE_LEFT": "nothing has changed. A program still uses {0}, the folder of an "
     "earlier update: end it, and then again. Its number: {rest}",
     "ERR_NOT_FOUND_KEPT": "no earlier state is kept",
     "ERR_INVALID_RELEASE_FILE": "the new state has a name or a kind of file that is refused: {all}",
+    "ERR_INVALID_SPARSE": "git leaves out files of this checkout, and one that is not there cannot "
+    "be exchanged: {all}. First: `git sparse-checkout disable`",
     "ERR_INVALID_CHECKOUT": "the kernel runs out of another folder: {0}",
     "ERR_NOT_FOUND_CHANGE": "no accepted change is called {0}",
     "ERR_NOT_FOUND_IN_OVERLAY": "{0} is not in the overlay",
@@ -84,7 +97,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "ERR_RECONCILE_SWITCH": "{0} is in the checkout: a change of its files was stopped, and it "
     "belongs to another home of the harness. The command `overlay` with that home ends it",
     "ERR_RECONCILE_JOURNAL": "{0} says that a change of the files was stopped, and it is damaged "
-    "or of another checkout. The old files are in git; the new ones in {1}",
+    "or of another checkout. The old files are in git; the new ones in {1}. When `git status` says "
+    "that the files are as you want them, delete both",
     "ERR_RECONCILE_FILE": "{0} could not be put back: {1}. The command `overlay` tries it again",
     "ERR_RECONCILE_INDEX": "the files are the old ones again, and the index of git is not: {0}. "
     "The command `overlay` tries it again",

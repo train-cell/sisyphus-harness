@@ -24,7 +24,11 @@ const files = {
   el: (count: number) => `${count} ${count === 1 ? "αρχείο" : "αρχεία"}`,
 };
 
+/** After a way back the record still says that a change is in use, and the files do not have it any more. */
+const stillInUse = (say: (id: string) => string) => ({ shadow: say, canary: say, promoted: say });
+
 const EN = {
+  stopped: `stopped. How it stands now: ${run} overlay`,
   none: `There is no overlay yet. Your own changes and the ones of the harness that you accept go there: ${run} overlay begin`,
   release: "release",
   branch: "branch",
@@ -34,12 +38,17 @@ const EN = {
   nothingOwn: "none yet",
   isOut: "taken back",
   changed: "not committed",
+  leftOut: "left out by git",
   beside: "unknown to git",
   begun: "begun and not ended in git",
   waits: "Accepted, and not on the overlay:",
   statuses: {
     awaiting_approval: (id: string) => `waits for your yes: ${run} evolve approve ${id}`,
     approved: (id: string) => `has your yes: ${run} overlay take ${id}`,
+    ...stillInUse(
+      (id) =>
+        `the harness has written down that it is in use. To take that back: ${run} undo ${id}`,
+    ),
   } as Readonly<Record<string, (id: string) => string>>,
   busy: (who: string) => `${who} works at the overlay now, so this can be different in a moment.`,
   begin: (release: string) =>
@@ -76,7 +85,7 @@ const EN = {
   filesHere: (paths: readonly string[]) =>
     `Here ${files.en(paths.length)} will change: ${some.en(paths)}`,
   takesLong:
-    "First it is built and checked in a folder of its own. That fetches its libraries from the network, needs some gigabytes and can take hours. You can go on working until then, but not in these files. When a check fails nothing changes here.",
+    "First it is built and checked in a folder of its own. That fetches its libraries from the network, needs some gigabytes and can take hours. Its programs run as you do then and can read and write everything that you can, so say yes only when you trust the place that it comes from. You can go on working until then, but not in these files. When a check fails nothing changes here.",
   keepsOwn: (paths: readonly string[]) =>
     `Your own versions of these protected files would stay, in the place of the ones of the release. They keep the harness from harming you, and nobody but you has looked at them: ${some.en(paths)}`,
   onlyYou: "A person has to decide this at a terminal. --yes is not enough for it.",
@@ -107,6 +116,7 @@ const EN = {
 };
 
 const EL: typeof EN = {
+  stopped: `σταμάτησε. Για να δεις πώς είναι τώρα: ${run} overlay`,
   none: `Δεν υπάρχει ακόμη overlay. Εκεί μπαίνουν οι δικές σου αλλαγές και όσες αλλαγές του harness δέχεσαι: ${run} overlay begin`,
   release: "έκδοση",
   branch: "κλαδί",
@@ -116,12 +126,16 @@ const EL: typeof EN = {
   nothingOwn: "καμία ακόμη",
   isOut: "την πήρες πίσω",
   changed: "χωρίς commit",
+  leftOut: "δεν τα γράφει εδώ το git",
   beside: "άγνωστα στο git",
   begun: "κάτι άρχισε στο git και δεν τελείωσε",
   waits: "Έγιναν δεκτές και δεν είναι στο overlay:",
   statuses: {
     awaiting_approval: (id: string) => `περιμένει το ναι σου: ${run} evolve approve ${id}`,
     approved: (id: string) => `έχει το ναι σου: ${run} overlay take ${id}`,
+    ...stillInUse(
+      (id) => `το harness έχει γράψει ότι είναι σε χρήση. Για να το πάρεις πίσω: ${run} undo ${id}`,
+    ),
   },
   busy: (who: string) =>
     `Τώρα δουλεύει στο overlay άλλη εντολή (${who}), οπότε αυτά μπορεί να αλλάξουν σε λίγο.`,
@@ -161,7 +175,7 @@ const EL: typeof EN = {
   filesHere: (paths: readonly string[]) =>
     `Εδώ θα ${paths.length === 1 ? "αλλάξει" : "αλλάξουν"} ${files.el(paths.length)}: ${some.el(paths)}`,
   takesLong:
-    "Πρώτα χτίζεται και ελέγχεται σε δικό της φάκελο. Κατεβάζει τις βιβλιοθήκες της από το δίκτυο, θέλει μερικά GB και μπορεί να πάρει ώρες. Μέχρι τότε μπορείς να δουλεύεις, αλλά όχι σε αυτά τα αρχεία. Αν αποτύχει ένας έλεγχος, εδώ δεν αλλάζει τίποτα.",
+    "Πρώτα χτίζεται και ελέγχεται σε δικό της φάκελο. Κατεβάζει τις βιβλιοθήκες της από το δίκτυο, θέλει μερικά GB και μπορεί να πάρει ώρες. Τα προγράμματά της τρέχουν τότε με τα δικά σου δικαιώματα: διαβάζουν και γράφουν ό,τι κι εσύ, οπότε πες ναι μόνο αν εμπιστεύεσαι το μέρος από όπου την πήρες. Μέχρι τότε μπορείς να δουλεύεις, αλλά όχι σε αυτά τα αρχεία. Αν αποτύχει ένας έλεγχος, εδώ δεν αλλάζει τίποτα.",
   keepsOwn: (paths: readonly string[]) =>
     `Σε αυτά τα προστατευμένα αρχεία θα μείνει η δική σου εκδοχή, στη θέση εκείνης της έκδοσης. Αυτά σε προστατεύουν από λάθη του harness, και κανείς άλλος δεν έχει δει τη δική σου εκδοχή: ${some.el(paths)}`,
   onlyYou: "Αυτό το αποφασίζει μόνο άνθρωπος σε τερματικό. Το --yes δεν αρκεί.",
@@ -193,6 +207,8 @@ const EL: typeof EN = {
     ERR_INVALID_SOURCE: ([place, why]) => `Το git δεν μπορεί να διαβάσει το ${place}: ${why}`,
     ERR_INVALID_SOURCE_NAME: ([place, ...names]) =>
       `Το ${place} έχει πολλές εκδόσεις. Διάλεξε μία με --release: ${some.el(names)}`,
+    ERR_INVALID_SOURCE_OWN: ([place, ...names]) =>
+      `Το ${place} είναι τώρα στο δικό σου overlay, και αυτό δεν είναι έκδοση. Πες ποια έκδοση θέλεις με --release. Υπάρχουν: ${some.el(names)}`,
     ERR_NOT_FOUND_IN_SOURCE: ([name, place]) => `Το ${name} δεν υπάρχει στο ${place}.`,
     ERR_INVALID_SAME: ([name]) => `Το overlay πατάει ήδη στην έκδοση ${name}.`,
     ERR_INVALID_OLDER: ([name]) =>
@@ -206,15 +222,24 @@ const EL: typeof EN = {
       `Δεν άλλαξε τίποτα. Αυτά τα προστατευμένα αρχεία τα αλλάζει μόνο μια έκδοση, και τα δικά σου διαφέρουν: ${some.el(paths)}`,
     ERR_UPDATE_RED: ([step, folder, ...failed]) =>
       `Δεν άλλαξε τίποτα. Η νέα έκδοση δεν πέρασε το βήμα «${step}». Όλα όσα είπε είναι στο ${folder}. Απέτυχαν: ${some.el(failed)}`,
+    ERR_UPDATE_RED_TIME: ([step, folder, minutes, ...said]) =>
+      `Δεν άλλαξε τίποτα. Το βήμα «${step}» της νέας έκδοσης δεν τελείωσε στα ${minutes} λεπτά που έχει, και σταμάτησε. Όλα όσα είπε είναι στο ${folder}: ${some.el(said)}`,
+    ERR_UPDATE_RED_OUTPUT: ([step, folder, size, ...said]) =>
+      `Δεν άλλαξε τίποτα. Το βήμα «${step}» της νέας έκδοσης έγραψε πάνω από ${size} MB, και σταμάτησε. Η αρχή τους είναι στο ${folder}: ${some.el(said)}`,
+    ERR_UPDATE_RED_DISK: ([step, folder, ...said]) =>
+      `Δεν άλλαξε τίποτα. Το βήμα «${step}» της νέας έκδοσης σταμάτησε, γιατί ο δίσκος έχει σχεδόν γεμίσει. Όλα όσα είπε είναι στο ${folder}: ${some.el(said)}`,
     ERR_RECONCILE_LEFT: ([folder, ...numbers]) =>
       `Ένα πρόγραμμα έχει ακόμη ανοιχτό τον φάκελο μιας προηγούμενης ενημέρωσης: ${folder}. Ο αριθμός του είναι ${some.el(numbers)}. Δεν άλλαξε τίποτα: κλείσε το και δοκίμασε ξανά.`,
     ERR_NOT_FOUND_KEPT: () => "Δεν υπάρχει κρατημένη προηγούμενη κατάσταση.",
     ERR_BUSY: ([who]) => `Τώρα δουλεύει στο overlay άλλη εντολή: ${who}`,
+    ERR_BUSY_HOME: () => "Τα αρχεία αυτού του φακέλου τα αλλάζει τώρα άλλο home του harness.",
     ERR_HUMAN_DRIFT: (names) =>
       `Κάποιος έγραψε σε αυτά τα αρχεία την ίδια στιγμή. Έμειναν όπως τα άφησε, και τίποτα άλλο δεν άλλαξε: ${some.el(names)}`,
     ERR_HUMAN_DRIFT_OPEN: (names) => `Υπάρχουν αλλαγές χωρίς commit: ${some.el(names)}`,
     ERR_HUMAN_DRIFT_HALVES: (names) =>
       `Για το επόμενο commit έχεις διαλέξει άλλη εκδοχή από αυτή που είναι στον δίσκο: ${some.el(names)}`,
+    ERR_HUMAN_DRIFT_WAY: (names) =>
+      `Δεν άλλαξε τίποτα. Εκεί που θα έμπαιναν νέα αρχεία υπάρχει κάτι που δεν το κρατάει το git: ${some.el(names)}. Βάλε το πρώτα αλλού.`,
     ERR_HUMAN_DRIFT_INDEX: () =>
       "Δεν άλλαξε τίποτα: στο μεταξύ κάποιος διάλεξε άλλα αρχεία για το επόμενο commit του git.",
     ERR_STALE_SHOWN: () =>
@@ -228,6 +253,8 @@ const EL: typeof EN = {
     ERR_INVALID_RELEASE: ([name]) => `Αυτός ο φάκελος δεν προέρχεται από το ${name}.`,
     ERR_INVALID_RELEASE_FILE: (names) =>
       `Η νέα κατάσταση έχει όνομα ή είδος αρχείου που δεν γίνεται δεκτό: ${some.el(names)}`,
+    ERR_INVALID_SPARSE: (names) =>
+      `Το git δεν γράφει εδώ όλα τα αρχεία, και ό,τι λείπει δεν μπορεί να αλλάξει: ${some.el(names)}. Πρώτα: git sparse-checkout disable`,
     ERR_INVALID_CHECKOUT: ([place]) => `Ο πυρήνας τρέχει από άλλον φάκελο: ${place}`,
     ERR_NOT_FOUND_CHANGE: ([id]) => `Καμία αλλαγή που έγινε δεκτή δεν λέγεται ${id}.`,
     ERR_NOT_FOUND_IN_OVERLAY: ([id]) => `Η αλλαγή ${id} δεν είναι στο overlay.`,
@@ -263,7 +290,7 @@ const EL: typeof EN = {
     ERR_RECONCILE_SWITCH: ([folder]) =>
       `Στον φάκελο του προγράμματος υπάρχει το ${folder}: μια αλλαγή των αρχείων σταμάτησε στη μέση, και ανήκει σε άλλο home του harness. Την τελειώνει η εντολή overlay με εκείνο το home.`,
     ERR_RECONCILE_JOURNAL: ([place, folder]) =>
-      `Το ${place} λέει ότι μια αλλαγή των αρχείων σταμάτησε στη μέση, αλλά είναι χαλασμένο ή άλλου φακέλου. Τα παλιά αρχεία υπάρχουν στο git, και τα νέα στο ${folder}.`,
+      `Το ${place} λέει ότι μια αλλαγή των αρχείων σταμάτησε στη μέση, αλλά είναι χαλασμένο ή άλλου φακέλου. Τα παλιά αρχεία υπάρχουν στο git, και τα νέα στο ${folder}. Όταν το git status δείξει ότι τα αρχεία είναι όπως τα θέλεις, σβήσε και τα δύο.`,
     ERR_RECONCILE_FILE: ([path, why]) =>
       `Το ${path} δεν μπόρεσε να γυρίσει πίσω (${why}). Η εντολή overlay δοκιμάζει ξανά.`,
     ERR_RECONCILE_INDEX: ([why]) =>

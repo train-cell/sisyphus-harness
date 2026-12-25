@@ -9,11 +9,13 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import secrets
 from collections.abc import Callable, Mapping
 from dataclasses import asdict, dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from types import NoneType
 from typing import Final
 
 from harness_eval.arena.bounded import run_bounded
@@ -24,11 +26,17 @@ from harness_eval.arena.leftovers import find_marked, stop_recorded
 from harness_eval.arena.processes import Identity, process_table
 from harness_eval.core.tree import lay
 
+from harness_evolve.overlay.paths import is_folder
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.standing import quiet
 
 UPDATES: Final = "updates"
 TREE, HOME, PROGRAM, LOGS = "tree", "home", "program.json", "logs"
+# How `Trial.new` calls a folder, and `Trial._runs` a step. `$APP_HOME/updates` can be a link to a
+# larger disk, on which other things stand too, and a note can be damaged. So only what has such a
+# name is ours.
+_FOLDER: Final = re.compile(r"\d{8}T\d{6}Z-[0-9a-f]{8}")
+_MARK: Final = re.compile(r"update-[0-9a-f]{32}")
 _BUILT: Final = ".cache/target"
 _HOUR: Final = 3600.0
 # What a program of the release says, and how long each step may take. The whole check is the one of
@@ -103,10 +111,14 @@ class Trial:
         """Raises with the names of what failed. The folder stays then, for the person to look."""
         for name, words, limit_s in STEPS:
             tells(name)
-            if not self._runs(name, words, limit_s):
-                raise Refused("ERR_UPDATE_RED", name, str(self.folder), *self._failed(name))
+            code, why = self._runs(name, words, limit_s)
+            if code is not None:
+                raise Refused(code, name, str(self.folder), *why, *self._failed(name))
 
-    def _runs(self, name: str, words: tuple[str, ...], limit_s: float) -> bool:
+    def _runs(
+        self, name: str, words: tuple[str, ...], limit_s: float
+    ) -> tuple[str | None, tuple[str, ...]]:
+        """Why it has failed, as the code of the refusal and what that one names."""
         logs = self.folder / LOGS / name
         logs.mkdir(parents=True)
         mark = f"update-{secrets.token_hex(16)}"
@@ -130,9 +142,15 @@ class Trial:
             )
         except ArenaError as problem:
             (logs / "stderr").write_text(f"{problem.message}\n", encoding="utf-8")
-            return False
+            return "ERR_UPDATE_RED", ()
         (self.folder / PROGRAM).unlink(missing_ok=True)
-        return done.exit_code == 0 and not (done.timed_out or done.output_exceeded or done.disk_low)
+        if done.disk_low:
+            return "ERR_UPDATE_RED_DISK", ()
+        if done.timed_out:
+            return "ERR_UPDATE_RED_TIME", (str(round(limit_s / 60)),)
+        if done.output_exceeded:
+            return "ERR_UPDATE_RED_OUTPUT", (str(_MOST_OUTPUT >> 20),)
+        return None if done.exit_code == 0 else "ERR_UPDATE_RED", ()
 
     def _environment(self, mark: str) -> Mapping[str, str]:
         kept = {name: value for name, value in os.environ.items() if name in _KNOWN}
@@ -180,25 +198,47 @@ def _lines_of(place: Path) -> list[str]:
         return []  # intentionally ignored: it has said nothing there
 
 
-def clear(app_home: Path) -> None:
-    """What an earlier update has left: programs that still work when it was killed, and folders.
-    Only for who holds the lock."""
+def left_by_updates(app_home: Path) -> list[Path]:
+    """Folders of earlier updates, and nothing else that stands there."""
     place = app_home / UPDATES
-    for folder in sorted(place.iterdir()) if place.is_dir() else []:
+    there = sorted(place.iterdir()) if place.is_dir() else []
+    return [one for one in there if _FOLDER.fullmatch(one.name) and is_folder(one)]
+
+
+def clear(app_home: Path, *, only_looks: bool = False) -> None:
+    """What an earlier update has left: programs that still work when it was killed, and folders.
+    Only for who holds the lock. `only_looks`: nobody has said yes to a new update yet, so what a
+    red check has said stays for the person to read."""
+    for folder in left_by_updates(app_home):
+        if only_looks and (folder / LOGS).is_dir() and not (folder / PROGRAM).exists():
+            continue
         _end_program(folder)
         remove_tree(folder)
 
 
-def _end_program(folder: Path) -> None:
-    """Ends the step that was at work when the update was killed. Only what is proven to be ours: it
-    has the recorded number and beginning, or the random name of the step in its environment. When
-    anybody else stands in the folder, such as the person who looks at it, it stays."""
+def recorded(folder: Path) -> tuple[Identity, str] | None:
+    """The step that was at work when the update was killed, and its random name. None: there was
+    none, or the note is damaged. A wrong name in it could be one that programs of the person have
+    in their environment too, so a note without a whole one is not followed."""
     try:
         told = json.loads((folder / PROGRAM).read_text(encoding="utf-8"))
-        step = Identity(told["group"], told["started"], told["boot"])
-        stop_recorded([step], str(told["mark"]), _GRACE_S)
+        mark, numbers = told["mark"], (told["group"], told["started"], told["boot"])
     except (OSError, ValueError, KeyError, TypeError):
-        pass  # intentionally ignored: no step was at work, and the next look finds what is there
+        return None  # intentionally ignored: the next look finds what is there
+    group, started, boot = numbers
+    if not isinstance(mark, str) or not _MARK.fullmatch(mark):
+        return None
+    if type(group) is not int or group <= 1 or type(started) not in (int, NoneType):
+        return None
+    return Identity(group, started, boot if isinstance(boot, str) else None), mark
+
+
+def _end_program(folder: Path) -> None:
+    """Ends only what is proven to be ours: it has the recorded number and beginning, or the random
+    name of the step in its environment. When anybody else stands in the folder, such as the person
+    who looks at it, it stays."""
+    if step := recorded(folder):
+        stop_recorded([step[0]], step[1], _GRACE_S)
     there = find_marked(process_table(), folder.name)
     if left := [str(one.pid) for one in (*there.ours, *there.suspected)]:
         raise Refused("ERR_RECONCILE_LEFT", str(folder), *left)
