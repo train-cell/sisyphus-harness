@@ -283,8 +283,13 @@ export function evolveRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
     const since_utc = queryText(c, "since");
-    if (since_utc === undefined || Number.isNaN(Date.parse(since_utc)))
-      throw badRequest("since has to be a UTC time, such as 2026-01-01T00:00:00Z");
+    // The form that the kernel writes: the date, the time to the millisecond, and Z. Any other text is not a time of the kernel.
+    if (
+      since_utc === undefined ||
+      !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{3}Z$/.test(since_utc) ||
+      Number.isNaN(Date.parse(since_utc))
+    )
+      throw badRequest("since has to be a UTC time of the form 2026-01-01T00:00:00.000Z");
     const gaps = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_gaps", { since_utc }),
     );

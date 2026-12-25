@@ -170,8 +170,13 @@ describe("the gaps and the search of sessions", () => {
     const browser = await Browser.signIn(server);
     const bare = await browser.get("/evolve/gaps");
     expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Only the form that the kernel writes is a time: the milliseconds and Z. Dates that a parser would take are not.
+    for (const since of ["2026", "Jan 5", "2026-01-01T00:00:00Z", "2026-13-01T00:00:00.000Z"]) {
+      const refused = await browser.get(`/evolve/gaps?since=${encodeURIComponent(since)}`);
+      expect([since, refused.status, codeOf(refused)]).toEqual([since, 400, "ERR_INVALID_REQUEST"]);
+    }
     const gaps = await browser.read<{ items: unknown[] }>(
-      "/evolve/gaps?since=2026-01-01T00:00:00Z",
+      "/evolve/gaps?since=2026-01-01T00:00:00.000Z",
     );
     expect(Array.isArray(gaps.items)).toBe(true);
   });
