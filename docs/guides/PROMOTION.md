@@ -238,7 +238,33 @@ to task, and the head of a column is the average of the old version. A number sa
 - **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
   attempts. The less sure the harness is of its open tasks, the fewer good changes it can prove.
 - **One attempt in a hundred that runs in a circle** no longer takes the proof away: a saving of 40% passes in 61 of 100 trials (before: 2).
+- **Loops that are rare and very dear** are the weak point. See below.
 - **A saving of 40% that takes 30% more time** was a no in each of 400 trials.
+
+### Rare loops
+
+A version can save 40% of the tokens in most attempts and lose all of it again in a few that run away. It should pass in no more than 5 of
+100 trials. It passes more often than that when the old version solves every task:
+
+| Of the attempts run away | and then use | Accepted, tasks solved in 100% | in 95% |
+|---|---|---|---|
+| 28 of 1,000 | 25 times as much | 8 of 100 | 3 of 100 |
+| 14 of 1,000 | 50 times | 12 | 4 |
+| 7 of 1,000 | 100 times | 16 | 5 |
+| 35 of 10,000 | 200 times | 24 | 11 |
+
+In the proof each such attempt counts as four times the usual, and only the sum of all attempts has what it really used. The 400 attempts of
+the new version at private tasks have few of these loops, or none.
+
+We have tried a stricter rule: when only the new version runs away, as many loops count as may stand behind the few that came up. It costs
+nothing when nothing runs away. But it does not close the gap. The last row still passes in 15 of 100, because nobody can count a loop
+that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
+of 23 when the old version solves 95%. So the rule is not there.
+
+In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
+count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
+table. In your own work no such limit cuts them off. The report of a run says how many attempts went above four times the usual. Read that
+line before you accept a saving.
 
 ## The rules
 
