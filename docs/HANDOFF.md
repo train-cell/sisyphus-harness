@@ -86,7 +86,8 @@ Since 2026-12-25 the project has a private repository (D64). The remote is calle
 - The local `main` is where chunks land, as before. GitHub gets it as the branch `version-0`: `git push origin main:version-0`. Push after a
   landing, when `scripts/trace.py` has no problem but the one named below, and never with `--force`.
 - `main` on GitHub belongs to the owner. One pull request leads from `version-0` to it, and only the owner merges it. After a merge:
-  `git fetch origin && git merge --ff-only origin/main`, then go on.
+  `git fetch origin && git merge --ff-only origin/main`, then go on. When something has landed here since the pull request, that is refused;
+  then join it with an ordinary merge, `git merge origin/main`, and never with a rebase.
 - Tags of build gates go up one by one: `git push origin m1-build`. Never all tags or all branches at once.
 - Before each push the whole history that goes up is looked through for private data, not only the last state: `scripts/scan_private.py` reads files,
   and a commit that took something away still holds it.

@@ -20,7 +20,9 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   back, rights of a model by its measured ability, and a brake.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
-- **Papers:** a README with the state of every part, the picture of the project, the map of the architecture, and a guide for
+- **Not reached by a command yet:** notes and the search in old conversations, lessons, jobs with a time, and voice. The
+  parts are built and tested. The README keeps the list.
+- **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 
 ## Public contracts

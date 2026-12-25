@@ -11,8 +11,8 @@ M1.2 §6.2: a command that is not on the list is asked about
 └ part of the plan. Its page is docs/trace/M1.2.md
 ```
 
-`Merge:` names the merge that brought a part to `main`, and `docs/EVIDENCE-LEDGER.md` the check that ran on it. A message ends with the
-program that wrote the change (`Co-Authored-By`) and the session in which it did (`Claude-Session`). The author of all commits is
+A message ends with the program that wrote the change (`Co-Authored-By`) and the session in which it did (`Claude-Session`); some merges have
+neither. The page of a part names the merge that brought it to `main`, and `docs/EVIDENCE-LEDGER.md` the check that ran on it. The author of all commits is
 `harness-build`, the build of this project.
 
 Parts were built on branches of their own and joined with merge commits. So a test that was written to fail stands in the history
@@ -21,7 +21,8 @@ squashed or rewritten: ledger, traces and tags name commits by their hash.
 
 ## Checked on 2026-12-25
 
-A program checked all 1,886 commits that `main` had then: none is empty, each names a part, a section or the handoff, and nothing private
+A program checked all 1,886 commits that `main` had then: none is empty, all but five name a part, a section or the handoff (three say only
+"Merge main", 6f391b01 names a decision and b8cc6d1a a branch), and nothing private
 stands in the messages or in any version of any file. Two language models also read the 1,616 that are no merges, each message next to an
 excerpt of its change, and what looked wrong was looked up in the commit itself. No message was found that speaks of another change than its
 own. These are not exact:
@@ -38,5 +39,5 @@ own. These are not exact:
 | fef9bbdd | also raises the number of runs at once from 3 to between 4 and 8, by the cores of the computer |
 | 2fba97a1, 475283fa, 5b73996c, 62cf236d, a5cf2cd8, d92c88d3 | name section 13 of the plan (one of them 13.2, which does not exist), and the change belongs to another one. What they say about the change is right |
 
-Twice in the history, because two branches needed them: 4479eb60 and 92edb2cc, and "the deadline of the example contracts never comes"
+Twice in the history, because two branches needed them: 4479eb60 and 92edb2cc, 5bcacb2c and ead33536, and "the deadline of the example contracts never comes"
 eight times (0b1fa28a and seven more).
