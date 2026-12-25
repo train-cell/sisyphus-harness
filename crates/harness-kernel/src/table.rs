@@ -1781,6 +1781,7 @@ pub const SHAPES: &[Shape] = &[
             ("candidate_id", "string"),
             ("reason", "string"),
             ("with_later", "?boolean"),
+            ("edited_sha256", "?string|null"),
         ],
     },
     Shape {

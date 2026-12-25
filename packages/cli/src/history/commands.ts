@@ -27,7 +27,7 @@ import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
-import { takeBack, undoOf, undoText } from "./undo.ts";
+import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
@@ -40,27 +40,41 @@ const wordsFor = ({ io }: Invocation): Words => wordsIn(languageOf(io.env));
 export const undo: Command = {
   name: "undo",
   places: ["CHANGE"],
-  options: { ...YES, reason: { type: "string" } },
+  options: {
+    ...YES,
+    reason: { type: "string" },
+    "force-overwrite-drift": { type: "boolean" },
+  },
   summary: "take back a change that the harness has made in itself",
   help: `${CHANGE}
   --reason WORDS  why, for the record
 ${YES_HELP}
+  --force-overwrite-drift
+                  write over files of this part that you have edited. A copy of them stays, and you see where
 Changes that came later and stand on it go with it, and you see them first. A file that you have edited is not written over.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
     const change = await findChange(owner, given.places[0] ?? "", words, ["promoted", "canary"]);
-    const wish = await undoOf(owner, change, words);
+    const letsEditsGo = given.options["force-overwrite-drift"] === true;
+    const wish = await undoOf(owner, change, words, letsEditsGo);
     const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
     await mustAgree(invocation, undoText(wish, words, look), question, words);
     const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"), words);
     if (isEdited) {
-      output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
+      output.result({ ...story, is_edited: true }, () =>
+        [look.bad(`✗ ${words.edited}`), words.sayEditsGo(shortChange(idOf(change)))].join("\n"),
+      );
       return EXIT.reconcile;
     }
-    output.result(story, () =>
-      [look.good(fit(words.undone(whatOf(change, words)), look.width)), words.undoneNow].join("\n"),
+    const copy = copyOf(kernel.appHome, wish);
+    output.result({ ...story, ...(copy === null ? {} : { copy_of_edits: copy }) }, () =>
+      [
+        look.good(fit(words.undone(whatOf(change, words)), look.width)),
+        words.undoneNow,
+        ...(copy === null ? [] : [words.editsAre(copy)]),
+      ].join("\n"),
     );
     return EXIT.success;
   },

@@ -9388,6 +9388,15 @@
               "of": {
                 "t": "bool"
               }
+            },
+            "edited_sha256": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
             }
           }
         },

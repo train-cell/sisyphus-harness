@@ -378,7 +378,7 @@ pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result
     Ok(())
 }
 
-pub(super) fn check_reason(reason: &str) -> Result<()> {
+pub fn check_reason(reason: &str) -> Result<()> {
     if !says_something(reason) || reason.chars().count() > LONGEST_REASON {
         return Err(rule(
             "/reason",

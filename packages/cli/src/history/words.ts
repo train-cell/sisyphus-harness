@@ -69,6 +69,10 @@ const EN = {
   arms: (what: string, fresh: string, old: string) => `${what}: ${fresh} with it, ${old} without`,
   files: { new: "new", changed: "changed", deleted: "goes away" },
   edited: "A person has edited its files, so nothing here is written over.",
+  sayEditsGo: (id: string) =>
+    `write over them and keep a copy: ${run} undo ${id} --force-overwrite-drift`,
+  editsGo: "A person has edited its files. They are written over, and a copy of them stays.",
+  editsAre: (path: string) => `The edited files are in ${path}`,
   damagedOf: (part: string) => `a damaged change of ${part}`,
   damaged: "A part of its record cannot be read any more. It goes no further, and you can undo it.",
   onlyBack: (id: string) => `this change is damaged and takes no yes. Undo it: ${run} undo ${id}`,
@@ -227,6 +231,10 @@ const EL: Words = {
   arms: (what, fresh, old) => `${what}: ${fresh} με αυτήν, ${old} χωρίς`,
   files: { new: "νέο", changed: "αλλάζει", deleted: "φεύγει" },
   edited: "Κάποιος άλλαξε τα αρχεία της με το χέρι, οπότε δεν γράφεται τίποτα από πάνω.",
+  sayEditsGo: (id) =>
+    `γράψε από πάνω και κράτα αντίγραφο: ${run} undo ${id} --force-overwrite-drift`,
+  editsGo: "Κάποιος άλλαξε τα αρχεία της με το χέρι. Γράφονται από πάνω και μένει αντίγραφό τους.",
+  editsAre: (path) => `Τα αρχεία που άλλαξαν με το χέρι είναι στο ${path}`,
   damagedOf: (part) => `χαλασμένη αλλαγή στο ${part}`,
   damaged:
     "Ένα μέρος της καταγραφής της δεν διαβάζεται. Δεν προχωρά, και μπορείς να την αναιρέσεις.",

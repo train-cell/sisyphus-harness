@@ -613,6 +613,21 @@ impl Lab {
         part.join("live/RULE.md")
     }
 
+    /// The digest of the live files as somebody has left them.
+    pub fn edited(&mut self, artifact: &str) -> Value {
+        let ask = json!({"artifact_id": artifact});
+        let report = ok(&mut self.owner, "store.check_drift", ask);
+        assert_eq!(report["drifted"], true, "{report}");
+        report["live"].clone()
+    }
+
+    /// The copy of the edited file that the store has put aside.
+    pub fn edits_kept(&self, artifact: &str, edited: &Value) -> Option<String> {
+        let part = self.home.path().join("store/artifacts").join(artifact);
+        let copy = part.join("drift").join(edited.as_str().unwrap());
+        std::fs::read_to_string(copy.join("RULE.md")).ok()
+    }
+
     pub fn raw(&self, sql: &str) {
         let changed = self.ledger().write(|tx| Ok(tx.execute(sql, [])?));
         assert!(changed.unwrap() > 0, "{sql}");

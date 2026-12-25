@@ -5,7 +5,7 @@
 
 use super::artifacts::artifact_id_of;
 use super::store::sha256_param;
-use super::{Context, command_key, decode, only_keys, write, write_with};
+use super::{Context, command_key, decode, given, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::gate;
 use crate::left;
@@ -148,16 +148,36 @@ struct UndoRequest {
     /// The later changes of the same part go too.
     #[serde(default)]
     with_later: bool,
+    /// The `live` of `store.check_drift`: the edited files that the owner has seen and lets go. A copy of them stays in the store.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    edited_sha256: Option<Option<String>>,
 }
 
-/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off.
+/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off. Files that a person has edited are
+/// overwritten only when the owner names them.
 pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     step(
         context,
         "promotion.roll_back",
         params,
         |ask: &UndoRequest| {
-            steps::roll_back(context.app, &ask.candidate_id, &ask.reason, ask.with_later)?;
+            if ask.edited_sha256.is_some() && *context.principal != Principal::Owner {
+                return Err(KernelError::new(
+                    -32001,
+                    "ERR_DENIED",
+                    "only the owner lets files go that somebody has edited",
+                ));
+            }
+            let undo = steps::Undo {
+                reason: &ask.reason,
+                with_later: ask.with_later,
+                edited: ask.edited_sha256.as_ref().map(Option::as_deref),
+            };
+            steps::roll_back(context.app, &ask.candidate_id, undo)?;
             Ok(ask.candidate_id.clone())
         },
     )

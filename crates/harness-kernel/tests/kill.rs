@@ -128,6 +128,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
     ),
     (
+        "kernel.roll_back.after_overwrite",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_over_edited_files_that_is_cut_off_is_ended_by_the_same_call",
+    ),
+    (
         "kernel.roll_back.before_switch",
         "harness-kernel/tests/rollout_kill.rs::an_undo_that_is_cut_off_is_ended_by_the_same_call",
     ),

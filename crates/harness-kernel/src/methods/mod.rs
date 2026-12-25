@@ -40,8 +40,8 @@ use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::{Ledger, Space};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, PoisonError};
 
@@ -422,6 +422,11 @@ pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
         }
     }
     Ok(())
+}
+
+/// Tells `null` from a member that was left out.
+pub fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have
