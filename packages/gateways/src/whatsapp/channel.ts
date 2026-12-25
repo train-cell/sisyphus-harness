@@ -40,6 +40,7 @@ import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
+import { computerZone } from "./owner-rules.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { ReminderBook, reminderAnswer } from "./reminders.ts";
 import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
@@ -217,7 +218,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
   const modes = new VoiceModes();
   const reminders = ReminderBook.open(appHome);
-  const zoneName = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
+  const zoneName = options.timezone ?? computerZone();
   // The voice notes heard in this process. An answer to one of them is a spoken answer when the chat chooses `auto`.
   const heardIds = new Set<string>();
   // The replies that the channel writes itself (echoes, voice words, command answers): they stay text, whatever the choice.

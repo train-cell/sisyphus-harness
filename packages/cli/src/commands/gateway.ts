@@ -14,6 +14,8 @@ import {
   isOn,
   listTokens,
   loadSocketLibrary,
+  type OwnerRules,
+  ownerRulesOf,
   startLocalApi,
   startWebhooks,
   startWhatsapp,
@@ -252,6 +254,13 @@ async function connectWhatsapp(
     throw new NotAvailable(messageOf(error));
   }
   const project = { project_id: projectId(task.root), root: task.root };
+  // The owner's file is read again at each start; a file that is wrong stops the start with its name.
+  let rules: OwnerRules;
+  try {
+    rules = ownerRulesOf(appHome);
+  } catch (error) {
+    throw new NotAvailable(messageOf(error));
+  }
   return startWhatsapp({
     kernel: system,
     appHome,
@@ -259,6 +268,8 @@ async function connectWhatsapp(
     clock,
     url,
     account,
+    timezone: rules.timezone,
+    subscriptions: rules.subscriptions,
     ownerChat: `${owner}@s.whatsapp.net`,
     rules: {
       allowed_senders: [owner],

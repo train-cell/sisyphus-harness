@@ -3,6 +3,8 @@
  * the program as a process with a played transport on this computer and the real kernel, and gives it nothing else: a port that the
  * command does not connect shows here as nothing happening.
  */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -32,7 +34,82 @@ afterAll(async () => {
   await closeReplays();
 });
 
+const OWNER_ID = `${OWNER}@s.whatsapp.net`;
+const from = (text: string) => ({
+  channel: "whatsapp",
+  account: ASSISTANT,
+  // A plain ID: the channel drops a message whose ID has a space in it, as a real WhatsApp ID never does.
+  message_id: `WA-${Math.random().toString(36).slice(2)}`,
+  sender_id: OWNER_ID,
+  chat_id: OWNER_ID,
+  chat_kind: "private",
+  kind: "text",
+  text,
+  received_at: "2026-12-25T07:00:00Z",
+});
+
 describe("the ports of the channel, from the gateway command", () => {
+  it("the owner's alert limits are read from the owner's file: a destination it names can be subscribed", async () => {
+    // The owner's file of rules, in the folder of the plugin (mode 0600 in the real setup): one destination, for at most two days.
+    const folder = join(shop.at.home, "gateways", "whatsapp");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(
+      join(folder, "owner.json"),
+      JSON.stringify({ subscriptions: { destinations: ["15555550101"], max_days: 2 } }),
+    );
+    await setWhatsApp(shop.at.owner, true);
+    const subscriber = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: subscriber.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      subscriber.push(from("/subscribe 15555550101 2"));
+      await expect
+        .poll(() => subscriber.arrived().some((message) => message.text.includes("Alerts go to")), {
+          timeout: 30_000,
+        })
+        .toBe(true);
+      await gateway.stop();
+    } finally {
+      await subscriber.close();
+    }
+  });
+});
+
+describe("the time zone of the owner, from the gateway command (reminders)", () => {
+  it("a reminder is read in the owner's time zone from the owner's file, not in the zone of this computer", async () => {
+    const folder = join(shop.at.home, "gateways", "whatsapp");
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, "owner.json"), JSON.stringify({ timezone: "Pacific/Auckland" }));
+    await setWhatsApp(shop.at.owner, true);
+    const reminder = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: reminder.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      reminder.push(from("remind me tomorrow at 9 to call mum"));
+      await expect
+        .poll(
+          () => reminder.arrived().some((message) => message.text.includes("Pacific/Auckland")),
+          {
+            timeout: 30_000,
+          },
+        )
+        .toBe(true);
+      await gateway.stop();
+    } finally {
+      await reminder.close();
+    }
+  });
+});
+
+describe("the ports of the channel, from the gateway command (cards)", () => {
   it("the review port is connected: a change that waits for the owner gets its card from the gateway", async () => {
     // A change of the harness that waits for the owner, in the real kernel: proposed, accepted and shadowed, as the review tests make it.
     const changes = await Changes.in(shop);
