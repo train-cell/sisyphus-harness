@@ -10,8 +10,8 @@
 mod common;
 
 use common::kills::{
-    artifact_folder, assert_proof, candidate, doomed_at, killed_at, killed_at_a_fault_point,
-    live_folder, promote, stage_versions, store_dir, system, wait_death,
+    artifact_folder, assert_proof, candidate, doomed_at, killed_as, killed_at,
+    killed_at_a_fault_point, live_folder, promote, stage_versions, store_dir, system, wait_death,
 };
 use common::{Client, Home, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
@@ -635,10 +635,10 @@ impl Act {
         }
     }
 
-    /// Who may call it.
+    /// Who may call it. The harness itself puts away only through the gate of Ring 2A (`put_away.rs`), and here is none.
     fn caller(self, home: &Home) -> Client {
         match self {
-            Act::Disable | Act::Enable => owner(home),
+            Act::Archive | Act::Disable | Act::Enable => owner(home),
             _ => system(home),
         }
     }
@@ -698,7 +698,8 @@ fn prepared(home: &Home, act: Act, command: &str) -> Prepared {
         Act::Restore => {
             with_kernel(home, |client| {
                 stage_versions(client, home, artifact, &[(artifact, b"restore body")]);
-                let archived = client.call("store.archive_organ", json!({"artifact_id": artifact}));
+                let away = json!({"artifact_id": artifact});
+                let archived = owner(home).call("store.archive_organ", away);
                 assert!(archived.get("error").is_none(), "archived: {archived}");
             });
             Prepared {
@@ -994,7 +995,7 @@ fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_ne
     let point = "kernel.store_intent.after_intent";
     let (mut doomed, marker) = doomed_at(&home, point);
     wait_for_socket(&home.socket());
-    let mut client = system(&home);
+    let mut client = owner(&home);
     client.send_raw(
         &json!({"jsonrpc": "2.0", "id": "armed", "method": "store.archive_organ", "params": prepared.params.clone()})
             .to_string(),
@@ -1018,7 +1019,7 @@ fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_ne
     )
     .expect("the second copy");
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     let refused = after.call("store.archive_organ", prepared.params.clone());
     assert_eq!(
         refused["error"]["data"]["code"],
@@ -1248,12 +1249,12 @@ fn an_archive_whose_archive_a_person_removed_after_the_crash_is_reviewed_and_not
     let home = Home::new();
     let prepared = prepared(&home, Act::Archive, "cmd-gone");
     let point = "kernel.store_intent.after_act";
-    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    killed_as(&home, owner, point, Act::Archive.method(), &prepared.params);
     std::fs::remove_dir_all(archive_folder(&home, Act::Archive.artifact()))
         .expect("the archive is removed");
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
     assert!(
         !archive_folder(&home, Act::Archive.artifact()).exists(),
@@ -1271,12 +1272,12 @@ fn an_archive_whose_inventory_a_person_changed_after_the_crash_is_reviewed_and_l
     let home = Home::new();
     let prepared = prepared(&home, Act::Archive, "cmd-inventory");
     let point = "kernel.store_intent.after_act";
-    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    killed_as(&home, owner, point, Act::Archive.method(), &prepared.params);
     let inventory = inventory_file(&home, Act::Archive.artifact());
     std::fs::write(&inventory, b"{}\n").expect("the inventory is changed");
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
     assert_eq!(
         std::fs::read(&inventory).expect("the inventory"),
