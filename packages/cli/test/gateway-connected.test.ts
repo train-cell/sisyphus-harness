@@ -13,12 +13,13 @@ import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { projectId } from "../src/work/project.ts";
 import { Changes, SETTING, settingOf } from "./support/changes.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
-import { Workshop } from "./support/workshop.ts";
+import { Workshop, writes } from "./support/workshop.ts";
 
 const OWNER = "15555550100";
 const ASSISTANT = "15555550199";
 const NUMBERS = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
 const CHANGE = "cand-connected";
+const REVIEW_CHANGE = "cand-six-review";
 
 let shop: Workshop;
 let channel: FakeChannel;
@@ -500,3 +501,198 @@ describe("the numbers of the owner's file, checked at the start", () => {
     expect(first).toHaveProperty("api");
   });
 });
+
+/**
+ * The six functions of plan §13, each through the process: a played transport, the real kernel, a played model and a played speech program.
+ * The cases of a function are one Greek and one English where the owner's message has a Greek form. Slash commands have no Greek form
+ * (`/status`, `/models`, `/subscribe`), so functions 4 and 6 have two English cases each: that gap is open, not hidden.
+ */
+interface SixCase {
+  readonly name: string;
+  /** Before the program starts: a scene of the model, the voice flags, the owner's file. */
+  readonly prepare?: (phone: FakeChannel) => Promise<void>;
+  readonly env?: Record<string, string>;
+  readonly input: Record<string, unknown>;
+  /** Text that must arrive in the owner's chat. */
+  readonly words: string;
+}
+
+const SIX_FUNCTIONS: readonly SixCase[] = [
+  {
+    name: "1 · coding, English: the text starts a run, and the answer tells what was done",
+    prepare: async () => {
+      await shop.scene([writes("b.txt", "two\n"), says(text("Written b.txt."))]);
+    },
+    input: from("Fix b.txt, please"),
+    words: "Written b.txt.",
+  },
+  {
+    name: "1 · coding, Greek: the text starts a run, and the answer comes back in Greek",
+    prepare: async () => {
+      await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
+    },
+    input: from("Φτιάξε το b.txt, σε παρακαλώ"),
+    words: "Έγραψα το b.txt.",
+  },
+  {
+    name: "2 · voice note, English: the speech program hears it and the words come back",
+    prepare: voiceCase,
+    env: speechEnv("tell me the time", "en"),
+    input: voiceFrom("note-1"),
+    words: "tell me the time",
+  },
+  {
+    name: "2 · voice note, Greek: the speech program hears it and the words come back",
+    prepare: voiceCase,
+    env: speechEnv("πες μου την ώρα", "el"),
+    input: voiceFrom("note-1"),
+    words: "πες μου την ώρα",
+  },
+  {
+    name: "4 · alerts, English: a destination of the owner's file is subscribed",
+    prepare: async () => {
+      alertsFile(["15555550101"]);
+    },
+    input: from("/subscribe 15555550101 2"),
+    words: "Alerts go to 15555550101",
+  },
+  {
+    name: "4 · alerts, English: a destination that the owner's file does not name is refused",
+    prepare: async () => {
+      alertsFile(["15555550101"]);
+    },
+    input: from("/subscribe 15555550102 2"),
+    words: "This number is not one that the owner has allowed for alerts.",
+  },
+  {
+    name: "5 · memory, English: /recall is answered by the memory program",
+    input: from("/recall harbour"),
+    words: "memory of this project",
+  },
+  {
+    name: "5 · reminder, Greek: the reminder is read in the owner's time zone",
+    prepare: async () => {
+      const folder = join(shop.at.home, "gateways", "whatsapp");
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, "owner.json"), JSON.stringify({ timezone: "Pacific/Auckland" }));
+      chmodSync(join(folder, "owner.json"), 0o600);
+    },
+    input: from("Θύμισέ μου αύριο στις 9 να πάρω τη μαμά"),
+    words: "Pacific/Auckland",
+  },
+  {
+    name: "6 · computer status, English: /status gives the connections, memory and approvals",
+    input: from("/status"),
+    words: "Connections",
+  },
+  {
+    name: "6 · computer status, English: /models says which models are set up, or that none is yet",
+    input: from("/models"),
+    words: "No model is set up yet.",
+  },
+];
+
+describe("the six functions, through the gateway process", () => {
+  it.each(SIX_FUNCTIONS.map((one) => [one.name, one] as const))(
+    "%s",
+    async (_name, one) => {
+      await setWhatsApp(shop.at.owner, true);
+      const phone = await startFakeChannel();
+      try {
+        await one.prepare?.(phone);
+        const gateway = await startGatewayProcess(shop, {
+          APP_GATEWAY_MODE: "mock",
+          APP_WHATSAPP_MOCK_URL: phone.url,
+          ...NUMBERS,
+          ...one.env,
+        });
+        await gateway.first;
+        phone.push(one.input);
+        await expect
+          .poll(() => phone.arrived().some((message) => message.text.includes(one.words)), {
+            timeout: 120_000,
+          })
+          .toBe(true);
+        await gateway.stop();
+      } finally {
+        await phone.close();
+      }
+    },
+    150_000,
+  );
+
+  // Function 3: a change that waits gets one card, and the owner's word for its lines gives them, in English and in Greek. One change serves
+  // both: a card is sent once per change. The messages are dated now, since a word that is older than the card is refused.
+  it("3 · review: the card arrives once, and `diff` (English) and `δες` (Greek) give the lines of the change", async () => {
+    const changes = await Changes.in(shop);
+    await changes.propose(REVIEW_CHANGE, SETTING, settingOf(0.6, 900));
+    await changes.decide(REVIEW_CHANGE, "accept");
+    await changes.step("promotion.start_shadow", REVIEW_CHANGE, projectId(shop.root));
+    await setWhatsApp(shop.at.owner, true);
+    const phone = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: phone.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      await expect
+        .poll(() => phone.arrived().some((message) => message.text.includes("SIS-")), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      const card = phone.arrived().find((message) => message.text.includes("SIS-"))?.text ?? "";
+      const id = /\[(SIS-\d+)\]/.exec(card)?.[1] ?? "";
+      expect(id).not.toBe("");
+      const asks: readonly [string, string][] = [
+        [`diff ${id}`, `The lines of [${id}]`],
+        [`δες ${id}`, `Οι γραμμές του [${id}]`],
+      ];
+      for (const [message, words] of asks) {
+        phone.push({ ...from(message), received_at: new Date().toISOString() });
+        await expect
+          .poll(() => phone.arrived().some((item) => item.text.includes(words)), {
+            timeout: 60_000,
+          })
+          .toBe(true);
+      }
+      await gateway.stop();
+    } finally {
+      await phone.close();
+    }
+  }, 150_000);
+});
+
+/** The speech stand-in hears the words that it is given, in the language that it is given. */
+function speechEnv(words: string, language: "en" | "el"): Record<string, string> {
+  return {
+    APP_VOICE_PROGRAM: JSON.stringify({
+      command: [process.execPath, SPEECH_STAND_IN],
+      env: { STAND_IN_MODE: "hear", STAND_IN_TEXT: words, STAND_IN_LANGUAGE: language },
+    }),
+  };
+}
+
+/** The owner has the voice switch for hearing on, and the note is on the channel. */
+async function voiceCase(phone: FakeChannel): Promise<void> {
+  phone.media("note-1", new Uint8Array([1, 2, 3]));
+  await shop.at.owner.call("flags.set", {
+    flag_id: VOICE_FLAGS.hear.flag_id,
+    model_id: "*",
+    value: { kind: "switch", value: true },
+    default_value: { kind: "switch", value: false },
+    proven_benefit: false,
+  });
+}
+
+/** The owner's file with the destinations that alerts may go to, for at most two days. */
+function alertsFile(destinations: readonly string[]): void {
+  const folder = join(shop.at.home, "gateways", "whatsapp");
+  mkdirSync(folder, { recursive: true });
+  writeFileSync(
+    join(folder, "owner.json"),
+    JSON.stringify({ subscriptions: { destinations, max_days: 2 } }),
+  );
+  chmodSync(join(folder, "owner.json"), 0o600);
+}
