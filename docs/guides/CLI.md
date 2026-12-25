@@ -85,7 +85,13 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
+| `overlay` | your own branch of the harness: its release, your changes on it, what waits. See [OVERLAY.md](OVERLAY.md) |
+| `overlay begin` | begins that branch at the state of now |
+| `overlay take CHANGE` | puts an accepted change of the program on it |
+| `overlay drop CHANGE` | takes that change back |
+| `overlay update --from PATH` | puts a new release under your changes, after all of its checks have passed |
+| `overlay back` | the state before the last update |
+| `overlay export --to FOLDER` | a folder with your changes for the public project, when nothing private is in them |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
