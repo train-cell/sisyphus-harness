@@ -77,8 +77,12 @@ git would start.
 
 ## The copies of files before a change
 
-Each change that a tool may make (`bash`, `edit`, `write`) is bracketed by a walk of the project: every file is read and its digest
-taken, and a file whose content is not yet in the store is copied there. Measured with `packages/runtime/test/interaction/snapshots.test.ts`
-(the project of 5,000 files in 50 folders, on this computer, with other runs on it): the first walk takes 3,323 ms (it copies the
-content), the next one 589 ms (the content is there already). Each change is walked twice (before and after it), so a change costs about 1.2 s of this in a project of that size;
-`--no-snapshots` on `run` takes it away, and rewind then cannot bring the files back.
+A change that names its files (an `edit` or a `write`) looks at those files only, before and after the change. A command (`bash`)
+looks at the whole project: every file that git does not ignore (or, in a folder without git, every file but `node_modules`) is
+looked at, and a file is read again only when its inode, size, mtime or ctime have changed. Copies go to a private folder that is
+removed when the call ends. Measured in a project of 5,000 files in 50 folders, on this computer, with the snapshot layer alone
+(`packages/runtime/test/interaction/snapshots.test.ts` takes the look of the whole project; the times below were taken with a
+temporary test that ran the same host, then deleted): an edit of one named file takes 6 ms the first time and 2 ms the next; a
+command takes 1,762 ms the first time (it copies and hashes the project) and 92 ms the next one. The first look is the cost of the
+copies; the next ones are the cost of the stat calls. `--no-snapshots` on `run` takes the layer away, and rewind then cannot bring
+the files back. The record keeps only what changed, as content of the run's own record.

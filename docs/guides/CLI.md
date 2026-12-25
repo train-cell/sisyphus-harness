@@ -70,7 +70,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session. A job goes on after the turn, and ends with its run: when the run ends, its jobs are stopped |
 | `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
 | `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
-| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. `rewind rewind:ID` undoes a rewind. It is refused while a run of the project is open |
+| `rewind TARGET` | brings back the files that the harness changed, from a turn: `--turn N` chooses it, and `--yes` skips the question. A change of a person stays, and is named. A rewind is a run of its own: `rewind RUN` with its ID undoes it. It is refused while a run of the project is open |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
