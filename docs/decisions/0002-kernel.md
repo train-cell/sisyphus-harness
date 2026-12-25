@@ -441,13 +441,19 @@ Appendix A has the table `organ_metrics`, and Appendix B no method that reads or
   the last use, and the version that is installed. A curator calls it.
 - **`ledger.organ_accounts`** (owner, system) lists the accounts, a page at a time.
 - **`ledger.pin_organ`** (owner) pins an organ or lets it go. `record_organ` has no member for it, so no curator can take a pin away.
-- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment.
+- **`ledger.organ_usage`** (owner, system) counts what real work did with each organ since a moment, and how many runs had it at hand without
+  a need for it. Only with the second number can somebody say that nobody needs it.
 
 Rules:
 
 - **A pin is kept by the kernel.** `store.archive_organ` and an account with the state `archived` or `disabled` are refused for a pinned
-  organ, whoever asks. Without a pin the kernel archives for the owner and for the system. The system has to follow the gate of the ring:
-  a curator puts away by itself only what is declarative, and only while automatic promotion is on (`docs/guides/SKILLS.md`).
+  organ, whoever asks. Without a pin the kernel archives for the owner, with every switch off too. For the system it holds the gate of the
+  ring itself (plan H3): only a version of `ring_2a` that is in use and is not `SOUL.md` (else `ERR_APPROVAL_REQUIRED`), only while
+  evolution runs (`ERR_EVOLUTION_OFF`) and the owner lets automatic changes through in a sealed checkout (`ERR_AUTOPROMOTE_OFF`,
+  `ERR_RING0_UNSEALED`), and never a part that somebody has edited (`ERR_HUMAN_DRIFT_DETECTED`) or of which a change is open
+  (`ERR_CANDIDATE_OPEN`, with the name of the change: without its live version a canary that went well would end as `undecided`). The question and the archive
+  are one act: `promotion.propose` takes the same lock (`App::store_acts`), and so does a call without a `command_id`. A change that comes
+  meanwhile waits and gets `ERR_STALE_BASE`. Bringing a part back asks for none of this.
 - **What counts as use.** The worker says it with the receipt (`run.finish`, below), and the observer writes it into the event of the task
   (`task_done` or `task_fail`): `metadata.organs` is `{"used": [{"part_id", "tokens"}], "offered": [], "wrong": [], "missed": []}`. `tokens`
   is what the part added to the prompt, null when nobody counted it. `offered` are the parts that the task could have worked with and did
@@ -1403,7 +1409,7 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
 `kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
-`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends

@@ -32,6 +32,7 @@ import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { EVOLVING } from "./history/commands.ts";
+import { PLUGINS } from "./plugins/commands.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -82,6 +83,7 @@ export const COMMANDS: readonly Command[] = [
   benchModel,
   rollback,
   ...EVOLVING,
+  ...PLUGINS,
   evalCompare,
   evalExperiment,
   evalPilot,

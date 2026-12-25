@@ -5189,6 +5189,9 @@
             "missed": {
               "t": "int"
             },
+            "offered": {
+              "t": "int"
+            },
             "avg_prompt_tokens": {
               "t": "nullable",
               "of": {

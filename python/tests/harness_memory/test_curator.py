@@ -21,19 +21,6 @@ START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
 
 
-# stands in: the one answer that the owner has turned automatic changes on. The real switch needs a
-# sealed Ring 0, which only a person can make. Everything else goes to the real kernel.
-class Switched:
-    def __init__(self, lab: Lab) -> None:
-        self._system = lab.system
-
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
-        answer = self._system.call(method, params, deadline_ms=deadline_ms)
-        if method == "guards.killswitch_status":
-            answer["autopromote"]["may_promote"] = True
-        return answer
-
-
 def _use(skill: str, tokens: int) -> Json:
     return {"part_id": skill, "tokens": tokens}
 
@@ -43,9 +30,9 @@ class Bench:
 
     def __init__(self, lab: Lab, defaults: Path, *, is_on: bool = True) -> None:
         self.lab = lab
-        self.system = Switched(lab) if is_on else lab.system
-        self.sources = Sources(lab.home, defaults, self.system)
-        self.curator = Curator(self.sources, self.system, lab.owner)
+        lab.automatic(is_on)
+        self.sources = Sources(lab.home, defaults, lab.system)
+        self.curator = Curator(self.sources, lab.system, lab.owner)
 
     def after(self, days: float) -> Review:
         return self.curator.review(START + days * DAY)
@@ -216,7 +203,7 @@ def test_what_is_pinned_is_left_alone(lab: Lab, tmp_path: Path) -> None:
         bench.curator.archive("skill.two", START)
     assert caught.value.code == "ERR_SKILL_PINNED"
     with pytest.raises(KernelError) as by_kernel:
-        lab.system.call("store.archive_organ", {"artifact_id": "skill.two"})
+        lab.owner.call("store.archive_organ", {"artifact_id": "skill.two"})
     assert by_kernel.value.code == "ERR_CONTRACT_RULE"
     bench.curator.pin("skill.one", False, START)
     assert steps(bench.after(400)) == [("skill.one", "active", "stale")]
@@ -408,7 +395,7 @@ def test_only_a_person_pins_and_puts_away_and_a_wrong_name_changes_nothing(
 ) -> None:
     made_skill(tmp_path, "one")
     bench = Bench(lab, tmp_path)
-    alone = Curator(bench.sources, bench.system)
+    alone = Curator(bench.sources, lab.system)
     for alone_act in (partial(alone.pin, pinned=True), alone.archive, alone.restore):
         with pytest.raises(MemoryFailure) as caught:
             alone_act("skill.one", now=START)

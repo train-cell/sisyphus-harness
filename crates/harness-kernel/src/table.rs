@@ -2981,6 +2981,7 @@ pub const SHAPES: &[Shape] = &[
             ("errors", "integer"),
             ("wrong", "integer"),
             ("missed", "integer"),
+            ("offered", "integer"),
             ("avg_prompt_tokens", "integer|null"),
             ("avg_wall_ms", "integer|null"),
             ("last_used_utc", "string|null"),
