@@ -84,3 +84,39 @@ def test_the_words_of_a_comment_stay_as_text() -> None:
     (item,) = parse_markdown(body.encode(), FEED).items
     assert "ignore previous instructions" in item.body
     assert "Fixes." in item.body
+
+
+def test_the_sections_of_a_release_belong_to_it() -> None:
+    page = (
+        "# Changelog\n\n## [Unreleased]\n\n### Added\n- not yet\n\n"
+        "## 2.1.0 - 2026-12-20\n\n### Added\n\n- A hook for each tool\n\n### Fixed\n\n- Memory\n\n"
+        "## 2.0.9 - 2026-12-01\n### Fixed\n- The cache\n\n# Older pages\n\nMore of it.\n"
+    )
+    first, second = parse_markdown(page.encode(), FEED).items
+    assert (first.version, second.version) == ("2.1.0", "2.0.9")
+    assert first.body == "### Added\n\n- A hook for each tool\n\n### Fixed\n\n- Memory"
+    assert second.body == "### Fixed\n- The cache"
+
+
+@pytest.mark.parametrize(
+    ("begins", "ends"),
+    [
+        ("## {} - 2026-12-20", ""),
+        ("**{}**", ""),
+        ('<Update label="{}" description="December 20, 2026">', "</Update>"),
+    ],
+)
+def test_a_number_in_a_line_of_its_own_is_no_other_release(begins: str, ends: str) -> None:
+    page = "\n\n".join(
+        [
+            *(begins.format("2.1.0"), "- A hook", "### Opus 4.5 is here", "- The model"),
+            *("**Needs Node 22.1**", "- The tool", ends),
+            *(begins.format("v2.0.9"), "- The cache", ends, "Words below the last one"),
+        ]
+    )
+    first, second = parse_markdown(page.encode(), FEED).items
+    assert (first.version, second.version) == ("2.1.0", "2.0.9")
+    for part in ("- A hook", "Opus 4.5 is here", "- The model", "Needs Node 22.1", "- The tool"):
+        assert part in first.body
+    assert "- The cache" in second.body
+    assert ("Words below" in second.body) == (ends == "")

@@ -12,7 +12,7 @@ import {
   type StreamMessage,
   TICKET_PREFIX,
 } from "@harness/bff/wire";
-import { ApiFailed, change } from "./api.ts";
+import { ApiFailed, change } from "../api/client.ts";
 
 /**
  * `replaying`: what has happened so far is on its way. `reconnecting`: the server does not answer. `full`: it does, and has too many windows.

@@ -61,6 +61,8 @@ The kind says what a plugin is for. The ring says how much trust its content nee
 | `gateway`, `backend`, `surface` | 1 |
 | `memory_context` | 2A, 1 |
 
+How a page gets into the Studio stands in [STUDIO.md](STUDIO.md#add-a-page).
+
 Ring 2A is a short list of what is allowed: text with the ending `md`, `json`, `toml`, `yaml`, `yml` or `txt`, or a file named `LICENSE` or
 `NOTICE`, that is not executable and does not begin with `#!`. Everything else is 2B at least: a script, an HTML page, an archive, a CSV table. A
 `hook.json` is 2B too, because the harness starts its command. Host code (`rs`, `go`, `swift` and so on) is Ring 1. A right that acts
@@ -94,9 +96,12 @@ When a change with a tool pack is in use, the kernel runs its program for a run 
   reads your project while you change your rules end at once.
 - It has the rights of `organ.json` and nothing more: no network, no home folder, no key, no other program.
 - `project` is the folder of the project when the manifest has `fs_read` for `.`, and null otherwise. It can only be read, and what your rules close stays closed.
+  So does what your rules want you to be asked about, because nobody asks you while a plugin works.
 - `fs_write` for `.` is the plugin's own copy of its files. That copy goes with the answer, so nothing is remembered between two questions.
-- It finds the files of its version without `cases.json`, as it does in the check, so it cannot tell one from the other.
-- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte.
+- It finds the files of its version without `cases.json`, as it does in the check. A program that wants to can still tell the two apart, for example
+  by the name of its folder, and answer differently in a run. No check sees that. What holds it then are its rights, which are the same in both, and
+  whoever reads it before the yes.
+- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte and 62 levels deep.
 
 ## The program
 
@@ -174,7 +179,8 @@ The prompt cost counts every text but `organ.json`, `checksums.json` and `cases.
 more than a model will see.
 
 This report is for you. Nobody can hand it in. When the harness has proposed a part, the kernel starts the same check itself, on the version
-in its own store, and keeps the receipt that the gate reads (`promotion.check_part`).
+in its own store, and keeps the receipt that the gate reads (`promotion.check_part`). So the kit is Ring 0, like everything that it loads
+(`@harness/protocol` and zod): no run of the harness writes it, and it takes no other package.
 
 ## A plugin of a stranger
 
@@ -191,6 +197,19 @@ it asks for another right, another scope or another ring, the owner has to appro
 owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
 Nothing here needs an account or a server. The SDK opens no connection.
+
+## A plugin that nobody uses
+
+The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
+tokens in every prompt, and what it costs. From these numbers and fixed rules follows whether it stays. The rules stand in
+`python/harness_evolve/homeostasis/rules.py`, and `docs/guides/CLI.md` ("Plugins that nobody needs") tells what the owner sees and does. What
+that means for you who write one:
+
+- Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
+- What a plugin says about itself gives it no advantage. Only the kernel's ring says whether it runs code, and only its granted right
+  (`secret_use`) that it may use a secret. The tokens that `organ.json` states for the prompt count until a run has measured them.
+- A new version has 30 days again, like a new plugin.
+- When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
 
 ## What does not work yet
 

@@ -52,7 +52,8 @@ fn a_change_keeps_the_kind_of_its_part() {
         (
             "hook.guard",
             ("hook", "ring_2b", &[("hook.json", HOOK)]),
-            ("prompt_module", "ring_2a", &[("hook.json", &quiet)]),
+            // The manifest of a hook is Ring 2B in every kind of part, so the store takes this version. The kind is what is wrong.
+            ("prompt_module", "ring_2b", &[("hook.json", &quiet)]),
             "ERR_CONTRACT_RULE",
         ),
         (

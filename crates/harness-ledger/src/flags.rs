@@ -9,7 +9,7 @@ use crate::clock::revision_after;
 use crate::codec::{canonical, fitting, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
-use crate::used::{TIMES, since};
+use crate::used::{TIMES, day};
 use rusqlite::{Connection, OptionalExtension, Transaction, named_params, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -176,7 +176,7 @@ fn load_on(
     let row = connection
         .query_row(
             &sql,
-            named_params! {":flag": flag_id, ":model": model_id, ":since": since(now_ms)},
+            named_params! {":flag": flag_id, ":model": model_id, ":today": day(now_ms)},
             |row| {
                 Ok((
                     row.get::<_, String>(0)?,

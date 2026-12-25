@@ -133,13 +133,3 @@ function putBack(
   });
   return { text: restored, times, seen };
 }
-
-/** Rewrites a text around its literals. */
-export async function rewriteAround(
-  text: string,
-  rewrite: (masked: string) => string | Promise<string>,
-  options: RestoreOptions = {},
-): Promise<string> {
-  const masked = maskLiterals(text);
-  return restoreLiterals(await rewrite(masked.text), masked, options);
-}

@@ -1,7 +1,7 @@
 /** A plugin runs in the real kernel's sandbox, with its host, with the files that it was loaded with and the rights that it declares. */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { basename, join } from "node:path";
-import { systemNode } from "@harness/hooks";
+import { systemNode } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { KernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { answerOf, commandWords, loadSource, modeOf, OrganError, PluginRun } from "../src/index.ts";

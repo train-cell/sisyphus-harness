@@ -57,7 +57,9 @@ pub fn overlap(one: &Path, other: &Path) -> bool {
     lies_in(one, other) || lies_in(other, one)
 }
 
-fn lies_in(place: &Path, holder: &Path) -> bool {
+/// True when a real place is this folder or lies in it.
+#[must_use]
+pub fn lies_in(place: &Path, holder: &Path) -> bool {
     let of = |path: &Path| fs::symlink_metadata(path).ok().map(|meta| number(&meta));
     let wanted = of(holder);
     place.starts_with(holder)

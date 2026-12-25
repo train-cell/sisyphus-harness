@@ -1,0 +1,456 @@
+/** Every word of the page. Text of a run is never translated. The other languages have to have the same words. */
+import type { Run } from "@harness/bff/wire";
+
+export const en = {
+  skip: "Go to the content",
+  loading: "Loading…",
+  signOut: "Sign out",
+  toDark: "Dark colors",
+  toLight: "Light colors",
+  otherLanguage: "Ελληνικά",
+  home: "First page",
+  copy: "Copy",
+  copied: "Copied",
+  cannotCopy: "Select the line and copy it",
+  again: "Try again",
+  reload: "Load again",
+  old: { title: "The server does not answer, so this may be old" },
+  missing: "This is not there yet",
+  partial: "Some of this is missing",
+  redacted: "Secrets were taken out of this text.",
+  sent: {
+    no: "Leave it as it is",
+    sending: "Sending…",
+    refused: "This was not done",
+    uncertain: "No answer came, so nobody knows whether it was done",
+    onceMore: "Look at how it stands now. Pressing again does the same thing only once.",
+  },
+  opensOutside: "opens another site",
+  goesTo: (host: string) => `goes to ${host}`,
+
+  signIn: {
+    title: "Sign in",
+    about:
+      "This page belongs to one person on this computer. It opens with a code from the terminal.",
+    code: "Code from the terminal",
+    hint: (name: string) =>
+      `It stands below the address that ${name} has shown. Enter in the terminal shows another one.`,
+    enter: "Sign in",
+    entering: "Signing in…",
+    empty: "Type the code first.",
+    wrong:
+      "This code is not right, or it was used or is too old. Press Enter in the terminal for another one.",
+    tooMany: "Too many tries. Press Enter in the terminal for another code.",
+  },
+
+  start: {
+    all: "All projects",
+    may: "What it may do is chosen for each run. Without a choice it asks before each change.",
+    now: "What works or waits",
+    nothing: "Nothing works now.",
+    begun: "begun",
+    proof: "The last result and what proves it",
+    noProof: "No run has ended yet. Here will stand what it changed and which checks have passed.",
+    proven: (passed: number, all: number) =>
+      all === 0 ? "No check was asked for" : `${passed} of ${all} checks passed`,
+    see: "See the changes and the checks",
+    title: "What should be done?",
+    where: "Project",
+    branch: "branch",
+    noBranch: "no branch",
+    noProject:
+      "This page was not started inside of one project, so no run can begin here. Go into the folder of a project in the terminal and start the page there.",
+    goal: "Task",
+    goalHint: "Say what should be different afterwards, and how one sees that it is right.",
+    noGoal: "Write the task first.",
+    mode: "What it may do",
+    begin: "Begin",
+    beginning: "Beginning…",
+    uncertain: "No answer came. Nobody knows yet whether the run has begun.",
+    onceMore: "Press Begin again. The same task does not begin twice by that.",
+    openTitle: "Open a run",
+    run: "ID of the run",
+    runHint: "The terminal shows it when a run begins.",
+    open: "Open",
+    noRun: "This is no ID of a run.",
+    questions: "Waiting for your answer",
+    noQuestions: "Nothing waits for an answer.",
+    look: "Look at it",
+    inTerminal: "Answer in the terminal:",
+  },
+
+  modes: {
+    ask: ["Ask", "It asks before each change."],
+    plan: ["Plan", "It reads and changes nothing."],
+    worktree: ["Separate copy", "It works in a branch and a folder of its own."],
+    accept_edits: [
+      "Edit",
+      "It changes files of the project without asking. It still asks before other things.",
+    ],
+    sandbox_eval: ["Trial", "A trial in a closed place."],
+  } as Readonly<Record<Run["contract"]["mode"], readonly [name: string, about: string]>>,
+
+  states: {
+    accepted: "Accepted",
+    queued: "Waits for its turn",
+    running: "Works",
+    verifying: "Checks its work",
+    waiting_input: "Waits for a message",
+    waiting_approval: "Waits for your answer",
+    paused: "Paused",
+    reconciling: "Not known what became of a change",
+    succeeded: "Done",
+    failed: "Failed",
+    cancelled: "Stopped",
+    budget_exhausted: "A limit was reached",
+  } as Readonly<Record<string, string>>,
+  /** What proves a run that has ended well. */
+  proof: {
+    passed: "Done, and the checks passed",
+    partly: (passed: number, all: number) =>
+      passed === 0
+        ? all === 1
+          ? "Done, but the check did not pass"
+          : `Done, but none of the ${all} checks passed`
+        : `Done, but only ${passed} of ${all} checks passed`,
+    none: "Done. No program has checked it, so look at it yourself",
+  },
+  reasons: {
+    user_cancelled: "a person has stopped it",
+    worker_lost: "the program that worked on it is gone",
+    effect_unknown: "nobody knows what became of a change",
+    time_limit: "the time is over",
+    deadline: "the time is over",
+    checks_failed: "a check has failed",
+  } as Readonly<Record<string, string>>,
+
+  /** The line in which a person speaks to a run. */
+  say: {
+    toRun: "Tell the run something",
+    toSession: "Go on in this session",
+    steers: "It reads this after the step that it does now. ⌘ or Ctrl with Enter sends it.",
+    begins:
+      "The run has ended, so a new one begins with this. It knows what was said before. ⌘ or Ctrl with Enter sends it.",
+    empty: "Write something first.",
+    send: "Send",
+    sending: "Sending…",
+    steered: "Sent. The run reads it after the step that it does now.",
+    unread: "The run had ended before it read this",
+    unreadHidden:
+      "A secret is hidden in this (***), so no run can begin with it from here. Write it anew without the secret.",
+    beginWith: "Begin a new run with it",
+    forget: "Leave it",
+  },
+
+  strip: {
+    project: "Project",
+    branch: "Branch",
+    mode: "Mode",
+    left: "Left",
+    turns: (n: number) => (n === 1 ? "1 turn" : `${n} turns`),
+    tokens: (n: string) => `${n} tokens`,
+    about: "about",
+    noLimit: "no limit",
+    files: "Its files",
+    beside: "Show it beside others",
+    stop: "Stop",
+  },
+  stop: {
+    title: "Stop this run?",
+    about:
+      "What it has changed so far stays as it is. A command that runs now is ended. The run cannot go on afterwards.",
+    yes: "Stop the run",
+    no: "Let it work",
+    stopping: "Stopping…",
+    stale:
+      "The run has gone on in the meantime. Look at it again, and stop it if you still want to.",
+    over: "The run had ended already.",
+    unknown: "No answer came. The page looks at how the run stands.",
+  },
+
+  lines: {
+    opening: "Connecting…",
+    replaying: "Reading what has happened so far…",
+    live: "Live",
+    reconnecting: "The server does not answer. The page tries again. What you see may be old.",
+    full: "Too many windows of this page are open. Close one of them. What you see may be old.",
+    kernel_lost: "The kernel does not answer. The server tries again. What you see may be old.",
+    ended: "Complete",
+    failed: "The page cannot follow this run",
+  },
+  serverGone: (command: string) =>
+    `If you have closed the page in the terminal, start it again: ${command} web`,
+
+  activity: {
+    title: "Activity",
+    empty: "Nothing has happened yet.",
+    earlier: (n: number) => (n === 1 ? "Show 1 earlier entry" : `Show ${n} earlier entries`),
+    latest: "Go to the latest",
+    fresh: (n: number) => (n === 1 ? "1 new entry" : `${n} new entries`),
+    pause: "Stay here",
+    follow: "Follow",
+    following: "Following what happens",
+    staying: "Staying here",
+    goal: "Your task",
+    message: "Your message",
+    says: "The agent",
+    nothing: "Nothing works now",
+    begins: "Begins",
+    thinks: "Waits for the model",
+    writes: "Writes",
+    works: "Works",
+    checks: "Runs the checks",
+    asks: "Waits for your answer",
+    calls: "Runs",
+    showMore: "Show all",
+    showLess: "Show less",
+  },
+  call: {
+    running: "runs",
+    done: "done",
+    failed: "failed",
+    unknown: "nobody knows how it ended",
+    refused: "not begun",
+    inside: "from a script",
+    output: "Output",
+    noOutput: "It said nothing.",
+    moreLines: (n: number) => (n === 1 ? "1 more line" : `${n} more lines`),
+    cut: (shown: string, total: string) => `Only the first ${shown} of ${total} are shown.`,
+  },
+  remarks: {
+    resumed: "The run goes on from its record.",
+    retry: "The answer of the model did not come through, so it is asked again.",
+    refused: "The answer of the model was refused.",
+    repair: "A check has failed, so the model gets another try.",
+    reconciled: "The run has looked at what became of its changes.",
+    waiting_input: "The run waits for a message in the terminal.",
+    paused: "The run is paused.",
+    reconciling: "Nobody knows what became of a change, so the run looks at it first.",
+    error: "An error has ended the run.",
+    other: "Something that this page does not know.",
+  },
+  asked: "Asks",
+  askedHere: "The question stands with the evidence.",
+  askedElsewhere:
+    "Only the terminal in which this run was started can answer this question. The page shows it and cannot answer it.",
+  gap: {
+    expired: "What happened before this place is not kept any more. The result below is complete.",
+    overflow: "The page was too slow here, and some entries are missing.",
+    again: "Read everything again",
+  },
+
+  question: {
+    title: "Your answer is needed",
+    many: (n: number) =>
+      n === 1 ? "1 question waits for your answer" : `${n} questions wait for your answer`,
+    kinds: {
+      tool_exec: "The run wants to run this command once",
+      worktree_merge: "The run wants to bring its changes into the project once",
+      external_action: "The run wants to do this outside of the project once",
+      screenshot: "The run wants to take a picture of the screen once",
+    } as Readonly<Record<string, string>>,
+    otherKind: "The run asks for this once",
+    command: "Command",
+    where: "Folder",
+    may: "It gets",
+    with: "It can also use",
+    longest: "Longest time",
+    changes: "It may change",
+    wholeProject: "every file of the project",
+    nothing: "nothing",
+    evidence: "How things stand",
+    noChecks: (wanted: number) =>
+      wanted === 0
+        ? "No check was asked for"
+        : wanted === 1
+          ? "The check has not run yet"
+          : `None of the ${wanted} checks has run yet`,
+    checksBad: (n: number) =>
+      n === 1 ? "1 check failed or did not run" : `${n} checks failed or did not run`,
+    checksGood: (n: number) => (n === 1 ? "The last check passed" : `The last ${n} checks passed`),
+    filesSoFar: (n: number) =>
+      n === 1 ? "1 file is different now" : `${n} files are different now`,
+    seeChanges: "See the changes",
+    expires: "Holds until",
+    remaining: (time: string) => `${time} left`,
+    code: "Code",
+    codeHint: "The terminal shows the same one.",
+    exact: "Everything that the yes covers",
+    allow: "Allow once",
+    deny: "Do not allow",
+    allowing: "Allowing…",
+    denying: "Refusing…",
+    soon: "This is new. The yes works in a moment, so that you can read it first.",
+    tooEarly: "That press came too early and did not count. Read the question and press again.",
+    onlyThis: "The yes is for exactly this, once. It does not allow a merge or anything after it.",
+    hidden:
+      "This command has signs that one cannot see, or that only look like a space. They are written out here as ⟨U+…⟩.",
+    allowed: "Allowed once.",
+    denied: "Not allowed. The run is told so.",
+    expired:
+      "The question was too old, so nothing was done. The run asks again if it still needs it.",
+    elsewhere: (status: string, surface: string) => `Already answered ${surface}: ${status}.`,
+    gone: "The question does not wait any more, and nothing was done with your answer.",
+    stale: "The question has changed. This is how it is now. Look at it again.",
+    uncertain:
+      "No answer came from the server, so nobody knows yet whether your answer has arrived.",
+    checkNow: "Look at how it stands",
+    notYet: "Your answer has not arrived. The question still waits.",
+    failed: "Your answer was refused",
+    tampered: (n: number) =>
+      n === 1
+        ? "A question was changed after it was asked. It cannot be answered."
+        : `${n} questions were changed after they were asked. They cannot be answered.`,
+    tamperedHere:
+      "A question was changed after it was asked. It cannot be answered here, and it may be one of this run.",
+    tamperedNext: "Look for the reason in the terminal:",
+    fault: "The questions cannot be read now",
+  },
+  statuses: {
+    pending: "waiting",
+    approved: "allowed",
+    denied: "not allowed",
+    expired: "too old",
+  } as Readonly<Record<string, string>>,
+  surfaces: { tui: "in the terminal", studio: "in the browser" } as Readonly<
+    Record<string, string>
+  >,
+  elsewhere: "somewhere else",
+  scopes: {
+    process_exec: "to run a program in the sandbox",
+    fs_read: "to read files",
+    fs_write: "to change files",
+    network: "to use the network",
+  } as Readonly<Record<string, string>>,
+
+  changes: {
+    title: "Changes",
+    none: "No file is different.",
+    since: (commit: string) => `Compared with commit ${commit}`,
+    sinceNothing: "Compared with the beginning of the run",
+    files: (n: number) => (n === 1 ? "1 file" : `${n} files`),
+    how: { new: "new", changed: "changed", deleted: "deleted" } as Readonly<
+      Record<"new" | "changed" | "deleted", string>
+    >,
+    byRun: "The run wrote it",
+    notByRun: "By a command, or by somebody else",
+    updating: "The files have changed. The page reads them again…",
+    left: "equal lines are left out",
+    more: (n: number) => (n === 1 ? "Show 1 more line" : `Show ${n} more lines`),
+    line: "Line",
+    split: "Old and new beside each other",
+    before: "Before",
+    now: "Now",
+    added: "added",
+    removed: "removed",
+    failed: "The changes cannot be read",
+  },
+  checks: {
+    title: "Checks",
+    about: "The harness runs them itself. What the model says about its work does not count here.",
+    passed: "passed",
+    failed: "failed",
+    skipped: "skipped",
+    missing: "did not run",
+    yours: "Whether it is right, only you can say",
+    notYet: "has not run yet",
+    optional: "not required",
+    evidence: "What it said",
+    receipt: "Receipt",
+    noReceipt: "The receipt comes when the run has ended.",
+    unknownEffects: "Nobody knows what became of these changes",
+    took: "Time",
+    used: "Used",
+    unknownTokens: "tokens unknown",
+    readWritten: (read: string, written: string) => `${read} tokens read, ${written} written`,
+    free: "a model on this computer, no price",
+    unknownCost: "cost unknown",
+    approvals: (n: number) =>
+      n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
+    corrections: "Corrections",
+    exit: (code: string) => `exit code ${code}`,
+    ends: {
+      signal: "ended by a signal",
+      deadline: "ended because it took too long",
+      "output limit": "ended because it wrote too much",
+      stopped: "stopped",
+    } as Readonly<Record<string, string>>,
+    after: (time: string) => `after ${time}`,
+    /** The sentences of the harness itself, in the language of the page. */
+    sayings: {} as Readonly<Record<string, string>>,
+  },
+  details: {
+    title: "Details",
+    task: "Task",
+    may: "What it may do",
+    scope: "It may change",
+    tools: "Tools",
+    models: "Where the models run",
+    local: "only on this computer",
+    limits: "Limits",
+    commit: "Commit",
+    run: "Run",
+    begun: "Begun",
+    terminal: "In the terminal",
+    effects: "What it did outside of its own record",
+    noEffects: "Nothing yet.",
+    answers: "Your answers",
+    noAnswers: "None yet.",
+    effect: {
+      prepared: "prepared",
+      dispatched: "on its way",
+      confirmed: "done",
+      unknown: "not known",
+      reconciled: "looked at afterwards",
+    } as Readonly<Record<string, string>>,
+  },
+  next: {
+    title: "What you can do now",
+    waiting_input: "Answer in the terminal:",
+    paused: "Go on in the terminal:",
+    reconciling: "Go on in the terminal:",
+    succeeded:
+      "Look at the changes. They are in the folder of the project and in no commit, so you decide what becomes of them. In the terminal:",
+    succeededApart:
+      "Look at the changes. They are in the copy of this run, beside the project, and in no commit, so you decide what becomes of them. In the terminal:",
+    ended: "Look at what the checks said. To see the whole course in the terminal:",
+  },
+
+  wrong: {
+    title: "This does not work now",
+    code: "Code",
+    codes: {
+      ERR_NOT_FOUND: "This is not here, or this page may not see it.",
+      ERR_UNAVAILABLE: "This is not available here.",
+      ERR_UNREACHABLE: "The server does not answer.",
+      ERR_STALE_BASE: "Things have changed in the meantime. Look at them again.",
+      ERR_CONNECTION_LOST: "The kernel does not answer.",
+      ERR_KERNEL_NOT_RUNNING: "The kernel does not run.",
+      ERR_TOO_MANY: "Too many at once. Try again in a moment.",
+      ERR_HAS_SECRET:
+        "A secret is hidden in what you have seen (***), and saving this would put the stars in its place. Change it at your computer, or write that part anew.",
+      ERR_NO_OPEN_RUN:
+        "The run had ended before it could read this. Send it again to begin a new one.",
+      ERR_PATH_HIDDEN: "It holds secrets, or belongs to git, so the page does not show it.",
+      ERR_NO_PICTURE:
+        "This is no picture that the page can show. It shows PNG, JPEG, GIF and WebP.",
+      ERR_FILE_TOO_LARGE: "The file is too large for the page. Open it at your computer.",
+      ERR_FILE_BINARY: "The file is no text, so the page does not show it.",
+      ERR_PATH_CHANGED: "The file changed while the page read it. Try again.",
+      ERR_FILE_UNREADABLE: "The file cannot be read. Its rights may forbid it.",
+      ERR_PATH_KIND: "This is no plain file, or no folder any more.",
+      ERR_PATH_OUTSIDE: "This lies outside of the project, so the page does not show it.",
+      ERR_PROJECT_MISSING: "The folder of the project is not there.",
+      ERR_FOLDER_GONE: "The folder in which this run has worked is gone.",
+    } as Readonly<Record<string, string>>,
+    page: "The page has made a mistake. Load it again. The run is not touched by this.",
+  },
+  tell: {
+    question: (summary: string) => `Your answer is needed: ${summary}`,
+    ended: (state: string) => `The run has ended: ${state}`,
+    check: (name: string, outcome: string) => `Check ${name}: ${outcome}`,
+  },
+  tab: { asks: "Answer needed", ended: "Ended" },
+};
+
+export type Words = typeof en;

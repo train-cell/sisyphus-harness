@@ -100,19 +100,6 @@ export class FlagSet {
   }
 }
 
-/** The registry as rows of the contract type, for a surface that lists the flags and for the first start. */
-export function defaultRows(nowUtc: string): FeatureFlag[] {
-  return entries().map(([, definition]) => ({
-    flag_id: definition.flag_id,
-    model_id: "*",
-    value: definition.off,
-    default_value: definition.off,
-    proven_benefit: false,
-    times_fired_30d: 0,
-    updated_at: nowUtc,
-  }));
-}
-
 function entries(): [RuntimeFlag, FlagDefinition][] {
   return Object.entries(RUNTIME_FLAGS) as [RuntimeFlag, FlagDefinition][];
 }

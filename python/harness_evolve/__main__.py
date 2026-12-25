@@ -13,6 +13,7 @@ drift      compares all live parts together with the last good state, when the k
 radar      reads the public release feeds that are due today, and keeps idea cards of their news
 ideas      shows the idea cards. They are text of strangers, and nothing in them is ever run
 no-idea    closes a card with your reason, so that the idea does not come again
+homeostasis  the 30-day account of each plugin, and what the rules decide (`accounts`, `review`)
 
 Every switch is off until the owner switches it on, and then nothing is asked of the kernel.
 After Ctrl-C, SIGTERM or SIGHUP the arm is ended too, the exit code is 130, and the same command
@@ -30,6 +31,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.errors import ArenaError
 from harness_eval.usage import PriceTable, load_prices
 from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
@@ -38,6 +40,7 @@ from harness_evolve.clock import SystemClock
 from harness_evolve.economics.amounts import Measure
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.flaglab import Budget, Lab
+from harness_evolve.homeostasis.cli import main as homeostasis_main
 from harness_evolve.observe import Case, Observer, Reproduction, open_cases, reproduce
 from harness_evolve.observe.cases import CHANGE
 from harness_evolve.propose import (
@@ -128,11 +131,14 @@ def _of_the_lab(command: argparse.ArgumentParser) -> None:
 
 
 def main(arguments: list[str] | None = None) -> int:
+    words = sys.argv[1:] if arguments is None else arguments
+    if words[:1] == ["homeostasis"]:
+        return homeostasis_main(words[1:])
     given = _options(arguments)
     try:
         with KernelClient.connect(given.app_home, "system") as system:
             found = _found(system, given)
-    except (EvolveFailure, KernelError) as failure:
+    except (ArenaError, EvolveFailure, KernelError) as failure:
         print(f"evolve: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as problem:

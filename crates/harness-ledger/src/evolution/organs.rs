@@ -198,6 +198,8 @@ pub struct OrganUse {
     /// Corrections of the person: it was used and should not have been, or the other way around.
     pub wrong: i64,
     pub missed: i64,
+    /// Runs that had it at hand, whether they used it or not. Without them nobody can say that nobody needs it.
+    pub offered: i64,
     /// What it added to the prompt, on average. None when no run said it.
     pub avg_prompt_tokens: Option<i64>,
     pub avg_wall_ms: Option<i64>,
@@ -208,32 +210,39 @@ pub struct OrganUse {
 
 /// The use of every organ since a moment, by ID. Only what a person or a scheduled job started counts: a trial or a test of the
 /// harness would keep alive what nobody needs. A run says in `metadata.organs` of its last event what it used:
-/// `{"used": [{"part_id": "skill.fix-test", "tokens": 210}], "wrong": [], "missed": []}`, where the number is what it added to the prompt.
+/// `{"used": [{"part_id": "skill.fix-test", "tokens": 210}], "offered": ["skill.dates"], "wrong": [], "missed": []}`, where the number is
+/// what it added to the prompt, and what is offered was at hand and idle.
 /// No ID is the name of a member: the ledger refuses metadata with a member that is named like a credential, and a skill may be about one.
 pub fn usage(ledger: &Ledger, since_utc: &str) -> Result<Vec<OrganUse>> {
     let since = utc_input("/since_utc", since_utc)?;
     ledger.read(|connection| {
         let mut statement = connection.prepare(
             "WITH real AS MATERIALIZED (
-               SELECT event_kind, origin_id, ts_utc, wall_ms, metadata_json FROM telemetry_events
+               SELECT event_id, event_kind, origin_id, ts_utc, wall_ms, metadata_json FROM telemetry_events
                WHERE ts_utc >= ?1 AND origin_id IN ('user', 'cron_run') AND json_type(metadata_json, '$.organs') = 'object'),
              said AS (
-               SELECT j.value ->> '$.part_id' AS organ_id, 'used' AS what, r.event_kind, r.origin_id, r.ts_utc, r.wall_ms,
+               SELECT j.value ->> '$.part_id' AS organ_id, 'used' AS what, r.event_id, r.event_kind, r.origin_id, r.ts_utc, r.wall_ms,
                       CASE WHEN json_type(j.value, '$.tokens') = 'integer' AND j.value ->> '$.tokens' >= 0
                            THEN j.value ->> '$.tokens' END AS tokens
                FROM real r, json_each(r.metadata_json, '$.organs.used') j
                WHERE r.event_kind IN ('task_done', 'task_fail') AND json_type(r.metadata_json, '$.organs.used') = 'array'
                  AND CASE WHEN j.type = 'object' THEN json_type(j.value, '$.part_id') = 'text' END
                UNION ALL
-               SELECT j.value, 'wrong', r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
+               SELECT j.value, 'offered', r.event_id, r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
+               FROM real r, json_each(r.metadata_json, '$.organs.offered') j
+               WHERE r.event_kind IN ('task_done', 'task_fail') AND j.type = 'text'
+                 AND json_type(r.metadata_json, '$.organs.offered') = 'array'
+               UNION ALL
+               SELECT j.value, 'wrong', r.event_id, r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
                FROM real r, json_each(r.metadata_json, '$.organs.wrong') j
                WHERE j.type = 'text' AND json_type(r.metadata_json, '$.organs.wrong') = 'array'
                UNION ALL
-               SELECT j.value, 'missed', r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
+               SELECT j.value, 'missed', r.event_id, r.event_kind, r.origin_id, r.ts_utc, NULL, NULL
                FROM real r, json_each(r.metadata_json, '$.organs.missed') j
                WHERE j.type = 'text' AND json_type(r.metadata_json, '$.organs.missed') = 'array')
              SELECT organ_id, sum(what = 'used'), sum(what = 'used' AND event_kind = 'task_fail'), sum(what = 'wrong'),
-                    sum(what = 'missed'), CAST(round(avg(tokens)) AS INTEGER), CAST(round(avg(wall_ms)) AS INTEGER),
+                    sum(what = 'missed'), count(DISTINCT CASE WHEN what IN ('used', 'offered') THEN event_id END),
+                    CAST(round(avg(tokens)) AS INTEGER), CAST(round(avg(wall_ms)) AS INTEGER),
                     max(CASE WHEN what = 'used' THEN ts_utc END),
                     max(CASE WHEN what = 'used' AND origin_id = 'cron_run' THEN ts_utc END)
              FROM said GROUP BY organ_id ORDER BY organ_id",
@@ -245,10 +254,11 @@ pub fn usage(ledger: &Ledger, since_utc: &str) -> Result<Vec<OrganUse>> {
                 errors: row.get(2)?,
                 wrong: row.get(3)?,
                 missed: row.get(4)?,
-                avg_prompt_tokens: row.get(5)?,
-                avg_wall_ms: row.get(6)?,
-                last_used_utc: row.get(7)?,
-                last_used_by_cron_utc: row.get(8)?,
+                offered: row.get(5)?,
+                avg_prompt_tokens: row.get(6)?,
+                avg_wall_ms: row.get(7)?,
+                last_used_utc: row.get(8)?,
+                last_used_by_cron_utc: row.get(9)?,
             })
         })?;
         Ok(rows.collect::<rusqlite::Result<_>>()?)

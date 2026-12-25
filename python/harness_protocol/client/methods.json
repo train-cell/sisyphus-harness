@@ -5189,6 +5189,9 @@
             "missed": {
               "t": "int"
             },
+            "offered": {
+              "t": "int"
+            },
             "avg_prompt_tokens": {
               "t": "nullable",
               "of": {
@@ -8024,54 +8027,60 @@
               "t": "object",
               "fields": {
                 "began_at": {
-                  "t": "str"
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
                 },
                 "month": {
-                  "t": "object",
-                  "fields": {
-                    "from_utc": {
-                      "t": "str"
-                    },
-                    "to_utc": {
-                      "t": "str"
-                    },
-                    "spent": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
-                      }
-                    },
-                    "saved": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
                       }
-                    },
-                    "measure": {
-                      "t": "enum",
-                      "v": [
-                        "usd",
-                        "tokens"
-                      ]
-                    },
-                    "result": {
-                      "t": "num"
                     }
                   }
                 }
@@ -8842,54 +8851,60 @@
               "t": "object",
               "fields": {
                 "began_at": {
-                  "t": "str"
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
                 },
                 "month": {
-                  "t": "object",
-                  "fields": {
-                    "from_utc": {
-                      "t": "str"
-                    },
-                    "to_utc": {
-                      "t": "str"
-                    },
-                    "spent": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
-                      }
-                    },
-                    "saved": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
                       }
-                    },
-                    "measure": {
-                      "t": "enum",
-                      "v": [
-                        "usd",
-                        "tokens"
-                      ]
-                    },
-                    "result": {
-                      "t": "num"
                     }
                   }
                 }
@@ -9220,7 +9235,7 @@
       "repeat": "command_id",
       "types": {
         "params": "ProposeRequest",
-        "result": "Proposal"
+        "result": "Proposed"
       },
       "params": {
         "t": "command",
@@ -9338,6 +9353,12 @@
           },
           "is_untried": {
             "t": "bool"
+          },
+          "no_exemption": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }
@@ -12617,6 +12638,12 @@
             "of": {
               "t": "int"
             }
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -12641,6 +12668,12 @@
           },
           "data_hex": {
             "t": "str"
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }
@@ -14271,6 +14304,78 @@
         "fields": {
           "text": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "trust.redact_many": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ManyTexts",
+        "result": "ManyTextsShown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_awaited": {
+                  "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "changed": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "at": {
+                  "t": "int"
+                },
+                "text": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_holding": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "settled": {
+            "t": "int"
           }
         }
       }

@@ -5,9 +5,9 @@
  */
 import { constants } from "node:fs";
 import { type FileHandle, lstat, mkdir, open, realpath, stat } from "node:fs/promises";
-import { basename, dirname, join } from "node:path";
+import { basename, dirname, join, resolve } from "node:path";
 import { systemCodeOf } from "../errors.ts";
-import { moved } from "./place.ts";
+import { moved, type Place } from "./place.ts";
 
 export interface HeldFolder {
   /** The path of a file in this folder, whatever name the folder has by now. */
@@ -42,6 +42,30 @@ export async function holdFolder(path: string, make = false): Promise<HeldFolder
   }
   // Somebody can have moved one of them on the way down. Then this is not the place that was judged.
   return await ifStillAt(path, folder);
+}
+
+/**
+ * The folder of a place, or the one above it, reached name by name from the top of the project: each folder is opened through the one that
+ * is open already, and a link is followed nowhere. So a folder on the way that is a link at this moment leads to no other place, also when
+ * it is a folder again a moment later and every look at the path says so.
+ */
+export async function holdInside(place: Place, which: "itself" | "above"): Promise<HeldFolder> {
+  const names = place.relative === "." ? [] : place.relative.split("/");
+  // `resolve` takes the last slash away: with it the system would follow a link.
+  const root = resolve(
+    names.length > 0 ? place.absolute.slice(0, -place.relative.length) : place.absolute,
+  );
+  if (which === "above") names.pop();
+  let folder = await openFolder(root);
+  for (const name of names) {
+    const above = folder;
+    try {
+      folder = await openFolder(above.pathOf(name));
+    } finally {
+      await above.close();
+    }
+  }
+  return folder;
 }
 
 const holdReal = async (path: string) => await ifStillAt(path, await openFolder(path));

@@ -21,6 +21,7 @@ use harness_protocol::contracts_generated::organ_generated::{PermissionGrant, Pe
 use harness_protocol::contracts_generated::run_generated::ToolClass;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
+use harness_protocol::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use harness_store::OrganState;
 use harness_trust::sandbox::{End, Limits, Outcome, SandboxSpec};
 use rand::random;
@@ -33,7 +34,8 @@ use std::time::Duration;
 /// The program of a part, and the file in which it says what it needs.
 const ENTRY: &str = "entry.mjs";
 const MANIFEST: &str = "organ.json";
-/// The kit runs a program without its own examples. With them here it could tell the check from the work.
+/// The kit runs a program without its own examples, so a run does the same. A program that wants to can still tell the two apart, for example
+/// by the name of its folder. What holds it then are its rights.
 const LEFT_OUT: &[&str] = &["cases.json"];
 /// The whole of what a right covers.
 const WHOLE: &str = ".";
@@ -76,6 +78,16 @@ impl Declared {
         self.permissions.iter().any(|grant| {
             let mut scopes = grant.scopes.iter().map(|one| one.0.as_str());
             grant.permission == permission && scopes.any(|one| one == scope || one == WHOLE)
+        })
+    }
+
+    /// The kit refuses this too, and work that tries a version comes here without the kit.
+    fn names_a_folder(&self) -> bool {
+        self.permissions.iter().any(|grant| {
+            matches!(
+                grant.permission,
+                PermissionName::FsRead | PermissionName::FsWrite
+            ) && grant.scopes.iter().any(|one| one.0 != WHOLE)
         })
     }
 }
@@ -198,6 +210,11 @@ fn ready(context: &Context<'_>, ask: &PartAsk) -> Result<Ready, KernelError> {
     if !declared.has(PermissionName::ProcessExec, ENTRY) {
         return Err(denied("the part does not declare that its program runs"));
     }
+    if declared.names_a_folder() {
+        return Err(denied(
+            "the sandbox gives a part the whole project or nothing of it",
+        ));
+    }
     if declared.has(PermissionName::FsRead, WHOLE) {
         let engine = judge.engine.clone().for_organ(declared.permissions.clone());
         let wish = json!({"permission": "fs_read", "tool_class": "shell", "paths": [WHOLE]});
@@ -318,9 +335,14 @@ fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError
     }))
 }
 
+/// Read as strictly as a client reads the answer of the kernel: a line that it does not read ends its connection. In the answer the value
+/// stands one level deeper than in the line of the program.
 fn last_line(stdout: &[u8]) -> Option<Value> {
     let text = std::str::from_utf8(stdout).ok()?;
     let line = text.trim_end().rsplit('\n').next()?;
-    let said: Value = serde_json::from_str(line).ok()?;
+    let Value::Array(all) = parse_strict(&format!("[{line}]"), DEFAULT_MAX_BYTES).ok()? else {
+        return None;
+    };
+    let [said] = <[Value; 1]>::try_from(all).ok()?;
     said["ok"].is_boolean().then_some(said)
 }

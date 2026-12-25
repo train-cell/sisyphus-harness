@@ -59,9 +59,13 @@ fn a_small_change_is_kept_whole_and_a_repeat_changes_nothing() {
     assert_eq!(call(&mut desk.system, "promotion.propose", wish), made);
     let mut owner = desk.world.session("owner.token");
     let page = call(&mut owner, "promotion.candidates", json!({"limit": 10}));
+    // The change has claimed nothing, so nothing was refused to it.
+    let mut kept = made;
+    let no_exemption = kept.as_object_mut().unwrap().remove("no_exemption");
+    assert_eq!(no_exemption, Some(Value::Null));
     assert_eq!(
         page,
-        json!({"items": [made], "unreadable": [], "next_cursor": null})
+        json!({"items": [kept], "unreadable": [], "next_cursor": null})
     );
 }
 

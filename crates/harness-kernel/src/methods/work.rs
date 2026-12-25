@@ -264,11 +264,15 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             "the receipt is of another run",
         ));
     }
-    let used: Option<Used> = params
-        .get("used")
-        .filter(|used| !used.is_null())
-        .map(super::decode)
-        .transpose()?;
+    let used = match params.get("used").filter(|used| !used.is_null()) {
+        Some(said) => {
+            let said: Used = super::decode(said)?;
+            // A wrong word is refused before anything is left out of it.
+            said.check().map_err(KernelError::from)?;
+            without_secrets(context.app, said)
+        }
+        None => None,
+    };
     let answer = runs::finish_with(
         &context.app.ledger,
         &FinishRun {
@@ -285,6 +289,32 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         .ended(&answer.value.run_id, answer.value.lease_epoch);
     end_all(context.app, &answer.value)?;
     Ok(json!({"run": to_value(&answer.value)?}))
+}
+
+/// What a run used, without the names in which a stored secret of the owner stands: an ID may have all letters of one, and the observer hears
+/// what is written here. A name can also only begin like one (`skill.github_pr-review` beside a key `github_pat_…`), so such a name is no
+/// mistake of the worker and keeps no run from its end. When the name of the model is one, or nobody can say what is a secret, nothing is said
+/// about the use: that is unknown.
+fn without_secrets(app: &App, mut used: Used) -> Option<Used> {
+    let redactor = match app.trust.redactor() {
+        Ok(redactor) => redactor,
+        Err(error) => {
+            let line = format!(
+                "what a run used is not known: {}",
+                KernelError::from(error).code
+            );
+            crate::logs::line(&app.home, &line);
+            return None;
+        }
+    };
+    let is_free = |name: &str| redactor.text(name) == name;
+    if !is_free(&used.model_id) {
+        return None;
+    }
+    used.flags.retain(|one| is_free(&one.flag_id));
+    used.parts.retain(|one| is_free(&one.part_id));
+    used.offered.retain(|id| is_free(id));
+    Some(used)
 }
 
 /// Nothing goes on in a run that has ended, nor below it. All of them are told to stop before anybody waits for one.

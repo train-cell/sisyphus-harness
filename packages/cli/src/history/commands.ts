@@ -2,7 +2,9 @@
  * `undo`, `restore` and `evolve …`: what the harness changes in itself, in the hands of the person (plan §4 rule 6, §10.4, H12, Appendix J4).
  * Whatever goes back asks no model and no switch.
  */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -12,7 +14,6 @@ import { fit, wrapped } from "../show/look.ts";
 import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
 import {
-  type AnyChange,
   aboutOf,
   allChanges,
   changeOf,
@@ -20,7 +21,6 @@ import {
   findChange,
   idOf,
   shortChange,
-  standingOf,
   whatOf,
 } from "./changes.ts";
 import { accountsText } from "./costs.ts";
@@ -236,7 +236,8 @@ export const evolveOn = switching(
   true,
   "let the harness look for improvements of itself",
   `It looks for what goes wrong, by codes and numbers and never by your words, and tests a change on examples of its own.
-It is the same as ${BRAND.command} flags set evolve.observe on and evolve.propose on, with the kill switch of the kernel.`,
+It also lets ${BRAND.command} plugins review mark the plugins that nobody uses; that begins only when you call it. It is the same as
+${BRAND.command} flags set with evolve.observe, evolve.propose and evolve.homeostasis, and the kill switch of the kernel.`,
 );
 export const evolveOff = switching(
   "evolve off",
@@ -307,7 +308,8 @@ export const evolveCosts: Command = {
   summary: "what the harness has spent on changing itself, and what that saves",
   help: `  --limit N       so many of its trials, the newest first (${TRIALS})
 A saving is what the conversations with the new version surely used less, for each task. As long as it can be chance it is 0.
-After a month that has cost more than it saved, no trial begins by itself until you say so (${BRAND.command} evolve go-on).`,
+After a month that has cost more than it saved, no trial begins by itself. That ends when the last 30 days have saved more than they cost and
+the last finished month is not below zero any more, or when you say so (${BRAND.command} evolve go-on).`,
   async run(invocation) {
     const { given, io, output, kernel, look } = invocation;
     const limit = numberOf(given, "limit") ?? TRIALS;

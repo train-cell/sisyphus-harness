@@ -1,7 +1,8 @@
 """JSON release lists. A list of objects, or an object with `releases`, `items` or `entries`,
 is read. Any other shape is refused: the reader never guesses what a field means (plan
 §10.2). The text of a release may stand in `body`, `summary` or `description`, and its address in
-`link` or `url`, also as one that is relative to the feed."""
+`url` or `link`, also as one that is relative to the feed. When there are both, `url` is the place
+of the release, and `link` leads to an article about it, maybe on another site."""
 
 from __future__ import annotations
 
@@ -50,7 +51,7 @@ def _item(row: Mapping[str, Any], base: str) -> Item:
     return Item(
         version=version_of(version) or version_of(title),
         title=title,
-        link=_joined(base, _field(row, "link") or _field(row, "url")),
+        link=_joined(base, _field(row, "url") or _field(row, "link")),
         published=_field(row, "date") or None,
         body="\n".join(dict.fromkeys(filter(None, (_field(row, one) for one in _TEXTS))))[
             :MAX_TEXT_CHARS
@@ -78,4 +79,5 @@ def _field(row: Mapping[str, Any], name: str) -> str:
         return ""
     if not isinstance(value, str):
         raise refuse("ERR_FEED_SHAPE", f"the field {name} is not text")
-    return value.strip()
+    # Half of a pair of UTF-16 is allowed in JSON and is no sign: nobody could write it down.
+    return value.encode("utf-16", "surrogatepass").decode("utf-16", "replace").strip()

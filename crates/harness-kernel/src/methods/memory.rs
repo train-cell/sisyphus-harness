@@ -77,7 +77,12 @@ pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         limit: request.limit,
         among: request.among.as_deref(),
     };
-    reply(memory::search(context.app.ledger.as_ref(), &asked))
+    let redactor = context.app.trust.redactor()?;
+    reply(memory::search_shown(
+        context.app.ledger.as_ref(),
+        &asked,
+        &|text| redactor.same_length(text),
+    ))
 }
 
 /// The rules that come with the harness. They are read once, because reading them takes longer than a search.

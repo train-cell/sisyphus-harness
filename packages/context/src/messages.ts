@@ -24,6 +24,21 @@ export interface ContextMessage {
   readonly isError?: boolean;
 }
 
+const OPEN = "<notice>\n";
+const END = "\n</notice>";
+
+/** The text of a note. It can come from a file or a name, so it cannot end the frame. */
+export const inNotice = (text: string): string => text.replaceAll("<", "\\u003c");
+
+/** A note of the program in the conversation. */
+export const noticeOf = (text: string): string => `${OPEN}${inNotice(text)}${END}`;
+
+/** The providers know no role for a note, so it comes as a message of the user. No person has written it. */
+export function isNotice(message: ContextMessage): boolean {
+  const text = message.role === "user" ? textOf(message) : "";
+  return text.startsWith(OPEN) && text.indexOf(END) === text.length - END.length;
+}
+
 /** What people and counters read of a message: its texts and its calls. */
 export function textOf(message: ContextMessage): string {
   if (typeof message.content === "string") return message.content;

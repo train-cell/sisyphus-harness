@@ -1,8 +1,10 @@
 /** A text file of the project as it is now, with the digest that says which content an edit was made for. */
 import { createHash } from "node:crypto";
 import { constants } from "node:fs";
-import { open } from "node:fs/promises";
+import { type FileHandle, open } from "node:fs/promises";
+import { basename } from "node:path";
 import { systemCodeOf, ToolError } from "../errors.ts";
+import { holdInside } from "./held-folder.ts";
 import { isRealPlace, moved, type Place, unreadable } from "./place.ts";
 
 export interface TextFile {
@@ -52,23 +54,39 @@ export function bytesOf(file: Pick<TextFile, "hasMark">, text: string): Buffer {
   return Buffer.from(file.hasMark ? MARK + text : text, "utf8");
 }
 
+/** The bytes of a file that is no text, for example of a picture. */
+export const readFileBytes = async (place: Place): Promise<Buffer | null> =>
+  (await readBytes(place))?.bytes ?? null;
+
 export async function digestOf(place: Place): Promise<string | null> {
   const found = await readBytes(place);
   return found === null ? null : sha256Of(found.bytes);
 }
 
-async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } | null> {
+/** The file itself, opened through the folders that were judged. Null when there is none. */
+async function openIn(place: Place): Promise<FileHandle | null> {
   // No link at the end, and no wait for the other side of a pipe.
   const flags = constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK;
-  let handle: Awaited<ReturnType<typeof open>>;
   try {
-    handle = await open(place.absolute, flags);
+    if (place.relative === ".") return await open(place.absolute, flags);
+    const folder = await holdInside(place, "above");
+    try {
+      return await open(folder.pathOf(basename(place.absolute)), flags);
+    } finally {
+      await folder.close();
+    }
   } catch (error) {
+    if (error instanceof ToolError) throw error;
     const code = systemCodeOf(error);
     if (code === "ENOENT") return null;
     if (code === "ELOOP") throw moved();
     throw unreadable(code);
   }
+}
+
+async function readBytes(place: Place): Promise<{ bytes: Buffer; mode: number } | null> {
+  const handle = await openIn(place);
+  if (handle === null) return null;
   try {
     const status = await handle.stat();
     if (status.isDirectory()) {

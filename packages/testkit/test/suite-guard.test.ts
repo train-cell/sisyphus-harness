@@ -1,5 +1,5 @@
 /**
- * Proves that vitest.config.ts guards every test file (plan §13): planted attempts must fail a real run.
+ * Proves that vitest.config.cts guards every test file (plan §13): planted attempts must fail a real run.
  * The planted files live in a temporary folder, so the run of this repository never sees them. All
  * targets are reserved addresses (RFC 5737).
  */
@@ -99,7 +99,7 @@ beforeAll(() => {
     join(REPO, "node_modules/.bin/vitest"),
     [
       "run",
-      `--config=${join(REPO, "vitest.config.ts")}`,
+      `--config=${join(REPO, "vitest.config.cts")}`,
       `--root=${folder}`,
       "--reporter=default",
       "--reporter=json",

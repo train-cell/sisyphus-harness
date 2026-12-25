@@ -125,7 +125,7 @@ fn a_pinned_skill_is_not_put_away_and_another_one_comes_back_as_it_was() {
     }
     assert!(folder.join("SKILL.md").is_file());
     ok(&mut owner, "ledger.pin_organ", pin(false));
-    ok(&mut system, "store.archive_organ", id.clone());
+    ok(&mut owner, "store.archive_organ", id.clone());
     assert!(!folder.exists());
     // Something that stands where the skill was is not overwritten.
     fs::create_dir_all(&folder).unwrap();
