@@ -578,6 +578,14 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("ArtifactId"))
     .answers(Answer::Shape("OrganRestored"))
     .repeats(Repeat::CommandId),
+    row("store.disable_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ArtifactId"))
+        .answers(Answer::Shape("OrganArchived"))
+        .repeats(Repeat::CommandId),
+    row("store.enable_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ArtifactId"))
+        .answers(Answer::Shape("OrganRestored"))
+        .repeats(Repeat::CommandId),
     row("ledger.session_create", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("NewSession"))
         .answers(Answer::Shape("SessionRecord"))
@@ -616,6 +624,12 @@ pub const METHODS: &[Spec] = &[
     row("ledger.query_trace", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("TraceRequest"))
         .answers(Answer::Shape("[SpanRecord]")),
+    row("ledger.list_traces", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TraceList"))
+        .answers(Answer::Shape("TracePage")),
+    row("ledger.session_turns", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TurnList"))
+        .answers(Answer::Shape("TurnPage")),
     row(
         "ledger.save_turn_snapshot",
         SYSTEM,
@@ -770,6 +784,9 @@ pub const METHODS: &[Spec] = &[
     row("memory.get_note", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("NoteRef"))
         .answers(Answer::Shape("NoteHeader")),
+    row("memory.graph", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("GraphRequest"))
+        .answers(Answer::Shape("NoteGraph")),
     row(
         "memory.list_probation",
         OWNER_SYSTEM,
@@ -1021,6 +1038,12 @@ pub const METHODS: &[Spec] = &[
     row("arena.report", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ExperimentRef"))
         .answers(Answer::Shape("ArmCounts")),
+    row("arena.list_runs", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("ArenaRunPage")),
+    row("arena.get_run", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ArenaRunRef"))
+        .answers(Answer::Shape("ArenaRunReport")),
     row("ideas.add", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("IdeaAdd"))
         .answers(Answer::Shape("IdeaCard"))
@@ -1138,6 +1161,35 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("arena_run_id", "string"), ("result", "ArenaAttempt")],
     },
     Shape {
+        name: "ArenaRunPage",
+        fields: &[("items", "[ArenaRunRow]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "ArenaRunRef",
+        fields: &[("arena_run_id", "string")],
+    },
+    Shape {
+        name: "ArenaRunReport",
+        fields: &[("run", "ArenaRunRow"), ("report", "any")],
+    },
+    Shape {
+        name: "ArenaRunRow",
+        fields: &[
+            ("arena_run_id", "string"),
+            ("experiment_id", "string|null"),
+            ("candidate_id", "string|null"),
+            ("verdict", "string|null"),
+            ("purpose", "string"),
+            ("arm", "string"),
+            ("model_id", "string"),
+            ("suite_id", "string"),
+            ("started_utc", "string"),
+            ("finished_utc", "string|null"),
+            ("attempts", "integer"),
+            ("solved", "integer"),
+        ],
+    },
+    Shape {
         name: "ArmCounts",
         fields: &[("counts", "[ArmOutcomeCount]")],
     },
@@ -1197,6 +1249,7 @@ pub const SHAPES: &[Shape] = &[
             ("may_run", "[string]"),
             ("max_tokens", "integer|null"),
             ("max_cost_usd", "number|null"),
+            ("reason", "string|null"),
             ("keeps_awake", "boolean"),
             ("ended", "string|null"),
         ],
@@ -1209,6 +1262,7 @@ pub const SHAPES: &[Shape] = &[
             ("may_run", "?[string]"),
             ("max_tokens", "?integer"),
             ("max_cost_usd", "?number"),
+            ("reason", "?string|null"),
         ],
     },
     Shape {
@@ -1449,6 +1503,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "GraphEdge",
+        fields: &[("from", "string"), ("to", "string"), ("kind", "string")],
+    },
+    Shape {
+        name: "GraphNode",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("title", "string"),
+            ("layer", "string"),
+            ("about", "string|null"),
+            ("tags", "[string]"),
+            ("pinned", "boolean"),
+            ("ai_visible", "boolean"),
+            ("probation", "boolean"),
+            ("valid_to", "string|null"),
+            ("updated_at", "string"),
+        ],
+    },
+    Shape {
+        name: "GraphRequest",
+        fields: &[("project_id", "string"), ("limit", "?integer")],
+    },
+    Shape {
         name: "InARow",
         fields: &[("model", "integer"), ("all", "integer")],
     },
@@ -1496,6 +1574,15 @@ pub const SHAPES: &[Shape] = &[
             ("saved", "Spent"),
             ("measure", "string"),
             ("result", "number"),
+        ],
+    },
+    Shape {
+        name: "NoteGraph",
+        fields: &[
+            ("nodes", "[GraphNode]"),
+            ("edges", "[GraphEdge]"),
+            ("left_out", "integer"),
+            ("edges_left_out", "integer"),
         ],
     },
     Shape {
@@ -1620,6 +1707,32 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("state_id", "string")],
     },
     Shape {
+        name: "TraceList",
+        fields: &[
+            ("project_id", "?string|null"),
+            ("limit", "?integer"),
+            ("cursor", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "TracePage",
+        fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceSummary",
+        fields: &[
+            ("trace_id", "string"),
+            ("session_id", "string|null"),
+            ("project_id", "string|null"),
+            ("turn_index", "integer|null"),
+            ("name", "string"),
+            ("spans", "integer"),
+            ("errors", "integer"),
+            ("wall_ms", "integer"),
+            ("ended_utc", "string"),
+        ],
+    },
+    Shape {
         name: "TrialAccount",
         fields: &[
             ("trial_id", "string"),
@@ -1633,6 +1746,33 @@ pub const SHAPES: &[Shape] = &[
             ("set_aside_tokens", "integer"),
             ("reading_minutes", "number"),
             ("saving", "MeasuredSaving|null"),
+        ],
+    },
+    Shape {
+        name: "TurnList",
+        fields: &[
+            ("session_id", "string"),
+            ("limit", "?integer"),
+            ("cursor", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "TurnPage",
+        fields: &[("items", "[TurnSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TurnSummary",
+        fields: &[
+            ("snapshot_id", "string"),
+            ("turn_index", "integer"),
+            ("parent_snapshot_id", "string|null"),
+            ("created_utc", "string"),
+            ("model_id", "string"),
+            ("git_branch", "string|null"),
+            ("git_head_sha", "string|null"),
+            ("context_budget", "any"),
+            ("hooks", "integer"),
+            ("is_compacted", "boolean"),
         ],
     },
     Shape {
@@ -2779,7 +2919,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "OrganPage",
-        fields: &[("items", "[string]"), ("next_cursor", "string|null")],
+        fields: &[
+            ("items", "[string]"),
+            ("disabled", "[string]"),
+            ("next_cursor", "string|null"),
+        ],
     },
     Shape {
         name: "OrganPin",

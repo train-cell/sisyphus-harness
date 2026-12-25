@@ -340,7 +340,7 @@ def test_a_skill_of_the_store_comes_back_with_every_byte(lab: Lab, tmp_path: Pat
     before = everything_in(live.parent)
     bench.curator.archive("skill.one", START + 15 * DAY)
     assert not live.exists()
-    assert bench.curator.put_away() == ["skill.one"]
+    assert bench.curator.put_away() == {"skill.one": "archived"}
     with pytest.raises(MemoryFailure) as caught:
         bench.catalog().find("skill.one")
     assert caught.value.code == "ERR_SKILL_AWAY"
@@ -434,6 +434,25 @@ def test_the_store_is_believed_when_the_account_is_behind(lab: Lab, tmp_path: Pa
     assert bench.catalog().find("one").id == "skill.one"
     assert bench.after(40).accounts[0].state == "active"
     assert bench.state("skill.one") == "active"
+
+
+def test_what_the_owner_turned_off_is_off_until_the_owner_turns_it_on(
+    lab: Lab, tmp_path: Path
+) -> None:
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    assert steps(bench.after(1)) == [("skill.one", "active", "disabled")]
+    assert steps(bench.after(1)) == []
+    assert bench.catalog().skills == []
+    assert bench.curator.restore("skill.one", START + DAY)["state"] == "active"
+    assert bench.catalog().find("one").id == "skill.one"
+    # The same at the store itself.
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    bench.after(2)
+    lab.owner.call("store.enable_organ", {"artifact_id": "skill.one"})
+    assert bench.after(3).accounts[0].state == "active"
 
 
 # Nearly the same

@@ -160,6 +160,7 @@ describe("the typed table against the real kernel", () => {
       events: [],
     });
     await step("ledger.query_trace", { trace_id: "t1" });
+    await step("ledger.list_traces", {});
     await step("ledger.save_turn_snapshot", {
       session_id: "sess-s",
       turn_index: 0,
@@ -171,6 +172,7 @@ describe("the typed table against the real kernel", () => {
       pinned_state: {},
     });
     await step("ledger.get_turn_snapshots", { session_id: "sess-s", turn_index: 0 });
+    await step("ledger.session_turns", { session_id: "sess-s" });
     await step("ledger.fork_session", { source_id: "sess-s", at_turn: 0 });
     await step("ledger.append_stream_event", { run_id: "run-none", lease_epoch: 1, text: "x" });
     await step("ledger.replay_stream_events", { run_id: "run-none", after_seq: 0, limit: 10 });
@@ -297,6 +299,9 @@ describe("the typed table against the real kernel", () => {
       journal_sha256: DIGEST,
     });
     await step("arena.report", { experiment_id: experiment.experiment_id });
+    await step("arena.list_runs", {});
+    await step("arena.get_run", { arena_run_id: field(arenaRun, "arena_run_id") });
+    await step("memory.graph", { project_id: "proj-alpha" });
 
     const idea = await step("ideas.add", { source_url: "https://example.com/x", summary: "s" });
     await step("ideas.list", {});

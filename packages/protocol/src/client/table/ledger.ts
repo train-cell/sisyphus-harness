@@ -19,7 +19,9 @@ import {
   optional,
   str,
 } from "../checks.ts";
+import { type Page, page } from "./page.ts";
 import { type Specs, SYSTEM } from "./shape.ts";
+import type { Listing } from "./store.ts";
 import { type UsedParts, usedParts } from "./work.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -155,6 +157,33 @@ export interface GapCount {
   readonly gap_signature: string;
   readonly count: number;
 }
+/** One trace in a list, without its spans. */
+export interface TraceSummary {
+  readonly trace_id: string;
+  readonly session_id: string | null;
+  readonly project_id: string | null;
+  readonly turn_index: number | null;
+  /** The name of the span that began first. */
+  readonly name: string;
+  readonly spans: number;
+  readonly errors: number;
+  readonly wall_ms: number;
+  readonly ended_utc: string;
+}
+/** One turn in the list of a session: what its context held, without the messages. */
+export interface TurnSummary {
+  readonly snapshot_id: string;
+  readonly turn_index: number;
+  readonly parent_snapshot_id: string | null;
+  readonly created_utc: string;
+  readonly model_id: string;
+  readonly git_branch: string | null;
+  readonly git_head_sha: string | null;
+  readonly context_budget: JsonValue;
+  /** How many hooks ran in it. */
+  readonly hooks: number;
+  readonly is_compacted: boolean;
+}
 export interface SpanRecord {
   readonly span_id: string;
   readonly trace_id: string;
@@ -288,6 +317,12 @@ export interface LedgerMethods {
     result: string | null;
   };
   "ledger.query_trace": { params: { trace_id: string }; result: SpanRecord[] };
+  /** A page may hold fewer than were asked for, or none, while its cursor leads to more. */
+  "ledger.list_traces": {
+    params: Listing & { project_id?: string | null };
+    result: Page<TraceSummary>;
+  };
+  "ledger.session_turns": { params: Listing & { session_id: string }; result: Page<TurnSummary> };
   "ledger.save_turn_snapshot": {
     params: {
       session_id: string;
@@ -686,6 +721,55 @@ export const ledgerSpecs: Specs<LedgerMethods> = {
         end_ns: int,
         status: statusCode,
         attributes: json,
+      }),
+    ),
+  },
+  "ledger.list_traces": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "TraceList", result: "TracePage" },
+    params: object<LedgerMethods["ledger.list_traces"]["params"]>({
+      project_id: optional(nullable(str)),
+      limit: optional(int),
+      cursor: optional(nullable(str)),
+    }),
+    result: page(
+      object<TraceSummary>({
+        trace_id: str,
+        session_id: nullable(str),
+        project_id: nullable(str),
+        turn_index: nullable(int),
+        name: str,
+        spans: int,
+        errors: int,
+        wall_ms: int,
+        ended_utc: str,
+      }),
+    ),
+  },
+  "ledger.session_turns": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "TurnList", result: "TurnPage" },
+    params: object<LedgerMethods["ledger.session_turns"]["params"]>({
+      session_id: str,
+      limit: optional(int),
+      cursor: optional(nullable(str)),
+    }),
+    result: page(
+      object<TurnSummary>({
+        snapshot_id: str,
+        turn_index: int,
+        parent_snapshot_id: nullable(str),
+        created_utc: str,
+        model_id: str,
+        git_branch: nullable(str),
+        git_head_sha: nullable(str),
+        context_budget: json,
+        hooks: int,
+        is_compacted: bool,
       }),
     ),
   },

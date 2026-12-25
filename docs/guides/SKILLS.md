@@ -77,6 +77,7 @@ active ── 14 days without use ──> stale ── 30 days without use ─�
 ```
 
 - **Nothing is deleted.** `restore_skill` brings a skill back with the same bytes, also your changes by hand.
+- **What you turn off stays off.** Only you turn it on again. The review shows it as `disabled`.
 - **Pinned skills, and skills that a scheduled job needs, are left alone:** what a job that is switched on names, what its goal calls
   for by a phrase, and what jobs used in the last 400 days. When a job cannot be read, nothing at all is put away.
 - A skill that you missed in the last 30 days is left alone too.
