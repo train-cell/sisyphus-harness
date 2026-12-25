@@ -27,7 +27,9 @@ class FakeSocket {
   readonly sent: { jid: string; content: unknown; messageId: string | undefined }[] = [];
   readonly ev: { on(event: string, handler: Handler): void };
   ended = false;
-  constructor(readonly config: { readonly auth: unknown; readonly logger: { level?: unknown } }) {
+  readonly config: { readonly auth: unknown; readonly logger: { level?: unknown } };
+  constructor(config: { readonly auth: unknown; readonly logger: { level?: unknown } }) {
+    this.config = config;
     this.ev = {
       on: (event, handler) => {
         this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);

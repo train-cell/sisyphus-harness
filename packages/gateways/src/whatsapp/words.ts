@@ -112,6 +112,25 @@ export const WORDS = {
       "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
     answer_failed:
       "Something went wrong on the computer. Nothing was changed. Send the command again.",
+    pair_question:
+      "Pair your phone now? This starts a program of yours at this terminal, and then asks for the phone number.",
+    pair_declined: "Nothing was paired.",
+    pair_bad_phone:
+      "A phone number is digits only, with its country code, for example 15555550101. Nothing was paired.",
+    pair_ask_phone: "The phone number to pair, with its country code, digits only:",
+    pair_code:
+      "Enter this code in WhatsApp on the phone (Linked devices, then Link with phone number): {code}",
+    pair_done:
+      "The phone is paired. The session is kept in the folder of the channel, with rights only for you.",
+    pair_timeout: "The pairing took too long, so nothing is kept. Run it again when you are ready.",
+    pair_refused: "The phone was not paired: the account refused it, so nothing is kept.",
+    pair_interrupted: "The pairing was stopped, so nothing is kept.",
+    pair_session_there:
+      "A session is there already, so nothing is paired again. To pair a phone again, take the device back first with `gateway whatsapp remove`.",
+    pair_library_missing:
+      "The WhatsApp library is not installed, so there is nothing to pair with.",
+    pair_terminal:
+      "Pairing starts only at a terminal, after your yes. Run `gateway whatsapp setup` there.",
     not_built: "This command is not connected in this build yet.",
     memory_none: "Nothing in the memory of this project answers that.",
     memory_found: "Found:\n{hits}",
@@ -257,6 +276,27 @@ export const WORDS = {
     refused_owner_only:
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
     answer_failed: "Κάτι πήγε στραβά στον υπολογιστή. Τίποτα δεν άλλαξε. Στείλε ξανά την εντολή.",
+    pair_question:
+      "Να συζευχθεί τώρα το τηλέφωνο; Ξεκινά ένα πρόγραμμα σου σε αυτό το τερματικό, και μετά ζητά τον αριθμό του τηλεφώνου.",
+    pair_declined: "Δεν συζεύχθηκε τίποτα.",
+    pair_bad_phone:
+      "Ο αριθμός τηλεφώνου είναι μόνο ψηφία, με τον κωδικό χώρας, για παράδειγμα 15555550101. Δεν συζεύχθηκε τίποτα.",
+    pair_ask_phone: "Ο αριθμός του τηλεφώνου για σύζευξη, με τον κωδικό χώρας, μόνο ψηφία:",
+    pair_code:
+      "Γράψε αυτόν τον κωδικό στο WhatsApp του τηλεφώνου (Συνδεδεμένες συσκευές, μετά Σύνδεση με αριθμό τηλεφώνου): {code}",
+    pair_done:
+      "Το τηλέφωνο συζεύχθηκε. Η συνεδρία μένει στον φάκελο του καναλιού, με δικαιώματα μόνο για σένα.",
+    pair_timeout:
+      "Η σύζευξη κράτησε πολύ, γι' αυτό δεν κρατήθηκε τίποτα. Τρέξε την ξανά όταν είσαι έτοιμος.",
+    pair_refused:
+      "Το τηλέφωνο δεν συζεύχθηκε: ο λογαριασμός το απέρριψε, γι' αυτό δεν κρατήθηκε τίποτα.",
+    pair_interrupted: "Η σύζευξη σταμάτησε, γι' αυτό δεν κρατήθηκε τίποτα.",
+    pair_session_there:
+      "Υπάρχει ήδη συνεδρία, γι' αυτό δεν συζεύγνυται ξανά τίποτα. Για νέα σύζευξη, πρώτα απόσυρε τη συσκευή με `gateway whatsapp remove`.",
+    pair_library_missing:
+      "Η βιβλιοθήκη του WhatsApp δεν είναι εγκατεστημένη, οπότε δεν υπάρχει με τι να γίνει σύζευξη.",
+    pair_terminal:
+      "Η σύζευξη ξεκινά μόνο σε τερματικό, μετά το δικό σου ναι. Τρέξε εκεί το `gateway whatsapp setup`.",
     not_built: "Αυτή η εντολή δεν είναι συνδεδεμένη σε αυτή την έκδοση ακόμη.",
     memory_none: "Δεν υπάρχει τίποτα στη μνήμη αυτού του έργου που να απαντά σε αυτό.",
     memory_found: "Βρέθηκαν:\n{hits}",

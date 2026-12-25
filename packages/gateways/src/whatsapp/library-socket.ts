@@ -50,6 +50,8 @@ export interface LibrarySocket {
     content: OutgoingContent,
     options?: { messageId?: string },
   ): Promise<unknown>;
+  /** lib/Socket/socket.d.ts:52: the code that the phone takes, for its phone number. */
+  requestPairingCode(phoneNumber: string, customPairingCode?: string): Promise<string>;
   end(error: Error | undefined): void;
 }
 
@@ -93,7 +95,7 @@ const OPEN_WAIT_MS = 60_000;
 const MOST_CONFIRMED = 5_000;
 
 /** A logger that writes nothing: the library's own lines can hold the text of a message and the keys of the session. */
-const SILENT: Record<string, unknown> = {
+export const SILENT: Record<string, unknown> = {
   level: "silent",
   trace: () => undefined,
   debug: () => undefined,
@@ -114,7 +116,7 @@ export interface LibrarySocketOptions {
 }
 
 /** The session must be `gateways/whatsapp/session` under the home of the program, and nowhere else. */
-function checkSessionFolder(folder: string): void {
+export function checkSessionFolder(folder: string): void {
   const inside =
     basename(dirname(dirname(folder))) === "gateways" && basename(dirname(folder)) === "whatsapp";
   if (basename(folder) !== "session" || !inside)
@@ -137,7 +139,7 @@ function checkSessionRights(folder: string): void {
 }
 
 /** Mode 0700 for the folder and 0600 for each file. A file that the library made is set to these, and the rest is left as it is. */
-function setSessionRights(folder: string): void {
+export function setSessionRights(folder: string): void {
   chmodSync(folder, 0o700);
   for (const name of readdirSync(folder)) chmodSync(join(folder, name), 0o600);
 }

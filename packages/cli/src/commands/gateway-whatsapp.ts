@@ -5,21 +5,31 @@
  * takes the device back and deletes the folder of the channel, and nothing else, after a question. The channel itself is switched on with
  * `flags set gateway.whatsapp on`.
  */
+import { existsSync } from "node:fs";
+import { createRequire } from "node:module";
+import { join } from "node:path";
 import {
   allowApprovals,
   denyApprovals,
   isOn,
   loadSocketLibrary,
+  PAIR_PROGRAM,
+  PAIRING_EXIT,
+  pairingNextOf,
   pluginFolder,
   removePluginFolder,
+  runPairing,
+  SOCKET_LIBRARY,
+  say,
   setupPlan,
   WHATSAPP_FLAG,
 } from "@harness/gateways";
 import { BRAND } from "@harness/protocol";
-import { askYes } from "../ask.ts";
+import { askYes, Person } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { hasPerson } from "../io.ts";
 
 const ACTIONS = ["allow-approvals", "deny-approvals", "status", "setup", "remove"] as const;
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
@@ -90,15 +100,78 @@ async function status(invocation: Invocation): Promise<ExitCode> {
   return EXIT.success;
 }
 
+/** The library is looked for, never loaded: finding it says that it can be installed, and nothing more. */
+function libraryInstalled(): boolean {
+  try {
+    createRequire(import.meta.url).resolve(SOCKET_LIBRARY);
+    return true;
+  } catch {
+    // intentionally ignored: a library that cannot be found is simply not installed.
+    return false;
+  }
+}
+
+/**
+ * The setup: the notice and the steps. Then, at a terminal and after the owner's yes, the pairing starts as a program of ours in a process of
+ * its own, with the phone number that the owner types. With `--json` nothing is paired, and the result says where to do it.
+ */
 async function setup(invocation: Invocation): Promise<ExitCode> {
-  const { kernel, output, look } = invocation;
-  const plan = await setupPlan(await kernel.system(), "both");
-  output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt }, () =>
-    [look.quiet(plan.notice), ...plan.steps.map((step) => `${MARK[step.state]} ${step.text}`)].join(
-      "\n",
-    ),
+  const { io, kernel, output, look } = invocation;
+  const system = await kernel.system();
+  const plan = await setupPlan(system, "both");
+  const command = `${BRAND.command} flags set ${WHATSAPP_FLAG.flag_id} on`;
+  const next = pairingNextOf(
+    {
+      person: hasPerson(io),
+      json: output.form !== "human",
+      switchOn: await isOn(system, WHATSAPP_FLAG),
+      libraryThere: libraryInstalled(),
+      sessionThere: existsSync(join(pluginFolder(kernel.appHome), "session", "creds.json")),
+      switchCommand: command,
+    },
+    "both",
   );
-  return EXIT.success;
+  const lines = [
+    look.quiet(plan.notice),
+    ...plan.steps.map((step) => `${MARK[step.state]} ${step.text}`),
+  ];
+  if (next.kind === "sentence") {
+    output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt, pairing: next.text }, () =>
+      [...lines, look.quiet(next.text)].join("\n"),
+    );
+    return EXIT.success;
+  }
+  output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt, pairing: "asked" }, () =>
+    lines.join("\n"),
+  );
+  const yes = await askYes(io, say("pair_question", "both"), say("pair_declined", "both"));
+  if (!yes) {
+    output.result({ pairing: "declined" }, () => look.quiet(say("pair_declined", "both")));
+    return EXIT.success;
+  }
+  const person = new Person(io);
+  let phone: string | null;
+  try {
+    phone = await person.line(say("pair_ask_phone", "both"));
+  } finally {
+    person.close();
+  }
+  if (phone === null || !/^\d{8,15}$/u.test(phone.trim())) {
+    output.result({ pairing: "bad_phone" }, () => look.quiet(say("pair_bad_phone", "both")));
+    return EXIT.invalidRequest;
+  }
+  const run = await runPairing({
+    command: [process.execPath, PAIR_PROGRAM],
+    args: [],
+    parent: io.env,
+    added: { APP_HOME: kernel.appHome, APP_PAIRING_PHONE: phone.trim() },
+    terminal: true,
+  });
+  if (run.code === PAIRING_EXIT.paired) return EXIT.success;
+  if (run.code === PAIRING_EXIT.interrupted) return EXIT.interrupted;
+  if (run.code === PAIRING_EXIT.refused) return EXIT.denied;
+  if (run.code === PAIRING_EXIT.missing) return EXIT.unavailable;
+  return EXIT.failedCheck;
 }
 
 async function remove(invocation: Invocation): Promise<ExitCode> {

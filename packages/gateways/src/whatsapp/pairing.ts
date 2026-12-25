@@ -4,6 +4,10 @@
  * mock mode does.
  */
 import { spawn } from "node:child_process";
+import { fileURLToPath } from "node:url";
+
+/** The pairing program, a file of this folder. It runs as a process of its own. */
+export const PAIR_PROGRAM = fileURLToPath(new URL("./pair-program.ts", import.meta.url));
 
 /** The variables that the pairing process may have from its starter. Every other one is left out. */
 export const PAIRING_ENV_KEYS = ["PATH", "LANG", "LC_ALL", "TMPDIR", "APP_HOME"] as const;
@@ -37,20 +41,26 @@ export function runPairing(options: {
   readonly args: readonly string[];
   readonly parent: Readonly<Record<string, string | undefined>>;
   readonly added?: Readonly<Record<string, string>>;
+  /**
+   * At the owner's terminal the output of the program goes there as it comes, and is not kept: the code for the phone is shown that way. Then
+   * the result holds no output.
+   */
+  readonly terminal?: boolean;
 }): Promise<PairingRun> {
   const [program, ...first] = options.command;
+  const terminal = options.terminal === true;
   return new Promise((done, failed) => {
     const child = spawn(program, [...first, ...options.args], {
       env: pairingEnvOf(options.parent, options.added),
-      stdio: ["ignore", "pipe", "pipe"],
+      stdio: terminal ? "inherit" : ["ignore", "pipe", "pipe"],
       shell: false,
     });
     let stdout = "";
     let stderr = "";
-    child.stdout.on("data", (piece: Buffer) => {
+    child.stdout?.on("data", (piece: Buffer) => {
       stdout += piece.toString("utf8");
     });
-    child.stderr.on("data", (piece: Buffer) => {
+    child.stderr?.on("data", (piece: Buffer) => {
       stderr += piece.toString("utf8");
     });
     child.once("error", failed);

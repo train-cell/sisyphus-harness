@@ -95,6 +95,13 @@ export {
 } from "./whatsapp/memory.ts";
 export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
 export { computerZone, type OwnerRules, ownerRulesOf } from "./whatsapp/owner-rules.ts";
+export { PAIRING_EXIT, type PairingOutcome, pairSession } from "./whatsapp/pair-program.ts";
+export {
+  PAIR_PROGRAM,
+  PAIRING_ENV_KEYS,
+  type PairingRun,
+  runPairing,
+} from "./whatsapp/pairing.ts";
 export { pluginFolder } from "./whatsapp/paths.ts";
 export {
   type ChangeFacts,
@@ -104,7 +111,14 @@ export {
   type ReviewPort,
   type Ring,
 } from "./whatsapp/review.ts";
-export { type SetupPlan, type SetupStep, setupPlan } from "./whatsapp/setup.ts";
+export {
+  type PairingAsk,
+  type PairingNext,
+  pairingNextOf,
+  type SetupPlan,
+  type SetupStep,
+  setupPlan,
+} from "./whatsapp/setup.ts";
 export {
   answerWithTask,
   type PhoneTask,

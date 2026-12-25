@@ -7,6 +7,40 @@ import { isOn } from "../core/switch.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import { type Language, say } from "./words.ts";
 
+/** What the setup command knows about the owner and the channel, before it asks anything. */
+export interface PairingAsk {
+  /** Is a person at the terminal (both ends are one)? */
+  readonly person: boolean;
+  /** Is the command asked for JSON? Then nothing is paired. */
+  readonly json: boolean;
+  readonly switchOn: boolean;
+  /** Is the library installed (found, not loaded)? */
+  readonly libraryThere: boolean;
+  /** Is there a session already? */
+  readonly sessionThere: boolean;
+  /** The command that turns the switch on, for the sentence that says so. */
+  readonly switchCommand: string;
+}
+
+export type PairingNext =
+  { readonly kind: "pair" } | { readonly kind: "sentence"; readonly text: string };
+
+/**
+ * Whether the setup command may start the pairing: only at a terminal, after a yes of the person, with the switch on, the library installed,
+ * and no session yet. Otherwise a sentence with the next step, and nothing is started.
+ */
+export function pairingNextOf(ask: PairingAsk, language: Language): PairingNext {
+  if (ask.json || !ask.person) return { kind: "sentence", text: say("pair_terminal", language) };
+  if (!ask.switchOn)
+    return {
+      kind: "sentence",
+      text: say("setup_switch_off", language, { command: ask.switchCommand }),
+    };
+  if (!ask.libraryThere) return { kind: "sentence", text: say("pair_library_missing", language) };
+  if (ask.sessionThere) return { kind: "sentence", text: say("pair_session_there", language) };
+  return { kind: "pair" };
+}
+
 export type StepState = "done" | "owner" | "pending-live" | "stopped";
 
 export interface SetupStep {
