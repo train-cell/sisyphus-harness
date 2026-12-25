@@ -205,7 +205,10 @@ describe("the library mode of the gateway, through the stand-in and the server",
     server.receive("/status");
     await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBe(1);
     const answer = server.sent[0];
+    // Two echoes: the first has the ID of the answer (the channel's own ID guard refuses it); the second has a new ID, so only the
+    // text of the reply, with its own marker, can tell it is ours.
     server.echo(answer?.id ?? "", answerOf(server, 0));
+    server.echo("WA-echo-fresh", answerOf(server, 0));
     // The owner's next message comes after the echo on the same connection, and the channel takes the messages in their order: when its
     // answer is out, the echo has had its turn. A second answer to the echo would come before it, and would make three.
     server.receive("/status");
@@ -217,8 +220,10 @@ describe("the library mode of the gateway, through the stand-in and the server",
         { timeout: 30_000 },
       )
       .toBe(true);
+    // Every reply has closed when no row waits: the send is recorded before its row closes. Only then is the count of sends final, so an
+    // answer to the echo that goes out after the owner's answer is counted too.
+    await expect.poll(() => waitingReplies(shop), { timeout: 30_000 }).toBe(0);
     expect(server.sent).toHaveLength(2);
-    expect(await waitingReplies(shop)).toBe(0);
     expect(await gateway.stop()).toBe(0);
   });
 
