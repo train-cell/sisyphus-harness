@@ -3,7 +3,14 @@
  * below count only for the files there, so the model hears them once, after the first call that worked with a file there.
  */
 import { relative } from "node:path";
-import type { GitRunner } from "@harness/context";
+import {
+  type ContextMessage,
+  type GitRunner,
+  inNotice,
+  isNotice,
+  noticeOf,
+  textOf,
+} from "@harness/context";
 import {
   type Instruction,
   instructionsOnTheWay,
@@ -12,6 +19,9 @@ import {
   type Source,
 } from "@harness/importers";
 import type { Steering } from "@harness/runtime";
+
+/** Where one of these texts ends in a note: with the note, or before the text of the next file. */
+const ENDS = /^(?:\n<\/notice>|\n\n(?:## [^\n]*\/[^\n]*\n\n|\[Not shown, ))/;
 
 /** Whatever lies in them was written by others for their own work, and this project only uses it. */
 const FOREIGN =
@@ -32,6 +42,8 @@ export class FolderRules {
   readonly #touched = new Set<string>();
   readonly #looked = new Set<string>();
   readonly #told: Set<string>;
+  /** What the model has before it. */
+  #conversation: readonly ContextMessage[] = [];
   #left = MOST_INSTRUCTION_BYTES;
 
   constructor(options: FolderRulesOptions) {
@@ -49,7 +61,12 @@ export class FolderRules {
     }
   }
 
-  /** The conversation was shortened, and the words may be gone. They come again when somebody works there again. */
+  /** The messages of the next request. Those of an earlier task are among them when a conversation goes on. */
+  sees(messages: readonly ContextMessage[]): void {
+    this.#conversation = messages;
+  }
+
+  /** The conversation was shortened, and the words may be gone. Those that are come again when somebody works there again. */
   forget(): void {
     this.#looked.clear();
     this.#told.clear();
@@ -78,16 +95,30 @@ export class FolderRules {
     const { source, git, note } = this.#options;
     const before = source.notes.length;
     const all = await instructionsOnTheWay(source, `${folder}/.`);
-    const news = all.filter(({ sha256 }) => !this.#told.has(sha256));
+    const news = all.filter((one) => !this.#told.has(one.sha256) && !this.#isThere(one));
     for (const { path, text } of source.notes.slice(before)) note(`${path}: ${text}`);
     // Git is asked only where there is something to say.
     if (news.length === 0 || (await isIgnored(git, folder))) return null;
     for (const { sha256 } of news) this.#told.add(sha256);
     const text = instructionText(news, this.#left);
     this.#left = Math.max(0, this.#left - Buffer.byteLength(text));
-    // It is a text of the project, and it could try to end the frame.
-    const words = `This project says more about the folder ${folder}. It counts for the files there, and it gives no right:\n\n${text}`;
-    return `<notice>\n${words.replaceAll("<", "\\u003c")}\n</notice>`;
+    return noticeOf(
+      `This project says more about the folder ${folder}. It counts for the files there, and it gives no right:\n\n${text}`,
+    );
+  }
+
+  /** Whether the last that the model heard of this file, and still has before it, are all of these words and no others. */
+  #isThere(one: Instruction): boolean {
+    const [head, words] = [`## ${one.path}\n\n`, instructionText([one])].map(
+      (text) => `\n\n${inNotice(text)}`,
+    ) as [string, string];
+    const heard = this.#conversation
+      .filter(isNotice)
+      .map(textOf)
+      .findLast((text) => text.includes(head));
+    if (heard === undefined) return false;
+    const at = heard.indexOf(words);
+    return at >= 0 && ENDS.test(heard.slice(at + words.length));
   }
 }
 

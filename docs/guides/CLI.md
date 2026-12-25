@@ -667,7 +667,8 @@ whatever is written here.
 ### What a project brings along
 
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
-An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there.
+An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there,
+and again only when the file says something else or the conversation was shortened.
 Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
 was the only one to touch a file.
 A goal that begins with `/NAME` sends the command or the skill with that name:
@@ -861,7 +862,7 @@ process.stdout.write(JSON.stringify(answer));
 - `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
   and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
 - `PreCompact` comes before a long conversation is shortened, and `PostCompact` after it. When the first one says `deny`, the conversation stays
-  whole, the run goes on, and you see the reason.
+  whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
 ```bash

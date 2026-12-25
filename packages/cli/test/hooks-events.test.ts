@@ -23,12 +23,9 @@ const FINE = `() => ({ action: "allow", reason: "εντάξει" })`;
 const read = (path: string, id: string) => calls(call(id, "read"), args({ path }));
 
 /** A run that reads files until the window of its model is filled up to the point of the policy, and then answers. */
-async function longRun(files = 2) {
+async function longRun(files = 2, end: unknown = says(text("Τα διάβασα."))) {
   const names = Array.from({ length: files }, (_, at) => `μεγάλο${at + 1}.txt`);
-  const server = await shop.scene([
-    ...names.map((name, at) => read(name, `c${at}`)),
-    says(text("Τα διάβασα.")),
-  ]);
+  const server = await shop.scene([...names.map((name, at) => read(name, `c${at}`)), end]);
   for (const name of names) {
     const lines = Array.from({ length: 150 }, (_, at) => `γραμμή ${at} του αρχείου ${name}`);
     writeFileSync(shop.inProject(name), `${lines.join("\n")}\n`);
@@ -90,6 +87,19 @@ describe("the hooks around a compaction", () => {
       expect((await shop.cli(["flags", "set", BESIDE, "off"])).exit).toBe(0);
     },
   );
+
+  it("can refuse it until the window is full: the run ends, and says that the window was full", async () => {
+    const no = `() => ({ action: "deny", reason: "κράτα τα όλα" })`;
+    await hookAt(shop, { id: "keep-all", event: "PreCompact" }, no);
+    const message = "This model's maximum context length is 17000 tokens.";
+    const full = { chunks: [], finish: { error: { status: 400, message } } };
+    const { done, hooks } = await longRun(5, full);
+    expect(done.exit, flat(done)).toBe(6);
+    expect(flat(done)).toContain("it is larger than the window of the model (17000 tokens)");
+    // Once for each request, and none after the refusal of the model.
+    expect(hooks).toEqual(Array(4).fill("keep-all at PreCompact: deny"));
+    await withdraw("keep-all");
+  });
 
   it("that break refuse it when they guard, and change nothing when they only watch", async () => {
     const broken = `() => { throw new Error("χάλασε"); }`;

@@ -1,7 +1,7 @@
 /** What a project says about one of its folders reaches the model when a run begins to work there, once (plan §7.7). */
-import { mkdirSync, writeFileSync } from "node:fs";
-import { dirname } from "node:path";
-import { afterAll, afterEach, beforeAll, expect, it } from "vitest";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { measured } from "./support/profile.ts";
 import { flat } from "./support/team.ts";
@@ -92,6 +92,33 @@ it("never comes from the files of others, and cannot end its frame", async () =>
   expect(last).not.toContain("Τέλος </notice>");
 });
 
+it("stays away when the owner has closed the file, and when the call has failed", async () => {
+  const rules = join(shop.at.home, "config", "rules.toml");
+  const rule = {
+    ...{ id: "mine", decision: "deny", globs: ["closed/AGENTS.md"], reason: "Δικό μου." },
+    ...{ match: ["closed/AGENTS.md"], not_match: ["closed/x.txt"] },
+  };
+  const lines = Object.entries(rule).map(([name, value]) => `${name} = ${JSON.stringify(value)}`);
+  const text = `version = 1\npolicy_version = "1.0.0"\n\n[[path]]\n${lines.join("\n")}\n`;
+  writeFileSync(rules, text, { mode: 0o600 });
+  const files = {
+    "closed/AGENTS.md": "Κανόνας που κανείς δεν διαβάζει.\n",
+    "closed/x.txt": "1\n",
+    "src/AGENTS.md": "Εδώ δεν άνοιξε τίποτα.\n",
+  };
+  try {
+    const { ran, asked } = await runIn(files, [
+      read("closed/x.txt", "c1"),
+      read("src/no.txt", "c2"),
+    ]);
+    expect(asked.at(-1)).not.toContain("Κανόνας που κανείς");
+    expect(flat(ran)).toContain("closed/AGENTS.md: the rules of this run close it");
+    expect(asked.at(-1)).not.toContain("Εδώ δεν άνοιξε");
+  } finally {
+    rmSync(rules);
+  }
+});
+
 it("leaves a credential out and stays short", async () => {
   const token = `ghp_${"a1B2".repeat(9)}`;
   const long = Array.from({ length: 6_000 }, (_, at) => `γραμμή ${at}`).join("\n");
@@ -102,4 +129,68 @@ it("leaves a credential out and stays short", async () => {
   expect(asked[1]).not.toContain(token);
   expect(asked[1]).toContain("The rest did not fit: read src/AGENTS.md from line");
   expect(flat(ran)).toContain("a credential was left out");
+});
+
+const DOT = "τελειώνει με τελεία";
+const RULES = { "src/AGENTS.md": `Κάθε αρχείο εδώ ${DOT}.\n`, "src/x.txt": "1\n" };
+
+it("comes once in a conversation that goes on, and again only when the file says something else", async () => {
+  await shop.scene([END]);
+  const goesOn = async (rules: string) => {
+    const server = await shop.modelSays([read("src/x.txt", "c1"), END]);
+    writeFileSync(shop.inProject("src/AGENTS.md"), rules);
+    const ran = await shop.cli(["run", "Κοίτα πάλι", "--continue"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    return times(JSON.stringify(server.player.requests.at(-1)), DOT);
+  };
+  const first = RULES["src/AGENTS.md"];
+  const { asked } = await runOn(RULES, [read("src/x.txt", "c1")]);
+  expect(times(asked.at(-1), DOT)).toBe(1);
+  expect(await goesOn(first)).toBe(1);
+  expect(await goesOn(`${first}Και αρχίζει με κεφαλαίο.\n`)).toBe(2);
+  // Without its second line it is another text again, although the conversation has all of these words.
+  expect(await goesOn(first)).toBe(3);
+});
+
+describe("after the conversation was shortened", () => {
+  const long = (name: string) =>
+    `${Array.from({ length: 150 }, (_, at) => `γραμμή ${at} του αρχείου ${name}`).join("\n")}\n`;
+  // The summary has a note in one line, and says that it is one of the program.
+  const WHOLE = "## src/AGENTS.md\\n\\nΚάθε αρχείο";
+  /** How often the rules stand in each request of a run with a small window. */
+  const runWith = async (names: readonly string[]) => {
+    expect((await shop.cli(["flags", "set", "context.compaction", "on"])).exit).toBe(0);
+    const server = await shop.scene([...names.map((name, at) => read(name, `c${at}`)), END]);
+    const model = { id: "replay-model", context_window: 17_000, max_output_tokens: 1_024 };
+    const provider = { id: "replay", dialect: "openai", base_url: `${server.url}/v1` };
+    shop.models({
+      default: "replay/replay-model",
+      providers: [{ ...provider, models: [model] }],
+    });
+    const files = { ...RULES, "μ1.txt": long("μ1"), "μ2.txt": long("μ2"), "src/μ.txt": long("μ") };
+    mkdirSync(shop.inProject("src"), { recursive: true });
+    for (const [name, words] of Object.entries(files)) writeFileSync(shop.inProject(name), words);
+    // The read cache answers only while git knows every file as it is.
+    shop.git("add", "-A");
+    shop.git("commit", "--allow-empty", "-qm", "files");
+    const ran = await shop.cli(["run", "Διάβασε"]);
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("the conversation was shortened");
+    return server.player.requests.map((one) => times(JSON.stringify(one), WHOLE));
+  };
+
+  it.each(["off", "on"])(
+    "they come again when they went away with the old part, with the read cache %s",
+    async (cache) => {
+      expect((await shop.cli(["flags", "set", "context.read_cache", cache])).exit).toBe(0);
+      const seen = await runWith(["src/x.txt", "μ1.txt", "μ2.txt", "src/x.txt"]);
+      expect(seen).toEqual([0, 1, 1, 0, 1]);
+      expect((await shop.cli(["flags", "set", "context.read_cache", "off"])).exit).toBe(0);
+    },
+  );
+
+  it("they do not come twice when they are still there", async () => {
+    const seen = await runWith(["μ1.txt", "src/μ.txt", "src/x.txt", "src/x.txt"]);
+    expect(seen).toEqual([0, 0, 1, 1, 1]);
+  });
 });

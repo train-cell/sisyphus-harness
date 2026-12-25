@@ -365,6 +365,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
         cached.clear();
         folderRules.forget();
       },
+      onMessages: (messages) => folderRules.sees(messages),
       ...(hooks === null
         ? {}
         : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
