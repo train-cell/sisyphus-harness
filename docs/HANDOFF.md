@@ -91,28 +91,30 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 10:40. Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`), 35 of 61 chunks are on main, M4.3 and M4.4 are
+State of 2026-12-25, 12:50. Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`), 35 of 61 chunks are on main, M4.3 and M4.4 are
 the last ones. Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is
 M4.7, M4.5, M4.6 and M4.8 together, then M5.1 and what stands on it, and M7.1 as soon as it is ready. The briefs of all reviews stand in
 `.cache/briefs/review-*.md`.
 
 - `.worktrees/join2` (`build/next-2`) holds everything of M4 and M6.2 joined, with main as it is now. New chunks begin from it.
-- M4.7 (`build/M4.7-fix`): repaired after the first review, the second look at Ring 0 runs. Then it goes into `build/next-2`.
-- M4.5, M4.6 and `build/after-M2`: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
+- M4.7: both reviews are done, it is inside `build/next-2`, whose full check is red only by the test that waits for the last run of the pilot.
+- M4.5 (`build/M4.5-review`) and M4.6 (`build/M4.6-review`): the reviews run. `build/used` (decision D48) is inside M4.5. `build/after-M2`
+  waits for its second look.
 - M4.8 (pilot): lives in `build/next-2`. The final run comes after M4.7 and M4.5 have their last repairs; the results of single stories lie in
   `.cache/scratch/keep/pilot-results`.
-- M5.1 (`build/grown`, plugins that a run really uses, D51): two reviews are done, one more looks at decision D55 (the plugin kit is Ring 0)
-  and then at `build/connect`. M5.4 is reviewed. `build/parts-in-use`, which lets a run load a grown part, is being built. M5.2 waits for its
-  reviewer. The design of M5.3 stands in `.cache/briefs/M5.3-design.md`.
+- M5.1 (`build/grown`, plugins that a run really uses, D51, D55), M5.4 (`build/M5.4`) and `build/connect` are reviewed and may land after their
+  full check. `build/parts-in-use`, which lets a run load a grown part, is being built. M5.2 waits for its reviewer. M5.3 (`build/M5.3`, by the
+  orchestrator) has its pipeline, judge and bundle; suite B is missing. Its design stands in `.cache/briefs/M5.3-design.md`.
 - Gate M3 (`build/gate-M3`): built, waits for its review; the first findings stand in `review-gate-M3.md`.
-- M6.4 (`build/M6.4`, WhatsApp): the sixth of its steps is being built. No real account is ever paired here.
-- M7.1 (`build/M7.1`, the whole local API): the first review is done and its repairs are in, the second one (security) runs.
+- M6.4 (`build/M6.4`, WhatsApp): six steps are built, the QR code and a few rows of its trace are still open. No real account is ever paired here.
+- M7.1 (`build/M7.1`, the whole local API): the first review and the repairs after the second one (security) are in; its reviewer looks at them again.
 - M7.2 (`build/M7.2`, the Studio: split sessions, previews, comments): written by the orchestrator, goes to its reviewer next. The browser tests
   run on a snapshot in `.worktrees/M7.2-run`. M7.3 to M7.6 begin from it, with `.cache/briefs/studio-now.md`.
 - The spans of a turn (§15, `build/spans`): built and read once; the findings stand in `review-spans.md`.
 - M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
-- M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
-  "Waits for the owner".
+- M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). The owner has allowed the three steps that the permission
+  system had refused (2026-12-25): the jobs in the kernel with the stop of one command and the renewal of a token, the rewind, and the
+  snapshots with their tests. They are being built now (`.cache/briefs/M1.8-now.md`). Afterwards two reviews, then gate M1.
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
 - `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
   empties it. The work that is committed is safe; what runs at that moment has to be started again.
@@ -124,10 +126,6 @@ permission of the owner (M3.5).
 
 The permission system of the build refused these steps, and nobody does them in another form before the owner has allowed them:
 
-- Three steps of M1.8 (2026-12-23): (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command
-  and the renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the
-  snapshots of the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8, gate M1 and what depends on
-  them cannot be finished. The unfinished text lies in `.cache/scratch/M1.8/`.
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.
