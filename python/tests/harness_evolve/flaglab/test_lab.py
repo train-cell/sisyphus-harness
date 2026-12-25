@@ -260,6 +260,14 @@ def test_when_not_even_one_set_fits_only_the_usual_values_are_known(room: Room) 
     assert word_of(small) == {FILTERS: "not_tried"}
 
 
+def test_no_attempt_begins_that_could_go_over_the_tokens(room: Room) -> None:
+    """An attempt uses about 4,100 tokens and may use 200,000, as long as nobody knows what is
+    usual. After eight of them the ninth could go over the budget."""
+    said = room.found("--tokens", "230000", "--only", FILTERS)
+    assert (len(room.ends()), said["ended_early"] is not None) == (8, True)
+    assert used_tokens(room.desk) == said["used"]["tokens"] < 230_000
+
+
 def test_an_arm_that_does_not_say_what_it_used_makes_no_switch_dead(room: Room) -> None:
     room.does(says="nothing", never_fires=[RECIPES])
     said = room.found("--only", RECIPES, "--report-only", "--tokens", str(4_100 * A_SET * 11))
