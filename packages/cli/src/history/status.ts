@@ -8,6 +8,7 @@ import {
   isOn,
   OBSERVE,
   PROPOSE,
+  RADAR,
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
@@ -58,6 +59,8 @@ export async function switchAll(owner: KernelClient, on: boolean): Promise<void>
   const flags = async () => {
     const rows = await storedFlags(owner);
     for (const flag of EVOLVE_FLAGS) {
+      // It reads pages of other people in the network, so a person turns it on by its own name.
+      if (on && flag.flag_id === RADAR) continue;
       const before = rows.find(
         ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
       );
