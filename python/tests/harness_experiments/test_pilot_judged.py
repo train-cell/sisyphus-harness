@@ -16,7 +16,7 @@ from harness_evolve.propose.part import SKILL, Part, built_in
 from harness_experiments.errors import ExperimentError
 from harness_experiments.pilot import follow
 from harness_experiments.pilot.__main__ import chains_of
-from harness_experiments.pilot.learning import is_last
+from harness_experiments.pilot.learning import is_last, why_open
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.skills import FILE, Request, fit_of, judged, load_requests
 from harness_experiments.pilot.stories import E6, load_stories
@@ -294,3 +294,16 @@ def test_a_word_that_only_waits_is_not_the_last_one(
 ) -> None:
     said = None if decision is None else {"decision": decision}
     assert is_last({"decision": said, "proposal": {"candidate": {"status": status}}}) is wanted
+
+
+def test_a_word_that_waits_says_for_what() -> None:
+    checks = [
+        {"code": "PASS", "state": "passed"},
+        {"code": "DEFER_CRITIC_MISSING", "state": "open"},
+    ]
+    said: Json = {"decision": {"decision": "defer", "checks": checks}}
+    assert why_open(said) == "DEFER_CRITIC_MISSING"
+    assert why_open({**said, "critic": "no answer in 1200 s"}) == (
+        "DEFER_CRITIC_MISSING. no answer in 1200 s"
+    )
+    assert why_open({"decision": None}) == "it has said nothing"

@@ -24,8 +24,15 @@ CODE: Final = re.compile(r"\b[A-Z]+(?:_[A-Z]+)+\b")
 # Where the way of a story ends when its trial is left out.
 STAGED: Final = "staged"
 TAKEN_BACK: Final = "rolled_back"
+PROMOTED: Final = "promoted"
 # How the change stood before the engine was asked for the last time.
 UNASKED: Final = "unasked"
+# Whether the change has waited for the yes of the person. Nobody has sealed Ring 0 in a pilot, and
+# without that no change may come into use by itself.
+SAID_YES: Final = "said_yes"
+# What the person got when the way of the change was over. The word of the kernel is one thing, and
+# what the model is told is another one.
+AFTER: Final = "after"
 # What a yes of the gate stands on. Without one of them the change was not tried as a whole.
 WHOLE: Final = (
     *("registration", "runs", "regression", "benefit"),
@@ -47,8 +54,17 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
     # The engine would take a bad change back as well, when somebody asks it. The plan wants that
     # nobody has to.
     by_itself = end.get(UNASKED) == TAKEN_BACK if told["status"] == TAKEN_BACK else None
-    left_out = _left_out(decision) if got["decision"] == "accept" else []
-    is_as_wanted = got == wanted and by_itself is not False and not left_out
+    is_accepted = got["decision"] == "accept"
+    left_out = _left_out(decision) if is_accepted else []
+    said_yes = end.get(SAID_YES) is True if is_accepted else None
+    after = _after(end.get(AFTER) or [])
+    is_whole = (
+        by_itself is not False
+        and said_yes is not False
+        and not left_out
+        and _is_in_effect(told["status"], after)
+    )
+    is_as_wanted = got == wanted and is_whole
     talks = [json.loads(one.read_text("utf-8")) for one in sorted(folder.glob("steps/talk-*.json"))]
     [account] = [
         one for one in end["costs"]["accounts"] if one["candidate_id"] == told["candidate_id"]
@@ -63,10 +79,12 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
         "ok": is_as_wanted if is_told else told["status"] == STAGED,
         "by_itself": by_itself,
         "left_out": left_out,
+        SAID_YES: said_yes,
+        AFTER: after,
         "weakness": proposal["contract"]["weakness"],
         "change": proposal["contract"]["change"],
         "checks": list(decision["checks"]) if is_told else [],
-        "attempts": _attempts(folder / "home" / "evals" / "trials"),
+        "attempts": attempts_in(folder / "home" / "evals" / "trials"),
         "bill": {**account["cost"], "minutes": account["reading_minutes"]},
         "saving": account["saving"],
         "exempt": account["exempt_reason"],
@@ -76,6 +94,26 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
             for name, is_new in (("without", False), ("with", True))
         },
     }
+
+
+def _after(talks: Sequence[Json]) -> Json | None:
+    if not talks:
+        return None
+    return {
+        "all": len(talks),
+        "with": sum(one["is_told"] for one in talks),
+        "done": sum(one["state"] == "succeeded" for one in talks),
+    }
+
+
+def _is_in_effect(status: str, after: Json | None) -> bool:
+    """A change in use reaches every new conversation, and one that was taken back none, and there
+    the person works as before."""
+    if status == PROMOTED:
+        return after is not None and after["with"] == after["done"] == after["all"]
+    if status == TAKEN_BACK:
+        return after is not None and after["with"] == 0 and after["done"] == after["all"]
+    return True
 
 
 def _code_in(reason: str) -> str | None:
@@ -109,7 +147,7 @@ def _talks(talks: Sequence[Json]) -> Json:
     }
 
 
-def _attempts(trials: Path) -> Json:
+def attempts_in(trials: Path) -> Json:
     """What the Arena has played, from its own journals: for each arm how it ended."""
     ends: dict[str, Counter[str]] = {}
     for journal in sorted(trials.glob("*/*/attempts.jsonl")):
