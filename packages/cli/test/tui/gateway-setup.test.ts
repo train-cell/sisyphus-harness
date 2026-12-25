@@ -246,6 +246,8 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     expect((await terminal.ended).code).toBe(EXIT.failedCheck);
     // Files left: none. The session is removed, and the library stays as it was installed.
     expect(sessionFiles()).toEqual({});
+    // The folder stays, empty, with the owner's rights only: a session folder is made when pairing starts, and only its files are removed.
+    expect(rightsOf(SESSION())).toBe("700");
     expect(rightsOf(LIBRARY())).toBe("700");
   }, 120_000);
 
@@ -265,6 +267,8 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     await terminal.sees("The pairing was stopped");
     expect((await terminal.ended).code).toBe(EXIT.interrupted);
     expect(sessionFiles()).toEqual({});
+    // The folder stays, empty, with the owner's rights only: a session folder is made when pairing starts, and only its files are removed.
+    expect(rightsOf(SESSION())).toBe("700");
     expect(rightsOf(LIBRARY())).toBe("700");
   });
 
@@ -281,6 +285,8 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     await terminal.sees("The phone was not paired");
     expect((await terminal.ended).code).toBe(EXIT.denied);
     expect(sessionFiles()).toEqual({});
+    // The folder stays, empty, with the owner's rights only: a session folder is made when pairing starts, and only its files are removed.
+    expect(rightsOf(SESSION())).toBe("700");
   });
 
   it("a session that is there already is not paired again, and it is not touched", async () => {
