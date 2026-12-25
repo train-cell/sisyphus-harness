@@ -14,12 +14,21 @@ afterEach(async () => {
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-async function program(answers: unknown[]) {
+async function program(
+  answers: unknown[],
+  options: { patienceMs?: number; stopMs?: number; stubborn?: boolean } = {},
+) {
   const folder = await mkdtemp(join(tmpdir(), "desk-"));
   folders.push(folder);
   const file = join(folder, "answers.json");
   await writeFile(file, JSON.stringify(answers));
-  const made = new MemoryProgram({ command: process.execPath, args: [STAND_IN, file] });
+  if (options.stubborn === true) await writeFile(`${file}.stubborn`, "");
+  const made = new MemoryProgram({
+    command: process.execPath,
+    args: [STAND_IN, file],
+    ...(options.patienceMs === undefined ? {} : { patienceMs: options.patienceMs }),
+    ...(options.stopMs === undefined ? {} : { stopMs: options.stopMs }),
+  });
   programs.push(made);
   return {
     desk: made,
@@ -70,6 +79,41 @@ describe("the memory program as a desk for skills", () => {
     await expect(desk.open("a", "")).rejects.toMatchObject({ code: "ERR_MEMORY_PROGRAM" });
     await expect(desk.open("a", "")).rejects.toMatchObject({ code: "ERR_MEMORY_PROGRAM" });
   });
+
+  it("a program that does not answer in time is ended, and the next question starts a new one", async () => {
+    const { desk, starts } = await program(["silent", { ok: { skill: "skill.a" } }], {
+      patienceMs: 300,
+    });
+    await expect(desk.choose("a", "")).rejects.toMatchObject({ code: "ERR_TIMEOUT" });
+    expect(await desk.choose("a", "")).toBe("skill.a");
+    expect(await starts()).toBe(2);
+  });
+
+  it("an answer with more than 8 MiB is refused, the program is ended, and the next question starts a new one", async () => {
+    const { desk, starts } = await program([
+      { ok: { skill: "x".repeat(9 << 20) } },
+      { ok: { skill: "skill.a" } },
+    ]);
+    await expect(desk.choose("a", "")).rejects.toMatchObject({ code: "ERR_MEMORY_PROGRAM" });
+    expect(await desk.choose("a", "")).toBe("skill.a");
+    expect(await starts()).toBe(2);
+  }, 30_000);
+
+  it("close ends the program: the next question starts a new one", async () => {
+    const { desk, starts } = await program([{ ok: { skill: "skill.a" } }, { ok: { skill: "b" } }]);
+    expect(await desk.choose("a", "")).toBe("skill.a");
+    await desk.close();
+    expect(await desk.choose("a", "")).toBe("b");
+    expect(await starts()).toBe(2);
+  });
+
+  it("a program that keeps running after its input is closed is killed when the stop time has passed", async () => {
+    const { desk } = await program([{ ok: { skill: "skill.a" } }], { stopMs: 300, stubborn: true });
+    expect(await desk.choose("a", "")).toBe("skill.a");
+    const began = Date.now();
+    await desk.close();
+    expect(Date.now() - began).toBeLessThan(4_000);
+  }, 30_000);
 
   it("a program that is not there is an error with a code", async () => {
     const missing = new MemoryProgram({ command: "/nowhere/python", args: [] });

@@ -1,4 +1,9 @@
-/** Asks the memory program (`python -m harness_memory`) which skill a request calls for, and for the skill itself. */
+/**
+ * The memory program (`python -m harness_memory`) as one client for everything that asks it: the skill desk, and the page's search and
+ * notes. One program is started by the first question, answers the next ones, and is ended by `close`. A program that stops answering,
+ * that answers in another form, that answers with too much, or that ends, is ended, and the questions that wait for it are refused with
+ * the reason; the next question starts a new one.
+ */
 import { type ChildProcess, spawn } from "node:child_process";
 import { createInterface } from "node:readline";
 import { RuntimeError } from "../errors.ts";
@@ -23,16 +28,25 @@ export interface MemoryCommand {
   readonly command: string;
   readonly args: readonly string[];
   readonly cwd?: string;
+  /** How long a question waits for its answer. Sixty seconds unless the caller says otherwise. */
+  readonly patienceMs?: number;
+  /** How long the program may take to end after its input is closed, before it is killed. Five seconds unless the caller says otherwise. */
+  readonly stopMs?: number;
 }
 
 interface Waiting {
+  /** The program that was asked; a question is refused only by the program it went to. */
+  readonly child: ChildProcess;
   readonly resolve: (value: unknown) => void;
   readonly reject: (error: Error) => void;
 }
 
 const PATIENCE_MS = 60_000;
+const STOP_MS = 5_000;
+/** The most that one answer may hold, in bytes. */
+const MOST_ANSWER = 8 << 20;
 
-/** Starts the program when it is needed. It ends by itself after a while, and then the next question starts it again. */
+/** One client of the memory program: a program that stays for the questions of one owner, and is ended with `close`. */
 export class MemoryProgram implements SkillDesk {
   readonly #start: MemoryCommand;
   readonly #waiting = new Map<string, Waiting>();
@@ -49,7 +63,7 @@ export class MemoryProgram implements SkillDesk {
     versions: SkillVersions = {},
   ): Promise<string | null> {
     const asked = { request, project_root: projectRoot, versions };
-    const answer = (await this.#ask("choose_skill", asked)) as { skill?: unknown };
+    const answer = (await this.ask("choose_skill", asked)) as { skill?: unknown };
     if (typeof answer?.skill !== "string") throw strange("choose_skill");
     return answer.skill === "" ? null : answer.skill;
   }
@@ -59,7 +73,7 @@ export class MemoryProgram implements SkillDesk {
     projectRoot: string,
     versions: SkillVersions = {},
   ): Promise<OpenedSkill> {
-    const answer = await this.#ask("open_skill", { skill, project_root: projectRoot, versions });
+    const answer = await this.ask("open_skill", { skill, project_root: projectRoot, versions });
     const { source, folder, files } = (answer ?? {}) as Partial<OpenedSkill>;
     const isKnown = source === "built-in" || source === "installed" || source === "project";
     if (!isKnown || typeof folder !== "string" || !Array.isArray(files))
@@ -67,23 +81,22 @@ export class MemoryProgram implements SkillDesk {
     return { source, folder, files };
   }
 
-  /** Ends the program that this one started, if it runs. */
-  async close(): Promise<void> {
-    const child = this.#child;
-    if (child === null) return;
-    const ended = new Promise((done) => child.once("close", done));
-    child.stdin?.end();
-    await ended;
-  }
-
-  #ask(op: string, members: object): Promise<unknown> {
+  /**
+   * One question to the program: the value of its answer. A refusal is a `RuntimeError` with the code that the program gave, and
+   * `ERR_MEMORY_PROGRAM` when it gave none. The program is started by the first question, and the others go to the same one.
+   */
+  ask(op: string, members: object = {}): Promise<unknown> {
     const child = this.#running();
     const id = String(++this.#asked);
+    const patience = this.#start.patienceMs ?? PATIENCE_MS;
     return new Promise((resolve, reject) => {
       const timer = setTimeout(() => {
         this.#waiting.delete(id);
         reject(new RuntimeError("ERR_TIMEOUT", `the memory program did not answer ${op}`));
-      }, PATIENCE_MS);
+        // A program that does not answer in time is ended, and the next question starts a new one.
+        if (this.#child === child) this.#child = null;
+        child.kill("SIGKILL");
+      }, patience);
       const settle =
         <T>(act: (value: T) => void) =>
         (value: T) => {
@@ -91,50 +104,96 @@ export class MemoryProgram implements SkillDesk {
           this.#waiting.delete(id);
           act(value);
         };
-      this.#waiting.set(id, { resolve: settle(resolve), reject: settle(reject) });
+      this.#waiting.set(id, { child, resolve: settle(resolve), reject: settle(reject) });
       child.stdin?.write(`${JSON.stringify({ id, op, ...members })}\n`);
     });
   }
 
+  /** Ends the program that this one started, if it runs. A program that does not end in time is killed. */
+  async close(): Promise<void> {
+    const child = this.#child;
+    if (child === null) return;
+    const ended = new Promise<void>((done) => child.once("close", () => done()));
+    const timer = setTimeout(() => child.kill("SIGKILL"), this.#start.stopMs ?? STOP_MS);
+    child.stdin?.end();
+    await ended;
+    clearTimeout(timer);
+  }
+
   #running(): ChildProcess {
-    if (this.#child !== null) return this.#child;
+    // A program that has ended is not asked again, even before its end has been noticed: the question starts a new one.
+    const running = this.#child;
+    if (running !== null && running.exitCode === null && running.signalCode === null)
+      return running;
     const { command, args, cwd } = this.#start;
     const child = spawn(command, [...args], {
       stdio: ["pipe", "pipe", "ignore"],
       ...(cwd === undefined ? {} : { cwd }),
     });
     this.#child = child;
-    const lost = (why: string) => {
-      if (this.#child === child) this.#child = null;
-      const error = new RuntimeError("ERR_MEMORY_PROGRAM", `the memory program ${why}`);
-      for (const { reject } of [...this.#waiting.values()]) reject(error);
-    };
+    const lost = (why: string) =>
+      this.#refuse(child, new RuntimeError("ERR_MEMORY_PROGRAM", `the memory program ${why}`));
     child.once("error", () => lost("could not be started"));
     child.once("close", () => lost("ended"));
     child.stdin?.on("error", () => lost("does not listen"));
     createInterface({ input: child.stdout as NodeJS.ReadableStream }).on("line", (line) => {
-      this.#take(line);
+      this.#take(child, line);
     });
     return child;
   }
 
-  #take(line: string): void {
-    let answer: { id?: unknown; ok?: unknown; error?: { code?: unknown; message?: unknown } };
+  /** The program is ended, and the questions that went to it are refused with the error. */
+  #fail(child: ChildProcess, error: RuntimeError): void {
+    child.kill("SIGKILL");
+    this.#refuse(child, error);
+  }
+
+  /**
+   * Forgets the program and refuses the questions that went to it, and only those: a question that went to a newer program
+   * is not refused by the end of an older one.
+   */
+  #refuse(child: ChildProcess, error: RuntimeError): void {
+    if (this.#child === child) this.#child = null;
+    for (const waiting of [...this.#waiting.values()]) {
+      if (waiting.child === child) waiting.reject(error);
+    }
+  }
+
+  #take(child: ChildProcess, line: string): void {
+    if (Buffer.byteLength(line) > MOST_ANSWER) {
+      this.#fail(
+        child,
+        new RuntimeError("ERR_MEMORY_PROGRAM", "the memory program answered with too much"),
+      );
+      return;
+    }
+    let answer: unknown;
     try {
-      answer = JSON.parse(line) as typeof answer;
+      answer = JSON.parse(line);
     } catch {
-      // Nobody can say which question a broken line belongs to.
-      for (const { reject } of [...this.#waiting.values()]) reject(strange("a question"));
+      // Nobody can say which question a broken line belongs to, so the program cannot be trusted with the next one.
+      this.#fail(child, strange("a question"));
       return;
     }
-    const waiting = this.#waiting.get(String(answer.id));
-    if (answer.error === undefined) {
-      waiting?.resolve(answer.ok);
+    if (typeof answer !== "object" || answer === null) {
+      this.#fail(child, strange("a question"));
       return;
     }
-    const { code, message } = answer.error;
-    const known = typeof code === "string" && code.startsWith("ERR_") ? code : "ERR_MEMORY_PROGRAM";
-    waiting?.reject(new RuntimeError(known, String(message)));
+    const { id, ok, error } = answer as {
+      id?: unknown;
+      ok?: unknown;
+      error?: { code?: unknown; message?: unknown };
+    };
+    const waiting = this.#waiting.get(String(id));
+    if (error === undefined) {
+      waiting?.resolve(ok);
+      return;
+    }
+    const known =
+      typeof error.code === "string" && error.code.startsWith("ERR_")
+        ? error.code
+        : "ERR_MEMORY_PROGRAM";
+    waiting?.reject(new RuntimeError(known, String(error.message)));
   }
 }
 
