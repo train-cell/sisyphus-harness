@@ -92,7 +92,14 @@ export {
   restoreLiterals,
   restoreSome,
 } from "./literals/mask.ts";
-export type { ContextMessage, MessagePart } from "./messages.ts";
+export {
+  type ContextMessage,
+  inNotice,
+  isNotice,
+  type MessagePart,
+  noticeOf,
+  textOf,
+} from "./messages.ts";
 export { type ChangeKind, type ChangePlan, planChange, type Setup } from "./prefix/change.ts";
 export { type Moment, Notices, withNotices } from "./prefix/notices.ts";
 export {

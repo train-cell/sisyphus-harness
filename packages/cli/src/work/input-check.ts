@@ -1,4 +1,5 @@
 /** The flag `runtime.input_check` (plan §11.6 E1): what the files say about the names in the goal, told right before the first request. */
+import { noticeOf } from "@harness/context";
 import type { FlagSet, Steering } from "@harness/runtime";
 import { type KernelAccess, placeOf, ToolError } from "@harness/tools";
 import { type NamesInGoal, NOT_SEARCHED, namesIn } from "./names.ts";
@@ -68,9 +69,7 @@ export function inputCheckText({ missing, several, isPartial }: NamesInGoal): st
       ),
   ];
   if (said.length === 0) return null;
-  // A file may have any name, also one that would end the frame.
-  const line = `Input check of the names in the task: ${said.join("; ")}.`.replace(/</g, "\\u003c");
-  return `<notice>\n${line}\n</notice>`;
+  return noticeOf(`Input check of the names in the task: ${said.join("; ")}.`);
 }
 
 const quoted = (name: string): string => JSON.stringify(name);
