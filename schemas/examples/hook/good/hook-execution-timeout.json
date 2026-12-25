@@ -1,0 +1,10 @@
+{
+  "type": "HookExecution",
+  "value": {
+    "hook_id": "hook-guard",
+    "event": "PreToolUse",
+    "status": "timeout",
+    "duration_ms": 2000,
+    "output_bytes": 0
+  }
+}

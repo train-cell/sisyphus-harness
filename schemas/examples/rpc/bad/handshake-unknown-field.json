@@ -1,0 +1,19 @@
+{
+  "type": "Handshake",
+  "expect": {
+    "code": "ERR_SCHEMA_UNKNOWN_FIELD",
+    "path": "/debug"
+  },
+  "value": {
+    "protocol": {
+      "major": 1,
+      "minor": 0
+    },
+    "client_name": "cli",
+    "client_version": "1.0.0",
+    "capabilities": [
+      "cap.run"
+    ],
+    "debug": true
+  }
+}

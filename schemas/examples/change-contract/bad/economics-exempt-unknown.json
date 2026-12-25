@@ -1,0 +1,20 @@
+{
+  "type": "EvolutionEconomics",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/exempt_reason"
+  },
+  "value": {
+    "candidate_id": "cand-1",
+    "trial_cost_usd": 0.8,
+    "expected_saving_30d_usd": null,
+    "measured_saving_30d_usd": null,
+    "trial_cost_tokens": 120000,
+    "expected_saving_30d_tokens": 123000,
+    "measured_saving_30d_tokens": null,
+    "trial_cost_minutes": null,
+    "expected_saving_30d_minutes": null,
+    "measured_saving_30d_minutes": null,
+    "exempt_reason": "budget"
+  }
+}

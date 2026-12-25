@@ -1,0 +1,68 @@
+{
+  "type": "RouteDecision",
+  "value": {
+    "run_id": "run-42",
+    "step": 0,
+    "task_class": "bug_fix",
+    "language": "mixed",
+    "project_type": "python",
+    "preference": "balanced",
+    "rule": "everything-else",
+    "policy": "3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b3b",
+    "eligible": [
+      {
+        "route_id": "local-small",
+        "provider_id": "local",
+        "model_id": "mlx-community/Qwen3-8B-4bit",
+        "model_revision": "2026.11",
+        "local": true,
+        "estimate": {
+          "input_tokens_low": 1000,
+          "input_tokens_high": 4000,
+          "output_tokens_high": 800,
+          "cost_usd_high": null
+        }
+      },
+      {
+        "route_id": "cloud-medium",
+        "provider_id": "anthropic",
+        "model_id": "claude-sonnet-5-6",
+        "model_revision": "5.6",
+        "local": false,
+        "estimate": {
+          "input_tokens_low": 1000,
+          "input_tokens_high": 4000,
+          "output_tokens_high": 800,
+          "cost_usd_high": 0.05
+        }
+      }
+    ],
+    "refused": [
+      {
+        "route_id": "cloud-large",
+        "name": "anthropic/claude-opus-5-6",
+        "reasons": [
+          "it is not on this computer, and this work stays here",
+          "nobody has said what it costs, so no limit holds"
+        ]
+      }
+    ],
+    "selected": "local-small",
+    "reason": "Φθηνότερη διαδρομή που πληροί το όριο ποιότητας",
+    "fallback_trigger": "two identical failures",
+    "shadow_choice": "cloud-medium",
+    "estimate": {
+      "input_tokens_low": 1000,
+      "input_tokens_high": 4000,
+      "output_tokens_high": 800,
+      "cost_usd_high": 0.0
+    },
+    "actual": {
+      "input_uncached_tokens": 900,
+      "input_cached_tokens": 0,
+      "output_tokens": 300,
+      "cost_usd": null,
+      "cost_source": "local_unpriced"
+    }
+  }
+}

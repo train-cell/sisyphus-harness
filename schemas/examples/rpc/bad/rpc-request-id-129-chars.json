@@ -1,0 +1,13 @@
+{
+  "type": "RpcRequest",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": "/id"
+  },
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "rrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrrr",
+    "method": "kernel.ping",
+    "params": {}
+  }
+}

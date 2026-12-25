@@ -1,0 +1,10 @@
+{
+  "type": "ValidationQuery",
+  "value": {
+    "query_id": 1,
+    "experiment_id": "exp-1",
+    "split": "private_validation",
+    "candidate_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "asked_utc": "2026-12-23T10:30:00Z"
+  }
+}

@@ -1,0 +1,297 @@
+//! Patterns of file names in the two forms that a sandbox needs: a regular expression for the macOS profile, and a check for
+//! a walk through a folder.
+
+use crate::rules::Pattern;
+use crate::text::{Star, fold, glob_matches};
+use std::collections::BTreeSet;
+use std::path::{Path, PathBuf};
+use unicode_normalization::UnicodeNormalization;
+
+/// A larger project than this is not searched.
+const MAX_ENTRIES: usize = 500_000;
+
+/// How a pattern is meant.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum Reach {
+    /// For a refusal: any case, accents in both forms, and everything below a folder that fits.
+    Wide,
+    /// The same for the folder alone, and not for what is below it.
+    Folder,
+    /// For an exception: exactly these files, in small and capital letters as written.
+    Narrow,
+}
+
+fn escaped(text: &str) -> String {
+    let mut out = String::new();
+    for character in text.chars() {
+        if character.is_ascii()
+            && !character.is_ascii_alphanumeric()
+            && !matches!(character, '/' | '_' | ' ')
+        {
+            // A set of one character means itself, and needs no backslash in the profile. `^` alone cannot stand there.
+            if character == '^' {
+                out.push_str("\\^");
+            } else {
+                out.push_str(&format!("[{character}]"));
+            }
+        } else {
+            out.push(character);
+        }
+    }
+    out
+}
+
+/// One character in every spelling that a disk may keep.
+fn spellings(character: char) -> String {
+    let text = character.to_string();
+    let mut forms: BTreeSet<String> = BTreeSet::new();
+    let mut cased = vec![
+        text.clone(),
+        text.to_uppercase(),
+        text.to_lowercase(),
+        text.to_uppercase().to_lowercase(),
+    ];
+    if cased.iter().any(|form| form == "σ" || form == "ς") {
+        cased.extend(["σ".to_owned(), "ς".to_owned()]);
+    }
+    for form in cased {
+        forms.insert(form.nfc().collect());
+        forms.insert(form.nfd().collect());
+    }
+    if forms.len() == 1 {
+        return escaped(&text);
+    }
+    let forms: Vec<String> = forms.iter().map(|form| escaped(form)).collect();
+    format!("({})", forms.join("|"))
+}
+
+/// The pattern as a regular expression for real paths below `root`. The answer is nothing for an exception that cannot be
+/// written exactly, so then there is no exception.
+pub(super) fn regex(root: &Path, pattern: &str, star: Star, reach: Reach) -> Option<String> {
+    let mut out = format!("^{}/", escaped(root.to_str()?));
+    let composed: Vec<char> = pattern.nfc().collect();
+    let mut at = 0;
+    while at < composed.len() {
+        let character = composed[at];
+        at += 1;
+        match character {
+            '*' => {
+                let double = composed.get(at) == Some(&'*');
+                if double {
+                    at += 1;
+                }
+                if double && composed.get(at) == Some(&'/') {
+                    at += 1;
+                    out.push_str("(.*/)?");
+                } else if double || star == Star::Everything {
+                    out.push_str(".*");
+                } else {
+                    out.push_str("[^/]*");
+                }
+            }
+            // One character can have up to four bytes.
+            '?' if reach != Reach::Narrow => out.push_str("[^/][^/]?[^/]?[^/]?"),
+            '[' if reach != Reach::Narrow => {
+                while at < composed.len() && composed[at] != ']' {
+                    at += 1;
+                }
+                at += 1;
+                out.push_str("[^/][^/]?[^/]?[^/]?");
+            }
+            '?' | '[' => return None,
+            plain if reach != Reach::Narrow => out.push_str(&spellings(plain)),
+            plain => out.push_str(&escaped(&plain.to_string())),
+        }
+    }
+    out.push_str(if reach == Reach::Wide { "(/.*)?$" } else { "$" });
+    Some(out)
+}
+
+/// The folders that a pattern names on its way: for `**/.ssh/**` it is `**/.ssh`. To move one of them would give its files
+/// other paths, so they stay where they are.
+pub(super) fn folders_of(pattern: &str) -> Vec<String> {
+    let parts: Vec<&str> = pattern.split('/').collect();
+    (1..parts.len())
+        .map(|end| &parts[..end])
+        .filter(|parts| parts.last().is_some_and(|last| !last.contains("**")))
+        .map(|parts| parts.join("/"))
+        .collect()
+}
+
+/// A pattern that fits the folder too when everything in it is meant: whoever makes `.husky` anew makes what is in it.
+pub(super) fn with_folder((pattern, unless): &Pattern) -> Pattern {
+    let whole = pattern
+        .strip_suffix("/**")
+        .filter(|whole| !whole.is_empty() && !whole.ends_with("**"))
+        .unwrap_or(pattern);
+    (whole.to_owned(), unless.clone())
+}
+
+/// The folders on the way to a pattern, by a name without `*`. A link or a moved folder with such a name brings everything that it holds.
+pub(super) fn ways(patterns: &[Pattern]) -> Vec<Pattern> {
+    let folders = |(pattern, unless): &Pattern| {
+        let folders = folders_of(pattern).into_iter();
+        let unless = unless.clone();
+        folders.map(move |folder| (folder, unless.clone()))
+    };
+    let is_plain = |(folder, _): &Pattern| {
+        let last = folder.rsplit('/').next().unwrap_or_default();
+        !last.contains(['*', '?', '['])
+    };
+    let mut found: Vec<Pattern> = patterns.iter().flat_map(folders).filter(is_plain).collect();
+    found.sort();
+    found.dedup();
+    found
+}
+
+/// True when a path of a project is one of the files that nobody reads.
+pub(super) fn is_closed(patterns: &[(String, Vec<String>)], relative: &str) -> bool {
+    let (folded, composed) = (fold(relative), relative.nfc().collect::<String>());
+    patterns.iter().any(|(pattern, unless)| {
+        glob_matches(&fold(pattern), &folded, Star::OneName)
+            && !unless.iter().any(|exception| {
+                glob_matches(
+                    &exception.nfc().collect::<String>(),
+                    &composed,
+                    Star::OneName,
+                )
+            })
+    })
+}
+
+/// The files and folders below `root` that fit, found by walking through it. Links are not followed. The answer is nothing
+/// when the folder is too large or cannot be read, because then a file could be missed.
+pub(super) fn closed_in(root: &Path, patterns: &[(String, Vec<String>)]) -> Option<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    let mut waiting = vec![root.to_path_buf()];
+    let mut seen = 0;
+    while let Some(folder) = waiting.pop() {
+        for entry in std::fs::read_dir(&folder).ok()? {
+            let entry = entry.ok()?;
+            seen += 1;
+            if seen > MAX_ENTRIES {
+                return None;
+            }
+            let path = entry.path();
+            let relative = path.strip_prefix(root).ok()?.to_str()?;
+            if is_closed(patterns, relative) {
+                found.push(path);
+            } else if entry.file_type().ok()?.is_dir() {
+                waiting.push(path);
+            }
+        }
+    }
+    found.sort();
+    Some(found)
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use super::*;
+    use proptest::prelude::*;
+    use regex::bytes::RegexBuilder;
+
+    fn fits(expression: &str, path: &str) -> bool {
+        RegexBuilder::new(expression)
+            .unicode(false)
+            .build()
+            .unwrap()
+            .is_match(path.as_bytes())
+    }
+
+    fn name() -> impl Strategy<Value = String> {
+        let pieces = vec![
+            "a",
+            "B",
+            ".env",
+            ".ENV",
+            "κ",
+            "Σ",
+            "ς",
+            "ά",
+            "α\u{301}",
+            "Ά",
+            "x.pem",
+            " ",
+            "(",
+            "+",
+            "ß",
+            "^",
+            "$",
+            "]",
+            "|",
+        ];
+        prop::collection::vec(prop::sample::select(pieces), 1..4).prop_map(|parts| parts.concat())
+    }
+
+    #[test]
+    fn a_pattern_says_the_same_in_both_forms() {
+        let root = Path::new("/a.b/(x)");
+        let wide = |pattern: &str| regex(root, pattern, Star::OneName, Reach::Wide).unwrap();
+        assert!(
+            fits(&wide("**/.env"), "/a.b/(x)/.ENV") && fits(&wide("**/.env"), "/a.b/(x)/c/.env/d")
+        );
+        assert!(
+            !fits(&wide("**/.env"), "/a.b/(x)/xenv") && !fits(&wide("**/.env"), "/aXb/(x)/.env")
+        );
+        assert!(fits(&wide("κωδικός.txt"), "/a.b/(x)/ΚΩΔΙΚΟ\u{301}Σ.TXT"));
+        assert_eq!(regex(root, "a?", Star::OneName, Reach::Narrow), None);
+        assert_eq!(folders_of("**/.docker/config.json"), ["**/.docker"]);
+        assert_eq!(folders_of("**/.ssh/**"), ["**/.ssh"]);
+        assert_eq!(
+            folders_of("python/tests/x/**"),
+            ["python", "python/tests", "python/tests/x"]
+        );
+        assert_eq!(folders_of("**/.env"), Vec::<String>::new());
+    }
+
+    /// Whoever makes `.husky` or `.github` anew brings what is in it. A name with `*` could be any folder and is no such one.
+    #[test]
+    fn a_pattern_names_the_folders_that_bring_its_files() {
+        let pattern = |text: &str| (text.to_owned(), vec!["x/**".to_owned()]);
+        for (text, whole) in [
+            ("**/.husky/**", "**/.husky"),
+            ("**/a.md", "**/a.md"),
+            ("**", "**"),
+            ("**/**", "**/**"),
+            ("a/*", "a/*"),
+        ] {
+            assert_eq!(with_folder(&pattern(text)), pattern(whole), "{text}");
+        }
+        let patterns = [
+            "**/.github/workflows/**",
+            "**/.github/a.yml",
+            "docs/*/b/c.md",
+            "**/d.md",
+        ]
+        .map(pattern);
+        let names = ["**/.github", "**/.github/workflows", "docs", "docs/*/b"];
+        assert_eq!(ways(&patterns), names.map(pattern));
+        let root = Path::new("/a");
+        let folder = regex(root, "**/.husky", Star::OneName, Reach::Folder).unwrap();
+        assert!(fits(&folder, "/a/b/.Husky") && !fits(&folder, "/a/b/.husky/c"));
+    }
+
+    proptest! {
+        /// A refusal in the profile covers every path that the walk refuses, and an exception never covers more.
+        #[test]
+        fn the_profile_is_never_weaker_than_the_walk(
+            path in prop::collection::vec(name(), 1..4),
+            pattern in prop::collection::vec(prop_oneof![name(), Just("*".to_owned()), Just("**".to_owned()), Just("*.pem".to_owned())], 1..4),
+        ) {
+            let (path, pattern) = (path.join("/"), pattern.join("/"));
+            let root = Path::new("/r");
+            let full = format!("/r/{path}");
+            let wide = regex(root, &pattern, Star::OneName, Reach::Wide).unwrap();
+            if glob_matches(&fold(&pattern), &fold(&path), Star::OneName) {
+                prop_assert!(fits(&wide, &full), "{pattern} {path} {wide}");
+            }
+            if let Some(narrow) = regex(root, &pattern, Star::OneName, Reach::Narrow)
+                && fits(&narrow, &full)
+            {
+                prop_assert!(glob_matches(&fold(&pattern), &fold(&path), Star::OneName), "{pattern} {path} {narrow}");
+            }
+        }
+    }
+}

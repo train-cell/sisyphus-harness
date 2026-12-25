@@ -1,0 +1,6 @@
+[day]
+job_limit_s = 30
+
+[nightly]
+job_limit_s = 900
+workers = 2

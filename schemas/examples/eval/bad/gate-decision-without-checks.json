@@ -1,0 +1,21 @@
+{
+  "type": "GateDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_ITEMS",
+    "path": "/checks"
+  },
+  "value": {
+    "format": "gate_decision/1",
+    "candidate_id": "candidate-7",
+    "artifact_id": "rule.greek-follow-up",
+    "trust_ring": "ring_2a",
+    "candidate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "baseline_sha256": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+    "experiment_id": "plan-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "decision": "defer",
+    "decides": "owner",
+    "checks": [],
+    "policy_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "evidence_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

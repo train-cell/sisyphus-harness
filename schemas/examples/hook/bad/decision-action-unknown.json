@@ -1,0 +1,11 @@
+{
+  "type": "HookDecision",
+  "expect": {
+    "code": "ERR_UNKNOWN_ACTION",
+    "path": "/action"
+  },
+  "value": {
+    "action": "block",
+    "reason": "x"
+  }
+}

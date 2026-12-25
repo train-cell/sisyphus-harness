@@ -1,0 +1,9 @@
+{
+  "type": "Usage",
+  "value": {
+    "input_uncached_tokens": null,
+    "input_cached_tokens": null,
+    "output_tokens": null,
+    "cost_usd": null
+  }
+}

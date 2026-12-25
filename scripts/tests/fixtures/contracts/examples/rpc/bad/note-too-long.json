@@ -1,0 +1,8 @@
+{
+  "type": "Note",
+  "expect": {
+    "code": "ERR_SCHEMA_LENGTH",
+    "path": ""
+  },
+  "value": "🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂🙂"
+}

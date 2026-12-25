@@ -1,0 +1,278 @@
+/**
+ * The adapters of the two streamed dialects, over the vendor package pi-ai (plan 5.4). pi-ai writes the request and reads
+ * the stream. Everything that must be ours is around it: the transport with its keys and headers, the reader of the raw
+ * events, no hidden retry, no state on the server, and a limit on the size of a response.
+ */
+import type {
+  AssistantMessageEventStream,
+  Model,
+  SimpleStreamOptions,
+  TranscriptContext,
+} from "@earendil-works/pi-ai";
+import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
+import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
+import { parseStrict } from "@harness/protocol";
+import { RuntimeError } from "../errors.ts";
+import { retryAfterMs } from "../retry/retry-after.ts";
+import type { CredentialBroker } from "./credentials.ts";
+import {
+  type Carrier,
+  endpointUrl,
+  type FetchFunction,
+  guardedFetch,
+  isLoopback,
+  NO_KEY,
+} from "./transport.ts";
+import type {
+  Admitted,
+  Dialect,
+  HttpAnswer,
+  ModelAttempt,
+  ModelInfo,
+  ModelRequest,
+  ProviderAdapter,
+} from "./types.ts";
+import type { UsageDialect } from "./usage.ts";
+import { type Body, weightOf, withAnswerOf } from "./weight.ts";
+import { AnthropicWire, OpenAiWire, type WireReader } from "./wire.ts";
+
+/** One response is far smaller. More than this is a broken or a hostile server. */
+const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
+const MAX_MODEL_LIST_BYTES = 4 << 20;
+
+export interface AdapterOptions {
+  /** The provider ID of the task contracts, for example `local-ollama`. */
+  readonly id: string;
+  /** OpenAI-compatible: up to and with `/v1`. Anthropic: without it. */
+  readonly baseUrl: string;
+  readonly models: readonly ModelInfo[];
+  /** Needed for every endpoint outside this computer that has no carrier. */
+  readonly broker?: CredentialBroker;
+  /** Sends the requests itself, with the key. In this product the kernel does (`kernelCarrier`). */
+  readonly carrier?: Carrier;
+  readonly fetch?: FetchFunction;
+  readonly maxResponseBytes?: number;
+  readonly now?: () => number;
+}
+
+interface DialectParts {
+  readonly dialect: Dialect;
+  readonly usageDialect: UsageDialect;
+  readonly toolCallSignal: string;
+  readonly modelsPath: string;
+  readonly headers: Readonly<Record<string, string>>;
+  readonly reader: () => WireReader;
+  readonly open: (
+    model: ModelInfo,
+    provider: string,
+    baseUrl: string,
+    context: TranscriptContext,
+    options: SimpleStreamOptions,
+  ) => AssistantMessageEventStream;
+}
+
+function modelOf<A extends Dialect>(
+  api: A,
+  info: ModelInfo,
+  provider: string,
+  baseUrl: string,
+): Omit<Model<A>, "compat"> {
+  return {
+    id: info.id,
+    name: info.id,
+    api,
+    // With a prefix no name here is one of the providers that pi-ai treats in a special way.
+    provider: `endpoint:${provider}`,
+    baseUrl,
+    input: ["text"],
+    // Costs are counted by usage.ts, which keeps an unknown number unknown.
+    cost: { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 },
+    reasoning: info.reasoning ?? false,
+    contextWindow: info.contextWindow,
+    maxTokens: info.maxOutputTokens,
+  };
+}
+
+const OPENAI: DialectParts = {
+  dialect: "openai-completions",
+  usageDialect: "openai",
+  toolCallSignal: OpenAiWire.signal,
+  modelsPath: "models",
+  headers: {},
+  reader: () => new OpenAiWire(),
+  open: (model, provider, baseUrl, context, options) =>
+    openaiStream(
+      {
+        ...modelOf("openai-completions", model, provider, baseUrl),
+        // The key is sent only with a cache that was asked for. Otherwise only OpenAI's own address would get it.
+        compat: { promptCacheKeyMode: "enabled" },
+      },
+      context,
+      options,
+    ),
+};
+
+const ANTHROPIC: DialectParts = {
+  dialect: "anthropic-messages",
+  usageDialect: "anthropic",
+  toolCallSignal: AnthropicWire.signal,
+  modelsPath: "v1/models",
+  headers: { "anthropic-version": "2023-06-01" },
+  reader: () => new AnthropicWire(),
+  open: (model, provider, baseUrl, context, options) =>
+    anthropicStream(
+      {
+        ...modelOf("anthropic-messages", model, provider, baseUrl),
+        // A thread keeps the conversation on the server, so the request would no longer show what the model reads.
+        compat: { supportsMessageThreads: false },
+      },
+      context,
+      options,
+    ),
+};
+
+/** Any server with the OpenAI chat completions API: local ones (Ollama, llama.cpp, LM Studio, vLLM) and remote ones. */
+export function openAiCompatible(options: AdapterOptions): ProviderAdapter {
+  return adapter(OPENAI, options);
+}
+
+/** Any server with the Anthropic messages API. */
+export function anthropicCompatible(options: AdapterOptions): ProviderAdapter {
+  return adapter(ANTHROPIC, options);
+}
+
+function adapter(parts: DialectParts, options: AdapterOptions): ProviderAdapter {
+  const base = endpointUrl(options.baseUrl);
+  const baseUrl = base.href.replace(/\/$/, "");
+  const now = options.now ?? Date.now;
+  const maxBytes = options.maxResponseBytes ?? DEFAULT_MAX_RESPONSE_BYTES;
+  const send = guardedFetch({
+    providerId: options.id,
+    baseUrl,
+    dialectHeaders: parts.headers,
+    ...(options.broker === undefined ? {} : { broker: options.broker }),
+    ...(options.carrier === undefined ? {} : { carrier: options.carrier }),
+    ...(options.fetch === undefined ? {} : { fetch: options.fetch }),
+  });
+
+  function stream(request: ModelRequest): ModelAttempt {
+    const reader = parts.reader();
+    let http: HttpAnswer | null = null;
+    let refused: { code: string; message: string } | null = null;
+    let tooLarge = false;
+    let admitted: Admitted | null = null;
+    /** The body is ready and nothing has left yet. Only now its size is known, and so what it can cost. */
+    const admit = async (written: unknown) => {
+      // Both vendor clients stream, and one of them says so only after this.
+      const body: Body = { ...(written as Body), stream: true };
+      admitted = await request.admit(weightOf(body));
+      if (admitted === null) throw new RuntimeError("ERR_NOT_RESERVED", "no budget is left");
+      return withAnswerOf(body, admitted.maxOutputTokens);
+    };
+    const watched: FetchFunction = async (input, init) => {
+      try {
+        // One reservation is for one request, also when a vendor client would like to ask again.
+        const paid: Admitted | null = admitted;
+        if (paid !== null) init?.signal?.throwIfAborted();
+        admitted = null;
+        if (paid === null)
+          throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
+        const response = await send(input, init, paid.chargeId);
+        return bounded(response, maxBytes, () => {
+          tooLarge = true;
+        });
+      } catch (error) {
+        // The SDK wraps this error and loses its code.
+        if (error instanceof RuntimeError) refused = { code: error.code, message: error.message };
+        throw error;
+      }
+    };
+    const events = parts.open(request.model, options.id, baseUrl, request.context, {
+      apiKey: NO_KEY,
+      fetch: watched,
+      signal: request.signal,
+      maxTokens: request.maxOutputTokens,
+      ...(request.reasoning === undefined ? {} : { reasoning: request.reasoning }),
+      // Always explicit: without a value pi-ai asks the environment.
+      cacheRetention: request.cache ? "short" : "none",
+      ...(request.cache && request.sessionId !== undefined ? { sessionId: request.sessionId } : {}),
+      // One request is one attempt. The runtime counts attempts, so nobody else repeats them.
+      maxRetries: 0,
+      disableContinuation: true,
+      identity: { attribution: null },
+      onPayload: admit,
+      onResponse: (answer) => {
+        http = { status: answer.status, retryAfterMs: retryAfterMs(answer.headers, now()) };
+      },
+      onProviderStreamEvent: (event) => reader.read(event),
+    });
+    return {
+      events,
+      wire: () => reader.report(tooLarge),
+      http: () => http,
+      // Budget that is still here at the end was for a request that a stop has kept from leaving.
+      refused: () =>
+        refused ??
+        (admitted !== null && request.signal.aborted
+          ? { code: "ERR_NOT_SENT", message: "it was stopped before the request left" }
+          : null),
+    };
+  }
+
+  async function listModels(signal: AbortSignal, chargeId?: string): Promise<readonly string[]> {
+    const response = await send(`${baseUrl}/${parts.modelsPath}`, { signal }, chargeId ?? null);
+    if (!response.ok) {
+      throw new RuntimeError("ERR_PROVIDER_STATUS", `the model list answered ${response.status}`);
+    }
+    const body = await bounded(response, MAX_MODEL_LIST_BYTES, () => undefined).text();
+    const parsed = parseStrict(body);
+    const data =
+      typeof parsed === "object" && parsed !== null && !Array.isArray(parsed) ? parsed.data : null;
+    if (!Array.isArray(data)) {
+      throw new RuntimeError("ERR_PROVIDER_ANSWER", "the model list has no list `data`");
+    }
+    return data.flatMap((item) =>
+      typeof item === "object" &&
+      item !== null &&
+      !Array.isArray(item) &&
+      typeof item.id === "string"
+        ? [item.id]
+        : [],
+    );
+  }
+
+  return {
+    id: options.id,
+    dialects: [parts.dialect],
+    local: isLoopback(base.hostname),
+    toolCallSignal: parts.toolCallSignal,
+    usageDialect: parts.usageDialect,
+    model: (id) => options.models.find((model) => model.id === id) ?? null,
+    listModels,
+    stream,
+  };
+}
+
+/** The response, cut with an error when its body grows over the limit. A line without an end cannot fill the memory. */
+function bounded(response: Response, maxBytes: number, onTooLarge: () => void): Response {
+  if (response.body === null) return response;
+  let seen = 0;
+  const counter = new TransformStream<Uint8Array, Uint8Array>({
+    transform(piece, controller) {
+      seen += piece.byteLength;
+      if (seen > maxBytes) {
+        onTooLarge();
+        controller.error(
+          new RuntimeError("ERR_ANSWER_TOO_LARGE", `the response is larger than ${maxBytes} bytes`),
+        );
+        return;
+      }
+      controller.enqueue(piece);
+    },
+  });
+  return new Response(response.body.pipeThrough(counter), {
+    status: response.status,
+    statusText: response.statusText,
+    headers: response.headers,
+  });
+}

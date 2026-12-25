@@ -1,0 +1,72 @@
+# What belongs to Ring 0 (plan §6.1, §17). A person changes these files after sealing; no automatic
+# change, plugin or candidate may touch them. The kernel, the promotion gate and the git hook all
+# read this list.
+version = 1
+
+paths = [
+  "crates/harness-protocol/**",
+  "crates/harness-ledger/**",
+  "crates/harness-store/**",
+  "crates/harness-trust/**",
+  "crates/harness-guards/**",
+  "crates/harness-kernel/**",
+  "schemas/**",
+  "python/harness_protocol/**",
+  "python/harness_eval/**",
+  "packages/protocol/**",
+  "evals/frozen/**",
+  "policy/**",
+  ".github/**",
+  ".githooks/**",
+  "scripts/**",
+  # The tests of the judge. Whoever is judged cannot weaken them (plan §0 rule 11).
+  "python/tests/harness_eval/**",
+  "python/tests/harness_protocol/**",
+  # What the kernel and git start from this checkout with all rights of the person: the Python of the
+  # judges, and the kernel itself. Git does not hold these files, so the seal does not list them.
+  # The rest of the build folder is free, so that a run can build.
+  ".venv/**",
+  ".cache/target/*/harness-kernel",
+  # Everything the files above need to build (plan §6.1).
+  "Cargo.toml",
+  "Cargo.lock",
+  "package.json",
+  "pnpm-workspace.yaml",
+  "pnpm-lock.yaml",
+  "pyproject.toml",
+  "uv.lock",
+  "tsconfig.base.json",
+  "tsconfig.json",
+  "brand.toml",
+  ".gitignore",
+  ".gitattributes",
+  ".npmrc",
+  # Files that do not exist today but would override the settings above: another build, other
+  # lint rules, fewer tests. `**/` means: in every folder, the top one included.
+  "**/.cargo/**",
+  "**/conftest.py",
+  "**/pytest.ini",
+  "**/.pytest.ini",
+  "**/pytest.toml",
+  "**/.pytest.toml",
+  "**/tox.ini",
+  "**/setup.cfg",
+  "**/mypy.ini",
+  "**/.mypy.ini",
+  "**/ruff.toml",
+  "**/.ruff.toml",
+  "**/clippy.toml",
+  "**/.clippy.toml",
+  "**/rustfmt.toml",
+  "**/.rustfmt.toml",
+  "**/biome.json",
+  "**/biome.jsonc",
+  "rust-toolchain",
+  "rust-toolchain.toml",
+  "uv.toml",
+  ".pnpmfile.*",
+  "pnpmfile.*",
+  "vite.config.*",
+  "vitest.config.*",
+  "vitest.workspace.*",
+]

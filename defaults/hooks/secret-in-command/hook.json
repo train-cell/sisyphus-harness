@@ -1,0 +1,9 @@
+{
+  "hook_id": "secret-in-command",
+  "event": "PreToolUse",
+  "priority": 110,
+  "security": true,
+  "timeout_ms": 2000,
+  "command": ["node", "guard.mjs"],
+  "tool_pattern": "bash|shell|test|code|mcp__*"
+}

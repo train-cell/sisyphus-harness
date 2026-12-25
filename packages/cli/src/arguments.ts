@@ -1,0 +1,109 @@
+/** The words after the name of the program. Anything unknown is refused: a word that is passed over could have mattered. */
+import { type ParseArgsOptionsConfig, parseArgs } from "node:util";
+import { UsageError } from "./errors.ts";
+import type { Form } from "./output.ts";
+
+/** Options of every command. */
+const GLOBAL = {
+  json: { type: "boolean" },
+  jsonl: { type: "boolean" },
+  plain: { type: "boolean" },
+  "no-banner": { type: "boolean" },
+  help: { type: "boolean", short: "h" },
+} as const satisfies ParseArgsOptionsConfig;
+
+export interface CommandShape {
+  /** One word, or two like `eval compare`. */
+  readonly name: string;
+  /** What comes after the name, for example `["RUN"]`. A `?` at the end says that it may be missing, `...` that there may be more. */
+  readonly places: readonly string[];
+  readonly options: ParseArgsOptionsConfig;
+}
+
+export interface Given {
+  readonly places: readonly string[];
+  /** By the name of the option. */
+  readonly options: Readonly<Record<string, string | boolean | readonly string[] | undefined>>;
+  readonly form: Form;
+  readonly plain: boolean;
+  readonly noBanner: boolean;
+  readonly help: boolean;
+}
+
+/** Finds the command. The longer name counts, so `eval compare` is not `eval` with a word. */
+export function commandIn<T extends CommandShape>(
+  words: readonly string[],
+  commands: readonly T[],
+): { command: T; rest: readonly string[] } | null {
+  for (const length of [2, 1]) {
+    const name = words.slice(0, length).join(" ");
+    const command = commands.find((one) => one.name === name && name.split(" ").length === length);
+    if (command !== undefined) return { command, rest: words.slice(length) };
+  }
+  return null;
+}
+
+export function readArguments(shape: CommandShape, words: readonly string[]): Given {
+  let parsed: ReturnType<typeof parseArgs>;
+  try {
+    parsed = parseArgs({
+      args: [...words],
+      options: { ...shape.options, ...GLOBAL },
+      allowPositionals: true,
+      strict: true,
+    });
+  } catch (error) {
+    // The first sentence says what is wrong. The rest explains how Node.js reads arguments.
+    const [first] = (error as Error).message.split(/\. |\n/);
+    throw new UsageError(`${first}. See: ${shape.name} --help`);
+  }
+  const options = parsed.values as Given["options"];
+  const { json, jsonl } = options;
+  if (json === true && jsonl === true) throw new UsageError("choose --json or --jsonl, not both");
+  const help = options.help === true;
+  if (!help) checkPlaces(shape, parsed.positionals);
+  return {
+    places: parsed.positionals,
+    options,
+    form: json === true ? "json" : jsonl === true ? "jsonl" : "human",
+    plain: options.plain === true,
+    noBanner: options["no-banner"] === true,
+    help,
+  };
+}
+
+function checkPlaces(shape: CommandShape, given: readonly string[]): void {
+  const needed = shape.places.filter((place) => !/\?$|\.\.\.$/.test(place));
+  const missing = needed[given.length];
+  if (missing !== undefined) {
+    throw new UsageError(`${shape.name} needs ${missing}. See: ${shape.name} --help`);
+  }
+  const takesMore = shape.places.some((place) => place.endsWith("..."));
+  if (!takesMore && given.length > shape.places.length) {
+    throw new UsageError(`${shape.name} does not take "${given[shape.places.length]}"`);
+  }
+}
+
+/** The form of the output, also when the arguments are wrong: a program that asked for JSON gets its error as JSON. */
+export function formIn(words: readonly string[]): Form {
+  const end = words.indexOf("--");
+  const options = end < 0 ? words : words.slice(0, end);
+  if (options.includes("--json")) return "json";
+  return options.includes("--jsonl") ? "jsonl" : "human";
+}
+
+/** A text option. */
+export function textOf(given: Pick<Given, "options">, name: string): string | undefined {
+  const value = given.options[name];
+  return typeof value === "string" ? value : undefined;
+}
+
+/** A whole number that is not negative. */
+export function numberOf(given: Given, name: string): number | undefined {
+  const text = textOf(given, name);
+  if (text === undefined) return undefined;
+  const number = Number(text);
+  if (!/^\d{1,15}$/.test(text))
+    throw new UsageError(`--${name} takes a whole number, not "${text}"`);
+  return number;
+}

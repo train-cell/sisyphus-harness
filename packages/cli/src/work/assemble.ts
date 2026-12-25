@@ -1,0 +1,537 @@
+/**
+ * Everything of one run, joined (plan 5.1, 7.1): the record, the tools with their hooks and permissions, the servers, the prompt with
+ * the words of the project, the context, the checks and the model. A surface gives it a contract and a way to ask, and gets the receipt.
+ */
+import { createHash } from "node:crypto";
+import { join } from "node:path";
+import {
+  buildPrefix,
+  ContextFlags,
+  gitIn,
+  KernelCounter,
+  KernelEvidence,
+  Notices,
+  readGit,
+  SharedLook,
+  withEvidence,
+  withFilters,
+  withFilterWatch,
+  withNotices,
+  withReadCache,
+} from "@harness/context";
+import { connectHooks, runWithHooks, toolHooks } from "@harness/hooks";
+import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
+import { McpServers } from "@harness/mcp";
+import { type JsonValue, KernelClient } from "@harness/protocol";
+import { EFFORTS, hasRecipes, type Preference, type ProfileSettings } from "@harness/router";
+import {
+  FlagSet,
+  type History,
+  KernelRunStore,
+  type Line,
+  type NewEvent,
+  type Observer,
+  type ProviderAdapter,
+  type RunDeps,
+  type RunGrant,
+  type RunResult,
+  runTask,
+  SessionMessages,
+  type Steering,
+  settingsOf,
+  type TaskContract,
+  type ToolHost,
+  type Values,
+} from "@harness/runtime";
+import {
+  type Approver,
+  CODE_SOURCE,
+  CodeIntel,
+  corePrompt,
+  KernelTools,
+  problems,
+  RunTools,
+  type Schema,
+  type SkillLine,
+  systemPrompt,
+  TOOL_FLAGS,
+  type Tool,
+  ToolRegistry,
+  toolSettings,
+} from "@harness/tools";
+import { NotAvailable } from "../errors.ts";
+import type { UsedPart } from "../parts/in-use.ts";
+import { RunParts } from "../parts/run-parts.ts";
+import { SKILLS_FLAG } from "../parts/skill.ts";
+import { reviewedBy, reviewIsOn } from "../review/desk.ts";
+import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
+import { usesBelow } from "../runs.ts";
+import { type Added, addedBy } from "./adds.ts";
+import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { CommandChecks } from "./checks.ts";
+import { runContext } from "./context.ts";
+import { outputFilters } from "./filters.ts";
+import { isOn, storedFlags } from "./flags.ts";
+import { inputCheck } from "./input-check.ts";
+import { isCall } from "./named.ts";
+import { fitted, type RunProfile, runProfile } from "./profile.ts";
+import { adapterOf, type KnownModel } from "./provider.ts";
+import { PROMPT_VERSION } from "./route.ts";
+import { ruleWatch } from "./rules.ts";
+import { type Setup, setupOfRun } from "./story.ts";
+import { Triage } from "./triage.ts";
+
+export interface WorkOptions {
+  readonly appHome: string;
+  readonly grant: RunGrant;
+  readonly model: KnownModel;
+  /** What the project says to an agent. */
+  readonly setup: ProjectSetup;
+  /** What the person keeps for every project. */
+  readonly own: ProjectSetup;
+  /** Folders with hooks of the program and of the person. Only approved ones run. */
+  readonly hookFolders: readonly string[];
+  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
+  readonly note: (text: string) => void;
+  readonly signal: AbortSignal;
+  readonly observe?: Observer;
+  readonly history?: History;
+  readonly goalMessage?: string;
+  readonly preference?: Preference;
+  /** The run that this one takes over from, for the record. */
+  readonly from?: { readonly run_id: string; readonly kind: string; readonly notice: string };
+  /** Tools beside the usual ones. */
+  readonly tools?: readonly Tool[];
+  /** Where several runs wait for one model. */
+  readonly line?: Line;
+  /** The same for any model, when this run is one of several. */
+  readonly lineOf?: (model: KnownModel) => Promise<Line>;
+  /** `provider/model` of whoever answers for the person. Absent when it is the model of the run. */
+  readonly reviewer?: string;
+  /** For a run with an end condition. */
+  readonly goal?: GoalAround;
+  /** For a run below another one: the questions of this one, for whoever follows the other. */
+  readonly tellAbove?: (event: NewEvent) => Promise<unknown>;
+  /** For a measurement: whoever wants to see how fast the model answers stands between it and the run. */
+  readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
+  /** For a measurement: tries a form of edits that the profile of the model does not have. */
+  readonly editFormat?: ProfileSettings["edit_format"];
+  /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
+  readonly parts?: string;
+}
+
+export interface WorkResult extends RunResult {
+  /** Questions that nobody has answered, so the result may be another one than with a person. */
+  readonly unanswered: number;
+  /** Why a hook has refused the goal, or null. */
+  readonly refused: string | null;
+}
+
+/** Closed in the other order than opened, and each one also when another cannot be closed. */
+export class Opened {
+  readonly #closers: (() => unknown)[] = [];
+
+  add<T>(thing: T, close: (thing: T) => unknown): T {
+    this.#closers.push(() => close(thing));
+    return thing;
+  }
+
+  async close(): Promise<void> {
+    const errors: unknown[] = [];
+    for (const close of this.#closers.reverse()) {
+      try {
+        await close();
+      } catch (error) {
+        errors.push(error);
+      }
+    }
+    if (errors.length > 0)
+      throw new AggregateError(errors, "a part of the run could not be closed");
+  }
+}
+
+export async function work(options: WorkOptions): Promise<WorkResult> {
+  const opened = new Opened();
+  let result: WorkResult;
+  try {
+    result = await joined(options, opened);
+  } catch (error) {
+    // The first failure says more than what comes of it.
+    await opened.close().catch((also: unknown) => options.note(`also: ${String(also)}`));
+    throw error;
+  }
+  await opened.close();
+  return result;
+}
+
+async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult> {
+  const { appHome, grant, model, setup, note, signal } = options;
+  const { run } = grant;
+  const { contract } = run;
+  const { root } = contract.project;
+  if (contract.privacy.local_only && !model.isLocal)
+    throw new NotAvailable(
+      `this run stays on this computer, and ${model.name} sends its words to another one`,
+    );
+  const plain = adapterOf(model, { appHome, grant });
+  const provider = options.around?.(plain) ?? plain;
+  const close = (thing: { close(): unknown }) => thing.close();
+  const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
+  const rows = await storedFlags(system);
+  const contextFlags = new ContextFlags(model.info.id, rows);
+  const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
+  const tell = async (event: NewEvent) => {
+    await store.append(event);
+    await options.tellAbove?.(event);
+  };
+  const person = new RunApprover({ ...options.asking, system, run, note, tell });
+  const { reviewer, lineOf } = options;
+  const approver = reviewedBy(
+    {
+      ...{ appHome, system, run, rows, model, tell },
+      ...(reviewer === undefined ? {} : { reviewer }),
+      ...(lineOf === undefined ? {} : { lineOf }),
+    },
+    person,
+  );
+
+  const registry = new ToolRegistry();
+  const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
+  registry.replace(CODE_SOURCE, code.tools);
+  for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+    registry.replace(source, more);
+  const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
+  const counter = new KernelCounter(system, model.info.id);
+  const parts = opened.add(
+    await RunParts.open({
+      ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
+      count: (text) => sizeOf(counter, text),
+    }),
+    close,
+  );
+  const profile = fitted(parts.settle(profiled), model.info);
+  const effort = EFFORTS[options.preference ?? "balanced"];
+  const usual = toolSettings(model.info.id, rows, profile.settings);
+  const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
+  const hooks = await connectHooks({
+    appHome,
+    folders: [...options.hookFolders],
+    run,
+    modelId: model.info.id,
+    providerId: model.provider.id,
+    flags: rows,
+    misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
+    requestsOf: async ({ tool_name, arguments: values }) => {
+      const tool = registry.get(tool_name ?? "");
+      if (tool === undefined) return [];
+      return tool.asks(values as Values, { contract, reader: "model", signal });
+    },
+    onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
+  });
+  if (hooks !== null) opened.add(hooks, close);
+
+  await startServers(options, contract, { kernel, approver, registry }, opened);
+  const filters = outputFilters({
+    system,
+    runId: run.run_id,
+    store,
+    flags: contextFlags,
+    note,
+  });
+  const tools = new RunTools({
+    contract,
+    kernel,
+    registry,
+    record: store,
+    settings,
+    approver,
+    editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
+    watch: code.watch,
+    ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
+    ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
+  });
+  opened.add(tools, close);
+
+  // Whoever goes on with a task finds the skill in the conversation. A goal that names a text has its instructions already.
+  const isNew = options.from === undefined && (await setupOfRun(system, run.run_id)) === null;
+  const isWanted =
+    isNew && !isCall(contract.goal) && isOn(SKILLS_FLAG.flag_id, model.info.id, rows);
+  const skill = isWanted ? await parts.skill() : null;
+  const learned = await parts.words(profile);
+  // The skills of the person lie where no run can read. They reach a run by their name, in the words of the person.
+  const skills = setup.skills.filter((one) => !one.isOnlyByName).map(skillLine);
+  const prefix = buildPrefix({
+    version: PROMPT_VERSION,
+    system: systemPrompt({
+      ...{ contract, skills, manner: effort.words },
+      deferred: tools.shelf.deferred(),
+    }),
+    tools: tools.tools.map(({ name, description, parameters }) => ({
+      name,
+      description,
+      parameters,
+    })),
+    projectFiles: wordsFor(options),
+    memory: learned,
+  });
+  const adds = addedBy({
+    core: `${corePrompt({ contract })}\n\n${effort.words}`,
+    tools: tools.tools.flatMap(({ name }) => registry.get(name) ?? []),
+    deferred: tools.shelf.deferred(),
+    skills,
+    words: [
+      { source: "own words", text: instructionText(options.own.instructions) },
+      { source: "project words", text: instructionText(setup.instructions) },
+      { source: "learned rules", text: learned.map(({ text }) => text).join("\n") },
+    ],
+  });
+  if (options.from !== undefined)
+    await store.append({ type: "status", payload: { ...options.from, phase: "takeover" } });
+  await store.append({
+    type: "status",
+    payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
+  });
+  const git = gitIn(root);
+  const notices = new Notices();
+  const look = new SharedLook(git);
+  const kept = new Set<string>();
+  const observe: Observer = (seen) => {
+    if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
+    options.observe?.(seen);
+  };
+  const messages = new SessionMessages(system, contract.session_id);
+  const evidence = new KernelEvidence(system);
+  const maxBytes = settings.outputBytes;
+  const cached = withReadCache({
+    host: withEvidence({
+      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      evidence,
+      flags: contextFlags,
+      maxBytes,
+    }),
+    flags: contextFlags,
+    scope: async () => ({
+      // A file can change without git seeing another state of it, so only a clean tree is known.
+      snapshot: await cleanSnapshot(git),
+      policy: digest(JSON.stringify([rows, profile.settings])),
+      model: model.name,
+      toolVersion: "1",
+    }),
+    now: Date.now,
+  });
+  const host = withLook(look, filters === null ? cached : withFilterWatch(cached, filters));
+  const triage = hasRecipes(model.info.id, rows) ? new Triage(kernel, contract.project.root) : null;
+  const checks = new CommandChecks({
+    triage,
+    contract,
+    kernel,
+    approver,
+    hasChanged: async () => ((await readGit(git))?.changed.length ?? 1) > 0,
+    goal: await goalFor(store, system, contract, options.goal),
+  });
+  const context = opened.add(
+    runContext({
+      system,
+      contract,
+      model: model.info,
+      profile: profile.settings,
+      flags: contextFlags,
+      prefix,
+      look,
+      isKept: (handle) => kept.has(handle),
+      note,
+      firstTurn: options.history?.turn ?? 0,
+      hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
+      onRoom: (room, policy) => parts.look(room, policy),
+    }),
+    close,
+  );
+  const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
+  const flags = new FlagSet(model.info.id, rows);
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
+  const deps: RunDeps = {
+    provider,
+    modelId: model.info.id,
+    systemPrompt: prefix.text,
+    host,
+    gate: tools,
+    store,
+    checks: { run: (check, stop) => checks.run(check, stop).finally(() => look.forget()) },
+    steering: withNotices(
+      notices,
+      async () => ({ date: today(), git: await look.read() }),
+      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
+    ),
+    inbox: messages.inboxOf(run.run_id),
+    context: context.door,
+    ...(watch === null ? {} : { watch }),
+    signal,
+    ...(options.line === undefined ? {} : { line: options.line }),
+    flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
+    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
+    settings: {
+      ...settingsOf(profile.settings),
+      maxToolOutputBytes: settings.outputBytes,
+      sharedRetries: effort.sharedRetries,
+    },
+    observe,
+    ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
+  };
+  const result =
+    hooks === null
+      ? { ...(await runTask(contract, deps)), refused: null }
+      : await runWithHooks(contract, deps, {
+          hooks: hooks.hooks,
+          aroundTools: false,
+          asker: {
+            ask: async ({ event, summary, reason }, stop) =>
+              (
+                await approver.ask(
+                  {
+                    contract,
+                    tool: `hook at ${event}`,
+                    summary,
+                    request: null,
+                    reason,
+                    answeredBy: "person",
+                    ring: null,
+                    inKernel: false,
+                  },
+                  stop,
+                )
+              ).yes,
+          },
+        });
+  const flagsFired = {
+    ...{ ...result.flagsFired, ...contextFlags.uses(), ...triage?.uses() },
+    ...(tools.shortlisted.length === 0 ? {} : { [TOOL_FLAGS.shortlist.flag_id]: 1 }),
+    ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
+  };
+  return { ...result, flagsFired, unanswered: person.unanswered };
+}
+
+/** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
+function setupOf(
+  { model, own, setup, reviewer }: WorkOptions,
+  tools: RunTools,
+  profile: RunProfile,
+  adds: readonly Added[],
+  parts: readonly UsedPart[],
+): { [name: string]: JsonValue } {
+  const given: Setup = {
+    model: model.name,
+    model_version: model.facts.version,
+    model_quantization: model.facts.quantization,
+    profile: { id: profile.id, source: profile.source, status: profile.status },
+    is_local: model.isLocal,
+    ...(reviewer === undefined ? {} : { reviewer }),
+    instructions: setup.instructions.map(({ path }) => path),
+    own_instructions: own.instructions.length,
+    skills: setup.skills.filter(({ isOnlyByName }) => !isOnlyByName).map(({ name }) => name),
+    tools: tools.tools.map(({ name }) => name),
+    on_the_shelf: tools.shelf.deferred().map(({ name }) => name),
+    adds,
+    parts,
+  };
+  return { ...given } as unknown as { [name: string]: JsonValue };
+}
+
+/** Files that speak to agents, first the ones of the person. They belong to the prefix, so they stay the same for the whole run. */
+function wordsFor({ own, setup }: WorkOptions): { path: string; text: string }[] {
+  return [
+    { path: "(of the user, for every project)", text: instructionText(own.instructions) },
+    { path: "(of this project)", text: instructionText(setup.instructions) },
+  ].filter(({ text }) => text !== "");
+}
+
+const skillLine = ({ name, description, folder }: FoundSkill): SkillLine => ({
+  name,
+  trigger: `${description} (read ${folder}/SKILL.md first)`,
+});
+
+/** What is wrong with arguments that a hook has changed, by the schema of the tool. */
+function misfitOf(tool: Tool | undefined, values: unknown): string | null {
+  if (tool === undefined) return "nobody knows this tool";
+  const [first] = problems(tool.parameters as Schema, values as Values);
+  return first ?? null;
+}
+
+async function startServers(
+  { setup, own, appHome, asking, note, signal }: WorkOptions,
+  contract: TaskContract,
+  judges: { kernel: KernelTools; approver: Approver; registry: ToolRegistry },
+  opened: Opened,
+): Promise<void> {
+  if (!contract.tool_classes.includes("mcp")) return;
+  const names = new Set(own.servers.map(({ settings }) => settings.name));
+  const found = [
+    ...own.servers,
+    ...setup.servers.filter(({ settings }) => !names.has(settings.name)),
+  ];
+  const servers = found.map(({ settings }) => settings);
+  // A program outside the sandbox starts only when a person sits here and says yes.
+  if (asking.sitting === null && servers.some(({ kind }) => kind === "stdio"))
+    note("servers that are programs do not start, because nobody is here to allow it");
+  const all = new McpServers({
+    contract,
+    kernel: judges.kernel,
+    approver: judges.approver,
+    registry: judges.registry,
+    servers: servers.filter(({ kind }) => kind !== "stdio" || asking.sitting !== null),
+    homes: join(appHome, "run", "servers"),
+  });
+  opened.add(all, (one) => one.close());
+  for (const { name, state, problem, refused } of await all.start(signal)) {
+    if (state !== "ready") note(`the server ${name} is not there: ${problem ?? state}`);
+    if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
+  }
+}
+
+/** After a tool the repository may be another one. The next request needs its state, so git is asked while the result is written down. */
+const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
+  get tools() {
+    return host.tools;
+  },
+  plan: (call, signal) => host.plan(call, signal),
+  run: (call, signal) =>
+    host.run(call, signal).finally(() => {
+      look.forget();
+      look.ahead();
+    }),
+  ...(host.probe === undefined
+    ? {}
+    : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
+});
+
+/** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */
+function once(text: string | null, steering: Steering): Steering {
+  let isSaid = text === null;
+  return async () => {
+    const said = await steering();
+    if (isSaid || text === null) return said;
+    isSaid = true;
+    return [text, ...said];
+  };
+}
+
+/** Without a count of the kernel the letters are one: more than any tokenizer makes of them. */
+async function sizeOf(counter: KernelCounter, text: string): Promise<number> {
+  const counted = await counter.count(text);
+  return counted.available ? counted.count.upper_bound : Buffer.byteLength(text);
+}
+
+/** The names under which the record keeps the message of an event. */
+const handlesOf = ({ message }: { readonly [name: string]: unknown }): readonly string[] =>
+  Array.isArray(message) ? (message as string[]) : [];
+
+const digest = (text: string) => createHash("sha256").update(text).digest("hex");
+
+async function cleanSnapshot(git: ReturnType<typeof gitIn>): Promise<string | null> {
+  const state = await readGit(git);
+  return state === null || state.head === null || state.changed.length > 0 ? null : state.head;
+}
+
+/** The day where the person is. */
+const today = (): string => new Intl.DateTimeFormat("sv-SE", { dateStyle: "short" }).format();

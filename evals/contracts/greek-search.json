@@ -1,0 +1,70 @@
+{
+  "schema": "contract.greek_search.v1",
+  "description": "Greek search pairs from H7: folding with NFD, combining marks dropped, casefold, final sigma to sigma, NFC. Exact paths stay exact; the exact accent ranks first.",
+  "cases": [
+    {
+      "id": "gs-01",
+      "kind": "fold_match",
+      "query": "μνημη",
+      "document": "μνήμη",
+      "expect": "match"
+    },
+    {
+      "id": "gs-02",
+      "kind": "fold_match",
+      "query": "ΣΙΣΥΦΟΣ",
+      "document": "Σίσυφος",
+      "expect": "match"
+    },
+    {
+      "id": "gs-03",
+      "kind": "fold_match",
+      "query": "προιον",
+      "document": "προϊόν",
+      "expect": "match"
+    },
+    {
+      "id": "gs-04",
+      "kind": "fold_match",
+      "query": "cafe",
+      "document": "café",
+      "expect": "match"
+    },
+    {
+      "id": "gs-05",
+      "kind": "fold_match",
+      "query": "Σισυφος",
+      "document": "Σίσυφος",
+      "expect": "match"
+    },
+    {
+      "id": "gs-06",
+      "kind": "fold_match",
+      "query": "μνημη",
+      "document": "μνήμη",
+      "expect": "match"
+    },
+    {
+      "id": "gs-07",
+      "kind": "fold_no_match",
+      "query": "μνημη",
+      "document": "μνημείο",
+      "expect": "no_match"
+    },
+    {
+      "id": "gs-08",
+      "kind": "path_mixed",
+      "query": "src/app.ts",
+      "document": "Άνοιξε το src/app.ts και έλεγξε τα τεστ",
+      "expect": "exact_path_match"
+    },
+    {
+      "id": "gs-09",
+      "kind": "ambiguous_rank",
+      "query": "πότε",
+      "documents": ["ποτέ", "πότε"],
+      "first": "πότε",
+      "expect": "rank_first"
+    }
+  ]
+}

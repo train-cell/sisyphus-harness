@@ -1,0 +1,23 @@
+{
+  "type": "RpcRequest",
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "req-0001",
+    "method": "run.submit",
+    "params": {
+      "goal": "Διόρθωσε το test 🚀 in src/lib.rs"
+    },
+    "caller": {
+      "principal": {
+        "kind": "owner",
+        "id": "owner"
+      },
+      "project_id": "proj-alpha",
+      "run_id": "run-42",
+      "grant_id": "grant-7"
+    },
+    "budget": {
+      "reservation_id": "res-9"
+    }
+  }
+}

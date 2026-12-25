@@ -1,0 +1,123 @@
+/** A run turn by turn, in words. */
+import type { ContractTypes } from "@harness/protocol";
+import { visible } from "@harness/tools/text";
+import type { Agent, Call, Turn } from "../work/story.ts";
+import type { Told, TurnContext } from "../work/turns.ts";
+import { outsideText } from "./external.ts";
+import { count, duration, fit, type Look, localTime, table, wrapped } from "./look.ts";
+import { receiptText, usageText } from "./receipt.ts";
+
+type HookExecution = ContractTypes["HookExecution"];
+
+export function storyText({ run, story, forked_from, next_run_id }: Told, look: Look): string {
+  const head = [
+    look.strong(fit(run.contract.goal, look.width)),
+    look.quiet(fit(`run ${run.run_id}`, look.width)),
+    look.quiet(fit(`session ${run.session_id}`, look.width)),
+  ];
+  const { took_over } = story;
+  if (took_over !== null)
+    head.push(
+      look.warn(wrapped(`took over from run ${took_over.run_id}: ${took_over.notice}`, look.width)),
+    );
+  else if (run.parent_run_id !== null && run.parent_run_id !== undefined)
+    head.push(look.quiet(fit(`asked for by run ${run.parent_run_id}`, look.width)));
+  if (forked_from !== null)
+    head.push(
+      look.quiet(
+        fit(`forked after turn ${forked_from.turn} of ${forked_from.session_id}`, look.width),
+      ),
+    );
+  if (story.setup !== null) head.push(look.quiet(fit(`model ${story.setup.model}`, look.width)));
+  if (story.takeovers > 0)
+    head.push(look.warn(`taken over by another worker ${count(story.takeovers, "time")}`));
+  const parts = [head.join("\n")];
+  if (story.agents.length > 0)
+    parts.push(
+      [look.strong("Agents"), ...story.agents.map((agent) => agentText(agent, look))].join("\n"),
+    );
+  else if (story.outside !== null) parts.push(outsideText(story.outside, look));
+  else if (story.turns.length > 0)
+    parts.push(story.turns.map((turn) => turnText(turn, look)).join("\n"));
+  parts.push(
+    run.receipt === undefined
+      ? `State: ${run.state.replaceAll("_", " ")}`
+      : receiptText(run.receipt, look),
+  );
+  if (next_run_id !== null)
+    parts.push(
+      look.warn(wrapped(`→ another model went on with the task in run ${next_run_id}`, look.width)),
+    );
+  return parts.join("\n\n");
+}
+
+function agentText({ run_id, what, outcome, why }: Agent, look: Look): string {
+  const line = fit(`${what}${why === null ? "" : `: ${why}`}`, look.width - 4);
+  const [sign, paint] = SIGNS[outcome];
+  return `  ${look[paint](sign)} ${line}\n    ${look.quiet(fit(`run ${run_id}`, look.width - 4))}`;
+}
+
+const SIGNS = {
+  working: ["·", "quiet"],
+  done: ["✓", "good"],
+  failed: ["✗", "bad"],
+  unknown: ["?", "warn"],
+} as const;
+
+export function turnText(turn: Turn, look: Look): string {
+  const lines = [`${look.strong(`Turn ${turn.number}`)}  ${look.quiet(localTime(turn.at))}`];
+  if (turn.was_shortened) lines.push(look.quiet("  the conversation was shortened before it"));
+  if (turn.usage !== null) lines.push(look.quiet(wrapped(usageText(turn.usage), look.width, "  ")));
+  for (const reason of turn.retries)
+    lines.push(look.warn(fit(`  asked again: ${reason.replaceAll("_", " ")}`, look.width)));
+  if (turn.refused !== null)
+    lines.push(look.warn(fit(`  the answer was refused: ${turn.refused}`, look.width)));
+  lines.push(...turn.calls.map((call) => callText(call, look)));
+  return lines.join("\n");
+}
+
+function callText(call: Call, look: Look): string {
+  const time = call.ms === null ? "" : ` (${duration(call.ms)})`;
+  const words = `${visible(call.summary) || call.tool}${time}`;
+  if (call.ok === null)
+    return look.warn(fit(`  ? ${words}: nobody knows how it ended`, look.width));
+  if (call.ok) return fit(`  ✓ ${words}`, look.width);
+  return look.bad(fit(`  ✗ ${words}: ${call.code ?? "failed"}`, look.width));
+}
+
+/** The parts of a context, in the order in which the model gets them. */
+export const PARTS: readonly (readonly [name: string, words: string])[] = [
+  ["system", "prompt and tools"],
+  ["procedural", "rules"],
+  ["working", "working notes"],
+  ["skills", "skills"],
+  ["history", "conversation"],
+  ["output_reserve", "kept free for the answer"],
+];
+
+export function contextText(context: TurnContext | null, look: Look): string {
+  if (context === null) return look.quiet("What the model had before this turn was not kept.");
+  const tokens = context.tokens as Readonly<Record<string, number>>;
+  const rows = PARTS.filter(([name]) => (tokens[name] ?? 0) > 0).map(([name, words]) => [
+    words,
+    count(tokens[name] ?? 0, "token"),
+  ]);
+  const place =
+    context.commit === null
+      ? "no git"
+      : `${context.branch ?? "no branch"} at ${context.commit.slice(0, 12)}, ${count(context.changed_files, "changed file")}`;
+  const hooks = context.hooks as unknown as readonly HookExecution[];
+  return [
+    look.strong("What the model had"),
+    table(rows, look.width),
+    look.quiet(fit(`${count(context.messages, "message")} · ${place}`, look.width)),
+    ...(hooks.length === 0 ? [] : [look.strong("Hooks that ran before it")]),
+    ...hooks.map((hook) => hookText(hook, look)),
+  ].join("\n");
+}
+
+function hookText({ hook_id, event, status, decision, duration_ms }: HookExecution, look: Look) {
+  const said = decision === undefined ? status : `${decision.action}, ${visible(decision.reason)}`;
+  const line = fit(`  ${hook_id} at ${event}: ${said} (${duration(duration_ms)})`, look.width);
+  return status === "ok" ? line : look.warn(line);
+}

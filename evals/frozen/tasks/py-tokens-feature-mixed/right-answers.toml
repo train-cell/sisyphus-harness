@@ -1,0 +1,48 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "regex-non-space-runs"
+reason = "counts runs of non-space characters with a regex"
+
+[[right.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+import re
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    """Count the runs of characters that are not whitespace."""
+    return sum(1 for _ in re.finditer(r"\S+", text))
+'''
+
+[[right]]
+name = "character-scan"
+reason = "scans the characters and counts the starts of words"
+
+[[right.create]]
+path = "textkit/tokens.py"
+text = '''
+"""Text helpers for the search index."""
+
+
+def normalise(text: str) -> str:
+    return " ".join(text.split())
+
+
+def count_tokens(text: str) -> int:
+    count = 0
+    inside = False
+    for char in text:
+        if char.isspace():
+            inside = False
+        elif not inside:
+            count += 1
+            inside = True
+    return count
+'''

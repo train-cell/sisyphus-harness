@@ -1,0 +1,21 @@
+{
+  "type": "OrganMetrics",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/state"
+  },
+  "value": {
+    "organ_id": "org-dates-cron",
+    "organ_kind": "automation",
+    "provenance": "human",
+    "state": "sleeping",
+    "state_since_utc": "2026-12-01T10:00:00.000Z",
+    "pinned": false,
+    "invocations_30d": 0,
+    "errors_30d": 0,
+    "avg_prompt_tokens": 0,
+    "avg_wall_ms": 0,
+    "last_used_utc": null,
+    "installed_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08"
+  }
+}

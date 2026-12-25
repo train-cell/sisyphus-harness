@@ -1,0 +1,8 @@
+{
+  "type": "Count",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": ""
+  },
+  "value": 1.5
+}

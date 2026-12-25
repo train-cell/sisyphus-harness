@@ -1,0 +1,43 @@
+{
+  "type": "ArenaRun",
+  "value": {
+    "arena_run_id": "arena-2",
+    "experiment_id": "exp-1",
+    "purpose": "candidate",
+    "arm": "harness 0.1.0",
+    "model_id": "qwen-local",
+    "suite_id": "suite-dev",
+    "suite_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "settings": {
+      "temperature": 0,
+      "seed": 7,
+      "concurrency": 2
+    },
+    "cache_state": "cold",
+    "started_utc": "2026-12-23T10:00:00Z",
+    "finished_utc": "2026-12-23T10:20:00Z",
+    "attempts": [
+      {
+        "task_id": "task-el-1",
+        "repetition": 0,
+        "attempt": 1,
+        "outcome": "crashed",
+        "isolation": null,
+        "turns": null,
+        "tool_errors": null,
+        "wall_ms": null,
+        "evidence_sha256": "0000000000000000000000000000000000000000000000000000000000000000",
+        "usage": {
+          "input_uncached_tokens": null,
+          "input_cached_tokens": null,
+          "output_tokens": null,
+          "cost_usd": null
+        }
+      }
+    ],
+    "report": {
+      "solved": 1,
+      "timeout": 1
+    }
+  }
+}

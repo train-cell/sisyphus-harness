@@ -1,0 +1,11 @@
+{
+  "type": "ContextUsage",
+  "value": {
+    "system": 4000,
+    "procedural": 600,
+    "working": 1800,
+    "skills": 900,
+    "history": 42000,
+    "output_reserve": 8000
+  }
+}

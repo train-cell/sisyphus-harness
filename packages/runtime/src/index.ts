@@ -1,0 +1,145 @@
+/** Public surface of @harness/runtime (plan §7.1, H4). Surfaces and other packages import from here. */
+export { type CheckedAnswer, type CheckedCall, checkAnswer } from "./checks/answer.ts";
+export type { Defect, ToolShape, Values } from "./checks/arguments.ts";
+export { REFUSALS, type RefusalCode } from "./checks/codes.ts";
+export { type Clock, systemClock } from "./clock.ts";
+export { RuntimeError } from "./errors.ts";
+export {
+  defaultRows,
+  type FeatureFlag,
+  FlagSet,
+  RUNTIME_FLAGS,
+  type RuntimeFlag,
+} from "./flags/registry.ts";
+export { instructionOf, type LineComment } from "./interaction/comment.ts";
+export {
+  MAX_MESSAGE_CHARS,
+  type Sent,
+  type SessionMessage,
+  SessionMessages,
+} from "./interaction/messages.ts";
+export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { type JobEnd, jobReport } from "./jobs/report.ts";
+export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
+export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
+export { MemoryRunStore } from "./kernel/memory-store.ts";
+export type {
+  EffectRef,
+  Interruption,
+  JsonRecord,
+  NewEvent,
+  ResultReceipt,
+  RunStore,
+} from "./kernel/run-store.ts";
+export { textFor } from "./learning/draft.ts";
+export {
+  LEARNING_FLAGS,
+  type LearningFlag,
+  learningFlagRows,
+  learningIsOn,
+} from "./learning/flags.ts";
+export type { Redact } from "./learning/guard.ts";
+export type { Act, Round } from "./learning/history.ts";
+export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
+export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export type { OriginOf } from "./learning/origin.ts";
+export type { OwnFile } from "./learning/place.ts";
+export type { IsOfPerson } from "./learning/record.ts";
+export {
+  type Files,
+  isAsListed,
+  type Manifest,
+  RULE_FILE,
+  RULE_PREFIX,
+  SKILL_FILE,
+  versionFiles,
+} from "./learning/shelf.ts";
+export {
+  type MemoryCommand,
+  MemoryProgram,
+  type OpenedSkill,
+  type SkillDesk,
+  type SkillVersions,
+} from "./learning/skill-desk.ts";
+export { type Replayer, type ReplayPlace, type Room, replayIn } from "./learning/trial.ts";
+export { Cancelled } from "./loop/control.ts";
+export { type Grace, withGrace } from "./loop/grace.ts";
+export type { Observer } from "./loop/journal.ts";
+export {
+  type LastWords,
+  type Lead,
+  type LeadDeps,
+  type Leading,
+  leadTask,
+  TaskOver,
+} from "./loop/lead-task.ts";
+export type {
+  AcceptanceCheck,
+  AnswerWatcher,
+  CheckResult,
+  CheckRunner,
+  ContextDoor,
+  GateDecision,
+  History,
+  Inbox,
+  PlannedCall,
+  Steering,
+  StreamPiece,
+  StreamWatch,
+  TaskContract,
+  ToolCall,
+  ToolGate,
+  ToolHost,
+  ToolOutcome,
+  ToolPlan,
+  ToolSpec,
+  WaitingMessage,
+} from "./loop/ports.ts";
+export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
+export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
+export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";
+export { NO_USE, totalUse, type Usage } from "./loop/spend.ts";
+export {
+  type AdapterOptions,
+  anthropicCompatible,
+  openAiCompatible,
+} from "./providers/adapter.ts";
+export {
+  type Credential,
+  type CredentialBroker,
+  type CredentialRequest,
+  Secret,
+} from "./providers/credentials.ts";
+export type { ModelInfo, Price, ProviderAdapter } from "./providers/types.ts";
+export {
+  BYTES_PER_TOKEN,
+  estimateTokens,
+  highestCost,
+  mostInputTokens,
+} from "./providers/weight.ts";
+export type { Draft } from "./record/draft.ts";
+export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
+export type { RecordedEvent } from "./record/events.ts";
+export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { macRecorder } from "./record/mac-recorder.ts";
+export {
+  MemoryFinder,
+  MemoryRules,
+  type PythonProgram,
+  type SkillFinder,
+  type SkillRules,
+} from "./record/memory.ts";
+export { KernelProbation, type Probation } from "./record/probation.ts";
+export type { BlockList } from "./record/protect.ts";
+export { FileRecorder, type Recorder, type RecordingOrder } from "./record/recorder.ts";
+export { Recordings } from "./record/recordings.ts";
+export {
+  type Approval,
+  type Look,
+  type Recorded,
+  type Review,
+  ShowOnce,
+  type ShowOnceDeps,
+} from "./record/show-once.ts";
+export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";

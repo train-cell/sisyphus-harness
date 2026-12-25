@@ -1,0 +1,13 @@
+{
+  "type": "IdeaCard",
+  "value": {
+    "idea_id": "idea-7",
+    "source_url": "https://example.com/releases/1.2",
+    "source_version": "1.2",
+    "license": "MIT",
+    "summary": "Ιδέα: προσωρινή μνήμη για ελληνικά ερωτήματα",
+    "state": "testing",
+    "reason": null,
+    "created_at": "2026-12-23T08:00:00Z"
+  }
+}

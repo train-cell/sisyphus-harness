@@ -1,0 +1,10 @@
+{
+  "type": "Meta",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/Bad-Key"
+  },
+  "value": {
+    "Bad-Key": 1
+  }
+}

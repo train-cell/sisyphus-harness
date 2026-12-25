@@ -1,0 +1,11 @@
+{
+  "type": "Ping",
+  "expect": {
+    "code": "ERR_SCHEMA_CONST",
+    "path": "/kind"
+  },
+  "value": {
+    "kind": "pong",
+    "seq": 1
+  }
+}

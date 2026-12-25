@@ -1,0 +1,61 @@
+/** `review RUN`: what a person needs before a decision: contract, effects, open questions, answers and checks (plan H12). */
+import type { MethodResults } from "@harness/protocol";
+import type { Command } from "../command.ts";
+import { EXIT, exitOfRun } from "../exit.ts";
+import { findRun } from "../runs.ts";
+import { contractText } from "../show/contract.ts";
+import { fit, type Look, localTime, table } from "../show/look.ts";
+import { questionText } from "../show/question.ts";
+import { receiptText } from "../show/receipt.ts";
+
+type Review = MethodResults["run.review"];
+
+export const review: Command = {
+  name: "review",
+  places: ["RUN"],
+  options: {},
+  summary: "what a run may do, what it has changed, and what waits for you",
+  help: `RUN is an ID, the beginning of one, or "last".`,
+  async run({ given, output, kernel, look }) {
+    const owner = await kernel.owner();
+    const run_id = await findRun(owner, given.places[0] ?? "");
+    const found = await owner.call("run.review", { run_id });
+    output.result(found, () => reviewText(found, look));
+    return found.approvals.questions.length > 0 ? EXIT.personNeeded : exitOfRun(found.run);
+  },
+};
+
+function reviewText({ run, effects, approvals }: Review, look: Look): string {
+  const parts = [contractText(run.contract, look)];
+  if (effects.length > 0) {
+    const rows = effects.map(({ kind, state, target }) => [
+      state,
+      kind.replaceAll("_", " "),
+      target,
+    ]);
+    parts.push(`${look.strong("Changes")}\n${table(rows, look.width)}`);
+  }
+  if (approvals.answers.length > 0) {
+    const rows = approvals.answers.map((answer) => [
+      answer.status,
+      answer.review === null ? (answer.answered_by?.kind ?? "nobody") : answer.review.model,
+      answer.used_at === null ? "not used" : localTime(answer.used_at),
+      answer.review === null ? answer.summary : `${answer.summary} (${answer.review.reason})`,
+    ]);
+    parts.push(`${look.strong("Answers")}\n${table(rows, look.width)}`);
+  }
+  for (const id of approvals.tampered)
+    parts.push(look.bad(fit(`! question ${id} was changed after it was asked`, look.width)));
+  if (approvals.fault !== null)
+    parts.push(look.bad(`! the questions cannot be read (${approvals.fault})`));
+  if (approvals.questions.length > 0) {
+    parts.push(look.strong(`Waits for you: ${approvals.questions.length}`));
+    parts.push(...approvals.questions.map((question) => questionText(question, look)));
+  }
+  parts.push(
+    run.receipt === undefined
+      ? `State: ${run.state.replaceAll("_", " ")}`
+      : receiptText(run.receipt, look),
+  );
+  return parts.join("\n\n");
+}

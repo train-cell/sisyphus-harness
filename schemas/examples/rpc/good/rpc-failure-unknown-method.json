@@ -1,0 +1,18 @@
+{
+  "type": "RpcFailure",
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "req-0002",
+    "error": {
+      "code": -32601,
+      "message": "Άγνωστη μέθοδος",
+      "data": {
+        "code": "ERR_UNKNOWN_METHOD",
+        "retry": "never",
+        "details": {
+          "method": "kernel.nope"
+        }
+      }
+    }
+  }
+}

@@ -1,0 +1,17 @@
+{
+  "type": "HookManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/timeout_ms"
+  },
+  "value": {
+    "hook_id": "h",
+    "event": "Stop",
+    "priority": 1,
+    "security": false,
+    "timeout_ms": 0,
+    "command": [
+      "x"
+    ]
+  }
+}

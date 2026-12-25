@@ -1,0 +1,112 @@
+/**
+ * The `provider.*` methods: a run asks a provider of the owner through the kernel, which keeps the key (methods/provider.rs, decision
+ * 0002 "Asking a provider"). Only the worker of a run may call them.
+ */
+import type { JsonValue } from "../../reader.ts";
+import { anyJson, bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
+import { type Specs, WORKER } from "./shape.ts";
+
+export interface ProviderAsk {
+  readonly run_id: string;
+  /**
+   * The reservation of `guards.reserve` that pays for this request and for no other one. It is of this run, of this provider and of the
+   * model in the body, and the request may cost and have at most what it reserved.
+   */
+  readonly entry_id: string;
+  /** The ID of a provider in `config/models.json`. */
+  readonly provider: string;
+  /** Below the address of the provider, for example `chat/completions`. */
+  readonly path: string;
+  /** Null or absent for a list of models. */
+  readonly body?: JsonValue;
+}
+
+const providerAsk = object<ProviderAsk>({
+  run_id: contract("Id"),
+  entry_id: contract("Id"),
+  provider: str,
+  path: str,
+  body: optional(anyJson),
+});
+
+export interface ProviderAsked {
+  readonly request_id: string;
+}
+
+const providerAsked = object<ProviderAsked>({ request_id: str });
+
+export interface ProviderRead {
+  readonly run_id: string;
+  readonly request_id: string;
+  /** How long to wait for something new, 30 seconds at most. */
+  readonly wait_ms?: number;
+  /** Ends the request now. */
+  readonly stop?: boolean;
+}
+
+const providerRead = object<ProviderRead>({
+  run_id: contract("Id"),
+  request_id: str,
+  wait_ms: optional(int),
+  stop: optional(bool),
+});
+
+export interface ProviderHeader {
+  readonly name: string;
+  readonly value: string;
+}
+
+const providerHeader = object<ProviderHeader>({ name: str, value: str });
+
+export interface ProviderFailed {
+  readonly code: string;
+  readonly message: string;
+}
+
+const providerFailed = object<ProviderFailed>({ code: str, message: str });
+
+export interface ProviderPiece {
+  /** Null while there is no answer. */
+  readonly status: number | null;
+  readonly headers: ProviderHeader[];
+  readonly data_base64: string;
+  /** Nothing more will come. */
+  readonly has_ended: boolean;
+  /** Why there is no whole answer. */
+  readonly failed: ProviderFailed | null;
+  /** What the request can have cost at most, in millionths of a dollar. */
+  readonly most_micro_usd: number | null;
+}
+
+const providerPiece = object<ProviderPiece>({
+  status: nullable(int),
+  headers: list(providerHeader),
+  data_base64: str,
+  has_ended: bool,
+  failed: nullable(providerFailed),
+  most_micro_usd: nullable(int),
+});
+
+export interface ProviderMethods {
+  "provider.open_request": { params: ProviderAsk; result: ProviderAsked };
+  "provider.read_answer": { params: ProviderRead; result: ProviderPiece };
+}
+
+export const providerSpecs: Specs<ProviderMethods> = {
+  "provider.open_request": {
+    principals: WORKER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "ProviderAsk", result: "ProviderAsked" },
+    params: providerAsk,
+    result: providerAsked,
+  },
+  "provider.read_answer": {
+    principals: WORKER,
+    writes: true,
+    repeat: "not_safe",
+    types: { params: "ProviderRead", result: "ProviderPiece" },
+    params: providerRead,
+    result: providerPiece,
+  },
+};

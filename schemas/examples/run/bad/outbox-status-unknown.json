@@ -1,0 +1,16 @@
+{
+  "type": "OutboxEntry",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/status"
+  },
+  "value": {
+    "outbox_id": "ob-1",
+    "target": "whatsapp-owner",
+    "idempotency_key": "idem-1",
+    "payload": {},
+    "attempts": 0,
+    "next_retry_utc": "2026-12-23T10:30:00Z",
+    "status": "sent"
+  }
+}

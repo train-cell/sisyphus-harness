@@ -1,0 +1,256 @@
+{
+  "format": "played_task/1",
+  "task": "one-file-en",
+  "prompt_sha256": "ddbb49ba8c0ed6846f22a03f3bbba38a3e880f3e80e41fc8f0ed255346304123",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "7a49d680bb92"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\", \"digest\": \"7a49d680bb92\", \"edits\": [{\"old\": \"MOST_ITEMS = 20\", \"text\": \"MOST_ITEMS = 50\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "6dbd051e9a85"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\", \"digest\": \"6dbd051e9a85\", \"edits\": [{\"old\": \"MOST_WEIGHT_KG = 15\", \"text\": \"MOST_WEIGHT_KG = 20\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "e198b54ac601"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\", \"digest\": \"e198b54ac601\", \"edits\": [{\"old\": \"MOST_DAYS = 14\", \"text\": \"MOST_DAYS = 30\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "fb174109a1b6"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "edit"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\", \"digest\": \"fb174109a1b6\", \"edits\": [{\"old\": \"MOST_FILES = 3\", \"text\": \"MOST_FILES = 5\"}]}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_ITEMS to 50; set MOST_WEIGHT_KG to 20\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_DAYS to 30; set MOST_FILES to 5\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_ITEMS to 50\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_WEIGHT_KG to 20\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_DAYS to 30\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[part] set MOST_FILES to 5\n"
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"shop/limits.py\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "[alone]\n"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "All four pieces are done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "[part] "
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "My part is done."
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

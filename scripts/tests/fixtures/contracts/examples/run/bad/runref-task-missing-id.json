@@ -1,0 +1,16 @@
+{
+  "type": "RunRef",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": "/task"
+  },
+  "value": {
+    "task": {
+      "type": "task",
+      "mode": "plan",
+      "ratio": 0.5,
+      "stamp": "2026-12-23T10:00:00Z"
+    },
+    "state": "queued"
+  }
+}

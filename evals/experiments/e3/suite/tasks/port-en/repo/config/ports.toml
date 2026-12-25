@@ -1,0 +1,7 @@
+[services]
+web = 8080
+mail = 2525
+search = 9200
+
+[old]
+web = 80

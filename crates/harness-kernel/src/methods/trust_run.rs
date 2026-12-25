@@ -1,0 +1,398 @@
+//! `trust.run_sandboxed` and `trust.kill_sandbox` (plan Appendix B): a command runs in the sandbox after the rules, and a person where the rules
+//! ask, have said yes. Its output goes to the store without the stored secrets, and the answer names it.
+//!
+//! The order is what makes it safe to stop anywhere: everything that can refuse the command comes first, then the intent, then the effect
+//! together with the use of the approval, then the command, then its outcome. After a crash the command is never run again by itself.
+
+use super::guarded::at_once;
+use super::sandbox_settings::SandboxSettings;
+use super::trust::{Addressee, Command, Judge, sandbox, wrong};
+use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
+use super::{Context, command_key, decode, id_param, only_keys};
+use crate::errors::KernelError;
+use crate::fault;
+use crate::guards::Entry;
+use crate::room::{self, Place, WAIT_FOR_PLACE};
+use crate::trust::{answerer_of, call};
+use harness_ledger::commands::{Begun, CommandKey};
+use harness_ledger::effects::{self, NewEffect};
+use harness_ledger::{LedgerError, Space, blobs, runs, sealed_approvals};
+use harness_protocol::contracts_generated::rpc_generated::Id;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
+use harness_protocol::error::Code;
+use harness_store::{PutOptions, RetentionClass};
+use harness_trust::approvals::{Action, Effect};
+use harness_trust::permission::{Answerer, Request};
+use harness_trust::redact::Redactor;
+use harness_trust::rules::Verdict;
+use harness_trust::sandbox::{End, Outcome, Prepared, Stop};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use std::cell::Cell;
+use std::io::Cursor;
+use std::time::Duration;
+
+const METHOD: &str = "trust.run_sandboxed";
+/// The kind of the effect that a command is for its run.
+const KIND: &str = "process_exec";
+
+#[derive(Debug, Serialize, Deserialize)]
+struct RunAsk {
+    #[serde(flatten)]
+    command: Command,
+    #[serde(default)]
+    approval_id: Option<String>,
+}
+
+/// A command that nothing refuses any more.
+struct Ready {
+    project: String,
+    root: String,
+    /// It may change something in the project.
+    can_write: bool,
+    redactor: Redactor,
+    /// The approval, and the action as it is now.
+    approval: Option<(Id, Action)>,
+}
+
+/// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
+/// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
+/// no trial of the sandbox is started.
+fn prepare(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    entry: &Entry<'_>,
+    stop: &Stop,
+) -> Result<(Ready, Prepared), KernelError> {
+    let app = context.app;
+    let judge = Judge::of(context, &ask.command.run_id)?;
+    ask.command.check(context, &judge.run)?;
+    app.guards.allow_command(&app.ledger, &ask.command.run_id)?;
+    let request = Request::parse(&ask.command.request)?;
+    if request.command.is_none() {
+        return Err(KernelError::contract_rule(
+            "/request/command",
+            "only a command runs in the sandbox",
+        ));
+    }
+    let opened = {
+        // No run is made between the look at the projects and the note of what is open (`run.submit`).
+        let _giving = app.workers.giving();
+        let opened = SandboxSettings::of(context, &judge.run)?;
+        entry.opens(opened.iter().flat_map(SandboxSettings::folders).collect());
+        opened
+    };
+    let mut decision = judge.engine.check(&request);
+    let (approval, decision) = match (decision.verdict, &ask.approval_id) {
+        (Verdict::Ask, Some(approval_id)) => {
+            let stored = sealed_approvals::load(&app.ledger, approval_id)?
+                .ok_or_else(|| harness_ledger::LedgerError::NotFound("approval".into()))?;
+            let to = Addressee::of(&stored.row.record);
+            let mut action = judge.action(&ask.command, &to, &decision, opened.as_ref())?;
+            // Whether it is a yes, and to this, is decided when it is used, before the command starts. The yes of a review counts only
+            // while the rules leave the action to a review.
+            let by = answerer_of(stored.row)?;
+            if by == Answerer::Review {
+                let switch = review_switch(&app.ledger)?;
+                action.payload.insert(SWITCH.into(), json!(switch));
+                // As git has it now, right before the start, and not as it was when the review said yes.
+                decision = judge.with_saved(context, decision, stop);
+                // What is no yes any more has its own reason (`Approvals::consume`).
+                let approvals = app.trust.approvals()?;
+                if call(|| approvals.is_yes(&Id(approval_id.clone())))? {
+                    nobody_else_has_the_word(context, &ask.command.run_id)?;
+                }
+            }
+            let approval = (Id(approval_id.clone()), action);
+            (Some(approval), decision.answered(by, true).into_result()?)
+        }
+        (Verdict::Allow, Some(_)) => {
+            return Err(KernelError::contract_rule(
+                "/approval_id",
+                "the rules allow this by themselves, and the approval would be lost",
+            ));
+        }
+        (Verdict::Ask | Verdict::Allow | Verdict::Deny, _) => (None, decision.into_result()?),
+    };
+    let mut spec = judge.engine.sandbox_spec(&request, decision)?;
+    spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
+    if let Some(opened) = &opened {
+        opened.open(&judge.run, &mut spec)?;
+    }
+    let ready = Ready {
+        project: judge.project().to_owned(),
+        root: judge.run.contract.project.root.clone(),
+        can_write: !spec.writable.is_empty(),
+        redactor: app.trust.redactor()?,
+        approval,
+    };
+    Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
+}
+
+/// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
+pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: RunAsk = decode(params)?;
+    let app = context.app;
+    let Some(command_id) = context.command_id.as_deref() else {
+        return Err(wrong(
+            Code::SchemaRequired,
+            "/command_id",
+            "a command that runs has an ID",
+        ));
+    };
+    let key = command_key(context, METHOD, params, command_id);
+    let entry = app.guards.enter(
+        &ask.command.run_id,
+        ask.command.lease_epoch,
+        &format!("{}/{}", key.principal, key.command_id),
+    )?;
+    // No other call with this key runs now, so an open intent is one whose outcome could not be written down.
+    if app
+        .ledger
+        .open_intents()?
+        .iter()
+        .any(|open| open.key == key)
+    {
+        app.ledger.command_review(&key)?;
+    }
+    if let Some(answer) = app.ledger.command_replay(&key, params)? {
+        return Ok(answer);
+    }
+    // What is refused never waits for a place. What waits holds nothing meanwhile: a warden and its files for each of many commands would
+    // take the files that the running ones need. Whoever has its place is asked again, because its run may have ended.
+    let only_a_look = Stop::default();
+    only_a_look.now();
+    prepare(context, &ask, &entry, &only_a_look)?;
+    let _place = place(context, &ask.command.run_id, &entry)?;
+    let (ready, prepared) = prepare(context, &ask, &entry, &entry.stop)?;
+    let changes = ready.approval.is_some() || ready.can_write;
+    // The start reads this after a crash. With as many effects as before the command has not begun.
+    let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
+    let decision = json!({
+        "run_id": ask.command.run_id,
+        "effects": before,
+        "changes": changes,
+    });
+    if let Begun::Replayed(answer) =
+        app.ledger
+            .command_begin(Space::Normal, &key, params, &decision)?
+    {
+        return Ok(answer);
+    }
+    fault::point("kernel.sandbox.after_intent");
+    let effect_id = match begin(context, &ask, &ready, &key, changes, &entry.stop) {
+        Ok(effect_id) => {
+            // Before it is dispatched, so nobody can settle it while the command runs.
+            if let Some(effect_id) = &effect_id {
+                entry.is_effect(effect_id);
+            }
+            effect_id
+        }
+        Err(error) => {
+            leave(context, &key, false);
+            return Err(error);
+        }
+    };
+    let done = act(
+        context,
+        &ask,
+        &ready,
+        prepared,
+        &entry.stop,
+        effect_id.as_deref(),
+    );
+    match done {
+        Ok(answer) => {
+            app.ledger.command_finish(&key, &answer)?;
+            Ok(answer)
+        }
+        Err(error) => {
+            leave(context, &key, changes);
+            Err(error)
+        }
+    }
+}
+
+/// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
+/// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
+fn place<'a>(
+    context: &Context<'a>,
+    run_id: &str,
+    entry: &Entry<'_>,
+) -> Result<Place<'a>, KernelError> {
+    let app = context.app;
+    let is_background = runs::origins(&app.ledger, run_id)?
+        .iter()
+        .any(|origin| *origin != OriginId::User);
+    let newest = room::newest(app);
+    let asked = Cell::new(0_u32);
+    let most = || {
+        asked.set(asked.get().saturating_add(1));
+        // The first look is no wait. What finds its place there begins at once, for whomever.
+        if asked.get() > 1 && (context.is_gone)() {
+            return Err(KernelError::paused(
+                "nobody waits for this command any more, and it has not begun",
+            ));
+        }
+        if asked.get() == 2 {
+            let text = format!("a command of {run_id} waits for a place in the sandbox");
+            crate::logs::line(&app.home, &text);
+        }
+        Ok(room::with(app, newest.as_ref())?.numbers.sandboxes)
+    };
+    app.guards
+        .places
+        .take(&most, is_background, &entry.stop, WAIT_FOR_PLACE)
+}
+
+/// Ends the intent of a command that gave no answer. One that may have changed something is for a person to look at.
+fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
+    let ledger = &context.app.ledger;
+    let left = if may_have_run {
+        ledger.command_review(key)
+    } else {
+        ledger.command_abort(key)
+    };
+    if let Err(error) = left {
+        let text = format!("command intent left open: {}", error.code());
+        crate::logs::line(&context.app.home, &text);
+    }
+}
+
+/// Writes down that something is about to happen, and uses the approval in the same step. A command that can change nothing has no effect.
+fn begin(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    ready: &Ready,
+    key: &CommandKey,
+    changes: bool,
+    stop: &Stop,
+) -> Result<Option<String>, KernelError> {
+    let app = context.app;
+    // To prepare the sandbox takes a moment. Whoever has stopped the command in it still has the yes.
+    if stop.is_set() {
+        return Err(KernelError::paused(
+            "the command was stopped before it began",
+        ));
+    }
+    let (run_id, lease_epoch) = (&ask.command.run_id, ask.command.lease_epoch);
+    if let Some((approval_id, action)) = &ready.approval {
+        let effect = Effect {
+            command_id: Id(key.command_id.clone()),
+            kind: KIND.into(),
+            value: json!({"lease_epoch": lease_epoch}),
+        };
+        let approvals = app.trust.approvals()?;
+        call(|| approvals.consume(approval_id, action, effect, app.ledger.now_ms()))?;
+        let effect = sealed_approvals::effect_of(&app.ledger, &approval_id.0)?;
+        return effect
+            .map(|effect| Some(effect.effect_id))
+            .ok_or_else(KernelError::internal);
+    }
+    if !changes {
+        return Ok(None);
+    }
+    let effect = NewEffect {
+        kind: KIND.into(),
+        target: ready.root.clone(),
+        before_sha256: None,
+        after_sha256: None,
+        approval_id: None,
+    };
+    Ok(Some(
+        effects::prepare(&app.ledger, run_id, lease_epoch, &effect)?.effect_id,
+    ))
+}
+
+/// Runs the command and writes down what became of it.
+fn act(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    ready: &Ready,
+    prepared: Prepared,
+    stop: &Stop,
+    effect_id: Option<&str>,
+) -> Result<Value, KernelError> {
+    let app = context.app;
+    let lease_epoch = ask.command.lease_epoch;
+    let outcome = (|| -> Result<Outcome, KernelError> {
+        fault::point("kernel.sandbox.after_effect");
+        if let Some(effect_id) = effect_id {
+            effects::dispatch(&app.ledger, effect_id, lease_epoch)?;
+        }
+        fault::point("kernel.sandbox.after_dispatch");
+        let outcome = prepared.run(stop)?;
+        fault::point("kernel.sandbox.after_run");
+        if let Some(effect_id) = effect_id {
+            effects::confirm(&app.ledger, effect_id, lease_epoch)?;
+        }
+        Ok(outcome)
+    })();
+    let outcome = match (outcome, effect_id) {
+        (Ok(outcome), _) => outcome,
+        (Err(error), None) => return Err(error),
+        (Err(error), Some(effect_id)) => {
+            // Nobody knows how far it came, so the run waits until somebody has looked. The run can have changed hands meanwhile.
+            let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
+                Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
+                written => written.map(|_| ()),
+            };
+            if let Err(unwritten) = written {
+                app.guards.keep_end(effect_id);
+                let code = unwritten.code();
+                let text = format!("an effect stays open, and the kernel tries again: {code}");
+                crate::logs::line(&app.home, &text);
+            }
+            return Err(error);
+        }
+    };
+    let (end, code) = match outcome.end {
+        End::Exited(code) => ("exited", Some(code)),
+        End::Signal(signal) => ("signal", Some(signal)),
+        End::Deadline => ("deadline", None),
+        End::OutputLimit => ("output_limit", None),
+        End::Stopped => ("stopped", None),
+    };
+    let duration_ms = u64::try_from(outcome.duration.as_millis()).unwrap_or(u64::MAX);
+    Ok(json!({
+        "end": end,
+        "code": code,
+        "stdout": keep(context, ask, ready, &outcome.stdout)?,
+        "stderr": keep(context, ask, ready, &outcome.stderr)?,
+        "left_behind": outcome.left_behind,
+        "duration_ms": duration_ms,
+        "effect_id": effect_id,
+    }))
+}
+
+/// Puts one stream into the store, for the project of the run and as long as the run is there.
+fn keep(
+    context: &Context<'_>,
+    ask: &RunAsk,
+    ready: &Ready,
+    bytes: &[u8],
+) -> Result<Value, KernelError> {
+    let mut stream = ready.redactor.stream();
+    let mut clean = stream.push(bytes);
+    clean.extend(stream.finish());
+    let length = clean.len();
+    let options = PutOptions {
+        project: &ready.project,
+        retention: RetentionClass::Evidence,
+        limit: u64::try_from(length).unwrap_or(u64::MAX),
+    };
+    let app = context.app;
+    let digest = app.store.blobs.put(Cursor::new(&clean), &options)?;
+    blobs::add_ref(&app.ledger, &digest, "run", &ask.command.run_id)?;
+    Ok(json!({"sha256": digest, "bytes": length, "is_redacted": clean != bytes}))
+}
+
+/// `trust.kill_sandbox`: every command of a run ends now. Its answer still comes, and says that it was stopped.
+pub fn kill_sandbox(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &["run_id"])?;
+    let run_id = id_param(params, "run_id")?;
+    harness_ledger::runs::get(&context.app.ledger, run_id)?;
+    at_once(context, "trust.kill_sandbox", params, || {
+        Ok(json!({"run_id": run_id, "stopped": context.app.guards.stop_commands(run_id)}))
+    })
+}

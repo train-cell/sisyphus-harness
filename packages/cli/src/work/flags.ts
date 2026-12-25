@@ -1,0 +1,100 @@
+/** The switches of the program: every feature that a run can do without has one, and each is off until it is switched on (plan §4 rule 6). */
+import { CONTEXT_FLAGS } from "@harness/context";
+import { GATEWAY_FLAGS } from "@harness/gateways";
+import { HOOKS_FLAG } from "@harness/hooks";
+import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
+import type { ContractTypes, KernelClient } from "@harness/protocol";
+import { RECIPES_FLAG } from "@harness/router";
+import { RUNTIME_FLAGS } from "@harness/runtime";
+import { TOOL_FLAGS } from "@harness/tools";
+import { SKILLS_FLAG } from "../parts/skill.ts";
+
+export type FeatureFlag = ContractTypes["FeatureFlag"];
+export type FlagValue = ContractTypes["FlagValue"];
+
+/** The row that counts for every model without a row of its own. */
+export const EVERY_MODEL = "*";
+
+export interface KnownFlag {
+  readonly flag_id: string;
+  readonly what: string;
+  readonly off: FlagValue;
+  /** Null when the value may be used, else what is wrong with it. */
+  readonly problem: (value: FlagValue) => string | null;
+}
+
+const asSwitch = ({ flag_id, what }: Pick<KnownFlag, "flag_id" | "what">): KnownFlag => ({
+  flag_id,
+  what,
+  off: { kind: "switch", value: false },
+  problem: ({ kind }) => (kind === "switch" ? null : "must be on or off"),
+});
+
+export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
+
+/** The two switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
+export const OBSERVE = "evolve.observe";
+export const PROPOSE = "evolve.propose";
+export const EVOLVE_FLAGS: readonly KnownFlag[] = [
+  {
+    flag_id: OBSERVE,
+    what: "Looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words",
+  },
+  {
+    flag_id: PROPOSE,
+    what: "Tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone",
+  },
+].map(asSwitch);
+
+export const KNOWN_FLAGS: readonly KnownFlag[] = [
+  ...EVOLVE_FLAGS,
+  ...Object.values(RUNTIME_FLAGS),
+  ...Object.values(CONTEXT_FLAGS).map(asSwitch),
+  ...Object.values(TOOL_FLAGS).map(asSwitch),
+  ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
+  ...Object.values(GATEWAY_FLAGS).map(asSwitch),
+  HOOKS,
+  asSwitch(RECIPES_FLAG),
+  asSwitch(REVIEW_FLAG),
+  asSwitch(SKILLS_FLAG),
+].sort((a, b) => (a.flag_id < b.flag_id ? -1 : 1));
+
+/** Whether a switch is on for a model: its own row, else the one for every model, else off. */
+export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFlag[]): boolean {
+  const mine = rows.filter((row) => row.flag_id === flag_id);
+  const row =
+    mine.find(({ model_id }) => model_id === modelId) ??
+    mine.find(({ model_id }) => model_id === EVERY_MODEL);
+  return row?.value.kind === "switch" && row.value.value;
+}
+
+/** Every row that is stored, for all packages. */
+export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {
+  const rows: FeatureFlag[] = [];
+  let after: string | undefined;
+  do {
+    const page = await system.call("flags.list", after === undefined ? {} : { cursor: after });
+    rows.push(...page.items);
+    after = page.next_cursor ?? undefined;
+  } while (after !== undefined);
+  return rows;
+}
+
+/** Stores a value for one model or for every model. What was measured about the flag stays with it. */
+export function storeFlag(
+  owner: KernelClient,
+  { flag_id, off }: KnownFlag,
+  value: FlagValue,
+  modelId: string,
+  before: FeatureFlag | undefined,
+): Promise<FeatureFlag> {
+  return owner.call("flags.set", {
+    flag_id,
+    model_id: modelId,
+    value,
+    default_value: before?.default_value ?? off,
+    proven_benefit: before?.proven_benefit ?? false,
+    ...(before?.evidence_run_id === undefined ? {} : { evidence_run_id: before.evidence_run_id }),
+    ...(before === undefined ? {} : { expected: before.updated_at }),
+  });
+}

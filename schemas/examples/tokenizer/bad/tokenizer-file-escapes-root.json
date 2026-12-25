@@ -1,0 +1,53 @@
+{
+  "type": "TokenizerProfile",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/tokenizer_file"
+  },
+  "value": {
+    "profile_id": "tok-qwen-2026",
+    "model_id": "qwen-local",
+    "model_revision": "2026.11",
+    "tokenizer_file": "../tokenizer.json",
+    "tokenizer_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "chat_template_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "special_tokens": [
+      "<|im_start|>",
+      "<|im_end|>"
+    ],
+    "tool_serialization": "json_compact",
+    "corrections": {
+      "greek": 1.12,
+      "english": 1.0,
+      "code": 0.97,
+      "mixed": 1.05,
+      "tool_schema": 1.0
+    },
+    "search": {
+      "algorithm_version": "1.0.0",
+      "normalization": "nfd_casefold_sigma_nfc",
+      "split_points": [
+        "_",
+        "-",
+        "::",
+        "/"
+      ],
+      "aliases": [
+        {
+          "term": "μνήμη",
+          "expansions": [
+            "μνημη",
+            "memory"
+          ]
+        }
+      ],
+      "keep_exact_terms": true
+    },
+    "output_filters": [
+      "compiler_errors",
+      "test_logs"
+    ],
+    "count_method": "exact",
+    "observed_drift_mape": 0.02
+  }
+}

@@ -1,0 +1,21 @@
+{
+  "name": "@harness/bff",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The local web server: it checks every request, connects the page to the kernel and gives no permission of its own",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./wire": "./src/wire.ts"
+  },
+  "dependencies": {
+    "@harness/protocol": "workspace:*",
+    "@hono/node-server": "2.1.13",
+    "hono": "5.0.5",
+    "ws": "8.23.4"
+  },
+  "devDependencies": {
+    "@types/ws": "8.18.2"
+  }
+}

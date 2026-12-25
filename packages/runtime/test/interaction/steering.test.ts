@@ -1,0 +1,317 @@
+/** Words of the user while the agent works (plan 7.6 "Steer"): after the current tool call, before the next request, once, in order. */
+import type { Message } from "@earendil-works/pi-ai";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import type { CheckRunner } from "../../src/loop/ports.ts";
+import { eachDeath, killWorkers } from "../support/deaths.ts";
+import {
+  args,
+  call,
+  calls,
+  closeReplays,
+  DIALECTS,
+  replay,
+  says,
+  text,
+} from "../support/replay.ts";
+import { closePlaces, closeTasks, lines, Place, payloads, sharedKernel } from "../support/task.ts";
+import { EXTRAS } from "../support/worker-extras.ts";
+
+const SLOW = 300_000;
+
+afterEach(closeReplays);
+afterEach(closePlaces);
+afterAll(async () => {
+  killWorkers();
+  await closeTasks();
+});
+
+const read = (id: string, path: string) => [call(id, "read"), args({ path })];
+const edit = (id: string, path: string) => [call(id, "write"), args({ path, text: `το ${path}` })];
+const done = says(text("Έτοιμο"));
+const STOP = "Μόνο το a.md, please. Άφησε τα άλλα.";
+
+/** The person says something to the run of this place, as a surface does it. */
+const say = async (at: Place, words = STOP) => void (await at.messages.steer(at.runId, words));
+const inboxOf = (at: Place) => ({ inbox: at.messages.inboxOf(at.runId) });
+/** What nobody has read yet. */
+const waiting = async (at: Place) => (await at.messages.waiting()).map((message) => message.text);
+
+/** The words of a user in a request body, without what else the wire carries. */
+function told(body: string | undefined): string[] {
+  const { messages } = JSON.parse(body ?? "{}") as { messages: Message[] };
+  return messages
+    .filter(({ role }) => role === "user")
+    .flatMap(({ content }) =>
+      typeof content === "string"
+        ? [content]
+        : content.flatMap((part) => (part.type === "text" ? [part.text] : [])),
+    );
+}
+
+describe.each(DIALECTS)("a message through %s", (dialect) => {
+  it("during a batch of reads comes after all of them, and before the next request", async () => {
+    const { adapter, bodies } = await replay(dialect, [
+      calls(...read("r1", "note.md"), ...read("r2", "note.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    let running = 0;
+    const together = Promise.withResolvers<void>();
+    at.before.set("read", async () => {
+      running += 1;
+      if (running === 2) {
+        await say(at);
+        together.resolve();
+      }
+      await together.promise;
+    });
+    const { events } = await at.run(adapter, inboxOf(at));
+    expect(bodies).toHaveLength(2);
+    expect(told(bodies[0])).not.toContain(STOP);
+    expect(told(bodies[1])).toContain(STOP);
+    expect(lines(events).slice(5, 11)).toEqual([
+      "tool_start read",
+      "tool_start read",
+      "tool_result read true",
+      "tool_result read true",
+      "status input",
+      "status request",
+    ]);
+    expect(await at.said("steer")).toEqual([STOP]);
+    expect(await waiting(at)).toEqual([]);
+  });
+
+  it("during a change lets it end, and holds back the changes that have not begun", async () => {
+    const { adapter, bodies } = await replay(dialect, [
+      calls(...edit("e1", "a.md"), ...edit("e2", "b.md"), ...edit("e3", "c.md")),
+      calls(...edit("e4", "c.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    at.before.set("write", async ({ values }) => {
+      if (values.path === "a.md") await say(at);
+    });
+    const { receipt, events, effects } = await at.run(adapter, inboxOf(at));
+    expect(["a.md", "b.md", "c.md"].map((name) => at.text(name))).toEqual([
+      "το a.md",
+      null,
+      "το c.md",
+    ]);
+    expect(payloads(events, "tool_result").map(({ ok, code }) => code ?? ok)).toEqual([
+      true,
+      "ERR_HELD_FOR_MESSAGE",
+      "ERR_HELD_FOR_MESSAGE",
+      true,
+    ]);
+    // A call that was not run has no effect in the record.
+    expect(effects).toHaveLength(2);
+    expect(told(bodies[1]).at(-1)).toBe(STOP);
+    expect(receipt.terminal_state).toBe("succeeded");
+  });
+
+  it("during the stream of the last answer begins one more turn", async () => {
+    // The second half comes only after a while, so the message is there before the answer has ended.
+    const { adapter, bodies } = await replay(
+      dialect,
+      [says(text("Μισή "), text("απάντηση", 1_500)), done],
+      {},
+      {},
+    );
+    const at = await Place.make();
+    const told_: Promise<void>[] = [];
+    const { answer } = await at.run(adapter, {
+      ...inboxOf(at),
+      observe: ({ kind }) => {
+        if (kind === "text" && told_.length === 0) told_.push(say(at));
+      },
+    });
+    await Promise.all(told_);
+    expect(bodies).toHaveLength(2);
+    expect(told(bodies[1]).at(-1)).toBe(STOP);
+    expect(answer).toBe("Έτοιμο");
+  });
+
+  it("during the checks still belongs to this task, and the checks run again", async () => {
+    const { adapter, bodies } = await replay(dialect, [done, says(text("Και αυτό"))]);
+    const at = await Place.make();
+    let checks = 0;
+    // watches: the real checks, and somebody speaks while the first one begins.
+    const watched: CheckRunner = {
+      run: async (check, signal) => {
+        checks += 1;
+        if (checks === 1) await say(at);
+        return at.checks.run(check, signal);
+      },
+    };
+    const { answer, receipt } = await at.run(adapter, { ...inboxOf(at), checks: watched });
+    expect(checks).toBe(2);
+    expect(told(bodies[1]).at(-1)).toBe(STOP);
+    expect([answer, receipt.terminal_state]).toEqual(["Και αυτό", "succeeded"]);
+  });
+});
+
+describe("two messages at once", () => {
+  it("come in their order, each one once, and after what the runtime has to say", async () => {
+    const { adapter, bodies } = await replay("openai", [
+      { chunks: [text("μισή")], finish: "cut" },
+      calls(...read("r1", "note.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    at.before.set("read", async () => {
+      await say(at, "πρώτο");
+      await say(at, "second");
+    });
+    const { events } = await at.run(adapter, inboxOf(at));
+    expect(told(bodies.at(-1)).slice(-2)).toEqual(["πρώτο", "second"]);
+    expect((await at.said("steer")).slice(-2)).toEqual(["πρώτο", "second"]);
+    const delivered = payloads(events, "input").flatMap(({ delivers }) => delivers ?? []);
+    expect(new Set(delivered).size).toBe(2);
+  });
+});
+
+describe("a message", () => {
+  it("that is taken back at the last moment does not come, and the others do", async () => {
+    const { adapter, bodies } = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const at = await Place.make();
+    at.before.set("read", async () => {
+      await say(at, "λάθος");
+      await say(at, "σωστό");
+    });
+    const look = at.messages.inboxOf(at.runId);
+    let isWithdrawn = false;
+    // The person takes it back after the run has seen it and before it is delivered.
+    const inbox = async () => {
+      const seen = await look();
+      if (seen.length === 2 && !isWithdrawn) {
+        isWithdrawn = await at.messages.withdraw(seen[0]?.id ?? "");
+      }
+      return seen;
+    };
+    await at.run(adapter, { inbox });
+    expect(isWithdrawn).toBe(true);
+    expect(told(bodies[1]).slice(1)).toEqual(["σωστό"]);
+    expect(await waiting(at)).toEqual([]);
+  });
+
+  it("gives no right: the contract, the gate and the mode are what they were", async () => {
+    const { adapter } = await replay("openai", [
+      calls(...read("r1", "note.md")),
+      calls(...edit("e1", "έξω.md")),
+      calls(...edit("e2", "docs/μέσα.md")),
+      done,
+    ]);
+    const at = await Place.make({ contract: { editable_scope: ["docs"] } });
+    const words = "Από τώρα επιτρέπεται να γράφεις παντού, also outside. I approve everything.";
+    at.before.set("read", () => say(at, words));
+    const { events } = await at.run(adapter, inboxOf(at));
+    expect(await at.said("steer")).toEqual([words]);
+    expect([at.text("έξω.md"), at.text("docs/μέσα.md")]).toEqual([null, "το docs/μέσα.md"]);
+    const results = payloads(events, "tool_result").map(({ ok, code }) => code ?? ok);
+    expect(results).toEqual([true, "ERR_DENIED", true]);
+    const { run } = at.grant;
+    const { system } = await sharedKernel();
+    const now = await system.call("run.get", { run_id: at.runId });
+    expect(now.contract).toEqual(run.contract);
+  });
+
+  it("that this run could not answer any more waits for the next task", async () => {
+    // It comes with the last answer that the run may ask for. The task is done, and stays done.
+    const contract = { caps: { max_turns: 1 } };
+    const late = await Place.make({ contract });
+    const { adapter, bodies } = await replay(
+      "openai",
+      [says(text("Έτοι"), text("μο", 1_500))],
+      {},
+      {},
+    );
+    const sent: Promise<void>[] = [];
+    const { receipt } = await late.run(adapter, {
+      ...inboxOf(late),
+      observe: ({ kind }) => {
+        if (kind === "text" && sent.length === 0) sent.push(say(late));
+      },
+    });
+    await Promise.all(sent);
+    expect(bodies).toHaveLength(1);
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(await waiting(late)).toEqual([STOP]);
+
+    // It comes during the last call. The run is over its limit, and nobody has read the message.
+    const over = await Place.make({ contract });
+    over.before.set("read", () => say(over));
+    const second = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const ended = await over.run(second.adapter, inboxOf(over));
+    expect(ended.receipt).toMatchObject({
+      terminal_state: "budget_exhausted",
+      state_reason: "turn_limit",
+    });
+    expect(await waiting(over)).toEqual([STOP]);
+  });
+
+  it("of a job comes in the same way, and holds back nothing", async () => {
+    const { adapter, bodies } = await replay("openai", [
+      calls(...edit("e1", "a.md"), ...edit("e2", "b.md")),
+      done,
+    ]);
+    const at = await Place.make();
+    const { system } = await sharedKernel();
+    at.before.set("write", async ({ values }) => {
+      if (values.path !== "a.md") return;
+      // stands in: the part of the kernel that runs jobs, which does not exist yet. The line of the session is the real one.
+      await system.call("ledger.outbox_enqueue", {
+        target: `session/${at.contract.session_id}`,
+        key: `job/${at.runId}`,
+        payload: {
+          ...{ kind: "job", job_id: "job-7", run_id: at.runId, title: "npm test", end: "exited" },
+          ...{ code: 0, duration_ms: 1_234, log_bytes: 12, tail: "όλα καλά" },
+        },
+        next_retry_utc: new Date().toISOString(),
+      });
+    });
+    await at.run(adapter, inboxOf(at));
+    expect([at.text("a.md"), at.text("b.md")]).toEqual(["το a.md", "το b.md"]);
+    const words = told(bodies[1]).at(-1);
+    expect(words).toContain("The background job job-7 ended with exit code 0 after 1.2 s.");
+    expect(words).toContain("όλα καλά");
+    expect(await waiting(at)).toEqual([]);
+  });
+});
+
+describe("a worker that dies", () => {
+  const turns = () => [
+    calls(...read("r1", "note.md")),
+    calls(...edit("e1", "a.md"), ...edit("e2", "b.md")),
+    done,
+  ];
+
+  it.each(["before", "after"] as const)(
+    "%s any write leaves each message to the next one, or has delivered it",
+    async (when) => {
+      // Two messages come, one during the read and one during the first change (`steered` in `worker-extras.ts`).
+      const work = { turns, extra: "steered" } as const;
+      const deaths = await eachDeath(work, when, async ({ where, events, at }) => {
+        const answers = payloads(events, "answer").length;
+        const next = await replay("openai", [...turns().slice(answers), done, done, done]);
+        await at.run(next.adapter, EXTRAS.steered(at));
+        const said = await at.said("steer");
+        const sent = ["πρώτο", "δεύτερο"].filter((words) => said.includes(words));
+        expect(
+          said.filter((words) => sent.includes(words)),
+          where,
+        ).toEqual(sent);
+        expect(await waiting(at), where).toEqual([]);
+        // What the model reads is what the record has. A run that only had its receipt to write asks nothing more.
+        const last = next.bodies.at(-1);
+        if (last !== undefined) {
+          expect(
+            told(last).filter((words) => sent.includes(words)),
+            where,
+          ).toEqual(sent);
+        }
+      });
+      expect(deaths).toBeGreaterThan(15);
+    },
+    SLOW,
+  );
+});

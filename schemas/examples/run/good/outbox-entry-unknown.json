@@ -1,0 +1,15 @@
+{
+  "type": "OutboxEntry",
+  "value": {
+    "outbox_id": "ob-1",
+    "target": "whatsapp-owner",
+    "idempotency_key": "idem-1",
+    "payload": {
+      "text": "Έτοιμο"
+    },
+    "attempts": 2,
+    "next_retry_utc": "2026-12-23T10:30:00Z",
+    "last_error": "timeout waiting for delivery receipt",
+    "status": "unknown"
+  }
+}

@@ -1,0 +1,239 @@
+/**
+ * The models that the owner has set up, in `$APP_HOME/config/models.json`. The file has no key: it names the secret, and the kernel keeps
+ * it. A file that is wrong anywhere is refused as a whole, so nobody works with another model than the one that was meant.
+ */
+import { readFile } from "node:fs/promises";
+import { join } from "node:path";
+import { parseStrict } from "@harness/protocol";
+import { PREFERENCES, type Preference } from "@harness/router";
+import { UsageError } from "../errors.ts";
+
+export type Dialect = "openai" | "anthropic";
+
+export interface PriceSettings {
+  readonly input_per_mtok: number;
+  readonly cached_input_per_mtok: number;
+  readonly output_per_mtok: number;
+  /** The day the price was read, `YYYY-MM-DD`. */
+  readonly as_of: string;
+}
+
+export interface ModelSettings {
+  readonly id: string;
+  /** Null: nobody has said it, and the model gets a small one that is safe. */
+  readonly context_window: number | null;
+  readonly max_output_tokens: number | null;
+  /** Null: it runs on this computer, or nobody knows. */
+  readonly price: PriceSettings | null;
+}
+
+export interface ProviderSettings {
+  readonly id: string;
+  readonly dialect: Dialect;
+  readonly base_url: string;
+  /** The name of a secret in the kernel, never its value. */
+  readonly secret: string | null;
+  readonly models: readonly ModelSettings[];
+}
+
+/** Which models may take a task when nobody names one (plan §8.2). Without it every task goes to the default model. */
+export interface RoutingSettings {
+  /** `provider/model`, from the smallest to the strongest. The default model is one of them. */
+  readonly models: readonly string[];
+  /** Nothing of a task leaves this computer. It is so until the owner writes `false`. */
+  readonly local_only: boolean;
+  readonly prefer: Preference;
+  /** `provider/model` that plans, splits, and looks at changes a second time. Null: the strongest one that the task may ask. */
+  readonly planner: string | null;
+  /** `provider/model` that answers for you about commands, and judges a goal where no test does. Null: the model of the task itself. */
+  readonly reviewer: string | null;
+}
+
+export interface ModelsFile {
+  /** `provider/model`, or null when none is chosen. */
+  readonly default: string | null;
+  readonly providers: readonly ProviderSettings[];
+  readonly routing: RoutingSettings | null;
+  /** Ports of this computer on which model servers usually answer. */
+  readonly ask_ports: readonly number[];
+}
+
+export const MODELS_FILE = "config/models.json";
+/** Ollama, LM Studio, llama.cpp, and vLLM or oMLX. */
+const USUAL_PORTS = [11434, 1234, 8080, 8000];
+export const NO_MODELS: ModelsFile = {
+  default: null,
+  providers: [],
+  routing: null,
+  ask_ports: USUAL_PORTS,
+};
+
+const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+const DAY = /^\d{4}-\d{2}-\d{2}$/;
+const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+
+export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
+
+export async function readModels(appHome: string): Promise<ModelsFile> {
+  let text: string;
+  try {
+    text = await readFile(join(appHome, MODELS_FILE), "utf8");
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code === "ENOENT") return NO_MODELS;
+    throw error;
+  }
+  return modelsIn(text);
+}
+
+type Values = { readonly [name: string]: unknown };
+
+export function modelsIn(text: string): ModelsFile {
+  let value: unknown;
+  try {
+    value = parseStrict(text);
+  } catch {
+    throw wrong("it is no JSON, or it has a name twice");
+  }
+  const file = members(value, "the file", ["default", "providers", "routing", "ask_ports"]);
+  const providers = list(file.providers ?? [], "providers").map(providerIn);
+  if (new Set(providers.map(({ id }) => id)).size !== providers.length)
+    throw wrong("two providers have the same id");
+  const ports = list(file.ask_ports ?? USUAL_PORTS, "ask_ports").map((port) => {
+    if (Number.isInteger(port) && (port as number) > 0 && (port as number) < 65_536)
+      return port as number;
+    throw wrong("ask_ports has something that is no port");
+  });
+  const chosen = file.default ?? null;
+  if (chosen !== null) {
+    if (typeof chosen !== "string") throw wrong("default is no text");
+    if (findModel(providers, chosen) === null)
+      throw wrong(`default names "${chosen}", which is not in the file`);
+  }
+  const routing =
+    (file.routing ?? null) === null ? null : routingIn(file.routing, providers, chosen);
+  return { default: chosen, providers, routing, ask_ports: ports };
+}
+
+function routingIn(
+  value: unknown,
+  providers: readonly ProviderSettings[],
+  usual: string | null,
+): RoutingSettings {
+  const given = members(value, "routing", [
+    "models",
+    "local_only",
+    "prefer",
+    "planner",
+    "reviewer",
+  ]);
+  const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
+  const models = list(given.models ?? [], "routing: models").map((name) => {
+    if (typeof name === "string" && findModel(providers, name) !== null) return name;
+    throw wrong(`routing: models has "${String(name)}", which is not in the file`);
+  });
+  if (models.length === 0) throw wrong("routing: models has no model");
+  if (new Set(models).size !== models.length) throw wrong("routing: models has a model twice");
+  if (usual === null || !models.includes(usual))
+    throw wrong("routing: models has to have the default model too");
+  if (typeof local_only !== "boolean") throw wrong("routing: local_only is true or false");
+  const known: readonly unknown[] = PREFERENCES;
+  if (!known.includes(prefer)) throw wrong(`routing: prefer is ${PREFERENCES.join(", ")}`);
+  const oneIn = (what: string, name: unknown): string | null => {
+    if (name === null || (typeof name === "string" && findModel(providers, name) !== null))
+      return name;
+    throw wrong(`routing: ${what} has "${String(name)}", which is not in the file`);
+  };
+  return {
+    ...{ models, local_only, prefer: prefer as Preference },
+    ...{ planner: oneIn("planner", planner), reviewer: oneIn("reviewer", reviewer) },
+  };
+}
+
+/** Finds `provider/model`. The ID of a model may have a slash too. */
+export function findModel(
+  providers: readonly ProviderSettings[],
+  name: string,
+): { provider: ProviderSettings; model: ModelSettings } | null {
+  const slash = name.indexOf("/");
+  const provider = providers.find(({ id }) => id === name.slice(0, slash));
+  const model = provider?.models.find(({ id }) => id === name.slice(slash + 1));
+  return provider === undefined || model === undefined ? null : { provider, model };
+}
+
+function providerIn(value: unknown): ProviderSettings {
+  const given = members(value, "a provider", ["id", "dialect", "base_url", "secret", "models"]);
+  const { id, dialect, base_url, secret = null } = given;
+  if (typeof id !== "string" || !ID.test(id)) throw wrong("a provider has no good id");
+  if (dialect !== "openai" && dialect !== "anthropic")
+    throw wrong(`${id}: dialect is "openai" or "anthropic"`);
+  if (secret !== null && (typeof secret !== "string" || !SECRET_NAME.test(secret)))
+    throw wrong(`${id}: secret is the name of a secret, never the key itself`);
+  const models = list(given.models ?? [], `${id}: models`).map((model) => modelIn(model, id));
+  if (new Set(models.map((model) => model.id)).size !== models.length)
+    throw wrong(`${id}: two models have the same id`);
+  return { id, dialect, base_url: addressIn(base_url, id), secret, models };
+}
+
+function addressIn(value: unknown, id: string): string {
+  const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null;
+  if (url === null) throw wrong(`${id}: base_url is no address`);
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
+    throw wrong(`${id}: base_url has more than host and path. A key does not belong there`);
+  // Only on this computer nobody can listen to it on the way.
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url)))
+    throw wrong(`${id}: base_url needs https`);
+  return url.href.replace(/\/$/, "");
+}
+
+function modelIn(value: unknown, provider: string): ModelSettings {
+  const given = members(value, `${provider}: a model`, [
+    "id",
+    "context_window",
+    "max_output_tokens",
+    "price",
+  ]);
+  const { id } = given;
+  if (typeof id !== "string" || id === "" || id.length > 256)
+    throw wrong(`${provider}: a model has no id`);
+  return {
+    id,
+    context_window: tokens(given.context_window, `${provider}/${id}: context_window`),
+    max_output_tokens: tokens(given.max_output_tokens, `${provider}/${id}: max_output_tokens`),
+    price: priceIn(given.price ?? null, `${provider}/${id}`),
+  };
+}
+
+function tokens(value: unknown, name: string): number | null {
+  if (value === undefined || value === null) return null;
+  if (Number.isInteger(value) && (value as number) > 0) return value as number;
+  throw wrong(`${name} is a whole number, or null when nobody knows it`);
+}
+
+function priceIn(value: unknown, name: string): PriceSettings | null {
+  if (value === null) return null;
+  const names = ["input_per_mtok", "cached_input_per_mtok", "output_per_mtok"] as const;
+  const given = members(value, `${name}: price`, [...names, "as_of"]);
+  for (const one of names) {
+    const amount = given[one];
+    if (typeof amount !== "number" || amount < 0) throw wrong(`${name}: price needs ${one}`);
+  }
+  if (typeof given.as_of !== "string" || !DAY.test(given.as_of))
+    throw wrong(`${name}: price needs as_of, the day on which it was read`);
+  return given as unknown as PriceSettings;
+}
+
+function members(value: unknown, what: string, known: readonly string[]): Values {
+  if (typeof value !== "object" || value === null || Array.isArray(value))
+    throw wrong(`${what} is no object`);
+  const other = Object.keys(value).find((name) => !known.includes(name));
+  if (other !== undefined) throw wrong(`${what} has "${other}", which means nothing here`);
+  return value as Values;
+}
+
+function list(value: unknown, what: string): readonly unknown[] {
+  if (Array.isArray(value)) return value;
+  throw wrong(`${what} is no list`);
+}
+
+const wrong = (why: string): UsageError => new UsageError(`${MODELS_FILE}: ${why}`);

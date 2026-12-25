@@ -1,0 +1,98 @@
+/** What a month of tasks has cost, in words. */
+import type { MethodResults } from "@harness/protocol";
+import type { CostGroup, CostReport, Counted } from "@harness/router";
+import type { Added } from "../work/adds.ts";
+import { count, duration, type Look, table, wrapped } from "./look.ts";
+import { addsText } from "./why.ts";
+
+export interface CostsTold {
+  /** The first day that counts, or null when nothing was ever kept. */
+  readonly since: string | null;
+  readonly report: CostReport;
+  /** False when there were more tasks than can be added up here. */
+  readonly isWhole: boolean;
+  /** Work that belongs to no single task. */
+  readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  /** Tokens of requests whose use nobody has said in full. They count with the most that it can be, and so does their cost. */
+  readonly at_most_tokens: number;
+  /** A day later than today that the clock has said before, or null. The limits count all use since then. */
+  readonly later_day: string | null;
+  readonly limits: MethodResults["guards.owner_budget"]["limits"];
+  /** Of the newest task. */
+  readonly adds: readonly Added[] | null;
+}
+
+const HEAD = ["kind", "tries", "finished", "read", "written", "cost", "a finished one"];
+
+export function costsText(told: CostsTold, look: Look): string {
+  const { report, since, isWhole, shared, adds, at_most_tokens, later_day } = told;
+  const { all, groups, allInUsdPerVerified } = report;
+  if (all.tries === 0) return "No task has begun in this month.";
+  const quiet = (text: string) => look.quiet(wrapped(text, look.width));
+  const lines = [
+    look.strong(`Since ${since}${isWhole ? "" : ", the newest tasks only"}`),
+    table([HEAD, ...[...groups, ...(groups.length > 1 ? [all] : [])].map(rowOf)], look.width),
+    quiet(
+      all.cacheShare === null
+        ? "How much came from the cache of the provider is not known."
+        : `${Math.round(all.cacheShare * 100)}% of what was read came from the cache of the provider.`,
+    ),
+  ];
+  if (at_most_tokens > 0)
+    lines.push(
+      quiet(
+        `${count(at_most_tokens, "token")} of this month are of requests that did not say what they have used, and count with the most that it can be.`,
+      ),
+    );
+  if (later_day !== null)
+    lines.push(
+      look.warn(
+        wrapped(
+          `! The clock of this computer once said ${later_day}. Your limits count all use since then. If it was wrong, add that day to wrong_days in config/limits.json.`,
+          look.width,
+        ),
+      ),
+    );
+  if (shared.tokens === null || shared.tokens > 0) {
+    const tokens = shared.tokens === null ? "unknown" : count(shared.tokens, "token");
+    const whole = usdText(allInUsdPerVerified);
+    lines.push(
+      quiet(
+        `Work that belongs to no single task: ${tokens}, ${usdText(shared.usd)}. With it a finished task costs ${whole}.`,
+      ),
+    );
+  }
+  if (adds !== null) lines.push(quiet(`The newest task had ${addsText(adds)}.`));
+  return lines.join("\n");
+}
+
+function rowOf(group: CostGroup): string[] {
+  const { taskClass, tries, verified, inputFresh, inputCached, output, usd } = group;
+  const read = {
+    sum: inputFresh.sum + inputCached.sum,
+    unknown: Math.max(inputFresh.unknown, inputCached.unknown),
+  };
+  return [
+    taskClass.replaceAll("_", " "),
+    `${tries}`,
+    `${verified}`,
+    knownText(read, numberText),
+    knownText(output, numberText),
+    knownText(usd, usdText),
+    verified === 0 ? "none" : `${usdText(group.usdPerVerified)}, ${timeText(group)}`,
+  ];
+}
+
+const timeText = ({ msPerVerified }: CostGroup): string =>
+  msPerVerified === null ? "unknown time" : duration(msPerVerified);
+
+const numberText = (value: number): string => value.toLocaleString("en-US");
+
+/** What is known, and that a part is missing: `12,000 and more`. */
+function knownText({ sum, unknown }: Counted, words: (sum: number) => string): string {
+  if (unknown === 0) return words(sum);
+  return sum === 0 ? "unknown" : `${words(sum)} and more`;
+}
+
+const usdText = (usd: number | null): string =>
+  usd === null ? "unknown cost" : `$${usd.toFixed(usd === 0 ? 0 : 4)}`;

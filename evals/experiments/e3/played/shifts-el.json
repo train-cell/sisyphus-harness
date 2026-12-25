@@ -1,0 +1,69 @@
+{
+  "format": "played_task/1",
+  "task": "shifts-el",
+  "prompt_sha256": "b64e3b3365549f59705eaf040987dfa0b07986f362e6816e8a73309abfa6dd60",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"βάρδιες.txt\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "Ελένη, Μαρία"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Τρεις μέρες: Δευτέρα, Τετάρτη και Παρασκευή.\n{\"status\": \"done\", \"days\": [\"Δευτέρα\", \"Τετάρτη\", \"Παρασκευή\"]}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ],
+    "large": [
+      {
+        "when": {
+          "turn": 1
+        },
+        "chunks": [
+          {
+            "type": "tool_call",
+            "id": "c1",
+            "name": "read"
+          },
+          {
+            "type": "tool_args",
+            "text": "{\"path\": \"βάρδιες.txt\"}"
+          }
+        ],
+        "finish": "tool_use"
+      },
+      {
+        "when": {
+          "contains": "Ελένη, Μαρία"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Τρεις μέρες: Δευτέρα, Τετάρτη και Παρασκευή.\n{\"status\": \"done\", \"days\": [\"Δευτέρα\", \"Τετάρτη\", \"Παρασκευή\"]}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

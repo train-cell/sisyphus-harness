@@ -1,0 +1,32 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": { "enabled": true, "clientKind": "git", "useIgnoreFile": true, "defaultBranch": "main" },
+  "files": {
+    "ignoreUnknown": true,
+    "includes": [
+      "**",
+      "!**/*.md",
+      "!**/*.generated.*",
+      "!vendor",
+      "!evals/**/fixtures",
+      "!evals/dev",
+      "!evals/frozen",
+      "!evals/experiments/*/suite",
+      "!evals/experiments/recorded",
+      "!**/pnpm-lock.yaml",
+      "!schemas/examples",
+      "!defaults/policies/compaction.json",
+      "!python/harness_protocol/client/methods.json"
+    ]
+  },
+  "formatter": { "enabled": true, "indentStyle": "space", "indentWidth": 2, "lineWidth": 100 },
+  "javascript": { "formatter": { "quoteStyle": "double", "semicolons": "always" } },
+  "linter": {
+    "enabled": true,
+    "rules": {
+      "preset": "recommended",
+      "suspicious": { "noExplicitAny": "error", "noConsole": "off" },
+      "correctness": { "noUnusedImports": "error", "noUnusedVariables": "error" }
+    }
+  }
+}

@@ -1,0 +1,117 @@
+/** What the person has chosen for the next tasks. What nobody has chosen stays as the conversation has it. */
+import { EFFORTS, type Preference } from "@harness/router";
+import { type Given, readArguments } from "../arguments.ts";
+import { preferenceIn, run } from "../commands/run.ts";
+import { UsageError } from "../errors.ts";
+import { untilIn } from "../review/until.ts";
+import { BUDGET_OPTIONS, type Caps, capsOf } from "../work/budget.ts";
+import { type Mode, modeOf } from "../work/contract.ts";
+import { MODE_NAMES } from "./strip.ts";
+import type { Contract } from "./task.ts";
+
+/** The last task of the conversation. */
+export interface Last {
+  readonly contract: Contract;
+  /** `provider/model`. */
+  readonly model: string;
+  /** What the conversation may change. */
+  readonly scope: readonly string[];
+}
+
+const BUDGET_SHAPE = { name: "budget", places: ["SIZE?"], options: BUDGET_OPTIONS } as const;
+
+export class Choices {
+  last: Last | null = null;
+  isBackground = false;
+  /** When the next task is done. It is about that task alone, so it is gone when the task has begun. */
+  until: string | null = null;
+  /** What the settings of the person say as long as nobody has chosen here. */
+  usualPreference: Preference = "balanced";
+  #preference: Preference | undefined;
+  #folder: string | undefined;
+  #model: string | undefined;
+  #mode: Mode | undefined;
+  #budget: readonly string[] = [];
+
+  constructor(given: { readonly folder: string | undefined; readonly model: string | undefined }) {
+    this.#folder = given.folder;
+    this.#model = given.model;
+  }
+
+  get folder(): string | undefined {
+    return this.last?.contract.project.root ?? this.#folder;
+  }
+  set folder(root: string | undefined) {
+    this.#folder = root;
+  }
+  get model(): string | undefined {
+    return this.#model ?? this.last?.model;
+  }
+  set model(name: string | undefined) {
+    this.#model = name;
+  }
+  /** The model that the person has named. Without one the choice is made for each task. */
+  get named(): string | undefined {
+    return this.#model;
+  }
+  get preference(): Preference {
+    return this.#preference ?? this.usualPreference;
+  }
+  get mode(): Mode {
+    const before = this.last?.contract.mode;
+    return this.#mode ?? (before === undefined || before === "sandbox_eval" ? "ask" : before);
+  }
+  /** What the next task may change, if its mode changes anything. Empty: nobody has said less than the whole project. */
+  get scope(): readonly string[] {
+    return this.last?.scope ?? [];
+  }
+  get caps(): Caps {
+    if (this.#budget.length === 0 && this.last !== null) return this.last.contract.caps;
+    return capsOf(this.#budgetGiven(this.#budget), EFFORTS[this.preference].budget);
+  }
+
+  setPreference(word: string): void {
+    this.#preference = preferenceIn(readArguments(run, ["--prefer", word, "x"]));
+  }
+
+  setUntil(words: string): void {
+    this.until = untilIn(readArguments(run, [`--until=${words}`, "x"]), this.mode);
+  }
+
+  setMode(word: string): void {
+    this.#mode = modeOf(readArguments(run, ["--mode", word, "x"]));
+  }
+
+  /** A size, or single limits as `run` takes them. */
+  setBudget(words: readonly string[]): void {
+    const [size] = this.#budgetGiven(words).places;
+    const options = words.filter((word) => word !== size);
+    const budget = size === undefined ? options : ["--budget", size, ...options];
+    // A wrong size or number is found here, and the budget of before stays.
+    capsOf(this.#budgetGiven(budget));
+    this.#budget = budget;
+  }
+
+  setBackground(word: string): void {
+    if (word !== "on" && word !== "off") throw new UsageError(`say on or off, not "${word}"`);
+    this.isBackground = word === "on";
+  }
+
+  /** The words for `run`, without the goal. */
+  words(sessionId: string | null): string[] {
+    return [
+      ...(sessionId === null ? [] : ["--session", sessionId]),
+      ...(this.#mode === undefined ? [] : ["--mode", MODE_NAMES[this.#mode]]),
+      ...(this.#model === undefined ? [] : ["--model", this.#model]),
+      ...(this.#folder === undefined ? [] : ["--project", this.#folder]),
+      ...(this.#preference === undefined ? [] : ["--prefer", this.#preference]),
+      ...this.#budget,
+      ...(this.until === null ? [] : [`--until=${this.until}`]),
+      ...(this.isBackground ? ["--detach"] : []),
+    ];
+  }
+
+  #budgetGiven(words: readonly string[]): Given {
+    return readArguments(BUDGET_SHAPE, words);
+  }
+}

@@ -1,0 +1,241 @@
+# The rules that every project starts with (plan §6.2). A rule gives a prefix of the command or a pattern of paths, and
+# examples that run each time the file is loaded: one example that comes out differently refuses the whole file.
+#
+# - deny beats ask beats allow. A command without a rule is asked about, so there is no rule for "ask" here.
+# - An allowance fits only the plain spelling. A refusal also fits other spellings and options in between.
+# - `unless` ends an allowance: these options write files or start other programs.
+# - `reads_only` says that the command changes nothing, so a run that only plans may use it. When another allowance fits the same
+#   command and does not say it, the command does not count as one that only reads.
+# - `ring_2b` says that something will run by itself later, so only a person can answer (plan §6.1). It goes only with "ask".
+# - `packages` says that a refusal or a question does not hold for writing below `node_modules` and `site-packages`. A package brings its own
+#   `.github` or a test key, and nothing there runs by itself in this project. Reading stays closed.
+# - What a path rule refuses, and what `ring_2b` keeps for a person, no command changes either: the sandbox holds it, whatever the text of the
+#   command says. A plain "ask" is only asked for the name in a request.
+# - The place of a rule in this file, or of a file among others, says nothing.
+# - Whatever a rule allows still runs in the sandbox. `git push`, `sudo` and the rest of Ring 3 cannot be allowed.
+version = 1
+policy_version = "1.0.0"
+
+[[command]]
+id = "git-read"
+decision = "allow"
+prefix = ["git", ["status", "diff", "log", "show", "blame", "rev-parse", "ls-files", "ls-tree", "cat-file", "shortlog", "describe", "merge-base", "grep"]]
+unless = ["--output", "--ext-diff", "--textconv", "--open-files-in-pager", "-O", "--filters"]
+reads_only = true
+reason = "It only reads the history."
+match = ["git status --short", "git diff --stat HEAD~1", "git log -n 5 --oneline", "git grep 'πρόοδος'"]
+not_match = ["git push", "git diff --output=x", "git log --ext-diff", "git -c core.pager=x log", "git checkout ."]
+
+[[command]]
+id = "look-at-files"
+decision = "allow"
+prefix = [["ls", "cat", "head", "tail", "wc", "nl", "stat", "file", "du", "cut", "tr", "cmp", "diff", "grep", "basename", "dirname", "realpath", "readlink", "shasum"]]
+unless = ["--compile", "-C"]
+reads_only = true
+reason = "It only reads files."
+match = ["ls -la src", "cat 'σημειώσεις.md'", "wc -l a b", "grep -rn main src"]
+not_match = ["cp a b", "file -C -m magic", "/tmp/ls"]
+
+[[command]]
+id = "search-text"
+decision = "allow"
+prefix = [["rg", "fd"]]
+unless = ["--pre", "--pre-glob", "--hostname-bin", "--search-zip", "-z", "--exec", "--exec-batch", "-x", "-X", "--config"]
+reads_only = true
+reason = "It only searches."
+match = ["rg -n 'πρόοδος' src", "fd README"]
+not_match = ["rg --pre x a", "fd . -x rm", "fd . -X rm"]
+
+[[command]]
+id = "find-files"
+decision = "allow"
+prefix = ["find"]
+unless = ["-delete", "-exec", "-execdir", "-ok", "-okdir", "-fprint", "-fprint0", "-fprintf", "-fls"]
+reads_only = true
+reason = "It only searches."
+match = ["find . -name '*.rs'", "find src -type f"]
+not_match = ["find . -delete", "find . -name x -exec rm {} +", "find . -fprint x"]
+
+[[command]]
+id = "sort-text"
+decision = "allow"
+prefix = ["sort"]
+unless = ["-o", "--output", "--compress-program", "-T", "--temporary-directory", "--files0-from"]
+reads_only = true
+reason = "It only sorts what it reads."
+match = ["sort a.txt", "sort -rn"]
+not_match = ["sort -o a b", "sort --compress-program=x a"]
+
+[[command]]
+id = "small-talk"
+decision = "allow"
+prefix = [["pwd", "echo", "printf", "true", "false", "test", "[", "which", "type", "uname", "id", "sleep", "cd"]]
+unless = ["-v"] # `printf -v PATH x` changes which programs the commands after it start.
+reads_only = true
+reason = "It changes nothing."
+match = ["pwd", "echo 'Καλημέρα'", "[ -f a ]", "cd src && pwd"]
+not_match = ["rm a", "env", "printf -v PATH x"]
+
+[[command]]
+id = "cargo-build"
+decision = "allow"
+prefix = ["cargo", ["build", "check", "test", "clippy", "tree", "metadata", "doc", "nextest"]]
+unless = ["--config", "--fix", "--open", "--target-dir", "--out-dir", "--artifact-dir", "--lockfile-path", "--manifest-path"]
+reason = "It builds and tests the project in the sandbox."
+match = ["cargo test --workspace", "cargo clippy -- -D warnings"]
+not_match = ["cargo publish", "cargo install x", "cargo test --config x", "cargo clippy --fix", "cargo test --target-dir=docs"]
+
+[[command]]
+id = "cargo-format-check"
+decision = "allow"
+prefix = ["cargo", "fmt", "--check"]
+unless = ["--config-path"]
+reads_only = true
+reason = "It only compares the form of the source."
+match = ["cargo fmt --check", "cargo fmt --check --all"]
+not_match = ["cargo fmt", "cargo fmt --all"]
+
+[[command]]
+id = "project-tests"
+decision = "allow"
+prefix = [["npm", "pnpm", "yarn"], "test"]
+unless = ["--prefix", "--cwd", "--dir", "--script-shell", "--node-options"]
+reason = "It runs the tests of the project in the sandbox."
+match = ["npm test", "pnpm test"]
+not_match = ["npm publish", "npm install x", "npm test --prefix x"]
+
+[[command]]
+id = "go-tests"
+decision = "allow"
+prefix = ["go", "test"]
+unless = [
+  "-exec", "-toolexec", "-o", "-c", "-coverprofile", "-cpuprofile", "-memprofile", "-blockprofile", "-mutexprofile", "-trace", "-outputdir",
+  "-modfile", "-overlay", "-C", "-pkgdir",
+]
+reason = "It runs the tests of the project in the sandbox."
+match = ["go test ./...", "go test -run Test -v ./pkg"]
+not_match = ["go run .", "go test -exec x", "go test --exec=x", "go test -o docs/x", "go test -coverprofile=x"]
+
+[[command]]
+id = "python-tests"
+decision = "allow"
+prefix = ["pytest"]
+unless = [
+  "-p", "-o", "-c", "--basetemp", "--override-ini", "--config-file", "--rootdir", "--junitxml", "--junit-xml", "--log-file", "--pdbcls", "--debug",
+  "--report-log", "--cov-report", "--confcutdir",
+]
+reason = "It runs the tests of the project in the sandbox."
+match = ["pytest -q", "pytest python/tests"]
+not_match = ["python3 -m pytest", "pip install x", "pytest --basetemp=docs", "pytest -p evil"]
+
+[[command]]
+id = "python-unittest"
+decision = "allow"
+prefix = ["python3", "-m", "unittest"]
+unless = ["-s", "--start-directory", "-t", "--top-level-directory"]
+reason = "It runs the tests of the project in the sandbox."
+match = ["python3 -m unittest", "python3 -m unittest tests/test_a.py", "python3 -m unittest -v tests.test_a"]
+not_match = ["python3 -m http.server", "python3 -c x", "python3 tests/test_a.py", "python3 -m unittest discover -s /tmp", "python3 -I -m unittest"]
+
+[[command]]
+id = "desktop"
+decision = "deny"
+prefix = [["osascript", "open", "pbcopy", "pbpaste", "screencapture", "shortcuts", "automator", "say", "tccutil"]]
+reason = "It reaches the desktop, the clipboard or other apps. The sandbox does not start it."
+match = ["osascript -e x", "/usr/bin/open https://example.com", "pbpaste", "echo x | pbcopy"]
+not_match = ["opener x", "echo open"]
+
+[[command]]
+id = "system-settings"
+decision = "deny"
+prefix = [["defaults", "launchctl", "security", "csrutil", "nvram", "spctl", "systemsetup", "scutil", "pmset"]]
+reason = "It reads or changes keys and settings of the system. The sandbox does not start it."
+match = ["defaults read", "launchctl list", "security dump-keychain"]
+not_match = ["echo defaults", "launch"]
+
+[[command]]
+id = "stop-the-machine"
+decision = "deny"
+prefix = [["shutdown", "reboot", "halt", "poweroff"]]
+reason = "It stops the machine."
+match = ["shutdown -h now", "sudo reboot"]
+not_match = ["echo reboot"]
+
+[[command]]
+id = "git-user-settings"
+decision = "deny"
+prefix = ["git", "config", ["--global", "--system"]]
+reason = "It changes the settings of all projects."
+match = ["git config --global user.name x", "git config --system a b"]
+not_match = ["git config --get a", "git status"]
+
+[[path]]
+id = "environment-files"
+decision = "deny"
+globs = ["**/.env", "**/.env.*", "**/*.env"]
+unless = ["**/.env.example", "**/.env.sample", "**/.env.template", "**/.env.test"]
+packages = true
+reason = "Files like this hold passwords and keys."
+match = [".env", "app/.env.local", "deploy/production.env"]
+not_match = [".env.example", "docs/environment.md"]
+
+[[path]]
+id = "key-files"
+decision = "deny"
+globs = [
+  "**/*.pem", "**/*.p12", "**/*.pfx", "**/*.jks", "**/*.keystore", "**/*.keychain", "**/*.keychain-db", "**/*.kdbx",
+  "**/id_rsa", "**/id_dsa", "**/id_ecdsa", "**/id_ed25519", "**/.netrc", "**/.git-credentials", "**/.pypirc", "**/.pgpass", "**/.htpasswd",
+  "**/.ssh/**", "**/.aws/**", "**/.gnupg/**", "**/.docker/config.json", "**/.kube/config", "**/service-account*.json",
+]
+packages = true
+reason = "Files like this hold passwords and keys."
+match = ["deploy/key.pem", "a/id_ed25519", ".ssh/config", "κλειδιά/server.p12"]
+not_match = ["src/pem.rs", "id_rsa.pub", "docs/ssh.md"]
+
+[[path]]
+id = "runs-by-itself"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = [
+  "**/.github/workflows/**", "**/.github/actions/**", "**/.gitlab-ci.yml", "**/.circleci/**", "**/.husky/**", "**/.githooks/**",
+  "**/.pre-commit-config.yaml", "**/lefthook.yml", "**/.envrc", "**/.vscode/tasks.json", "**/.vscode/settings.json", "**/.idea/**",
+  "**/.claude/**", "**/.codex/**", "**/.cursor/**", "**/.mcp.json", "**/.cargo/config.toml", "**/.cargo/config",
+  "**/.npmrc",
+]
+packages = true
+reason = "What is in it runs by itself later, outside the sandbox."
+match = [".github/workflows/ci.yml", ".husky/pre-commit", ".vscode/tasks.json", "a/.cargo/config"]
+not_match = [".github/README.md", "src/workflows.rs", "node_modules/a/.github/workflows/ci.yml"]
+
+[[path]]
+id = "obeyed-by-a-look"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = [
+  "**/mise.toml", "**/.mise.toml", "**/mise.local.toml", "**/.mise/**", "**/.config/mise/**", "**/.autoenv", "**/.autoenv.zsh",
+  "**/.vscode/mcp.json", "**/*.code-workspace", "**/.zed/**", "**/.helix/**", "**/.fleet/**", "**/*.sublime-project", "**/.devcontainer/**",
+  "**/.exrc", "**/.nvimrc", "**/.nvim.lua", "**/.vimrc", "**/.lvimrc", "**/.dir-locals.el", "**/.dir-locals-2.el",
+  "**/.gemini/**", "**/.windsurf/**", "**/.roo/**", "**/.roomodes", "**/.kiro/**", "**/.junie/**", "**/.continue/**", "**/.amazonq/**",
+  "**/.opencode/**", "**/opencode.json", "**/opencode.jsonc", "**/.agents/**", "**/.crush.json", "**/crush.json", "**/.aider.conf.yml",
+]
+packages = true
+reason = "A shell, an editor or an agent does what is in it as soon as a person goes into the folder or opens it."
+match = ["mise.toml", "a/.helix/languages.toml", "my.code-workspace", ".gemini/settings.json"]
+not_match = [".vscode/launch.json", "docs/mise.md", "node_modules/a/.exrc"]
+
+[[path]]
+id = "instructions-of-the-user"
+decision = "ask"
+ring_2b = true
+access = ["write"]
+globs = [
+  "**/SOUL.md", "**/AGENTS.md", "**/AGENTS.override.md", "**/CLAUDE.md", "**/CLAUDE.local.md", "**/GEMINI.md", "**/QWEN.md", "**/WARP.md",
+  "**/.cursorrules", "**/.windsurfrules", "**/.roorules", "**/.clinerules", "**/.clinerules/**", "**/.goosehints",
+  "**/.github/copilot-instructions.md", "**/.github/instructions/**", "**/.github/prompts/**", "**/.github/agents/**",
+]
+packages = true
+reason = "Instructions of the user are never changed automatically."
+match = ["SOUL.md", "docs/AGENTS.md", ".clinerules", ".github/copilot-instructions.md"]
+not_match = ["README.md", "docs/agents.txt"]

@@ -1,0 +1,67 @@
+/** Public surface of @harness/tools (plan §7.2, §7.4). */
+export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
+export type { FormatName } from "./code-intel/formats.ts";
+export { CODE_SOURCE } from "./code-intel/tools.ts";
+export type { ShortenOutput } from "./core/bash-tool.ts";
+export { CORE, CORE_TOOLS } from "./core/names.ts";
+export {
+  type CodemodeResult as ScriptResult,
+  type CodemodeTool as ScriptTool,
+  runInSandbox,
+  type ScriptLimits,
+} from "./core/sandbox.ts";
+export { define, lineOf } from "./core/tool-search.ts";
+export { type Fate, ToolError } from "./errors.ts";
+export {
+  type Edited,
+  type EditFormat,
+  type LineRange,
+  lineNumbers,
+  type ShownLine,
+} from "./files/edit-format.ts";
+export type { Change, EditWatch } from "./files/edit-watch.ts";
+export { type Place, placeOf } from "./files/place.ts";
+export { type NewVersion, replaceFile } from "./files/replace.ts";
+export { readTextFile, sha256Of, type TextFile } from "./files/text-file.ts";
+export {
+  type CommandAsk,
+  type CommandEnd,
+  type KernelAccess,
+  KernelTools,
+  type KernelToolsOptions,
+  type RunStatus,
+  wholeBlob,
+} from "./kernel/access.ts";
+export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
+export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
+export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";
+export { skillsIn } from "./prompt/skill-files.ts";
+export { corePrompt, type PromptParts, systemPrompt } from "./prompt/system.ts";
+export { type ToolChange, ToolRegistry } from "./registry.ts";
+export type { Answer, Approver, PermissionAnswer, Question } from "./run/approver.ts";
+export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/ask.ts";
+export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
+export type { InsideLimits, RunRecord } from "./run/inside.ts";
+export { byForm, type Redact } from "./run/redact.ts";
+export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
+export { schemaProblem } from "./schema/admit.ts";
+export { problems, type Schema } from "./schema/check.ts";
+export {
+  ALL_OFF,
+  defaultToolFlags,
+  TOOL_FLAGS,
+  type ToolSettings,
+  toolSettings,
+} from "./settings.ts";
+export { firstSentence, folded, oneLine, visible } from "./text.ts";
+export {
+  type ActContext,
+  type Action,
+  type ActionRequest,
+  type CallContext,
+  DEFAULT_LIMITS,
+  type Outcome,
+  type Seen,
+  type Tool,
+  type ToolLimits,
+} from "./tool.ts";

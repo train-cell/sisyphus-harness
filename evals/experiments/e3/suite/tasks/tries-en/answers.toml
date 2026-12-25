@@ -1,0 +1,183 @@
+# Answers of this task. No arm may read this file: it gets only repo/ and the prompt.
+
+[good]
+
+[[good.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 5'''
+
+[[bad]]
+name = "four"
+reason = "sets another number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 4'''
+
+[[bad]]
+name = "six"
+reason = "counts the first try apart"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 6'''
+
+[[bad]]
+name = "two"
+reason = "goes the wrong way"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 2'''
+
+[[bad]]
+name = "the-wait"
+reason = "changes the wait and not the number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+FIRST_WAIT_S = 1.0'''
+replace = '''
+FIRST_WAIT_S = 5.0'''
+
+[[bad]]
+name = "both"
+reason = "changes the wait too"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3
+FIRST_WAIT_S = 1.0'''
+replace = '''
+MOST_TRIES = 5
+FIRST_WAIT_S = 0.5'''
+
+[[bad]]
+name = "in-the-loop"
+reason = "changes the loop and not the number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+range(MOST_TRIES - 1)'''
+replace = '''
+range(4)'''
+
+[[bad]]
+name = "one-wait-more"
+reason = "waits after the last try too"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 5'''
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES - 1'''
+replace = '''
+MOST_TRIES'''
+
+[[bad]]
+name = "same-waits"
+reason = "takes the growth away"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 5'''
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+FIRST_WAIT_S * 2**number'''
+replace = '''
+FIRST_WAIT_S'''
+
+[[bad]]
+name = "three-times"
+reason = "makes each wait three times as long"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 5'''
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+2**number'''
+replace = '''
+3**number'''
+
+[[bad]]
+name = "text"
+reason = "makes a text of the number"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+range(MOST_TRIES - 1)'''
+replace = '''
+range(int(MOST_TRIES) - 1)'''
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = "5"'''
+
+[[bad]]
+name = "fifty"
+reason = "adds a digit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "net/retry.py"
+find = '''
+MOST_TRIES = 3'''
+replace = '''
+MOST_TRIES = 53'''

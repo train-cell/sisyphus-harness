@@ -1,0 +1,17 @@
+{
+  "type": "TraceSpan",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/start_ns"
+  },
+  "value": {
+    "span_id": "s",
+    "trace_id": "t",
+    "name": "harness.turn",
+    "start_ns": 9007199254740993,
+    "end_ns": 9007199254740994,
+    "status_code": "OK",
+    "attributes": {},
+    "events": []
+  }
+}

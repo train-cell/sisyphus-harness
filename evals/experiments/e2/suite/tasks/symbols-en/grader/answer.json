@@ -1,0 +1,4 @@
+{
+  "status": ["done"],
+  "places": [{"readTable": "src/table.ts:11", "RateTable": "src/table.ts:3"}]
+}

@@ -1,0 +1,24 @@
+{
+  "type": "ArenaAttempt",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "task_id": "task-el-1",
+    "repetition": 0,
+    "outcome": "solved",
+    "turns": 2,
+    "tool_errors": 0,
+    "wall_ms": 5300,
+    "evidence_sha256": "3a7bd3e2360a3d29eea436fcfb7e44c735d117c42d1c1835420b6b9942dd4f1b",
+    "usage": {
+      "input_uncached_tokens": 900,
+      "input_cached_tokens": 0,
+      "output_tokens": 210,
+      "cost_usd": null,
+      "cost_source": "local_unpriced"
+    },
+    "attempt": 1
+  }
+}

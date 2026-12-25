@@ -1,0 +1,313 @@
+/**
+ * Changes of the harness itself, in the real kernel of a workshop: proposed, accepted, watched and in use. One thing comes from the test and
+ * not from its real maker: the word of the gate, because a whole trial has some thousand attempts. The function of the kernel writes it down
+ * (`word-probe`). How the gate comes to it stands in `python/tests/harness_eval/gate`.
+ */
+import { createHash, randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+import {
+  type ContractTypes,
+  canonicalSha256,
+  KernelClient,
+  type MethodParams,
+  Token,
+} from "@harness/protocol";
+import { probeWord } from "../../../protocol/test/client/support/real-kernel.ts";
+import { contractOf } from "../../../runtime/test/support/contract.ts";
+import { policyId, ruleId } from "../../src/parts/rules.ts";
+import type { Workshop } from "./workshop.ts";
+
+const RULES = readFileSync(new URL("../../../../policy/promotion.json", import.meta.url));
+export const MODEL = "replay-model";
+export const SETTING = policyId(MODEL);
+export const RULE = ruleId(MODEL);
+const NIGHT = "run-night";
+
+export type Texts = Readonly<Record<string, string>>;
+
+/** The files of a setting for a model. */
+export const settingOf = (trigger_ratio: number, procedural_allowance_tokens: number): Texts => ({
+  "compaction.json": JSON.stringify({
+    trigger_ratio,
+    template_id: "handoff-1",
+    procedural_allowance_tokens,
+  }),
+});
+export const ruleOf = (...lines: readonly string[]): Texts => ({
+  "RULE.md": `---\nname: κανόνας\n---\n${lines.map((line) => `- ${line}\n`).join("")}`,
+});
+/** A rule as the learner writes it: each line with the lesson that taught it, and its project. */
+export const learnedOf = (project_id: string, ...lines: readonly string[]): Texts => ({
+  ...ruleOf(...lines),
+  "lessons.json": lessonsOf(...lines.map((line) => [project_id, line] as const)),
+});
+/** Lessons of these projects. */
+export const lessonsOf = (...lessons: readonly (readonly [string, string])[]): string =>
+  JSON.stringify({
+    format: 1,
+    lessons: lessons.map(([project_id, line]) => ({
+      ...{ project_id, line, source: "session://s/1/e", why: "said_again" },
+      claim: { uses: [], avoids: [], leaves: [], only: [] },
+      test: { expects: [] },
+    })),
+  });
+
+type System = Pick<KernelClient, "call">;
+type Manifest = MethodParams["store.stage_candidate"]["manifest"];
+/** As the engine names them. */
+const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
+  skill: "skill",
+  context: "context_policy",
+};
+
+export class Changes {
+  readonly #home: string;
+  readonly #system: System;
+  readonly #owner: System;
+  #number = 0;
+
+  private constructor({ at }: Workshop) {
+    this.#home = at.home;
+    this.#system = at.system;
+    this.#owner = at.owner;
+  }
+
+  /** The owner has switched the engine on, and the calendar works. */
+  static async in(workshop: Workshop): Promise<Changes> {
+    const changes = new Changes(workshop);
+    workshop.limits({ trials: { max_per_cluster: 100, cooldown_hours: 0, max_per_day: 100 } });
+    const wish = { evolution_enabled: true, growth_enabled: true };
+    await workshop.at.owner.call("guards.set_killswitch", wish);
+    const { system } = workshop.at;
+    const { project } = contractOf();
+    const { session_id } = await system.call("ledger.session_create", {
+      ...{ surface: "cron", mode: "ask", model_profile: "default", project_id: project.project_id },
+    });
+    const contract = contractOf({ run_id: NIGHT, session_id, caps: { max_tokens: 1_000 } });
+    await system.call("run.submit", { contract, origin_id: "cron_run" });
+    return changes;
+  }
+
+  /** Puts a version into the folder for candidates and gives its digest. It names the version before, as the engine does. */
+  async #stage(artifact_id: string, texts: Texts, old: string | null): Promise<string> {
+    const folder = join(this.#home, "candidates", artifact_id);
+    rmSync(folder, { recursive: true, force: true });
+    const files = Object.entries(texts)
+      .sort(([a], [b]) => (a < b ? -1 : 1))
+      .map(([path, text]) => {
+        mkdirSync(dirname(join(folder, path)), { recursive: true });
+        writeFileSync(join(folder, path), text, { mode: 0o644 });
+        const sha256 = createHash("sha256").update(text).digest("hex");
+        return { path, sha256, bytes: Buffer.byteLength(text), executable: false };
+      });
+    const sha256 = canonicalSha256(files);
+    const kind = KINDS[artifact_id.split(".")[0] ?? ""] ?? "prompt_module";
+    this.#number += 1;
+    const before =
+      old === null
+        ? null
+        : await this.#system.call("store.get_manifest", { artifact_id, sha256: old });
+    const manifest: Manifest = {
+      ...{ artifact_id, kind, ring: "ring_2a", version: `1.0.${this.#number}`, sha256, files },
+      origin: { kind: "harness", reference: "case-1" },
+      ...(before === null
+        ? {}
+        : { previous_version: before.version, previous_sha256: before.sha256 }),
+    };
+    await this.#system.call("store.stage_candidate", { candidate: artifact_id, manifest });
+    return sha256;
+  }
+
+  async live(artifact_id: string): Promise<string | null> {
+    const { items } = await this.#system.call("store.list_artifacts", { limit: 200 });
+    return items.find((one) => one.artifact_id === artifact_id)?.current_sha256 ?? null;
+  }
+
+  /** A change that waits for the gate. Gives the digest of its version. */
+  async propose(id: string, artifact_id: string, texts: Texts, cluster = `case-${id}`) {
+    const old = await this.live(artifact_id);
+    const sha256 = await this.#stage(artifact_id, texts, old);
+    const lock = { kind: "artifact", name: artifact_id } as const;
+    const { trial } = await this.#system.call("guards.acquire_lock", {
+      ...{ locks: [lock], owner: id, wait_ms: 0 },
+      trial: {
+        ...{ cluster_id: cluster, artifact_id, run_id: NIGHT },
+        part: old === null ? "growth" : "evolution",
+      },
+    });
+    await this.#system.call("guards.release_lock", { locks: [lock], owner: id });
+    if (trial == null) throw new Error("the kernel has given no trial");
+    const wish: MethodParams["promotion.propose"] = {
+      ...{ trial_id: trial.trial_id, cluster_id: cluster, artifact_id, sha256, authors: [] },
+      baseline_sha256: old,
+      contract: {
+        candidate_id: id,
+        mode: old === null ? "organic_growth" : "repair_optimize",
+        weakness: "Χάνει τον κλάδο μετά τη σύμπτυξη",
+        change: "Κρατά και τον κλάδο",
+        expected_fixes: [{ task_id: "follow-up-el", outcome: "solved" }],
+        expected_risks: [],
+        expected_cost_delta: null,
+        expected_time_delta: null,
+        undo: [{ step: 1, action: "roll back to the version before" }],
+      },
+      economics: {
+        ...{ candidate_id: id, trial_cost_usd: null, expected_saving_30d_usd: null },
+        ...{ measured_saving_30d_usd: null, trial_cost_tokens: 120_000 },
+        ...{ expected_saving_30d_tokens: 123_000, measured_saving_30d_tokens: null },
+        ...{ trial_cost_minutes: 0.5, expected_saving_30d_minutes: 2.5 },
+        measured_saving_30d_minutes: null,
+      },
+    };
+    await this.#system.call("promotion.propose", wish);
+    return sha256;
+  }
+
+  async #candidate(id: string) {
+    const { items } = await this.#system.call("promotion.candidates", { limit: 100 });
+    const found = items.find(({ candidate }) => candidate.candidate_id === id);
+    if (found === undefined) throw new Error(`there is no change ${id}`);
+    return found.candidate;
+  }
+
+  /** The word of the gate. */
+  async decide(id: string, decision: "accept" | "reject"): Promise<void> {
+    const candidate = await this.#candidate(id);
+    const passed = { state: "passed", code: "PASS" };
+    const failed = { state: "failed", code: "REJECT_REGRESSION" };
+    const said = {
+      ...{ format: "gate_decision/1", candidate_id: id, artifact_id: candidate.artifact_id },
+      ...{ trust_ring: candidate.trust_ring, candidate_sha256: candidate.candidate_sha256 },
+      ...{ baseline_sha256: candidate.baseline_sha256, experiment_id: "plan-of-a-test" },
+      ...{ decision, decides: "owner" },
+      checks: [
+        {
+          ...{ check: "regression", ...(decision === "accept" ? passed : failed) },
+          ...{ text: "για τη σύγκριση", value: 0.01, needed: -0.05 },
+        },
+      ],
+      policy_sha256: createHash("sha256").update(RULES).digest("hex"),
+      evidence_sha256: "ab".repeat(32),
+    };
+    probeWord(this.#home, JSON.stringify(said));
+  }
+
+  async yes(id: string): Promise<void> {
+    const candidate = await this.#candidate(id);
+    const { candidate_sha256 } = candidate;
+    await this.#owner.call("promotion.approve", { candidate_id: id, candidate_sha256 });
+  }
+
+  async reject(id: string): Promise<void> {
+    await this.#owner.call("promotion.reject", { candidate_id: id, reason: "NOT_WANTED" });
+  }
+
+  /** The next step on the way. Each one is a new wish, because a refused one may be asked again later. */
+  async step(
+    method: "promotion.start_shadow" | "promotion.start_canary" | "promotion.promote",
+    id: string,
+    pilot_project_id = "",
+  ): Promise<string> {
+    const wish = { command_id: randomUUID(), candidate_id: id };
+    const { status } =
+      method === "promotion.start_shadow"
+        ? await this.#system.call(method, { ...wish, pilot_project_id })
+        : await this.#system.call(method, wish);
+    return status;
+  }
+
+  /** What a person has taught and has said yes to. It is in use at once. */
+  async taught(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const sha256 = await this.propose(id, artifact_id, texts, id);
+    await this.yes(id);
+    await this.step("promotion.promote", id);
+    return sha256;
+  }
+
+  /** A change that the gate and the owner have accepted, and that is watched in a project. */
+  async watched(id: string, artifact_id: string, texts: Texts, project: string): Promise<string> {
+    const sha256 = await this.propose(id, artifact_id, texts);
+    await this.decide(id, "accept");
+    await this.step("promotion.start_shadow", id, project);
+    await this.yes(id);
+    await this.step("promotion.start_shadow", id, project);
+    return sha256;
+  }
+
+  /** The same, and then tried in conversations that all go well, until it is in use. */
+  async tried(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const project = "pilot";
+    const sha256 = await this.watched(id, artifact_id, texts, project);
+    while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
+    await this.step("promotion.start_canary", id);
+    while ((await this.story(id)).status === "canary") {
+      await this.#conversation(project);
+      await this.step("promotion.promote", id);
+    }
+    const { status, reason } = await this.story(id);
+    if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
+    return sha256;
+  }
+
+  /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
+  async #conversation(project_id: string): Promise<void> {
+    this.#number += 1;
+    const run_id = `run-talk-${this.#number}`;
+    const { session_id } = await this.#system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "ask", model_profile: "default", project_id },
+    });
+    const project = { ...contractOf().project, project_id };
+    const contract = contractOf({ run_id, session_id, project, caps: { max_tokens: 1_000 } });
+    const { run_token } = await this.#system.call("run.submit", { contract });
+    const { versions } = await this.#system.call("promotion.versions", { run_id });
+    for (const { arm, candidate_id } of versions)
+      if (arm === "shadow") {
+        const choices = [{ what: "compaction", old_choice: "no", new_choice: "yes" }];
+        await this.#system.call("promotion.note_shadow", { candidate_id, run_id, choices });
+      }
+    if (run_token == null) throw new Error("the run has begun without a token");
+    const socketPath = join(this.#home, "run", "kernel.sock");
+    const worker = await KernelClient.connectWith({ socketPath, token: new Token(run_token) });
+    try {
+      for (const next_state of ["running", "verifying"] as const) {
+        const payload = { note: "προχωρά" };
+        await worker.call("run.append_event", {
+          ...{ run_id, event_type: "status", payload, next_state },
+        });
+      }
+      const now = new Date().toISOString();
+      const receipt: ContractTypes["ResultReceipt"] = {
+        ...{ run_id, terminal_state: "succeeded", evidence: [], base_revision: null },
+        checks: [{ check_id: "note", outcome: "passed", detail: "seen" }],
+        ...{ approvals: [], outstanding_effects: [], corrections: [], rollback_available: false },
+        ...{ started_utc: now, finished_utc: now },
+        usage: {
+          ...{ input_uncached_tokens: null, input_cached_tokens: null },
+          ...{ output_tokens: null, cost_usd: null },
+        },
+      };
+      await worker.call("run.finish", { run_id, receipt });
+    } finally {
+      worker.close();
+    }
+  }
+
+  /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */
+  damage(name: string, sql: string): void {
+    const ledger = new DatabaseSync(join(this.#home, "state", "ledger.sqlite"), { timeout: 5_000 });
+    const { changes } = ledger.prepare(sql).run(name);
+    ledger.close();
+    if (changes !== 1) throw new Error(`nothing was changed: ${sql}`);
+  }
+
+  story(id: string) {
+    return this.#system.call("promotion.rollout", { candidate_id: id });
+  }
+
+  /** Where the files of a part lie that are in use. */
+  liveFile(artifact_id: string, name: string): string {
+    return join(this.#home, "store", "artifacts", artifact_id, "live", name);
+  }
+}

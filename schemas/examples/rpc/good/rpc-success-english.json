@@ -1,0 +1,11 @@
+{
+  "type": "RpcSuccess",
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "req-0001",
+    "result": {
+      "accepted": true,
+      "run_id": "run-42"
+    }
+  }
+}

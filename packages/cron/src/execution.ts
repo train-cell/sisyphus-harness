@@ -1,0 +1,238 @@
+/**
+ * One execution of a job: its worktree, its worker, and what came out of it. The state of the run in the kernel says how it ended. So a
+ * scheduler that starts after a crash finds out the same as the one before it would have.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import {
+  type Blueprint,
+  contractFor,
+  parseBlueprint,
+  runIdOf,
+  type TaskBlueprint,
+} from "./blueprint.ts";
+import type { Clock } from "./clock.ts";
+import { type Call, codeOf, patient } from "./kernel.ts";
+import type { FailureReason } from "./say.ts";
+import type { Worker, WorkerRun } from "./worker.ts";
+import type { Changes, WorktreeKeeper } from "./worktrees.ts";
+
+type Job = ContractTypes["CronJob"];
+type Execution = ContractTypes["CronExecution"];
+type Run = ContractTypes["Run"];
+
+/** All descriptions and patches of jobs are kept under this project, so that a job alone is enough to find them. */
+export const CRON_PROJECT = "cron";
+const MINUTE_MS = 60_000;
+const POLL_MS = 500;
+
+export interface Outcome {
+  readonly status: "succeeded" | "failed" | "cancelled";
+  readonly reason?: FailureReason;
+  /** null: nobody knows. */
+  readonly tokens: number | null;
+  readonly answer?: string;
+  /** Changes of the job: kept as a patch, or still in their worktree. */
+  readonly changes?: Changes | { readonly kept: string };
+}
+
+export interface Tools {
+  readonly call: Call;
+  readonly clock: Clock;
+  readonly worker: Worker;
+  readonly worktrees: WorktreeKeeper;
+}
+
+export async function readBlueprint(call: Call, sha256: string): Promise<Blueprint> {
+  const parts: Buffer[] = [];
+  for (let offset = 0, total = 1; offset < total; ) {
+    const part = await call("store.get_blob", { sha256, project_id: CRON_PROJECT, offset });
+    if (part.length === 0) break;
+    parts.push(Buffer.from(part.data_hex, "hex"));
+    offset += part.length;
+    total = part.total;
+  }
+  return parseBlueprint(JSON.parse(Buffer.concat(parts).toString("utf8")));
+}
+
+const ENDED: readonly Run["state"][] = ["succeeded", "failed", "cancelled", "budget_exhausted"];
+
+/** An execution that goes on. `done` never throws. */
+export class Activity {
+  readonly done: Promise<Outcome>;
+  readonly #tools: Tools;
+  /** A kernel that is away for a moment does not make a run fail that has succeeded. */
+  readonly #call: Call;
+  readonly #job: Job;
+  readonly #execution: Execution;
+  /** When it has to end, once its description was read. */
+  #deadline = Number.POSITIVE_INFINITY;
+  /** The same on the clock that only goes forward, for a job that began while the date was wrong. */
+  #latestMs = Number.POSITIVE_INFINITY;
+  #stopped: "deadline" | "cancelled" | undefined;
+  #worker: WorkerRun | undefined;
+
+  /** `isTakenOver`: another scheduler began it and is gone. `over`: this scheduler has stopped, so the next one says how it went. */
+  constructor(
+    tools: Tools,
+    job: Job,
+    execution: Execution,
+    isTakenOver: boolean,
+    over: AbortSignal,
+  ) {
+    this.#tools = tools;
+    this.#call = patient(tools.call, over);
+    this.#job = job;
+    this.#execution = execution;
+    this.done = this.#perform(isTakenOver);
+  }
+
+  /** Looked at with every tick of the scheduler. */
+  checkDeadline(): void {
+    const { clock } = this.#tools;
+    const isOver = clock.now().getTime() >= this.#deadline || clock.monotonicMs() >= this.#latestMs;
+    if (this.#stopped === undefined && isOver) {
+      this.#stopped = "deadline";
+      this.#worker?.stop();
+    }
+  }
+
+  cancel(): void {
+    this.#stopped ??= "cancelled";
+    this.#worker?.stop();
+  }
+
+  async #perform(isTakenOver: boolean): Promise<Outcome> {
+    let blueprint: Blueprint;
+    try {
+      blueprint = await readBlueprint(this.#call, this.#job.blueprint_sha256);
+    } catch {
+      return { status: "failed", reason: "blueprint", tokens: 0 };
+    }
+    if (blueprint.kind === "remind") {
+      return { status: "succeeded", tokens: 0, answer: blueprint.text };
+    }
+    const startedAt = new Date(this.#execution.started_utc);
+    const longest = blueprint.deadline_minutes * MINUTE_MS;
+    this.#deadline = startedAt.getTime() + longest;
+    const { clock } = this.#tools;
+    const left = Math.min(this.#deadline - clock.now().getTime(), longest);
+    this.#latestMs = clock.monotonicMs() + left;
+    try {
+      const run = isTakenOver ? await this.#findRun() : null;
+      if (run !== null) return await this.#follow(blueprint, run);
+      this.checkDeadline();
+      if (this.#stopped === "cancelled") {
+        return { status: "cancelled", reason: "cancelled", tokens: 0 };
+      }
+      if (this.#stopped !== undefined) {
+        return { status: "failed", reason: "interrupted", tokens: 0 };
+      }
+      return await this.#work(blueprint, startedAt);
+    } catch (error) {
+      const reason = codeOf(error) === "ERR_CRON_WORKTREE" ? "worktree" : "interrupted";
+      return { status: "failed", reason, tokens: null };
+    }
+  }
+
+  async #findRun(): Promise<Run | null> {
+    try {
+      return await this.#call("run.get", { run_id: runIdOf(this.#execution.exec_id) });
+    } catch (error) {
+      if (codeOf(error) === "ERR_NOT_FOUND") return null;
+      throw error;
+    }
+  }
+
+  async #work(blueprint: TaskBlueprint, startedAt: Date): Promise<Outcome> {
+    const { worktrees, worker } = this.#tools;
+    const { exec_id } = this.#execution;
+    const { root } = blueprint.project;
+    const tree = blueprint.mode === "worktree" ? await worktrees.open(exec_id, root) : null;
+    const contract = contractFor(blueprint, {
+      exec_id,
+      baseRevision: tree?.revision ?? null,
+      startedAt,
+    });
+    this.#worker = worker.start({
+      format: "cron_work/1",
+      contract,
+      model_profile: blueprint.model_profile,
+      worktree: tree?.path ?? null,
+    });
+    if (this.#stopped !== undefined) this.#worker.stop();
+    const { answer } = await this.#worker.done;
+    const run = await this.#findRun();
+    const outcome = this.#judge(run, "worker_ended");
+    await this.#endRun(run);
+    return {
+      ...outcome,
+      ...(answer === undefined ? {} : { answer }),
+      ...(tree === null ? {} : await this.#collect(root, tree.revision)),
+    };
+  }
+
+  /** The worker of another scheduler may still be at work. It gets the time that it had. */
+  async #follow(blueprint: TaskBlueprint, first: Run): Promise<Outcome> {
+    let run = first;
+    for (;;) {
+      if (ENDED.includes(run.state)) break;
+      this.checkDeadline();
+      if (this.#stopped !== undefined) break;
+      await new Promise((resolve) => setTimeout(resolve, POLL_MS));
+      run = (await this.#findRun()) ?? run;
+    }
+    const outcome = this.#judge(run, "interrupted");
+    await this.#endRun(run);
+    const revision = run.contract.base_revision;
+    if (blueprint.mode !== "worktree" || revision === null) return outcome;
+    return { ...outcome, ...(await this.#collect(blueprint.project.root, revision)) };
+  }
+
+  /** `unfinished` is the reason when the run has no end although nobody works on it any more. */
+  #judge(run: Run | null, unfinished: FailureReason): Outcome {
+    const usage = run?.receipt?.usage;
+    const counts = [
+      usage?.input_uncached_tokens,
+      usage?.input_cached_tokens,
+      usage?.output_tokens,
+    ].map((count) => count ?? null);
+    const tokens = counts.some((count) => count === null)
+      ? null
+      : counts.reduce<number>((sum, count) => sum + (count ?? 0), 0);
+    if (run?.state === "succeeded") return { status: "succeeded", tokens };
+    if (this.#stopped === "deadline") return { status: "failed", reason: "deadline", tokens };
+    if (this.#stopped === "cancelled" || run?.state === "cancelled") {
+      return { status: "cancelled", reason: "cancelled", tokens };
+    }
+    if (run?.state === "budget_exhausted") return { status: "failed", reason: "budget", tokens };
+    const reason = run?.state === "failed" ? "run_failed" : unfinished;
+    return { status: "failed", reason, tokens };
+  }
+
+  /** A run without an end would wait for somebody for ever. */
+  async #endRun(run: Run | null): Promise<void> {
+    if (run === null || ENDED.includes(run.state)) return;
+    const command_id = `cron-end-${this.#execution.exec_id}`;
+    await this.#call("run.cancel", { run_id: run.run_id, command_id });
+  }
+
+  async #collect(root: string, revision: string): Promise<Pick<Outcome, "changes">> {
+    const { worktrees } = this.#tools;
+    const { exec_id } = this.#execution;
+    const keep = async (patch: Buffer): Promise<string> => {
+      const stored = await this.#call("store.put_blob", {
+        project_id: CRON_PROJECT,
+        retention_class: "evidence",
+        data_hex: patch.toString("hex"),
+      });
+      return `evidence://${stored.sha256}`;
+    };
+    try {
+      // The kernel refuses a patch that is too large for one message. The worktree then stays for the person.
+      const changes = await worktrees.close(exec_id, root, revision, keep);
+      return changes === null ? {} : { changes };
+    } catch {
+      return { changes: { kept: worktrees.pathOf(exec_id) } };
+    }
+  }
+}

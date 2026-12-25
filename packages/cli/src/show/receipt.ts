@@ -1,0 +1,75 @@
+/** The receipt of a run in words (plan H1). What is not known is called unknown, never zero. */
+import { OPINION } from "@harness/orchestrator";
+import type { ContractTypes } from "@harness/protocol";
+import { oneLine } from "@harness/tools/text";
+import { count, duration, fit, hung, type Look } from "./look.ts";
+
+export type Receipt = ContractTypes["ResultReceipt"];
+type Usage = ContractTypes["Usage"];
+
+export function receiptText(receipt: Receipt, look: Look): string {
+  const { terminal_state: state, state_reason: reason } = receipt;
+  const words = state.replaceAll("_", " ");
+  const why = reason === undefined ? "" : `: ${reason.replaceAll("_", " ")}`;
+  const time = Date.parse(receipt.finished_utc) - Date.parse(receipt.started_utc);
+  const lines = [
+    state === "succeeded" ? look.good(`✓ ${words}`) : look.bad(`✗ ${words}${why}`),
+    ...receipt.checks.map((check) => `  ${checkText(check, look)}`),
+    ...receipt.outstanding_effects.map((effect) =>
+      look.warn(fit(`  ! not known: ${effect.kind} ${effect.target}`, look.width)),
+    ),
+    look.quiet(`  ${duration(time)} · ${usageText(receipt.usage)}`),
+  ];
+  if (receipt.approvals.length > 0) {
+    lines.push(look.quiet(`  ${count(receipt.approvals.length, "approval")} used`));
+  }
+  return lines.join("\n");
+}
+
+interface CheckSaid {
+  readonly check_id: string;
+  readonly outcome: string;
+  readonly detail: string;
+}
+
+const signOf = (outcome: string): string =>
+  outcome === "passed" ? "✓" : outcome === "failed" ? "✗" : "?";
+
+/** What is missing is read to its end, and so is an opinion, because the reason is all that it has. A command that has passed has one line. */
+export function checkLine(
+  { check_id, outcome, detail }: CheckSaid,
+  width: number,
+  before?: string,
+): string {
+  const line = `${signOf(outcome)} ${check_id}: ${detail}`;
+  return outcome === "passed" && check_id !== OPINION
+    ? fit(line, width)
+    : hung(line, width, before);
+}
+
+function checkText(check: CheckSaid, look: Look): string {
+  const paint = { "✓": look.good, "✗": look.bad }[signOf(check.outcome)] ?? look.warn;
+  const text = checkLine(check, look.width - 2, "    ");
+  return `${paint(text.slice(0, 1))}${text.slice(1)}`;
+}
+
+export function usageText(usage: Usage): string {
+  const { input_uncached_tokens: fresh, input_cached_tokens: cached, output_tokens } = usage;
+  const read = fresh === null ? null : fresh + (cached ?? 0);
+  const tokens =
+    read === null || output_tokens === null
+      ? "tokens unknown"
+      : `${count(read, "token")} read${cached ? ` (${count(cached, "token")} from the cache)` : ""}, ${count(output_tokens, "token")} written`;
+  return `${tokens} · ${costText(usage)}`;
+}
+
+export function costText(usage: Usage): string {
+  if (usage.cost_source === "local_unpriced") return "a model on this computer, no price";
+  if (usage.cost_usd === null) return "cost unknown";
+  const digits = usage.cost_usd > 0 && usage.cost_usd < 0.01 ? 4 : 2;
+  const source =
+    usage.cost_source === undefined
+      ? ""
+      : ` (${oneLine(usage.cost_source, 40).replaceAll("_", " ")})`;
+  return `$${usage.cost_usd.toFixed(digits)}${source}`;
+}

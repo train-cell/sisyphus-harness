@@ -1,0 +1,14 @@
+{
+  "type": "ApprovalDecision",
+  "value": {
+    "approval_id": "appr-1",
+    "decision": "approved",
+    "decided_by": {
+      "kind": "owner",
+      "id": "owner"
+    },
+    "decided_by_surface": "studio",
+    "decision_revision": 0,
+    "decided_utc": "2026-12-23T10:55:00Z"
+  }
+}

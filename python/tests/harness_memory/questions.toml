@@ -1,0 +1,138 @@
+# Notes and questions in Greek and in English, twins of each other. Each question is asked the way people type:
+# without accents, in capitals, in another form of the word. `meaning` marks a question that shares no word with
+# its note: words alone cannot answer it, and it is counted apart.
+
+[[note]]
+id = "port"
+el = "Η θύρα του API είναι 4470 και αλλάζει μόνο από το αρχείο ρυθμίσεων."
+en = "The API listens on port 4470 and the port changes only in the settings file."
+[[note.question]]
+el = "σε ποια θύρα ακούει το api"
+en = "which port does the api use"
+[[note.question]]
+el = "ΘΥΡΕΣ ΡΥΘΜΙΣΕΙΣ"
+en = "PORTS SETTINGS"
+
+[[note]]
+id = "backup"
+el = "Τα αντίγραφα ασφαλείας γίνονται κάθε βράδυ στις τρεις και κρατιούνται για τριάντα ημέρες."
+en = "Backups run every night at three and are kept for thirty days."
+[[note.question]]
+el = "ποτε γινονται τα αντιγραφα"
+en = "when do backups run"
+[[note.question]]
+el = "πόσες ημέρες κρατάμε το αντίγραφο"
+en = "how many days is a backup kept"
+
+[[note]]
+id = "style"
+el = "Ο χρήστης θέλει σύντομες απαντήσεις στα ελληνικά, χωρίς πίνακες."
+en = "The user wants short answers in Greek, without tables."
+[[note.question]]
+el = "πως θελει τις απαντησεις ο χρηστης"
+en = "what kind of answers does the user want"
+[[note.question]]
+el = "απάντηση με πίνακα"
+en = "answer with a table"
+
+[[note]]
+id = "tests"
+el = "Πριν από κάθε συγχώνευση τρέχουμε όλους τους ελέγχους με το check.sh."
+en = "Before each merge we run all checks with check.sh."
+[[note.question]]
+el = "έλεγχος πριν τη συγχώνευση"
+en = "check before merging"
+[[note.question]]
+el = "check.sh"
+en = "check.sh"
+
+[[note]]
+id = "invoice"
+el = "Τα τιμολόγια των πελατών στέλνονται την πρώτη Δευτέρα του μήνα."
+en = "Customer invoices are sent on the first Monday of the month."
+[[note.question]]
+el = "ποτε στελνουμε το τιμολογιο"
+en = "when do we send the invoice"
+[[note.question]]
+meaning = true
+el = "ημερομηνία χρέωσης"
+en = "billing date"
+
+[[note]]
+id = "database"
+el = "Η βάση δεδομένων της παραγωγής είναι PostgreSQL 18 και δεν δέχεται συνδέσεις απέξω."
+en = "The production database is PostgreSQL 18 and accepts no connections from outside."
+[[note.question]]
+el = "βασεις δεδομενων παραγωγη"
+en = "production databases"
+[[note.question]]
+el = "σύνδεση στη βάση απέξω"
+en = "connect to the database from outside"
+
+[[note]]
+id = "release"
+el = "Οι εκδόσεις βγαίνουν κάθε Τρίτη και τις εγκρίνουν δύο άτομα."
+en = "Releases go out every Tuesday and two people approve them."
+[[note.question]]
+el = "ποιος εγκρίνει την έκδοση"
+en = "who approves a release"
+[[note.question]]
+el = "έκδοση Τρίτη"
+en = "release Tuesday"
+
+[[note]]
+id = "garden"
+el = "Το πότισμα του κήπου σταματά όταν ο αισθητήρας δείχνει υγρασία πάνω από εξήντα."
+en = "Watering the garden stops when the sensor shows more than sixty percent humidity."
+[[note.question]]
+el = "αισθητηρες υγρασιας"
+en = "humidity sensors"
+[[note.question]]
+el = "κήπος πότισμα"
+en = "garden watering"
+
+[[note]]
+id = "cafe"
+el = "Η ομάδα συναντιέται στο café Σίσυφος κάθε Παρασκευή πρωί."
+en = "The team meets at the café Sisyphus every Friday morning."
+[[note.question]]
+el = "ΣΙΣΥΦΟΣ cafe"
+en = "SISYPHUS cafe"
+[[note.question]]
+el = "συναντήσεις της ομάδας"
+en = "team meetings"
+
+[[note]]
+id = "product"
+el = "Το προϊόν λέγεται Άτλας και απευθύνεται σε μικρές βιβλιοθήκες."
+en = "The product is called Atlas and is made for small libraries."
+[[note.question]]
+el = "ονομα προιοντος"
+en = "product name"
+[[note.question]]
+el = "βιβλιοθήκη Άτλας"
+en = "library Atlas"
+
+[[note]]
+id = "retry"
+el = "Όταν αποτύχει ένα αίτημα, δοκιμάζουμε ξανά έως τρεις φορές με μεγαλύτερη αναμονή."
+en = "When a request fails we try again up to three times with longer waits."
+[[note.question]]
+el = "ποσες φορες δοκιμαζουμε ενα αιτημα"
+en = "how many times do we try a request"
+[[note.question]]
+meaning = true
+el = "επανάληψη μετά από σφάλμα"
+en = "repeating after an error"
+
+[[note]]
+id = "holiday"
+el = "Τον Αύγουστο το γραφείο είναι κλειστό και απαντά μόνο η τεχνική υποστήριξη."
+en = "In August the office is closed and only technical support answers."
+[[note.question]]
+el = "γραφεία κλειστά Αύγουστος"
+en = "offices closed August"
+[[note.question]]
+meaning = true
+el = "διακοπές το καλοκαίρι"
+en = "summer vacation"

@@ -1,0 +1,116 @@
+# Origin of every file that was copied, changed or ported from another project (plan §3.2).
+# `scripts/licenses.py` fails when a file under vendor/, a file that carries another project's
+# notice, or a font, picture, sound or data file has no entry here. `scripts/licenses.py --write-notices` builds THIRD_PARTY_NOTICES.md.
+version = 1
+
+[sources.pi]
+repository = "https://github.com/earendil-works/pi"
+commit = "12bc72fe59d0c859a9e7f90e0827c92397582ec8"
+license = "MIT"
+license_file = "reuse/licenses/pi.txt"
+
+[sources.oh-my-pi]
+repository = "https://github.com/can1357/oh-my-pi"
+commit = "3d15822d37f008300c4512b7f279aa3894829b45"
+license = "MIT"
+license_file = "reuse/licenses/oh-my-pi.txt"
+
+[sources.codex]
+repository = "https://github.com/openai/codex"
+commit = "aa2d599e1ebd22ade648dd5a04847d6e965a0df0"
+license = "Apache-2.0"
+license_file = "reuse/licenses/codex.txt"
+notice_file = "reuse/licenses/codex-NOTICE.txt"
+
+[sources.hermes]
+repository = "https://github.com/NousResearch/hermes-agent"
+commit = "0d1146454c1f98757ec420f14ab480c29dc8367e"
+license = "MIT"
+license_file = "reuse/licenses/hermes.txt"
+
+# [[file]]
+# source = "pi"
+# original = "packages/agent/src/agent-loop.ts"
+# path = "vendor/pi-agent/src/agent-loop.ts"
+# method = "copied" | "changed" | "ported"
+# sha256 = "..."            # of our file, so that later edits are noticed and recorded
+# changes = "What we changed, in one sentence. 'None.' for an exact copy."
+#
+# A file from an Apache-2.0 source says in its first lines "Changed from codex: ..." when its method
+# is "changed" or "ported".
+#
+# [[asset]]                 # font, icon, picture, sound, video, dataset
+# path = "apps/web/public/icons/*.svg"
+# origin = "https://..."    # or "made for this project"
+# license = "OFL-1.1"       # OFL-1.1 for fonts only
+
+[[asset]]
+path = "evals/experiments/*.csv"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
+path = "docs/assets/banner.svg"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
+path = "docs/assets/social-preview.png"
+origin = "made for this project"
+license = "MIT"
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/agent-loop.ts"
+path = "vendor/pi-agent/src/agent-loop.ts"
+method = "changed"
+sha256 = "329fa31a7b288edcf7df176c8d48e3d72a9fc89b91241fc949617fabac185795"
+changes = "Comments for a stricter compiler, and one hook that refuses a whole batch of tool calls. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/types.ts"
+path = "vendor/pi-agent/src/types.ts"
+method = "changed"
+sha256 = "0e4e04242e6ab27231a4203949b8e093370fa11e7071e30c58e41ac0f51db45f"
+changes = "No type from pi-schema, and the type of the hook that refuses a batch. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/stream-fn.ts"
+path = "vendor/pi-agent/src/stream-fn.ts"
+method = "changed"
+sha256 = "e6b6a312166a1da4f72e3e038b215a142b0610b8c6dbe8112bcde1d53d2e1079"
+changes = "Only a header with the origin."
+
+[[file]]
+source = "pi"
+original = "packages/agent/test/agent-loop.test.ts"
+path = "vendor/pi-agent/test/agent-loop.test.ts"
+method = "changed"
+sha256 = "6d5aadd8e8c215fcdfcf9ae05365263a7fda6ef4f78448bff7cb760cf920f08e"
+changes = "The schema builders come from a file of ours, and the file is not type checked. See vendor/pi-agent/CHANGES.md."
+
+[[file]]
+source = "pi"
+original = "packages/agent/src/index.ts"
+path = "vendor/pi-agent/src/index.ts"
+method = "changed"
+sha256 = "acb4bfa0557773bfc791ab71761509aa251e33e04a9437d942569b8ba8b97ead"
+changes = "Exports only the vendored files."
+
+[[file]]
+source = "pi"
+original = "packages/agent/package.json"
+path = "vendor/pi-agent/package.json"
+method = "changed"
+sha256 = "7f0142ab51d8056a6c6aa3b2cc0b0b7f4d47007a354a8927785cb213077b56e7"
+changes = "Our package name, one entry point and one dependency."
+
+[[file]]
+source = "pi"
+original = "packages/agent"
+path = "vendor/pi-agent/CHANGES.md"
+method = "changed"
+sha256 = "21f9a21dc1d570d09f0ad181ed16bb63bb682d75c4fe3b5ab91d853d4de32081"
+changes = "Written by this project: the list of the changes to the vendored files."

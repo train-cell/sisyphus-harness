@@ -1,0 +1,20 @@
+{
+  "name": "@harness/tools",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The tools of a run: six direct tools, tools that are loaded when needed, Code Mode, and the gate to the kernel in front of all of them",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts",
+    "./text": "./src/text.ts"
+  },
+  "dependencies": {
+    "@earendil-works/pi-codemode": "1.11.0",
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}

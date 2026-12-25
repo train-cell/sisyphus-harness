@@ -1,0 +1,12 @@
+{
+  "type": "HookInput",
+  "value": {
+    "event": "PreToolUse",
+    "session_id": "sess-7",
+    "tool_class": "mcp",
+    "tool_name": "mcp__GitHub__createPR",
+    "arguments": {
+      "title": "Διόρθωση ημερομηνιών"
+    }
+  }
+}

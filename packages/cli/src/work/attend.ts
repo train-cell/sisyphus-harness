@@ -1,0 +1,227 @@
+/** Works on a run that has begun, and shows it: at the terminal of a person, for a program, or for nobody but the record. */
+import { readOwn, readProject } from "@harness/importers";
+import { Cancelled } from "@harness/runtime";
+import { Person } from "../ask.ts";
+import type { Invocation } from "../command.ts";
+import { EXIT, type ExitCode, exitOfRun } from "../exit.ts";
+import { hasPerson } from "../io.ts";
+import { readModels } from "../models/settings.ts";
+import type { GoalAround } from "../review/goal.ts";
+import { EventLines } from "../show/events.ts";
+import { receiptText } from "../show/receipt.ts";
+import { secondLookText } from "../show/team.ts";
+import type { Around } from "../team/hands.ts";
+import { lead } from "../team/lead.ts";
+import { type LookOptions, oneLook } from "../team/one-look.ts";
+import { type SecondLook, secondLook } from "../team/second-look.ts";
+import { historyOf, pause } from "./again.ts";
+import { PersonsWord, type Sitting } from "./approver.ts";
+import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
+import type { Job } from "./begin.ts";
+import { hookFolders } from "./hook-places.ts";
+import { chooseModel, type KnownModel, meet } from "./provider.ts";
+import { tellOfRise } from "./rise.ts";
+import { takeoverAfter } from "./takeover.ts";
+
+type Lines = Pick<EventLines, "show" | "endText">;
+
+/** A surface that draws, such as the terminal interface. It shows the events itself and has its own way to ask. */
+export interface Stage extends Lines {
+  /** The run is there, and nothing of it has happened yet. */
+  begins(job: Job): Promise<void>;
+  /** The run has ended, and another model goes on with the task. */
+  goesOver(notice: string): Promise<void>;
+  readonly sitting: Sitting;
+}
+
+/** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
+type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
+  readonly stage?: Stage;
+  /** What a program gets beside the receipt. */
+  readonly more?: object;
+};
+
+/** Works until the task has its end. When another model takes it over, that is said, and its run follows at once. */
+export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
+  const { io, output, kernel, look, stage } = surface;
+  const system = await kernel.system();
+  const word = new PersonsWord();
+  for (let job = first; ; ) {
+    const { result, model } = await oneRun(surface, job, word);
+    await tellOfRise(system, job, output, look);
+    // Each agent of a task has asked every other model that could go on with its work.
+    const next =
+      job.team === undefined
+        ? await takeoverAfter(system, job, result.receipt, io.interrupted)
+        : null;
+    if (next === null || "why" in next || io.interrupted.aborted) {
+      if (next !== null && "why" in next)
+        output.note(look.quiet(`· nobody takes over: ${next.why}`));
+      const { receipt } = result;
+      const around = await aroundOf(surface, job, word);
+      const seen = await secondLook({
+        ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
+      });
+      return tell(surface, job.grant.run.run_id, result, seen);
+    }
+    // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
+    if (stage !== undefined) await stage.goesOver(next.notice);
+    else {
+      if (output.form === "human") output.text(receiptText(result.receipt, look));
+      output.note(look.warn(`→ ${next.notice}`));
+    }
+    await pause(next.waitMs, io.interrupted);
+    job = next.job;
+  }
+}
+
+/** What a run and every agent below it get from this surface. */
+async function aroundOf(
+  surface: Surface,
+  job: Job,
+  word: PersonsWord,
+  lines?: Lines,
+): Promise<Around> {
+  const { io, output, kernel, look, stage } = surface;
+  const { appHome } = kernel;
+  const { preference, patienceMs, reviewer, parts } = job;
+  const shown = lines ?? stage ?? new EventLines(output, look, false);
+  const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
+  return {
+    ...{ appHome, own: await readOwn(appHome), hookFolders: hookFolders(appHome) },
+    asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
+    note: (text) => output.note(look.quiet(`· ${text}`)),
+    ...(preference === undefined ? {} : { preference }),
+    ...(reviewer === undefined ? {} : { reviewer }),
+    ...(parts === undefined ? {} : { parts }),
+  };
+}
+
+/** Somebody who has not done the work says whether the rest of an end condition is met. */
+function goalOf(
+  { around, env, system, job }: Pick<LookOptions, "around" | "env" | "system"> & { job: Job },
+  worker: string,
+): GoalAround {
+  const { grant, reviewer: planner = worker, testsBefore: before } = job;
+  return {
+    ...(before === undefined ? {} : { before }),
+    async ask(step, signal) {
+      const at = { around, env, system, lead: grant.run, worker, planner };
+      const { outcome, why, answer } = await oneLook(at, step, signal);
+      if (outcome === "done") return { model: planner, text: answer };
+      return { problem: (why ?? "it did not come to its end").replaceAll("_", " ") };
+    },
+  };
+}
+
+async function oneRun(
+  surface: Surface,
+  job: Job,
+  word: PersonsWord,
+): Promise<{ readonly result: WorkResult; readonly model: KnownModel }> {
+  const { io, output, kernel, look, stage } = surface;
+  const { run } = job.grant;
+  const { run_id, contract } = run;
+  const { appHome } = kernel;
+  const system = await kernel.system();
+  await stage?.begins(job);
+
+  // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
+  const lines = stage ?? new EventLines(output, look, false);
+  const around = await aroundOf(surface, job, word, lines);
+  const { note } = around;
+  const asked = new AbortController().signal;
+  const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
+  for (const text of model.notes) note(text);
+  const setup = await readProject(contract.project.root);
+  const { own } = around;
+  for (const { path, text } of [...setup.notes, ...own.notes]) note(`${path}: ${text}`);
+  const history = await historyOf(system, contract.session_id, job.after);
+
+  const stop = new AbortController();
+  const cancel = () => stop.abort(new Cancelled("user_cancelled"));
+  if (io.interrupted.aborted) cancel();
+  io.interrupted.addEventListener("abort", cancel, { once: true });
+
+  const shown = new AbortController();
+  const following = (async () => {
+    for await (const event of system.follow(run_id, run.last_seq, { signal: shown.signal }))
+      lines.show(event);
+  })();
+  // The record is what counts. Whoever cannot see it any more is told, and the work goes on.
+  const watching = following.catch((error: unknown) => {
+    if (!shown.signal.aborted) note(`the run cannot be shown any more: ${String(error)}`);
+  });
+  let result: WorkResult;
+  try {
+    const options: WorkOptions = {
+      ...{ ...around, grant: job.grant, model, signal: stop.signal },
+      setup: job.hasServers ? setup : { ...setup, servers: [] },
+      own: job.hasServers ? own : { ...own, servers: [] },
+      goal: goalOf({ around, env: io.env, system, job }, model.name),
+      ...(history === null ? {} : { history }),
+      ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),
+      ...(job.route?.from === undefined ? {} : { from: job.route.from }),
+    };
+    const { team: given, route, planner = model.name } = job;
+    result =
+      given === undefined
+        ? await work(options)
+        : await lead({
+            ...{ work: options, env: io.env, given, planner },
+            ...(route === undefined ? {} : { route }),
+          });
+    await watching;
+  } finally {
+    shown.abort();
+    io.interrupted.removeEventListener("abort", cancel);
+  }
+  lines.endText();
+  return { result, model };
+}
+
+/** One question after the other at this terminal. Between them the keyboard belongs to the terminal, so Ctrl-C stops the run. */
+function sittingAt({ io, output }: Surface, lines: Lines): Sitting {
+  return {
+    async ask(text, signal) {
+      const person = new Person(io);
+      try {
+        lines.endText();
+        output.note(text);
+        return await person.yesToThis("Allow this once?", signal);
+      } finally {
+        person.close();
+      }
+    },
+  };
+}
+
+async function tell(
+  { output, kernel, look, io, more }: Surface,
+  run_id: string,
+  result: WorkResult,
+  seen: SecondLook | null,
+): Promise<ExitCode> {
+  const { receipt, unanswered, refused, answer } = result;
+  const run = await (await kernel.system()).call("run.get", { run_id });
+  if (output.form !== "jsonl") {
+    // For a program the answer is in the same value. A person has read it while it came.
+    const second_look = seen === null ? {} : { second_look: seen };
+    output.result({ ...receipt, answer, ...more, ...second_look }, () =>
+      receiptText(receipt, look),
+    );
+  }
+  if (seen !== null) output.note(secondLookText(seen, look));
+  if (refused !== null) output.note(look.warn(`a hook refused this: ${refused}`));
+  if (io.interrupted.aborted) return EXIT.interrupted;
+  const exit = exitOfRun(run);
+  if (unanswered > 0 && exit !== EXIT.reconcile) {
+    output.note(
+      look.warn(
+        `? ${unanswered === 1 ? "one question" : `${unanswered} questions`} of this run had no answer, so it did less than it wanted`,
+      ),
+    );
+    if (exit !== EXIT.success) return EXIT.personNeeded;
+  }
+  return exit;
+}

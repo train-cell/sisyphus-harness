@@ -1,0 +1,8 @@
+{
+  "type": "Ping",
+  "expect": {
+    "code": "ERR_JSON_SYNTAX",
+    "path": ""
+  },
+  "text": "{\"kind\":\"ping\",}"
+}

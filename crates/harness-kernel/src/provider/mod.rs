@@ -1,0 +1,336 @@
+//! Requests to a provider that need a key, or that somebody has to watch (plan §5.4 "Provider broker"). The worker of a run names a
+//! provider and gives a body. The broker checks it and adds the key, and the answer waits here, piece by piece and without a secret,
+//! until the worker takes it. A request ends with its run, with its lease, when nobody asks for it, or with the kernel.
+
+pub mod grants;
+pub mod transport;
+
+use crate::app::App;
+use crate::errors::{KernelError, Retry, short};
+use harness_ledger::{Ledger, LedgerError, runs};
+use harness_trust::secrets::broker::{Broker, ProviderRequest, Receipt, Shown};
+use harness_trust::{Code, TrustError};
+use rand::random;
+use std::collections::{BTreeMap, VecDeque};
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
+use std::thread;
+use std::time::{Duration, Instant};
+use transport::{Cord, Http};
+
+/// Requests of one run at once, and of all runs together.
+const MOST_OF_RUN: usize = 8;
+const MOST: usize = 64;
+/// Requests of one run that have ended and can still be asked about. Each of them can hold an answer that nobody has taken.
+const MOST_ENDED: usize = 16;
+/// So much of an answer waits for its worker. Then the provider waits too.
+const MOST_WAITING: usize = 4 << 20;
+/// A worker that is there asks again long before this.
+const FORGOTTEN: Duration = Duration::from_secs(60);
+/// How long the end of a request can still be asked about.
+const REMEMBERED: Duration = Duration::from_secs(120);
+
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The head of an answer: its status and the headers that a caller needs.
+pub type Head = (u16, Vec<(String, String)>);
+
+#[derive(Debug)]
+struct State {
+    head: Option<Head>,
+    is_head_told: bool,
+    data: VecDeque<u8>,
+    end: Option<(Instant, Result<Receipt, KernelError>)>,
+    asked: Instant,
+}
+
+/// One request on its way.
+#[derive(Debug)]
+pub struct Flight {
+    run_id: String,
+    lease_epoch: i64,
+    cord: Cord,
+    state: Mutex<State>,
+    changed: Condvar,
+}
+
+/// What a worker gets when it asks.
+#[derive(Debug)]
+pub struct Piece {
+    pub head: Option<Head>,
+    pub data: Vec<u8>,
+    /// The end, when nothing more will come.
+    pub end: Option<Result<Receipt, KernelError>>,
+}
+
+impl Flight {
+    fn new(run_id: &str, lease_epoch: i64, cord: Cord) -> Self {
+        Self {
+            run_id: run_id.to_owned(),
+            lease_epoch,
+            cord,
+            state: Mutex::new(State {
+                head: None,
+                is_head_told: false,
+                data: VecDeque::new(),
+                end: None,
+                asked: Instant::now(),
+            }),
+            changed: Condvar::new(),
+        }
+    }
+
+    /// Does the work of this request and keeps its end. It has one also when the work breaks down.
+    fn fly(&self, work: impl FnOnce(&Self) -> Result<Receipt, KernelError>) {
+        let place = Place(self);
+        self.finish(work(self));
+        drop(place);
+    }
+
+    /// Ends the request now. What has come so far can still be taken.
+    pub fn stop(&self) {
+        self.cord.pull();
+        self.changed.notify_all();
+    }
+
+    /// The next part of the answer. It waits until there is one, until the end, or so long.
+    pub fn take(&self, most: usize, wait: Duration) -> Piece {
+        let deadline = Instant::now() + wait;
+        let mut state = locked(&self.state);
+        loop {
+            state.asked = Instant::now();
+            let left = deadline.saturating_duration_since(Instant::now());
+            let has_news = !state.data.is_empty()
+                || state.end.is_some()
+                || (state.head.is_some() && !state.is_head_told);
+            if has_news || left.is_zero() {
+                break;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(PoisonError::into_inner)
+                .0;
+        }
+        let count = state.data.len().min(most);
+        let data: Vec<u8> = state.data.drain(..count).collect();
+        let is_all = state.data.is_empty();
+        let end = state
+            .end
+            .as_ref()
+            .filter(|_| is_all)
+            .map(|(_, end)| end.clone());
+        let head = state.head.clone();
+        state.is_head_told = head.is_some();
+        drop(state);
+        self.changed.notify_all();
+        Piece { head, data, end }
+    }
+
+    /// Keeps what came. It waits while the worker has enough to read.
+    fn put(&self, shown: Shown) -> Result<(), TrustError> {
+        let mut state = locked(&self.state);
+        match shown {
+            Shown::Head { status, headers } => state.head = Some((status, headers)),
+            Shown::Data(data) => {
+                while state.data.len() >= MOST_WAITING && !self.cord.is_pulled() {
+                    state = self
+                        .changed
+                        .wait_timeout(state, Duration::from_millis(500))
+                        .unwrap_or_else(PoisonError::into_inner)
+                        .0;
+                }
+                state.data.extend(data);
+            }
+        }
+        drop(state);
+        self.changed.notify_all();
+        if self.cord.is_pulled() {
+            return Err(TrustError::new(Code::Internal, "the request was stopped"));
+        }
+        Ok(())
+    }
+
+    fn finish(&self, end: Result<Receipt, KernelError>) {
+        locked(&self.state).end = Some((Instant::now(), end));
+        self.changed.notify_all();
+    }
+
+    fn has_ended(&self) -> bool {
+        locked(&self.state).end.is_some()
+    }
+}
+
+/// One of the few places that a run has for its requests. Whatever happens to the thread of the request, it is given back.
+struct Place<'a>(&'a Flight);
+
+impl Drop for Place<'_> {
+    fn drop(&mut self) {
+        if !self.0.has_ended() {
+            self.0.finish(Err(KernelError::internal()));
+        }
+    }
+}
+
+/// The connection broke. The same request may work a moment later, and nobody knows whether the provider has counted this one.
+fn broken(message: &str) -> KernelError {
+    KernelError {
+        retry: Retry::Safe,
+        ..KernelError::new(-32005, "ERR_PROVIDER_CONNECTION", short(message))
+    }
+}
+
+/// All requests, by their ID.
+#[derive(Debug, Default)]
+pub struct Flights(Mutex<BTreeMap<String, Arc<Flight>>>);
+
+impl Flights {
+    /// A request of this run and this lease.
+    pub fn get(
+        &self,
+        run_id: &str,
+        lease_epoch: i64,
+        request_id: &str,
+    ) -> Result<Arc<Flight>, KernelError> {
+        locked(&self.0)
+            .get(request_id)
+            .filter(|flight| flight.run_id == run_id && flight.lease_epoch == lease_epoch)
+            .map(Arc::clone)
+            .ok_or_else(|| LedgerError::NotFound("request".into()).into())
+    }
+
+    /// Sends a request on a thread of its own and gives its ID. A request that the broker refuses is refused when its answer is asked for.
+    /// `pay` gives the request, and it is asked only when there is a place: a reservation is used up by a request that can leave.
+    pub fn begin(
+        app: &Arc<App>,
+        whose: (&str, i64),
+        http: Http,
+        pay: impl FnOnce() -> Result<(Broker, ProviderRequest), KernelError>,
+    ) -> Result<String, KernelError> {
+        let flight = Arc::new(Flight::new(whose.0, whose.1, http.cord()));
+        let id = format!("req-{:032x}", random::<u128>());
+        app.flights.keep_a_place(&id, &flight)?;
+        // The place is there before the lock is given back, so nobody waits for a write of the ledger.
+        let begun = pay().and_then(|paid| Self::leave(app, &flight, http, paid));
+        if begun.is_err() {
+            locked(&app.flights.0).remove(&id);
+        }
+        begun.map(|()| id)
+    }
+
+    fn keep_a_place(&self, id: &str, flight: &Arc<Flight>) -> Result<(), KernelError> {
+        let mut all = locked(&self.0);
+        let running = || all.values().filter(|one| !one.has_ended());
+        let of_run = running().filter(|one| one.run_id == flight.run_id).count();
+        if of_run >= MOST_OF_RUN || running().count() >= MOST {
+            return Err(KernelError::paused(
+                "as many requests as the kernel allows wait for a provider now",
+            ));
+        }
+        forget_the_oldest(&mut all, &flight.run_id);
+        all.insert(id.to_owned(), Arc::clone(flight));
+        Ok(())
+    }
+
+    fn leave(
+        app: &Arc<App>,
+        flight: &Arc<Flight>,
+        http: Http,
+        (broker, request): (Broker, ProviderRequest),
+    ) -> Result<(), KernelError> {
+        let own = Arc::clone(flight);
+        let own_app = Arc::clone(app);
+        thread::Builder::new()
+            .name("provider".to_owned())
+            .spawn(move || {
+                own.fly(|own| {
+                    let sent = broker.send(&request, &http, &mut |shown| own.put(shown));
+                    let end = sent.map_err(|error| {
+                        // A refusal comes before anything is sent, and it has a code of its own.
+                        match error.code() {
+                            Code::Internal => broken(error.message()),
+                            _ => error.into(),
+                        }
+                    });
+                    crate::logs::line(&own_app.home, &line_of(request.alias.as_str(), &end));
+                    end
+                });
+            })
+            .map_err(|_| KernelError::internal())?;
+        Ok(())
+    }
+
+    /// Called again and again by the loop of the server: ends what nobody asks for any more and what outlived its run.
+    pub fn look(&self, ledger: &Ledger) {
+        let mut all = locked(&self.0);
+        all.retain(|_, flight| {
+            let state = locked(&flight.state);
+            state
+                .end
+                .as_ref()
+                .is_none_or(|(at, _)| at.elapsed() < REMEMBERED)
+        });
+        for flight in all.values().filter(|flight| !flight.has_ended()) {
+            let is_forgotten = locked(&flight.state).asked.elapsed() >= FORGOTTEN;
+            let is_over = || {
+                runs::get(ledger, &flight.run_id).is_ok_and(|run| {
+                    runs::is_terminal(run.state) || run.lease_epoch != flight.lease_epoch
+                })
+            };
+            if is_forgotten || is_over() {
+                flight.stop();
+            }
+        }
+    }
+}
+
+/// Makes room for one more request of this run.
+fn forget_the_oldest(all: &mut BTreeMap<String, Arc<Flight>>, run_id: &str) {
+    let mut ended: Vec<(Instant, String)> = all
+        .iter()
+        .filter(|(_, flight)| flight.run_id == run_id)
+        .filter_map(|(id, flight)| Some((locked(&flight.state).end.as_ref()?.0, id.clone())))
+        .collect();
+    ended.sort_unstable();
+    for (_, id) in ended.iter().rev().skip(MOST_ENDED) {
+        all.remove(id);
+    }
+}
+
+/// For the log: who was asked and how much, and nothing of what was said.
+fn line_of(alias: &str, end: &Result<Receipt, KernelError>) -> String {
+    match end {
+        Ok(receipt) => format!(
+            "provider {alias} answered status={} sent_bytes={} got_bytes={} most_micro_usd={}",
+            receipt.status, receipt.request_bytes, receipt.answer_bytes, receipt.most_micro_usd
+        ),
+        Err(error) => format!("provider {alias} gave no whole answer code={}", error.code),
+    }
+}
+
+#[cfg(test)]
+#[allow(
+    clippy::unwrap_used,
+    clippy::panic,
+    reason = "a test stops at the first surprise"
+)]
+mod tests {
+    use super::*;
+
+    /// A request without an end holds one of the few places of its run for ever, and its worker waits for nothing.
+    #[test]
+    fn a_request_whose_thread_breaks_down_has_ended() {
+        let flight = Arc::new(Flight::new(
+            "run-1",
+            1,
+            Http::with_roots("harness/0", &[]).cord(),
+        ));
+        let own = Arc::clone(&flight);
+        let thread = thread::spawn(move || own.fly(|_| panic!("a mistake in the kernel")));
+        assert!(thread.join().is_err());
+        assert!(flight.has_ended());
+        let Piece { end, .. } = flight.take(1, Duration::ZERO);
+        assert_eq!(end.unwrap().unwrap_err().code, "ERR_INTERNAL");
+    }
+}

@@ -1,0 +1,6 @@
+# Changes with no effect on any input. Each reason can be checked against the good answer.
+
+[[equivalent]]
+file = 'src/lib.rs'
+change = 'match (luhn_check_digit(body), last.to_digit(10)) { => match (luhn_check_digit(body), last.to_digit(11)) {'
+reason = "to_digit(11) reads a or A as 10 where to_digit(10) gives None. luhn_check_digit returns 0 to 9 only, so the arm (Some(check), Some(digit)) gives check == digit, which is false for 10, and the _ arm gives false for None; both are false, and every other character reads the same."

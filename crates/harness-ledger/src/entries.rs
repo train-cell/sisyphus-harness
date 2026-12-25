@@ -1,0 +1,237 @@
+//! Session entries: one row per entry, with a branch as a path of parents. The body is stored in the blob
+//! store; the ledger keeps its digest and a search row with the folded text (plan Appendix A, "Session Tree
+//! & Search", and Appendix H7).
+
+use crate::blobs;
+use crate::codec::fitting;
+use crate::entry_tree;
+use crate::error::{LedgerError, Result};
+use crate::ledger::Ledger;
+use crate::migrate::sha256_hex;
+use crate::search_text;
+use rusqlite::{OptionalExtension, Transaction, params};
+use serde::{Deserialize, Serialize};
+
+/// A new entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct NewEntry {
+    /// The ID, when the caller has one.
+    pub entry_id: Option<String>,
+    /// The session.
+    pub session_id: String,
+    /// The entry it follows. `None` starts the tree.
+    pub parent_entry_id: Option<String>,
+    /// The turn.
+    pub turn_index: i64,
+    /// A `SessionRole`.
+    pub role: String,
+    /// The text. It is hashed and indexed; the caller stores the original body first (`blobs::put_in`, in the same
+    /// transaction), and the entry then refers to it.
+    pub body: String,
+    /// The project, copied into the search row so that search can be limited to it.
+    pub project_id: Option<String>,
+}
+
+/// One stored entry.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct EntryRecord {
+    /// The entry.
+    pub entry_id: String,
+    /// The session.
+    pub session_id: String,
+    /// The entry it follows.
+    pub parent_entry_id: Option<String>,
+    /// The turn.
+    pub turn_index: i64,
+    /// The role.
+    pub role: String,
+    /// Digest of the body in the blob store.
+    pub content_sha256: String,
+    /// When it was written.
+    pub created_at: String,
+}
+
+/// Appends an entry and its search row in one transaction.
+pub fn append(ledger: &Ledger, request: &NewEntry) -> Result<EntryRecord> {
+    ledger.write(|tx| append_in(ledger, tx, request))
+}
+
+pub fn append_in(ledger: &Ledger, tx: &Transaction<'_>, request: &NewEntry) -> Result<EntryRecord> {
+    let now = ledger.now();
+    let id = request
+        .entry_id
+        .clone()
+        .unwrap_or_else(|| ledger.new_id("entry"));
+    if let Some(parent) = &request.parent_entry_id {
+        // A parent belongs to the same session. An entry of another session is as unknown as one that does not exist.
+        let is_here: bool = tx.query_row(
+            "SELECT EXISTS (SELECT 1 FROM session_entries WHERE entry_id = ?1 AND session_id = ?2)",
+            [parent, &request.session_id],
+            |row| row.get(0),
+        )?;
+        if !is_here {
+            return Err(LedgerError::NotFound(format!("entry {parent}")));
+        }
+    }
+    tx.execute(
+        "INSERT INTO session_entries (entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+        params![
+            id,
+            request.session_id,
+            request.parent_entry_id,
+            request.turn_index,
+            request.role,
+            sha256_hex(&request.body),
+            now
+        ],
+    )?;
+    insert_search_row(
+        tx,
+        &id,
+        &request.session_id,
+        request.project_id.as_deref(),
+        &request.body,
+    )?;
+    let written = fitting("SessionEntry", load(tx, &id)?)?;
+    blobs::refer(tx, "snapshot", &id, [written.content_sha256.as_str()])?;
+    Ok(written)
+}
+
+/// The path from the root to one entry, oldest first. A branch is this path.
+pub fn branch(ledger: &Ledger, leaf_entry_id: &str) -> Result<Vec<EntryRecord>> {
+    ledger.read(|connection| branch_on(connection, leaf_entry_id))
+}
+
+pub(crate) fn branch_on(
+    connection: &rusqlite::Connection,
+    leaf_entry_id: &str,
+) -> Result<Vec<EntryRecord>> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE up(entry_id, depth) AS (
+           SELECT entry_id, 0 FROM session_entries WHERE entry_id = ?1
+           UNION ALL
+           SELECT e.parent_entry_id, up.depth + 1 FROM session_entries e
+           JOIN up ON e.entry_id = up.entry_id WHERE e.parent_entry_id IS NOT NULL)
+         SELECT entry_id FROM up ORDER BY depth DESC",
+    )?;
+    let ids: Vec<String> = statement
+        .query_map([leaf_entry_id], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    if ids.is_empty() {
+        return Err(LedgerError::NotFound(format!("entry {leaf_entry_id}")));
+    }
+    ids.iter().map(|id| load_on(connection, id)).collect()
+}
+
+/// Reads one entry.
+pub fn get(ledger: &Ledger, entry_id: &str) -> Result<EntryRecord> {
+    ledger.read(|connection| load_on(connection, entry_id))
+}
+
+/// The entries of a session up to a turn, in the order they were written: a parent is always there before its child, whatever the IDs
+/// are.
+pub(crate) fn up_to(tx: &Transaction<'_>, source: &str, at_turn: i64) -> Result<Vec<EntryRecord>> {
+    let mut statement = tx.prepare(
+        "SELECT entry_id FROM session_entries WHERE session_id = ?1 AND turn_index <= ?2 ORDER BY rowid",
+    )?;
+    let ids: Vec<String> = statement
+        .query_map(params![source, at_turn], |row| row.get(0))?
+        .collect::<rusqlite::Result<_>>()?;
+    ids.iter().map(|id| load(tx, id)).collect()
+}
+
+/// Copies entries into another session, with new IDs and the parents mapped. The caller holds the transaction. Used by fork.
+pub(crate) fn copy_into(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    rows: Vec<EntryRecord>,
+    target: &str,
+) -> Result<()> {
+    let mut mapping = std::collections::HashMap::new();
+    for row in rows {
+        let new_id = ledger.new_id("entry");
+        let parent = row
+            .parent_entry_id
+            .as_ref()
+            .and_then(|old| mapping.get(old).cloned());
+        tx.execute(
+            "INSERT INTO session_entries (entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
+            params![new_id, target, parent, row.turn_index, row.role, row.content_sha256, row.created_at],
+        )?;
+        copy_search_row(tx, &row.entry_id, &new_id, target)?;
+        // The copy keeps the body by itself, also when the first session goes.
+        blobs::refer(tx, "fork", &new_id, [row.content_sha256.as_str()])?;
+        entry_tree::copied_in(tx, &row.entry_id, &new_id)?;
+        mapping.insert(row.entry_id.clone(), new_id);
+    }
+    Ok(())
+}
+
+/// The number of the search row of the entry `?1`. An entry and its search row are written under one number, because the index
+/// finds nothing by an entry without reading all of it. The slow way is there for a file whose numbers were changed.
+pub(crate) const SEARCH_ROW: &str = "coalesce(
+    (SELECT f.rowid FROM session_entries e JOIN session_fts f ON f.rowid = e.rowid WHERE e.entry_id = ?1 AND f.entry_id = ?1),
+    (SELECT rowid FROM session_fts WHERE entry_id = ?1))";
+
+/// Copies a search row with its folded body and exact terms; the project stays the same. The caller has just written the
+/// entry of the copy.
+fn copy_search_row(tx: &Transaction<'_>, from: &str, to: &str, session_id: &str) -> Result<()> {
+    tx.execute(
+        &format!(
+            "INSERT INTO session_fts (rowid, entry_id, session_id, project_id, body, exact_terms)
+             SELECT last_insert_rowid(), ?2, ?3, project_id, body, exact_terms FROM session_fts WHERE rowid = {SEARCH_ROW}"
+        ),
+        params![from, to, session_id],
+    )?;
+    Ok(())
+}
+
+/// Writes the search row of the entry that the caller has just written, under the same number.
+fn insert_search_row(
+    tx: &Transaction<'_>,
+    entry_id: &str,
+    session_id: &str,
+    project_id: Option<&str>,
+    body: &str,
+) -> Result<()> {
+    tx.execute(
+        "INSERT INTO session_fts (rowid, entry_id, session_id, project_id, body, exact_terms)
+         VALUES (last_insert_rowid(), ?1, ?2, ?3, ?4, ?5)",
+        params![
+            entry_id,
+            session_id,
+            project_id.unwrap_or(""),
+            search_text::body_text(body),
+            search_text::exact_terms(body)
+        ],
+    )?;
+    Ok(())
+}
+
+fn load(tx: &Transaction<'_>, id: &str) -> Result<EntryRecord> {
+    load_on(tx, id)
+}
+
+pub(crate) fn load_on(connection: &rusqlite::Connection, id: &str) -> Result<EntryRecord> {
+    connection
+        .query_row(
+            "SELECT entry_id, session_id, parent_entry_id, turn_index, role, content_sha256, created_at
+             FROM session_entries WHERE entry_id = ?1",
+            [id],
+            |row| {
+                Ok(EntryRecord {
+                    entry_id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    parent_entry_id: row.get(2)?,
+                    turn_index: row.get(3)?,
+                    role: row.get(4)?,
+                    content_sha256: row.get(5)?,
+                    created_at: row.get(6)?,
+                })
+            },
+        )
+        .optional()?
+        .ok_or_else(|| LedgerError::NotFound(format!("entry {id}")))
+}

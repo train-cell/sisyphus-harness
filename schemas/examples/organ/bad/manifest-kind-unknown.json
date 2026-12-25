@@ -1,0 +1,71 @@
+{
+  "type": "OrganManifest",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/kind"
+  },
+  "value": {
+    "organ_id": "org-dates-cron",
+    "owner": "owner",
+    "purpose": "Ελέγχει τα tests κάθε πρωί",
+    "kind": "plugin",
+    "ring": "ring_2b",
+    "version": "0.3.0",
+    "permissions": [
+      {
+        "permission": "fs_read",
+        "scopes": [
+          "project:proj-alpha"
+        ]
+      },
+      {
+        "permission": "cron_register",
+        "scopes": [
+          "daily"
+        ]
+      }
+    ],
+    "prompt_cost_tokens": 120,
+    "flags": [
+      "lab.memory.hybrid"
+    ],
+    "compatibility": {
+      "protocol_min": {
+        "major": 1,
+        "minor": 0
+      },
+      "protocol_max": {
+        "major": 1,
+        "minor": 3
+      }
+    },
+    "inputs": [
+      "TaskContract"
+    ],
+    "outputs": [
+      "ResultReceipt"
+    ],
+    "tests": [
+      {
+        "test_id": "t-1",
+        "description": "Δοκιμή με ελληνικό κείμενο",
+        "command": [
+          "pytest",
+          "-q"
+        ]
+      }
+    ],
+    "uninstall": [
+      "Αφαίρεση της εργασίας cron",
+      "Διαγραφή των αρχείων"
+    ],
+    "files": [
+      {
+        "path": "organs/dates-cron/organ.json",
+        "sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+        "bytes": 300,
+        "executable": false
+      }
+    ]
+  }
+}

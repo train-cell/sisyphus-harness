@@ -1,0 +1,12 @@
+{
+  "type": "ScoreParts",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "lexical": 0.5,
+    "exact_terms": 0.0,
+    "fused": 0.5
+  }
+}

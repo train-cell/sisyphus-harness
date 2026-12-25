@@ -1,0 +1,37 @@
+# Right answers of this task. Each one must pass. No arm may read this file.
+
+[[right]]
+name = "compare-with-the-due-time"
+reason = "compares now with the due time, not the elapsed time"
+
+[[right.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime, timedelta
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    due_at = last_run + timedelta(minutes=every_minutes)
+    return now >= due_at
+'''
+
+[[right]]
+name = "total-seconds"
+reason = "compares the elapsed seconds with the interval in seconds"
+
+[[right.create]]
+path = "scheduler/core.py"
+text = '''
+"""Decides which jobs are due."""
+
+from datetime import datetime
+
+
+def is_due(last_run: datetime, every_minutes: int, now: datetime) -> bool:
+    """A job is due once every_minutes have passed since its last run."""
+    elapsed = (now - last_run).total_seconds()
+    return elapsed >= every_minutes * 60
+'''

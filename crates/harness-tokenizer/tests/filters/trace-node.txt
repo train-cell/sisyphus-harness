@@ -1,0 +1,29 @@
+file:///Users/example/demo/ts/throws.mjs:3
+function main() { try { read("δεν-υπάρχει.json"); } catch (cause) { throw new Error("the settings cannot be read", { cause }); } }
+                                                                          ^
+
+Error: the settings cannot be read
+    at main (file:///Users/example/demo/ts/throws.mjs:3:75)
+    at file:///Users/example/demo/ts/throws.mjs:4:1
+    ... 5 lines matching cause stack trace ...
+    at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:184:34)
+    at node:internal/main/run_main_module:33:47 {
+  [cause]: Error: ENOENT: no such file or directory, open 'δεν-υπάρχει.json'
+      at readFileSync (node:fs:627:20)
+      at read (file:///Users/example/demo/ts/throws.mjs:2:41)
+      at main (file:///Users/example/demo/ts/throws.mjs:3:25)
+      at file:///Users/example/demo/ts/throws.mjs:4:1
+      at #evaluateSync (node:internal/modules/esm/module_job:702:24)
+      at ModuleJobSync.runSync (node:internal/modules/esm/module_job:717:43)
+      at node:internal/modules/esm/loader:383:11
+      at TracingChannel.traceSync (node:diagnostics_channel:557:14)
+      at ModuleLoader.importForEntryPoint (node:internal/modules/esm/loader:372:21)
+      at Module.executeUserEntryPoint [as runMain] (node:internal/modules/run_main:184:34) {
+    errno: -2,
+    code: 'ENOENT',
+    syscall: 'open',
+    path: 'δεν-υπάρχει.json'
+  }
+}
+
+Node.js v26.14.0

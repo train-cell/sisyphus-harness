@@ -1,0 +1,10 @@
+{
+  "type": "Message",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "seq": 1
+  }
+}

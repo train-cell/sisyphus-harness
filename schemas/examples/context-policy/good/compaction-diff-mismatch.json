@@ -1,0 +1,12 @@
+{
+  "type": "CompactionDiff",
+  "value": {
+    "all_pinned_match": false,
+    "mismatched_fields": [
+      "git_head_sha",
+      "active_constraints"
+    ],
+    "dropped_items": 3,
+    "summarized_items": 40
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "type": "CanaryState",
+  "value": {
+    "candidate_id": "cand-1",
+    "share": 0.1,
+    "started_utc": "2026-12-23T10:00:00Z",
+    "sessions_old": 12,
+    "sessions_new": 3,
+    "pilot_project_id": "proj-alpha",
+    "verdict": "undecided"
+  }
+}

@@ -1,0 +1,37 @@
+{
+  "type": "TaskContract",
+  "expect": {
+    "code": "ERR_SCHEMA_REQUIRED",
+    "path": ""
+  },
+  "value": {
+    "run_id": "run-42",
+    "session_id": "sess-7",
+    "project": {
+      "project_id": "proj-alpha",
+      "root": "/Users/example/projects/alpha",
+      "root_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "display_name": "Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο Σίσυφος 🚀 έργο "
+    },
+    "contract_revision": 1,
+    "goal": "Τι κάνει το script «backup.sh»; μόνο εξήγηση",
+    "acceptance_checks": [
+      {
+        "check_id": "chk-1",
+        "kind": "test",
+        "description": "suite passes",
+        "target": "test_dates",
+        "required": true
+      }
+    ],
+    "mode": "ask",
+    "editable_scope": [],
+    "tool_classes": [],
+    "privacy": {
+      "local_only": true,
+      "allowed_providers": []
+    },
+    "caps": {},
+    "deadline_utc": "2099-01-01T00:00:00Z"
+  }
+}

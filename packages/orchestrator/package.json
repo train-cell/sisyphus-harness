@@ -1,0 +1,21 @@
+{
+  "name": "@harness/orchestrator",
+  "version": "0.1.0",
+  "private": true,
+  "description": "How several agents do one task: who plans, who works on which part, and how the parts come together",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/context": "workspace:*",
+    "@harness/protocol": "workspace:*",
+    "@harness/router": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}

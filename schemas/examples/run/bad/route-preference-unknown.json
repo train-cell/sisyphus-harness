@@ -1,0 +1,30 @@
+{
+  "type": "RouteDecision",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/preference"
+  },
+  "value": {
+    "run_id": "run-42",
+    "step": 0,
+    "task_class": "bug_fix",
+    "eligible": [
+      {
+        "route_id": "local-small",
+        "provider_id": "local",
+        "model_id": "qwen-local",
+        "model_revision": "2026.11",
+        "local": true,
+        "estimate": {
+          "input_tokens_low": 1000,
+          "input_tokens_high": 4000,
+          "output_tokens_high": 800,
+          "cost_usd_high": null
+        }
+      }
+    ],
+    "selected": "local-small",
+    "reason": "x",
+    "preference": "cheapest"
+  }
+}

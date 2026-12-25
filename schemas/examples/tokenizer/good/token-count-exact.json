@@ -1,0 +1,10 @@
+{
+  "type": "TokenCount",
+  "value": {
+    "tokens": 500,
+    "method": "exact",
+    "upper_bound": 500,
+    "error_margin_pct": null,
+    "profile_id": "tok-qwen-2026"
+  }
+}

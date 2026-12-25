@@ -1,0 +1,15 @@
+tests/test_totals.py:8: error: Cannot find implementation or library stub for module named "totals"  [import-not-found]
+tests/test_totals.py:8: note: See https://mypy.readthedocs.io/en/stable/running_mypy.html#missing-imports
+tests/test_totals.py:12: error: Function is missing a type annotation  [no-untyped-def]
+tests/test_totals.py:16: error: Function is missing a return type annotation  [no-untyped-def]
+tests/test_totals.py:16: note: Use "-> None" if function does not return a value
+tests/test_totals.py:22: error: Function is missing a return type annotation  [no-untyped-def]
+tests/test_totals.py:22: note: Use "-> None" if function does not return a value
+tests/test_totals.py:26: error: Function is missing a return type annotation  [no-untyped-def]
+tests/test_totals.py:26: note: Use "-> None" if function does not return a value
+tests/test_totals.py:30: error: Function is missing a return type annotation  [no-untyped-def]
+tests/test_totals.py:30: note: Use "-> None" if function does not return a value
+tests/test_totals.py:35: error: Function is missing a return type annotation  [no-untyped-def]
+tests/test_totals.py:35: note: Use "-> None" if function does not return a value
+tests/test_totals.py:39: error: Function is missing a type annotation  [no-untyped-def]
+Found 8 errors in 1 file (checked 2 source files)

@@ -1,0 +1,18 @@
+{
+  "type": "ExperimentRegistration",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/max_attempts"
+  },
+  "value": {
+    "experiment_id": "e",
+    "hypothesis": "h",
+    "primary_outcome": "solved",
+    "margin": 0.02,
+    "max_attempts": 0,
+    "stopping_rule": "s",
+    "scorer_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "registered_utc": "2026-12-23T09:00:00Z",
+    "verdict": null
+  }
+}

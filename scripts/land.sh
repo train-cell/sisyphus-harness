@@ -1,0 +1,129 @@
+#!/usr/bin/env bash
+# Merge reviewed chunks or a gate (plan §19.2 step 5): scripts/land.sh M1.4 "short claim"
+# A batch names several: scripts/land.sh M4.3 "claim" M4.4 "claim". Each branch gets a merge commit of
+# its own, one after the other, and the result of all of them is checked once (docs/DECISIONS.md, D54).
+# The merge is built and fully checked in its own work folder. main moves in one single step at the
+# end, and only when everything before it passed.
+set -euo pipefail
+: "${1:?usage: scripts/land.sh CHUNK [CLAIM] [CHUNK CLAIM ...]}"
+chunks=()
+claims=()
+while [ $# -gt 0 ]; do
+  chunks+=("$1")
+  claims+=("${2:-}")
+  shift
+  [ $# -eq 0 ] || shift
+done
+names="${chunks[*]}"
+here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+main="$(dirname "$(git -C "$here" rev-parse --path-format=absolute --git-common-dir)")"
+stage="$main/.worktrees/_merge"
+trailer="${HARNESS_COMMIT_TRAILER:-}"
+
+fail() {
+  echo "land: $1; main did not move" >&2
+  exit 1
+}
+
+is_gate=""
+is_name='^(M[0-9]\.[0-9]|gate-M[0-8])$'
+for at in "${!chunks[@]}"; do
+  chunk="${chunks[$at]}"
+  [[ "$chunk" =~ $is_name ]] || fail "$chunk is not the name of a chunk or a gate"
+  # `land.sh M4.3 M4.4` would land one of them, with the name of the other as its claim.
+  [[ ! "${claims[$at]}" =~ $is_name ]] || fail "${claims[$at]} stands in the place of a claim of $chunk"
+  # A gate asks whether its chunks are done, so nothing may come after it.
+  [ -z "$is_gate" ] || fail "$is_gate must be the last one of its batch"
+  [[ "$chunk" != gate-* ]] || is_gate="$chunk"
+done
+[ -z "$(printf '%s\n' "${chunks[@]}" | sort | uniq -d)" ] || fail "one name stands there twice"
+mkdir -p "$main/.cache"
+lock="$main/.cache/land.lock"
+mkdir "$lock" 2>/dev/null || fail "another landing is running (if you are sure it is not, remove $lock)"
+trap 'rmdir "$lock"' EXIT
+
+# Cheap questions first: the check takes minutes.
+[ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main"
+[ -z "$(git -C "$main" status --porcelain)" ] || fail "main has uncommitted changes"
+for chunk in "${chunks[@]}"; do
+  folder="$main/.worktrees/$chunk"
+  if [ -d "$folder" ] && [ -n "$(git -C "$folder" status --porcelain)" ]; then
+    fail "build/$chunk has uncommitted changes"
+  fi
+  git -C "$main" cat-file -e "refs/heads/build/$chunk:docs/trace/$chunk.md" 2>/dev/null ||
+    fail "build/$chunk has no trace file"
+done
+
+# Bring the stage back to an untouched main, whatever an earlier try left behind.
+git -C "$main" worktree prune
+[ -d "$stage" ] || git -C "$main" worktree add -q --detach "$stage" main
+# The next commands delete files, so this must really be the stage and not the main checkout.
+[ "$(git -C "$stage" rev-parse --show-toplevel)" = "$stage" ] || fail "$stage is not a work folder of its own"
+git -C "$stage" reset -q --hard
+git -C "$stage" clean -ffdxq -e .cache -e node_modules -e .venv
+git -C "$stage" checkout -q --detach main
+merges=()
+for at in "${!chunks[@]}"; do
+  chunk="${chunks[$at]}" claim="${claims[$at]}" branch="build/${chunks[$at]}"
+  # Without a commit of its own a chunk would be recorded with the merge of somebody else.
+  if git -C "$stage" merge-base --is-ancestor "$branch" HEAD; then
+    fail "$branch brings nothing that is not there already"
+  fi
+  if ! git -C "$stage" merge -q --no-ff "$branch" -m "$chunk: merge reviewed work${claim:+ ($claim)}
+
+$trailer"; then
+    git -C "$stage" merge --abort
+    fail "$branch conflicts with main or with the branch before it; merge that into the branch first"
+  fi
+  merges+=("$(git -C "$stage" rev-parse --short=12 HEAD)")
+done
+# What will stand on main: a later branch may have written the last words about an earlier one.
+for chunk in "${chunks[@]}"; do
+  for key in Reviews Verified; do
+    grep -q "^$key: ." "$stage/docs/trace/$chunk.md" || fail "docs/trace/$chunk.md has no line '$key: ...'"
+  done
+done
+bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
+  tail -20 "$main/.cache/land-setup.log" >&2
+  fail "setup failed"
+}
+
+cd "$stage"
+bash scripts/check.sh --full || fail "the full check failed on the merged result"
+if [ -n "$is_gate" ]; then
+  bash scripts/no-network.sh bash scripts/check.sh --only test-rust,test-typescript,test-python ||
+    fail "the tests without a network failed"
+fi
+commit_records() {
+  git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
+  git commit -q -m "$1 §19.3: record evidence, trace and handoff
+
+$trailer"
+}
+for at in "${!chunks[@]}"; do
+  chunk="${chunks[$at]}" claim="${claims[$at]}"
+  # A gate asks whether the records of its chunks are committed. They are still only on the stage.
+  if [ "$chunk" = "$is_gate" ] && [ "$at" -gt 0 ]; then
+    commit_records "${chunks[*]:0:$at}"
+    names="$chunk"
+  fi
+  python3.12 scripts/harness_dev/record.py "$chunk" --merge "${merges[$at]}" ${claim:+--claim "$claim"} ||
+    fail "the result of $chunk could not be recorded"
+  git add "docs/trace/$chunk.md"
+done
+python3.12 scripts/trace.py || fail "the trace is not complete"
+git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
+rest="$(git status --porcelain | grep -v '^M  ' || true)"
+[ -z "$rest" ] || fail "the check left files behind: $rest"
+commit_records "$names"
+# The check took long. If somebody has left main meanwhile, the next command would move another branch.
+[ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main any more"
+git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"
+mkdir -p "$main/.cache/check"
+cp "$stage/.cache/check/last-full.json" "$main/.cache/check/last-full.json"
+if [ -n "$is_gate" ]; then
+  cp "$stage/.cache/check/last-no-network.json" "$main/.cache/check/last-no-network.json"
+fi
+for at in "${!chunks[@]}"; do
+  echo "land: ${chunks[$at]} is on main as ${merges[$at]}"
+done

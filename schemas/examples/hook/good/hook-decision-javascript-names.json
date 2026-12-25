@@ -1,0 +1,18 @@
+{
+  "type": "HookDecision",
+  "value": {
+    "action": "modify",
+    "reason": "Changed",
+    "changed_arguments": {
+      "__proto__": {
+        "isAdmin": true,
+        "λίστα": [
+          1,
+          2.5
+        ]
+      },
+      "constructor": null,
+      "toString": "κείμενο"
+    }
+  }
+}

@@ -1,0 +1,253 @@
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import type { JobWish } from "../src/service.ts";
+import { CronService } from "../src/service.ts";
+import { Lab, remind, taskText } from "./support/lab.ts";
+
+let lab: Lab;
+let service: CronService;
+let changes = 0;
+
+beforeEach(async () => {
+  // Wednesday, 10:00 in Athens.
+  lab = await Lab.open("2026-12-23T08:00:00Z");
+  changes = 0;
+  const owner = await lab.owner();
+  service = new CronService({
+    call: owner.call.bind(owner),
+    clock: lab.clock,
+    onChange: () => {
+      changes += 1;
+    },
+  });
+});
+afterEach(() => lab.close());
+
+const wish = (more: Partial<JobWish> = {}): JobWish => ({
+  name: "χάπια",
+  text: "κάθε Δευτέρα στις 9",
+  timezone: "Europe/Athens",
+  does: remind("Πάρε τα χάπια"),
+  ...more,
+});
+const refusal = async (act: () => unknown): Promise<string> => {
+  try {
+    await act();
+  } catch (error) {
+    return (error as { code: string }).code;
+  }
+  return "taken";
+};
+
+describe("a proposal", () => {
+  it("shows the next three moments, and saves nothing", async () => {
+    const proposal = service.propose(wish());
+    expect(proposal).toMatchObject({
+      schedule: "κάθε Δευτέρα στις 09:00",
+      next: ["2026-12-28 09:00", "2027-01-04 09:00", "2027-01-11 09:00"],
+      next_utc: [
+        "2026-12-28T07:00:00.000Z",
+        "2027-01-04T07:00:00.000Z",
+        "2027-01-11T07:00:00.000Z",
+      ],
+      notes: [],
+    });
+    expect(await service.list()).toEqual([]);
+    expect(changes).toBe(0);
+  });
+
+  it("says of permissions that nothing applies them yet, before the yes and in the list", async () => {
+    const asked: Partial<JobWish> = { permissions: [{ permission: "fs_read", scopes: ["docs"] }] };
+    const greek = service.propose(wish(asked));
+    const note =
+      "Τα δικαιώματα αποθηκεύονται, αλλά δεν περιορίζουν ακόμα την εργασία. Ισχύει ό,τι επιτρέπει η περιγραφή της.";
+    expect(greek.notes).toEqual([note]);
+    const job = await service.save(greek);
+    expect(job).toMatchObject({ ...asked, permissions_applied: false });
+    await service.save(service.propose(wish({ name: "pills", text: "every day at 9" })));
+    const english = service.propose(wish({ ...asked, name: "other", text: "every day at 9" }));
+    expect(english.notes).toEqual([
+      "The permissions are stored, but they do not limit the job yet. What its description allows counts.",
+    ]);
+    expect(await service.list()).toMatchObject([
+      { name: "pills", notes: [] },
+      { name: "χάπια", notes: [note] },
+    ]);
+  });
+
+  it("in English answers in English, and says what it guessed", () => {
+    const proposal = service.propose(wish({ name: "pills", text: "every evening" }));
+    expect(proposal.schedule).toBe("every day at 20:00");
+    expect(proposal.notes).toEqual(["You named no time, so I took 20:00."]);
+  });
+
+  it("takes a schedule in five fields, with names, in its stored form", () => {
+    const trigger = { kind: "cron_expression", expression: "0  9 * * MON-FRI" } as const;
+    const { text: _, ...rest } = wish();
+    const proposal = service.propose({ ...rest, trigger });
+    expect(proposal.job.trigger).toEqual({ kind: "cron_expression", expression: "0 9 * * 1-5" });
+    expect(proposal.schedule).toBe("Δευτέρα έως Παρασκευή στις 09:00");
+  });
+
+  it("shows only moments that will run, and refuses a job that never would", async () => {
+    const quiet_hours = { start_local: "22:00", end_local: "08:00" };
+    const hourly = service.propose(wish({ text: "κάθε 6 ώρες", quiet_hours }));
+    expect(hourly.next).toEqual(["2026-12-23 12:00", "2026-12-23 18:00", "2026-12-24 12:00"]);
+    expect(hourly.notes).toEqual(["Στις ώρες ησυχίας, 22:00 έως 08:00, δεν τρέχει."]);
+    const night = () => service.propose(wish({ text: "κάθε μέρα στις 3 το πρωί", quiet_hours }));
+    expect(await refusal(night)).toBe("ERR_CRON_QUIET_HOURS");
+    const timer = service.propose(wish({ text: "απόψε στις 11", quiet_hours }));
+    expect(timer.next).toEqual(["2026-12-24 08:00"]);
+    expect(timer.notes).toEqual(["Πέφτει σε ώρες ησυχίας, οπότε περιμένει ως τις 08:00."]);
+  });
+
+  it.each([
+    ["a zone that is none", { timezone: "Athens" }, "ERR_CRON_TIMEZONE"],
+    ["no schedule in the words", { text: "κάποτε" }, "ERR_CRON_PHRASE"],
+    ["no name", { name: "  " }, "ERR_CRON_NAME"],
+    ["a name of two lines", { name: "a\nb" }, "ERR_CRON_NAME"],
+    ["a long name", { name: "α".repeat(65) }, "ERR_CRON_NAME"],
+    [
+      "a task that may start jobs",
+      { does: { ...taskText("succeed"), tool_classes: ["cron"] } },
+      "ERR_CRON_BLUEPRINT",
+    ],
+    [
+      "quiet hours of no length",
+      { quiet_hours: { start_local: "09:00", end_local: "09:00" } },
+      "ERR_CRON_QUIET_HOURS",
+    ],
+  ])("refuses %s", async (_, more, code) => {
+    expect(await refusal(() => service.propose(wish(more as Partial<JobWish>)))).toBe(code);
+  });
+
+  it("refuses a timer in the past and a wish with two schedules or none", async () => {
+    const { text: _, ...rest } = wish();
+    const past = { kind: "once", at_utc: "2026-12-23T07:59:00.000Z" } as const;
+    expect(await refusal(() => service.propose({ ...rest, trigger: past }))).toBe("ERR_CRON_NEVER");
+    expect(await refusal(() => service.propose({ ...wish(), trigger: past }))).toBe(
+      "ERR_CRON_PHRASE",
+    );
+    expect(await refusal(() => service.propose(rest))).toBe("ERR_CRON_PHRASE");
+  });
+});
+
+describe("a saved job", () => {
+  it("is in the kernel as it was shown, and runs at its moment", async () => {
+    const job = await service.save(service.propose(wish({ delivery_channel: "chat-1" })));
+    expect(job).toMatchObject({
+      name: "χάπια",
+      origin_kind: "human",
+      missed_run_policy: "run_once",
+      next_run_utc: "2026-12-28T07:00:00.000Z",
+    });
+    expect(changes).toBe(1);
+    const scheduler = lab.scheduler();
+    lab.clock.set("2026-12-28T07:00:00Z");
+    await scheduler.tick();
+    await scheduler.settled();
+    expect(lab.outbox().map((message) => message.payload.text)).toEqual(["Πάρε τα χάπια"]);
+    const [entry] = await service.list();
+    expect(entry).toMatchObject({
+      schedule: "κάθε Δευτέρα στις 09:00",
+      next: "2027-01-04 09:00",
+      state: "ενεργή",
+    });
+    expect(await service.history(job.job_id)).toMatchObject([
+      { at: "2026-12-28 09:00", status: "ολοκληρώθηκε", text: "Πάρε τα χάπια" },
+    ]);
+  });
+
+  it("that a person saw too long ago has to be looked at again", async () => {
+    const proposal = service.propose(wish({ text: "σε 20 λεπτά" }));
+    const daily = service.propose(wish({ text: "κάθε μέρα στις 11" }));
+    lab.clock.advance(3 * 3_600_000);
+    expect(await refusal(() => service.save(proposal))).toBe("ERR_CRON_PROPOSAL_OLD");
+    expect(await refusal(() => service.save(daily))).toBe("ERR_CRON_PROPOSAL_OLD");
+    expect(await service.list()).toEqual([]);
+  });
+
+  it("cannot be changed between the look and the yes", async () => {
+    const proposal = service.propose(wish());
+    const trigger = { kind: "cron_expression", expression: "* * * * *" } as const;
+    const other = { ...proposal, job: { ...proposal.job, trigger } };
+    expect(await refusal(() => service.save(other))).toBe("ERR_CRON_PROPOSAL_OLD");
+    // It went through a screen in another process, and nothing of it changed.
+    await service.save(JSON.parse(JSON.stringify(proposal)));
+    expect(await service.list()).toHaveLength(1);
+  });
+
+  it("has a name of its own", async () => {
+    await service.save(service.propose(wish()));
+    const second = () => service.save(service.propose(wish({ text: "κάθε Τρίτη στις 9" })));
+    expect(await refusal(second)).toBe("ERR_COMMAND_CONFLICT");
+  });
+
+  it("can be paused and resumed, and then plans from now on", async () => {
+    const job = await service.save(service.propose(wish({ text: "κάθε μέρα στις 11" })));
+    await service.pause(job.job_id);
+    lab.clock.set("2026-12-26T12:00:00Z");
+    const scheduler = lab.scheduler();
+    await scheduler.tick();
+    expect((await service.list())[0]).toMatchObject({ state: "σε παύση", next: null });
+    const resumed = await service.resume(job.job_id);
+    expect(resumed.next_run_utc).toBe("2026-12-27T09:00:00.000Z");
+    await scheduler.tick();
+    expect(await service.history(job.job_id)).toEqual([]);
+    expect(changes).toBe(3);
+  });
+
+  it("that was a timer and is over cannot be resumed", async () => {
+    const job = await service.save(service.propose(wish({ text: "σε 20 λεπτά" })));
+    await service.pause(job.job_id);
+    lab.clock.advance(3_600_000);
+    expect(await refusal(() => service.resume(job.job_id))).toBe("ERR_CRON_NEVER");
+    expect(await refusal(() => service.resume("job-none"))).toBe("ERR_NOT_FOUND");
+  });
+});
+
+describe("an event", () => {
+  it("starts every job that waits for it, and no other", async () => {
+    const { text: _, ...rest } = wish();
+    const trigger = { kind: "event", event: "project_opened" } as const;
+    const first = await service.save(service.propose({ ...rest, trigger }));
+    await service.save(
+      service.propose({ ...rest, name: "άλλη", trigger: { kind: "event", event: "other" } }),
+    );
+    const asleep = await service.save(service.propose({ ...rest, name: "κλειστή", trigger }));
+    await service.pause(asleep.job_id);
+    expect(service.propose({ ...rest, name: "τρίτη", trigger })).toMatchObject({
+      schedule: "όταν συμβεί «project_opened»",
+      next: [],
+    });
+    expect(await service.emit("project_opened")).toEqual([first.job_id]);
+    expect(await service.emit("nobody_waits")).toEqual([]);
+    // The same happening told twice is one, and the next one is another. A paused job stays asleep for both.
+    expect(await service.emit("project_opened", "row-1")).toEqual([first.job_id]);
+    const times = async () =>
+      (await service.list()).flatMap(({ job }) => (job?.next_run_utc ? [job.job_id] : []));
+    expect(await times()).toEqual([first.job_id]);
+    expect(await refusal(() => service.emit("Not a name"))).toBe("ERR_CRON_EVENT");
+  });
+});
+
+describe("a job", () => {
+  it("cannot make, change or start jobs", async () => {
+    const owner = await lab.owner();
+    const job = await service.save(service.propose(wish()));
+    const inside = new CronService({
+      call: owner.call.bind(owner),
+      clock: lab.clock,
+      origin: "cron_run",
+    });
+    const proposal = inside.propose(wish({ name: "δεύτερη" }));
+    const acts = [
+      () => inside.save(proposal),
+      () => inside.pause(job.job_id),
+      () => inside.resume(job.job_id),
+      () => inside.runNow(job.job_id),
+      () => inside.emit("project_opened"),
+    ];
+    for (const act of acts) expect(await refusal(act)).toBe("ERR_CRON_FROM_JOB");
+    expect(await inside.list()).toHaveLength(1);
+  });
+});

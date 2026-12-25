@@ -1,0 +1,8 @@
+{
+  "type": "Flag",
+  "expect": {
+    "code": "ERR_SCHEMA_TYPE",
+    "path": ""
+  },
+  "value": "true"
+}

@@ -1,0 +1,151 @@
+/**
+ * The model of a run, from `config/models.json`. It is the one that the person has chosen, and nothing changes it on the way: when it
+ * cannot be used, the run does not begin (plan §1.4, D21).
+ */
+import type { ContractTypes } from "@harness/protocol";
+import { type ModelFacts, readFacts } from "@harness/router";
+import {
+  anthropicCompatible,
+  kernelCarrier,
+  type ModelInfo,
+  openAiCompatible,
+  type ProviderAdapter,
+  type RunGrant,
+} from "@harness/runtime";
+import { Interrupted, NotAvailable, UsageError } from "../errors.ts";
+import {
+  findModel,
+  isLoopback,
+  MODELS_FILE,
+  type ModelSettings,
+  type ModelsFile,
+  type ProviderSettings,
+} from "../models/settings.ts";
+
+/** What a model gets of which nobody has said how much it can read. Most local servers cut a longer request without a word. */
+const CAREFUL_WINDOW = 32_768;
+const CAREFUL_OUTPUT = 4_096;
+/** Requests ask for the short cache, and Anthropic takes a quarter more for what goes into it. A provider that takes nothing reports none. */
+const CACHE_WRITE = 1.25;
+
+export interface ChosenModel {
+  /** `provider/model`, as the person writes it. */
+  readonly name: string;
+  readonly provider: ProviderSettings;
+  readonly info: ModelInfo;
+  /** It works on this computer, so nothing leaves it. */
+  readonly isLocal: boolean;
+  readonly privacy: ContractTypes["PrivacyRule"];
+  /** What the person should know before the run. */
+  readonly notes: readonly string[];
+}
+
+export function chooseModel(file: ModelsFile, wanted: string | undefined): ChosenModel {
+  const name = wanted ?? file.default;
+  if (name === null) {
+    throw new UsageError(
+      "no model is chosen yet. See which ones answer here with: models find, and choose one with: models use PROVIDER/MODEL",
+    );
+  }
+  const found = findModel(file.providers, name);
+  if (found === null) {
+    const known = file.providers.flatMap(({ id, models }) =>
+      models.map((one) => `${id}/${one.id}`),
+    );
+    const list = known.length === 0 ? "none is set up" : `there are: ${known.join(", ")}`;
+    throw new UsageError(`there is no model "${name}", and ${list}`);
+  }
+  return modelOf(found, name, null);
+}
+
+export interface KnownModel extends ChosenModel {
+  readonly facts: ModelFacts;
+}
+
+/**
+ * Asks the server of the model who it is and how much it reads at once. A server can give a model a smaller window than the owner has
+ * written down, and it can hand the words on to another computer. Both hold here.
+ */
+export async function meet(model: ChosenModel, signal: AbortSignal): Promise<KnownModel> {
+  const { provider, info, name } = model;
+  const settings = provider.models.find(({ id }) => id === info.id);
+  if (settings === undefined) throw new TypeError(`${name} is not one of its provider`);
+  const place = { provider: provider.id, baseUrl: provider.base_url, modelId: info.id };
+  const facts = await readFacts(place, signal).catch((error: unknown) => {
+    // Whoever stops while the server is asked has begun nothing.
+    throw signal.aborted ? new Interrupted("nothing was begun") : error;
+  });
+  return { ...modelOf({ provider, model: settings }, name, facts), facts };
+}
+
+function modelOf(
+  { provider, model }: { provider: ProviderSettings; model: ModelSettings },
+  name: string,
+  facts: ModelFacts | null,
+): ChosenModel {
+  const { host } = new URL(provider.base_url);
+  const place = isLoopback(new URL(provider.base_url)) ? (facts?.sent_to ?? null) : host;
+  const isLocal = place === null;
+  const said = model.context_window;
+  const real = facts?.context_window ?? null;
+  const window = Math.min(said ?? real ?? CAREFUL_WINDOW, real ?? Number.POSITIVE_INFINITY);
+  const notes: string[] = [];
+  if (said === null && real === null)
+    notes.push(`nobody has said how much ${name} can read at once, so it gets ${window} tokens`);
+  if (said !== null && window < said)
+    notes.push(`the server gives ${name} ${window} tokens and not ${said}, so it gets ${window}`);
+  if (!isLocal)
+    notes.push(`${name} is not on this computer: what the run reads is sent to ${place}`);
+  if (isLoopback(new URL(provider.base_url)) && !isLocal && model.price === null)
+    notes.push(`no price is known for ${name}, so its cost cannot be limited, only its tokens`);
+  const privacy = { local_only: isLocal, allowed_providers: [provider.id] };
+  return { name, provider, info: infoOf(model, window), isLocal, privacy, notes };
+}
+
+function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
+  const { price } = model;
+  return {
+    id: model.id,
+    contextWindow,
+    maxOutputTokens: Math.min(
+      model.max_output_tokens ?? CAREFUL_OUTPUT,
+      Math.floor(contextWindow / 2),
+    ),
+    price:
+      price === null
+        ? null
+        : {
+            inputPerMtok: price.input_per_mtok,
+            cachedInputPerMtok: price.cached_input_per_mtok,
+            cacheWritePerMtok: price.input_per_mtok * CACHE_WRITE,
+            outputPerMtok: price.output_per_mtok,
+            asOf: price.as_of,
+          },
+  };
+}
+
+/** Refuses a model that cannot be asked, before a run begins with it. */
+export function mustBeUsable({ name, provider, info }: ChosenModel): void {
+  if (!isLoopback(new URL(provider.base_url)) && info.price === null)
+    throw new NotAvailable(
+      `nobody has said what ${name} costs, so no limit could hold. Write its price into ${MODELS_FILE}`,
+    );
+}
+
+/**
+ * How a run asks its model. A server on this computer without a key is asked directly. Everything else goes through the kernel: it
+ * keeps the key and the limits, and this process never sees them.
+ */
+export function adapterOf(
+  { provider, info }: ChosenModel,
+  run: { readonly appHome: string; readonly grant: RunGrant },
+): ProviderAdapter {
+  const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
+  const options = {
+    id: provider.id,
+    baseUrl: provider.base_url,
+    models: [info],
+    ...(isDirect ? {} : { carrier: kernelCarrier({ ...run, providerId: provider.id }) }),
+  };
+  return provider.dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
+}

@@ -1,0 +1,99 @@
+import { describe, expect, it } from "vitest";
+import { kindOf, languageOf, riskOf, type TASK_CLASSES } from "../../src/routes/kind.ts";
+
+const GOALS: readonly (readonly [string, (typeof TASK_CLASSES)[number]])[] = [
+  ["Why does the server start twice?", "question"],
+  ["Γιατί ξεκινάει δύο φορές ο διακομιστής;", "question"],
+  ["explain the cache", "question"],
+  ["Τι κάνει το αρχείο app.ts", "question"],
+  ["Fix the crash when the list is empty", "bug_fix"],
+  ["ΔΙΟΡΘΩΣΕ το σφάλμα στην αναζήτηση", "bug_fix"],
+  ["Η αναζήτηση δεν δουλεύει με τόνους", "bug_fix"],
+  ["The tests are failing since yesterday, look at them", "bug_fix"],
+  ["Add a dark theme", "feature"],
+  ["Πρόσθεσε σκούρο θέμα στις ρυθμίσεις", "feature"],
+  ["Rename getUser to findUser", "refactor"],
+  ["Απλοποίησε τη συνάρτηση parse", "refactor"],
+  ["Change the title to Notes", "small_edit"],
+  ["Άλλαξε τον τίτλο σε Σημειώσεις", "small_edit"],
+  ["Replace the old header in every file", "bulk"],
+  ["Άλλαξε την κεφαλίδα σε όλα τα αρχεία", "bulk"],
+  ["Review the last commit", "review"],
+  ["Έλεγξε την τελευταία αλλαγή", "review"],
+  ["Κάνε έλεγχο του κώδικα", "review"],
+  ["Γράψε μια αξιολόγηση της αλλαγής", "review"],
+  // Whoever adds a check or a log asks for new code, and a fixture is no repair.
+  ["Πρόσθεσε έλεγχο για κενό όνομα", "feature"],
+  ["Add an audit log", "feature"],
+  ["Rename the review page", "refactor"],
+  ["Add a fixture for the parser", "feature"],
+  ["Fixes needed in the parser", "bug_fix"],
+  ["Compare the two parsers", "research"],
+  ["Σύγκρινε τις δύο βιβλιοθήκες", "research"],
+  ["Can you fix the crash?", "bug_fix"],
+  ["Μπορείς να προσθέσεις σκούρο θέμα;", "feature"],
+  ["Θα μπορούσες να μου εξηγήσεις την αναζήτηση;", "question"],
+  ["Can I use this offline?", "question"],
+  ["Set x = 1;", "small_edit"],
+  ["notes", "feature"],
+  ["", "feature"],
+];
+
+describe("the kind of a goal", () => {
+  it.each(GOALS)("%s is %s", (goal, kind) => {
+    expect(kindOf(goal, true)).toBe(kind);
+    // The same letters written in the other way of Unicode are the same words.
+    expect(kindOf(goal.normalize("NFD"), true)).toBe(kind);
+  });
+
+  it("is no change when nothing may change", () => {
+    expect(kindOf("Add a dark theme", false)).toBe("research");
+    expect(kindOf("Review the plan", false)).toBe("review");
+  });
+
+  it("does not take a part of a word for the word", () => {
+    expect(kindOf("Prefix the names", true)).toBe("feature");
+    expect(riskOf("Tokenize the text", [])).toBe("low");
+    expect(riskOf("Describe the author", [])).toBe("low");
+  });
+});
+
+describe("the risk of a goal", () => {
+  it.each([
+    ["Change how passwords are stored", "high"],
+    ["Άλλαξε τον τρόπο που φυλάμε τους κωδικούς", "high"],
+    ["Move the database: write the migration", "high"],
+    ["Διόρθωσε τις πληρωμές", "high"],
+    ["Change the colour of the title", "low"],
+    ["Άλλαξε το χρώμα του τίτλου", "low"],
+  ] as const)("%s is %s", (goal, risk) => expect(riskOf(goal, [])).toBe(risk));
+
+  it("is also in the places that may change", () => {
+    expect(riskOf("Simplify this", ["src/auth/session.ts"])).toBe("high");
+    expect(riskOf("Simplify this", ["src/authors.ts", "docs"])).toBe("low");
+  });
+});
+
+describe("the language of a goal", () => {
+  it.each([
+    ["Add a dark theme", "en"],
+    ["Πρόσθεσε σκούρο θέμα", "el"],
+    ["Διόρθωσε τη συνάρτηση parseDate() στο src/dates.ts", "el"],
+    ["Κάνε rename το User class σε Person και update τα tests", "mixed"],
+    ["", "en"],
+    ["12 + 3", "en"],
+  ] as const)("of %s is %s", (goal, language) => {
+    expect(languageOf(goal)).toBe(language);
+    expect(languageOf(goal.normalize("NFD"))).toBe(language);
+  });
+
+  it("is found at once in a very long goal", () => {
+    const start = performance.now();
+    for (const goal of ["α".repeat(100_000), "a ".repeat(50_000), "; ".repeat(50_000)]) {
+      languageOf(goal);
+      kindOf(goal, true);
+      riskOf(goal, []);
+    }
+    expect(performance.now() - start).toBeLessThan(500);
+  });
+});

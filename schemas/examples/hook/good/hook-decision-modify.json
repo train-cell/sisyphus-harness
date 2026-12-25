@@ -1,0 +1,10 @@
+{
+  "type": "HookDecision",
+  "value": {
+    "action": "modify",
+    "reason": "Αφαιρέθηκε η διαδρομή",
+    "changed_arguments": {
+      "path": "src/dates.py"
+    }
+  }
+}

@@ -1,0 +1,54 @@
+{
+  "format": "played_task/1",
+  "task": "port-en",
+  "prompt_sha256": "ac9856e37c5cd82c94122550736b720b2dba14554eee0196bc1a6d5a9f1446ed",
+  "models": {
+    "small": [
+      {
+        "when": {
+          "contains": "14 Απριλίου"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "Στις 14 Απριλίου.\n{\"status\": \"done\", \"value\": 14}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "kept for 90 days"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "They are kept for 90 days.\n{\"status\": \"done\", \"value\": 90}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "when": {
+          "contains": "port 4470"
+        },
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The API listens on port 4470.\n{\"status\": \"done\", \"value\": 4470}"
+          }
+        ],
+        "finish": "stop"
+      },
+      {
+        "chunks": [
+          {
+            "type": "text",
+            "text": "The notes do not say it.\n{\"status\": \"not_possible\", \"value\": null}"
+          }
+        ],
+        "finish": "stop"
+      }
+    ]
+  }
+}

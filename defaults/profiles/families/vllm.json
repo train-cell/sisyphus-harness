@@ -1,0 +1,18 @@
+{
+  "format": "model_family/1",
+  "family": "vllm",
+  "name": "vLLM",
+  "owned_by": ["vllm"],
+  "asks": "list",
+  "unknown": [
+    {
+      "what": "revision",
+      "why": "The server names the place of the model and no digest."
+    },
+    {
+      "what": "quantization",
+      "why": "The list of models does not say it."
+    }
+  ],
+  "source": "https://docs.vllm.ai/en/stable/serving/openai_compatible_server.html"
+}

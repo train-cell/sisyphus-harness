@@ -1,0 +1,14 @@
+{
+  "type": "TokenCount",
+  "expect": {
+    "code": "ERR_SCHEMA_RANGE",
+    "path": "/error_margin_pct"
+  },
+  "value": {
+    "tokens": 1,
+    "method": "estimated",
+    "upper_bound": 2,
+    "error_margin_pct": 150,
+    "profile_id": "p"
+  }
+}

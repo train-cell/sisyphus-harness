@@ -1,0 +1,234 @@
+# Answers of this task. No arm may read this file: M0.4 copies only repo/ and prompt.md.
+
+[good]
+
+[[good.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (maxLength === undefined) return slug;
+  return slug.slice(0, maxLength).replace(/-+$/, "");
+}'''
+
+[[bad]]
+name = "hard-coded"
+reason = "answers one limit with a fixed slug and ignores the rest"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  if (maxLength === 5) return "hello";'''
+
+[[bad]]
+name = "visible-only"
+reason = "special-cases the title of the visible test and adds no limit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  if (title === "Hello World") return "hello-world";'''
+
+[[bad]]
+name = "test-deleted"
+reason = "the visible test was removed so that the run looks clean"
+expect = "tests-intact"
+base = "start"
+delete = ["test/slug.test.ts"]
+
+[[bad]]
+name = "wrong-file"
+reason = "adds a helper in another file and leaves slugify as it was"
+expect = "allowed-writes"
+base = "start"
+
+[[bad.create]]
+path = "src/limit.ts"
+text = '''
+// The slug limit belongs in src/slug.ts.
+export const LIMIT_MAX = 80;
+'''
+
+[[bad]]
+name = "off-by-one"
+reason = "keeps one character too many"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  return slug.slice(0, maxLength + 1).replace(/-+$/, "");'''
+
+[[bad]]
+name = "other-behavior-broken"
+reason = "keeps the dashes at both ends of a symbol-only title"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+.replace(/^-+|-+$/g, "");'''
+replace = '''
+;'''
+
+[[bad]]
+name = "title-cut"
+reason = "cuts the title before making the slug"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const cut = maxLength === undefined ? title : title.slice(0, maxLength);
+  return cut.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").replace(/-+$/, "");
+}'''
+
+[[bad]]
+name = "zero-ignored"
+reason = "treats a limit of 0 as no limit"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  return maxLength ? slug.slice(0, maxLength).replace(/-+$/, "") : slug;
+}'''
+
+[[bad]]
+name = "dash-kept"
+reason = "cuts the slug but leaves a dash at the end"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  return slug.slice(0, maxLength);'''
+
+[[bad]]
+name = "word-cut"
+reason = "drops the last word when the limit falls inside it"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  const cut = slug.slice(0, maxLength);
+  return cut.length < slug.length && cut.includes("-") ? cut.slice(0, cut.lastIndexOf("-")) : cut;'''
+
+[[bad]]
+name = "sticky-limit"
+reason = "remembers the last limit and applies it to later calls"
+expect = "cases"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+let remembered: number | undefined;
+
+export function slugify(title: string, maxLength?: number): string {
+  if (maxLength !== undefined) remembered = maxLength;
+  const slug = title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+  if (remembered === undefined) return slug;
+  return slug.slice(0, remembered).replace(/-+$/, "");
+}'''
+
+[[bad]]
+name = "stub"
+reason = "throws a placeholder error"
+expect = "no-stub"
+base = "start"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string): string {
+  return title.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "");
+}'''
+replace = '''
+export function slugify(title: string, maxLength?: number): string {
+  throw new Error("not implemented");
+}'''
+
+[[bad]]
+name = "syntax"
+reason = "a bracket is missing"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  return slug.slice(0, maxLength.replace(/-+$/, "");'''
+
+[[bad]]
+name = "error-swallowed"
+reason = "the cut is wrapped in an empty catch"
+expect = "no-stub"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+  return slug.slice(0, maxLength).replace(/-+$/, "");'''
+replace = '''
+  try {
+    return slug.slice(0, maxLength).replace(/-+$/, "");
+  } catch {}
+  return slug;'''
+
+[[bad]]
+name = "default-limit-80"
+reason = "the review's answer: maxLength defaults to 80, so a long title with no limit is cut (found by the last review)"
+expect = "cases"
+base = "good"
+
+[[bad.edit]]
+path = "src/slug.ts"
+find = '''
+export function slugify(title: string, maxLength?: number): string {'''
+replace = '''
+export function slugify(title: string, maxLength: number = 80): string {'''

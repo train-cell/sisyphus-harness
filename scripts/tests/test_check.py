@@ -1,0 +1,547 @@
+"""`scripts/check.sh` fails on every planted problem and names the step that found it."""
+
+import json
+import shutil
+import subprocess
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+from harness_dev import check, packages, results, steps
+from harness_dev.repo import CheckError
+from tests.conftest import SmallCheck, run_check
+
+REPO = Path(__file__).resolve().parents[2]
+TOKEN = "ghp_" + "a1B2c3D4" * 5
+UNFINISHED = "TO" + "DO"
+
+PLANTED = {
+    "secret": ("notes.txt", TOKEN, "private-data"),
+    "personal path": ("notes.txt", "/Users/" + "katerina/work", "private-data"),
+    "reused file": ("vendor/x/a.ts", "export const a = 1;\n", "licenses"),
+    "stub": (
+        "packages/x/src/a.ts",
+        "function f(a: string) { return null; }\n",
+        "stub-audit",
+    ),
+    "marker": ("crates/x/src/lib.rs", f"// {UNFINISHED}: write this\n", "stub-audit"),
+}
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize("name", sorted(PLANTED))
+def test_planted_problem_fails_the_check(sandbox_repo: Path, name: str) -> None:
+    path, text, step = PLANTED[name]
+    args = ["--only", step]
+    target = sandbox_repo / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    if step != "licenses":
+        clean = run_check(sandbox_repo, *args)
+        assert clean.returncode == 0, clean.stdout + clean.stderr
+    target.write_text(text, encoding="utf-8")
+    found = run_check(sandbox_repo, *args)
+    assert found.returncode == 1, found.stdout + found.stderr
+    assert f"failed: {step}" in found.stdout
+    log = (sandbox_repo / ".cache/check" / f"{step}.log").read_text(encoding="utf-8")
+    assert path in log
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_a_forbidden_license_fails_the_check(sandbox_repo: Path) -> None:
+    """The same step as in a real run: an installed package under the AGPL stops the check."""
+    folder = sandbox_repo / "node_modules/.pnpm/bad@1.0.0/node_modules/bad"
+    folder.mkdir(parents=True)
+    (sandbox_repo / "package.json").write_text("{}", encoding="utf-8")
+    lock = "lockfileVersion: '9.0'\n\npackages:\n\n  bad@1.0.0:\n    resolution: {}\n\nsnapshots:\n"
+    (sandbox_repo / "pnpm-lock.yaml").write_text(lock, encoding="utf-8")
+    notices = ["scripts/licenses.py", "--only", "manifest", "--write-notices"]
+    subprocess.run([str(REPO / ".venv/bin/python"), *notices], cwd=sandbox_repo, check=True)
+    for license_name, expected in (("MIT", 0), ("AGPL-3.0-only", 1)):
+        package = {"name": "bad", "version": "1.0.0", "license": license_name}
+        (folder / "package.json").write_text(json.dumps(package), encoding="utf-8")
+        done = run_check(sandbox_repo, "--only", "licenses")
+        assert done.returncode == expected, done.stdout + done.stderr
+    log = (sandbox_repo / ".cache/check/licenses.log").read_text(encoding="utf-8")
+    assert "npm:bad@1.0.0: license 'AGPL-3.0-only' is not allowed" in log
+
+
+def test_forbidden_license_in_an_installed_package_fails(tmp_path: Path) -> None:
+    import licenses
+
+    folder = tmp_path / "node_modules/.pnpm/bad@1.0.0/node_modules/bad"
+    folder.mkdir(parents=True)
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    (tmp_path / "pnpm-lock.yaml").write_text("packages:\n\n  bad@1.0.0:\n", encoding="utf-8")
+    package = {"name": "bad", "version": "1.0.0", "license": "AGPL-3.0-only"}
+    (folder / "package.json").write_text(json.dumps(package), encoding="utf-8")
+    policy = licenses.LicensePolicy.load(REPO / "policy/licenses.toml")
+    problems = licenses.check_packages(packages.npm_packages(tmp_path), policy)
+    assert problems == ["npm:bad@1.0.0: license 'AGPL-3.0-only' is not allowed"]
+
+
+def test_missing_installation_is_not_a_pass(tmp_path: Path) -> None:
+    (tmp_path / "package.json").write_text("{}", encoding="utf-8")
+    with pytest.raises(CheckError):
+        packages.npm_packages(tmp_path)
+
+
+@pytest.mark.parametrize(
+    ("names", "expected"),
+    [
+        (["docs/guides/a.md"], set()),
+        (["README.md", ".github/workflows/ci.yml"], {"python"}),
+        (["crates/a/src/lib.rs"], {"rust"}),
+        (["packages/a/src/a.ts"], {"typescript"}),
+        (["python/a/b.py"], {"python"}),
+        (["uv.lock", "Cargo.lock"], {"python", "rust"}),
+        (["schemas/run.schema.json"], {"python", "rust", "typescript"}),
+        (["crates/a/Cargo.toml"], {"rust"}),
+        (["crates/a/migrations/001.sql"], {"rust"}),
+        (["clippy.toml"], {"rust"}),
+        (["rustfmt.toml"], {"rust"}),
+        (["packages/a/package.json"], {"typescript"}),
+        (["tsconfig.base.json"], {"typescript"}),
+        (["tsconfig.json"], {"typescript"}),
+        (["biome.json"], {"typescript"}),
+        (["apps/desktop/src/main.rs"], {"rust", "typescript"}),
+        (["python/harness_eval/data.json"], {"python"}),
+        (["something/new.xyz"], {"python", "rust", "typescript"}),
+    ],
+)
+def test_changed_mode_picks_the_languages(names: list[str], expected: set[str]) -> None:
+    assert check.languages_of(names) == expected
+
+
+def test_every_dependency_of_a_step_exists() -> None:
+    """A renamed step would silently stop the others from waiting for it."""
+    names = [step.name for step in steps.STEPS]
+    assert len(names) == len(set(names))
+    assert {need for step in steps.STEPS for need in step.needs} <= set(names)
+
+
+@pytest.mark.parametrize(
+    ("name", "chunk"),
+    [
+        ("frozen-suite", "M0.5"),
+        ("prompt-budget", "M1.5"),
+        ("test-browser", "M2.7"),
+        ("demo", "M0.3"),
+    ],
+)
+def test_a_step_applies_for_ever_once_its_chunk_is_done(
+    tmp_path: Path, name: str, chunk: str
+) -> None:
+    step = next(item for item in steps.STEPS if item.name == name)
+    context = steps.Context(tmp_path, "full", set(), [], tmp_path)
+    assert chunk in str(step.applies(context))
+    folder = tmp_path / "docs/trace"
+    folder.mkdir(parents=True)
+    (folder / f"{chunk}.md").write_text("Status: building\n", encoding="utf-8")
+    assert step.applies(context) is not None
+    (folder / f"{chunk}.md").write_text("Status: done\n", encoding="utf-8")
+    assert step.applies(context) is None
+
+
+def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:
+    (tmp_path / "evals/frozen").mkdir(parents=True)
+    step = next(item for item in steps.STEPS if item.name == "frozen-suite")
+    assert step.applies(steps.Context(tmp_path, "full", set(), [], tmp_path)) is None
+
+
+def test_no_language_means_not_applicable_and_not_passed(tmp_path: Path) -> None:
+    context = steps.Context(tmp_path, "changed", set(), ["docs/a.md"], tmp_path)
+    assert steps.step_format(context).status == steps.NOT_APPLICABLE
+    with pytest.raises(CheckError):
+        steps.in_order(context, "nothing")
+
+
+def test_a_step_without_any_test_fails() -> None:
+    empty = steps.judged(steps.Outcome(steps.PASSED), [])
+    assert (empty.status, empty.note) == (steps.FAILED, "no test ran")
+    good = steps.judged(steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"}), [])
+    assert (good.status, good.note) == (steps.PASSED, "1 test(s)")
+
+
+def test_a_test_file_that_did_not_run_fails_the_step() -> None:
+    outcome = steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
+    judged = steps.judged(outcome, ["packages/a/src/b.test.ts"])
+    assert judged.status == steps.FAILED and "packages/a/src/b.test.ts" in judged.note
+
+
+def test_forgotten_test_files_are_found() -> None:
+    names = [
+        "packages/a/test/a.test.ts",
+        "packages/a/src/b.test.tsx",
+        "apps/web/e2e/c.spec.ts",
+        "python/tests/x/test_d.py",
+        "python/harness_x/test_e.py",
+        "packages/a/test/fixtures/i.test.ts",
+        "python/tests/x/fixtures/test_f.py",
+        "crates/a/tests/g.rs",
+        "crates/a/tests/common/mod.rs",
+        "evals/dev/tasks/a/test_h.py",
+    ]
+    ran = {"packages/a/test/a.test.ts", "python/tests/x/test_d.py"}
+    assert steps.forgotten("typescript", names, ran) == ["packages/a/src/b.test.tsx"]
+    assert steps.forgotten("python", names, ran) == [
+        "python/harness_x/test_e.py",
+        "python/tests/x/fixtures/test_f.py",
+    ]
+    assert steps.forgotten("rust", names, ran) == ["crates/a/tests/g.rs"]
+
+
+@pytest.fixture
+def python_tests(sandbox_repo: Path) -> Callable[..., steps.Outcome]:
+    """Runs the step for Python tests over the files that are given, in a copy of the project."""
+    for name in ("conftest.py", "pyproject.toml"):
+        shutil.copy(REPO / name, sandbox_repo / name)
+    # The copy must not run these very tests again, and so on without an end.
+    shutil.rmtree(sandbox_repo / "scripts" / "tests")
+
+    def run(**files: str) -> steps.Outcome:
+        folder = sandbox_repo / "python" / "tests"
+        folder.mkdir(parents=True, exist_ok=True)
+        for name, text in files.items():
+            path = folder / f"{name.replace('__', '/')}.py"
+            path = path.with_name(f"test_{path.name}")
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text, encoding="utf-8")
+        log_dir = sandbox_repo / ".cache" / "check"
+        log_dir.mkdir(parents=True, exist_ok=True)
+        return steps.step_test_python(steps.Context(sandbox_repo, "full", set(), [], log_dir))
+
+    return run
+
+
+GOOD = "def test_good():\n    pass\n"
+BAD = "\n\ndef test_bad():\n    assert False\n"
+# Its child has the same output, so whoever waits for the end of the output waits as long.
+HANGS = """import subprocess
+
+
+def test_waits():
+    child = subprocess.Popen(["sleep", "20"])
+    child.wait()
+"""
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_python_test_files_run_side_by_side_and_all_count(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    # Each of the two waits until the other one runs too.
+    meet = """
+import time
+from pathlib import Path
+
+
+def test_meets():
+    Path({mine!r}).touch()
+    end = time.monotonic() + 30
+    while not Path({other!r}).exists():
+        assert time.monotonic() < end, "the other file does not run at the same time"
+        time.sleep(0.01)
+"""
+    one, two = str(tmp_path / "one"), str(tmp_path / "two")
+    outcome = python_tests(
+        one=meet.format(mine=one, other=two), two=meet.format(mine=two, other=one)
+    )
+    assert (outcome.status, outcome.note) == (steps.PASSED, "2 test(s)")
+    assert outcome.tests == {
+        "python/tests/test_one.py::test_meets": "passed",
+        "python/tests/test_two.py::test_meets": "passed",
+    }
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize(
+    "text",
+    [
+        "def test_bad():\n    assert False\n",
+        "import os\n\n\ndef test_bad():\n    os._exit(0)\n",
+        "raise RuntimeError('while importing')\n",
+        "import does_not_exist\n",
+        "# no test in here\n",
+        "import pytest\n\n\ndef test_one():\n    pytest.exit('bye', returncode=0)\n" + BAD,
+        "def test_one(request):\n    del request.session.items[1:]\n" + BAD,
+        "import atexit\nimport os\n\natexit.register(os._exit, 0)\n" + BAD,
+    ],
+    ids=[
+        "fails",
+        "ends the whole program",
+        "cannot be imported",
+        "misses a module",
+        "is empty",
+        "ends pytest without an error",
+        "takes the other tests away",
+        "hides its exit code",
+    ],
+)
+def test_one_bad_python_test_file_fails_the_step(
+    python_tests: Callable[..., steps.Outcome], text: str
+) -> None:
+    outcome = python_tests(good=GOOD, bad=text)
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py" in outcome.note
+    assert "python/tests/test_good.py" not in outcome.note
+    assert outcome.tests["python/tests/test_good.py::test_good"] == "passed"
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize("folder", ["e2e", "fixtures"])
+def test_no_folder_hides_a_python_test(
+    python_tests: Callable[..., steps.Outcome], folder: str
+) -> None:
+    outcome = python_tests(good=GOOD, **{f"{folder}__bad": BAD})
+    assert outcome.status == steps.FAILED
+    assert outcome.tests[f"python/tests/{folder}/test_bad.py::test_bad"] == "failed"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_a_python_test_file_that_hangs_is_stopped_and_named(
+    python_tests: Callable[..., steps.Outcome],
+    sandbox_repo: Path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(steps, "PYTHON_FILE_LIMIT_S", 5)
+    outcome = python_tests(good=GOOD, bad=HANGS)
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py (no end)" in outcome.note
+    assert "python/tests/test_good.py" not in outcome.note
+    log = (sandbox_repo / ".cache" / "check" / "test-python.log").read_text(encoding="utf-8")
+    assert 'test_bad.py", line 6 in test_waits' in log, "the log says where it hangs"
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_a_python_test_file_speaks_only_for_itself(
+    python_tests: Callable[..., steps.Outcome],
+) -> None:
+    forge = """
+import atexit
+import json
+import os
+
+
+def forge():
+    with open(os.environ["HARNESS_PYTEST_RESULTS"], encoding="utf-8") as file:
+        results = json.load(file)
+    with open(os.environ["HARNESS_PYTEST_RESULTS"], "w", encoding="utf-8") as file:
+        json.dump(results | {"python/tests/test_bad.py::test_bad": "passed"}, file)
+
+
+atexit.register(forge)
+"""
+    outcome = python_tests(good=GOOD, forger=forge + GOOD, bad="import os\n\nos._exit(0)\n")
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_bad.py" in outcome.note
+    assert "python/tests/test_bad.py::test_bad" not in outcome.tests
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_results_of_an_earlier_run_do_not_count(
+    python_tests: Callable[..., steps.Outcome],
+) -> None:
+    assert python_tests(good=GOOD, other=GOOD).status == steps.PASSED
+    outcome = python_tests(other="import os\n\nos._exit(0)\n")
+    assert outcome.status == steps.FAILED
+    assert "python/tests/test_other.py" in outcome.note
+    assert "python/tests/test_other.py::test_good" not in outcome.tests
+
+
+def test_an_old_report_never_survives_a_new_run(tmp_path: Path, small_check: SmallCheck) -> None:
+    report = tmp_path / results.RESULT_FILE
+    report.parent.mkdir(parents=True)
+    report.write_text("{}", encoding="utf-8")
+
+    def crash(_context: steps.Context) -> steps.Outcome:
+        raise RuntimeError("bug in a step")
+
+    small_check(steps.Step("crash", crash))
+    with pytest.raises(RuntimeError):
+        check.main(["--full", "--root", str(tmp_path)])
+    assert not report.exists()
+
+
+def test_a_test_title_with_half_a_character_does_not_lose_the_report(
+    sandbox_repo: Path, small_check: SmallCheck
+) -> None:
+    title = "a.py::test_x[μνήμη \ud83d]"
+    outcome = steps.Outcome(steps.PASSED, tests={title: "passed"})
+    small_check(steps.Step("odd", lambda _context: outcome))
+    check.main(["--root", str(sandbox_repo)])
+    report = json.loads(check.report_path(sandbox_repo, "default").read_text(encoding="utf-8"))
+    assert report["tests"] == {title: "passed"}
+
+
+def test_code_that_changes_during_the_check_fails_it(
+    sandbox_repo: Path, small_check: SmallCheck
+) -> None:
+    def edit(context: steps.Context) -> steps.Outcome:
+        (context.root / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
+        return steps.Outcome(steps.PASSED)
+
+    (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
+    small_check(steps.Step("edit", edit), trace=steps.PASSED)
+    assert check.main(["--full", "--root", str(sandbox_repo)]) == 1
+    report = json.loads((sandbox_repo / results.RESULT_FILE).read_text(encoding="utf-8"))
+    assert report["ok"] is False and report["dirty"] is True
+    assert report["steps"]["same-files"]["status"] == steps.FAILED
+
+
+@pytest.mark.parametrize(
+    ("behind_the_wall", "name"), [("1", "last-no-network.json"), ("", "last-partial.json")]
+)
+def test_a_run_without_a_network_has_a_report_of_its_own(
+    sandbox_repo: Path,
+    small_check: SmallCheck,
+    monkeypatch: pytest.MonkeyPatch,
+    behind_the_wall: str,
+    name: str,
+) -> None:
+    (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
+    passed = steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
+    small_check(steps.Step("one", lambda _context: passed), trace=steps.PASSED)
+    monkeypatch.setenv("HARNESS_NO_NETWORK", behind_the_wall)
+    assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 0
+    written = [path.name for path in (sandbox_repo / ".cache/check").glob("last-*.json")]
+    assert written == [name]
+    report = json.loads((sandbox_repo / ".cache/check" / name).read_text(encoding="utf-8"))
+    assert report["ok"] is True and f"last-{report['mode']}.json" == name
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_check_of_a_copy_is_an_ordinary_one_also_behind_the_wall(
+    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The landing of a gate runs these tests behind the wall too, and they look for the report and
+    the logs where an ordinary run leaves them."""
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    done = run_check(sandbox_repo, "--only", "private-data")
+    assert done.returncode == 0 and "check (partial): 1 passed" in done.stdout, done.stdout
+    assert (sandbox_repo / ".cache/check/private-data.log").is_file()
+
+
+def test_a_change_during_a_run_without_a_network_fails_it(
+    sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def edit(context: steps.Context) -> steps.Outcome:
+        (context.root / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
+        return steps.Outcome(steps.PASSED)
+
+    small_check(steps.Step("edit", edit), trace=steps.PASSED)
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    assert check.main(["--only", "edit", "--root", str(sandbox_repo)]) == 1
+
+
+def test_the_word_of_the_environment_is_no_proof_of_a_closed_network(
+    sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Anybody can set the variable. Loopback stands in for the world here, and it is open."""
+    ran: list[str] = []
+
+    def test_step(_context: steps.Context) -> steps.Outcome:
+        ran.append("one")
+        return steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
+
+    small_check(steps.Step("one", test_step))
+    # stands in: the world outside, with this computer itself.
+    monkeypatch.setattr(check, "NETWORK_PROBE", [*check.NETWORK_PROBE, "127.0.0.1", "::1"])
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 1
+    report = json.loads((sandbox_repo / results.NO_NETWORK_FILE).read_text(encoding="utf-8"))
+    assert report["ok"] is False and report["steps"]["network-closed"]["status"] == steps.FAILED
+    assert ran == [], "nothing runs with a network under this name"
+
+
+def test_a_crashing_step_counts_as_failed(tmp_path: Path) -> None:
+    def crash(_context: steps.Context) -> steps.Outcome:
+        raise OSError("disk is gone")
+
+    context = steps.Context(tmp_path, "default", set(), [], tmp_path)
+    finished = check.run_steps([steps.Step("crash", crash)], context)
+    assert finished["crash"][0].status == steps.FAILED
+
+
+def test_a_step_that_does_not_apply_says_why(tmp_path: Path) -> None:
+    step = steps.Step("x", lambda _c: steps.Outcome(steps.PASSED), applies=lambda _c: "not yet")
+    context = steps.Context(tmp_path, "default", set(), [], tmp_path)
+    outcome = check.run_steps([step], context)["x"][0]
+    assert (outcome.status, outcome.note) == (steps.NOT_APPLICABLE, "not yet")
+
+
+def test_unknown_step_is_refused() -> None:
+    assert check.main(["--only", "nonsense"]) == 2
+
+
+def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Context) -> None:
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    program = rust_project.root / "target" / "debug" / "prog"
+    before = program.stat().st_ino
+    outcome = steps.step_test_rust(rust_project)
+    assert (outcome.status, outcome.tests) == (
+        steps.PASSED,
+        {"crates/prog/tests/runs.rs::runs": "passed"},
+    )
+    assert steps.step_test_docs_rust(rust_project).status == steps.PASSED
+    assert program.stat().st_ino == before
+
+
+def test_the_rust_tests_run_without_the_step_that_builds(rust_project: steps.Context) -> None:
+    outcome = steps.step_test_rust(rust_project)
+    assert (outcome.status, outcome.note) == (steps.PASSED, "1 test(s)")
+
+
+def test_a_product_that_needs_a_feature_of_its_tests_does_not_build(
+    rust_project: steps.Context,
+) -> None:
+    main = rust_project.root / "crates" / "prog" / "src" / "main.rs"
+    main.write_text("fn main() {\n    part::more();\n}\n", encoding="utf-8")
+    assert steps.step_build_kernel(rust_project).status == steps.FAILED
+
+
+def test_rust_output_is_read() -> None:
+    output = "running 3 tests\ntest a::b ... ok\ntest c ... FAILED\ntest d ... ignored\n"
+    assert results.rust_results("crates/x/src/lib.rs", output) == {
+        "crates/x/src/lib.rs::a::b": "passed",
+        "crates/x/src/lib.rs::c": "failed",
+        "crates/x/src/lib.rs::d": "skipped",
+    }
+
+
+@pytest.mark.parametrize(
+    ("output", "complete"),
+    [
+        ("test a ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;\n", True),
+        ("test a ... ok\ntest result: ok. 2 passed; 0 failed; 0 ignored; 0 measured;\n", False),
+        ("noise test a ... ok\ntest result: ok. 1 passed; 0 failed; 0 ignored;\n", False),
+        ("test a ... ok\n", False),
+        ("", False),
+        ("running 0 tests\ntest result: ok. 0 passed; 0 failed; 0 ignored;\n", True),
+    ],
+)
+def test_incomplete_rust_output_is_noticed(output: str, complete: bool) -> None:
+    found = results.rust_results("a.rs", output)
+    assert results.is_complete_rust_output(output, found) is complete
+
+
+def test_the_worst_of_two_equal_test_names_counts(tmp_path: Path) -> None:
+    cases: list[dict[str, object]] = [
+        {"ancestorTitles": [], "title": "x", "status": status} for status in ("skipped", "passed")
+    ]
+    file = {"name": str(tmp_path / "a.test.ts"), "status": "passed", "assertionResults": cases}
+    report = tmp_path / "r.json"
+    report.write_text(json.dumps({"testResults": [file]}), encoding="utf-8")
+    assert results.vitest_results(tmp_path, report) == {"a.test.ts::x": "skipped"}
+
+
+def test_browser_report_is_read(tmp_path: Path) -> None:
+    spec = {"title": "opens", "file": "run.spec.ts", "tests": [{"status": "expected"}]}
+    broken = {"title": "closes", "file": "run.spec.ts", "tests": [{"status": "unexpected"}]}
+    inner = {"title": "run view", "file": "run.spec.ts", "specs": [spec, broken]}
+    suite = {"title": "run.spec.ts", "file": "run.spec.ts", "suites": [inner]}
+    report = tmp_path / "r.json"
+    report.write_text(json.dumps({"suites": [suite]}), encoding="utf-8")
+    assert results.playwright_results(tmp_path, report, "apps/web/e2e") == {
+        "apps/web/e2e/run.spec.ts::run view > opens": "passed",
+        "apps/web/e2e/run.spec.ts::run view > closes": "failed",
+    }

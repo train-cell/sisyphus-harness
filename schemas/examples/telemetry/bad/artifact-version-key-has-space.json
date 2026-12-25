@@ -1,0 +1,29 @@
+{
+  "type": "TelemetryEvent",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/artifact_versions/Bad Key"
+  },
+  "value": {
+    "event_id": "ev-1",
+    "ts_utc": "2026-12-23T10:30:00Z",
+    "lineage": {
+      "origin_id": "user",
+      "root_run_id": "run-42"
+    },
+    "session_hash": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+    "model_id": "qwen-local",
+    "provider_id": "local",
+    "event_kind": "task_done",
+    "artifact_versions": {
+      "Bad Key": "1.0.0"
+    },
+    "prompt_tokens": 1200,
+    "cached_tokens": 800,
+    "completion_tokens": 300,
+    "wall_ms": 4200,
+    "metadata": {
+      "language": "el"
+    }
+  }
+}

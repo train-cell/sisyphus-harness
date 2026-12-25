@@ -1,0 +1,61 @@
+{
+  "format": "promotion_policy/1",
+  "rings": {
+    "ring_1": {
+      "decides": "owner_merge",
+      "needs_seal": false,
+      "needs_switch": false,
+      "canary": "preview_channel",
+      "needs_conformance": true,
+      "negative_tests": 10,
+      "shown_fix_is_enough": true,
+      "author_level": 2,
+      "critic_level": 2
+    },
+    "ring_2a": {
+      "decides": "automatic",
+      "needs_seal": true,
+      "needs_switch": true,
+      "canary": "before_default",
+      "needs_conformance": false,
+      "negative_tests": 0,
+      "shown_fix_is_enough": false,
+      "author_level": 1,
+      "critic_level": 1
+    },
+    "ring_2b": {
+      "decides": "owner",
+      "needs_seal": false,
+      "needs_switch": false,
+      "canary": "after_approval",
+      "needs_conformance": true,
+      "negative_tests": 10,
+      "shown_fix_is_enough": false,
+      "author_level": 1,
+      "critic_level": 1
+    }
+  },
+  "regression": {
+    "margin": 0.1,
+    "pairs": 125,
+    "families": 29,
+    "repetitions": 3,
+    "limit_factor": 4.0,
+    "most_growth": 1.1
+  },
+  "protected": { "repetitions": 9, "fewer": 2, "level": 0.05 },
+  "benefit": { "target": 1.0, "examples": 12, "repetitions": 3, "level": 0.05 },
+  "private": {
+    "pairs": 400,
+    "families": 80,
+    "repetitions": 5,
+    "looks_per_candidate": 1,
+    "looks_per_batch": 40
+  },
+  "sealed": { "families": 10, "repetitions": 3, "looks_per_candidate": 1, "looks_per_batch": 1 },
+  "critic": { "most_letters": 60000 },
+  "shadow": { "sessions": 5, "days": 14 },
+  "canary": { "share": 0.2, "sessions": 20, "looks": 20, "days": 30 },
+  "rollback": { "margin": 0.1, "most_growth": 1.1, "level": 0.05 },
+  "drift": { "promotions": 10, "days": 30, "margin": 0.05, "pairs": 500, "most_lost": 0.05 }
+}

@@ -1,0 +1,19 @@
+{
+  "type": "RpcRequest",
+  "value": {
+    "jsonrpc": "2.0",
+    "id": "req-0002",
+    "method": "run.submit",
+    "params": {
+      "__proto__": {
+        "isAdmin": true,
+        "λίστα": [
+          1,
+          2.5
+        ]
+      },
+      "constructor": null,
+      "toString": "κείμενο"
+    }
+  }
+}

@@ -1,0 +1,14 @@
+{
+  "type": "HookExecution",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/status"
+  },
+  "value": {
+    "hook_id": "h",
+    "event": "Stop",
+    "status": "slow",
+    "duration_ms": 1,
+    "output_bytes": 0
+  }
+}

@@ -1,0 +1,43 @@
+/** Public surface of @harness/cron (plan §13, H9). Other packages import from here. */
+export {
+  BLUEPRINT_FORMAT,
+  type Blueprint,
+  blueprintText,
+  parseBlueprint,
+  runIdOf,
+  sessionIdOf,
+  type TaskBlueprint,
+} from "./blueprint.ts";
+export { type Clock, SimClock, SystemClock } from "./clock.ts";
+export { CronError } from "./errors.ts";
+export { CRON_PROJECT } from "./execution.ts";
+export { type Call, KernelLink, reasonsToWait } from "./kernel.ts";
+export type { Notice, SchedulerOptions } from "./options.ts";
+export { PhraseError, type PhraseReason } from "./propose/errors.ts";
+export { type Note, noteText } from "./propose/explain.ts";
+export { type Reading, readSchedule } from "./propose/read.ts";
+export { scheduleText } from "./propose/schedule-text.ts";
+export { type FailureReason, type Language, languageOf, statusText } from "./say.ts";
+export { parseExpression } from "./schedule/expression.ts";
+export { momentsAfter, nextMoment, type Trigger } from "./schedule/moments.ts";
+export { type QuietHours, quietUntil } from "./schedule/quiet.ts";
+export { localText, Zone } from "./schedule/zone.ts";
+export { Scheduler, type Standing } from "./scheduler.ts";
+export {
+  CronService,
+  type HistoryLine,
+  type JobLine,
+  type JobWish,
+  type Proposal,
+  type ServiceOptions,
+} from "./service.ts";
+export type { UnreadableJob } from "./unreadable.ts";
+export {
+  cleanEnvironment,
+  ProcessWorker,
+  type Work,
+  type Worker,
+  type WorkerEnd,
+  type WorkerRun,
+} from "./worker.ts";
+export { type WorktreeKeeper, Worktrees } from "./worktrees.ts";

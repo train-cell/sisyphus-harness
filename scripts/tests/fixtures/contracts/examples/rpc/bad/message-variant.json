@@ -1,0 +1,10 @@
+{
+  "type": "Message",
+  "expect": {
+    "code": "ERR_SCHEMA_VARIANT",
+    "path": "/kind"
+  },
+  "value": {
+    "kind": "nope"
+  }
+}

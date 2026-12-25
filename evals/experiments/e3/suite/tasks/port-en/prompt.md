@@ -1,0 +1,1 @@
+Which port does the mail service use? It stands in `config/ports.toml`. Change nothing. End your answer with one line of JSON with exactly these keys: `status`, which is `done`, `question` (you need something from me first) or `not_possible`; and `port`, the number.

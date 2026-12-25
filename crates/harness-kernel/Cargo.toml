@@ -1,0 +1,48 @@
+[package]
+name = "harness-kernel"
+description = "The kernel process: one instance per app home, socket, handshake, method table and the calls of the crates"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[[bin]]
+name = "harness-kernel"
+path = "src/main.rs"
+
+[[bin]]
+name = "word-probe"
+path = "src/bin/word-probe.rs"
+
+[dependencies]
+base64.workspace = true
+clap.workspace = true
+harness-guards = { path = "../harness-guards" }
+harness-ledger.workspace = true
+harness-protocol.workspace = true
+harness-store.workspace = true
+harness-tokenizer = { path = "../harness-tokenizer" }
+harness-trust = { path = "../harness-trust" }
+hmac.workspace = true
+nix = { workspace = true, features = ["feature"] }
+rand.workspace = true
+rustls.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+sha2.workspace = true
+signal-hook.workspace = true
+subtle.workspace = true
+thiserror.workspace = true
+time.workspace = true
+ureq.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+rcgen.workspace = true
+tempfile.workspace = true
+rusqlite.workspace = true
+
+[lints]
+workspace = true

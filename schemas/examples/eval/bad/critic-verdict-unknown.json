@@ -1,0 +1,16 @@
+{
+  "type": "CriticReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_ENUM",
+    "path": "/verdict"
+  },
+  "value": {
+    "receipt_id": "c",
+    "candidate_id": "cand-1",
+    "verdict": "maybe",
+    "reason": "x",
+    "critic_model_id": "m",
+    "correlated_with_proposer": true,
+    "created_utc": "2026-12-23T10:12:00Z"
+  }
+}

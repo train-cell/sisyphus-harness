@@ -1,0 +1,858 @@
+{
+  "format": 1,
+  "description": "Cases that the TypeScript and the Python kernel client both run. Each step is one of: home, start_kernel, kill_kernel, setup_session, chmod, connect, calls, expect_fake_seen. A case names its server: real (the kernel binary) or fake (a scripted socket server with the given script). Expectations: ok (with an optional subset of result), error (code, outcome, retry, rpc_code). Every error is also checked for leaked tokens.",
+  "cases": [
+    {
+      "id": "fake-half-line",
+      "server": "fake",
+      "script": "half_line",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_CONNECTION_LOST",
+                  "outcome": "unknown_outcome",
+                  "retry": "safe"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-garbage-line",
+      "server": "fake",
+      "script": "garbage",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_PROTOCOL",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-two-answers-for-one-id",
+      "server": "fake",
+      "script": "two_answers",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "parallel": true,
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            },
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_PROTOCOL",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-answer-for-unknown-id",
+      "server": "fake",
+      "script": "unknown_id",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_PROTOCOL",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-slow-answer-times-out-and-the-late-answer-is-ignored",
+      "server": "fake",
+      "script": "slow_first",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "deadline_ms": 200,
+              "expect": {
+                "error": {
+                  "code": "ERR_DEADLINE",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-answer-larger-than-4-MiB",
+      "server": "fake",
+      "script": "too_large",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_ANSWER_TOO_LARGE",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-bad-answer-is-not-returned",
+      "server": "fake",
+      "script": "bad_answer",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_ANSWER_INVALID",
+                  "outcome": "answered"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-request-larger-than-4-MiB-is-not-sent",
+      "server": "fake",
+      "script": "plain",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "store.put_blob",
+              "params": {
+                "project_id": "proj-alpha",
+                "retention_class": "temporary",
+                "data_hex": "@repeat:a:4194304"
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_LINE_TOO_LARGE",
+                  "outcome": "not_sent"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "store.put_blob": 0
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-reply-too-large-is-read-as-a-blob",
+      "server": "fake",
+      "script": "reply_too_large",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "run.events",
+              "params": {
+                "run_id": "run-big",
+                "after_seq": 0
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_REPLY_TOO_LARGE",
+                  "outcome": "answered"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "method": "run.events",
+              "params": {
+                "run_id": "run-big",
+                "after_seq": 0
+              },
+              "resolve_large": "proj-alpha",
+              "expect": {
+                "ok": true,
+                "result": {
+                  "run_id": "run-big",
+                  "last_seq": 1
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-command-write-is-sent-again-with-its-command-id",
+      "server": "fake",
+      "script": "drop_once_write",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "ideas.add",
+              "params": {
+                "source_url": "https://example.com/x",
+                "summary": "s"
+              },
+              "expect": {
+                "ok": true
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "ideas.add": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-command-write-is-sent-again-until-the-deadline",
+      "server": "fake",
+      "script": "drop_write",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "ideas.add",
+              "params": {
+                "source_url": "https://example.com/x",
+                "summary": "s"
+              },
+              "deadline_ms": 300,
+              "expect": {
+                "error": {
+                  "code": ["ERR_CONNECTION_LOST", "ERR_DEADLINE"],
+                  "outcome": "unknown_outcome",
+                  "retry": "safe"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen_at_least": {
+            "ideas.add": 2
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-not-safe-write-is-never-repeated-by-the-client",
+      "server": "fake",
+      "script": "drop_shutdown",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.shutdown",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_CONNECTION_LOST",
+                  "outcome": "unknown_outcome",
+                  "retry": "never"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "kernel.shutdown": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-connection-with-wrong-token-is-refused",
+      "server": "fake",
+      "script": "plain",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner",
+            "token": "wrong",
+            "expect": {
+              "error": {
+                "code": "ERR_UNAUTHENTICATED",
+                "outcome": "answered",
+                "rpc_code": -32001
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "real-200-calls-at-once-all-answered",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {}
+        },
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "parallel": true,
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "repeat": 200,
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-greek-goal-is-stored-and-read-back-as-written",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {}
+        },
+        {
+          "setup_session": {
+            "session_id": "sess-7",
+            "project_id": "proj-alpha"
+          }
+        },
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "run.submit",
+              "params": {
+                "command_id": "cmd-greek",
+                "contract": "@contract:run-greek"
+              },
+              "expect": {
+                "ok": true,
+                "result": {
+                  "run": {
+                    "run_id": "run-greek",
+                    "state": "accepted"
+                  }
+                }
+              }
+            },
+            {
+              "method": "run.get",
+              "params": {
+                "run_id": "run-greek"
+              },
+              "expect": {
+                "ok": true,
+                "result": {
+                  "contract": {
+                    "goal": "Σίσυφος: διόρθωσε το τεστ για τις ημερομηνίες"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-repeated-command-returns-the-same-receipt",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {}
+        },
+        {
+          "setup_session": {
+            "session_id": "sess-7",
+            "project_id": "proj-alpha"
+          }
+        },
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "run.submit",
+              "params": {
+                "command_id": "cmd-repeat",
+                "contract": "@contract:run-repeat"
+              },
+              "expect": {
+                "ok": true,
+                "result": {
+                  "run": {
+                    "run_id": "run-repeat"
+                  }
+                }
+              }
+            },
+            {
+              "method": "run.submit",
+              "params": {
+                "command_id": "cmd-repeat",
+                "contract": "@contract:run-repeat"
+              },
+              "expect": {
+                "ok": true,
+                "result": {
+                  "run": {
+                    "run_id": "run-repeat",
+                    "state": "accepted"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-kill-mid-call-then-same-command-id-after-restart",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {
+            "fault": "kernel.reply.before_send:4"
+          }
+        },
+        {
+          "setup_session": {
+            "session_id": "sess-7",
+            "project_id": "proj-alpha"
+          }
+        },
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "run.submit",
+              "params": {
+                "command_id": "cmd-kill",
+                "contract": "@contract:run-kill"
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_KERNEL_NOT_RUNNING",
+                  "outcome": "unknown_outcome",
+                  "retry": "safe"
+                }
+              },
+              "deadline_ms": 400
+            }
+          ]
+        },
+        {
+          "start_kernel": {}
+        },
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "run.submit",
+              "params": {
+                "command_id": "cmd-kill",
+                "contract": "@contract:run-kill"
+              },
+              "expect": {
+                "ok": true,
+                "result": {
+                  "run": {
+                    "run_id": "run-kill"
+                  }
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "real-wrong-token-is-refused-at-the-handshake",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {}
+        },
+        {
+          "connect": {
+            "as": "owner",
+            "token": "wrong",
+            "expect": {
+              "error": {
+                "code": "ERR_UNAUTHENTICATED",
+                "outcome": "answered",
+                "rpc_code": -32001
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "real-token-file-with-mode-0644-is-not-read",
+      "server": "real",
+      "steps": [
+        {
+          "start_kernel": {}
+        },
+        {
+          "chmod": {
+            "file": "owner.token",
+            "mode": "0644"
+          }
+        },
+        {
+          "connect": {
+            "as": "owner",
+            "expect": {
+              "error": {
+                "code": "ERR_TOKEN_FILE",
+                "outcome": "not_sent"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "real-socket-path-longer-than-the-system-allows-is-refused",
+      "server": "real",
+      "steps": [
+        {
+          "home": "long"
+        },
+        {
+          "connect": {
+            "as": "owner",
+            "expect": {
+              "error": {
+                "code": "ERR_SOCKET_PATH",
+                "outcome": "not_sent"
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-stale-lease-stops-the-client",
+      "server": "fake",
+      "script": "stale_lease",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_STALE_LEASE",
+                  "outcome": "unknown_outcome"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "error": {
+                  "code": "ERR_STALE_LEASE",
+                  "outcome": "not_sent"
+                }
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "fake-needs-review-is-typed-and-never-repeated",
+      "server": "fake",
+      "script": "needs_review",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "store.put_blob",
+              "params": {
+                "project_id": "proj-alpha",
+                "retention_class": "temporary",
+                "data_hex": "00ff"
+              },
+              "expect": {
+                "error": {
+                  "code": "ERR_NEEDS_REVIEW",
+                  "outcome": "answered",
+                  "retry": "never"
+                }
+              }
+            }
+          ]
+        },
+        {
+          "expect_fake_seen": {
+            "store.put_blob": 1
+          }
+        }
+      ]
+    },
+    {
+      "id": "fake-run-token-connects-as-a-worker",
+      "server": "fake",
+      "script": "plain",
+      "steps": [
+        {
+          "connect": {
+            "as": "owner",
+            "token": "v1.7b7d.0000000000000000000000000000000000000000000000000000000000000000"
+          }
+        },
+        {
+          "calls": [
+            {
+              "method": "kernel.ping",
+              "params": {},
+              "expect": {
+                "ok": true,
+                "result": {
+                  "pong": true
+                }
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "contract_template": {
+    "run_id": "run-template",
+    "session_id": "sess-7",
+    "project": {
+      "project_id": "proj-alpha",
+      "root": "/Users/example/projects/alpha",
+      "root_sha256": "9f86d081884c7d659a2feaa0c55ad015a3bf4f1b2b0b822cd15d6c15b0f00a08",
+      "display_name": "Σίσυφος έργο"
+    },
+    "base_revision": "0123456789abcdef0123456789abcdef01234567",
+    "contract_revision": 1,
+    "goal": "template goal",
+    "acceptance_checks": [
+      {
+        "check_id": "chk-1",
+        "kind": "test",
+        "description": "suite passes",
+        "target": "test_dates",
+        "required": true
+      }
+    ],
+    "mode": "worktree",
+    "editable_scope": [],
+    "tool_classes": ["read"],
+    "privacy": {
+      "local_only": true,
+      "allowed_providers": []
+    },
+    "caps": {},
+    "deadline_utc": "2099-01-01T00:00:00Z"
+  },
+  "contracts": {
+    "run-drop": {
+      "run_id": "run-drop",
+      "goal": "Drop this write"
+    },
+    "run-greek": {
+      "run_id": "run-greek",
+      "goal": "Σίσυφος: διόρθωσε το τεστ για τις ημερομηνίες"
+    },
+    "run-repeat": {
+      "run_id": "run-repeat",
+      "goal": "Repeat the same command"
+    },
+    "run-kill": {
+      "run_id": "run-kill",
+      "goal": "Kill the kernel during this call"
+    }
+  }
+}

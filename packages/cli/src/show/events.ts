@@ -1,0 +1,152 @@
+/** The events of a run as lines for a person, one after the other. The same events go out as JSON with `--jsonl`. */
+import type { ContractTypes, JsonValue } from "@harness/protocol";
+import { oneLine, visible } from "@harness/tools/text";
+import type { Output } from "../output.ts";
+import { duration, fit, hung, type Look } from "./look.ts";
+import { checkLine } from "./receipt.ts";
+import { reviewLine } from "./reviewed.ts";
+import { boardLine } from "./team.ts";
+
+export type RunEvent = ContractTypes["RunEvent"];
+type Payload = { readonly [name: string]: JsonValue | undefined };
+
+export class EventLines {
+  readonly #output: Output;
+  readonly #look: Look;
+  readonly #saysTakeover: boolean;
+  /** Text of the model is being written, and its line has no end yet. */
+  #isInText = false;
+
+  /** `saysTakeover` is false for whoever has said already that another model takes the task over. */
+  constructor(output: Output, look: Look, saysTakeover = true) {
+    this.#output = output;
+    this.#look = look;
+    this.#saysTakeover = saysTakeover;
+  }
+
+  show(event: RunEvent): void {
+    this.#output.event(event);
+    if (this.#output.form !== "human") return;
+    const payload = event.payload as Payload;
+    if (event.event_type === "token_delta") {
+      const text = visible(textOf(payload.text));
+      if (text === "") return;
+      this.#isInText = !text.endsWith("\n");
+      this.#output.piece(text);
+      return;
+    }
+    const line = this.#lineOf(event.event_type, payload);
+    if (line === null) return;
+    this.endText();
+    this.#output.text(line);
+  }
+
+  /** Ends the line of the model's text, if it is open. */
+  endText(): void {
+    if (this.#isInText) this.#output.piece("\n");
+    this.#isInText = false;
+  }
+
+  #lineOf(type: RunEvent["event_type"], payload: Payload): string | null {
+    const { width, bad, warn, quiet } = this.#look;
+    switch (type) {
+      case "tool_start":
+        return fit(`· ${textOf(payload.summary) || textOf(payload.tool)}`, width);
+      case "tool_result": {
+        if (payload.ok === true) return null;
+        return bad(fit(`✗ ${textOf(payload.tool)}: ${textOf(payload.code) || "failed"}`, width));
+      }
+      case "diff_preview":
+        return visible(textOf(payload.text) || textOf(payload.diff)) || null;
+      case "approval_needed":
+        return warn(fit(`? an approval is needed: ${textOf(payload.summary)}`, width));
+      case "status":
+        return this.#statusLine(payload);
+      case "done":
+      case "error": {
+        // The receipt comes after this one, and it says how the run ended.
+        if (textOf(payload.terminal_state) !== "") return null;
+        return bad(fit(`✗ ${textOf(payload.message) || "error"}`, width));
+      }
+      default:
+        return quiet(`· ${oneLine(type, 40)}`);
+    }
+  }
+
+  #statusLine(payload: Payload): string | null {
+    const { width, good, bad, warn, quiet } = this.#look;
+    switch (payload.phase) {
+      case "resumed":
+        return quiet("· the run goes on");
+      case "retry": {
+        const rule = textOf(payload.rule);
+        if (rule !== "")
+          return warn(fit(`· the answer was stopped for the rule ${rule}, once more`, width));
+        const wait = typeof payload.wait_ms === "number" ? ` in ${duration(payload.wait_ms)}` : "";
+        const why = textOf(payload.reason).replaceAll("_", " ");
+        return warn(fit(`· the answer did not come through (${why}), once more${wait}`, width));
+      }
+      case "takeover":
+        return this.#saysTakeover ? warn(fit(`→ ${textOf(payload.notice)}`, width)) : null;
+      case "board": {
+        const line = boardLine(payload);
+        if (line === null) return null;
+        const paint = { quiet, good, warn }[line.tone];
+        // Why something did not work out is read to its end.
+        return paint(
+          line.tone === "warn" ? hung(`· ${line.text}`, width) : fit(`· ${line.text}`, width),
+        );
+      }
+      case "review": {
+        const line = reviewLine(payload);
+        if (line === null) return null;
+        return { quiet, warn }[line.tone](hung(`· ${line.text}`, width));
+      }
+      case "no_budget":
+        return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));
+      case "answer":
+        return typeof payload.refused === "string"
+          ? warn(fit(`· the answer was refused: ${payload.refused}`, width))
+          : null;
+      case "filter_asked": {
+        const { filter, asked } = payload;
+        const what = `the short output of ${textOf(filter)} was not enough, ${asked} times`;
+        return quiet(fit(`· ${what}`, width));
+      }
+      case "check": {
+        const [check_id, outcome] = [textOf(payload.check_id), textOf(payload.outcome)];
+        const text = checkLine({ check_id, outcome, detail: textOf(payload.detail) }, width);
+        if (outcome === "passed") return good(text);
+        return (payload.required === true ? bad : quiet)(text);
+      }
+      default:
+        return this.#stateLine(payload);
+    }
+  }
+
+  /** States in which somebody has to do something. */
+  #stateLine(payload: Payload): string | null {
+    const { warn } = this.#look;
+    switch (payload.state) {
+      case "waiting_approval":
+        return warn("? the run waits for an approval");
+      case "waiting_input":
+        return warn("? the run waits for an answer");
+      case "paused":
+        return warn("‖ the run is paused");
+      case "reconciling":
+        return warn("! nobody knows what became of a change. The run looks at it first");
+      default:
+        return null;
+    }
+  }
+}
+
+/** The kernel names the limit. A person has to know where it stands, when the kernel has not said it already. */
+export const limitText = (limit: string): string =>
+  /^(?:run|child)\b/.test(limit) || limit.includes("config/limits.json")
+    ? limit
+    : `${limit}. What you allow stands in config/limits.json`;
+
+export const textOf = (value: JsonValue | undefined): string =>
+  typeof value === "string" ? value : "";

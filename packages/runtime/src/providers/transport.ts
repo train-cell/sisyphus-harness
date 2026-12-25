@@ -1,0 +1,122 @@
+/**
+ * The one way out to a provider. The vendor SDKs read a dozen environment variables, and some of them end up in a
+ * request: extra headers, an organization, a base URL, a key. So the SDKs get no key and none of their headers is
+ * sent. This `fetch` writes every header itself, sends only to the configured endpoint, and asks the broker for the key.
+ */
+import { isIPv4 } from "node:net";
+import { BRAND } from "@harness/protocol";
+import { RuntimeError } from "../errors.ts";
+import type { CredentialBroker } from "./credentials.ts";
+
+export type FetchFunction = typeof globalThis.fetch;
+
+/** Given to the SDKs, which refuse to work without a key. It is never sent. */
+export const NO_KEY = "no-key";
+
+/** A request for somebody who has the key and the address: a path below the address, and the body as text. */
+export interface Carried {
+  readonly path: string;
+  /** Null for a list of models. */
+  readonly body: string | null;
+  /** The name of the reservation that pays for it. */
+  readonly chargeId: string;
+  readonly signal: AbortSignal | undefined;
+}
+
+export type Carrier = (request: Carried) => Promise<Response>;
+
+/** `fetch` for one endpoint. Each request says which reservation pays for it. */
+export type PaidFetch = (
+  input: Parameters<FetchFunction>[0],
+  init: Parameters<FetchFunction>[1],
+  chargeId: string | null,
+) => Promise<Response>;
+
+export interface TransportOptions {
+  readonly providerId: string;
+  readonly baseUrl: string;
+  /** Headers of the dialect, for example its version. Fixed text, never a secret. */
+  readonly dialectHeaders: Readonly<Record<string, string>>;
+  readonly broker?: CredentialBroker;
+  /** Takes every request in the place of `fetch`. Then this process has no key, no header and no connection to the provider. */
+  readonly carrier?: Carrier;
+  /** The real fetch, or one that a test watches. */
+  readonly fetch?: FetchFunction;
+}
+
+/** True for an address that never leaves this computer. */
+export function isLoopback(hostname: string): boolean {
+  const host = hostname.replace(/^\[|\]$/g, "").toLowerCase();
+  return host === "localhost" || host === "::1" || (isIPv4(host) && host.startsWith("127."));
+}
+
+/** The endpoint as a URL. Plain HTTP is only for this computer, and a URL never holds a password. */
+export function endpointUrl(baseUrl: string): URL {
+  let url: URL;
+  try {
+    url = new URL(baseUrl);
+  } catch {
+    throw new RuntimeError("ERR_ENDPOINT", "the base URL of the provider is not a URL");
+  }
+  if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "") {
+    throw new RuntimeError("ERR_ENDPOINT", "a base URL has no user, no query and no fragment");
+  }
+  if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url.hostname))) {
+    throw new RuntimeError("ERR_ENDPOINT", "an endpoint outside this computer needs https");
+  }
+  return url;
+}
+
+export function guardedFetch(options: TransportOptions): PaidFetch {
+  const base = endpointUrl(options.baseUrl);
+  const folder = base.pathname.endsWith("/") ? base.pathname : `${base.pathname}/`;
+  const send = options.fetch ?? globalThis.fetch;
+  return async (input, init, chargeId) => {
+    const url = new URL(input instanceof Request ? input.url : input);
+    if (url.origin !== base.origin || !url.pathname.startsWith(folder)) {
+      throw new RuntimeError("ERR_ENDPOINT", "a request left the configured endpoint");
+    }
+    if (options.carrier !== undefined) {
+      const body = init?.body ?? null;
+      // The SDK of Anthropic adds this for its own list of trials. Without the header that names one, which is never sent, it says nothing.
+      const isPlain = url.search === "" || url.search === "?beta=true";
+      if (!isPlain || (body !== null && typeof body !== "string"))
+        throw new RuntimeError("ERR_ENDPOINT", "this request cannot go through the kernel");
+      if (chargeId === null)
+        throw new RuntimeError("ERR_NOT_RESERVED", "no budget was taken for this request");
+      const path = url.pathname.slice(folder.length);
+      return options.carrier({ path, body, chargeId, signal: init?.signal ?? undefined });
+    }
+    const headers = new Headers({
+      accept: "application/json",
+      "user-agent": BRAND.command,
+      ...options.dialectHeaders,
+    });
+    if (init?.body !== undefined && init.body !== null) {
+      headers.set("content-type", "application/json");
+    }
+    const credential =
+      (await options.broker?.credentialFor({
+        providerId: options.providerId,
+        origin: base.origin,
+      })) ?? null;
+    if (credential !== null) {
+      const value = credential.secret.reveal();
+      if (credential.scheme === "bearer") headers.set("authorization", `Bearer ${value}`);
+      else headers.set("x-api-key", value);
+    } else if (!isLoopback(base.hostname)) {
+      throw new RuntimeError(
+        "ERR_CREDENTIAL_MISSING",
+        `there is no credential for the provider ${options.providerId}`,
+      );
+    }
+    return send(url, {
+      method: init?.method ?? "GET",
+      headers,
+      body: init?.body ?? null,
+      signal: init?.signal ?? null,
+      // A redirect would carry the conversation, and with some clients the key, to another address.
+      redirect: "error",
+    });
+  };
+}

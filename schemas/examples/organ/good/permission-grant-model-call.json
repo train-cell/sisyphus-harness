@@ -1,0 +1,9 @@
+{
+  "type": "PermissionGrant",
+  "value": {
+    "permission": "model_call",
+    "scopes": [
+      "local-only"
+    ]
+  }
+}

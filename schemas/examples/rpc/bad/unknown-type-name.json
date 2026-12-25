@@ -1,0 +1,8 @@
+{
+  "type": "RpcRequestt",
+  "expect": {
+    "code": "ERR_UNKNOWN_TYPE",
+    "path": ""
+  },
+  "value": {}
+}

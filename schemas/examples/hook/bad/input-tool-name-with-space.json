@@ -1,0 +1,13 @@
+{
+  "type": "HookInput",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/tool_name"
+  },
+  "value": {
+    "event": "PreToolUse",
+    "session_id": "sess-7",
+    "tool_name": "Web Search",
+    "arguments": {}
+  }
+}

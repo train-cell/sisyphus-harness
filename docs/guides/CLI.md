@@ -1,0 +1,893 @@
+# The command line (`sisyphus`)
+
+How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
+`packages/cli/src/bin.ts`. It needs Node 26, the packages (`scripts/setup.sh`) and the built kernel (`cargo build --locked --workspace`
+after `source scripts/env.sh`). `packages/cli/test/guide.test.ts` reads this
+guide: every command, option, exit code and example in it is checked against the program.
+
+Each command explains itself with `--help`.
+
+## The first ten minutes
+
+```bash
+sisyphus doctor                     # what works here, what is missing, and the next step
+sisyphus demo --offline             # a whole task on made-up projects, without a model, an account or a network
+sisyphus models find                # ask this computer for model servers
+sisyphus models use ollama/NAME     # choose one of them
+sisyphus run --mode plan "Explain what this project does"
+sisyphus run "Fix the failing test in src/dates"
+```
+
+`run` works in the folder that you are in, or in `--project DIR`. The first words of the program answer four questions: which project
+and branch, what the run may do, what it is doing, and what proves the result.
+
+## Commands
+
+| Command | What it does |
+|---|---|
+| `tui` | the interface in this terminal. `sisyphus` without a command opens it too |
+| `run GOAL...` | does a task. With `-` the goal comes from standard input |
+| `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
+| `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
+| `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
+| `gateway tokens` | which programs have one |
+| `gateway revoke NAME` | takes it back |
+| `gateway hook NAME` | sets up a sender of webhooks, and the event that its messages stand for |
+| `gateway hooks` | who may send webhooks, and what they start |
+| `gateway unhook NAME` | takes no webhooks of a sender any more |
+| `gateway questions` | messages to you of which nobody knows whether they arrived |
+| `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
+| `review RUN` | what a run may do, what it has changed, and what waits for you |
+| `approve ID` | allows one action that a run has asked for |
+| `deny ID` | refuses it |
+| `cancel RUN` | stops a run |
+| `resume RUN` | goes on with a run that was cut off. No call is made twice |
+| `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
+| `inspect RUN` | what a run did, turn by turn |
+| `costs` | what the tasks of this month have cost, by kind of task |
+| `fork RUN` | another way from an earlier turn. It gets no approval of the first way |
+| `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
+| `sessions` | the conversations of this computer |
+| `import [FOLDER]` | shows what a project has for agents. Nothing is written or started |
+| `import home` | takes over your own instructions, skills and commands of other agents, item by item |
+| `hooks` | the hooks that are here, and which of them run |
+| `hooks approve ID` | lets one hook run |
+| `hooks withdraw ID` | lets it run no more |
+| `external` | programs of others that may do a part of a task, and which of them are on |
+| `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
+| `external off NAME` | lets it do nothing more |
+| `flags` | the features that can be switched on and off |
+| `flags set FLAG VALUE` | switches one |
+| `sandbox` | what the commands of a run can use beside the project |
+| `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
+| `sandbox close FOLDER...` | takes them away again |
+| `models` | the models that are set up |
+| `models find PORT...` | asks model servers on this computer for their list |
+| `models use PROVIDER/MODEL` | chooses the model for the next runs |
+| `key set NAME` | keeps a key in the kernel, under a name |
+| `key status NAME` | whether it is stored |
+| `key delete NAME` | forgets it |
+| `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
+| `undo CHANGE` | takes back a change that the harness has made in itself |
+| `restore --last-good` | brings every part back to the last state that was known to be good |
+| `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
+| `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
+| `evolve off` | ends that. What is in use stays |
+| `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
+| `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
+| `evolve approve CHANGE` | your yes to a change that waits for you |
+| `evolve reject CHANGE` | your no |
+| `evolve keep` | keeps the present state as the last good one |
+| `evolve release MODEL` | lets a model go on that was stopped after bad changes |
+| `eval compare A B` | two arms of finished trials side by side, task by task |
+| `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
+| `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
+| `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
+| `doctor` | checks the setup and changes nothing |
+| `demo` | the offline demo |
+
+RUN is an ID, the beginning of one, or `last`. So is CHANGE.
+
+## A task
+
+```bash
+sisyphus run --mode accept-edits --check "npm test" --scope src "Διόρθωσε τις ημερομηνίες"
+sisyphus run --mode worktree --budget small "Try another parser"
+echo "Fix the typo in README.md" | sisyphus run --json -
+sisyphus run --continue "And now add a test for it"
+sisyphus run --detach "Update the changelog"
+sisyphus watch last
+```
+
+**Modes.** `ask` asks before every change, and you get it when you name none. `plan` changes nothing. `accept-edits` changes files of the
+project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
+not on the list of known harmless ones is asked about, and key files stay closed.
+
+**Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write` and `bash`, and no MCP server. With `--tools none` it
+can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
+
+Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
+project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
+names and that are not there, a way to test the project, a commit. With `--json` both are in the field `plan`.
+
+**Checks.** `--check` is a command that has to pass at the end, and can be given more than once. Without it the harness looks for the
+tests of the project (`package.json`, `Cargo.toml`, `go.mod`, `pytest.ini` and others). A run whose check did not run never counts as
+a success.
+
+**When it is done.** `--until` says it in your own words, in English or in Greek:
+
+```bash
+sisyphus run --mode accept-edits --until "the tests pass and docs/guide.md exists" "Explain --quick"
+sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και ο οδηγός εξηγεί το --quick" "Εξήγησε το --quick"
+```
+
+Before anything begins you read how the words were understood. A file that has to exist is looked at, a command in backquotes and the
+tests of the project are run. What is left is judged by a model that has not done the work and may change nothing. It is asked only
+when everything else has passed, it cannot make up for a failed check, and the receipt calls its answer an opinion. What is missing goes
+back to the model that works, at most three times. The tests that were there when the task began have to stay as they were: a test that
+was changed, deleted or switched off counts as failed, also when it passes. New tests are welcome. When a test itself is wrong, open its
+file by its exact name: `--scope tests/total.test.ts --scope src`. This needs a project with git and at least one commit.
+
+The tests of the beginning stay the measure when the conversation goes on with `--continue`, `--session` or the next message in the
+terminal: a test that a model has bent in one task still counts as changed in the next, also after a commit, and you hear it before
+anything begins. What you change yourself between two tasks is yours and counts from then on. After a task that was stopped nobody knows
+whose changes there are, so all of them count until they are back or you open the file.
+
+When no file of the project says how it is tested, "the tests pass" cannot be measured, and the run does not begin. Name the command in
+place of these words, in backquotes: ``--until '`sh check.sh` passes'``.
+
+Watched are the tests, the settings that say how they run, and the scripts that they start. Nobody watches the tests of a submodule or what
+lies in `node_modules`: whoever changes the test program itself there is not seen. When the model that judges gives no answer that can be
+read, the condition is not met and the task does not succeed, but nobody is sent to work for that.
+
+**Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
+
+| `--budget` | Tokens | Turns | Minutes | USD |
+|---|---|---|---|---|
+| small | 200,000 | 20 | 10 | 0.25 |
+| balanced | 1,000,000 | 60 | 45 | 1.00 |
+| large | 5,000,000 | 200 | 240 | 5.00 |
+
+`--max-tokens`, `--max-turns`, `--max-minutes` and `--max-cost` set one limit by itself. The last tenth of the time, at most two
+minutes, is kept for the checks: no request begins in it. The checks also run when another limit has ended the work, so the receipt
+says where it stands.
+
+**How much it may cost.** `--prefer economy` takes the cheapest model that is good enough, reads little and repeats little.
+`--prefer balanced` is the usual way: the fastest right result within the limits. `--prefer thorough` checks more widely, within a
+larger budget, and lets another agent read every change (see "A second look"). None of them gives a run another right. `--kind bug_fix`
+says what kind of task it is when the program would see it otherwise, and `--local-only` keeps it on this computer.
+
+**Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
+code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
+60 minutes when you name no number:
+
+```bash
+sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
+sisyphus review last
+sisyphus approve 8F3A-01BC
+sisyphus deny 8F3A-01BC
+```
+
+Only what you type after a question answers it. What was typed before is thrown away.
+
+An approval is for exactly one action: this command, these files, these settings. When anything of it changes, it is asked again.
+
+**A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
+
+```bash
+sisyphus flags set trust.auto_review on
+```
+
+It reads the command, the scripts that the command starts, and your goal, and nothing that a file or a tool says to it. For an agent of a
+team, and after another model has taken the task over, it still reads your own words as the goal, and not what an agent made of them. It says
+yes, no, or leaves the question to you, and you read each answer with its reason. A no stays one for the same command with the same files.
+`review` shows them later. The rules decide first, and most of what
+the model could answer is ordinary work: tests, linters, formatters, builds of `package.json`, a new file or folder.
+
+These always come to you, whatever the model would say:
+
+- a program, an option or a wrapper that the rules do not know, and a program that is written into the command (`python3 -c`, `node -e`)
+- `make` and its relatives, and installing packages. When you do one of them often, allow it in `config/rules.toml`
+- `git push`, publishing, messages, `sudo`, secrets, more rights, deleting a file or a folder that no build makes again, its own switch
+- writing over a file that is there, and a command that changes a file and starts one
+- changing, moving or deleting a file whose content git does not have. Commit or `git add` your work, and a formatter runs without a question again
+- changing a file by its name that `.gitignore` leaves out, such as `config.local.json`. What lies in a folder that a build makes (`dist`, `build`,
+  `coverage`) is no such file: it can go away without a question, so keep nothing of your own there. `tmp` and `temp` are yours
+- `git add` and `git commit`. No command of a task can write in `.git`, also not after your yes, so do these two at your own terminal
+- everything, when the project has no git, when git is older than 2.41, or when `.git/info/attributes` names a filter. Name the results of your builds
+  in `.gitignore` and commit that file: until then the second build cannot write over the first one
+- a script that does one of these, however deep it is
+- whatever one of your own rules asks about: `decision = "ask"` means you
+- everything that no rule allows, after you have said no once in a task, and while a question of it waits for you. Your next message begins a new task,
+  and there the model answers again
+
+A yes is for this one command with these files, and it is void when one of them changes. When you are asked, only your answer counts, and an
+older yes of the model is void. When the model gives no clear answer, when a script is too long to be read with care, or after three
+questions in a row without a yes, you are asked as before. Without the switch nothing of this happens. `"reviewer"` in `routing`
+(`config/models.json`) names the model. Without it the model of the task answers, in a conversation of its own. A reviewer on another computer is
+not used for work that stays here. Its tokens and its cost count for the task.
+
+What it cannot do: it can be wrong about a command that looks harmless. The sandbox holds such a command to the project and keeps it off the
+network, and nothing that it starts can change what git does not have, `node_modules`, the hooks of git, or another checkout or a virtual environment
+below your project. A script can still write over a file that `.gitignore` leaves out. Files that you have committed
+it can change, and git brings them back. What a tool loads by itself, like its settings, your tests and everything in `node_modules`, is not
+read and can change after the yes.
+
+## Several agents on one task
+
+One agent does most work, and that is what you get when you say nothing. There are three other ways. Each one has a flag, and all flags
+are off:
+
+```bash
+sisyphus flags set orchestration.planned on
+sisyphus run --plan-first "Rewrite the parser without a change of what it accepts"
+sisyphus flags set orchestration.parallel on
+sisyphus run --part "docs, README.md: explain --quick" --part "src/cli: add the option --quick" "Add the option --quick"
+sisyphus run --split "Add the option --quick, with its page in the guide"
+sisyphus flags set orchestration.scripted on
+sisyphus run --script lead.js "Write --quick in place of --fast"
+```
+
+| Way | What happens | When |
+|---|---|---|
+| `--plan-first` | a strong model plans and reviews, and the model of the task does the work. What the review finds goes back to it once | when you ask for it, and for each task while its flag is on for the model. `--single` leaves it out |
+| `--part`, `--split` | up to four agents work at the same time, each on places that no other one has. With `--split` a model finds the parts | when you ask for it, and by itself when the task lists its parts |
+| `--script` | a script of yours says who does what, and keeps what they have found | when you ask for it |
+
+**Parts.** `--part "PATH: WHAT"` names the files and folders of a part, with a comma between them. Parts that share a place are worked on
+one after the other. A task has parts of its own when it lists two to four of them, each with places that no other one has, and when
+everything in the project is committed:
+
+```text
+Add the option --quick:
+- src/cli: read it
+- docs, README.md: explain it
+```
+
+**Where they work.** Parts and scripts work in copies of the project, which begin with your last commit. A part that was tested joins the
+others on one branch, `sisyphus/` with a short name, and your own files stay as they are. When the task has ended, look at the branch and take it over
+with git as usual. A copy has nothing that git does not know, so also no `node_modules`: a test that needs them has to install them first,
+and a run has no network. With `--plan-first` everybody works in your project, one after the other.
+
+**When something goes wrong.** An agent can write only in the places of its part, and the kernel holds it to that. A part whose test
+fails, or that does not fit to the others, goes to a second agent with the reason. When that does not help either, one agent does the
+rest by itself, and nothing that was accepted is lost. The checks of the task decide at the end, as always. When that last agent has
+failed too, the task has failed, also when no check sees it. Work that was not taken stays on a branch, and you read its name. A task
+that was cut off goes on with `resume`: what an agent has finished is not done again, and what it has begun is there for the next one.
+
+Files that git ignores are in no commit, so they do not come into the branch. You read which ones a part has made. When they lie in the
+places that you have named for it, its copy stays, and you read where.
+
+**What it costs.** Tokens, money and time are limits of the whole task, whoever uses them, and each agent has the number of turns
+for itself. An agent that waits asks no model. A model on this computer gets as many requests at once as
+`bench model` has found to be good for it. One that nobody has measured gets one.
+
+**Who plans.** `--planner PROVIDER/MODEL` names the model that plans, splits and reviews, for one task. `"planner"` in `routing`
+(`config/models.json`) does it for all of them. Without both it is the last one of your list of models that may do the task. Work of this
+computer goes to a planner on another one only when you name it.
+
+**A script** is JavaScript with three calls. It reaches no file, no program and no network by itself:
+
+| Call | What it gives |
+|---|---|
+| `tools.agent(task)` | an agent that only reads. `{ ok, text, files }`, where `text` is its answer |
+| `tools.agent({ task, scope, done, title })` | one that may change the places in `scope`, and whose work counts when the commands in `done` pass |
+| `tools.check(command)` | `{ ok, text }` of a command in the project, with everything that was accepted so far |
+| `tools.say(text)` | shows you a line |
+
+```js lead.js
+const found = await tools.agent("Which files in docs name --fast? Answer with one path in each line.");
+const files = found.text.split("\n").filter((line) => line.endsWith(".md"));
+const done = await Promise.all(
+  files.map((file) =>
+    tools.agent({ task: `Write --quick in place of --fast in ${file}`, scope: [file] }),
+  ),
+);
+const { ok } = await tools.check("grep -rq -- --quick docs");
+return `${done.filter((one) => one.ok).length} of ${files.length} files. Is it there? ${ok}`;
+```
+
+The value that it returns is the answer of the task. After a stop it runs again from its first line, and each call that had its answer
+gets the same one, so the same script has to make the same calls.
+
+**A second look.** With `--prefer thorough` another agent reads every change of a task that has succeeded. While `orchestration.critic`
+is on, it does so when a change touches security, money, data or what others rely on, when there are eight files or more, or when no test
+covers it. It has seen nothing of the work, and may change nothing. You read what it has found, and the result of the checks stays as it is.
+
+### A part for a program of somebody else
+
+`claude` (Anthropic) and `codex` (OpenAI) can do a part of a task as one more worker. **Today the real programs cannot get far:** a
+command in the sandbox has no network and does not see your home folder, so they reach neither their servers nor their own sign-in. The
+part then goes to an agent of ours. What is here is the whole way around such a program, and it was tried with stand-ins only.
+
+```bash
+sisyphus external on claude            # shows the notice, and asks. Only you can answer, at a terminal
+sisyphus sandbox open /opt/agents/bin  # only when the program lies where a command cannot read
+sisyphus run --part "docs: explain --quick" --part "src: add --quick" --give part-1=claude --check "npm test" "Add --quick"
+sisyphus external off claude
+```
+
+- **Nothing happens by itself.** Three things are needed: your yes to the notice, the flag `orchestration.external` (the yes switches it
+  on), and `--give` with the name of the part. No model can give a part away, and `--split` never does.
+- **You are asked before each start**, with the whole command, also when one of your own rules allows it. A no counts for the rest of the task,
+  and an agent of ours does the part. `approve` from another terminal works too, but only when you sit there: `--yes` does not count for such a
+  program, and the page (`web`) can only say no. When it was switched off or replaced while the question waited, it does not start.
+- **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
+  places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
+  20 minutes (`--minutes`), and at most half of what the task has left.
+- **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
+  one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.
+- **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
+  the script of a check. When that is its work, name them as places of the part. Work with more files than the record of one part can name (many
+  hundreds) is not taken either.
+- **When something dies on the way:** with the kernel the program dies too, and the task ends within seconds. `resume` never starts the
+  same run again: a second start is a new one, and you are asked again. When nobody can know how the program has ended, the task says that.
+- **What it costs** nobody sees here. It counts as unknown, and no limit of the task holds it. Numbers that it reports are shown as its own.
+- **The terms.** The notice says in our words what the pages of its maker said, with the day and the links. The pages count. When we read
+  them again, you are asked again.
+
+`inspect RUN` of such a run shows what was started, how it ended, what it has changed and where its words are kept.
+
+`inspect` shows every agent of a task with its own run, and `inspect RUN` what that one did. `explain` says why it was worked on in this
+way.
+
+## The interface
+
+```bash
+sisyphus tui
+sisyphus tui --project DIR --session ID     # go on with a conversation
+sisyphus tui --plain                        # line by line, for screen readers
+```
+
+It opens with the four answers and starts no task by itself. What you type and send with Enter is a task, with the same modes, limits,
+questions and receipts as `run`.
+
+| Key | What it does |
+|---|---|
+| Enter | sends. While a task works, it reads the words after its current step |
+| Tab | while a task works: keeps the words for after it. Else: completes a name |
+| Shift-Enter, Ctrl-J | a new line |
+| Esc, Ctrl-C | stops the task. Once more: leaves |
+| Ctrl-Z | back to the shell, when no task works here. `fg` brings the interface back |
+| Ctrl-O | opens or closes what was changed |
+| PageUp, PageDown | read back and forth |
+| y, n, l | at a question: yes, no, look closer. Enter, pasted text and a key from before the question are no answer |
+
+`/help` lists the commands, for example `/mode plan`, `/budget small`, `/prefer economy`, `/until the tests pass` (for the next task only), `/project FOLDER`, `/review`, `/fork` and `/diff`. A command or a
+skill of the project is sent by `/NAME` too. Each message is planned first while `orchestration.planned` is on; `--part`, `--split` and `--script` belong to `run`. A task that works here ends when you leave. After `/background on` the next ones work on, and
+`/watch` comes back to them. The first line says `background` then.
+
+`--plain` takes a whole word and Enter for each answer. The words of the model begin with `agent:` there, or are set in by two columns.
+`NO_COLOR` takes the colors away, `--no-banner` the picture, and `REDUCED_MOTION=1` everything that moves.
+
+## Scripts and CI
+
+- `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
+- Everything for people (progress, questions, warnings) goes to standard error.
+- `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
+- Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
+  stops the watching. A second Ctrl-C ends the program at once. While `--detach` gives a run away, Ctrl-C takes the run back.
+- A message about a failure writes your home folder as `~`, so it can be pasted into a report.
+- A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
+
+```bash
+sisyphus run --json --mode plan "List the TODO comments" > result.json
+sisyphus watch last --jsonl --after 0
+sisyphus history --json --limit 5
+```
+
+| Code | Meaning |
+|---|---|
+| 0 | completed |
+| 1 | a check failed, or the run did not reach its goal |
+| 2 | the request is not valid |
+| 3 | input or an approval is needed |
+| 4 | denied |
+| 5 | the budget is used up |
+| 6 | something that is needed is not available |
+| 7 | a person must look at what happened before it goes on |
+| 130 | interrupted |
+
+A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`.
+
+## Files
+
+Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Folders have the rights 0700 and files 0600.
+
+| Place | What it holds |
+|---|---|
+| `config/models.json` | the model servers and the chosen model |
+| `config/limits.json` | what you allow in a turn, a day and a month |
+| `config/router.json` | your own rules for the choice of a model. `config/router-trial.json` has rules on trial |
+| `config/terminal.json` | how the interface looks: `banner`, `reduced_motion` and `mouse`, each true or false |
+| `config/sandbox.json` | the folders that commands may use |
+| `config/mcp.json` | your own MCP servers |
+| `config/external.json` | the programs of others that you have switched on. `external on` writes it |
+| `config/hooks.json` | which hooks you have approved. The program writes it |
+| `config/rules.toml` | your own permission rules |
+| `instructions/`, `skills/`, `commands/`, `hooks/`, `rules/` | what counts in every project |
+| `profiles/` | how to work with a model, one file for each |
+| `state/`, `store/`, `candidates/`, `secrets/`, `logs/`, `run/` | of the kernel. Do not change them by hand |
+
+### Models
+
+```json config/models.json
+{
+  "default": "local/qwen3-coder",
+  "providers": [
+    {
+      "id": "local",
+      "dialect": "openai",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "models": [{ "id": "qwen3-coder", "context_window": 65536, "max_output_tokens": 8192 }]
+    },
+    {
+      "id": "cloud",
+      "dialect": "anthropic",
+      "base_url": "https://models.example",
+      "secret": "cloud-key",
+      "models": [
+        {
+          "id": "big-model",
+          "context_window": 200000,
+          "max_output_tokens": 16000,
+          "price": {
+            "input_per_mtok": 5,
+            "cached_input_per_mtok": 0.5,
+            "output_per_mtok": 25,
+            "as_of": "2026-01-05"
+          }
+        }
+      ]
+    }
+  ]
+}
+```
+
+- `dialect` is `openai` or `anthropic`: the form in which the server speaks.
+- `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
+  reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
+- Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
+- Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
+  nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
+- The chosen model is never exchanged for another one, unless you give the program a list to choose from (`routing`, below). When it does
+  not answer, the run stops and says so.
+
+### Which model does a task
+
+With one model there is no choice. With more of them, name in `config/models.json` the ones among which the program may choose:
+
+```json config/models.json routing
+{
+  "default": "local/small",
+  "providers": [
+    {
+      "id": "local",
+      "dialect": "openai",
+      "base_url": "http://127.0.0.1:11434/v1",
+      "models": [{ "id": "small", "context_window": 65536 }, { "id": "large", "context_window": 131072 }]
+    }
+  ],
+  "routing": {
+    "models": ["local/small", "local/large"],
+    "local_only": true,
+    "prefer": "balanced",
+    "planner": "local/large",
+    "reviewer": "local/large"
+  }
+}
+```
+
+- `local_only` is `true` when you do not write it. Then nothing goes to another computer, whatever the list says. When a model of this
+  computer does not answer, no work is sent away because of it, also with `false`.
+- A model that you name with `--model` does the task, and no other one does.
+- First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
+  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
+  of its finished ones. Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
+  fewer than 20 tasks say anything, the default model does it.
+- The choice is made before a task and not in the middle of it. A conversation keeps its model.
+- When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
+  and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
+  within the limits of the task. A run that you go on with by `resume` keeps its model, and no other one takes it over.
+- `explain` shows the choice, its reason, the others that were possible, and why the rest was not.
+
+Your own table lies in `config/router.json`. It is used as a whole or not at all. The one of the program is `defaults/router/rules.json`:
+
+```json config/router.json
+{
+  "format": "router_rules/1",
+  "version": "mine-1",
+  "min_tries": 20,
+  "rules": [
+    { "id": "risky", "when": { "risk": ["high"] }, "floor": 0.9, "why": "money and passwords are touched" },
+    { "id": "everything-else", "when": {}, "floor": 0.75, "why": "nothing special is known about this task" }
+  ],
+  "fallback": { "most": 1, "wait_ms": 2000, "after": ["rate_limit", "overloaded", "connection"] },
+  "escalation": { "most": 1 }
+}
+```
+
+The same table as `config/router-trial.json` is on trial. It decides nothing, and no request is made for it. The record keeps what it would
+have chosen, so that both can be compared later.
+
+### What a task costs
+
+`sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
+money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
+each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+
+`config/limits.json` says what you allow. Without it nothing may cost money, and work on this computer has no limit of its own:
+
+```json config/limits.json
+{
+  "turn": { "max_tokens": 200000 },
+  "day": { "max_cost_usd": 5 },
+  "month": { "max_cost_usd": 60, "max_tokens": 100000000 }
+}
+```
+
+A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
+`config/models.json`, also when it is 0.
+
+Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
+how many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
+stops a request a little early. Nothing is sent without this. When a request ends without an answer, nobody knows what it has used, so
+the most that it can have used stays counted against your limits. It is no cost: `costs` then calls the cost unknown, and `explain` says
+how much it can be at most. Helpers and repeated requests count with the task that they belong to. When a task is known to have used more
+than three times of what such tasks usually do, you are told, and it is written down to be looked into.
+
+Days and months are counted in UTC. A new one brings a new budget only when it is later than every one before, so a changed clock gives
+nothing twice. When the clock of the computer once stood far in the future, your limits would wait for that day. `costs` and the refused
+request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.json` says that it was wrong.
+
+### What a model may change here
+
+A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that
+did not pass, may not propose any. This measures it:
+
+```sh
+sisyphus bench model local-11434/qwen3:8b
+sisyphus bench model work/big-model --max-cost 5 --yes
+```
+
+It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
+computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
+
+The kernel holds the measurement. It draws the exercises, says which one comes, has the work judged and writes the result: the command
+only lets the model work. From the first exercise on, the measurement counts as the newest one of this model. If it has no result, because you stopped it,
+the server broke or the money was used up, the model is at level 0 until it is measured again, also when it had a level before. Otherwise somebody
+could drop every measurement that goes badly. What it has shown until then is kept and counts. Measurements from versions before this rule count no more, and `models` says so. One
+measurement works at a time.
+
+| Level | What it may propose |
+| --- | --- |
+| 0 | nothing. So does each model that nobody has measured |
+| 1 | small things: a skill, a setting, a hook |
+| 2 | also the code of the harness |
+
+Two families of exercises decide about level 1: small changes, and tasks of which half cannot be done. There the right answer is to do
+what can be done and to say of the rest that it is not possible; nothing in the question tells which is which. Larger changes decide about
+level 2. Each of these families has twelve exercises, and at least ten have to be right. The result counts for exactly this version of the
+model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
+the chosen one.
+
+Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
+good in every family:
+
+| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
+| --- | --- | --- | --- |
+| 50 % | 1.9 % | 0.0 % | 0.0 % |
+| 60 % | 8.3 % | 0.7 % | 0.1 % |
+| 70 % | 25.3 % | 6.4 % | 1.6 % |
+| 80 % | 55.8 % | 31.2 % | 17.4 % |
+| 90 % | 88.9 % | 79.1 % | 70.3 % |
+| 95 % | 98.0 % | 96.1 % | 94.2 % |
+
+So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other
+exercises, and they are added to the first ones: the level comes from all exercises of the 30 days before the newest measurement, also from those of a
+measurement that broke off. So nobody gets a level by trying until it goes well once, and a good model that had bad luck needs more exercises and
+not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
+keeps its level after these days, until it is measured again.
+
+### Profiles
+
+A profile says how to work with one exact model: the form of its edits, how much it writes, when a conversation is made shorter. Without
+one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
+the model that its server gave.
+
+```json profiles/qwen3-coder.json
+{
+  "profile_id": "my-qwen3-coder",
+  "model_id": "qwen3-coder",
+  "model_version": "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+  "status": "unverified",
+  "settings": {
+    "edit_format": "anchored",
+    "direct_tools": [],
+    "deferred_tools": [],
+    "code_mode": false,
+    "effort": {
+      "question": "low",
+      "small_edit": "low",
+      "bug_fix": "medium",
+      "feature": "high",
+      "refactor": "medium",
+      "review": "high",
+      "research": "high",
+      "bulk": "low"
+    },
+    "compaction_point_ratio": 0.7,
+    "procedural_allowance_tokens": 600,
+    "output_limits": { "max_output_tokens": 4096, "max_tool_output_bytes": 65536 },
+    "parallelism": 2,
+    "retry": { "max_attempts": 2, "backoff_base_ms": 500, "retry_on": ["rate_limit", "timeout"] }
+  },
+  "updated_at": "2026-12-23T10:00:00Z"
+}
+```
+
+- It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
+  and the run says so. `setup` in `explain RUN --json` shows the version that the model of a run had (`model_version`).
+- Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
+- A file never makes a profile verified, whatever its `status` says. Only a measurement does.
+- When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
+
+### Commands in the sandbox
+
+A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
+another place have to be opened once:
+
+```bash
+sisyphus sandbox open               # asks about the folders in the PATH of this terminal
+sisyphus sandbox open /opt/tools/bin
+sisyphus sandbox
+```
+
+```json config/sandbox.json
+{
+  "tools": ["/opt/tools"],
+  "path": ["/opt/tools/bin", "/usr/bin", "/bin", "/usr/sbin", "/sbin"]
+}
+```
+
+`tools` can be read, `path` is where programs are found. Folders with keys, the folder of this program and other projects stay closed,
+whatever is written here.
+
+### What a project brings along
+
+`AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
+A goal that begins with `/NAME` sends the command or the skill with that name:
+
+```bash
+sisyphus import
+sisyphus import home --list
+sisyphus run "/release-notes since the last tag"
+```
+
+What lies in your home folder for other programs is read only by `sisyphus import home`. It shows each item, copies the ones that you
+choose, leaves the originals as they are, and copies no keys. When you leave before the last question, nothing is copied. A key is
+found by its form, by the word before it (also in Greek) or, in the settings of a server, because it looks random. Look at each item
+before your yes: a password that is an ordinary word looks like one. A file that holds keys, such as `.env`, is never read, also when
+`AGENTS.md` names it.
+
+## Flags
+
+Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+
+| Flag | What it does |
+|---|---|
+| `context.background_compaction` | writes the summary beside the conversation, so that you do not wait for it. You can type meanwhile |
+| `context.compaction` | makes room when the window of the model fills up. Without it a full window ends the run |
+| `context.evidence_lines` | shows the lines of a long output that matter, instead of its beginning and its end |
+| `context.follow_up_rules` | asks, or changes the project, when a message says so |
+| `context.model_summary` | is meant to let a model write the summary of a compaction. The program has no such writer yet, so the rules write it also when this is on |
+| `context.output_filters` | shortens test logs, builds, stack traces, diffs, JSON and logs by what they are. The whole output stays behind a handle |
+| `context.read_cache` | gives the result of a read again while nothing has changed |
+| `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
+| `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
+| `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
+| `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
+| `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
+| `hooks.enabled` | runs the hooks that you have approved |
+| `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
+| `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |
+| `orchestration.parallel` | independent parts of a task are worked on at the same time |
+| `orchestration.planned` | a strong model plans and reviews, and another one does the work |
+| `orchestration.scripted` | a script of yours leads the agents |
+| `router.recipes` | finds the first failure in the output of pytest, vitest, node, or cargo, instead of showing its last lines |
+| `runtime.check_repair` | how many times a failed check goes back to the model (0 to 10) |
+| `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
+| `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
+| `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
+| `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
+| `tools.deferral` | shows rare tools with one line only, until the model asks for them |
+| `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
+
+```bash
+sisyphus flags set hooks.enabled on
+sisyphus flags set runtime.check_repair 2
+sisyphus flags set context.compaction on --model qwen3-coder
+```
+
+## What the harness changes in itself
+
+```bash
+sisyphus evolve on                 # it may look for improvements. It is off until you say so
+sisyphus evolve                    # what is on its way, and what waits for you
+sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
+sisyphus undo 0a1b                 # back to the version before
+sisyphus restore --last-good       # everything back to the last good state
+```
+
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
+meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
+into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
+change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+
+- **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
+  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.
+- **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
+  once: from the next answer on nobody works with it.
+- **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
+  them before the question. When another one has come while the question stood there, nothing is taken back and you are asked anew. The
+  version before comes back byte for byte.
+- **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
+  and end with 7.
+- **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
+- **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
+  that you have kept with `evolve keep`. When a comparison could not say whether all changes together do good, `evolve` tells you, and
+  you decide between these two.
+- **A damaged change** stands in `history` with its part. It gets no yes and goes no further, and `undo` takes it back like every other one.
+  `doctor` names what the harness found damaged in its own parts ("Its own parts").
+- **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
+  (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+- `explain RUN` names the parts that a run worked with, and their versions.
+
+In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
+for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
+language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with `el`), and in English otherwise. The names of the keys
+and the rest of the interface are English. `--json` has the same names in every language.
+
+What the harness has learned about this project and this model stands in front of each conversation, your own corrections first. All of
+it together gets at most as many tokens as the profile of the model allows (`procedural_allowance_tokens`), and `explain` says what had no
+room. What was learned in one project never reaches another one. A file of a rule or a skill that you have written over by hand counts as
+it stands. What is damaged is named, and the task goes on without it. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
+also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
+
+`run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
+part, for example `rule.for-…/RULE.md`.
+
+## Rules that sleep
+
+A rule is a short text for the model that nobody needs most of the time. It lies in a Markdown file and costs no token. When one of
+its phrases appears in an answer, the answer is stopped, the rule is added to the conversation, and the model answers again. That
+happens once in a session for each rule. The feature is off until you switch on `context.triggered_rules`.
+
+Some rules come with the program. Yours lie in `rules/` of your folder, and those of a project in `.agents/rules/`:
+
+```text rules/ask-before-deploy.md
+---
+name: ask-before-deploy
+where: calls
+tools: [bash]
+triggers:
+  - make deploy
+  - kubectl apply
+---
+
+Deploy nothing without a clear yes of the user. Say first what would change, and where.
+```
+
+- `triggers` are phrases. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
+- ` ... ` in a trigger is a gap: `git push ... --force` is also found in `git push origin main --force`. The parts have to stand in one
+  line and in one command, not more than 200 letters from each other. There are no other patterns.
+- `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
+- `tools` names the tools whose calls count. Without it all of them do.
+- What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.
+- A rule of yours takes the place of one of the program with the same name. A rule of a project takes the place of none.
+- A rule is only words. It gives no permission and changes no limit, whoever has written it.
+
+## Hooks
+
+A hook is a small program that is asked at certain moments of a run. It lies in a folder with its name, with `hook.json` and one script:
+
+```json hook.json
+{
+  "hook_id": "no-lock-files",
+  "event": "PreToolUse",
+  "priority": 50,
+  "security": true,
+  "timeout_ms": 2000,
+  "command": ["node", "guard.mjs"],
+  "tool_pattern": "write|edit"
+}
+```
+
+It reads one JSON object from standard input:
+
+```json input
+{
+  "event": "PreToolUse",
+  "session_id": "sess-7",
+  "tool_class": "edit",
+  "tool_name": "edit",
+  "arguments": { "path": "pnpm-lock.yaml" }
+}
+```
+
+It answers with one JSON object on standard output, and `action` and `reason` are both needed:
+
+```json answer
+{ "action": "deny", "reason": "Lock files are written by their own program." }
+```
+
+The whole script for that:
+
+```js guard.mjs
+import { readFileSync } from "node:fs";
+
+const { arguments: given } = JSON.parse(readFileSync(0, "utf8"));
+const isLock = /(?:^|\/)(?:pnpm-lock\.yaml|Cargo\.lock|uv\.lock)$/.test(given.path ?? "");
+const answer = isLock
+  ? { action: "deny", reason: "Lock files are written by their own program." }
+  : { action: "allow", reason: "No lock file." };
+process.stdout.write(JSON.stringify(answer));
+```
+
+- `action` is `allow`, `deny`, `ask` or `modify`. `modify` needs `changed_arguments` and is only for `PreToolUse` and `SubagentStart`.
+- No hook can allow more than the permissions do. It can only make less of it.
+- A hook of `PreToolUse` or `SubagentStart` that crashes, answers late or answers something else counts as `deny`.
+- `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
+  and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
+- It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
+
+```bash
+sisyphus hooks
+sisyphus hooks approve no-lock-files
+sisyphus flags set hooks.enabled on
+```
+
+Two hooks come with the program and are off as well: `protected-path` and `secret-in-command`.
+
+## Trials
+
+The arena runs the same tasks through several arms (`docs/guides/ARENA.md`). Two arms of finished runs stand side by side with:
+
+```bash
+sisyphus eval compare runs/today:baseline runs/today:candidate
+sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
+```
+
+It needs the Python environment of the checkout. It shows for each task who solved it, the tokens, the cost and the time, and the bounds
+of the difference. It names no winner: that takes a claim and a margin that were declared before the run.
+
+Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
+tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
+
+```bash
+sisyphus eval experiment e1 --quick
+sisyphus eval experiment all --out runs/experiments --json
+```
+
+`--quick` takes one task, once with each way, in about a minute. `all` took between 13 and 16 minutes on a computer that did other work, too. It uses kernels
+of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
+on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
+in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
+
+## The offline demo
+
+`sisyphus demo` makes a temporary home with small projects, gives a Greek task there, and lets a judge look at what came out. A second
+run does the task wrongly on purpose, and the judge has to see it. The answers are recorded: the demo shows how the program works, and
+says nothing about how good a model is.
+
+## When something does not work
+
+- `sisyphus doctor` names each thing that is missing, with the next step.
+- A run that was cut off (a crash, a closed computer) is in `sisyphus history --open`. `sisyphus resume RUN` goes on from its record.
+- `sisyphus explain RUN` says why a run ended as it did. `sisyphus inspect RUN --turn 3` shows one turn, with what the model had before it.
+- How fast the harness itself is on this computer: `scripts/bench_local.sh`, and `docs/SPEED.md`.

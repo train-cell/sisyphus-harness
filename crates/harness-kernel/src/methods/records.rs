@@ -1,0 +1,329 @@
+//! Handlers for the namespaces whose records the ledger keeps: flags, profiles, memory, arena and ideas
+//! (plan Appendix B). Each is a thin call over the ledger's function, with its parameters decoded as the
+//! ledger takes them. Methods that no ledger function serves yet stay out of the table's `Registered` state.
+
+use super::{Context, ledger_call, write};
+use crate::errors::KernelError;
+use crate::session::Principal;
+use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult};
+use harness_ledger::error::LedgerError;
+use harness_ledger::evolution::ideas::{self, IdeaState};
+use harness_ledger::flags::{self, FlagSetting};
+use harness_ledger::lists;
+use harness_ledger::profiles;
+use harness_protocol::validate;
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+
+#[derive(Serialize, Deserialize)]
+struct FlagRef {
+    flag_id: String,
+    model_id: String,
+}
+
+#[derive(Serialize, Deserialize)]
+struct FlagSettingRequest {
+    flag_id: String,
+    model_id: String,
+    value: Value,
+    default_value: Value,
+    proven_benefit: bool,
+    evidence_run_id: Option<String>,
+    expected: Option<String>,
+}
+
+/// Checks one member of a request against its contract. A refusal names the member, not only the place inside it.
+fn member(path: &str, kind: &str, value: &Value) -> Result<(), LedgerError> {
+    validate(kind, value).map_err(|error| LedgerError::Schema {
+        code: error.code.as_str(),
+        path: format!("{path}{}", error.path),
+        message: error.message,
+    })
+}
+
+/// `flags.set`: a flag's value and default for one model. The value and the default are checked against the
+/// contract `FlagValue` before the change. The answer is the stored `FeatureFlag`, with its new revision.
+///
+/// A flag that gives away a right of the owner is set by the owner alone, over a connection of the owner, and it is for every model.
+pub fn flags_set(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    if params["flag_id"].as_str().is_some_and(flags::is_owners) {
+        if *context.principal != Principal::Owner {
+            return Err(KernelError::denied());
+        }
+        if params["model_id"] != flags::ANY_MODEL {
+            return Err(KernelError::contract_rule(
+                "/model_id",
+                "this switch is the same for every model",
+            ));
+        }
+    }
+    write(
+        context,
+        "flags.set",
+        params,
+        |ledger, tx, request: FlagSettingRequest| {
+            member("/flag_id", "FlagId", &json!(request.flag_id))?;
+            member("/model_id", "ModelId", &json!(request.model_id))?;
+            member("/value", "FlagValue", &request.value)?;
+            member("/default_value", "FlagValue", &request.default_value)?;
+            let record = flags::set_in(
+                ledger,
+                tx,
+                &FlagSetting {
+                    flag_id: request.flag_id,
+                    model_id: request.model_id,
+                    value: request.value,
+                    default_value: request.default_value,
+                    proven_benefit: request.proven_benefit,
+                    evidence_run_id: request.evidence_run_id,
+                    expected: request.expected,
+                },
+            )?;
+            serde_json::to_value(record)
+                .map_err(|_| LedgerError::Internal("a flag does not serialize".into()))
+        },
+    )
+}
+
+/// `flags.get`: one flag for one model, as the contract `FeatureFlag`.
+pub fn flags_get(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: FlagRef| {
+        flags::get(ledger, &request.flag_id, &request.model_id)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProfileRef {
+    profile_id: String,
+}
+
+/// `profiles.get`: one model profile.
+pub fn profiles_get(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: ProfileRef| {
+        profiles::get(ledger, &request.profile_id)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct ProfileStage {
+    profile_id: String,
+    model_id: String,
+    model_version: String,
+    settings: Value,
+    // Not skipped when absent: `decode` checks the caller's keys against the serialised struct, so a `null`
+    // `expected` (no revision) must still be a known key.
+    #[serde(default)]
+    expected: Option<String>,
+}
+
+/// `profiles.stage`: stages a profile as unverified, with its settings. The settings are checked against the
+/// contract `ProfileSettings` before the change. `expected` is the `updated_at` the caller read, when it gives one.
+pub fn profiles_stage(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "profiles.stage",
+        params,
+        |ledger, tx, request: ProfileStage| {
+            member("/profile_id", "Id", &json!(request.profile_id))?;
+            member("/model_id", "ModelId", &json!(request.model_id))?;
+            member("/settings", "ProfileSettings", &request.settings)?;
+            let record = profiles::stage_in(
+                ledger,
+                tx,
+                &profiles::Staging {
+                    profile_id: request.profile_id,
+                    model_id: request.model_id,
+                    model_version: request.model_version,
+                    settings: request.settings,
+                    expected: request.expected,
+                },
+            )?;
+            serde_json::to_value(record)
+                .map_err(|_| LedgerError::Internal("a profile does not serialize".into()))
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct ArenaResultRequest {
+    arena_run_id: String,
+    result: NewResult,
+}
+
+/// `arena.register_experiment`: a new experiment, registered before its first run. The request and the answer are
+/// the contract `ExperimentRegistration`.
+pub fn arena_register_experiment(
+    context: &Context<'_>,
+    params: &Value,
+) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.register_experiment",
+        params,
+        |ledger, tx, request: NewExperiment| {
+            let stored = arena::register_in(ledger, tx, &request)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("a registration does not serialize".into()))
+        },
+    )
+}
+
+/// `arena.record_run`: a run, when it starts or when it is done. The request and the answer are the contract `ArenaRun`.
+pub fn arena_record_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.record_run",
+        params,
+        |ledger, tx, request: NewArenaRun| {
+            let stored = arena::record_run_in(ledger, tx, &request)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("a run does not serialize".into()))
+        },
+    )
+}
+
+/// `arena.record_result`: one attempt of a run. The answer is the contract `ArenaAttempt` as stored.
+pub fn arena_record_result(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.record_result",
+        params,
+        |_, tx, request: ArenaResultRequest| {
+            let stored = arena::record_result_in(tx, &request.arena_run_id, &request.result)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("an attempt does not serialize".into()))
+        },
+    )
+}
+
+/// `arena.finish_run`: the end of a run that was recorded when it began, with the digest of its journal. The answer is the end as stored.
+pub fn arena_finish_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.finish_run",
+        params,
+        |_, tx, request: arena::EndOfRun| {
+            let stored = arena::finish_run_in(tx, &request)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("the end of a run does not serialize".into()))
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct ExperimentRef {
+    experiment_id: String,
+}
+
+/// `arena.report`: the outcome counts of an experiment, as the ledger counts them.
+pub fn arena_report(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: ExperimentRef| {
+        arena::outcome_counts(ledger, &request.experiment_id).map(|counts| {
+            let counts: Vec<Value> = counts
+                .into_iter()
+                .map(
+                    |(arm, outcome, count)| json!({"arm": arm, "outcome": outcome, "count": count}),
+                )
+                .collect();
+            json!({"counts": counts})
+        })
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct IdeaAdd {
+    source_url: String,
+    source_version: Option<String>,
+    license: Option<String>,
+    summary: String,
+}
+
+/// `ideas.add`: a new idea card, recorded from a source.
+pub fn ideas_add(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "ideas.add",
+        params,
+        |ledger, tx, request: IdeaAdd| {
+            let card = ideas::add_in(
+                ledger,
+                tx,
+                &request.source_url,
+                request.source_version.as_deref(),
+                request.license.as_deref(),
+                &request.summary,
+            )?;
+            serde_json::to_value(card)
+                .map_err(|_| LedgerError::Internal("an idea does not serialize".into()))
+        },
+    )
+}
+
+/// The members of a move: the idea, the state it moves to, the reason when there is one, and the state the caller
+/// saw (`expected`), which must still be the idea's state.
+#[derive(Serialize, Deserialize)]
+struct IdeaMove {
+    idea_id: String,
+    to: IdeaState,
+    reason: Option<String>,
+    expected: Option<IdeaState>,
+}
+
+/// `ideas.resolve`: moves an idea to its next state, with the reason when there is one. The answer is the card.
+pub fn ideas_resolve(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "ideas.resolve",
+        params,
+        |_, tx, request: IdeaMove| {
+            let card = ideas::move_to_in(
+                tx,
+                &request.idea_id,
+                request.to,
+                request.reason.as_deref(),
+                request.expected,
+            )?;
+            serde_json::to_value(card)
+                .map_err(|_| LedgerError::Internal("an idea does not serialize".into()))
+        },
+    )
+}
+
+/// The limit and cursor of a list. A list without a limit holds 50 records.
+#[derive(Serialize, Deserialize)]
+pub(super) struct Listing {
+    #[serde(default = "default_limit")]
+    pub(super) limit: u32,
+    #[serde(default)]
+    pub(super) cursor: Option<String>,
+}
+
+pub(super) fn default_limit() -> u32 {
+    50
+}
+
+pub(super) fn reply<R: Serialize>(answer: harness_ledger::Result<R>) -> Result<Value, KernelError> {
+    let value = answer.map_err(KernelError::from)?;
+    serde_json::to_value(&value).map_err(|_| KernelError::internal())
+}
+
+/// `flags.list`: the feature flags, a page at a time.
+pub fn flags_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::flags(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+/// `profiles.list`: the model profiles, a page at a time.
+pub fn profiles_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::profiles(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+/// `ideas.list`: the idea cards, a page at a time.
+pub fn ideas_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        lists::ideas(ledger, request.limit, request.cursor.as_deref())
+    })
+}

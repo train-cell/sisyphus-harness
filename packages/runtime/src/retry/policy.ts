@@ -1,0 +1,139 @@
+/**
+ * When a model request may be sent again (plan H8: "a small shared ceiling and backoff"). Asking a model changes nothing
+ * outside, so a request that failed can be repeated. Its tools cannot: they run only after a whole answer, and their
+ * results are in the conversation of the next request, so a repeat never runs a tool again.
+ */
+import type { ContractTypes } from "@harness/protocol";
+import type { ModelAttempt } from "../providers/types.ts";
+
+export type RetryRule = ContractTypes["RetryRule"];
+
+export const FAILURE_CLASSES = [
+  "rate_limit",
+  "overloaded",
+  "server_error",
+  "timeout",
+  "connection",
+  "cut",
+] as const;
+export type FailureClass = (typeof FAILURE_CLASSES)[number];
+
+export const DEFAULT_RETRY: RetryRule = {
+  max_attempts: 2,
+  backoff_base_ms: 500,
+  retry_on: [...FAILURE_CLASSES],
+};
+/** All requests of a run share this many repeats, so that a broken provider ends the run soon. */
+export const DEFAULT_SHARED_RETRIES = 8;
+const MAX_BACKOFF_MS = 30_000;
+/** A provider that asks for a longer wait than this is not available for this run. */
+export const MAX_RETRY_AFTER_MS = 120_000;
+
+export interface AttemptFailure {
+  /** Null: a repeat would fail the same way. */
+  readonly kind: FailureClass | null;
+  /** A state reason of the run, when this failure ends it. */
+  readonly reason: string;
+  readonly status: number | null;
+  readonly retryAfterMs: number | null;
+}
+
+/** The provider takes no request at the moment. */
+const OVERLOADED: readonly number[] = [503, 529];
+const PERMANENT_LIMIT = /insufficient_quota|billing|credit balance/i;
+
+/** How the receipt of a run names a failure that ended it. */
+const REASONS = {
+  rate_limit: "provider_rate_limit",
+  overloaded: "provider_overloaded",
+  server_error: "provider_error",
+  timeout: "provider_timeout",
+  connection: "provider_unreachable",
+  cut: "answer_cut",
+} as const satisfies Record<FailureClass, string>;
+
+/** The failure of the provider that ended a run, or null when something else did. */
+export const failureIn = (stateReason: string | undefined): FailureClass | null =>
+  FAILURE_CLASSES.find((kind) => REASONS[kind] === stateReason) ?? null;
+
+/** Reads what went wrong from the wire and the HTTP answer, not from the text of an error where that can be avoided. */
+export function classify(
+  attempt: ModelAttempt,
+  errorText: string,
+  stoodStill: boolean,
+): AttemptFailure {
+  const http = attempt.http();
+  const status = http?.status ?? null;
+  const of = (kind: FailureClass | null, reason: string): AttemptFailure => ({
+    kind,
+    reason,
+    status,
+    retryAfterMs: http?.retryAfterMs ?? null,
+  });
+  const broken = (kind: FailureClass) => of(kind, REASONS[kind]);
+  // It would grow as large again.
+  if (attempt.wire().tooLarge) return of(null, "answer_too_large");
+  // Also when the time was over before the request could leave: nobody has refused that one.
+  if (stoodStill) return broken("timeout");
+  if (attempt.refused() !== null) return of(null, "provider_not_allowed");
+  if (status === null) return broken("connection");
+  if (status >= 200 && status < 300) {
+    // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is
+    // no end: the answer was cut after it.
+    if (attempt.wire().ended) return of(null, "provider_stopped");
+    return broken("cut");
+  }
+  if (status === 408) return broken("timeout");
+  if (status === 429) {
+    return PERMANENT_LIMIT.test(errorText) ? of(null, "provider_quota") : broken("rate_limit");
+  }
+  if (OVERLOADED.includes(status)) return broken("overloaded");
+  if (status >= 500) return broken("server_error");
+  return of(null, "provider_refused");
+}
+
+/**
+ * False when it is certain that the provider did no work for this request, so that it used nothing: a rule of ours stopped
+ * it, or the provider refused it. After silence, and after an error inside the provider, nobody knows.
+ */
+export function mayHaveWorked(attempt: ModelAttempt): boolean {
+  if (attempt.refused() !== null) return false;
+  const status = attempt.http()?.status;
+  if (status === undefined || (status >= 200 && status < 300) || status === 408) return true;
+  return status >= 500 && !OVERLOADED.includes(status);
+}
+
+/** The repeats that all requests of one run share. */
+export class SharedRetries {
+  #left: number;
+
+  constructor(limit: number = DEFAULT_SHARED_RETRIES) {
+    this.#left = limit;
+  }
+
+  take(): boolean {
+    if (this.#left <= 0) return false;
+    this.#left -= 1;
+    return true;
+  }
+}
+
+/**
+ * How long to wait before the next attempt, or null when there is none. `made` attempts of this request have failed.
+ * `random` is from 0 up to 1: it spreads the repeats of several runs that failed at the same moment.
+ */
+export function waitBeforeRetry(
+  rule: RetryRule,
+  failure: AttemptFailure,
+  made: number,
+  shared: SharedRetries,
+  random: () => number,
+): number | null {
+  if (failure.kind === null || !rule.retry_on.includes(failure.kind)) return null;
+  if (made > rule.max_attempts) return null;
+  if (failure.retryAfterMs !== null && failure.retryAfterMs > MAX_RETRY_AFTER_MS) return null;
+  if (!shared.take()) return null;
+  if (failure.retryAfterMs !== null) return failure.retryAfterMs;
+  const backoff = Math.min(rule.backoff_base_ms * 2 ** (made - 1), MAX_BACKOFF_MS);
+  return Math.round(backoff * (0.5 + random() / 2));
+}
