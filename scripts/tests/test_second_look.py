@@ -174,6 +174,10 @@ def test_the_second_look_of_an_earlier_check_does_not_count(
     done, report = looked(odd=SAYS_NOTHING_THEN)
     assert done.returncode == 1, done.stdout + done.stderr
     assert [look["passed"] for look in report["second_look"]] == [False]
+    # And no old log lets anybody believe that somebody looked again this time.
+    again = sandbox_repo / ".cache" / "check" / "test-python.again.log"
+    assert again.exists()
+    assert looked(odd=GOOD)[1]["second_look"] == [] and not again.exists()
 
 
 @pytest.mark.usefixtures("local_tools")
@@ -426,6 +430,9 @@ SKIPS = {
     "that failed": "it.skipIf(!isFirst)('is there', () => expect(1).toBe(2));\n",
     "that had passed": TS_SLOW + "it.skipIf(!isFirst)('is there', () => {});\n",
     "that nobody knew": TS_SLOW + "if (!isFirst) it.skip('is new', () => {});\n",
+    # Nobody knows whether the hook or the test itself was the reason at first.
+    "of a hook that failed": "beforeAll(() => { if (isFirst) throw new Error('x'); });\n"
+    "it.skipIf(!isFirst)('is there', () => {});\nit('is good', () => {});\n",
     "of a file that was not loaded": "if (isFirst) throw new Error('x');\n"
     "it.skip('is there', () => {});\n",
 }
