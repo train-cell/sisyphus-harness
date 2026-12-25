@@ -686,6 +686,13 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         // A program of somebody else was allowed, and the model of the task still worked here.
         talk(&ledger, "mixed", false, set_up(true)),
         talk(&ledger, "unsaid", false, Some(json!({"phase": "setup"}))),
+        // It has asked a model, and no event says where that one is.
+        talk(
+            &ledger,
+            "asked",
+            false,
+            Some(json!({"phase": "request", "turn": 1})),
+        ),
         talk(&ledger, "forgotten", false, set_up(false)),
         talk(&ledger, "damaged", false, set_up(false)),
         talk(&ledger, "gap", false, set_up(false)),
@@ -727,7 +734,7 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         }),
         expected
     );
-    assert_eq!(found(base).len(), 12, "without the wish nothing is hidden");
+    assert_eq!(found(base).len(), 13, "without the wish nothing is hidden");
     for entry in [&away, &told_nobody] {
         assert!(entry_search::place(&ledger, ONE, entry, true).is_ok());
     }
