@@ -12,6 +12,13 @@ import { type App, answer, type Request, route, type Server } from "./web.ts";
 /** The most that the kernel gives at once. */
 const PART_BYTES = 1 << 20;
 
+/**
+ * The git folder, in any letter case and at any depth: its remote addresses can hold a password. No path of the page names it, a link
+ * that leads into it is refused, and a folder listing does not show it.
+ */
+const hiddenPart = (parts: readonly string[]): boolean =>
+  parts.some((part) => part.toLowerCase() === ".git");
+
 /** The most entries that a folder lists at once. */
 const TREE_ENTRIES = 500;
 
@@ -47,6 +54,8 @@ async function placeIn(root: string, given: string): Promise<Place | null> {
       "ERR_PATH_OUTSIDE",
       "the path has to be inside the project, and not go up from it",
     );
+  if (hiddenPart(given.split(/[\\/]+/)))
+    throw new ApiError(403, "ERR_PATH_HIDDEN", "the git folder is not shown");
   const realRoot = await realpath(root);
   const named = resolve(realRoot, given);
   let absolute: string;
@@ -56,6 +65,9 @@ async function placeIn(root: string, given: string): Promise<Place | null> {
     // intentionally ignored: a path that is not there is not found, and nothing else is said of it
     return null;
   }
+  // A link that leads into the git folder is refused as the folder is: the resolved path is judged too.
+  if (hiddenPart(relative(realRoot, absolute).split(sep)))
+    throw new ApiError(403, "ERR_PATH_HIDDEN", "the git folder is not shown");
   if (absolute !== realRoot && !absolute.startsWith(realRoot + sep))
     throw new ApiError(403, "ERR_PATH_OUTSIDE", "that file is outside the project, through a link");
   return { absolute, relative: relative(realRoot, named).split(sep).join("/") || "." };
@@ -82,7 +94,7 @@ export function fileRoutes(app: App, server: Server): void {
       throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
     });
     const entries = listed
-      .filter((entry) => entry.name !== ".git")
+      .filter((entry) => !hiddenPart([entry.name]))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
     const items = entries.slice(0, TREE_ENTRIES).map((entry) => ({
       path: place.relative === "." ? entry.name : `${place.relative}/${entry.name}`,
