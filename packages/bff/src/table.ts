@@ -845,7 +845,7 @@ export const TABLE: readonly Entry[] = [
     ],
     command: true,
     answer: "FeatureFlag",
-    via: ["flags.set"],
+    via: ["flags.get", "flags.set"],
   }),
   row("GET", "/api/v1/profiles", "arena", "session", {
     query: PAGE,

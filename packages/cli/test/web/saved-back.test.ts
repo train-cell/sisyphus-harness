@@ -24,6 +24,15 @@ beforeAll(async () => {
     "config/mcp.json",
     JSON.stringify({ mcpServers: { mine: { command: "x", args: [`--l=${WORD}`] } } }),
   );
+  await shop.at.owner.call("flags.set", {
+    ...{
+      command_id: "cmd-back-flag",
+      flag_id: "probe.words",
+      model_id: "*",
+      proven_benefit: false,
+    },
+    ...{ value: words(`πρώτα ${WORD} μετά`), default_value: words("") },
+  });
   await shop.at.owner.call("trust.secret_set", { name: "probe", value: WORD });
   ask = await signedIn(await startPage(shop));
 }, 120_000);
@@ -32,6 +41,7 @@ afterAll(async () => {
   await shop.close();
 });
 
+const words = (value: string) => ({ kind: "text" as const, value });
 const at = (file: string) => join(shop.at.home, file);
 const put = (file: string, content: string) => writeFileSync(at(file), content, { mode: 0o600 });
 const fileOf = (file: string) => readFileSync(at(file), "utf8");
@@ -107,4 +117,24 @@ it("a server of tools: the one with the stars does not take the place of the rea
   const next = { name: "mine", settings: { command, args: [...args, "--more"] }, replaces: true };
   expect(await said("POST", "/mcp", next)).toMatchObject(refused);
   expect(fileOf("config/mcp.json")).toBe(before);
+}, 60_000);
+
+it("a flag: its words with the stars are not saved, and other words are", async () => {
+  type Flag = { flag_id: string; model_id: string; value: { value: string } };
+  const { data } = await said<{ items: Flag[] }>("GET", "/flags");
+  const seen = data.items.find(({ flag_id }) => flag_id === "probe.words");
+  expect(seen?.value).toEqual(words("πρώτα *** μετά"));
+  const wish = { flag_id: "probe.words", model_id: "*", default_value: words("") };
+  const put = (value: string) =>
+    said("PUT", "/flags", { ...wish, value: words(value), proven_benefit: false });
+  const now = async () =>
+    (await shop.at.owner.call("flags.get", { flag_id: "probe.words", model_id: "*" })).value;
+  expect(await put("πρώτα *** και μετά")).toMatchObject(refused);
+  expect(await now()).toEqual(words(`πρώτα ${WORD} μετά`));
+  expect(await put("άλλα")).toMatchObject({ status: 200 });
+  expect(await now()).toEqual(words("άλλα"));
+  // Stars of one's own hide nothing, and a flag that nobody has set hides nothing either.
+  expect(await put("*** ναι ***")).toMatchObject({ status: 200 });
+  const fresh = { ...wish, flag_id: "probe.fresh", value: words("***"), proven_benefit: false };
+  expect(await said("PUT", "/flags", fresh)).toMatchObject({ status: 200 });
 }, 60_000);

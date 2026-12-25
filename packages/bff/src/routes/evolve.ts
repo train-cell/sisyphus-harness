@@ -3,7 +3,7 @@
  * radar of ideas, arena reports, the queue of candidates with their approval and rejection, the economics, the gaps, and the search of
  * sessions. The kernel keeps all of it. This server asks it again on each request and keeps nothing of its own.
  */
-import { contractSchemas, type MethodName } from "@harness/protocol";
+import { contractSchemas, KernelError, type MethodName } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
@@ -44,6 +44,7 @@ export function evolveRoutes(app: App, server: Server): void {
       ...optionalTextIn(fields, "evidence_run_id"),
       ...optionalTextIn(fields, "expected"),
     };
+    await server.cleaner.mayReplace(await flagNow(session, setting), setting);
     return answer(c, await changeOnce(server, session, input, "flags.set", setting, "flag"));
   });
 
@@ -351,6 +352,19 @@ export async function changeOnce<T>(
         kernel.call(method, sendCommand ? { command_id: input.commandId, ...params } : params),
       ) as Promise<T>,
   );
+}
+
+/** What a flag says now. One that nobody has set says nothing. */
+async function flagNow(
+  session: Session,
+  { flag_id, model_id }: { flag_id: string; model_id: string },
+) {
+  try {
+    return await read(session.kernel, (kernel) => kernel.call("flags.get", { flag_id, model_id }));
+  } catch (error) {
+    if (error instanceof KernelError && error.code === "ERR_NOT_FOUND") return null;
+    throw error;
+  }
 }
 
 /** The promoted version of one part: the one that a rollback takes back. A part with none has nothing to take back. */

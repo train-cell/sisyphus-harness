@@ -201,7 +201,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/arena/runs` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ArenaRunRow | `arena.list_runs` | built |
 | `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | none | no | no | ArenaRunReport | `arena.get_run` | built |
 | `GET /api/v1/flags` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of FeatureFlag | `flags.list` | built |
-| `PUT /api/v1/flags` | a session started at this computer | no | none | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.set` | built |
+| `PUT /api/v1/flags` | a session started at this computer | no | none | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.get`, `flags.set` | built |
 | `GET /api/v1/profiles` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ModelProfile | `profiles.list` | built |
 
 ## Files and preview
