@@ -1,16 +1,126 @@
-/** What a run has changed, and content that the record keeps by its digest. */
-import { isAbsolute } from "node:path";
+/** What a run has changed, and content that the record keeps by its digest. The files of the project are read here inside it only. */
+import { createHash } from "node:crypto";
+import { readdir, readFile, realpath, stat } from "node:fs/promises";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
-import { badRequest, notFound } from "../errors.ts";
+import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
-import type { Session } from "../sessions.ts";
+import { allows, type Session } from "../sessions.ts";
 import type { BlobPart, DiffView, Run } from "../wire.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
 const PART_BYTES = 1 << 20;
 
+/** The most entries that a folder lists at once. */
+const TREE_ENTRIES = 500;
+
+/** The most bytes of a file that the page reads at once. */
+const FILE_BYTES = 8 << 20;
+
+/** The folder of the project of this server, for a session that may see the project. */
+function rootOf(server: Server, session: Session): string {
+  const { project, root } = server.ports;
+  if (project === null || root === null)
+    throw new ApiError(501, "ERR_UNAVAILABLE", "this server was not started in a project");
+  if (!allows(session.grant, project.id)) throw notFound();
+  return root;
+}
+
+interface Place {
+  /** The file or folder as it is on the disk, after the links. Read here, and nowhere else. */
+  readonly absolute: string;
+  /** In the project, with `/`: the project itself is `.`. */
+  readonly relative: string;
+}
+
+/**
+ * A path of the project as the page writes it. A path that goes up, or that is absolute, is refused; so is a link that leads out of the
+ * project. A path that is not there is null, and the caller says it is not found.
+ */
+async function placeIn(root: string, given: string): Promise<Place | null> {
+  if (given.includes("\0"))
+    throw new ApiError(400, "ERR_PATH_INVALID", "the path has a sign that no path has");
+  if (isAbsolute(given) || given.split(/[\\/]+/).includes(".."))
+    throw new ApiError(
+      403,
+      "ERR_PATH_OUTSIDE",
+      "the path has to be inside the project, and not go up from it",
+    );
+  const realRoot = await realpath(root);
+  const named = resolve(realRoot, given);
+  let absolute: string;
+  try {
+    absolute = await realpath(named);
+  } catch {
+    // intentionally ignored: a path that is not there is not found, and nothing else is said of it
+    return null;
+  }
+  if (absolute !== realRoot && !absolute.startsWith(realRoot + sep))
+    throw new ApiError(403, "ERR_PATH_OUTSIDE", "that file is outside the project, through a link");
+  return { absolute, relative: relative(realRoot, named).split(sep).join("/") || "." };
+}
+
+/** The bytes of a file of the project, or null when there is none. A folder, or a file too large, is refused. */
+async function bytesOf(absolute: string): Promise<Buffer | null> {
+  const status = await stat(absolute).catch(() => null);
+  if (status === null) return null;
+  if (!status.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
+  if (status.size > FILE_BYTES)
+    throw new ApiError(413, "ERR_FILE_TOO_LARGE", `the file is larger than ${FILE_BYTES} bytes`);
+  return readFile(absolute);
+}
+
 export function fileRoutes(app: App, server: Server): void {
+  // The folders and the text of the project. A link is listed as a link and never followed: what it points to is not the project's.
+  route(app, server, "GET", "/api/v1/files/tree", async (c, session) => {
+    const root = rootOf(server, session);
+    const place = await placeIn(root, c.req.query("path") ?? ".");
+    if (place === null) throw notFound();
+    const listed = await readdir(place.absolute, { withFileTypes: true }).catch(() => {
+      throw new ApiError(400, "ERR_PATH_KIND", "the path is not a folder");
+    });
+    const entries = listed
+      .filter((entry) => entry.name !== ".git")
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    const items = entries.slice(0, TREE_ENTRIES).map((entry) => ({
+      path: place.relative === "." ? entry.name : `${place.relative}/${entry.name}`,
+      kind: entry.isDirectory()
+        ? "dir"
+        : entry.isFile()
+          ? "file"
+          : entry.isSymbolicLink()
+            ? "link"
+            : "other",
+    }));
+    return answer(c, { path: place.relative, items, truncated: entries.length > TREE_ENTRIES });
+  });
+
+  route(app, server, "GET", "/api/v1/files/content", async (c, session) => {
+    const root = rootOf(server, session);
+    const place = await placeIn(root, c.req.query("path") ?? "");
+    if (place === null) throw notFound();
+    const bytes = await bytesOf(place.absolute);
+    if (bytes === null) throw notFound();
+    // A file with a NUL in its first part is binary, and so is one that is not UTF-8: the page shows text only.
+    const binary = bytes.subarray(0, 8192).includes(0);
+    let text = "";
+    if (!binary) {
+      try {
+        text = new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+      } catch {
+        // intentionally ignored: a file that is not UTF-8 is refused below as binary
+        return refuseBinary();
+      }
+    } else return refuseBinary();
+    return answer(c, {
+      path: place.relative,
+      text,
+      sha256: createHash("sha256").update(bytes).digest("hex"),
+      line_end: text.includes("\r\n") ? "\r\n" : text.includes("\n") ? "\n" : null,
+    });
+  });
+
   /**
    * Looks at the files that are going on now, by session and run. Two windows of one browser that ask at the same time share one look. Two
    * sessions do not: a look goes over the connection of its session and ends with it.
@@ -94,4 +204,8 @@ function only(c: Request, names: readonly string[]): ReadonlyMap<string, string>
   if (found.size !== words.length || words.some(([name]) => !names.includes(name)))
     throw badRequest("the address has a word that is not known here");
   return found;
+}
+
+function refuseBinary(): never {
+  throw new ApiError(400, "ERR_FILE_BINARY", "the file is not text, so the page does not show it");
 }

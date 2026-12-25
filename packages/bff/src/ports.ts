@@ -17,6 +17,8 @@ export interface Ports {
   /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */
   readonly begin: ((wish: Omit<NewRun, "command_id">) => Promise<Begun>) | null;
   readonly project: Project | null;
+  /** The folder of the project of this server: the files routes read inside it and nowhere else. Null when there is no project. */
+  readonly root: string | null;
   /** The branch on which a run works. The kernel tells it only to the command line, so it is asked only for a run that the session may see. */
   readonly branch: (run: Run) => Promise<string | null>;
   /**

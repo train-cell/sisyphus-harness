@@ -47,7 +47,7 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "device";
+export type Need = "system" | "continue" | "device" | "project";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -97,6 +97,8 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   continue: "this server has no way to continue a session; the command that starts it gives one",
   device:
     "this server has no way to reach the kernel as a paired device; the command that starts it gives one",
+  project:
+    "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
 };
 
 /**
@@ -109,6 +111,8 @@ export function missingOf(
     readonly openSystem?: unknown;
     readonly continueRun?: unknown;
     readonly openDevice?: unknown;
+    readonly project?: unknown;
+    readonly root?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -116,6 +120,7 @@ export function missingOf(
     if (need === "system" && ports.openSystem === undefined) return NEEDS.system;
     if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
     if (need === "device" && ports.openDevice === undefined) return NEEDS.device;
+    if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
   }
   return null;
 }
@@ -816,18 +821,16 @@ export const TABLE: readonly Entry[] = [
 
   // Files and preview
   row("GET", "/api/v1/files/tree", "files", "session", {
-    scope: "person",
+    scope: "project",
+    needs: ["project"],
     answer: "FileTree",
     via: ["run.get"],
-    missing:
-      "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/content", "files", "session", {
-    scope: "person",
-    answer: "FileContent",
+    scope: "project",
+    needs: ["project"],
+    answer: "FileText",
     via: ["run.get"],
-    missing:
-      "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/diff", "files", "session", {
     scope: "project",

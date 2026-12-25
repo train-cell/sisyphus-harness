@@ -206,8 +206,8 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/files/tree` | a signed-in session | no | none | no | no | FileTree | `run.get` | unavailable: not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root |
-| `GET /api/v1/files/content` | a signed-in session | no | none | no | no | FileContent | `run.get` | unavailable: not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root |
+| `GET /api/v1/files/tree` | a signed-in session | no | none | no | no | FileTree | `run.get` | built |
+| `GET /api/v1/files/content` | a signed-in session | no | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | no | none | no | no | DiffView | `run.review` | built |
 
 ## Beyond Appendix C

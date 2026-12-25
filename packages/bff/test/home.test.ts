@@ -264,6 +264,27 @@ describe("the home-network listener", () => {
     expect(paired.status).toBe(201);
   });
 
+  it("a device is not offered the switches of this computer: the auto-promotion, the away mode, the kill switch, the flags and cron are not found on the home listener", async () => {
+    const server = await lab.serve(homeOptions());
+    const browser = await Browser.signIn(server);
+    const device = await pair(server, browser, "switch-probe");
+    const ask = asDevice(server, device);
+    for (const [method, path] of [
+      ["PUT", "/api/v1/autopromote"],
+      ["GET", "/api/v1/autopromote"],
+      ["POST", "/api/v1/away"],
+      ["PUT", "/api/v1/killswitch"],
+      ["PUT", "/api/v1/flags"],
+      ["POST", "/api/v1/cron"],
+    ] as const) {
+      const answer = await ask(method, path, { command_id: "device-probe-01", enabled: true });
+      expect([method, path, answer.status]).toEqual([method, path, 404]);
+    }
+    // The mobile routes of the device still answer it.
+    const sessions = await ask("GET", "/api/v1/sessions");
+    expect(sessions.status).toBe(200);
+  });
+
   it("a revoked device loses its session at once, and the owner's list no longer has it", async () => {
     const server = await lab.serve(homeOptions());
     const browser = await Browser.signIn(server);

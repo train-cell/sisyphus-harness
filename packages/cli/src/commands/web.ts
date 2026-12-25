@@ -222,6 +222,7 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
       found === null
         ? null
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
+    root: found === null ? null : found.ref.root,
     branch: ({ session_id }) => branchOf(io, session_id),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.
