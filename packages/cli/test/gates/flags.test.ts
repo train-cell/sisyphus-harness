@@ -26,8 +26,15 @@ import {
 import { TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VoiceFlags } from "../../../voice/src/flags.ts";
+import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
-import { EVOLVE_FLAGS, type FeatureFlag, KNOWN_FLAGS, storedFlags } from "../../src/work/flags.ts";
+import {
+  EVOLVE_FLAGS,
+  type FeatureFlag,
+  isOn,
+  KNOWN_FLAGS,
+  storedFlags,
+} from "../../src/work/flags.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -158,6 +165,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 
