@@ -1,13 +1,14 @@
 /**
  * Gate M2, clause 3 (plan §18, M2): waiting agents make zero model calls (plan §8.3, M2.3 R3).
  *
- * Two parts of one task run at the same time on one model of this computer. That model has one place for its requests, so the second
- * part waits for it. The model server of the test counts every request it gets: while the first part holds the place, the second part
- * must not send one. Only the real command, the real kernel and the real processes take part; the model is played over HTTP.
+ * Two parts of one task run at the same time on one model of this computer. That model has one place for its requests, so one part waits
+ * while the other one is answered. The model server of the test counts every request it gets, and it answers only when the test says so:
+ * while one answer is on its way, no other request may come. Only the real command, the real kernel and the real processes take part; the
+ * model is played over HTTP.
  */
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { args, call, closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
-import { flat, switchOn } from "../support/team.ts";
+import { flat, partOf, runsIn, switchOn } from "../support/team.ts";
 import type { Said } from "../support/terminal.ts";
 import { Thinking, twoModels, UNASKED } from "../support/two-models.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -23,30 +24,30 @@ afterAll(async () => {
   await shop.close();
 });
 
-const use = (input: number, output: number) => ({
-  usage: { dialect: "openai", prompt_tokens: input, completion_tokens: output, cached_tokens: 0 },
-});
-const done = (words: string) => ({ ...says(text(words)), ...use(500, 20) });
-/** A write whose arguments take a moment, so the model holds its answer until the test lets it go on. */
-const write = (path: string, content: string, id = "c1") => ({
-  chunks: [call(id, "write"), { ...args({ path, text: content }), delay_ms: 1 }],
+/** An answer with a time waits until the test lets the model go on. */
+const WAITS = 1;
+const done = (words: string) => says(text(words, WAITS));
+const write = (path: string, content: string) => ({
+  chunks: [call("c1", "write"), { ...args({ path, text: content }), delay_ms: WAITS }],
   finish: "tool_use",
-  ...use(300, 10),
 });
+/** An agent that does not wait for its place sends its request within a few milliseconds. Longer is only slower, and shorter could miss it. */
+const LOOK_MS = 2_000;
 
 it("a part that waits for the one place of its model sends no request while the other part holds it", async () => {
   const thinking = new Thinking();
   const { small, large } = await twoModels(
     shop,
     [
-      write("one/x.txt", "1\n"),
-      done("Το πρώτο μέρος είναι έτοιμο."),
-      write("two/x.txt", "2\n"),
-      done("The second part is done."),
+      partOf("part-1", write("one/x.txt", "1\n")),
+      partOf("part-1", done("Το πρώτο μέρος είναι έτοιμο.")),
+      partOf("part-2", write("two/x.txt", "2\n")),
+      partOf("part-2", done("The second part is done.")),
     ],
     UNASKED,
     { takesTime: thinking },
   );
+  const { requests } = small.player;
   const parts = ["--part", "one: write one/x.txt", "--part", "two: write two/x.txt"];
   let ended: Said | null = null;
   const running = shop
@@ -62,25 +63,24 @@ it("a part that waits for the one place of its model sends no request while the 
       await new Promise((next) => setTimeout(next, 10));
     }
   };
+  const working = async () =>
+    (await runsIn(shop)).filter((one) => one.parent_run_id !== null && one.state === "running");
 
-  // The first request is held by the model until the test lets it go on.
-  await until(async () => small.player.requests.length > 0);
-  // The lead takes the second part only after the first part has its first answer, so that part waits and sends nothing.
-  // A request that was sent would be recorded within a few milliseconds of the start. The window is only a bound for this check.
-  await new Promise((next) => setTimeout(next, 2_000));
-  const whileWaiting = small.player.requests.length;
-
-  // Let everything go on, then the whole run ends.
-  for (let at = 0; at < 50; at += 1) thinking.goOn();
+  const atOnce: number[] = [];
+  for (let answered = 0; answered < 4; answered += 1) {
+    await until(async () => requests.length > answered);
+    // The second part begins after the first answer. From then on until one of them has its last answer, both want the place.
+    if (answered === 1) await until(async () => (await working()).length === 2);
+    await new Promise((next) => setTimeout(next, LOOK_MS));
+    atOnce.push(requests.length - answered);
+    thinking.goOn();
+  }
+  // More answers than there are requests, so that nothing hangs when somebody has not waited.
+  for (let more = 0; more < 50; more += 1) thinking.goOn();
   const ran = await running;
   expect(ran.exit, flat(ran)).toBe(0);
-  const seen = small.player.requests.slice(0, whileWaiting).map((one) => ({
-    turn: one.turnIndex,
-    matched: one.matched,
-    last: JSON.stringify(one.request.messages.at(-1)).slice(0, 220),
-  }));
-  expect(whileWaiting, JSON.stringify(seen, null, 1)).toBe(1);
-  expect(large.player.requests).toHaveLength(0);
+  expect(atOnce, "requests that the model had at the same time").toEqual([1, 1, 1, 1]);
+  expect([requests.length, large.player.requests.length]).toEqual([4, 0]);
   // Both parts come together on a branch of their own, as in the other tests of parts.
   const branch =
     shop
