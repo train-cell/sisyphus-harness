@@ -46,13 +46,12 @@ describe("run", () => {
   it("leaves the tests of the project alone when the person says so", async () => {
     const task = ["Γράψε το b.txt", "-m", "accept-edits"];
     const project = async () => {
-      await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγινε."))]);
-      const scripts = { test: "touch ran.txt; false" };
-      writeFileSync(shop.inProject("package.json"), JSON.stringify({ scripts }));
-      writeFileSync(shop.inProject("package-lock.json"), "{}\n");
+      await shop.scene([writes("b.txt", "δύο\n"), ...Array(4).fill(says(text("Έγινε.")))]);
+      writeFileSync(shop.inProject("Makefile"), "test:\n\ttouch ran.txt; false\n");
     };
     await project();
-    const measured = await run([...task, "--max-turns", "2"]);
+    const yes = Array(5).fill(["Allow this once?", "y"] as const);
+    const measured = await run(task, { isTerminal: true, replies: yes });
     expect(measured.exit).not.toBe(0);
     expect(existsSync(shop.inProject("ran.txt"))).toBe(true);
     await project();

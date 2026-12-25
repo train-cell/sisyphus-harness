@@ -80,7 +80,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve auto` | with `on` or `off` behind it: whether harmless changes that passed every test come into use without your yes |
 | `evolve show CHANGE` | what a change does line by line, why, how it was tested, and how it goes |
 | `evolve approve CHANGE` | your yes to a change that waits for you |
-| `evolve reject CHANGE` | your no |
+| `evolve reject CHANGE` | your no, also to a change that nobody has tried yet |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |

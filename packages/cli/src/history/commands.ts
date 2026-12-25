@@ -177,7 +177,7 @@ export const evolveReject: Command = {
   name: "evolve reject",
   places: ["CHANGE"],
   options: { ...YES, reason: { type: "string" } },
-  summary: "say no to a change of the harness that waits for you",
+  summary: "say no to a change of the harness that waits for you, or that nobody has tried yet",
   help: `${CHANGE}
   --reason WORDS  why, for the record. The same change does not come again
 ${YES_HELP}`,
@@ -185,7 +185,7 @@ ${YES_HELP}`,
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
-    const change = await waiting(owner, given.places[0] ?? "", words);
+    const change = await waiting(owner, given.places[0] ?? "", words, { isNo: true });
     const about = aboutOf(change, words).map(([name, text]) => `${name}: ${text}`);
     const lines = [shortChange(idOf(change)), ...about].map((line) => fit(line, look.width));
     await mustAgree(invocation, lines.join("\n"), words.askNo, words);

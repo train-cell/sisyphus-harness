@@ -82,7 +82,13 @@ def merged_and_taken_out(bench: CoreBench, made: Proposal, place: Path) -> None:
         return step.status, step.held
 
     assert goes() == ("awaiting_approval", None)
-    road.yes(made)
+    guide = f"store/prs/{made.candidate_id}/REVERT.md"
+    code, said = bench.typed("evolve", "show", made.candidate_id, language="en_US.UTF-8")
+    assert (code, "waits for your yes" in said) == (0, True), said
+    code, said = bench.typed("evolve", "approve", made.candidate_id, "--yes")
+    assert code == 0, said
+    assert f"Τίποτα δεν έχει μπει ακόμη στο πρόγραμμα: την ενώνεις εσύ. Το {guide}" in said
+    assert (desk.home / guide).is_file()
     assert goes() == ("approved", "ERR_OWNER_MERGES")
     assert (root / share.CODE).read_text(encoding="utf-8") == share.FAULTY, "nobody merged it"
 

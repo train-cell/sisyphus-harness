@@ -4,6 +4,8 @@ author that a test can tell what to do. The kernel, its judge, the tests and the
 from __future__ import annotations
 
 import json
+import os
+import subprocess
 import sys
 from collections.abc import Iterator
 from dataclasses import dataclass, field
@@ -26,6 +28,7 @@ from tests.harness_eval.core.core_support import Checkout
 from tests.harness_evolve.observe.evolve_support import Json, a_work
 from tests.harness_evolve.propose.propose_support import Desk, a_case, measured, shown
 from tests.harness_evolve.prove.prove_support import tasks_at
+from tests.harness_protocol.client_support import REPO_ROOT
 
 AUTHOR = Path(__file__).with_name("written_author.py")
 MODEL = Model("local", "able", "rev-1", "Q8")
@@ -81,19 +84,33 @@ class CoreBench:
         named = starts or (share.CODE,)
         return self.pipeline().propose(self.case, self.shown(), named)
 
+    def typed(self, *words: str, language: str = "el_GR.UTF-8") -> tuple[int, str]:
+        """What the person reads after typing this into the command line of this checkout."""
+        node, program = REPO_ROOT / ".venv/bin/node", REPO_ROOT / "packages/cli/src/bin.ts"
+        env = {**os.environ, "APP_HOME": str(self.desk.home), "LANG": language}
+        done = subprocess.run(
+            [str(node), str(program), *words],
+            cwd=self.folder, env=env, capture_output=True, text=True, check=False,
+        )  # fmt: skip
+        return done.returncode, " ".join(f"{done.stdout} {done.stderr}".split())
+
     def shown(self) -> Reproduction:
         return shown(self.case)
 
     def smaller_ones_fail(self) -> int:
-        """Every setting and every rule for this case is proposed, and a person does not want it."""
-        self.desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
-        count = 0
-        while isinstance(made := self.desk.propose(self.case), Proposal):
-            wish: Json = {"candidate_id": made.candidate_id, "reason": "δεν βοήθησε"}
-            self.desk.owner.call("promotion.reject", wish)
-            count += 1
-        assert made.code == "nothing_left", made
-        return count
+        return smaller_ones_fail(self.desk, self.case)
+
+
+def smaller_ones_fail(desk: Desk, case: Case) -> int:
+    """Every setting and every rule for this case is proposed, and a person does not want it."""
+    desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
+    count = 0
+    while isinstance(made := desk.propose(case), Proposal):
+        wish: Json = {"candidate_id": made.candidate_id, "reason": "δεν βοήθησε"}
+        desk.owner.call("promotion.reject", wish)
+        count += 1
+    assert made.code == "nothing_left", made
+    return count
 
 
 def a_core_bench(

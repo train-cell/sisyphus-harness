@@ -311,7 +311,10 @@ describe("a question that nobody waits for", () => {
         }
         came.resolve();
       });
-      await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+      await new Promise<void>((done, fail) => {
+        server.once("error", fail);
+        server.listen(0, "127.0.0.1", done);
+      });
       const { port } = server.address() as AddressInfo;
       const adapter = await through("openai", `http://127.0.0.1:${port}`);
       const stop = new AbortController();

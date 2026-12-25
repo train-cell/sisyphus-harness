@@ -89,7 +89,10 @@ describe("egress guard", () => {
 
   it("lets a loopback connection through only on a named port, and blocks other loopback ports", async () => {
     const server = net.createServer((socket) => socket.end());
-    await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", () => resolve()));
+    await new Promise<void>((resolve, fail) => {
+      server.once("error", fail);
+      server.listen(0, "127.0.0.1", () => resolve());
+    });
     const port = (server.address() as net.AddressInfo).port;
     try {
       guard = installEgressGuard({ allowLoopbackPorts: [port] });

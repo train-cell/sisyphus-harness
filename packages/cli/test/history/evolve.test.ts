@@ -149,6 +149,18 @@ describe("a change that the gate has tested", () => {
     expect(shown.out).not.toContain("undo cand-two");
   });
 
+  it("goes also before anybody has tried it, and a yes cannot come so early", async () => {
+    await changes.propose("cand-early", RULE, ruleOf("Γράφε μόνο ποιήματα"));
+    const yes = await shop.cli(["evolve", "approve", "cand-early", "--yes"], inGreek());
+    expect(yes.exit).toBe(2);
+    expect(yes.err).toContain("δεν περιμένει εσένα");
+    const no = await shop.cli(["evolve", "reject", "cand-early", "--yes"]);
+    expect(no.exit, no.err).toBe(0);
+    expect(await statusOf("cand-early")).toBe("rejected");
+    // What is refused already cannot be refused again.
+    expect((await shop.cli(["evolve", "reject", "cand-early", "--yes"])).exit).toBe(2);
+  });
+
   it("says in the language of the person why the gate has refused it", async () => {
     await changes.propose("cand-three", RULE, ruleOf("Γράφε μόνο κεφαλαία"));
     await changes.decide("cand-three", "reject");
