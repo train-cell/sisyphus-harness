@@ -11,7 +11,7 @@ import { pathToFileURL } from "node:url";
 const chunks = [];
 for await (const chunk of process.stdin) chunks.push(chunk);
 const request = JSON.parse(Buffer.concat(chunks).toString("utf8"));
-const answer = (value) => process.stdout.write(JSON.stringify(value) + "\n", () => process.exit(0));
+const answer = (value) => process.stdout.write(`${JSON.stringify(value)}\n`, () => process.exit(0));
 try {
   for (const file of request.files) {
     const digest = createHash("sha256").update(readFileSync(file.path)).digest("hex");

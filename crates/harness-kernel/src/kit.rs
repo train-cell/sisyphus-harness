@@ -133,7 +133,7 @@ pub fn check(
     let place = Place::with_a_short_name(&app.home).map_err(|error| KIT.no_place(&error))?;
     let folder = place.path().join("part");
     let (id, version) = (&candidate.artifact_id, &candidate.candidate_sha256);
-    lay_out(app, id, version, &folder)?;
+    lay_out(app, id, version, &folder, &[])?;
     let kernel = std::env::current_exe().map_err(|error| KIT.no_place(&error))?;
     let question = json!({
         "folder": folder, "scratch": place.path(), "kernel": kernel,
@@ -153,15 +153,18 @@ pub fn check(
     receipt(app, candidate, &kit, &said)
 }
 
-/// The files of a version as the store has them, each checked against its digest on the way. The answer names them for the host.
+/// The files of a version as the store has them, each checked against its digest on the way, without those that `left_out` names. The answer
+/// names them for the host.
 pub fn lay_out(
     app: &App,
     artifact_id: &str,
     version: &str,
     folder: &Path,
+    left_out: &[&str],
 ) -> Result<Vec<Value>, KernelError> {
     let artifacts = &app.store.artifacts;
-    let files = artifacts.get_manifest(artifact_id, version)?.files;
+    let mut files = artifacts.get_manifest(artifact_id, version)?.files;
+    files.retain(|file| !left_out.contains(&&*file.path.0));
     for file in &files {
         let bytes = artifacts.read_file(artifact_id, version, &file.path.0)?;
         let mode = if file.executable { 0o700 } else { 0o600 };

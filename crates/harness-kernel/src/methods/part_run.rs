@@ -33,6 +33,8 @@ use std::time::Duration;
 /// The program of a part, and the file in which it says what it needs.
 const ENTRY: &str = "entry.mjs";
 const MANIFEST: &str = "organ.json";
+/// The kit runs a program without its own examples. With them here it could tell the check from the work.
+const LEFT_OUT: &[&str] = &["cases.json"];
 /// The whole of what a right covers.
 const WHOLE: &str = ".";
 const WALL_MS: u64 = 10_000;
@@ -112,7 +114,7 @@ pub fn run_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let silent = |error: &std::io::Error| kit::no_place(error);
     let folder = Place::with_a_short_name(&app.home).map_err(|error| silent(&error))?;
     let part = folder.path().join("part");
-    let files = kit::lay_out(app, &ask.artifact_id, &ask.sha256, &part)?;
+    let files = kit::lay_out(app, &ask.artifact_id, &ask.sha256, &part, LEFT_OUT)?;
     let spec = spec(&ask, &ready, &part, &json!(files))?;
     let prepared = sandbox(context)?.prepare(&spec, &entry.stop)?;
     let (outcome, ended) = std::thread::scope(|scope| {
