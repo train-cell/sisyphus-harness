@@ -17,7 +17,7 @@ import { languageOf, say } from "./words.ts";
 const MOST_CHARS = 4_000 - REPLY_PREFIX.length;
 
 /** The outbox target of cron messages that go to the owner's WhatsApp, when the job names it as its delivery channel. */
-export const ALERT_TARGET = "alert/whatsapp";
+export const ALERT_TARGET = "alert-whatsapp";
 
 export interface AlertsOptions {
   readonly kernel: KernelClient;

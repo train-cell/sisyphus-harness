@@ -1,0 +1,274 @@
+/**
+ * Reminders of the owner on WhatsApp (plan §13 function 5, R5). The text of the owner is read by cron's own reader; the answer shows what was
+ * understood, and only a yes in the same private chat keeps it. The job, its blueprint and its moment are written by the real kernel, and the
+ * message that a fired reminder sends goes through the real alerts pass of the channel. The clock is simulated and shared by the channel and
+ * the scheduler of cron, so a test can sleep and restart the channel.
+ */
+import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
+import { ALERT_TARGET } from "../../gateways/src/whatsapp/alerts.ts";
+import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
+import { REMINDER_QUIET } from "../../gateways/src/whatsapp/reminders.ts";
+import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
+import { projectId } from "../src/work/project.ts";
+import { Workshop } from "./support/workshop.ts";
+
+const ASSISTANT = "15555550199";
+const OWNER_ID = "15555550100@s.whatsapp.net";
+const OWNER_NUMBER = "15555550100";
+const OTHER_ID = "15555550102@s.whatsapp.net";
+const ZONE = "Europe/Athens";
+const RULES = {
+  allowed_senders: ["+1 555 555 0100"],
+  groups_enabled: false,
+  allowed_groups: [] as string[],
+  mention: "@assistant",
+  max_replies_per_minute: 500,
+};
+const CORE_ANSWER = "core answer";
+const START = "2026-12-25T07:00:00Z";
+
+interface JobRow {
+  readonly job_id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly next_run_utc: string | null;
+  readonly quiet_hours: { start_local: string; end_local: string } | null;
+  readonly delivery_channel: string | null;
+}
+
+let shop: Workshop;
+let channel: FakeChannel;
+let running: WhatsAppChannel | undefined;
+let clock: SimClock;
+let seq = 0;
+let notes: unknown[] = [];
+
+beforeEach(async () => {
+  shop = await Workshop.open({ keepsSecrets: false });
+  channel = await startFakeChannel();
+  await setWhatsApp(shop.at.owner, true);
+  clock = new SimClock(START);
+  seq = 0;
+  notes = [];
+});
+afterEach(async () => {
+  await running?.close();
+  running = undefined;
+  await channel.close();
+  await shop.close();
+});
+
+/** The channel of the owner's chat. A restart is the same call again, on the same home. */
+async function start(): Promise<void> {
+  running = await startWhatsapp({
+    kernel: shop.at.system,
+    appHome: shop.at.home,
+    env: { APP_GATEWAY_MODE: "mock" },
+    clock,
+    url: channel.url,
+    account: ASSISTANT,
+    ownerChat: OWNER_ID,
+    rules: RULES,
+    // stands in: the core's answer to a free text, which these tests do not run: they check only the reminders.
+    answer: async () => CORE_ANSWER,
+    projects: async () => [{ project_id: projectId(shop.root), name: "harness" }],
+    note: (entry) => {
+      notes.push(entry);
+    },
+    pauseMs: 20,
+    timezone: ZONE,
+    subscriptions: { destinations: [OWNER_NUMBER], max_days: 30 },
+  });
+}
+
+async function stop(): Promise<void> {
+  await running?.close();
+  running = undefined;
+}
+
+function from(words: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  seq += 1;
+  return {
+    channel: "whatsapp",
+    account: ASSISTANT,
+    message_id: `WA-${seq}`,
+    sender_id: OWNER_ID,
+    chat_id: OWNER_ID,
+    chat_kind: "private",
+    kind: "text",
+    text: words,
+    received_at: "2026-12-25T07:00:00Z",
+    ...over,
+  };
+}
+
+/** Everything the channel has sent to the owner, in one text. */
+const reply = (): string =>
+  channel
+    .arrived()
+    .map((delivery) => delivery.text)
+    .join("\n");
+
+/** The jobs that the kernel holds now, as cron lists them. */
+async function jobs(): Promise<JobRow[]> {
+  const page = (await shop.at.system.call("cron.list", {
+    limit: 100,
+    cursor: null,
+  })) as unknown as {
+    items: JobRow[];
+  };
+  return page.items;
+}
+
+/** How many times a phrase is in the replies the channel sent. */
+const mentions = (word: string): number => reply().split(word).length - 1;
+
+/** How many messages the channel sent that are exactly this text. */
+const exactCount = (text: string): number =>
+  channel.arrived().filter((delivery) => delivery.text === text).length;
+
+/**
+ * The scheduler of cron on the kernel of the workshop. stands in: a reminder starts no worker and no project copy, so the two that a task
+ * job would need are refused here; a reminder that needed them would fail the test.
+ */
+function scheduler(): Scheduler {
+  const noWorker: Worker = {
+    start: () => {
+      throw new Error("a reminder starts no worker");
+    },
+  };
+  const noCopy: Worktrees = {
+    open: () => Promise.reject(new Error("a reminder needs no project copy")),
+    close: () => Promise.resolve(null),
+    pathOf: (name: string) => name,
+  } as unknown as Worktrees;
+  return new Scheduler({
+    call: shop.at.system.call.bind(shop.at.system),
+    clock,
+    worker: noWorker,
+    worktrees: noCopy,
+    room: async () => [],
+    onNotice: () => undefined,
+  });
+}
+
+/** Sends a text of the owner and waits until the channel has answered it with the given word. */
+async function say(words: string, answered: string): Promise<void> {
+  const before = mentions(answered);
+  channel.push(from(words));
+  try {
+    await expect.poll(() => mentions(answered), { timeout: 8_000 }).toBeGreaterThan(before);
+  } catch (error) {
+    // The channel's own notes say why the answer did not come.
+    expect(notes, `after "${words}"`).toEqual([]);
+    expect(reply(), `after "${words}"`).toContain(answered);
+    throw error;
+  }
+}
+
+describe("a reminder asked in the owner's chat", () => {
+  it("is a proposal in words that saves nothing until the owner says yes", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    expect(reply()).toContain("να πάρω τηλέφωνο");
+    expect(await jobs()).toEqual([]);
+  });
+
+  it("is kept by one yes in the same chat, and a second yes keeps nothing more", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    const kept = await jobs();
+    expect(kept).toHaveLength(1);
+    expect(kept[0]).toMatchObject({
+      name: "να πάρω τηλέφωνο",
+      enabled: true,
+      delivery_channel: ALERT_TARGET,
+      next_run_utc: "2026-12-26T07:00:00.000Z",
+    });
+    await say("ναι", CORE_ANSWER);
+    expect(await jobs()).toHaveLength(1);
+  });
+
+  it("a yes of another person does not keep the reminder of the owner", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    channel.push(from("ναι", { sender_id: OTHER_ID, chat_id: OTHER_ID }));
+    await say("ναι", "Κρατήθηκε");
+    expect(await jobs()).toHaveLength(1);
+    expect(reply()).not.toContain(CORE_ANSWER);
+  });
+
+  it("is listed in the chat, and a stop of one pauses it", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await say("δείξε τις υπενθυμίσεις μου", "να πάρω τηλέφωνο ·");
+    await say("σταμάτησε την υπενθύμιση τηλέφωνο", "Σταμάτησε: να πάρω τηλέφωνο");
+    const [job] = await jobs();
+    expect(job).toMatchObject({ enabled: false });
+  });
+
+  it("asks when a time has passed, and keeps nothing", async () => {
+    await start();
+    await say("θύμισέ μου χθες στις 9 να πάρω τηλέφωνο", "πέρασε");
+    expect(await jobs()).toEqual([]);
+  });
+
+  it("asks which of two times is meant, and keeps nothing", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 και στις 10 να πάρω τηλέφωνο", "Δεν κατάλαβα την ώρα");
+    expect(await jobs()).toEqual([]);
+  });
+
+  it("keeps the summer time of the zone of the owner", async () => {
+    await start();
+    await say("θύμισέ μου 10 Ιουλίου στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    const [job] = await jobs();
+    expect(job?.next_run_utc).toBe("2027-07-10T06:00:00.000Z");
+  });
+
+  it("keeps a named time inside quiet hours as it is, and holds the others by quiet hours", async () => {
+    await start();
+    await say("θύμισέ μου στις 23:30 να κοιμηθώ", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await say("θύμισέ μου στις 9 να πάρω", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    const named = (await jobs()).find((job) => job.name === "να κοιμηθώ");
+    const other = (await jobs()).find((job) => job.name === "να πάρω");
+    expect(named).toMatchObject({ next_run_utc: "2026-12-25T21:30:00.000Z" });
+    expect(named?.quiet_hours ?? null).toBeNull();
+    expect(other?.quiet_hours).toEqual(REMINDER_QUIET);
+  });
+
+  it("fires once, after a restart of the channel and after sleep", async () => {
+    await start();
+    // The owner subscribes the chat to the alerts (R44), for a week: a reminder reaches the chat only through that subscription.
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    expect(reply()).not.toContain("subscribed to alerts");
+    await stop();
+    await start();
+    clock.sleep(24 * 3_600_000);
+    const cron = scheduler();
+    expect(await cron.tick()).toBe("working");
+    await cron.settled();
+    // The alerts pass sends the reminder with the reply marker in front of it, as for every reply of the channel.
+    await expect
+      .poll(() => exactCount(`${REPLY_PREFIX}να πάρω τηλέφωνο`), { timeout: 8_000 })
+      .toBe(1);
+    expect(await cron.tick()).toBe("working");
+    await cron.settled();
+    await stop();
+    await start();
+    clock.sleep(3_600_000);
+    await expect
+      .poll(() => exactCount(`${REPLY_PREFIX}να πάρω τηλέφωνο`), { timeout: 8_000 })
+      .toBe(1);
+  });
+});

@@ -41,6 +41,7 @@ import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
+import { ReminderBook, reminderAnswer } from "./reminders.ts";
 import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
 import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
@@ -77,6 +78,8 @@ export interface WhatsAppOptions {
   readonly voice?: VoiceWiring;
   /** The changes that wait for the owner, as the program reads them (plan §13 function 3). Without it the changes are not shown here. */
   readonly review?: ReviewPort;
+  /** The owner's time zone, by name, for reminders. Without it, the zone of this computer. */
+  readonly timezone?: string;
   /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
   readonly subscriptions?: SubscriptionLimits;
   readonly note: (event: GatewayEvent) => void;
@@ -213,6 +216,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const hearer =
     wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
   const modes = new VoiceModes();
+  const reminders = ReminderBook.open(appHome);
+  const zoneName = options.timezone ?? Intl.DateTimeFormat().resolvedOptions().timeZone;
   // The voice notes heard in this process. An answer to one of them is a spoken answer when the chat chooses `auto`.
   const heardIds = new Set<string>();
   // The replies that the channel writes itself (echoes, voice words, command answers): they stay text, whatever the choice.
@@ -420,9 +425,47 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return { ...message, kind: "text", text: heard.text };
   };
 
+  /** The owner's reminder request, or undefined when the text is none of them. A failure is noted and answered, never sent to the core. */
+  const reminderOwnerAnswer = async (
+    message: InboundMessage,
+    text: string,
+  ): Promise<string | undefined> => {
+    try {
+      return await reminderAnswer(
+        {
+          kernel,
+          appHome,
+          clock,
+          book: reminders,
+          zone: zoneName,
+          chatId: message.chat_id,
+          channel: CHANNEL,
+        },
+        text,
+        languageOf(text),
+      );
+    } catch (error) {
+      note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+      return say("answer_failed", languageOf(text));
+    }
+  };
+
   /** Answers one typed command of the owner. False when the message is not one for this function, and the core takes it. */
   const answerCommandOf = async (message: InboundMessage): Promise<boolean> => {
     const text = (message.text ?? "").trim();
+    if (
+      message.chat_kind === "private" &&
+      message.chat_id === ownerChat &&
+      message.sender_id === ownerChat
+    ) {
+      // A reminder, a list, a stop or a yes of the owner, in the owner's own chat: the reminders answer them (R5).
+      const reminded = await reminderOwnerAnswer(message, text);
+      if (reminded !== undefined) {
+        takeSlot();
+        await replyTo(message, reminded, "r");
+        return true;
+      }
+    }
     const command = commandOf(text);
     if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
     takeSlot();

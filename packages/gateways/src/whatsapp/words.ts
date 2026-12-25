@@ -85,6 +85,21 @@ export const WORDS = {
     rollback_at_computer: "A rollback is decided at your computer: `{command}` ({artifact}).",
     review_off: "Changes cannot be shown here: the program is not connected to them.",
     digest_change: "Changed itself: {ring} {kind}: {summary}. In use, no card.",
+    reminder_offer:
+      "I understood: remind you “{what}”. When: {schedule}. First: {first}. Time zone: {zone}. {notes} Reply yes to keep it.",
+    reminder_unclear:
+      "I could not tell the time. Say the time, for example: remind me tomorrow at 9 to …",
+    reminder_past: "That moment has passed. Say a later time.",
+    reminder_kept: "Kept. First: {first}.",
+    reminder_kept_unsubscribed:
+      "Kept. First: {first}. Reminders reach this chat only while it is subscribed to alerts: send /subscribe <number> <days>.",
+    reminder_expired: "That answer is too old to keep. Ask again.",
+    reminder_not_saved: "The reminder was not kept ({reason}).",
+    reminder_list: "Your reminders:\n{lines}",
+    reminder_list_none: "You have no reminders.",
+    reminder_stop_none: "None of your reminders matches that.",
+    reminder_stop_which: "Which one? {names}. Say part of its name.",
+    reminder_stopped: "Stopped: {name}.",
     answer_at_computer: "This answer is not taken here. Answer it at your computer: `{command}`.",
     approval_allowed:
       "Your answer is recorded. The run that asked for it checks again before it goes on.",
@@ -209,6 +224,21 @@ export const WORDS = {
     rollback_at_computer: "Η επαναφορά αποφασίζεται στον υπολογιστή σου: `{command}` ({artifact}).",
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
     digest_change: "Άλλαξε μόνο του: {ring} {kind}: {summary}. Σε χρήση, χωρίς κάρτα.",
+    reminder_offer:
+      "Κατάλαβα: να σου θυμίσω «{what}». Πότε: {schedule}. Πρώτη φορά: {first}. Ζώνη ώρας: {zone}. {notes} Απάντησε ναι για να μείνει.",
+    reminder_unclear:
+      "Δεν κατάλαβα την ώρα. Πες την ώρα, για παράδειγμα: θύμισέ μου αύριο στις 9 να …",
+    reminder_past: "Αυτή η στιγμή πέρασε. Πες μια μεταγενέστερη ώρα.",
+    reminder_kept: "Κρατήθηκε. Πρώτη φορά: {first}.",
+    reminder_kept_unsubscribed:
+      "Κρατήθηκε. Πρώτη φορά: {first}. Οι υπενθυμίσεις έρχονται σε αυτό το chat μόνο όταν είναι εγγεγραμμένο στις ειδοποιήσεις: στείλε /subscribe <αριθμός> <ημέρες>.",
+    reminder_expired: "Αυτή η απάντηση είναι πολύ παλιά για να κρατηθεί. Ρώτα ξανά.",
+    reminder_not_saved: "Η υπενθύμιση δεν κρατήθηκε ({reason}).",
+    reminder_list: "Οι υπενθυμίσεις σου:\n{lines}",
+    reminder_list_none: "Δεν έχεις υπενθυμίσεις.",
+    reminder_stop_none: "Καμία υπενθύμισή σου δεν ταιριάζει.",
+    reminder_stop_which: "Ποια από αυτές; {names}. Πες ένα μέρος του ονόματος.",
+    reminder_stopped: "Σταμάτησε: {name}.",
     answer_at_computer:
       "Αυτή η απάντηση δεν γίνεται δεκτή εδώ. Απάντησε στον υπολογιστή σου: `{command}`.",
     approval_allowed:
