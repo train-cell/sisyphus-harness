@@ -22,13 +22,13 @@ import { zoneOf } from "./schedule/zone.ts";
 type Job = ContractTypes["CronJob"];
 type Execution = ContractTypes["CronExecution"];
 
+/** The value of `held` in a message that the quiet hours hold. */
+export const HELD_BY_QUIET_HOURS = "quiet_hours";
+
 /**
  * A message that nothing holds back is due so long ago. The time that it has keeps the order, and a clock that was years ahead when the
  * message was written does not keep it for these years.
  */
-/** The value of `held` in a message that the quiet hours hold. */
-export const HELD_BY_QUIET_HOURS = "quiet_hours";
-
 const LONG_AGO_MS = 30 * 366 * 86_400_000;
 
 /** Whoever gets the results of a job. Of a job that cannot be read, nobody knows the quiet hours. */

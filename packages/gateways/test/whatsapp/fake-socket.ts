@@ -13,6 +13,7 @@ export interface FakeSocketOptions {
   readonly file?: string;
 }
 
+// stands in: the WhatsApp library, which is not installed here and is pending-live
 export class FakeSocket implements WhatsAppSocket {
   readonly sent: Array<{ jid: string; content: OutgoingContent; messageId: string }> = [];
   refuseNext = false;

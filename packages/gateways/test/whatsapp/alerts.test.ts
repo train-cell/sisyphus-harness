@@ -9,7 +9,7 @@ import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { GatewayEvent } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
 import { parseOutbound } from "../../src/core/types.ts";
-import { ALERT_TARGET, type AlertsOptions, passAlerts } from "../../src/whatsapp/alerts.ts";
+import { ALERT_TARGET, passAlerts } from "../../src/whatsapp/alerts.ts";
 import {
   alertsSubscription,
   subscribeAlerts,
@@ -37,7 +37,7 @@ afterEach(async () => {
   await home.close();
 });
 
-const options = (): AlertsOptions => ({
+const options = () => ({
   kernel: home.system,
   appHome: home.home,
   channel: "whatsapp",

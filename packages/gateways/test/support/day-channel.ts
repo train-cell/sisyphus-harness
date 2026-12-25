@@ -43,7 +43,10 @@ export interface DayChannel {
   close(): Promise<void>;
 }
 
-/** Holds one send after it went out, so that a kill lands between the send and the note of it. The send itself is the real transport's. */
+/**
+ * Holds one send after it went out, so that a kill lands between the send and the note of it. The send itself is the real transport's.
+ * watches: the send that went out, a mark file, and then the hold until the process is killed; the answer is the real one.
+ */
 class HoldingTransport implements ChannelTransport {
   readonly traits: ChannelTraits;
   readonly #inner: SocketTransport;
