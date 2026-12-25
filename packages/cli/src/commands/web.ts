@@ -159,11 +159,20 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     branch: ({ session_id }) => branchOf(io, session_id),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
+    // The system connection is the runtime of this person. The page reads and writes the ledger through it.
+    openSystem: () => new KernelDoor(io.env).system(),
     begin:
       found === null
         ? null
         : ({ goal, mode }) =>
             askForRun(io, found.ref.root, ["--mode", mode.replaceAll("_", "-")], goal),
+    // A message to a session goes on in it: the same run command, with the session given.
+    ...(found === null
+      ? {}
+      : {
+          continueRun: ({ session_id, goal }) =>
+            askForRun(io, found.ref.root, ["--session", session_id], goal),
+        }),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
       const [{ Before }, { whyOf }] = await Promise.all([
