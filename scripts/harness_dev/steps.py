@@ -530,7 +530,7 @@ STEPS = (
     Step(
         "test-browser",
         step_test_browser,
-        needs=("build-rust", "test-typescript"),
+        needs=("build-rust", "build-web", "test-typescript"),
         full_only=True,
         applies=arrives_with("M2.7", "apps/web/playwright.config.ts", "web page"),
     ),

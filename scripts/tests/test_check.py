@@ -147,10 +147,11 @@ def test_the_page_is_built_before_the_tests_that_open_it() -> None:
     """The command `web` serves the built page, and a fresh checkout has none."""
     by_name = {step.name: step for step in steps.STEPS}
     names = list(by_name)
+    assert by_name["build-web"].run is steps.step_build_web
     assert "build-web" in by_name["test-typescript"].needs
     assert names.index("build-web") < names.index("test-typescript")
     # The browser tests build it again, into the same folder. Nobody may read it at that time.
-    assert "test-typescript" in by_name["test-browser"].needs
+    assert {"build-web", "test-typescript"} <= set(by_name["test-browser"].needs)
 
 
 def test_the_step_of_the_page_leaves_the_page_there(tmp_path: Path) -> None:
