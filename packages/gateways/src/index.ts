@@ -1,6 +1,6 @@
 /** Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). */
 
-export { VOICE_FLAGS, type VoiceFlag } from "@harness/voice";
+export { VOICE_FLAGS, type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/voice";
 export {
   Allowlist,
   type ChannelRules,
