@@ -67,7 +67,8 @@ what background work waits for. It asks only while it is open.
   again after every change of the questions, so a press that was meant for the one before never counts. The no works at once.
 - Stop a run, after a second question.
 - Give back what came too late. Words that a person sent to a run, and that the run had no time to read, stand on its page when it has ended.
-  A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself.
+  A new run in the same session can begin with them, or they are left. Nothing is lost silently, and nothing begins by itself. Words in which
+  a stored secret was hidden begin no run: write them again without it.
 - Say of an end only what is so. "Done, and the checks passed" stands there when a program has run every check. A run without one says "Done",
   and names what only you can say.
 

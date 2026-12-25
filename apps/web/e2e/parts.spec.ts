@@ -260,7 +260,10 @@ test.describe("the words", () => {
       typeof value === "object" && value !== null
         ? Object.entries(value).flatMap(([name, one]) => leaves(one, `${path}.${name}`))
         : [`${path} ${typeof value} ${value === "" ? "empty" : ""}`];
-    expect(leaves(el)).toEqual(leaves(en));
+    // The sentences of the harness are English already.
+    const { sayings, ...checks } = el.checks;
+    expect(Object.values(sayings).join("")).toMatch(/^[^a-z]+$/i);
+    expect(leaves({ ...el, checks: { ...checks, sayings: {} } })).toEqual(leaves(en));
     const greek = JSON.stringify(el);
     expect(greek).toMatch(/[άέήίόύώ]/);
     for (const [name, word] of Object.entries(el.states))
@@ -269,6 +272,11 @@ test.describe("the words", () => {
       "1 new entry",
       "1 νέα καταχώριση",
       "2 νέες καταχωρίσεις",
+    ]);
+    expect([el.start.proven(1, 1), el.start.proven(1, 3), el.start.proven(2, 3)]).toEqual([
+      "Πέρασε ο έλεγχος που ζητήθηκε",
+      "Πέρασε 1 από 3 ελέγχους",
+      "Πέρασαν 2 από 3 ελέγχους",
     ]);
   });
 });

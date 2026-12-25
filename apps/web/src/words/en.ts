@@ -366,7 +366,7 @@ export const en = {
     free: "a model on this computer, no price",
     unknownCost: "cost unknown",
     approvals: (n: number) =>
-      n === 1 ? "1 answer of you was used" : `${n} answers of you were used`,
+      n === 1 ? "1 answer of yours was used" : `${n} answers of yours were used`,
     corrections: "Corrections",
     exit: (code: string) => `exit code ${code}`,
     ends: {

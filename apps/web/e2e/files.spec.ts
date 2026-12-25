@@ -53,7 +53,7 @@ const tree = (page: Page) => page.getByRole("navigation", { name: "Folders" });
 
 test("are shown folder by folder, and what nobody may read here says why", async ({ page }) => {
   await signIn(page, `${origin()}/work/files`, await web.anotherCode());
-  await expect(page.getByText("Choose a file on the side to read it.")).toBeVisible();
+  await expect(page.getByText("Choose a file from the list to read it.")).toBeVisible();
   await expect(tree(page).getByText(/^\.env · holds secrets by its name/)).toBeVisible();
   await expect(tree(page).getByText(/^way-out · a link/)).toBeVisible();
   await expect(tree(page).getByRole("link", { name: /env|way-out/ })).toHaveCount(0);

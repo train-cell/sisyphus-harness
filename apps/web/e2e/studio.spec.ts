@@ -268,6 +268,11 @@ test.describe("everything that waits", () => {
       "evolve show ch-review",
     );
     await isAccessible(page);
+    // The palette says the same of this run, and not that it works.
+    await page.getByRole("button", { name: /^Find or do/ }).click();
+    await page.getByRole("combobox").fill(waits);
+    await expect(page.getByRole("option")).toContainText("Waits for your answer");
+    await page.keyboard.press("Escape");
     await entries
       .nth(0)
       .getByRole("link", { name: /^Look at it and decide/ })
