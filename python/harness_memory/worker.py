@@ -222,8 +222,13 @@ class Memory:
         outcome: str = "",
         limit: int = 10,
         cursor: str = "",
+        except_session: str = "",
+        may_leave: bool = False,
     ) -> Json:
-        asked = Question(query, session, tuple(roles), branch, since, until, outcome, limit, cursor)
+        asked = Question(
+            query, session, tuple(roles), branch, since, until, outcome, limit, cursor,
+            except_session, may_leave,
+        )  # fmt: skip
         return asdict(self._sessions.search(project, asked))
 
     def search_everywhere(
@@ -242,8 +247,8 @@ class Memory:
         )  # fmt: skip
         return asdict(self._sessions.search_everywhere(asked))
 
-    def open_turn(self, project: str, link: str) -> Json:
-        return asdict(self._sessions.open(project, link))
+    def open_turn(self, project: str, link: str, may_leave: bool = False) -> Json:
+        return asdict(self._sessions.open(project, link, may_leave=may_leave))
 
 
 def lines(source: int, idle_seconds: float) -> Iterator[bytes | None]:

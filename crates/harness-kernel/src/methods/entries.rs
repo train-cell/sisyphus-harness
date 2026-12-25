@@ -21,6 +21,10 @@ struct SearchRequest {
     query: String,
     limit: u32,
     session_id: Option<String>,
+    except_session_id: Option<String>,
+    /// Only what may go to a model on another computer.
+    #[serde(default)]
+    may_leave: bool,
     roles: Option<Vec<SessionRole>>,
     git_branch: Option<String>,
     since: Option<String>,
@@ -38,6 +42,8 @@ pub fn session_search(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     let asked = EntrySearch {
         scope,
         session_id: request.session_id.as_deref(),
+        except_session: request.except_session_id.as_deref(),
+        may_leave: request.may_leave,
         query: &request.query,
         words: &words,
         roles: request.roles.as_deref().unwrap_or_default(),
@@ -67,13 +73,20 @@ struct EntryRequest {
     project_id: Option<String>,
     #[serde(default)]
     all_projects: bool,
+    #[serde(default)]
+    may_leave: bool,
 }
 
 /// `ledger.get_entry`: one entry with its place. An entry of another project is as unknown as one that never was.
 pub fn get_entry(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: EntryRequest = decode(params)?;
     let scope = scope(context, request.project_id.as_deref(), request.all_projects)?;
-    let place = entry_search::place(&context.app.ledger, scope, &request.entry_id)?;
+    let place = entry_search::place(
+        &context.app.ledger,
+        scope,
+        &request.entry_id,
+        request.may_leave,
+    )?;
     serde_json::to_value(&place).map_err(|_| KernelError::internal())
 }
 

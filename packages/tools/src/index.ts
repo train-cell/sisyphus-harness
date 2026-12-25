@@ -34,6 +34,7 @@ export {
   wholeBlob,
 } from "./kernel/access.ts";
 export type { MemoryDesk } from "./own/memory.ts";
+export { pastTool } from "./own/past.ts";
 export { recallTool } from "./own/recall.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";

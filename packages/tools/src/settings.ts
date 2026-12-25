@@ -32,6 +32,10 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "tools.recall",
     what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",
   },
+  past: {
+    flag_id: "tools.past",
+    what: "Gives the model the tool `past`: it searches earlier conversations about the project. What was said to a model on this computer goes to no other computer",
+  },
 } as const;
 
 export type OwnTool = keyof typeof OWN_TOOL_FLAGS;

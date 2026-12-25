@@ -41,6 +41,10 @@ class Question:
     outcome: str = ""
     limit: int = 10
     cursor: str = ""
+    # Every conversation but this one.
+    except_session: str = ""
+    # Only what may go to a model on another computer. The kernel decides it.
+    may_leave: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -104,12 +108,12 @@ class Sessions:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "only a person looks into every project")
         return self._ask(self._owner, {"all_projects": True}, question)
 
-    def open(self, project: str, link: str) -> Turn:
-        """The entry of a link, whole. The link must fit the entry in every part."""
+    def open(self, project: str, link: str, *, may_leave: bool = False) -> Turn:
+        """The entry of a link, whole. The link must fit the entry in every part. With `may_leave`
+        an entry that stays on this computer is as unknown as one that never was."""
         wanted = Link.read(link)
-        place: Json = self._system.call(
-            "ledger.get_entry", {"entry_id": wanted.entry, "project_id": project}
-        )
+        asked: Json = {"entry_id": wanted.entry, "project_id": project, "may_leave": may_leave}
+        place: Json = self._system.call("ledger.get_entry", asked)
         if (place["session_id"], place["turn_index"]) != (wanted.session, wanted.turn):
             raise MemoryFailure("ERR_LINK", "the parts of this link do not belong together")
         text = self._text(place)
@@ -135,6 +139,8 @@ class Sessions:
         params: Json = {**scope, "query": question.query, "limit": question.limit}
         for name, value in (
             ("session_id", question.session),
+            ("except_session_id", question.except_session),
+            ("may_leave", question.may_leave),
             ("roles", list(question.roles)),
             ("git_branch", question.branch),
             ("since", _utc("since", question.since)),

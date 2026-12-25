@@ -2,7 +2,7 @@
  * The tools that the harness itself has for a run beyond the six (plan §7.2 "Deferred tools"): each one is there when its switch is on. They
  * share one memory program, which begins with the first question and ends with the run.
  */
-import { OWN_TOOL_FLAGS, type OwnTool, recallTool, type Tool } from "@harness/tools";
+import { OWN_TOOL_FLAGS, type OwnTool, pastTool, recallTool, type Tool } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
 import { type FeatureFlag, isOn } from "./flags.ts";
 
@@ -22,6 +22,7 @@ export class OwnTools {
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool>> = {
       recall: () => recallTool(this.#memory),
+      past: () => pastTool(this.#memory),
     };
     const names = (Object.keys(all) as OwnTool[]).filter((name) =>
       isOn(OWN_TOOL_FLAGS[name].flag_id, modelId, flags),

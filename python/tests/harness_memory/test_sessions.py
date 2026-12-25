@@ -149,6 +149,28 @@ def test_another_project_stays_hidden_and_the_person_may_ask_for_all(
             sessions.open(PROJECT, unknown)
 
 
+def test_what_stays_on_this_computer_is_as_unknown_as_what_was_never_said(
+    lab: Lab, sessions: Sessions
+) -> None:
+    """A conversation without any run has gone nowhere. The kernel decides it, also for a link."""
+    session, now, word = lab.session(), lab.session(), rare()
+    say(lab.system, session, f"{word} ο κωδικός")
+    say(lab.system, now, word)
+    (found,) = sessions.search(PROJECT, Question(word, except_session=now)).found
+    assert Link.read(found.link).session == session
+    assert sessions.search(PROJECT, Question(word, may_leave=True)).found == []
+    program = Memory(lab.home, lab.system)
+    try:
+        asked = {"project": PROJECT, "query": word, "except_session": now, "may_leave": True}
+        assert program._run({"op": "search_sessions", **asked})["found"] == []
+        opens = {"op": "open_turn", "project": PROJECT, "link": found.link}
+        assert program._run(opens)["text"].endswith("κωδικός")
+        with pytest.raises(KernelError, match="ERR_NOT_FOUND"):
+            program._run({**opens, "may_leave": True})
+    finally:
+        program.close()
+
+
 def test_the_filters_and_the_pages(lab: Lab, sessions: Sessions) -> None:
     session, word = lab.session(), rare()
     for turn in range(7):

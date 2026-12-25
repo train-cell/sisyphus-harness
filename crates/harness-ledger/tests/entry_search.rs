@@ -8,9 +8,11 @@ use common::{START_MS, fresh, fresh_clocked};
 use harness_ledger::clock::utc_text;
 use harness_ledger::entry_search::{self, EntryPage, EntrySearch, Scope, search};
 use harness_ledger::question::{Word, words};
+use harness_ledger::runs::{self, SubmitRun};
 use harness_ledger::{Ledger, sessions};
 use harness_protocol::contracts_generated::memory_generated::SessionRole;
 use harness_protocol::contracts_generated::run_generated::{Surface, TerminalState};
+use serde_json::{Value, json};
 
 const ONE: Scope<'_> = Scope::Project("project-one");
 
@@ -561,16 +563,21 @@ fn one_entry_is_read_with_its_place_only_inside_its_project() {
     let (_home, ledger) = fresh();
     begin(&ledger, "session-one", "project-one");
     let said = say(&ledger, "session-one", 3, "tool", "αποτέλεσμα");
-    let place = entry_search::place(&ledger, ONE, &said.entry_id).unwrap();
+    let place = entry_search::place(&ledger, ONE, &said.entry_id, false).unwrap();
     assert_eq!(place.entry_id, said.entry_id);
     assert_eq!(place.session_id, "session-one");
     assert_eq!(place.project_id, "project-one");
     assert_eq!((place.turn_index, place.role.as_str()), (3, "tool"));
     assert_eq!(place.content_sha256, said.content_sha256);
-    assert!(entry_search::place(&ledger, Scope::Everything, &said.entry_id).is_ok());
+    assert!(entry_search::place(&ledger, Scope::Everything, &said.entry_id, false).is_ok());
 
-    let foreign = entry_search::place(&ledger, Scope::Project("project-two"), &said.entry_id);
-    let missing = entry_search::place(&ledger, Scope::Project("project-two"), "entry-none");
+    let foreign = entry_search::place(
+        &ledger,
+        Scope::Project("project-two"),
+        &said.entry_id,
+        false,
+    );
+    let missing = entry_search::place(&ledger, Scope::Project("project-two"), "entry-none", false);
     let text = |found: harness_ledger::Result<_>| {
         found
             .map(|_: entry_search::EntryPlace| ())
@@ -605,7 +612,7 @@ fn an_entry_of_another_project_inside_a_conversation_keeps_its_own_project() {
             .len(),
         1
     );
-    assert!(entry_search::place(&ledger, ONE, &said.entry_id).is_err());
+    assert!(entry_search::place(&ledger, ONE, &said.entry_id, false).is_err());
 }
 
 #[test]
@@ -617,7 +624,7 @@ fn a_file_whose_rows_were_numbered_anew_still_forks_and_reads_right() {
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     raw.execute("UPDATE session_entries SET rowid = rowid + 1000", [])
         .unwrap();
-    let place = entry_search::place(&ledger, ONE, &first.entry_id).unwrap();
+    let place = entry_search::place(&ledger, ONE, &first.entry_id, false).unwrap();
     assert_eq!(place.project_id, "project-one");
     sessions::fork(&ledger, "session-one", 1, Some("session-fork".into())).unwrap();
     assert_eq!(
@@ -625,4 +632,125 @@ fn a_file_whose_rows_were_numbered_anew_still_forks_and_reads_right() {
         1
     );
     assert!(common::talks::find(&ledger, "session-fork", "δεύτερη").is_empty());
+}
+
+/// A run in a conversation of its own, as it stands after its first events. `local_only` is its contract, `setup` what it said of itself.
+fn talk(ledger: &Ledger, name: &str, local_only: bool, setup: Option<Value>) -> String {
+    let session = format!("session-{name}");
+    let run = format!("run-{name}");
+    begin(ledger, &session, "project-one");
+    work(ledger, &run, &session, local_only, setup);
+    say(ledger, &session, 1, "assistant", &format!("κωδικός {name}")).entry_id
+}
+
+fn work(ledger: &Ledger, run: &str, session: &str, local_only: bool, setup: Option<Value>) {
+    let mut contract = common::contract(run, session, "κάτι", &[("tests", true)]);
+    contract.privacy.local_only = local_only;
+    let request = SubmitRun {
+        key: common::runs::key(&format!("submit-{run}")),
+        contract,
+        parent_run_id: None,
+    };
+    runs::submit(ledger, request).unwrap();
+    for payload in [Some(json!({"phase": "accepted"})), setup]
+        .into_iter()
+        .flatten()
+    {
+        let mut event = common::runs::event(0, None, None, vec![]);
+        event.run_id = run.into();
+        event.draft.payload = payload;
+        runs::append_event(ledger, &event).unwrap();
+    }
+}
+
+fn set_up(is_local: bool) -> Option<Value> {
+    Some(json!({"phase": "setup", "is_local": is_local}))
+}
+
+/// What may leave this computer is found, and what stays is as unknown as what was never said.
+#[test]
+fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_leave() {
+    let (home, ledger) = fresh();
+    let away = talk(&ledger, "away", false, set_up(false));
+    let told_nobody = talk(&ledger, "waits", false, None);
+    let stays = [
+        talk(&ledger, "local", true, set_up(true)),
+        // A program of somebody else was allowed, and the model of the task still worked here.
+        talk(&ledger, "mixed", false, set_up(true)),
+        talk(&ledger, "unsaid", false, Some(json!({"phase": "setup"}))),
+        talk(&ledger, "forgotten", false, set_up(false)),
+        talk(&ledger, "damaged", false, set_up(false)),
+        // It has left once. One run in it did not.
+        talk(&ledger, "both", false, set_up(false)),
+        {
+            begin(&ledger, "session-empty", "project-one");
+            say(&ledger, "session-empty", 1, "user", "κωδικός χωρίς δουλειά").entry_id
+        },
+    ];
+    work(&ledger, "run-later", "session-both", true, set_up(true));
+    let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
+    for damage in [
+        "DELETE FROM stream_events WHERE run_id = 'run-forgotten' AND run_seq = 1",
+        "UPDATE stream_events SET payload_json = '{' WHERE run_id = 'run-damaged' AND run_seq = 2",
+    ] {
+        assert_eq!(raw.execute(damage, []).unwrap(), 1);
+    }
+    let query = "κωδικός";
+    let words = words(query);
+    let base = question(ONE, query, &words);
+    let found = |asked: EntrySearch<'_>| {
+        let mut ids = ids(&search(&ledger, &asked, no_text).unwrap());
+        ids.sort();
+        ids
+    };
+    let mut expected = vec![away.clone(), told_nobody.clone()];
+    expected.sort();
+    assert_eq!(
+        found(EntrySearch {
+            may_leave: true,
+            ..base
+        }),
+        expected
+    );
+    assert_eq!(found(base).len(), 9, "without the wish nothing is hidden");
+    for entry in [&away, &told_nobody] {
+        assert!(entry_search::place(&ledger, ONE, entry, true).is_ok());
+    }
+    for entry in &stays {
+        assert!(entry_search::place(&ledger, ONE, entry, false).is_ok());
+        let hidden = entry_search::place(&ledger, ONE, entry, true).unwrap_err();
+        let missing = entry_search::place(&ledger, ONE, "entry-none", true).unwrap_err();
+        assert_eq!(
+            hidden.to_string().replace(entry, "X"),
+            missing.to_string().replace("entry-none", "X")
+        );
+    }
+}
+
+/// The search goes on to fewer words only when it has found nothing. A place that is left out must not stop it, or the answer would tell
+/// that there is one.
+#[test]
+fn what_is_left_out_changes_nothing_about_the_rest() {
+    let (_home, ledger) = fresh();
+    begin(&ledger, "session-old", "project-one");
+    let harbour = say(
+        &ledger,
+        "session-old",
+        1,
+        "assistant",
+        "the release branch is harbour",
+    );
+    begin(&ledger, "session-now", "project-one");
+    let query = "release branch name";
+    let own = say(&ledger, "session-now", 1, "user", query);
+    let words = words(query);
+    let base = question(ONE, query, &words);
+    let first = search(&ledger, &base, no_text).unwrap();
+    assert_eq!(ids(&first), [own.entry_id], "all words come first");
+    let asked = EntrySearch {
+        except_session: Some("session-now"),
+        ..base
+    };
+    let other = search(&ledger, &asked, no_text).unwrap();
+    assert_eq!(ids(&other), [harbour.entry_id]);
 }

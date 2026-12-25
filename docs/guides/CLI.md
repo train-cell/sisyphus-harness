@@ -730,6 +730,7 @@ number is a candidate for going away.
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
 | `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
+| `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is never shown to one on another computer |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
