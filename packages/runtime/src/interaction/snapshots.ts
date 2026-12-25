@@ -11,13 +11,12 @@ import { realpath } from "node:fs/promises";
 import { codeOf, messageOf } from "../errors.ts";
 import type { RunStore } from "../kernel/run-store.ts";
 import type { PlannedCall, ToolHost, ToolOutcome } from "../loop/ports.ts";
-import { type Announced, BEGIN, END, type FileChange } from "./file-log.ts";
+import { type Announced, BEGIN, END, type FileChange, partsOf } from "./file-log.ts";
 import { type FileState, isSame, look, type MaybeFile, type Seen } from "./files.ts";
 import { type Tree, WorkTree } from "./work-tree.ts";
 
 /** The effect of a call that names its file. The target is a path of the project. */
 const FILE_WRITE = "file_write";
-const CHANGES_PER_EVENT = 200;
 /** Of a command that changes more files, the content of the others is not kept. Their digests are. */
 const MAX_KEPT_FILES = 2_000;
 
@@ -103,7 +102,15 @@ class Snapshots {
         named.set(target, before);
         files.push({ path: target, before, after_sha256: after_sha256 ?? null });
       }
-      await this.#write({ ...payload, files, covered: true });
+      const parts = partsOf(files);
+      for (const [index, part] of parts.entries()) {
+        await this.#write({
+          ...payload,
+          files: part,
+          covered: true,
+          more: index < parts.length - 1,
+        });
+      }
       return { named };
     }
     this.#work ??= new WorkTree(root, this.#options.scratch, this.#options.maxFiles);
@@ -125,11 +132,16 @@ class Snapshots {
       if (after === null) return;
       changes.push(...(await this.#between(before.tree, after, before.work)));
     }
-    for (let at = 0; at === 0 || at < changes.length; at += CHANGES_PER_EVENT) {
-      const part = changes.slice(at, at + CHANGES_PER_EVENT);
-      const more = at + CHANGES_PER_EVENT < changes.length;
+    const parts = partsOf(changes);
+    for (const [index, part] of parts.entries()) {
       const { turn, callId: call_id } = call;
-      await this.#write({ phase: END, turn, call_id, changes: part, more });
+      await this.#write({
+        phase: END,
+        turn,
+        call_id,
+        changes: part,
+        more: index < parts.length - 1,
+      });
     }
   }
 

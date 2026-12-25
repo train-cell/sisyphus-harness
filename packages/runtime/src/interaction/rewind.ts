@@ -16,6 +16,7 @@ import {
   type End,
   type FileChange,
   FileLog,
+  partsOf,
 } from "./file-log.ts";
 import { isSame, look, type MaybeFile, putBack, takeAway } from "./files.ts";
 import { keptOf } from "./snapshots.ts";
@@ -174,15 +175,20 @@ export async function applyRewind(
     files.push({ path: action.path, before: was, after_sha256: action.to?.sha256 ?? null });
     ready.push(action);
   }
-  const begin: Begin = {
-    phase: BEGIN,
-    turn: 1,
-    call_id: rewindId,
-    summary: `rewind of ${plan.target.run}`,
-    files,
-    covered: true,
-  };
-  await record.append({ type: "status", payload: begin });
+  // The files are written in parts, as a change writes its own: the record of the rewind is read like any other.
+  const beginParts = partsOf(files);
+  for (const [index, part] of beginParts.entries()) {
+    const begin: Begin = {
+      phase: BEGIN,
+      turn: 1,
+      call_id: rewindId,
+      summary: `rewind of ${plan.target.run}`,
+      files: part,
+      covered: true,
+      more: index < beginParts.length - 1,
+    };
+    await record.append({ type: "status", payload: begin });
+  }
   for (const action of ready) {
     const was = before.get(action.path) ?? null;
     try {
@@ -203,7 +209,16 @@ export async function applyRewind(
       });
     }
   }
-  const end: End = { phase: END, turn: 1, call_id: rewindId, changes, more: false };
-  await record.append({ type: "status", payload: end });
+  const endParts = partsOf(changes);
+  for (const [index, part] of endParts.entries()) {
+    const end: End = {
+      phase: END,
+      turn: 1,
+      call_id: rewindId,
+      changes: part,
+      more: index < endParts.length - 1,
+    };
+    await record.append({ type: "status", payload: end });
+  }
   return { rewind: rewindId, restored, removed, kept: plan.kept, unknown: plan.unknown, failed };
 }

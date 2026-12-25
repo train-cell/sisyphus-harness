@@ -264,6 +264,9 @@ export function byCreation<T>(runs: readonly T[]): T[] {
   return [...runs].reverse();
 }
 
+/** The events of one page of a record. An event is up to 64 KiB and one answer of the kernel is up to 4 MiB: 40 events always fit. */
+const EVENTS_PAGE = 40;
+
 /** How many runs of a session a rewind reads. The list has no page after them. */
 const SESSION_RUNS = 500;
 
@@ -322,7 +325,7 @@ async function eventsOf(system: KernelClient, run_id: string) {
     const { events, last_seq, head_seq } = await system.call("run.events", {
       run_id,
       after_seq,
-      limit: 500,
+      limit: EVENTS_PAGE,
     });
     all.push(...events);
     if (last_seq >= head_seq || events.length === 0) return all;

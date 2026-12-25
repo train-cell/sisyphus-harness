@@ -10,6 +10,32 @@ import { type FileState, isSame, type MaybeFile } from "./files.ts";
 export const BEGIN = "files_begin";
 export const END = "files_end";
 
+/** The most entries of a change that one event holds, and the most JSON of them. The kernel takes no payload above 64 KiB. */
+const PART_ENTRIES = 200;
+const PART_BYTES = 48 * 1024;
+
+/**
+ * The parts of the entries of a begin or an end, in order: at most 200 entries and 48 KiB of JSON in one part. An entry that is bigger
+ * than that goes alone. There is always a part, even for no entry. Each part is one event, and all of them have the same call_id.
+ */
+export function partsOf<T>(items: readonly T[]): T[][] {
+  const parts: T[][] = [];
+  let current: T[] = [];
+  let bytes = 0;
+  for (const item of items) {
+    const size = Buffer.byteLength(JSON.stringify(item));
+    if (current.length > 0 && (current.length >= PART_ENTRIES || bytes + size > PART_BYTES)) {
+      parts.push(current);
+      current = [];
+      bytes = 0;
+    }
+    current.push(item);
+    bytes += size;
+  }
+  parts.push(current);
+  return parts;
+}
+
 /** A file that is about to change, by a call that says which files it changes. */
 export interface Announced {
   readonly path: string;
@@ -33,6 +59,8 @@ export interface Begin extends JsonRecord {
   readonly files: readonly Announced[] | null;
   /** False when the project has too many files to look at. Then nobody knows what the command changed. */
   readonly covered: boolean;
+  /** More parts of the same call follow in the next event, with the rest of the files. */
+  readonly more?: boolean;
 }
 
 export interface End extends JsonRecord {
@@ -67,7 +95,8 @@ export class FileLog {
     const open = new Map<string, Begin>();
     for (const event of events) {
       const payload = event.payload as unknown as Begin | End;
-      if (payload.phase === BEGIN) open.set(payload.call_id, payload);
+      if (payload.phase === BEGIN)
+        open.set(payload.call_id, joinBegin(open.get(payload.call_id), payload));
       if (payload.phase !== END) continue;
       this.#steps.push(...payload.changes);
       if (!payload.more) open.delete(payload.call_id);
@@ -114,3 +143,13 @@ export const nameOf = (state: MaybeFile): string =>
   state === null ? "no file" : `${state.kind} ${state.sha256.slice(0, 12)}`;
 
 export type { FileState };
+
+/** The parts of one begin, joined: the files of each part, in their order. */
+function joinBegin(prior: Begin | undefined, part: Begin): Begin {
+  if (prior === undefined) return part;
+  const files =
+    prior.files === null && part.files === null
+      ? null
+      : [...(prior.files ?? []), ...(part.files ?? [])];
+  return { ...part, files };
+}
