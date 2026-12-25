@@ -203,6 +203,22 @@ fn beside(home: &Home, call: impl FnOnce()) -> (Duration, Duration) {
     })
 }
 
+/// Other writes go on during the call. A busy computer can hold up a write for a moment, and then the next look is a better one. Work inside
+/// of the transaction holds up a write as long as the call takes, each time.
+fn somebody_writes_beside(home: &Home, mut call: impl FnMut(usize)) {
+    let mut seen = Vec::new();
+    for number in 0..LOOKS {
+        let (took, waited) = beside(home, || call(number));
+        if waited < took / 3 {
+            return;
+        }
+        seen.push(format!("{waited:?} of {took:?}"));
+    }
+    panic!("a small write waited each time: {seen:?}");
+}
+
+const LOOKS: usize = 4;
+
 /// To look for the secrets in a long message takes a while. Nobody else can write while a transaction is open, so it is none of its work.
 #[test]
 fn nobody_waits_while_the_secrets_are_taken_out_of_a_long_message() {
@@ -216,28 +232,26 @@ fn nobody_waits_while_the_secrets_are_taken_out_of_a_long_message() {
     }
     let later = ["ghp_", &"Ab3".repeat(9)].concat();
     let long = json!({"text": format!("{}{later}", "k1-abc! λόγια ".repeat(60_000))});
-    let (took, waited) = beside(&home, || {
-        assert_eq!(
-            send(&mut system, "gateway/mock", "long", &long)["created"],
-            json!(true)
+    let mut post = |number: usize| {
+        let sent = send(
+            &mut system,
+            "gateway/mock",
+            &format!("long-{number}"),
+            &long,
         );
+        sent["created"].as_bool().unwrap()
+    };
+    let mut sent = 0;
+    somebody_writes_beside(&home, |number| {
+        assert!(post(number));
+        sent += 1;
     });
-    assert!(
-        waited < took / 3,
-        "a small write waited {waited:?} of {took:?}"
-    );
+    for number in sent..LOOKS {
+        assert!(post(number));
+    }
     // The first text is looked through once more when a secret came after it.
     keep(&home, "later.key", &later);
-    let (took, waited) = beside(&home, || {
-        assert_eq!(
-            send(&mut system, "gateway/mock", "long", &long)["created"],
-            json!(false)
-        );
-    });
-    assert!(
-        waited < took / 3,
-        "a small write waited {waited:?} of {took:?}"
-    );
+    somebody_writes_beside(&home, |number| assert!(!post(number)));
 }
 
 /// Whoever reads what waits gets each message whole in one line. One that no line can hold would stop all that wait behind it.
