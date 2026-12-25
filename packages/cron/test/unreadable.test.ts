@@ -172,7 +172,7 @@ describe("a job that cannot be read", () => {
     await first.tick();
     await vi.waitFor(() => expect(lab.started).toHaveLength(2), 60_000);
     for (const job of [ends, waits]) lab.damage(job, "timezone = '+03:00'");
-    lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[0]?.contract.run_id ?? "", "succeeded");
     await vi.waitFor(() => expect(first.running).toEqual([waits.job_id]), 60_000);
     expect(await lab.rows(ends)).toEqual(["10:00 succeeded"]);
     await lab.kill(first);
@@ -182,7 +182,7 @@ describe("a job that cannot be read", () => {
     lab.damage(waits, "timezone = 'UTC'");
     await second.tick();
     expect(second.running).toEqual([waits.job_id]);
-    lab.finish(lab.started[1]?.contract.run_id ?? "", "succeeded");
+    await lab.finish(lab.started[1]?.contract.run_id ?? "", "succeeded");
     await second.settled();
     expect(await lab.rows(waits)).toEqual(["10:00 succeeded"]);
   });

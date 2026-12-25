@@ -1,17 +1,9 @@
-/** A session for the tests: a counter without a kernel, stores in memory, and messages of a short piece of work. */
+/** The messages of a short piece of work, and the conversation that they make. */
 import type { ModelInfo } from "@harness/runtime";
-import type { CompactionPorts } from "../../src/compaction/compact.ts";
-import type { Handoff, HandoffStore, NewHandoff } from "../../src/compaction/handoffs.ts";
-import type { SnapshotInput, SnapshotStore } from "../../src/compaction/snapshots.ts";
-import { extractSummary } from "../../src/compaction/summary.ts";
 import { Conversation } from "../../src/conversation.ts";
-import type { Counted, TokenCounter } from "../../src/counting/counter.ts";
-import { ContextError } from "../../src/errors.ts";
 import type { ContextMessage } from "../../src/messages.ts";
 import { buildPrefix } from "../../src/prefix/prefix.ts";
 import type { ContextUsage } from "../../src/slots/reserve.ts";
-import type { PinnedState } from "../../src/state.ts";
-import { pinnedOf } from "./contract.ts";
 
 export const START = Date.parse("2026-03-02T10:00:00.000Z");
 
@@ -20,23 +12,6 @@ export const model: ModelInfo = {
   contextWindow: 32_000,
   maxOutputTokens: 4_096,
   price: null,
-};
-
-/** One token for four letters, and an eighth more as the bound. */
-export const letterCounter: TokenCounter = {
-  async count(text: string): Promise<Counted> {
-    const tokens = Math.ceil(text.length / 4);
-    return {
-      available: true,
-      count: {
-        tokens,
-        method: "estimated",
-        upper_bound: Math.ceil(tokens * 1.125),
-        error_margin_pct: 12.5,
-        profile_id: "letters",
-      },
-    };
-  },
 };
 
 export const user = (content: string, at = 0): ContextMessage => ({
@@ -122,69 +97,6 @@ export const usage: ContextUsage = {
   history: 0,
   output_reserve: 4_000,
 };
-
-export class MemoryHandoffs implements HandoffStore {
-  readonly all: Handoff[] = [];
-
-  async latest(sessionId: string): Promise<Handoff | null> {
-    const mine = this.all.filter((handoff) => handoff.sessionId === sessionId);
-    return mine.sort((a, b) => a.epoch - b.epoch).at(-1) ?? null;
-  }
-
-  async save(given: NewHandoff): Promise<Handoff | null> {
-    const there = this.all.find(
-      ({ sessionId, epoch }) => sessionId === given.sessionId && epoch === given.epoch,
-    );
-    if (there !== undefined) {
-      const same =
-        JSON.stringify([there.pinned, there.summary]) ===
-        JSON.stringify([given.pinned, given.summary]);
-      return same ? there : null;
-    }
-    const createdAt = new Date(START + this.all.length * 1000).toISOString();
-    const saved = {
-      ...structuredClone(given),
-      handoffId: `handoff-${this.all.length + 1}`,
-      createdAt,
-    };
-    this.all.push(saved);
-    return saved;
-  }
-}
-
-export class MemorySnapshots implements SnapshotStore {
-  readonly all = new Map<number, SnapshotInput>();
-
-  async save(input: SnapshotInput): Promise<void> {
-    const there = this.all.get(input.turnIndex);
-    const same = there?.conversation.digest === input.conversation.digest;
-    if (there !== undefined && !same) throw new ContextError("ERR_TURN_TAKEN", "another context");
-    this.all.set(input.turnIndex, input);
-  }
-
-  async restore({ turnIndex }: { turnIndex: number }): Promise<Conversation | null> {
-    return this.all.get(turnIndex)?.conversation ?? null;
-  }
-}
-
-export interface TestPorts extends CompactionPorts {
-  readonly handoffs: MemoryHandoffs;
-  readonly snapshots: MemorySnapshots;
-}
-
-export function portsOf(
-  extra: Partial<TestPorts> = {},
-  state: PinnedState = pinnedOf(),
-): TestPorts {
-  return {
-    readState: async () => state,
-    handoffs: new MemoryHandoffs(),
-    snapshots: new MemorySnapshots(),
-    counter: letterCounter,
-    writer: extractSummary,
-    ...extra,
-  };
-}
 
 export const flagRow = (flag_id: string, value: boolean, model_id = "*") => ({
   flag_id,

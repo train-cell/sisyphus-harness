@@ -21,21 +21,17 @@ START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
 
 
+# stands in: the one answer that the owner has turned automatic changes on. The real switch needs a
+# sealed Ring 0, which only a person can make. Everything else goes to the real kernel.
 class Switched:
-    """The system client of a harness whose owner has turned automatic changes on. The real switch
-    needs a sealed Ring 0, which no test makes. Everything else goes to the real kernel."""
-
-    def __init__(self, lab: Lab, *, jobs: list[Json] | None = None, is_on: bool = True) -> None:
+    def __init__(self, lab: Lab) -> None:
         self._system = lab.system
-        self._is_on = is_on
-        self._jobs = jobs
 
     def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
-        if method == "guards.killswitch_status" and self._is_on:
-            return {"autopromote": {"may_promote": True}}
-        if method == "cron.list" and self._jobs is not None:
-            return {"items": self._jobs, "next_cursor": None}
-        return self._system.call(method, params, deadline_ms=deadline_ms)
+        answer = self._system.call(method, params, deadline_ms=deadline_ms)
+        if method == "guards.killswitch_status":
+            answer["autopromote"]["may_promote"] = True
+        return answer
 
 
 def _use(skill: str, tokens: int) -> Json:
@@ -45,9 +41,9 @@ def _use(skill: str, tokens: int) -> Json:
 class Bench:
     """A curator over the skills of one folder and of the store."""
 
-    def __init__(self, lab: Lab, defaults: Path, **options: Any) -> None:
+    def __init__(self, lab: Lab, defaults: Path, *, is_on: bool = True) -> None:
         self.lab = lab
-        self.system = Switched(lab, **options)
+        self.system = Switched(lab) if is_on else lab.system
         self.sources = Sources(lab.home, defaults, self.system)
         self.curator = Curator(self.sources, self.system, lab.owner)
 
@@ -230,13 +226,24 @@ def test_what_is_pinned_is_left_alone(lab: Lab, tmp_path: Path) -> None:
         bench.curator.pin("skill.none", True, START)
 
 
-def job(lab: Lab, does: Json | str, *, enabled: bool = True) -> Json:
+def job(lab: Lab, does: Json | str) -> str:
+    """A job of the clock in the real kernel, once a year. It gives its number."""
     text = does if isinstance(does, str) else json.dumps(does, ensure_ascii=False)
     params: Json = {
         "project_id": "cron", "retention_class": "permanent", "data_hex": text.encode().hex(),
     }  # fmt: skip
     blob = lab.system.call("store.put_blob", params)
-    return {"enabled": enabled, "blueprint_sha256": blob["sha256"]}
+    made = lab.owner.call(
+        "cron.register",
+        {
+            "name": f"δουλειά {blob['sha256'][:12]}",
+            "trigger": {"kind": "cron_expression", "expression": "0 9 24 12 *"},
+            "timezone": "UTC", "origin_kind": "human", "blueprint_sha256": blob["sha256"],
+            "missed_run_policy": "skip", "permissions": [],
+            "next_run_utc": "2099-12-24T09:00:00.000Z",
+        },
+    )  # fmt: skip
+    return str(made["job_id"])
 
 
 def test_what_a_job_needs_is_left_alone_even_when_it_runs_once_a_year(
@@ -244,13 +251,12 @@ def test_what_a_job_needs_is_left_alone_even_when_it_runs_once_a_year(
 ) -> None:
     for name in ("by-goal", "by_name", "by-id", "by-run", "of-a-job-that-is-off", "free"):
         made_skill(tmp_path, name)
-    jobs = [
-        job(lab, {"goal": "Κάθε χρόνο: τρέξε /BY-GOAL για το έργο" + " μακρύ" * 9000}),
-        job(lab, {"goal": "x", "skills": ["By-Name", "skill.by-id", 7]}),
-        job(lab, {"goal": "use of-a-job-that-is-off"}, enabled=False),
-        job(lab, {"text": "a reminder"}),
-    ]
-    bench = Bench(lab, tmp_path, jobs=jobs)
+    job(lab, {"goal": "Κάθε χρόνο: τρέξε /BY-GOAL για το έργο" + " μακρύ" * 9000})
+    job(lab, {"goal": "x", "skills": ["By-Name", "skill.by-id", 7]})
+    off = job(lab, {"goal": "use of-a-job-that-is-off"})
+    lab.owner.call("cron.pause", {"job_id": off})
+    job(lab, {"text": "a reminder"})
+    bench = Bench(lab, tmp_path)
     bench.used("skill.by-run", origin="cron_run")
     bench.after(0)
     assert steps(bench.after(20)) == [
@@ -274,16 +280,18 @@ def test_a_job_that_runs_seldom_keeps_what_it_used_and_what_its_goal_calls_for(
         job(lab, {"goal": "Once a year: skill.release_v2, please"}),
         job(lab, {"goal": "/nobody-knows-this"}),
     ]
-    bench = Bench(lab, tmp_path, jobs=jobs)
+    bench = Bench(lab, tmp_path)
     bench.used("skill.mender", origin="cron_run")
     seen = [step for day in (0, 20, 40, 58, 80, 300) for step in steps(bench.after(day))]
     assert seen == [("skill.free", "active", "stale"), ("skill.free", "stale", "archived")]
     # A job may be described without a goal, and what jobs used counts all the same.
-    bare = Bench(lab, tmp_path, jobs=[job(lab, {"steps": ["1", "2"]})])
-    assert "skill.mender" not in {skill for skill, _, _ in steps(bare.after(301))}
+    for one in jobs:
+        lab.owner.call("cron.pause", {"job_id": one})
+    bare = job(lab, {"steps": ["1", "2"]})
+    assert "skill.mender" not in {skill for skill, _, _ in steps(bench.after(301))}
     # A job that was switched off needs nothing any more.
-    off = Bench(lab, tmp_path, jobs=[{**one, "enabled": False} for one in jobs])
-    assert ("skill.mender", "active", "stale") in steps(off.after(301))
+    lab.owner.call("cron.pause", {"job_id": bare})
+    assert ("skill.mender", "active", "stale") in steps(bench.after(301))
 
 
 def test_a_skill_that_somebody_missed_is_not_put_away(lab: Lab, tmp_path: Path) -> None:
@@ -304,9 +312,8 @@ def test_nothing_is_put_away_while_a_job_cannot_be_read(
     lab: Lab, tmp_path: Path, broken: str
 ) -> None:
     made_skill(tmp_path, "one")
-    bench = Bench(lab, tmp_path, jobs=[job(lab, broken)])
-    if broken == "[1]":
-        bench = Bench(lab, tmp_path, jobs=[{"enabled": True, "blueprint_sha256": "ab" * 32}])
+    job(lab, broken)
+    bench = Bench(lab, tmp_path)
     bench.after(0)
     bench.after(14)
     review = bench.after(30)

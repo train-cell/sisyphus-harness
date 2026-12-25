@@ -136,6 +136,7 @@ def test_what_changed_since_the_runs_is_named(
     repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The report stays the one of its attempts, and the reader learns that the suite moved on."""
+    # stands in: our code as it was on the day of the stored runs
     monkeypatch.setattr(command, "code_digest", lambda: load(STORED).runs[0].judge_sha256)
     assert check(repository) == 0
     assert capsys.readouterr().err == ""
@@ -190,6 +191,7 @@ def test_code_that_changed_since_the_runs_is_named(
     repository: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The runner, the graders or the statistics are newer than the stored attempts."""
+    # stands in: our code on some later day; no test may change the installed one
     monkeypatch.setattr(command, "code_digest", lambda: "0" * 64)
     assert check(repository) == 0
     assert capsys.readouterr().err == (

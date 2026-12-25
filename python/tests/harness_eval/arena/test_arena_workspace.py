@@ -174,6 +174,7 @@ def test_a_disk_that_is_full_is_no_problem_of_the_work(
     def full(source: Path, target: Path) -> None:
         raise OSError(errno.ENOSPC, "No space left on device")
 
+    # stands in: a full disk, because no test fills the one of a computer that others use
     monkeypatch.setattr(shutil, "copyfile", full)
 
     with pytest.raises(OSError, match="No space left"):

@@ -205,6 +205,7 @@ fn left_run(top: &Path) -> Option<PrivateFolder> {
     // Asked before the folder is held. Without a ready warden the kernel may be about to open the pipe, and its warden needs the folder and
     // would end without it. So then it has to be certain that this kernel is gone. It may have started the check of the wall already.
     if !top.join("ready").exists() {
+        folder::remove_empty(top);
         let maker = folder::lock_of_killed(top)?;
         if folder::remove_unused(top, &maker) {
             return None;

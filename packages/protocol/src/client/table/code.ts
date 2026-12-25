@@ -158,6 +158,8 @@ export interface ImpactRequest {
   readonly symbols?: string[];
   /** 1 or 2. */
   readonly hops: number;
+  /** What these files had before a change. Whoever used something that the change took away is found only by it. */
+  readonly before?: { path: string; text: string }[];
 }
 
 const impactRequest = object<ImpactRequest>({
@@ -165,6 +167,7 @@ const impactRequest = object<ImpactRequest>({
   paths: optional(list(str)),
   symbols: optional(list(str)),
   hops: int,
+  before: optional(list(object<{ path: string; text: string }>({ path: str, text: str }))),
 });
 
 export interface SymbolPlace {

@@ -1,9 +1,7 @@
 /** A whole run with hooks: scripted answers of a model, real files, and the real kernel for the record and the sandbox. */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { KernelRunStore } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { FolderHost } from "../../../runtime/test/support/folder-host.ts";
 import {
   args,
   call,
@@ -13,26 +11,23 @@ import {
   says,
   text,
 } from "../../../runtime/test/support/replay.ts";
-import { allowAll, passes } from "../../../runtime/test/support/task.ts";
-import { type HookedResult, runWithHooks } from "../../src/run.ts";
+import { commandCheck } from "../../../tools/test/support/checks.ts";
 import {
   approveDefault,
   approveScript,
   closeHooks,
   endScene,
-  hooksFor,
   runOf,
   type Scene,
   scene,
 } from "./support.ts";
+import { workOn } from "./work.ts";
 
 let at: Scene;
-const stores: KernelRunStore[] = [];
 beforeAll(async () => {
   at = await scene();
 });
 afterEach(async () => {
-  for (const store of stores.splice(0)) await store.close();
   closeHooks();
   await closeReplays();
 });
@@ -56,24 +51,11 @@ process.stdout.write(JSON.stringify(lines.length < 3 ? { action: "allow", reason
 }));`;
 
 async function runTurns(goal: string, turns: unknown[]) {
-  const { contract, grant } = await runOf(at, { goal });
+  const acceptance_checks = [commandCheck("cat note.md")];
+  const submitted = await runOf(at, { goal, acceptance_checks });
+  const { contract } = submitted;
   const { adapter, bodies } = await replay("anthropic", turns);
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
-  stores.push(store);
-  const { hooks } = await hooksFor(at, grant.run);
-  const result: HookedResult = await runWithHooks(
-    contract,
-    {
-      provider: adapter,
-      modelId: "replay-model",
-      systemPrompt: "Είσαι βοηθός.",
-      host: new FolderHost(at.project, join(at.folder, "writes.log")),
-      gate: allowAll,
-      checks: passes,
-      store,
-    },
-    { hooks },
-  );
+  const { result, hooks } = await workOn(at, submitted, adapter);
   const spans = await at.system.call("ledger.query_trace", { trace_id: contract.run_id });
   const seen = spans.map(({ attributes }) => {
     const { hook_id, event, verdict } = attributes as Record<string, string>;
@@ -87,14 +69,13 @@ describe("a run with hooks over the real kernel", () => {
     "goes from the session to its end, and every hook is in the record",
     async () => {
       await approveDefault(at, "protected-path");
-      await approveScript(at, "shorter", { priority: 200, tool_pattern: "edit" }, SHORTER);
+      await approveScript(at, "shorter", { priority: 200, tool_pattern: "write" }, SHORTER);
       for (const event of ["SessionStart", "UserPromptSubmit", "PostToolUse", "Stop"] as const) {
         await approveScript(at, `on-${event}`, { event, security: false }, WATCH);
       }
-      writeFileSync(join(at.project, "note.md"), "παλιό");
       const { result, bodies, contract, seen, hooks } = await runTurns("Γράψε τη σημείωση.", [
-        calls(call("e1", "edit"), args({ path: ".env", text: "x" })),
-        calls(call("e2", "edit"), args({ path: "note.md", text: "ένα\nδύο\nτρία\nτέσσερα" })),
+        calls(call("e1", "write"), args({ path: ".env", text: "x" })),
+        calls(call("e2", "write"), args({ path: "note.md", text: "ένα\nδύο\nτρία\nτέσσερα" })),
         says(text("Έτοιμο.")),
       ]);
       expect(result).toMatchObject({ refused: null, receipt: { terminal_state: "succeeded" } });

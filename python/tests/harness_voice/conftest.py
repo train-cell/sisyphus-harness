@@ -19,5 +19,7 @@ def desk(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> Desk:
         def made(self: Any, *args: Any, _original: Any = original, **more: Any) -> None:
             _original(self, *args, **{"program": STAND_IN, **more})
 
+        # stands in: programs that listen and speak, which are not ours and need large models. The
+        # stand-in is a real program behind the real wall.
         monkeypatch.setattr(getattr(module, cls), "__init__", made)
     return Desk(tmp_path)

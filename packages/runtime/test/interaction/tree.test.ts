@@ -2,26 +2,25 @@
 import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { killKernel, removeHomes } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type SessionTree, SessionTrees } from "../../src/interaction/tree.ts";
-import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
 import type { History } from "../../src/loop/ports.ts";
-import { runTask } from "../../src/loop/run-task.ts";
-import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
+import { contractOf } from "../support/contract.ts";
+import type { KernelHome } from "../support/kernel-run.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { allowAll, contractOf, passes, World } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, sharedKernel } from "../support/task.ts";
 
 let at: KernelHome;
+/** The folder in which all of these runs work. */
+let root: string;
 beforeAll(async () => {
-  at = await kernelHome();
+  at = await sharedKernel();
+  root = join(dirname(at.home), "tree");
+  mkdirSync(root);
+  writeFileSync(join(root, "note.md"), "παλιό κείμενο");
 });
 afterEach(closeReplays);
-afterAll(async () => {
-  at.system.close();
-  at.owner.close();
-  await killKernel(at.kernel);
-  await removeHomes();
-});
+afterEach(closePlaces);
+afterAll(closeTasks);
 
 const says_ = (words: string) => says(text(words));
 
@@ -43,22 +42,13 @@ async function task(
   turns: unknown[],
   history?: History,
 ): Promise<string[]> {
-  const contract = contractOf({ run_id, session_id, goal });
+  const project = { project_id: "demo", root, display_name: "Δοκιμή" };
+  const contract = contractOf({ run_id, session_id, goal, project });
   const grant = await at.system.call("run.submit", { contract });
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
   const { adapter, server } = await replay("openai", turns);
-  const { receipt } = await runTask(contract, {
-    provider: adapter,
-    modelId: "replay-model",
-    systemPrompt: "Είσαι βοηθός.",
-    host: new World(),
-    gate: allowAll,
-    checks: passes,
-    store,
-    projectExists: async () => true,
-    ...(history === undefined ? {} : { history }),
-  });
-  await store.close();
+  const place = await Place.hold(at, grant);
+  const { receipt } = await place.run(adapter, history === undefined ? {} : { history });
+  await place.close();
   expect(receipt.terminal_state).toBe("succeeded");
   const asked = server.player.requests[0]?.request.messages ?? [];
   return asked.filter(({ role }) => role !== "system").map((message) => message.text);
@@ -199,8 +189,6 @@ describe("a fork", () => {
   it("gets no approval of the first session", async () => {
     const trees = new SessionTrees(at.system);
     const session = await newSession();
-    const root = join(dirname(at.home), "work");
-    mkdirSync(root);
     writeFileSync(join(root, "a"), "κείμενο");
     const contract = contractOf({
       run_id: "run-g1",

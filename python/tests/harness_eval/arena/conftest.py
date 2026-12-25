@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import shutil
+import tempfile
 from collections.abc import Iterator
 from contextlib import suppress
 from pathlib import Path
@@ -33,3 +35,11 @@ def opened_again(tmp_path: Path) -> Iterator[None]:
     `chmod -R` is no help here: it changes what a link points to."""
     yield
     open_below(tmp_path)
+
+
+@pytest.fixture
+def short_path() -> Iterator[Path]:
+    """The name of a socket may have about a hundred letters, and a folder of pytest has more."""
+    folder = Path(tempfile.mkdtemp(prefix="arena-", dir="/tmp"))
+    yield folder
+    shutil.rmtree(folder)

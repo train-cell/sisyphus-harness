@@ -51,6 +51,17 @@ def test_a_closed_client_refuses_calls_without_sending(kernel_home: Path) -> Non
     assert caught.value.outcome == "not_sent"
 
 
+def test_two_writes_without_a_command_are_two_things_and_with_one_the_same(
+    kernel_home: Path,
+) -> None:
+    idea: JsonObject = {"source_url": "https://example.com/x", "summary": "μια ιδέα"}
+    with KernelClient.connect(kernel_home, "owner") as client:
+        ids = [client.call("ideas.add", idea)["idea_id"] for _ in range(2)]
+        assert len(set(ids)) == 2
+        named: JsonObject = {**idea, "command_id": "cmd-same"}
+        assert len({client.call("ideas.add", named)["idea_id"] for _ in range(2)}) == 1
+
+
 def test_a_closed_client_leaves_no_thread_behind(kernel_home: Path) -> None:
     """The close wakes the thread that reads. When the program ends in the same moment, Python 3.12
     can crash on such a thread: one of 3,000 programs that connected and ended died of it."""

@@ -4,8 +4,8 @@
 //! anyway.
 //!
 //! Usage: `exam-probe <ledger file>`, with one JSON object on stdin: `model` (an `AbilityModel`), `suite` (version, sha256, seed) and
-//! `attempts` (`run_id`, `family`, `exercise`, `why`). The runs are there already. Or `exam-probe <ledger file> decision`, with a word of the
-//! gate (`gate_decision/1`). Exit status: 0 done, 2 bad words, 3 refused.
+//! `attempts` (`run_id`, `family`, `exercise`, `why`), and if the test needs one a `speed` (an `AbilitySpeed`). The runs are there already.
+//! Or `exam-probe <ledger file> decision`, with a word of the gate (`gate_decision/1`). Exit status: 0 done, 2 bad words, 3 refused.
 
 use harness_ledger::ability::{self, Attempt, NewExam, Outcome};
 use harness_ledger::evolution::gate;
@@ -46,6 +46,7 @@ struct Wish {
     model: Model,
     suite: Suite,
     attempts: Vec<Told>,
+    speed: Option<Value>,
 }
 
 fn main() -> ExitCode {
@@ -95,7 +96,10 @@ fn keep(path: &Path, wish: Wish) -> Result<(), LedgerError> {
         model,
         suite,
         attempts,
+        speed,
     } = wish;
+    let speed =
+        speed.unwrap_or_else(|| json!({"ttft_ms": null, "tokens_per_second": null, "at_once": []}));
     let exam_id = format!("probe-{}", suite.seed);
     let exam = NewExam {
         exam_id: &exam_id,
@@ -121,7 +125,7 @@ fn keep(path: &Path, wish: Wish) -> Result<(), LedgerError> {
             suite_version: &suite.version,
             seed: &suite.seed,
             harness_version: "0.1.0",
-            speed: &json!({"ttft_ms": null, "tokens_per_second": null, "at_once": []}),
+            speed: &speed,
             attempts: &attempts,
             runs_before: began.runs_before,
             counted_days: 30,

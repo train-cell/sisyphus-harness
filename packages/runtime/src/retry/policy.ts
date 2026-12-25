@@ -71,10 +71,11 @@ export function classify(
     retryAfterMs: http?.retryAfterMs ?? null,
   });
   const broken = (kind: FailureClass) => of(kind, REASONS[kind]);
-  if (attempt.refused() !== null) return of(null, "provider_not_allowed");
   // It would grow as large again.
   if (attempt.wire().tooLarge) return of(null, "answer_too_large");
+  // Also when the time was over before the request could leave: nobody has refused that one.
   if (stoodStill) return broken("timeout");
+  if (attempt.refused() !== null) return of(null, "provider_not_allowed");
   if (status === null) return broken("connection");
   if (status >= 200 && status < 300) {
     // The provider ended the answer itself, for example because of a content filter. A reason without the end signal is

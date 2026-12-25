@@ -1,6 +1,6 @@
 #!/usr/bin/env python3.12
-"""Stands in for whisper-cli, mlx_whisper, piper and kokoro-tts. What it does stands in the file
-that it is given as its model. What it was called with it keeps in `called.json` beside it."""
+"""Stands in for whisper-cli, mlx_whisper, piper, kokoro-tts and ffmpeg. What it does stands in the
+file that it is given as its model. What it was called with it keeps in `called.json` beside it."""
 
 import json
 import os
@@ -13,9 +13,14 @@ from pathlib import Path
 
 words = sys.argv[1:]
 option = {words[at]: words[at + 1] for at in range(len(words) - 1)}
-model = Path(option.get("-m") or option["--model"])
+if "-i" in option:
+    # ffmpeg has no model. What it does stands in the same file, which is found from its sound.
+    places = (folder / "models" / "model.json" for folder in Path(option["-i"]).parents)
+    model = next(place for place in places if place.is_file())
+else:
+    model = Path(option.get("-m") or option["--model"])
 does = json.loads(model.read_text(encoding="utf-8"))
-sound = Path(option["-f"]) if "-f" in option else None
+sound = Path(option["-f"]) if "-f" in option and "-i" not in option else None
 if sound is None and "--output-dir" in option:
     sound = Path(words[0])
 seen = {"words": words, "environment": dict(os.environ), "folder": str(Path.cwd())}

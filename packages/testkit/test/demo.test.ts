@@ -119,7 +119,7 @@ describe("P0 demo story", () => {
   });
 });
 
-/** A gateway that does something when the request with this number comes in. */
+/** watches: the messenger of the test kit, and does something when the request with this number comes in. */
 function gatewayThat(number: number, act: () => void): MockGateway {
   const gateway = createMockGateway();
   let count = 0;
