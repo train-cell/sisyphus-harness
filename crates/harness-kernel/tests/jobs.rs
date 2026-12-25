@@ -112,12 +112,15 @@ fn a_yes_to_a_command_is_no_yes_to_a_job() {
     let text = "touch began; sleep 30";
     // The owner said yes to this command, and not to a job.
     let approval = approved(&home, "cmd-q", lease, text);
-    let request = job_request("job-1", lease, text, &approval, None);
-    let code = refused(&mut system, "jobs.start", request);
-    assert_eq!(
-        code, "ERR_APPROVAL_DRIFT",
-        "the yes is for a command, not for a job"
-    );
+    // Also when both have the same time, so that nothing else tells them apart.
+    for (id, time) in [("job-1", None), ("job-2", Some(60_000))] {
+        let request = job_request(id, lease, text, &approval, time);
+        let code = refused(&mut system, "jobs.start", request);
+        assert_eq!(
+            code, "ERR_APPROVAL_DRIFT",
+            "the yes is for a command, not for a job"
+        );
+    }
     assert!(!root.join("began").exists(), "nothing began");
 }
 

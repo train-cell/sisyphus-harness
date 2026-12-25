@@ -9,7 +9,8 @@ use common::Home;
 use common::jobs::{a_run, approved_job, job_request, output_of, told, wait_for_state};
 use common::kills::{armed, assert_proof, killed_at_a_fault_point, wait_death};
 use common::machine::{ok, project, refused, start_with_vault};
-use common::sandbox::RUN;
+use common::sandbox::{RUN, wait_for};
+use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::time::Duration;
@@ -201,4 +202,35 @@ fn a_kernel_killed_at_the_end_of_a_job_tells_its_session_once() {
         let _third = start_with_vault(&scene.home, &[]);
         assert_eq!(scene.told().len(), 1, "{point}");
     }
+}
+
+/// The job runs, and the ledger takes no word of the answer to its start. Whoever asks again must not get a second job.
+#[test]
+fn a_start_whose_answer_was_not_written_down_starts_no_second_job() {
+    let scene = scene();
+    let go = scene.home.marker("go");
+    let point = format!("kernel.job.after_confirm:{}", go.display());
+    let _kernel = start_with_vault(&scene.home, &[("HARNESS_HOLD", &point)]);
+    let mut system = scene.home.system();
+    let other = Connection::open(scene.home.path().join("state/ledger.sqlite")).unwrap();
+    std::thread::scope(|scope| {
+        let request = scene.request.clone();
+        let start = scope.spawn(|| refused(&mut system, "jobs.start", request));
+        wait_for(&scene.home.marker("go.here"));
+        other.execute_batch("BEGIN IMMEDIATE").unwrap();
+        std::fs::write(&go, "").unwrap();
+        assert_eq!(start.join().unwrap(), "ERR_LOCKED");
+        other.execute_batch("ROLLBACK").unwrap();
+    });
+    let again = refused(
+        &mut scene.home.system(),
+        "jobs.start",
+        scene.request.clone(),
+    );
+    assert_eq!(again, "ERR_NEEDS_REVIEW");
+    let jobs = scene.jobs();
+    assert_eq!(jobs.len(), 1, "{jobs:?}");
+    let job_id = jobs[0]["job_id"].as_str().unwrap();
+    wait_for_state(&mut scene.home.owner(), job_id, "ended");
+    assert_eq!((scene.count(), scene.told().len()), (1, 1));
 }

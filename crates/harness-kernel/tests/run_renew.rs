@@ -5,8 +5,10 @@
 mod common;
 
 use common::machine::{contract, ok, project, refused, session, start_calm, submit, submitted_in};
+use common::work::until_lost;
 use common::{Client, Home, spawn_with_env, wait_for_socket};
 use serde_json::{Value, json};
+use std::io::Write;
 use std::path::Path;
 use time::OffsetDateTime;
 use time::format_description::well_known::Rfc3339;
@@ -100,6 +102,32 @@ fn a_renewed_token_is_for_the_same_run_and_lease_only_to_the_holder() {
     ok(&mut home.owner(), "run.cancel", cancel);
     let late = worker_answer(&home, &second);
     assert_eq!(late.as_deref(), Some("ERR_INVALID_TRANSITION"));
+}
+
+/// The run went to another worker. The one before knows the new lease from the events, and its own token is still good for hours.
+#[test]
+fn a_worker_that_lost_its_run_gets_no_token_for_the_lease_of_the_next_one() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let submitted = submitted_in(&mut system, RUN, &root, "ask");
+    let first = submitted["run_token"].as_str().unwrap().to_owned();
+    drop(worker(&home, &first));
+    let take = json!({"command_id": "take", "run_id": RUN});
+    let taken = until_lost(|| system.call("run.take_over", take.clone()));
+    let next = taken["result"]["run"]["lease_epoch"].as_i64().unwrap();
+    for lease in [next - 1, next] {
+        let mut lost = Client::connect(&home.socket());
+        lost.handshake(Some(&first));
+        let ask = json!({"jsonrpc": "2.0", "id": "ask", "method": "run.renew_token",
+            "params": {"run_id": RUN, "lease_epoch": lease}});
+        // intentionally ignored: the kernel may have closed the connection by now, and what it said is read below.
+        lost.writer().write_all(format!("{ask}\n").as_bytes()).ok();
+        // It answers the question, or tells the worker by itself that the run is lost, and closes.
+        let said = lost.read_raw().unwrap_or_default();
+        assert!(said.contains("ERR_STALE_LEASE"), "{said}");
+    }
 }
 
 /// What a worker with this token hears when it asks for another one, or nothing when it is not let in.

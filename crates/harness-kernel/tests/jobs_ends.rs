@@ -5,13 +5,13 @@
 
 mod common;
 
-use common::Home;
 use common::jobs::{a_run, approved_job, begun, job_request, output_of, told, wait_for_state};
 use common::machine::{
     contract, ok, project, refused, session, start_calm, start_on_machine, submit, submitted_in,
 };
 use common::sandbox::{RUN, effects, wait_for, wish};
 use common::work::{receipt, until_lost, worker};
+use common::{Client, Home};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::Path;
@@ -51,6 +51,46 @@ fn what_a_job_complains_of_is_in_its_output_and_in_its_report() {
     assert_eq!(String::from_utf8_lossy(&shown), "one\ntwo\nthree\nfour\n");
     let messages = told(&mut home.system(), &session);
     assert_eq!(messages[0]["tail"], json!("one\ntwo\nthree\nfour\n"));
+}
+
+#[test]
+fn a_job_that_writes_without_end_is_stopped_and_what_fits_is_kept() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, session) = a_run(&home, &root);
+    let job_id = begun(
+        &home,
+        &mut system,
+        "job-1",
+        lease,
+        "touch began; yes seven77",
+    );
+    let ended = wait_for_state(&mut home.owner(), &job_id, "ended");
+    assert_eq!(ended["end"]["end"], json!("output_limit"), "{ended}");
+    let request = json!({"job_id": job_id, "offset": 8 * 70_000, "limit": 16});
+    let page = ok(&mut home.owner(), "jobs.read", request);
+    assert_eq!(page["total"], json!(8 << 20));
+    assert_eq!(page["data_hex"], json!("736576656e37370a".repeat(2)));
+    assert_eq!(
+        told(&mut home.system(), &session)[0]["log_bytes"],
+        json!(8 << 20)
+    );
+}
+
+/// The shell of the job ends at once, and what it has started in the background ends with it.
+#[test]
+fn a_program_that_a_job_leaves_behind_ends_with_the_job() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "touch began; (while :; do echo x >> steps; sleep 0.05; done) & sleep 0.5; echo bye";
+    let job_id = begun(&home, &mut system, "job-1", lease, text);
+    let ended = wait_for_state(&mut home.owner(), &job_id, "ended");
+    assert_eq!(ended["end"]["end"], json!("exited"), "{ended}");
+    assert!(root.join("steps").exists());
+    assert_is_quiet(&root);
 }
 
 #[test]
@@ -120,6 +160,18 @@ fn a_kernel_that_is_asked_to_stop_writes_the_end_of_its_job_and_the_next_one_tel
     assert_stopped_and_told_once(&home, &root, &job_id, &session);
 }
 
+/// A run that has this much time from now on. The answer is its lease.
+fn run_until(system: &mut Client, root: &Path, time: Duration) -> i64 {
+    session(system, "sess-short", "tui");
+    let caps = json!({"max_tokens": 1000});
+    let mut short = contract(RUN, "sess-short", root.to_str().unwrap(), caps);
+    let at = time::OffsetDateTime::now_utc() + time;
+    let format = time::format_description::well_known::Rfc3339;
+    short["deadline_utc"] = json!(at.format(&format).unwrap());
+    let submitted = submit(system, short, json!({}));
+    submitted["run"]["lease_epoch"].as_i64().unwrap()
+}
+
 /// The deadline of a run is the word of its owner. A job may not outlive it, whatever time it was given.
 #[test]
 fn a_job_ends_at_the_deadline_of_its_run() {
@@ -127,20 +179,7 @@ fn a_job_ends_at_the_deadline_of_its_run() {
     let _kernel = start_calm(&home);
     let root = project(&home);
     let mut system = home.system();
-    session(&mut system, "sess-short", "tui");
-    let mut short = contract(
-        RUN,
-        "sess-short",
-        root.to_str().unwrap(),
-        json!({"max_tokens": 1000}),
-    );
-    let at = time::OffsetDateTime::now_utc() + Duration::from_secs(20);
-    short["deadline_utc"] = json!(
-        at.format(&time::format_description::well_known::Rfc3339)
-            .unwrap()
-    );
-    let submitted = submit(&mut system, short, json!({}));
-    let lease = submitted["run"]["lease_epoch"].as_i64().unwrap();
+    let lease = run_until(&mut system, &root, Duration::from_secs(20));
     let approval = approved_job(&home, "q", lease, ENDLESS, Some(3_600_000));
     let request = job_request("job-1", lease, ENDLESS, &approval, Some(3_600_000));
     let job_id = ok(&mut system, "jobs.start", request)["job_id"]
@@ -151,6 +190,26 @@ fn a_job_ends_at_the_deadline_of_its_run() {
     let ended = wait_for_state(&mut home.owner(), &job_id, "ended");
     assert_eq!(ended["end"]["end"], json!("deadline"), "{ended}");
     assert!(begun.elapsed() < Duration::from_secs(40));
+}
+
+/// The person has answered late: the time of the run is over, and its job does not begin for a last moment.
+#[test]
+fn a_run_past_its_deadline_starts_no_job_and_keeps_the_yes() {
+    let home = Home::new();
+    let clock = home.marker("clock");
+    std::fs::write(&clock, "0").unwrap();
+    home.calm();
+    let _kernel = start_on_machine(&home, &[("HARNESS_CLOCK", clock.to_str().unwrap())]);
+    let root = project(&home);
+    let mut system = home.system();
+    let lease = run_until(&mut system, &root, Duration::from_secs(60));
+    let approval = approved_job(&home, "q", lease, ENDLESS, None);
+    std::fs::write(&clock, "61000").unwrap();
+    let request = job_request("job-1", lease, ENDLESS, &approval, None);
+    let code = refused(&mut system, "jobs.start", request);
+    assert_eq!(code, "ERR_CONTRACT_RULE");
+    assert_eq!(effects(&mut system), Vec::<Value>::new());
+    assert!(!root.join("began").exists());
 }
 
 /// Somebody else holds the ledger for a moment. The loop that lets callers in must not wait for it, whatever the jobs write.
@@ -194,8 +253,8 @@ fn the_end_of_a_job_that_finds_the_ledger_busy_is_told_as_soon_as_it_is_free() {
     let other = Connection::open(home.path().join("state/ledger.sqlite")).unwrap();
     other.execute_batch("BEGIN IMMEDIATE").unwrap();
     std::fs::write(root.join("go"), "").unwrap();
-    // Longer than one attempt waits.
-    std::thread::sleep(Duration::from_secs(8));
+    // Each attempt waits five seconds, and the output of the job may wait for its turn before the end does.
+    std::thread::sleep(Duration::from_secs(16));
     other.execute_batch("ROLLBACK").unwrap();
     let ended = wait_for_state(&mut home.owner(), &job_id, "ended");
     assert_eq!(ended["end"]["code"], json!(4), "{ended}");
