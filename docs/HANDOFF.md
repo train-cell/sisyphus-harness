@@ -77,6 +77,23 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
   check (`docs/guides/BUILD-AGENTS.md`).
 - One gate: write `docs/trace/gate-M1.md`, then `scripts/gate.py M1`.
 - The whole plan: `scripts/trace.py --all`.
+- A checkout needs `scripts/setup.sh` once and `cargo build --locked --workspace` before anything but the offline demo starts in it.
+
+## The repository on GitHub
+
+Since 2026-12-25 the project has a private repository (D64). The remote is called `origin`.
+
+- The local `main` is where chunks land, as before. GitHub gets it as the branch `version-0`: `git push origin main:version-0`. Push after a
+  landing, when `scripts/trace.py` has no problem but the one named below, and never with `--force`.
+- `main` on GitHub belongs to the owner. One pull request leads from `version-0` to it, and only the owner merges it. After a merge:
+  `git fetch origin && git merge --ff-only origin/main`, then go on. When something has landed here since the pull request, that is refused;
+  then join it with an ordinary merge, `git merge origin/main`, and never with a rebase.
+- Tags of build gates go up one by one: `git push origin m1-build`. Never all tags or all branches at once.
+- Before each push the whole history that goes up is looked through for private data, not only the last state: `scripts/scan_private.py` reads files,
+  and a commit that took something away still holds it.
+- The unfinished branches are only on this computer.
+- Before the repository is opened to others: decide about the lines `Claude-Session` in the commits, put the real account into
+  `.github/CODEOWNERS`, switch on Actions and private vulnerability reports, and read `docs/HANDOFF.md` and `docs/trace/` as a stranger would.
 
 ## Team
 
@@ -91,29 +108,67 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 08:45. Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`), 33 of 61 chunks are on main, M6.2 is the last
-one. Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is M4.3, M4.4,
-then M4.7, M4.5, M4.6 and M4.8 together, then M5.1 and what stands on it. The briefs of all reviews stand in `.cache/briefs/review-*.md`.
+State of 2026-12-25, 19:30. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
+test, no landing, no agent. Every worktree with open work is clean, and what is not finished stands in a commit that begins with `wip:`
+(six old worktrees of reviews that have ended still hold a few probe files). The goal and all rules are unchanged, and nothing of the plan
+was dropped on purpose; what had been forgotten stands below.
 
-- `.worktrees/join2` (`build/next-2`) holds everything of M4 and M6.2 joined. New chunks begin from it.
-- M4.3 and M4.4 (`build/M4.3`, `build/M4.4`): reviewed, repaired and joined with gate M2. They land now, one after the other.
-- `build/land-batch` (decisions D53, D54): a second look at a test file that failed, and several chunks in one landing. The first review is
-  done, the second one runs. It goes in with M4.4.
-- M4.7 (`build/M4.7-fix`): the findings of the first review are being repaired, then the second look.
-- M4.5, M4.6, `build/connect` and `build/after-M2`: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
-- M4.8 (pilot): lives in `build/next-2`. The final run comes after M4.7 and M4.5 have their last repairs; the results of single stories lie in
-  `.cache/scratch/keep/pilot-results`.
-- M5.1 (`build/grown`, plugins that a run really uses, D51): the second review runs. M5.4 is reviewed. M5.2 waits for its reviewer.
-- Gate M3 (`build/gate-M3`): built, waits for its review; the first findings stand in `review-gate-M3.md`.
-- M6.4 (`build/M6.4`, WhatsApp): the sixth of its steps is being built. No real account is ever paired here.
-- M7.1 (`build/M7.1`, the whole local API): the orchestrator writes the last part, the routes of what a person sets up. Then two reviews.
-- The spans of a turn (§15, `build/spans`): being built.
-- M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
-- M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
-  "Waits for the owner".
+35 of 61 chunks are on main (M4.3 and M4.4 are the last ones). Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`). Decision D27:
+a reviewed chunk may land before one that its card names, when it holds nothing of it. Decision D54: finished chunks land as one batch.
+
+The last full check on main was green, on 2fe93765. Since then only papers have changed. README, CHANGELOG and one sentence of the guide of the
+command line count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing, which runs the
+check anew. That is its only problem; every one of its 1,241 rows is in order.
+
+The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
+computer). In short:
+
+1. M4.8 (`build/M4.8-review`, 84523009, in `.worktrees/M4.7-A`): both reviews are done. The whole run of the pilot has to be done once on
+   exactly this commit, with a new `--out` folder. Until its results are stored, `test_the_stored_run_ended_as_the_plan_wants_it` is red.
+2. `build/next-3` (45ecc280, `.worktrees/join3`) holds M4.5, M4.6, M4.7, M4.8, M5.1, M5.4, M7.1 and M7.2, all reviewed. Its last full check,
+   on 856c3797, had 19 steps green and 3 red: the stored run of the pilot, one test of the terminal that is repaired since then and not run
+   again, and `python/tests/harness_evolve/flaglab/test_lab.py`, which needs more than the 30 minutes that one test file may take. That file
+   has to become faster or be split. Then the results of the pilot come in, the full check runs again, and the eight chunks land together.
+3. Gate M3 (`build/gate-M3`, dd5b79f2) holds the own tools of the harness (`build/own-tools`). One Python test is red and its name is not
+   known yet; the full check has not run. The own tools still miss one review.
+
+| Branch | What | State |
+|---|---|---|
+| `build/M1.8` 2823e389 | jobs, snapshots, rewind | rounds 1 to 4, 9 and 10 done; helpers, `fork --files`, two tests with a real job (red) and the line of the terminal are open; then two reviews and gate M1 |
+| `build/M5.3` b43798c2 | the harness changes its own program | written; quick runs of B1 and B3 passed, B2 was stopped in the middle, B4 has not run; then two reviews and the whole runs |
+| `build/M5.5` b4043e9f | overlay of a person, updates, export | written in the engine; tests of the export not green yet, its terminal command, guide and trace are missing; then two reviews |
+| `build/own-tools-look` d288b04f | second look at Ring 0 for D61 and at the own tools | D61 and D62 had faults, repaired in four commits that nobody has reviewed yet; then the last review of the own tools, and into `build/gate-M3` |
+| `build/M6.4` 452b21be | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
+| `build/parts-in-use` 403da975 | a run uses the grown parts | finished by its builder, needs two reviews |
+| `build/after-M2` ba8587a4 | repairs after gate M2 | needs its second look |
+| `build/M5.2`, `build/spans`, `build/M8.4` | gap detector and `/grow`, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
+| `build/desktop-ready` caa5327a | a second Cargo workspace for the check | goes into M7.7 |
+
+Not begun: M5.6, M6.5, M7.3 to M7.7, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`.
+
+The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now
+(the full list and the rows that each gate still has to bring stand in `.cache/briefs/PLAN-CHECK.md`):
+
+- Scenario A3, the renderer check, was ordered with M5.3 and is not built. Scenario G2, a new structure such as a language grammar, is not
+  built either. Gate M5 needs both.
+- `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
+  little any more. Writing it showed what has to be repaired before a seal: `policy/ring0.toml` does not name
+  `defaults/permissions/default.toml`, which is compiled into the kernel, nor `crates/harness-tokenizer`, which runs in it, nor `evals/dev`
+  and `evals/generator`, which the gate uses; the git hook sees neither a merge nor a rebase, and it runs from the disk and not from the last
+  commit; "local" in the switch for automatic promotion means only "has the token of the owner".
+- §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
+- §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
+- Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
+  (`python/harness_eval/arena/adapters/ours.py` refuses the member `answer` of `run --json`, and `run` has no option `--all-off`); no command
+  makes or starts a job with a time, collects corrections, reaches the notes, uses the voice or calls the curator; `doctor --json` shows the
+  path of the app folder, and `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in
+  `policy/ring0.toml`; `schemas/README.md` speaks of generated types as if they were still to come.
+- The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
+
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
 - `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
-  empties it. The work that is committed is safe; what runs at that moment has to be started again.
+  empties it. The work that is committed is safe, and this is a good moment for a restart. Only the scratchpad below `/private/tmp` can be
+  gone afterwards; it holds the half run of B2, which can be done again.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
@@ -122,10 +177,6 @@ permission of the owner (M3.5).
 
 The permission system of the build refused these steps, and nobody does them in another form before the owner has allowed them:
 
-- Three steps of M1.8 (2026-12-23): (1) the change of `crates/harness-kernel/src/table.rs` for background jobs, with the stop of one command
-  and the renewal of a run token; (2) the pick of commit 0b1fa28 and the new file `packages/runtime/src/interaction/rewind.ts`; (3) the
-  snapshots of the work tree with their tests. The rows M1.8-R2, R3 and R15 stay open until then, so M1.8, gate M1 and what depends on
-  them cannot be finished. The unfinished text lies in `.cache/scratch/M1.8/`.
 - One step of the review of M2.1 (2026-12-24): to end judged code together with its judge (`python/harness_eval/graders/processes.py` and a
   handler for the end signal in `python/harness_eval/ability/__main__.py`). Without it, judged code that never ends can live longer than the
   examiner when the examiner is stopped from outside. A test that shows it lies in `.cache/scratch/M2.1-review/`.

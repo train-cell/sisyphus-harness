@@ -29,7 +29,7 @@ python -m harness_evolve <command> --app-home <folder>
 | `rank` | the cases in the order of their turn, with what a change would save and cost |
 | `reproduce --case C --arm FILE` | tries the examples of a case in the arena |
 | `propose --case C --arm FILE` | shows the case again, and proposes one change for it |
-| `learned` | proposes the lessons that you have taught with your corrections and that wait |
+| `learned` | proposes the lessons that you have taught with your corrections and that wait. No command of the program collects corrections yet, so it finds none |
 | `radar` | reads the release pages that are due today, and keeps idea cards of their news |
 | `ideas [--lang el]` | shows the idea cards |
 | `no-idea --idea I --reason TEXT` | closes a card with your reason, so that it does not come again |
