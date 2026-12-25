@@ -79,18 +79,23 @@ export async function roundsOf(
       const call = calls.get(`${turn} ${payload.call_id}`);
       // A command that nobody could allow never begins, but the model chose it, so it is an act (judge.ts `counted`).
       const isUnasked = payload.code === "ERR_NOBODY_TO_ASK";
+      // Whoever says no to a command and then says what to use instead means the choice of that command.
+      const isRefused = payload.code === "ERR_APPROVAL_DENIED";
+      const isChosen = isUnasked || isRefused;
       // A call that never began did nothing. A refusal is a decision, and no failure to learn from.
-      if (call === undefined || (call.toolClass === null && !isUnasked)) continue;
+      if (call === undefined || (call.toolClass === null && !isChosen)) continue;
       const ok = payload.ok === true;
-      if (!ok && !isUnasked) round.failures += 1;
+      if (!ok && !isChosen) round.failures += 1;
       const code = typeof payload.code === "string" ? { code: payload.code } : {};
-      const unasked = isUnasked ? { unasked: true as const } : {};
+      const only = isUnasked ? { unasked: true as const } : {};
+      const refused = isRefused ? { refused: true as const } : {};
       round.acts.push({
         ...actOf(call.toolClass ?? "", call.values),
         tool: String(payload.tool),
         ok,
         ...code,
-        ...unasked,
+        ...only,
+        ...refused,
         turn,
       });
     } else if (payload.phase === "check" && payload.required === true) {

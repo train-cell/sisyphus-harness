@@ -26,7 +26,9 @@ export interface LessonTest {
 
 /** `about` is the round that went wrong. */
 export function testOf(request: string, expects: readonly Expectation[], about: Round): LessonTest {
-  const needs_work = didWork(about);
+  // What the person has refused was work too, so an answer in words alone is none.
+  const acts = about.acts.map((act) => (act.refused === true ? { ...act, ok: true } : act));
+  const needs_work = didWork({ ...about, acts });
   const test_id = `lesson-${canonicalSha256({ request, needs_work, expects }).slice(0, 16)}`;
   return { test_id, request, needs_work, expects };
 }
