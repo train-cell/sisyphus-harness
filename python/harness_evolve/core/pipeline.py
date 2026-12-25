@@ -30,6 +30,7 @@ from harness_protocol.client import KernelClient
 from harness_evolve.core.orders import PATCH, TESTS, order_for
 from harness_evolve.core.slice import Slice, files_for, part_name, slice_of
 from harness_evolve.core.workplace import (
+    RING0,
     UNFIT,
     Files,
     Workplace,
@@ -111,10 +112,15 @@ class CorePipeline:
         commit = git.commit()
         named = tuple(starts)
         base = git.entries(commit)
-        owner, files = files_for(named, base)
         try:
+            # What was named itself comes first. Outside of the packages a person changes nearly
+            # everything, and that says more than that it is no package.
+            guard(self._system, self._checkout, {start.strip("/") for start in named} & base.keys())
+            owner, files = files_for(named, base)
             guard(self._system, self._checkout, files)
         except EvolveFailure as problem:
+            if problem.code != RING0:
+                raise
             return none_for(case, "ring0", problem.message)
         blobs = dict(git.blobs({base[path].blob for path in files}))
         old = {path: blobs[base[path].blob] for path in files}

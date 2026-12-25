@@ -70,15 +70,15 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | Check | What has to be true |
 | --- | --- |
 | `base` | The change starts from the last commit of this installation |
-| `has-tests` | It has code, and new tests |
-| `format` … `types-typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
-| `lint-rust`, `build-rust` | The same for Rust, when the change has some |
-| `new-tests` | The new tests pass |
-| `red-first` | At least one of them fails without the change, in an assertion |
-| `mistakes-noticed` | The new lines with one small mistake each, up to 24 of them: the tests notice 80% or more |
+| `has_tests` | It has code, and new tests |
+| `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
+| `lint_rust`, `build_rust` | The same for Rust, when the change has some |
+| `new_tests` | The new tests pass |
+| `red_first` | At least one of them fails without the change, in an assertion |
+| `mistakes_noticed` | The new lines with one small mistake each, up to 24 of them: the tests notice 80% or more |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
-| `nothing-lost` | Every old test that passes on the old code passes on the new code |
-| `tested-tree` | After all of this the files are still the ones that were sent |
+| `nothing_lost` | Every old test that passes on the old code passes on the new code |
+| `tested_tree` | After all of this the files are still the ones that were sent |
 
 The receipt also counts `not_judged`: tests that cannot run behind the wall, because they open a port, ask for the list of processes, start a
 sandbox of their own or need a browser. They are no reason to refuse a change, and nobody hides them: the number stands in the bundle.

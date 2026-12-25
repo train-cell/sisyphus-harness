@@ -23,7 +23,7 @@ def test_a_new_test_that_fails_on_the_change_stops_it(checkout: Checkout, tmp_pa
     test = share.NEW_TEST.replace("toBe(2)", "toBe(3)")
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
     assert wrong_in(found) == {
-        "new-tests": f"{MORE}::the limits of a share > {WHOLE}: says no",
+        "new_tests": f"{MORE}::the limits of a share > {WHOLE}: says no",
     }
 
 
@@ -34,9 +34,9 @@ def test_tests_that_the_old_code_passes_prove_nothing(checkout: Checkout, tmp_pa
 """)
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
     wrong = wrong_in(found)
-    assert wrong["red-first"] == "every new test passes without the change"
+    assert wrong["red_first"] == "every new test passes without the change"
     # It does not notice either when the limits are wrong.
-    assert "mistakes-noticed" in wrong
+    assert "mistakes_noticed" in wrong
 
 
 def test_a_refusal_that_no_wrong_version_misses_is_named(
@@ -123,4 +123,4 @@ def test_refuses_a_budget_below_nothing(total: int) -> None:
     assert (found.negative_total, found.negative_refused) == (2, 2)
     weak = test.replace("    assert half_of(9) == 4\n", "")
     found = checkout.judge(tmp_path / "weak", {}, {path: text(code), proof: text(weak)})
-    assert list(wrong_in(found)) == ["mistakes-noticed"]
+    assert list(wrong_in(found)) == ["mistakes_noticed"]

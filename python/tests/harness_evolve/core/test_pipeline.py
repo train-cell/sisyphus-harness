@@ -61,3 +61,18 @@ def test_a_repair_of_the_program_becomes_a_candidate_that_the_judge_has_seen(
     assert receipt["passed"]
     assert (receipt["negative_total"], receipt["negative_refused"]) == (10, 10)
     assert receipt["not_judged"] == 0
+
+
+def test_a_change_that_the_judge_refuses_has_a_receipt_that_says_why(bench: CoreBench) -> None:
+    """Its new tests pass, because nobody reads the types when they run."""
+    bench.smaller_ones_fail()
+    wrong = f'{share.REPAIRED}\nexport const least: number = "ένα";\n'
+    bench.writes(patch={"files": {share.CODE: wrong}})
+    made = bench.propose()
+    assert isinstance(made, Proposal), made
+    receipt = bench.desk.system.call("promotion.check_part", {"candidate_id": made.candidate_id})
+    assert not receipt["passed"]
+    failed = {one["check_id"]: one for one in receipt["failed"]}
+    assert "is not assignable to type 'number'" in failed["types_typescript"]["detail"]
+    assert failed["types_typescript"]["code"] == "ERR_CORE_TYPES_TYPESCRIPT"
+    assert receipt["checks_passed"] == receipt["checks_total"] - len(failed)

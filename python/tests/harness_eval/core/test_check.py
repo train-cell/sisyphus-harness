@@ -26,11 +26,12 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
     found = checkout.judge(tmp_path / "room", OLD, repair())
     assert wrong_in(found) == {}
     names = [check["id"] for check in found.checks]
+    steps, rust = ([step.replace("-", "_") for step in some] for some in (STEPS, RUST_STEPS))
     assert names == [
-        *("base", "has-tests", *STEPS, "new-tests", "red-first", "mistakes-noticed"),
-        *("refusals", "nothing-lost", "tested-tree"),
+        *("base", "has_tests", *steps, "new_tests", "red_first", "mistakes_noticed"),
+        *("refusals", "nothing_lost", "tested_tree"),
     ]
-    assert not set(RUST_STEPS) & set(names)
+    assert not set(rust) & set(names)
     assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, 0)
     # Nothing of it has reached the installation.
     assert checkout.commit_now() == before
@@ -68,9 +69,9 @@ def test_a_change_of_another_state_is_none_of_this_one(
 
 def test_a_change_needs_code_and_a_test(checkout: Checkout, tmp_path: Path) -> None:
     found = checkout.judge(tmp_path / "one", OLD, repair(test=None))
-    assert one_wrong(found, "has-tests") == "no new test comes with it"
+    assert one_wrong(found, "has_tests") == "no new test comes with it"
     found = checkout.judge(tmp_path / "two", {}, repair(code=None))
-    assert one_wrong(found, "has-tests") == "it changes no code"
+    assert one_wrong(found, "has_tests") == "it changes no code"
 
 
 def test_the_steps_that_read_find_what_is_wrong_with_the_text(
@@ -80,10 +81,10 @@ def test_the_steps_that_read_find_what_is_wrong_with_the_text(
     code = share.REPAIRED + "\nexport function later(a:string): number { return a }\n"
     code += "\nexport function nothing(): void {}\n"
     wrong = wrong_in(checkout.judge(tmp_path / "room", OLD, repair(code=code)))
-    assert sorted(wrong) == ["format", "stub-audit", "types-typescript"]
+    assert sorted(wrong) == ["format", "stub_audit", "types_typescript"]
     assert CODE in wrong["format"]
-    assert "Type 'string' is not assignable to type 'number'" in wrong["types-typescript"]
-    assert "nothing" in wrong["stub-audit"]
+    assert "Type 'string' is not assignable to type 'number'" in wrong["types_typescript"]
+    assert "nothing" in wrong["stub_audit"]
 
 
 def test_a_word_of_the_person_in_the_code_is_found(checkout: Checkout, tmp_path: Path) -> None:
@@ -105,11 +106,11 @@ def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: P
         **repair(code=code, test=test),
         TEST: text(share.OLD_TEST.replace("    expect(shareOf(8, 0)).toBe(0);\n", "")),
     }
-    lost = one_wrong(checkout.judge(tmp_path / "room", old, new), "nothing-lost")
+    lost = one_wrong(checkout.judge(tmp_path / "room", old, new), "nothing_lost")
     assert lost == f"{TEST}::a share > is everything for the whole weight, and nothing without one"
     # The same when the old test is simply gone.
     gone = {path: file for path, file in new.items() if path != TEST}
-    assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing-lost") == lost
+    assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing_lost") == lost
 
 
 def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_path: Path) -> None:
@@ -121,5 +122,5 @@ def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_pa
         'import { describe', 'import { writeFileSync } from "node:fs";\nimport { describe'
     )  # fmt: skip
     found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
-    said = one_wrong(found, "tested-tree")
+    said = one_wrong(found, "tested_tree")
     assert said == "packages/context/src/slots/late.ts is new"

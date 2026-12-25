@@ -12,12 +12,12 @@ from harness_evolve.observe.cases import open_cases
 from tests.harness_evolve.core.core_bench import smaller_ones_fail
 from tests.harness_evolve.core.written_author import __file__ as AUTHOR
 from tests.harness_evolve.observe.evolve_support import Json, Task
-from tests.harness_evolve.observe.test_program import places, started
+from tests.harness_evolve.observe.test_program import started
 from tests.harness_evolve.observe.test_reproduce import arm
-from tests.harness_evolve.propose.propose_support import Desk, held_tokens
+from tests.harness_evolve.propose.propose_support import Desk, desk, runs_of
 from tests.harness_evolve.propose.test_command import ASTRAY, WRONG
 
-__all__ = ["places"]
+__all__ = ["desk"]
 
 GOOD: Json = {
     "command": ["python3", AUTHOR, "τι.json"],
@@ -57,17 +57,17 @@ def words(folder: Path, case: str, author: object, *paths: str) -> list[str]:
     ],
 )
 def test_refuses_an_author_that_is_not_named_in_whole(
-    desk: Desk, places: None, tmp_path: Path, case: str, change: Json, why: str
+    desk: Desk, tmp_path: Path, case: str, change: Json, why: str
 ) -> None:
     code, made, said = started(desk.work, *words(tmp_path, case, {**GOOD, **change}, "packages"))
     assert (code, made) == (1, {})
     assert "ERR_AUTHOR" in said
     assert why in said
-    assert held_tokens(desk) == (0, 0)
+    assert runs_of(desk) == {}, "nobody was asked, so nothing has begun"
 
 
 def test_never_asks_an_author_about_what_only_a_person_changes(
-    desk: Desk, places: None, tmp_path: Path, case: str
+    desk: Desk, tmp_path: Path, case: str
 ) -> None:
     """Nor about anything while a setting or a rule for the same weakness was not tried."""
     told = words(tmp_path, case, GOOD, "policy/promotion.json")
@@ -82,13 +82,13 @@ def test_never_asks_an_author_about_what_only_a_person_changes(
     assert "core_code" not in kinds
 
 
-def test_never_a_bundle_for_a_change_that_nobody_knows(desk: Desk, places: None) -> None:
+def test_never_a_bundle_for_a_change_that_nobody_knows(desk: Desk) -> None:
     code, made, said = started(desk.work, "bundle", "--candidate", "cand-που-δεν-υπάρχει")
     assert (code, made) == (1, {})
     assert "ERR_" in said
     assert not (desk.home / "store" / "prs").exists()
 
 
-def test_a_command_without_its_words_is_a_question(desk: Desk, places: None) -> None:
+def test_a_command_without_its_words_is_a_question(desk: Desk) -> None:
     assert started(desk.work, "core", "--case", "x")[0] == 2
     assert started(desk.work, "bundle")[0] == 2

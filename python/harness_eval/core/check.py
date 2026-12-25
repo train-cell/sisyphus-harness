@@ -61,15 +61,17 @@ class Finding:
     not_judged: int = 0
 
     def add(self, name: str, wrong: Iterable[str] = (), code: str = "") -> bool:
+        # The contract of the receipt has no hyphen in the name of a check, and our steps have some.
+        check_id = name.replace("-", "_")
         named = list(wrong)
         more = f" and {len(named) - MOST_NAMED} more" if len(named) > MOST_NAMED else ""
         check: dict[str, Any] = {
-            "id": name,
+            "id": check_id,
             "ok": not named,
             "detail": "; ".join(named[:MOST_NAMED]) + more,
         }
         if named:
-            check["code"] = code or f"ERR_CORE_{name.replace('-', '_').upper()}"
+            check["code"] = code or f"ERR_CORE_{check_id.upper()}"
         self.checks.append(check)
         return not named
 
@@ -153,7 +155,7 @@ class Check:
         wrong = [] if self.code else ["it changes no code"]
         if not self.new_files:
             wrong.append("no new test comes with it")
-        return self.found.add("has-tests", wrong)
+        return self.found.add("has_tests", wrong)
 
     # ---- the steps that read ----
 
@@ -182,7 +184,7 @@ class Check:
         wrong = [f"{name}: {how}" for name, how in sorted(results.items()) if how != PASSED]
         if not self.new:
             wrong.append("no test has a new name")
-        return self.found.add("new-tests", wrong)
+        return self.found.add("new_tests", wrong)
 
     def _wrong_versions(self) -> bool:
         """The new tests, on each version of the code that is wrong."""
@@ -201,7 +203,7 @@ class Check:
         is_rust = any(path.endswith(".rs") for path in hollow)
         reached = {name for name in self.new if is_rust and on_hollow.get(name) == BROKEN}
         is_red = self.found.add(
-            "red-first", () if red or reached else ["every new test passes without the change"]
+            "red_first", () if red or reached else ["every new test passes without the change"]
         )
         noticed = set(red)
         unnoticed = [] if not count or red or reached else ["functions without anything in them"]
@@ -216,7 +218,7 @@ class Check:
             if not against:
                 unnoticed.append(what)
         is_enough = tried == 0 or len(unnoticed) <= tried * (1 - LEAST_NOTICED)
-        self.found.add("mistakes-noticed", () if is_enough else unnoticed)
+        self.found.add("mistakes_noticed", () if is_enough else unnoticed)
         negative = sorted(name for name in self.new if is_refusal(name))
         self.found.negative_total = len(negative)
         self.found.negative_refused = sum(name in noticed for name in negative)
@@ -299,13 +301,13 @@ class Check:
         for stand in (kept, self.base):
             if stand.strayed():
                 lost.append("a test has changed the files that it is about")
-        return self.found.add("nothing-lost", lost)
+        return self.found.add("nothing_lost", lost)
 
     def _tested_tree(self) -> bool:
         """After all of this the files are still the ones that were sent: no step has made or
         changed one that the change does not name."""
         found = self.candidate.strayed()
-        return self.found.add("tested-tree", [f"{one.path} is {one.fate}" for one in found])
+        return self.found.add("tested_tree", [f"{one.path} is {one.fate}" for one in found])
 
 
 def _is_no(how: str) -> bool:
