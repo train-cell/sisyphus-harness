@@ -58,6 +58,17 @@ BY_TURNS = SLOW_ONCE.replace(
 STOPS = SLOW_ONCE.replace("import Path\n", "import Path\n\nimport pytest\n").replace(
     "assert not is_first", "assert not is_first\n    pytest.exit('enough', returncode=0)"
 )
+# The second time its program ends well before any result is written.
+SAYS_NOTHING_THEN = (
+    SLOW_ONCE
+    + """
+
+if Path(__file__).with_suffix(".seen").exists():
+    import os
+
+    os._exit(0)
+"""
+)
 CRASHES = "import os\n\n\ndef test_ends():\n    os._exit(1)\n"
 # Its program ends well before any result is written, so only the missing results show it.
 ENDS_EARLY = "import os\n\n\ndef test_ends():\n    os._exit(0)\n"
@@ -144,6 +155,17 @@ def test_the_report_tells_what_failed_only_the_second_time(
     assert [look["passed"] for look in report["second_look"]] == [False]
     tests = {name.split("::")[1]: state for name, state in report["tests"].items()}
     assert tests == {"test_quick": "failed", "test_steady": steady}
+
+
+@pytest.mark.usefixtures("local_tools")
+def test_the_second_look_of_an_earlier_check_does_not_count(
+    looked: Look, sandbox_repo: Path
+) -> None:
+    assert looked(odd=SLOW_ONCE)[1]["second_look"][0]["passed"] is True
+    (sandbox_repo / "python" / "tests" / "test_odd.seen").unlink()
+    done, report = looked(odd=SAYS_NOTHING_THEN)
+    assert done.returncode == 1, done.stdout + done.stderr
+    assert [look["passed"] for look in report["second_look"]] == [False]
 
 
 @pytest.mark.usefixtures("local_tools")
@@ -267,6 +289,26 @@ def test_a_rust_test_gets_no_second_look_when_more_is_wrong(
     assert dies or "crates/prog/tests/lost.rs" in first.note
     done = finished(first)
     assert look_again(rust_project, done) == []
+    assert done["test-rust"][0].status == steps.FAILED
+
+
+def test_two_rust_programs_of_one_file_are_not_mistaken_for_each_other(
+    rust_project: steps.Context,
+) -> None:
+    """Both fail once. One of them that passes alone says nothing about the other."""
+    folder = rust_project.root / "crates" / "prog"
+    own = 'std::env::current_exe().unwrap().with_extension("seen")'
+    text = RUST_SLOW_ONCE.replace('std::path::Path::new("seen")', own).replace(
+        "write(seen", "write(&seen"
+    )
+    (folder / "tests" / "runs.rs").write_text(text, encoding="utf-8")
+    with (folder / "Cargo.toml").open("a", encoding="utf-8") as manifest:
+        for name in ("runs", "again"):
+            manifest.write(f'\n[[test]]\nname = "{name}"\npath = "tests/runs.rs"\n')
+    first = steps.step_test_rust(rust_project)
+    assert first.failed_files == ["crates/prog/tests/runs.rs"] * 2
+    done = finished(first)
+    assert [look["passed"] for look in look_again(rust_project, done)] == [False, False]
     assert done["test-rust"][0].status == steps.FAILED
 
 
@@ -414,6 +456,34 @@ def test_nobody_looks_again_when_vitest_itself_ended_badly(
     first = steps.step_test_typescript(context)
     assert first.status == steps.FAILED
     assert first.tests["packages/x/slow.test.ts::is quick"] == "failed", "the report was written"
+    done = {"test-typescript": (first, 1.0)}
+    assert look_again(context, done) == []
+    assert done["test-typescript"][0].status == steps.FAILED
+
+
+LOOSE = {
+    "an error that nobody caught": "setTimeout(() => { throw new Error('late'); }, 0);\n"
+    "it('waits', () => new Promise((done) => setTimeout(done, 100)));\n",
+    "a promise that nobody watched": "Promise.reject(new Error('late'));\n"
+    "it('waits', () => new Promise((done) => setTimeout(done, 100)));\n",
+    "a file without a test": "",
+}
+
+
+@pytest.mark.parametrize("problem", sorted(LOOSE))
+def test_nobody_looks_again_when_vitest_lays_an_error_to_no_test(
+    typescript_project: Callable[..., steps.Context], problem: str
+) -> None:
+    context = typescript_project(slow=TS_SLOW)
+    # No pattern of the configuration finds the file without a test.
+    name = "lost.spec.mts" if not LOOSE[problem] else "loose.test.ts"
+    config = 'export default { test: { include: ["**/*.test.ts"] } };\n'
+    (context.root / "vitest.config.ts").write_text(config, encoding="utf-8")
+    text = "import { it } from 'vitest';\n" + LOOSE[problem]
+    (context.root / "packages" / "x" / name).write_text(text, encoding="utf-8")
+    first = steps.step_test_typescript(context)
+    assert first.status == steps.FAILED
+    assert first.tests["packages/x/slow.test.ts::is quick"] == "failed"
     done = {"test-typescript": (first, 1.0)}
     assert look_again(context, done) == []
     assert done["test-typescript"][0].status == steps.FAILED
