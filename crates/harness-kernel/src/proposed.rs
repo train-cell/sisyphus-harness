@@ -145,7 +145,8 @@ pub fn starts_from_live(app: &App, wish: &Wish<'_>) -> Result<(), KernelError> {
         found => found?,
     };
     // Whoever changes the judge hears that, and not that the judge has another text by now.
-    if let Some(judge) = old.iter().chain([&new]).find_map(core_base::judge_in) {
+    let versions: Vec<&ArtifactManifest> = old.iter().chain([&new]).collect();
+    if let Some(judge) = core_base::judge_in(&versions) {
         return Err(is_ring0(judge));
     }
     if !core_base::is_in_use(app, wish.baseline_sha256, old.as_ref(), &new)? {

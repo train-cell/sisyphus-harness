@@ -1088,7 +1088,8 @@ receipt (`conformance_receipts`, migration 19) with the digest of the version an
 when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A kit that is missing, that says nothing readable, that needs more than ten
 minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
-kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that: who asks again hears the receipt on which the word stands.
+kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that: who asks again hears the receipt on which the word stands,
+and only when the word has the mark of this kernel (`ERR_APPROVAL_TAMPERED`).
 The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
 links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
 imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the

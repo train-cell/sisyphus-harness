@@ -102,12 +102,16 @@ pub fn is_core(version: &ArtifactManifest) -> bool {
     version.kind == ArtifactKind::CoreCode && !is_plugin
 }
 
-/// A file of the judge in a version of the core. Such a version has no business to hold one, changed or not.
+/// A file of the judge in the versions of a change of the core. None of them has any business to hold one, changed or not, also when the other
+/// version says that it is of another kind.
 #[must_use]
-pub fn judge_in(version: &ArtifactManifest) -> Option<&str> {
+pub fn judge_in<'a>(versions: &[&'a ArtifactManifest]) -> Option<&'a str> {
+    if !versions.iter().any(|version| is_core(version)) {
+        return None;
+    }
     let protected = Ring0List::built_in();
-    let mut files = version.files.iter().map(|file| &*file.path.0);
-    files.find(|path| is_core(version) && protected.contains(path))
+    let mut files = versions.iter().flat_map(|version| &version.files);
+    files.find_map(|file| protected.contains(&file.path.0).then_some(&*file.path.0))
 }
 
 fn files_of(version: &ArtifactManifest) -> Vec<Listed<'_>> {

@@ -33,7 +33,7 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
    rules in [PROMOTION.md](PROMOTION.md), and a critic reads the change before that.
 8. **The bundle.** Only after the gate has accepted: `$APP_HOME/store/prs/<candidate>/`.
 9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then you merge the patch. `rollout` finds
-   its files in the checkout of the kernel and writes down that the change is in use.
+   its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no at any time, also before anybody has tried it.
 
 What you do in the code decides, and the record follows it:
 
