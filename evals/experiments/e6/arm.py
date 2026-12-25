@@ -1,12 +1,13 @@
 """The arm of the pilot (plan §11.6 E6), as the Arena starts it: the program itself with one version
 of a part, and a played model behind an address.
 
-    python -I arm.py <folder of the parts> <told.json>
+    python -I arm.py <folder of the parts> <told.json> [<checkout>]
 
 `told.json` says which played model it is, with patterns where the tasks lie, and in which folder
-the kernel gets a short name for its home. The model knows the right answer
-of each task, as `evals/dev/arms/scripted.py` does, so its numbers say nothing about any real one.
-Many tasks can ask the same words, each about files of its own: so it looks at both.
+the kernel gets a short name for its home. In `others` it can have another model for a family of
+tasks. With a checkout the program and its kernel are those of that version. The model knows the
+right answer of each task, as `evals/dev/arms/scripted.py` does, so its numbers say nothing about
+any real one. Many tasks can ask the same words, each about files of its own: so it looks at both.
 What it does with the answer depends on what the harness has sent: `arm.ts` looks for the words of
 the change in the request itself, and never in the folder of the parts.
 """
@@ -71,7 +72,7 @@ def task_of(patterns: list[str], prompt: str, work: Path) -> TaskSpec:
     return found[0]
 
 
-def main(parts: Path, told: Path) -> int:
+def main(parts: Path, told: Path, checkout: Path | None = None) -> int:
     given = json.loads(told.read_text(encoding="utf-8"))
     prompt, work = sys.stdin.read(), Path.cwd()
     try:
@@ -90,9 +91,10 @@ def main(parts: Path, told: Path) -> int:
         "prompt": prompt,
         "family": task.family,
         "ways": ways,
-        "model": given["model"],
+        "model": given.get("others", {}).get(task.family, given["model"]),
         "parts": str(parts),
         "names": given["names"],
+        "checkout": None if checkout is None else str(checkout),
     }
     node = shutil.which("node")
     if node is None:
@@ -106,4 +108,4 @@ def main(parts: Path, told: Path) -> int:
 
 
 if __name__ == "__main__":
-    sys.exit(main(Path(sys.argv[1]), Path(sys.argv[2])))
+    sys.exit(main(*map(Path, sys.argv[1:4])))
