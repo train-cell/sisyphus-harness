@@ -108,7 +108,7 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 18:55. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
+State of 2026-12-25, 19:30. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
 test, no landing, no agent. Every worktree with open work is clean, and what is not finished stands in a commit that begins with `wip:`
 (six old worktrees of reviews that have ended still hold a few probe files). The goal and all rules are unchanged, and nothing of the plan
 was dropped on purpose; what had been forgotten stands below.

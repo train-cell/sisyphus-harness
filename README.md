@@ -133,7 +133,7 @@ With a model server on your computer, go on like this:
 ```bash
 sisyphus models find                # ask this computer for model servers
 sisyphus models use ollama/NAME     # choose one of them
-sisyphus sandbox open               # let commands find Node, Rust or Python, when doctor says that they do not
+sisyphus sandbox open               # when doctor says that commands do not find Node
 sisyphus run --mode plan "Explain what this project does"
 sisyphus run "Fix the failing test in src/dates"
 sisyphus web                        # follow and review the run in the browser
