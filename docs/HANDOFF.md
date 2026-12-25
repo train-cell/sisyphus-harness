@@ -150,7 +150,11 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 
 - Scenario A3, the renderer check, was ordered with M5.3 and is not built. Scenario G2, a new structure such as a language grammar, is not
   built either. Gate M5 needs both.
-- `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, is not written.
+- `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
+  little any more. Writing it showed what has to be repaired before a seal: `policy/ring0.toml` does not name
+  `defaults/permissions/default.toml`, which is compiled into the kernel, nor `crates/harness-tokenizer`, which runs in it, nor `evals/dev`
+  and `evals/generator`, which the gate uses; the git hook sees neither a merge nor a rebase, and it runs from the disk and not from the last
+  commit; "local" in the switch for automatic promotion means only "has the token of the owner".
 - §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
 - Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
