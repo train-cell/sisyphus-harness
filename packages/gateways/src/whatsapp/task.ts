@@ -63,6 +63,8 @@ export function answerWithTask(port: TaskPort): (request: AnswerRequest) => Prom
 
 /** The reply for the phone. Each line is one sentence from the words table, so both languages read the same way. */
 export function taskText(done: TaskDone, language: Language): string {
+  // A run that no worker has taken has no work to tell yet: the chat is told that, and that the same message finds the run again.
+  if (done.state === "not_begun") return say("task_not_begun", language);
   const lines: string[] = [
     done.state === "succeeded"
       ? say("task_done", language)

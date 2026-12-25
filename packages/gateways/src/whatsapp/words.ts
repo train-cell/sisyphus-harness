@@ -119,6 +119,8 @@ export const WORDS = {
     voice_long: "This voice note is too long: send a shorter one or write it.",
     voice_failed: "I could not hear this voice note, so please write it.",
     voice_sound_not_sent: "The sound is not sent in this version: the answers come as text.",
+    task_not_begun:
+      "The task has not begun: no worker has taken it, so your project is not changed. Send the same message again in a while to hear how it went.",
     task_done: "Done. The work is in its own branch, and your project is not changed.",
     task_stopped: "The task did not finish ({state}). Your project is not changed.",
     task_checks: "Checks: {passed} passed, {failed} failed, {missing} not run.",
@@ -259,6 +261,8 @@ export const WORDS = {
     voice_failed: "Δεν μπόρεσα να ακούσω αυτό το ηχητικό, γράψε το μήνυμα.",
     voice_sound_not_sent:
       "Ο ήχος δεν στέλνεται σε αυτή την έκδοση: οι απαντήσεις έρχονται ως κείμενο.",
+    task_not_begun:
+      "Η εργασία δεν έχει ξεκινήσει: δεν την έχει πάρει ακόμη κανένας εκτελεστής, οπότε το έργο σου δεν έχει αλλάξει. Στείλε ξανά το ίδιο μήνυμα σε λίγο για να μάθεις πώς πήγε.",
     task_done: "Έγινε. Η δουλειά είναι στον δικό της κλάδο, και το έργο σου δεν άλλαξε.",
     task_stopped: "Η εργασία δεν τελείωσε ({state}). Το έργο σου δεν άλλαξε.",
     task_checks: "Έλεγχοι: {passed} πέρασαν, {failed} απέτυχαν, {missing} δεν έτρεξαν.",

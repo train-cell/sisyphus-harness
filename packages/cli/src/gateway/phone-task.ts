@@ -7,17 +7,7 @@
  * run begins. The first message of a chat begins its conversation; the next ones go on with it.
  */
 import { createHash } from "node:crypto";
-import {
-  closeSync,
-  constants,
-  existsSync,
-  fstatSync,
-  lstatSync,
-  openSync,
-  readSync,
-  realpathSync,
-} from "node:fs";
-import { dirname, join, sep } from "node:path";
+import { existsSync } from "node:fs";
 import { type TaskDone, type TaskPort, tell } from "@harness/gateways";
 import { changesIn } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
@@ -26,12 +16,11 @@ import { shortId } from "../runs.ts";
 import { testCommandOf } from "../work/checks.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
+import { readInside, secretNamed, withoutSecretSections } from "./files.ts";
 
 /** The most of a diff that the phone gets: a readable part, not the whole of it. */
 const MOST_LINES = 40;
 const MOST_CHARS = 1_500;
-/** The most bytes of a new file that are read for the diff: the first of them, and no more. */
-const MOST_BYTES = 8 * 1024;
 
 export interface PhoneProject {
   /** The ID that the channel knows the project by. */
@@ -49,6 +38,8 @@ export interface PhoneTaskOptions {
   readonly localOnly: boolean;
   /** Ends when the channel closes: the following of a run stops there, and the run goes on. */
   readonly closing: AbortSignal;
+  /** How long a run may wait for a worker to take it, in milliseconds. After that the chat is told, and the run is not followed. */
+  readonly beginWait?: number;
 }
 
 /** The task port of the CLI: it begins the run, follows it to its end, and reads what the phone is told. */
@@ -61,7 +52,7 @@ export function phoneTasks(options: PhoneTaskOptions): TaskPort {
       // The conversation of the chat is kept by the kernel for this project's ID: the ID must be the one of its folder.
       if (projectId(project.root) !== project_id)
         throw new Error(`the project ${project_id} is not the project of its folder`);
-      const run_id = runIdOf(key);
+      const run_id = runIdOf(key, session_id);
       // The message may come again: when its run is there, that run is followed, and no other one begins.
       if ((await runNamed(options.system, run_id)) === null) {
         const testing = await testCommandOf(project.root);
@@ -82,14 +73,19 @@ export function phoneTasks(options: PhoneTaskOptions): TaskPort {
           { run_id, session_id },
         );
       }
+      // A run that no worker has taken within the bound is told to the chat as it is: the same message, sent again, finds it.
+      if ((await stateWithoutWorker(options, run_id)) !== null) return NOT_BEGUN;
       return finishedRun(options, project.root, run_id);
     },
   };
 }
 
-/** The ID of the run that a message begins: the same key, the same run, and no other. */
-export function runIdOf(key: string): string {
-  return `run-${createHash("sha256").update(key).digest("hex").slice(0, 24)}`;
+/**
+ * The ID of the run that a message begins: the same key in the same conversation is the same run, and another conversation begins its own,
+ * also when its message has the same key.
+ */
+export function runIdOf(key: string, session_id: string): string {
+  return `run-${createHash("sha256").update(`${session_id}\n${key}`).digest("hex").slice(0, 24)}`;
 }
 
 /** The run with this ID, or null when the kernel has none. Any other failure goes to the caller. */
@@ -137,7 +133,10 @@ async function finishedRun(
   if (base !== null && base !== undefined && existsSync(copy.folder)) {
     const changes = await changesIn(copy.folder, base);
     // git's diff leaves the text of new files out, so the first lines of each one are added here, as lines that were added.
-    const shown = [changes.diff, ...changes.added.map((name) => newFileText(copy.folder, name))]
+    const shown = [
+      withoutSecretSections(changes.diff),
+      ...changes.added.map((name) => newFileText(copy.folder, name)),
+    ]
       .filter((part) => part !== "")
       .join("\n");
     branch = {
@@ -147,7 +146,7 @@ async function finishedRun(
       added: linesWith(shown, "+"),
       removed: linesWith(changes.diff, "-"),
     };
-    diff = excerpt(shown);
+    diff = await redactedText(options.system, excerpt(shown));
   }
   return {
     state: end.state,
@@ -184,6 +183,8 @@ function linesWith(diff: string, sign: "+" | "-"): number {
  * device or a file outside the copy is not read at all: it is named, and the name says that it was not read.
  */
 function newFileText(folder: string, name: string): string {
+  if (secretNamed(name))
+    return `--- new file: ${name} (not shown: its name says it holds a secret)`;
   const bytes = readInside(folder, name);
   if (bytes === null)
     return `--- new file: ${name} (not read: only a regular file of the copy is read)`;
@@ -192,34 +193,45 @@ function newFileText(folder: string, name: string): string {
   return [`--- new file: ${name}`, ...lines.map((line) => `+${line}`)].join("\n");
 }
 
+/** The reply for a run that no worker has taken: the chat is told, and nothing is changed. */
+const NOT_BEGUN: TaskDone = {
+  state: "not_begun",
+  summary: "",
+  checks: null,
+  branch: null,
+  diff: "",
+  reference: "",
+};
+
+/** The states of a run that no worker has taken yet. */
+const WAITING_FOR_WORKER = new Set(["accepted", "queued"]);
+const LOOK_EVERY_MS = 250;
+const BEGIN_WAIT_MS = 120_000;
+
 /**
- * The first bytes of a file of the copy, when the file is one. It is reached through folders of the copy only, and a link, a pipe or a device
- * is never opened: each is refused by what it is, before any read. A file that changes its kind between the check and the open is refused too.
+ * The state of the run while no worker has taken it, once the bound is past; null as soon as one has. The following of a run that no worker
+ * takes would wait for ever, and the chat would hear nothing.
  */
-function readInside(folder: string, name: string): Buffer | null {
-  const place = join(folder, name);
-  try {
-    const home = realpathSync(folder);
-    const parent = realpathSync(dirname(place));
-    if (parent !== home && !parent.startsWith(`${home}${sep}`)) return null;
-    const before = lstatSync(place);
-    if (!before.isFile()) return null;
-    const fd = openSync(place, constants.O_RDONLY | constants.O_NOFOLLOW);
-    try {
-      const opened = fstatSync(fd);
-      if (!opened.isFile() || opened.ino !== before.ino || opened.dev !== before.dev) return null;
-      const bytes = Buffer.alloc(Math.min(opened.size, MOST_BYTES));
-      const got = readSync(fd, bytes, 0, bytes.length, 0);
-      return bytes.subarray(0, got);
-    } finally {
-      closeSync(fd);
-    }
-  } catch (error) {
-    // A name that is gone, or a link (the open refuses it), is not a file of the copy.
-    const { code } = error as NodeJS.ErrnoException;
-    if (code === "ENOENT" || code === "ENOTDIR" || code === "ELOOP") return null;
-    throw error;
+async function stateWithoutWorker(
+  options: PhoneTaskOptions,
+  run_id: string,
+): Promise<string | null> {
+  const until = Date.now() + (options.beginWait ?? BEGIN_WAIT_MS);
+  for (;;) {
+    const { state } = await options.system.call("run.get", { run_id });
+    if (!WAITING_FOR_WORKER.has(state)) return null;
+    if (Date.now() >= until) return state;
+    if (options.closing.aborted)
+      throw new Error(`the wait for the run ${run_id} stopped with the channel; the run goes on`);
+    await new Promise<void>((resolve) => setTimeout(resolve, LOOK_EVERY_MS));
   }
+}
+
+/** The text as the kernel's redactor gives it: the words of a stored secret are not in it. */
+async function redactedText(system: KernelClient, text: string): Promise<string> {
+  if (text === "") return text;
+  const { text: clean } = await system.call("trust.redact", { text });
+  return clean;
 }
 
 /** The first lines of a diff, within a size that a message can carry. */
