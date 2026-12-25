@@ -11,13 +11,16 @@ const PROGRAM = join(import.meta.dirname, "../../src/bin.ts");
 
 export interface Page {
   readonly origin: string;
+  /** The address for paired devices, when the command was started with one. */
+  readonly homeOrigin: string | null;
   readonly code: string;
   readonly child: ChildProcess;
 }
 
-/** Starts `web` on a free port and waits until it prints where the page is and the code for signing in. */
-export function startPage(shop: Workshop): Promise<Page> {
-  const child = spawn(process.execPath, [PROGRAM, "web", "--port", "0", "--print-code"], {
+/** Starts `web` on a free port and waits until it prints where the page is and the code for signing in. `more` are further options. */
+export function startPage(shop: Workshop, more: readonly string[] = []): Promise<Page> {
+  const words = [PROGRAM, "web", "--port", "0", "--print-code", ...more];
+  const child = spawn(process.execPath, words, {
     env: { ...shop.env, NO_COLOR: "1" },
     cwd: shop.root,
     stdio: ["pipe", "pipe", "pipe"],
@@ -28,7 +31,8 @@ export function startPage(shop: Workshop): Promise<Page> {
     const look = () => {
       const origin = /the page is open at (http:\/\/127\.0\.0\.1:\d+)/.exec(said)?.[1];
       const code = /code for the page: (\S+)/.exec(said)?.[1];
-      if (origin !== undefined && code !== undefined) done({ origin, code, child });
+      const homeOrigin = /on the home network: (https:\/\/[^\s/]+)/.exec(said)?.[1] ?? null;
+      if (origin !== undefined && code !== undefined) done({ origin, homeOrigin, code, child });
     };
     const more = (bytes: Buffer) => {
       said += bytes.toString("utf8");

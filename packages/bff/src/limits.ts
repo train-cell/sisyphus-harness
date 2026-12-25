@@ -1,6 +1,6 @@
 /**
  * What one session may ask for (plan Appendix C "Limits"). A device gets less than the person at this computer: fewer requests a minute,
- * fewer streams at once, and a smaller body. A body that comes too slowly is cut off, and so is one that is too large. The numbers are
+ * fewer streams and tickets for them at once, and a smaller body. A body that comes too slowly is cut off, and so is one that is too large. The numbers are
  * the only thing that differs between the two kinds of session.
  */
 import { ApiError } from "./errors.ts";
@@ -9,8 +9,8 @@ import type { Session } from "./sessions.ts";
 const MINUTE_MS = 60_000;
 
 export const LIMITS = {
-  local: { perMinute: 600, bodyBytes: 1 << 20, streams: 16 },
-  device: { perMinute: 120, bodyBytes: 64 << 10, streams: 4 },
+  local: { perMinute: 600, bodyBytes: 1 << 20, streams: 16, tickets: 16 },
+  device: { perMinute: 120, bodyBytes: 64 << 10, streams: 4, tickets: 4 },
 } as const;
 
 /** A body must arrive in this long, or it is cut off. */

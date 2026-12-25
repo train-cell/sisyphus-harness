@@ -7,12 +7,14 @@ import { createServer as createHttpsServer, type Server as HttpsServer } from "n
 import type { AddressInfo } from "node:net";
 import { getRequestListener } from "@hono/node-server";
 import { Hono } from "hono";
+import { Cleaner } from "./clean.ts";
 import { Commands } from "./commands.ts";
 import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
 import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
 import { Limits } from "./limits.ts";
 import { Metrics } from "./metrics.ts";
 import { FRAME_HEADERS, fileFor, HEADERS, type Page } from "./page.ts";
+import { lookingAtDevices } from "./paired.ts";
 import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
 import { PREVIEW_PATH, Previews } from "./preview/previews.ts";
@@ -96,12 +98,14 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   });
   const places = new Places();
   const system = ports.openSystem === undefined ? null : new KernelLine(ports.openSystem);
+  const cleaner = new Cleaner(system);
   const pairings = new Pairings(now);
   const limits = new Limits(now);
   const metrics = new Metrics();
   const shared = {
-    ports,
+    ports: { ...ports, hasHome: home !== undefined },
     system,
+    cleaner,
     sessions,
     commands: new Commands(),
     places,
@@ -138,7 +142,9 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   server.maxConnections = MOST_CONNECTIONS;
   const sockets = serveSockets(server, {
     sessions,
+    kind: "local",
     places,
+    cleaner,
     address: () => address,
     ...(follow === undefined ? {} : { follow }),
     ...(aliveMs === undefined ? {} : { aliveMs }),
@@ -170,13 +176,19 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     homeServer.maxConnections = MOST_CONNECTIONS;
     homeSockets = serveSockets(homeServer, {
       sessions,
+      kind: "device",
       places,
+      cleaner,
       address: () => homeAddress,
       ...(follow === undefined ? {} : { follow }),
       ...(aliveMs === undefined ? {} : { aliveMs }),
     });
   }
-  const sweeping = setInterval(() => sessions.sweep(), SWEEP_MS);
+  const look = lookingAtDevices(sessions);
+  const sweeping = setInterval(() => {
+    sessions.sweep();
+    void look();
+  }, SWEEP_MS);
   sweeping.unref();
   const close = async () => {
     clearInterval(sweeping);
@@ -233,6 +245,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
 function appOf(server: Server, page: Page): App {
   const app: App = new Hono({ strict: true });
   app.use("*", async (c, next) => {
+    c.set("cleaner", server.cleaner);
     await next();
     // The group of the row, never the path: a path can carry the ID of a run or of a file.
     server.metrics.request(rowOf(c.req.method, c.req.path)?.group ?? "other", c.res.status);

@@ -90,3 +90,15 @@ export class KernelDoor {
     return binary;
   }
 }
+
+/** The kernel for one thing at a time, with a door of its own each time: one that was kept would not survive another kernel. */
+export const kernelFor =
+  (env: Env) =>
+  async <T>(act: (kernel: KernelDoor) => Promise<T>): Promise<T> => {
+    const kernel = new KernelDoor(env);
+    try {
+      return await act(kernel);
+    } finally {
+      await kernel.close();
+    }
+  };

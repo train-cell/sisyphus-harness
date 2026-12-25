@@ -471,6 +471,42 @@ export interface PlainText {
 
 const plainText = object<PlainText>({ text: str });
 
+/** A piece of a text that is shown while it is written. `is_awaited`: nobody waits for the next piece, so what is held goes out now. */
+export interface TextPiece {
+  readonly text: string;
+  readonly is_awaited: boolean;
+}
+
+/** Everything that one answer or one part of a stream shows. The pieces are one text, in their order. */
+export interface ManyTexts {
+  readonly texts: readonly string[];
+  readonly pieces: readonly TextPiece[];
+}
+
+const manyTexts = object<ManyTexts>({
+  texts: list(str),
+  pieces: list(object<TextPiece>({ text: str, is_awaited: bool })),
+});
+
+/** `is_holding`: the end of the piece could begin a secret, so it is not in the text yet. */
+export interface TextPieceShown {
+  readonly text: string;
+  readonly is_holding: boolean;
+}
+
+/** `changed` has only the texts that had a secret, with their places. The text after the first `settled` pieces does not depend on them. */
+export interface ManyTextsShown {
+  readonly changed: readonly { readonly at: number; readonly text: string }[];
+  readonly pieces: readonly TextPieceShown[];
+  readonly settled: number;
+}
+
+const manyTextsShown = object<ManyTextsShown>({
+  changed: list(object<ManyTextsShown["changed"][number]>({ at: int, text: str })),
+  pieces: list(object<TextPieceShown>({ text: str, is_holding: bool })),
+  settled: int,
+});
+
 export interface PairedDevices {
   readonly devices: PairedDevice[];
 }
@@ -497,6 +533,7 @@ export interface TrustMethods {
   "trust.secret_status": { params: SecretRef; result: SecretState };
   "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
   "trust.redact": { params: PlainText; result: PlainText };
+  "trust.redact_many": { params: ManyTexts; result: ManyTextsShown };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -635,5 +672,13 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "PlainText", result: "PlainText" },
     params: plainText,
     result: plainText,
+  },
+  "trust.redact_many": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ManyTexts", result: "ManyTextsShown" },
+    params: manyTexts,
+    result: manyTextsShown,
   },
 };

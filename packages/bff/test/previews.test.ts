@@ -2,21 +2,21 @@
  * The frame of a preview, from the side of the server (plan H13 "Trust in previews"): who gets an address, who may open it, how often, and
  * what the answer lets a browser do. What a browser really does with hostile content is shown in `apps/web/e2e/preview.spec.ts`.
  */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { WebOptions } from "../src/server.ts";
 import type { NewPreview, PreviewWish } from "../src/wire.ts";
-import {
-  ALL,
-  Browser,
-  BUILT,
-  builtProgram,
-  closeServers,
-  codeOf,
-  dataOf,
-  send,
-  serve,
-} from "./support/web.ts";
+import { homeSend, Phone, testCertificate, typeWords } from "./support/home.ts";
+import { Lab } from "./support/lab.ts";
+import { ALL, Browser, BUILT, builtProgram, codeOf, dataOf, send } from "./support/web.ts";
 
-afterEach(closeServers);
+const SECRET = "κλειδί-kept-by-the-kernel-6204";
+let lab: Lab;
+beforeAll(async () => {
+  lab = await Lab.open();
+  await lab.at.owner.call("trust.secret_set", { name: "probe", value: SECRET });
+});
+afterAll(() => lab.close());
+const serve = (given: Partial<WebOptions> = {}) => lab.serve(given);
 
 const wish = (part: Partial<PreviewWish> = {}): PreviewWish => ({
   ...{ kind: "html", text: "<p>γεια</p>", theme: "dark", language: "el" },
@@ -29,6 +29,7 @@ const frame = (browser: Browser, path: string, headers = {}) =>
     ...{ cookie: browser.cookie, "sec-fetch-site": "same-origin", "sec-fetch-dest": "iframe" },
     ...headers,
   });
+const NONE = "ERR_NOT_FOUND";
 const policyOf = (answer: { headers: Readonly<Record<string, unknown>> }) =>
   new Map(
     String(answer.headers["content-security-policy"])
@@ -164,6 +165,64 @@ describe("the address of a preview", () => {
     const broken = new Map([...BUILT, ["/frame/frame.js", builtProgram('x("</script>")')]]);
     const browser = await Browser.signIn(await serve({ page: broken }), ALL);
     expect((await browser.post("/files/preview", wish())).status).toBe(501);
+  });
+});
+
+describe("who gets no preview, and what no preview shows", () => {
+  it("a stored secret is in no document, also when the page itself has sent it", async () => {
+    const browser = await Browser.signIn(await serve({ page: BUILT }), ALL);
+    for (const kind of ["html", "svg", "markdown", "mermaid"] as const) {
+      const text = `<b>πριν ${SECRET} μετά</b>`;
+      const { path } = dataOf<NewPreview>(
+        await browser.post("/files/preview", wish({ kind, text })),
+      );
+      const shown = await frame(browser, path);
+      expect(shown.status, kind).toBe(200);
+      expect(shown.text, kind).toContain("πριν *** μετά");
+      expect(shown.text, kind).not.toContain(SECRET);
+    }
+  });
+
+  it("without the kernel nobody can say what is secret, so there is no document", async () => {
+    const { openSystem: _none, ...ports } = lab.ports;
+    const browser = await Browser.signIn(await serve({ page: BUILT, ports }), ALL);
+    const refused = await browser.post("/files/preview", wish());
+    expect([refused.status, codeOf(refused)]).toEqual([503, "ERR_UNAVAILABLE"]);
+  });
+
+  it("one word too many in an address is refused, and the preview can still be opened", async () => {
+    const browser = await Browser.signIn(await serve({ page: BUILT }), ALL);
+    const { path } = dataOf<NewPreview>(await browser.post("/files/preview", wish()));
+    const more = await frame(browser, `${path}?theme=light`);
+    expect([more.status, codeOf(more)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect(more.headers["content-security-policy"]).toContain("script-src 'self'");
+    expect((await browser.change("POST", "/files/preview?kind=html", wish())).status).toBe(400);
+    expect((await frame(browser, path)).status).toBe(200);
+  });
+
+  it("a paired phone does not hear that there are previews, nor words that a run did not read", async () => {
+    const certificate = testCertificate();
+    const { cert, key } = certificate;
+    const home = { address: "127.0.0.1", port: 0, cert, key };
+    const server = await serve({ page: BUILT, home });
+    const owner = await Browser.signIn(server, ALL);
+    const { words } = dataOf<{ words: string }>(await owner.post("/devices/pair", {}));
+    const phone = new Phone(server, certificate, await typeWords(server, certificate, words));
+    await lab.run("run-of-the-owner");
+    const asked = [
+      await phone.ask("POST", "/files/preview", wish()),
+      await phone.ask("GET", "/files/tree?run=run-of-the-owner"),
+      await phone.ask("GET", "/runs/run-of-the-owner/unread"),
+      await phone.ask("POST", "/runs/run-of-the-owner/unread/forget", {
+        ...{ command_id: "cmd-phone-forgets", message_id: "x" },
+      }),
+    ];
+    for (const answer of asked) expect([answer.status, codeOf(answer)]).toEqual([404, NONE]);
+    // The address of a preview of the owner is worth nothing at the other listener, also with the cookie of the owner.
+    const { path } = dataOf<NewPreview>(await owner.post("/files/preview", wish()));
+    const elsewhere = await homeSend(server, certificate, "GET", path, { cookie: owner.cookie });
+    expect([elsewhere.status, codeOf(elsewhere)]).toEqual([404, NONE]);
+    expect((await frame(owner, path)).status).toBe(200);
   });
 });
 

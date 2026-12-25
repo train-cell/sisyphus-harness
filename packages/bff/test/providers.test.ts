@@ -169,7 +169,7 @@ describe("the setup of the person through the site port", () => {
     const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
     const browser = await Browser.signIn(server, ALL);
     const empty = await browser.read<{ text: string; revision: string | null }>("/soul");
-    expect(empty).toEqual({ text: "", revision: null });
+    expect(empty).toEqual({ text: "", revision: null, redacted: false });
     const written = await browser.change("PUT", "/soul", {
       command_id: "soul-write-0001",
       expected_revision: null,

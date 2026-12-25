@@ -24,6 +24,8 @@ export interface Entry {
   readonly who: Who;
   /** Served on the home-network listener too (plan Appendix C, mobile routes). */
   readonly mobile: boolean;
+  /** Served on the home-network listener and not on the local one: a device comes in over HTTPS or not at all. */
+  readonly homeOnly: boolean;
   /** Fields of the body. Any other field is refused. */
   readonly body: readonly string[];
   /** The words behind the question mark, each at most once. Any other word is refused, so a slip of the pen never changes an answer. */
@@ -49,7 +51,7 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "talk" | "device" | "project" | "site";
+export type Need = "system" | "continue" | "talk" | "device" | "home" | "project" | "site";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -58,6 +60,7 @@ const PAGE: readonly string[] = ["limit", "cursor"];
 
 interface Options {
   readonly mobile?: boolean;
+  readonly homeOnly?: boolean;
   readonly body?: readonly string[];
   readonly query?: readonly string[];
   readonly command?: boolean;
@@ -80,6 +83,7 @@ const row = (method: Method, path: string, group: string, who: Who, options: Opt
     group,
     who,
     mobile: options.mobile ?? false,
+    homeOnly: options.homeOnly ?? false,
     body: options.body ?? NONE,
     query: options.query ?? NONE,
     command: options.command ?? false,
@@ -104,6 +108,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   talk: "this server has no way to speak to a session; the command that starts it gives one",
   device:
     "this server has no way to reach the kernel as a paired device; the command that starts it gives one",
+  home: "a device comes in over the home network, and this server has no address there: the command that starts it opens one (web --home-lan)",
   project:
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
@@ -120,6 +125,7 @@ export function missingOf(
     readonly continueRun?: unknown;
     readonly talk?: unknown;
     readonly openDevice?: unknown;
+    readonly hasHome?: boolean;
     readonly project?: unknown;
     readonly root?: unknown;
     readonly site?: unknown;
@@ -131,6 +137,7 @@ export function missingOf(
     if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
     if (need === "talk" && ports.talk === undefined) return NEEDS.talk;
     if (need === "device" && ports.openDevice === undefined) return NEEDS.device;
+    if (need === "home" && ports.hasHome !== true) return NEEDS.home;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
   }
@@ -200,10 +207,13 @@ export const TABLE: readonly Entry[] = [
     via: ["trust.device_list"],
   }),
   // The kernel gives an invitation to the owner, and the server keeps it for two minutes with the words that the device types. The
-  // invitation is not a change that the kernel keeps, so it needs no command ID.
+  // invitation is not a change that the kernel keeps, so it needs no command ID. `acts_for_owner`: the device may answer questions for the
+  // owner. Without it the device only reads. What nobody could type is not offered, so the row needs all that the redeem needs.
   row("POST", "/api/v1/devices/pair", "devices", "local", {
     scope: "person",
+    body: ["acts_for_owner"],
     answer: "PairingCode",
+    needs: ["system", "device", "home"],
     via: ["trust.device_pair"],
   }),
   // The device brings the words, and its name. Its session is its own: the kernel checks the device's grant on each action.
@@ -213,9 +223,10 @@ export const TABLE: readonly Entry[] = [
     body: ["words", "name"],
     answer: "NewDeviceSession",
     mobile: true,
+    homeOnly: true,
     inPlan: false,
-    needs: ["system", "device"],
-    via: ["trust.device_pair"],
+    needs: ["system", "device", "home"],
+    via: ["trust.device_pair", "trust.device_revoke"],
   }),
   row("DELETE", "/api/v1/devices/:id", "devices", "local", {
     scope: "person",
@@ -851,7 +862,7 @@ export const TABLE: readonly Entry[] = [
     ],
     command: true,
     answer: "FeatureFlag",
-    via: ["flags.set"],
+    via: ["flags.get", "flags.set"],
   }),
   row("GET", "/api/v1/profiles", "arena", "session", {
     query: PAGE,
@@ -941,7 +952,8 @@ export const TABLE: readonly Entry[] = [
 
   // Outside Appendix C: the page asks what this build has.
   row("GET", "/api/v1/capabilities", "system", "session", {
-    scope: "person",
+    scope: "open",
+    why: "the rows of this table; it names no project and no data of the person",
     answer: "Capabilities",
     mobile: true,
     inPlan: false,

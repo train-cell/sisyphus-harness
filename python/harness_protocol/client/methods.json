@@ -12617,6 +12617,12 @@
             "of": {
               "t": "int"
             }
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -12641,6 +12647,12 @@
           },
           "data_hex": {
             "t": "str"
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }
@@ -14271,6 +14283,78 @@
         "fields": {
           "text": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "trust.redact_many": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ManyTexts",
+        "result": "ManyTextsShown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_awaited": {
+                  "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "changed": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "at": {
+                  "t": "int"
+                },
+                "text": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_holding": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "settled": {
+            "t": "int"
           }
         }
       }

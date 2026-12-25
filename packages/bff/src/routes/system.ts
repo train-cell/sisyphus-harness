@@ -4,26 +4,30 @@ import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
 import { type Entry, missingOf, TABLE } from "../table.ts";
 import { API_VERSION, type Capabilities, type Health, type HealthInside } from "../wire.ts";
-import { type App, answer, openRoute, route, type Server, shownBy } from "./web.ts";
+import { type App, answer, asWritten, openRoute, route, type Server, shownBy } from "./web.ts";
 
 export function systemRoutes(app: App, server: Server): void {
   // Loopback only: the local listener serves it, and the home-network listener does not (its row is not mobile). No name, path or text.
-  openRoute(app, server, "GET", "/metrics", (c) => {
+  openRoute(app, server, "GET", "/metrics", async (c) => {
     c.header("Cache-Control", "no-store");
-    return c.body(server.metrics.render(server.places.count), 200, {
-      "Content-Type": "text/plain; version=0.0.4; charset=utf-8",
-    });
+    const type = "text/plain; version=0.0.4; charset=utf-8";
+    const numbers = server.metrics.render(server.places.count);
+    return asWritten(c.body(numbers, 200, { "Content-Type": type }));
   });
   openRoute(app, server, "GET", "/api/v1/health", async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);
-    if (session === null || !isPage) return answer(c, health);
+    if (session === null || !isPage) return answer(c, health, 200, null, { isOwn: true });
     const unavailable = TABLE.filter((entry) => missingOf(entry, server.ports) !== null).map(
       (entry) => `${entry.method} ${entry.path}`,
     );
-    return answer<HealthInside>(c, { ...health, kernel: await kernelOf(session), unavailable });
+    const inside: HealthInside = { ...health, kernel: await kernelOf(session), unavailable };
+    // The words of the table and of the program. A kernel that does not answer is what this answer is for.
+    return answer(c, inside, 200, null, { isOwn: true });
   });
-  route(app, server, "GET", "/api/v1/capabilities", (c) => answer(c, capabilitiesOf(server)));
+  route(app, server, "GET", "/api/v1/capabilities", (c) =>
+    answer(c, capabilitiesOf(server), 200, null, { isOwn: true }),
+  );
 }
 
 /** Which routes answer and which do not. The same rows that make the routes make this list. */

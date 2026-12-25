@@ -73,12 +73,40 @@ What it cannot do yet:
 
 - **A question about a file** (mode `ask`, tools `edit` and `write`) is answered only in the terminal where the run was started. Its lines
   are not in the record of the kernel, so the page can say that it waits, and nothing more.
-- A route of Appendix C whose part of the harness is not there answers `ERR_UNAVAILABLE` with status 501 and names the reason. They are marked
-  `unavailable` in the [guide of the API](API.md).
+- What the program itself cannot do yet answers `ERR_UNAVAILABLE` with status 501. The list is `packages/bff/src/table.ts`, and
+  [API.md](API.md) shows it with the reasons.
+
+## A phone
+
+```bash
+sisyphus web --home-lan ADDRESS --cert FILE --key FILE    # also an HTTPS way in for phones, at an address of your home network
+sisyphus devices                                          # the paired phones, and whether one may answer for you
+sisyphus devices allow ID                                 # or: disallow ID, remove ID
+```
+
+You ask for the invitation in a session at this computer: four words, good for one phone and for two minutes. They end when you sign out.
+The phone types them at the HTTPS address. The page at `127.0.0.1` does not take them, and without `--home-lan` none are given.
+
+- A phone reads the rows that [API.md](API.md) marks as mobile, and no others. It never gets the switches of this computer, the keys, the
+  persona or the list of the devices.
+- **It answers no question for you unless you say so**, at the invitation or later with `devices allow`. Until then it does not see the
+  questions that are addressed to you. The stream of a run still tells it that a question waits, what the run asks for and the short code. The
+  code is for the terminal of this computer: the phone cannot answer with it.
+- When you withdraw it, here or in the terminal, its next request is refused, and a stream that is open ends within some seconds.
+
+## Stored secrets
+
+The server takes every stored secret out of what it sends, and `***` stands in its place: in answers, streams, files and messages of
+errors. It asks the kernel each time. When the kernel does not answer, no text is shown.
+
+A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409), and the file stays as it is: change it at
+your computer, or write that part anew. A secret is found also with escapes, in hexadecimal and in
+base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are. In the changes of a
+run each line is looked at alone, so a secret in base64 or hexadecimal that goes on over several lines is hidden there only in its first line.
 
 ## How it is closed to others
 
-The server listens on `127.0.0.1` and has no setting for another address. Before anything reads a request, `src/guard.ts` compares the
+The page is served on `127.0.0.1` and at no other address. With `--home-lan` there is a second way in, for phones alone. Before anything reads a request, `src/guard.ts` compares the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
 Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 

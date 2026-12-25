@@ -1,8 +1,9 @@
 /**
  * The devices of the owner (plan Appendix C, H13). The kernel is real. A pairing gives an invitation, and no answer of the server holds
- * the token of a device. The devices that a device session may use, and the home-network listener, are not built in this chunk.
+ * the token of a device. What a device does with its own session is in `phone.test.ts` and `home.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { testCertificate } from "./support/home.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
 
@@ -14,7 +15,8 @@ afterAll(() => lab.close());
 
 describe("the devices of the owner", () => {
   it("the owner asks for a code, which is four words kept for two minutes, and no answer holds a device token", async () => {
-    const server = await lab.serve();
+    const home = { address: "127.0.0.1", port: 0, ...testCertificate() };
+    const server = await lab.serve({ home });
     const browser = await Browser.signIn(server);
     const offer = await browser.post("/devices/pair", {});
     expect(offer.status).toBe(201);

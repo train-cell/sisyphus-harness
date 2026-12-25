@@ -6,12 +6,20 @@ import { change, read, runFor } from "../kernel.ts";
 import type { Talk } from "../ports.ts";
 import { limitIn, newestOf, oneOf, optional, queryText, USUAL_LISTED, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
-import { follow } from "../stream/follow.ts";
+import { followClean } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import { RUN_MODES, type RunList, type RunMode, type RunView } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
-import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
+import {
+  type App,
+  answer,
+  asWritten,
+  type Input,
+  type Request,
+  route,
+  type Server,
+} from "./web.ts";
 
 const LONGEST_GOAL = 200_000;
 const LONGEST_REASON = 500;
@@ -88,7 +96,7 @@ export function runRoutes(app: App, server: Server): void {
       kernel.call("run.review", { run_id }),
     );
     const { answers, ...open } = approvals;
-    const seen = openQuestions(open, session.grant, server.now());
+    const seen = openQuestions(session, open, server.now());
     const view: RunView = {
       run,
       branch: await ports.branch(run),
@@ -225,19 +233,19 @@ export function stream(server: Server, session: Session, runId: string, after: n
   const giveBack = server.places.take(session);
   const end = new AbortController();
   end.signal.addEventListener("abort", giveBack, { once: true });
-  const messages = follow({
-    line: session.kernel,
-    runId,
-    after,
-    signal: AbortSignal.any([end.signal, session.ended]),
-    ...server.follow,
-  });
+  const signal = AbortSignal.any([end.signal, session.ended]);
+  const messages = followClean(
+    { line: session.kernel, runId, after, signal, ...server.follow },
+    server.cleaner,
+  );
   const ends = { end, revoked: session.ended };
   const body = sseBody(
     messages,
     server.aliveMs === undefined ? ends : { ...ends, aliveMs: server.aliveMs },
   );
-  return new Response(body, {
-    headers: { "Content-Type": "text/event-stream; charset=utf-8", "Cache-Control": "no-store" },
-  });
+  const headers = {
+    "Content-Type": "text/event-stream; charset=utf-8",
+    "Cache-Control": "no-store",
+  };
+  return asWritten(new Response(body, { headers }));
 }

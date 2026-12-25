@@ -270,3 +270,52 @@ fn a_hit_without_its_text_is_still_a_place() {
         (&json!(""), &json!(0), &json!(0))
     );
 }
+
+/// A window that begins in the middle of a stored secret would show the rest of it, and nobody could tell any more what that is. So the
+/// secrets go out of the whole text before the window is cut.
+#[test]
+fn a_passage_that_begins_in_the_middle_of_a_secret_says_nothing_of_it() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = with_token(&home, "system.token");
+    let mut owner = with_token(&home, "owner.token");
+    // Made here, so that no secret stands in a file. The index sees nine words in it.
+    let own = (1..10)
+        .map(|at| format!("part{at}x"))
+        .collect::<Vec<_>>()
+        .join("-");
+    let wish = json!({"name": "provider.demo", "value": own});
+    ok(&mut owner, "trust.secret_set", wish);
+    begin(&mut system, "sess-1", Some("proj-alpha"));
+    let before = "άλλα λόγια πριν ".repeat(20);
+    let after = " και άλλα μετά".repeat(20);
+    for (at, words) in ["", "δύο λέξεις ", "και τώρα πέντε λέξεις εδώ "]
+        .iter()
+        .enumerate()
+    {
+        let body = format!("{before}{own} {words}βρεςεδώ **ναι**{after}");
+        let entry = format!("entry-{at}");
+        say(&mut system, &entry, "sess-1", 0, "user", &body);
+    }
+    let page = ok(
+        &mut system,
+        "ledger.session_search",
+        json!({"project_id": "proj-alpha", "query": "βρεςεδώ", "limit": 5}),
+    );
+    let hits = page["items"].as_array().unwrap();
+    assert_eq!(hits.len(), 3, "{page}");
+    for hit in hits {
+        let passage = hit["passage"].as_str().unwrap();
+        assert!(!passage.contains("part"), "{passage}");
+        assert!(passage.starts_with("…*** "), "{passage}");
+        assert!(passage.contains("βρεςεδώ **ναι** και"), "{passage}");
+        // The place is still the one in the text as it was written.
+        let asked = json!({"entry_id": hit["entry_id"], "project_id": "proj-alpha"});
+        let entry = ok(&mut system, "ledger.get_entry", asked);
+        let whole: Vec<char> = text_of(&mut system, &entry).chars().collect();
+        let place = |name: &str| usize::try_from(hit[name].as_u64().unwrap()).unwrap();
+        let written: String = whole[place("start")..place("end")].iter().collect();
+        assert!(written.contains("part9x "), "{written}");
+        assert!(written.contains("βρεςεδώ **ναι** και"), "{written}");
+    }
+}

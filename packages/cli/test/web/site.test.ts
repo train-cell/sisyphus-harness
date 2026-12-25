@@ -1,20 +1,26 @@
 /**
  * The setup of the person, read and written by the server's `site` port (plan Appendix C) with the command line's own functions, on a
- * real app home in a temporary place. No stand-in: the files are the files the command reads.
+ * real app home in a temporary place, with a real kernel that gives each writer its turn. No stand-in: the files are the files the command
+ * reads.
  */
-import { mkdir, mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
-import { tmpdir } from "node:os";
+import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { siteOf } from "../../src/web/site.ts";
+import { Workshop } from "../support/workshop.ts";
 
-let home: string;
+let shop: Workshop;
+let app: string;
 beforeAll(async () => {
-  home = await mkdtemp(join(tmpdir(), "cli-site-"));
+  shop = await Workshop.open();
+  app = shop.at.home;
 });
-afterAll(async () => {
-  await rm(home, { recursive: true, force: true });
-});
+afterAll(() => shop.close());
+
+/** As it is before anybody has set something up. */
+async function nothingYet(): Promise<void> {
+  for (const file of ["config/models.json", "SOUL.md"]) await rm(join(app, file), { force: true });
+}
 
 const provider = {
   id: "lab",
@@ -26,7 +32,7 @@ const provider = {
 
 describe("the setup of the person, through the command line's own functions", () => {
   it("has no models and no persona before anybody writes them, and says so with no digest", async () => {
-    const site = siteOf(join(home, "fresh"));
+    const site = siteOf(app);
     const models = await site.models();
     expect(models.revision).toBeNull();
     expect(models.providers).toEqual([]);
@@ -34,7 +40,6 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("writes the providers when the revision that was read is still the file's, and the file is the one the command reads", async () => {
-    const app = join(home, "write");
     const site = siteOf(app);
     const before = await site.models();
     const written = await site.changeModels(before.revision, {
@@ -52,7 +57,6 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("refuses a write that names a revision the file no longer has, and changes nothing", async () => {
-    const app = join(home, "write");
     const site = siteOf(app);
     const now = await site.models();
     const stale = await site.changeModels(null, { default: null, providers: [] });
@@ -61,7 +65,6 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("refuses a file that the reader would refuse, and writes nothing of it", async () => {
-    const app = join(home, "write");
     const site = siteOf(app);
     const now = await site.models();
     const refused = await site.changeModels(now.revision, {
@@ -74,14 +77,14 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("shows the name of the key of a provider, and never a value: the file has none", async () => {
-    const site = siteOf(join(home, "write"));
+    const site = siteOf(app);
     const models = await site.models();
     expect(models.providers[0]?.secret).toBe("lab-key");
     expect(JSON.stringify(models)).not.toMatch(/sk-|api[_-]?key"\s*:/i);
   });
 
   it("keeps the price of a model that the page does not send, and the routing and the ports the person wrote", async () => {
-    const app = join(home, "priced");
+    await nothingYet();
     await mkdir(join(app, "config"), { recursive: true });
     await writeFile(
       join(app, "config", "models.json"),
@@ -126,7 +129,8 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("two changes of the providers at once on one revision: exactly one is written, and the other hears stale", async () => {
-    const site = siteOf(join(home, "race"));
+    await nothingYet();
+    const site = siteOf(app);
     const start = await site.models();
     const [first, second] = await Promise.all([
       site.changeModels(start.revision, { default: "lab/small", providers: [provider] }),
@@ -144,7 +148,8 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("two changes of the persona at once on one revision: exactly one is written, and the other hears stale", async () => {
-    const site = siteOf(join(home, "soul-race"));
+    await nothingYet();
+    const site = siteOf(app);
     const [first, second] = await Promise.all([
       site.writeSoul(null, "# first\n"),
       site.writeSoul(null, "# second\n"),
@@ -153,7 +158,7 @@ describe("the setup of the person, through the command line's own functions", ()
   });
 
   it("the persona is read and written whole, and a write names the digest that was read", async () => {
-    const app = join(home, "soul");
+    await nothingYet();
     const site = siteOf(app);
     const first = await site.writeSoul(null, "# Ada\n\nWrites short notes.\n");
     expect(first.kind).toBe("written");

@@ -8,10 +8,12 @@ import type { Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
 import { type BodyLimits, bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
+import type { Cleaner } from "../clean.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf, badRequest } from "../errors.ts";
 import { BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
+import { reasonOf, stillPaired } from "../paired.ts";
 import type { Pairings } from "../pairing.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
@@ -21,9 +23,12 @@ import { type Entry, keyOf, type Method, missingOf, TABLE } from "../table.ts";
 import { API_VERSION, CSRF_HEADER, type Envelope } from "../wire.ts";
 
 export interface Server {
-  readonly ports: Ports;
+  /** What the command gave, and whether this server has an address on the home network. */
+  readonly ports: Ports & { readonly hasHome: boolean };
   /** The connection of the system principal, or null when the command gave none. The routes that need it are unavailable then. */
   readonly system: KernelLine | null;
+  /** Takes the stored secrets out of everything that this server says. */
+  readonly cleaner: Cleaner;
   readonly sessions: Sessions;
   readonly commands: Commands;
   readonly places: Places;
@@ -45,8 +50,12 @@ export interface Server {
   readonly metrics: Metrics;
 }
 
-export type App = Hono<{ Bindings: HttpBindings }>;
-export type Request = Context<{ Bindings: HttpBindings }>;
+interface Around {
+  Bindings: HttpBindings;
+  Variables: { cleaner: Cleaner };
+}
+export type App = Hono<Around>;
+export type Request = Context<Around>;
 
 /** What a change says, after the body is read and checked against the table. A read has no command and no revision. */
 export interface Input {
@@ -56,13 +65,41 @@ export interface Input {
   readonly expected: number | null;
 }
 
-/** The success envelope. `revision` is the number that a change of the answer is compared with, or null. */
-export const answer = <T>(
+/** What the writer does otherwise for one answer. Each use says why. */
+export interface Writing {
+  /** Members with something that this program has made for this reader and shows on purpose, such as the token of the page. */
+  readonly asIs?: readonly string[];
+  /** All of it is words of this program, the same for everybody. Nobody has to look at them, so they come without a kernel, too. */
+  readonly isOwn?: boolean;
+  /** The data say whether something is hidden in them (`redacted`): for a text that the page could send back. */
+  readonly tells?: boolean;
+}
+
+/** The answers that were written here. A route gives no other one. */
+const written = new WeakSet<Response>();
+export function asWritten(response: Response): Response {
+  written.add(response);
+  return response;
+}
+
+/**
+ * The one writer of the answers: the success envelope, without the stored secrets (plan Appendix B). `revision` is the number that a change of the
+ * answer is compared with, or null.
+ */
+export async function answer<T>(
   c: Request,
   data: T,
   status: ContentfulStatusCode = 200,
   revision: number | null = null,
-): Response => c.json({ v: API_VERSION, ok: true, data, revision } satisfies Envelope<T>, status);
+  { asIs = [], isOwn = false, tells = false }: Writing = {},
+): Promise<Response> {
+  const clean = isOwn
+    ? { value: data, isChanged: false }
+    : await c.get("cleaner").value(data, new Set(asIs));
+  const shown = tells ? { ...clean.value, redacted: clean.isChanged } : clean.value;
+  const envelope: Envelope<T> = { v: API_VERSION, ok: true, data: shown, revision };
+  return asWritten(c.json(envelope, status));
+}
 
 export function refuse(c: Request, error: unknown): Response {
   const { code, message, retry, status } = apiErrorOf(error);
@@ -77,13 +114,19 @@ interface Shown {
   readonly isPage: boolean;
 }
 
-export function shownBy(c: Request, { sessions, cookie }: Server): Shown {
-  const session = sessions.find(getCookie(c, cookie()));
+export function shownBy(c: Request, { sessions, cookie, home }: Server): Shown {
+  const session = sessions.find(getCookie(c, cookie()), home ? "device" : "local");
   const token = c.req.header(CSRF_HEADER) ?? "";
   return { session, isPage: session !== null && isSame(token, session.csrf) };
 }
 
-type Handler = (c: Request, session: Session, input: Input) => Response | Promise<Response>;
+type Handler = (c: Request, session: Session, input: Input) => Promise<Response>;
+
+/** An answer that did not go through the writer could show a secret. That is a mistake of the program, and nobody gets the answer. */
+function checked(response: Response, entry: Entry): Response {
+  if (written.has(response)) return response;
+  throw new Error(`${keyOf(entry)} has an answer that nobody has cleaned: give it with answer()`);
+}
 
 /** The row of the table for a route. A route that is not in the table is a mistake of the program, and it is said at once. */
 export function entryOf(method: Method, path: string): Entry {
@@ -93,10 +136,11 @@ export function entryOf(method: Method, path: string): Entry {
 }
 
 /**
- * Whether a listener serves a row. The home-network listener serves the mobile rows only, and any other path of it answers not found, so
- * it does not even say that a route exists.
+ * Whether a listener serves a row. The home-network listener serves the mobile rows only, and the local one everything but the way in for
+ * a device. Any other path answers not found, so a listener does not even say that a route exists.
  */
-export const servedHere = (server: Server, entry: Entry): boolean => !server.home || entry.mobile;
+export const servedHere = (server: Server, entry: Entry): boolean =>
+  server.home ? entry.mobile : !entry.homeOnly;
 
 /** The words behind the question mark: each at most once, and none that the row does not name. */
 function wordsAreKnown(c: Request, entry: Entry): void {
@@ -168,8 +212,14 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
+    await stillPaired(server.sessions, session);
     wordsAreKnown(c, entry);
-    return handle(c, session, await inputOf(c, entry, limitsOf(server, session)));
+    const input = await inputOf(c, entry, limitsOf(server, session));
+    try {
+      return checked(await handle(c, session, input), entry);
+    } catch (error) {
+      throw await server.cleaner.failure(await reasonOf(server.sessions, session, error));
+    }
   });
 }
 
@@ -185,16 +235,27 @@ export function openRoute(
   server: Server,
   method: Method,
   path: string,
-  handle: (c: Request, input: Input) => Response | Promise<Response>,
+  handle: (c: Request, input: Input) => Promise<Response>,
 ): void {
   const entry = entryOf(method, path);
   if (entry.who !== "public") throw new Error(`${keyOf(entry)} is not public`);
   if (!servedHere(server, entry)) return;
+  const because = missingOf(entry, server.ports);
+  if (because !== null) {
+    unavailable(app, server, entry, because);
+    return;
+  }
   server.registered.add(keyOf(entry));
   // No session has sent it, so it gets the smallest body that a device may send.
   app.on(method, path, async (c) => {
     wordsAreKnown(c, entry);
-    return handle(c, await inputOf(c, entry, { most: LIMITS.device.bodyBytes, ms: BODY_MS }));
+    const input = await inputOf(c, entry, { most: LIMITS.device.bodyBytes, ms: BODY_MS });
+    try {
+      return checked(await handle(c, input), entry);
+    } catch (error) {
+      // Our own refusals have our own words. Whoever has no session yet gives the kernel no work with them.
+      throw error instanceof ApiError ? error : await server.cleaner.failure(error);
+    }
   });
 }
 

@@ -1,15 +1,16 @@
 /**
  * What a run has changed in the files of its project. The kernel keeps only the digests of a written file, and a command may change files
  * too. So the state before the run is remembered: the commit, and a private copy of each file that had changes in no commit. What the
- * person had changed before is then not taken for the work of the run.
+ * person had changed before is then not taken for the work of the run. Git never opens a file of the project here: it compares copies that
+ * were read through held folders (`held-file.ts`), so a folder that a run has exchanged for a link shows nothing from outside of the project.
  */
-import { createHash, randomUUID } from "node:crypto";
-import { createReadStream, type Stats } from "node:fs";
-import { copyFile, lstat, rm, stat, writeFile } from "node:fs/promises";
-import { join } from "node:path";
-import { pipeline } from "node:stream/promises";
+import { randomUUID } from "node:crypto";
+import { mkdir, mkdtemp, rm, symlink, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
+import { dirname, isAbsolute, join } from "node:path";
 import { type GitRunner, gitIn, readGit } from "@harness/context";
 import { isPrivateFile } from "@harness/importers";
+import { digestOf, type Found, inFolder } from "./held-file.ts";
 
 export interface DiffLine {
   /** `~`: some equal lines are left out here. */
@@ -43,6 +44,7 @@ const NO_GIT = "without git nobody knows what was there before";
 const PRIVATE = "it may hold keys, so it is not shown";
 const NOT_PLAIN = "it is no plain file";
 const TOO_BIG = "it is too big to show what was there before";
+const ELSEWHERE = "its folder leads to another place now, so it is not shown";
 
 /** A file as it was: a copy of it, nothing, or a reason why nobody can say it. */
 type Was =
@@ -76,7 +78,7 @@ export class Before {
     if (state === null) return new Before(root, null, null, new Map());
     const dirty = new Map<string, Was>();
     await inTurns([...state.changed.entries()], async ([at, path]) => {
-      dirty.set(path, await kept(join(root, path), path, join(keep, `${at}`), at));
+      dirty.set(path, await kept(root, path, join(keep, `${at}`), at));
     });
     return new Before(root, git, state.head, dirty);
   }
@@ -100,32 +102,51 @@ export class Before {
     const paths = new Set([...this.#dirty.keys(), ...(state?.changed ?? []), ...committed]);
     for (const path of written) paths.add(path);
     const found: FileChange[] = [];
-    await inTurns([...[...paths].sort().entries()], async ([at, path]) => {
-      const change = await this.#changeOf(path, at);
-      if (change !== null) found.push(change);
-    });
+    // Only this program can read it.
+    const keep = await mkdtemp(join(tmpdir(), "changes-"));
+    try {
+      await inTurns([...[...paths].sort().entries()], async ([at, path]) => {
+        const change = await this.#changeOf(path, at, join(keep, `${at}`));
+        if (change !== null) found.push(change);
+      });
+    } finally {
+      await rm(keep, { recursive: true, force: true });
+    }
     return found.sort((a, b) => (a.path < b.path ? -1 : 1));
   }
 
-  async #changeOf(path: string, at: number): Promise<FileChange | null> {
+  /** `tree` is a folder of its own for this file: its copy lies there under the name that it has in the project. */
+  async #changeOf(path: string, at: number, tree: string): Promise<FileChange | null> {
     const was = this.#dirty.get(path);
-    const place = join(this.#root, path);
-    const now = await statAt(place);
-    if (now?.isDirectory() === true) return null;
     if (was !== undefined && "why" in was)
-      return was.sha256 === (await digestOf(place)) ? null : only(path, was.why);
-    if (now !== null && !(await isPlain(place, now))) return only(path, NOT_PLAIN);
+      return was.sha256 === (await digestOf(this.#root, path)) ? null : only(path, was.why);
+    const now = await inFolder(this.#root, path, MOST_BYTES);
+    if (now.kind === "folder") return null;
+    if (now.kind === "other") return only(path, NOT_PLAIN);
     if (isPrivateFile(path)) return (await this.#isInCommit(path)) ? null : only(path, PRIVATE);
     if (at >= MOST_DIFFS) return only(path, `only the first ${MOST_DIFFS} files are shown`);
-    if (now !== null && now.size > MOST_BYTES) return only(path, TOO_BIG);
+    if (now.kind === "big") return only(path, TOO_BIG);
     const copy = was === undefined ? undefined : was.copy;
     // A file that was clean is compared with the commit, and one that was not with its copy.
-    const isInCommit = was === undefined && (await this.#hasInBase(path));
-    const text = isInCommit
-      ? await this.#diff([...HOW, "--no-renames", this.#base ?? "", "--", path])
-      : await this.#diff(filesOf(copy, now === null ? null : path));
+    const isInCommit = was === undefined && isInside(path) && (await this.#hasInBase(path));
     const hadOne = isInCommit || typeof copy === "string";
-    const how = !hadOne ? "new" : now === null ? "deleted" : "changed";
+    // The project has this file no more. Nobody looks at what lies at the other place.
+    if (now.kind === "elsewhere" && !hadOne) return only(path, ELSEWHERE);
+    // Also a deleted file needs a folder in which it is not.
+    await mkdir(tree, { mode: 0o700 });
+    const place = join(tree, path);
+    const isThere = await copied(now, place, isInCommit);
+    const text = isInCommit
+      ? await this.#diff([
+          `--work-tree=${tree}`,
+          ...HOW,
+          "--no-renames",
+          this.#base ?? "",
+          "--",
+          path,
+        ])
+      : await this.#diff(filesOf(copy, isThere ? place : null));
+    const how = !hadOne ? "new" : isThere ? "changed" : "deleted";
     return text === "" ? null : { path, how, ...linesIn(text) };
   }
 
@@ -138,7 +159,9 @@ export class Before {
 
   async #hasInBase(path: string): Promise<boolean> {
     if (this.#base === null || this.#git === null) return false;
-    return (await this.#git(["ls-tree", "-z", "--name-only", this.#base, "--", path])) !== "";
+    const entry = await this.#git(["ls-tree", "-z", this.#base, "--", path]);
+    // A folder that was there under this name is not this file.
+    return entry !== "" && !entry.startsWith("040000 ");
   }
 
   async #diff(args: readonly string[]): Promise<string> {
@@ -197,47 +220,30 @@ const only = (path: string, why: string): FileChange => ({
   why,
 });
 
-async function kept(place: string, path: string, copy: string, at: number): Promise<Was> {
-  if (isPrivateFile(path)) return { why: PRIVATE, sha256: await digestOf(place) };
-  const now = await statAt(place);
-  if (now === null) return { copy: null };
-  if (!now.isFile()) return { why: NOT_PLAIN, sha256: null };
-  if (now.size > MOST_BYTES || at >= MOST_COPIES)
-    return { why: TOO_BIG, sha256: await digestOf(place) };
-  await copyFile(place, copy);
+/** Git takes no name that leads out of the project. */
+const isInside = (path: string): boolean => !isAbsolute(path) && !path.split("/").includes("..");
+
+async function kept(root: string, path: string, copy: string, at: number): Promise<Was> {
+  if (isPrivateFile(path)) return { why: PRIVATE, sha256: await digestOf(root, path) };
+  const now = await inFolder(root, path, at >= MOST_COPIES ? 0 : MOST_BYTES);
+  if (now.kind === "nothing" || now.kind === "elsewhere") return { copy: null };
+  if (now.kind === "big") return { why: TOO_BIG, sha256: await digestOf(root, path) };
+  if (now.kind !== "file") return { why: NOT_PLAIN, sha256: null };
+  await copied(now, copy, false);
   return { copy };
 }
 
-/** Null when nothing is there. Every other failure is said, because "deleted" would be wrong then. */
-async function statAt(place: string): Promise<Stats | null> {
-  try {
-    return await lstat(place);
-  } catch (error) {
-    if (["ENOENT", "ENOTDIR"].includes((error as NodeJS.ErrnoException).code ?? "")) return null;
-    throw error;
-  }
-}
-
 /**
- * A file, or a link, of which git shows only where it leads. Git opens a pipe and waits until somebody writes into it, also when it is only
- * at the end of a link.
+ * Writes what was found to another place, and says whether there is something. Of a link git shows only where it leads. `asLink`: it is
+ * compared with a commit. Two files outside of a commit are compared as they are named, and git would follow a link to a folder there.
  */
-async function isPlain(place: string, now: Stats): Promise<boolean> {
-  if (!now.isSymbolicLink()) return now.isFile();
-  try {
-    return !(await stat(place)).isFIFO();
-  } catch {
-    // intentionally ignored: a link that leads nowhere is a link all the same
-    return true;
-  }
-}
-
-/** Null for what is not there, and for what is no plain file. */
-async function digestOf(place: string): Promise<string | null> {
-  if ((await statAt(place))?.isFile() !== true) return null;
-  const hash = createHash("sha256");
-  await pipeline(createReadStream(place), hash);
-  return hash.digest("hex");
+async function copied(found: Found, place: string, asLink: boolean): Promise<boolean> {
+  if (found.kind !== "file" && found.kind !== "link") return false;
+  await mkdir(dirname(place), { recursive: true, mode: 0o700 });
+  if (found.kind === "link")
+    await (asLink ? symlink(found.to, place) : writeFile(place, found.to, { mode: 0o600 }));
+  else await writeFile(place, found.bytes, { mode: found.isProgram ? 0o700 : 0o600 });
+  return true;
 }
 
 /** Reads what `git diff` writes about one file. */

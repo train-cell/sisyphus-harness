@@ -6,7 +6,7 @@ import type { ApprovalQuestion } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
-import { allows, type Grant, type Session } from "../sessions.ts";
+import { allows, type Session } from "../sessions.ts";
 import type { Decided, OpenApprovals, Question, Run } from "../wire.ts";
 import { idIn, requireRevision } from "./runs.ts";
 import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
@@ -20,7 +20,7 @@ interface Listed {
 export function approvalRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/approvals", async (c, session) => {
     const listed = await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {}));
-    return answer(c, openQuestions(visibleTo(session, listed), session.grant, server.now()));
+    return answer(c, openQuestions(session, listed, server.now()));
   });
   route(app, server, "POST", "/api/v1/approvals/:id/approve", (c, session, input) =>
     decide(c, session, input, true),
@@ -82,13 +82,10 @@ export function approvalRoutes(app: App, server: Server): void {
 const answeringLine = (session: Session) => session.device?.line ?? session.kernel;
 
 /** The questions that this session may see: all of them for the person at this computer, and for a device only its own. */
-function visibleTo(session: Session, listed: Listed): Listed {
-  const device = session.device;
-  if (device === null) return listed;
-  return {
-    ...listed,
-    questions: listed.questions.filter((question) => question.owner_devices.includes(device.id)),
-  };
+function visibleTo(session: Session, listed: Listed): readonly ApprovalQuestion[] {
+  const { device } = session;
+  if (device === null) return listed.questions;
+  return listed.questions.filter((question) => question.owner_devices.includes(device.id));
 }
 
 /** For a question that is not open, and for one of a project that the session may not see, the answer is the same. */
@@ -96,11 +93,8 @@ async function openQuestion(
   session: Session,
   id: string,
 ): Promise<ApprovalQuestion & { readonly run: Run | null }> {
-  const { questions } = visibleTo(
-    session,
-    await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {})),
-  );
-  const found = questions.find(({ approval }) => approval.approval_id === id);
+  const listed = await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {}));
+  const found = visibleTo(session, listed).find(({ approval }) => approval.approval_id === id);
   if (found === undefined || !allows(session.grant, found.approval.project_id))
     throw new ApiError(
       409,
@@ -115,10 +109,12 @@ async function openQuestion(
   return { ...found, run };
 }
 
-export function openQuestions(listed: Listed, grant: Grant, now: number): OpenApprovals {
-  const { questions, tampered, fault } = listed;
+/** What waits for an answer, as this session may see it. Whoever shows questions asks here, so no route shows a device those of others. */
+export function openQuestions(session: Session, listed: Listed, now: number): OpenApprovals {
+  const { grant } = session;
+  const { tampered, fault } = listed;
   return {
-    questions: questions
+    questions: visibleTo(session, listed)
       .filter(({ approval }) => allows(grant, approval.project_id))
       .map(({ approval, short_code }) => shown(approval, short_code))
       .sort((a, b) => (a.expires_at_utc < b.expires_at_utc ? -1 : 1)),

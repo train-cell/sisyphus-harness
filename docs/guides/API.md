@@ -38,8 +38,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/devices` | a session started at this computer | no | none | none | no | no | PairedDevices | `trust.device_list` | built |
-| `POST /api/v1/devices/pair` | a session started at this computer | no | none | none | no | no | PairingCode | `trust.device_pair` | built |
-| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair` | a session started at this computer | no | none | `acts_for_owner` | no | no | PairingCode | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `DELETE /api/v1/devices/:id` | a session started at this computer | no | none | `command_id` | yes | no | DeviceDropped | `trust.device_revoke` | built |
 
 ## Runs
@@ -203,7 +203,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/arena/runs` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ArenaRunRow | `arena.list_runs` | built |
 | `GET /api/v1/arena/runs/:id` | a signed-in session | no | none | none | no | no | ArenaRunReport | `arena.get_run` | built |
 | `GET /api/v1/flags` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of FeatureFlag | `flags.list` | built |
-| `PUT /api/v1/flags` | a session started at this computer | no | none | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.set` | built |
+| `PUT /api/v1/flags` | a session started at this computer | no | none | `command_id`, `flag_id`, `model_id`, `value`, `default_value`, `proven_benefit`, `evidence_run_id`, `expected` | yes | no | FeatureFlag | `flags.get`, `flags.set` | built |
 | `GET /api/v1/profiles` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of ModelProfile | `profiles.list` | built |
 
 ## Files and preview
@@ -224,7 +224,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
-| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[] }: what a person said to this run and it had ended before it read it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |

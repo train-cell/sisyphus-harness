@@ -27,7 +27,7 @@ import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
 import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
 import { inTurn } from "../in-turn.ts";
-import { KernelDoor } from "../kernel.ts";
+import { type KernelDoor, kernelFor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { storedParts } from "../parts/in-use.ts";
 import { policyId, policyIn } from "../parts/rules.ts";
@@ -67,15 +67,7 @@ export function setupSiteOf(given: {
   readonly oneAtATime: OneAtATime;
 }): SetupSite {
   const { appHome, env, root, program, oneAtATime } = given;
-  /** Its own door each time: one that was kept would not survive another kernel. */
-  const withKernel = async <T>(act: (kernel: KernelDoor) => Promise<T>): Promise<T> => {
-    const kernel = new KernelDoor(env);
-    try {
-      return await act(kernel);
-    } finally {
-      await kernel.close();
-    }
-  };
+  const withKernel = kernelFor(env);
   const serversInTurn = (change: () => Promise<void>): Promise<void> =>
     oneAtATime(() => withKernel((kernel) => inTurn(kernel, OWN_SERVERS, change)));
   return {

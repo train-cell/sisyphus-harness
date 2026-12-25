@@ -5,27 +5,24 @@
 import { readFile } from "node:fs/promises";
 import { networkInterfaces } from "node:os";
 import { createInterface } from "node:readline";
-import type { CommandLine, HomeOptions, Ports, Site, WebOptions, WebServer } from "@harness/bff";
+import type { CommandLine, HomeOptions, WebOptions, WebServer } from "@harness/bff";
 import { DEFAULT_PORT } from "@harness/bff/wire";
-import { isForOutside } from "@harness/orchestrator";
-import { BRAND, type KernelClient } from "@harness/protocol";
+import { BRAND } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import { codeOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
-import { appHomeOf, KernelDoor } from "../kernel.ts";
+import { appHomeOf } from "../kernel.ts";
 import { findRun } from "../runs.ts";
+import { portsOf } from "../web/ports.ts";
 import { siteOf } from "../web/site.ts";
-import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
 import { runsText } from "./history.ts";
 
 const MOST_NAMED = 50;
 const LAST_LOOK_MS = 2_000;
-/** So long the files are compared for the page, which waits a little longer. */
-const LOOK_MS = 45_000;
 
 /** The port of the home-network address when none is given. */
 const HOME_PORT = 7421;
@@ -223,108 +220,3 @@ const linesOf = (commands: readonly Command[]): CommandLine[] =>
   commands
     .filter(({ isHidden }) => isHidden !== true)
     .map(({ name, places, summary }) => ({ name, places, summary }));
-
-function portsOf(io: Io, found: FoundProject | null, site: Site): Ports {
-  return {
-    // Each session has a connection of its own, and it ends with the session.
-    openKernel: () => new KernelDoor(io.env).owner(),
-    command: BRAND.command,
-    project:
-      found === null
-        ? null
-        : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
-    root: found === null ? null : found.ref.root,
-    // The setup of the person (models, providers, persona), read and written with the command's own rules.
-    site,
-    branch: ({ session_id }) => branchOf(io, session_id),
-    needsTerminal: ({ contract }) => isForOutside(contract.privacy),
-    // The system connection is the runtime of this person. The page reads and writes the ledger through it.
-    openSystem: () => new KernelDoor(io.env).system(),
-    begin:
-      found === null
-        ? null
-        : ({ goal, mode }) =>
-            askForRun(io, found.ref.root, ["--mode", mode.replaceAll("_", "-")], goal),
-    // A message to a session goes on in it: the same run command, with the session given.
-    ...(found === null
-      ? {}
-      : {
-          continueRun: ({ session_id, goal }) =>
-            askForRun(io, found.ref.root, ["--session", session_id], goal),
-        }),
-    talk: talkTo(io),
-    changes: async ({ contract }, written, signal) => {
-      // No other command waits for the files of the interface in the terminal.
-      const [{ Before }, { whyOf }] = await Promise.all([
-        import("../tui/changes.ts"),
-        import("../tui/once-more.ts"),
-      ]);
-      const { project, base_revision } = contract;
-      const late = AbortSignal.timeout(LOOK_MS);
-      const until = AbortSignal.any([signal, late]);
-      try {
-        return await Before.clean(project.root, base_revision, until).changes(written);
-      } catch (error) {
-        const why = late.aborted ? `it takes longer than ${LOOK_MS / 1_000} s` : whyOf(error);
-        throw new NotAvailable(`the files of the project cannot be read: ${why}`);
-      }
-    },
-  };
-}
-
-/** What the terminal says to a session too. Its own connection each time: one that was kept would not survive another kernel. */
-function talkTo(io: Io): NonNullable<Ports["talk"]> {
-  const withSystem = async <T>(act: (system: KernelClient) => Promise<T>): Promise<T> => {
-    const kernel = new KernelDoor(io.env);
-    try {
-      return await act(await kernel.system());
-    } finally {
-      await kernel.close();
-    }
-  };
-  return {
-    steer: ({ session_id, run_id, text, key }) =>
-      withSystem(async (system) => {
-        const { SessionMessages } = await import("@harness/runtime");
-        const messages = new SessionMessages(system, session_id);
-        const sent = await messages.steer(run_id, text, key);
-        // A run that had ended leaves them unread, and nobody else would read them.
-        return sent.kind === "steer" || !(await messages.withdraw(sent.id));
-      }),
-    unread: ({ session_id, run_id }) =>
-      withSystem(async (system) => {
-        const { SessionMessages } = await import("@harness/runtime");
-        const waiting = await new SessionMessages(system, session_id).waiting();
-        return waiting.flatMap((message) =>
-          message.kind === "steer" && message.runId === run_id
-            ? [{ message_id: message.id, text: message.text }]
-            : [],
-        );
-      }),
-    forget: ({ session_id, run_id, message_id }) =>
-      withSystem(async (system) => {
-        const { SessionMessages } = await import("@harness/runtime");
-        const messages = new SessionMessages(system, session_id);
-        const isOfRun = (await messages.waiting()).some(
-          (one) => one.kind === "steer" && one.runId === run_id && one.id === message_id,
-        );
-        return isOfRun && (await messages.withdraw(message_id));
-      }),
-    compact: ({ session_id, key }) =>
-      withSystem(async (system) => {
-        const { ShortenWishes } = await import("@harness/runtime");
-        await new ShortenWishes(system, session_id).ask(key);
-      }),
-  };
-}
-
-/** Its own connection each time: one that was kept would not survive another kernel. */
-async function branchOf(io: Io, session_id: string): Promise<string | null> {
-  const kernel = new KernelDoor(io.env);
-  try {
-    const system = await kernel.system();
-    return (await system.call("ledger.session_get", { session_id })).git_branch ?? null;
-  } finally {
-    await kernel.close();
-  }
-}

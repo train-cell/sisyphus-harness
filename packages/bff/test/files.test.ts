@@ -382,6 +382,22 @@ describe("the pictures of the project", () => {
     expect(shown).toContain(`data:image/png;base64,${PNG.toString("base64")}`);
   });
 
+  it("are not shown when a stored secret is in them, at any place, and with any beginning", async () => {
+    const server = await lab.serve({ page: BUILT, ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    // A comment of a picture has any text. Each beginning gives the secret other letters in the address, which is written in base64. One
+    // secret lies over the place where a question to the kernel ends and the next one begins, with so few letters before it that they alone
+    // say nothing, and one is far behind it.
+    const overTheEdge = 1_499_995 - PNG.length;
+    for (const before of [0, 1, 2, overTheEdge, 5_000_000]) {
+      const picture = Buffer.concat([PNG, Buffer.alloc(before), Buffer.from(SECRET_VALUE)]);
+      await writeFile(join(folder, "says.png"), picture);
+      const refused = await browser.post("/files/preview", wish("says.png"));
+      expect([before, refused.status, codeOf(refused)]).toEqual([before, 403, "ERR_PATH_HIDDEN"]);
+      expect(refused.text).not.toContain(SECRET_VALUE);
+    }
+  });
+
   it("of a run are read where the run works", async () => {
     await lab.run("run-with-a-picture");
     await writeFile(join(lab.root, "of-the-run.png"), PNG);
