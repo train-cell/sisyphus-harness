@@ -12,6 +12,7 @@ import { Lab } from "./support/lab.ts";
 import { ALL, Browser, codeOf } from "./support/web.ts";
 
 const SECRET = "the secret of the other place";
+const SECRET_VALUE = "value-kept-by-the-kernel-7731";
 let lab: Lab;
 let folder: string;
 let outside: string;
@@ -25,6 +26,19 @@ beforeAll(async () => {
   await writeFile(join(folder, "binary.bin"), Buffer.from([0x50, 0x00, 0x51]));
   await writeFile(join(outside, "secret.txt"), SECRET);
   await symlink(join(outside, "secret.txt"), join(folder, "escape.txt"));
+  // A remote address in the git folder can hold a password: no path of the page reaches it, in any letter case, at any depth.
+  await mkdir(join(folder, ".git"));
+  await writeFile(
+    join(folder, ".git", "config"),
+    '[remote "origin"]\n\turl = https://user:pw@example.invalid/repo.git\n',
+  );
+  await mkdir(join(folder, "dir", ".git"));
+  await writeFile(join(folder, "dir", ".git", "HEAD"), "ref: refs/heads/main\n");
+  await mkdir(join(folder, "worktree"));
+  await writeFile(join(folder, "worktree", ".git"), "gitdir: /somewhere/else\n");
+  await symlink(join(folder, ".git", "config"), join(folder, "cfg-link"));
+  // The secret that the kernel holds, written into a file of the project: the page must not show it.
+  await writeFile(join(folder, "notes.txt"), `before ${SECRET_VALUE} after\n`);
 });
 afterAll(async () => {
   await lab.close();
@@ -88,5 +102,53 @@ describe("the files of the project", () => {
     const none = await Browser.signIn(bare, ALL);
     const unbuilt = await none.get("/files/content?path=a.txt");
     expect([unbuilt.status, codeOf(unbuilt)]).toEqual([501, "ERR_UNAVAILABLE"]);
+  });
+
+  it("the git folder is hidden at every depth, in any letter case, and a file in it, a link to it, or a file named .git is refused", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const hidden = await browser.get("/files/content?path=.git/config");
+    expect([hidden.status, codeOf(hidden)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    expect(hidden.text).not.toContain("example.invalid");
+    // Refused by its name before any disk is looked at, so the case of the name does not matter on any file system.
+    const upper = await browser.get("/files/content?path=.GIT/config");
+    expect([upper.status, codeOf(upper)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    const nested = await browser.get("/files/content?path=dir/.git/HEAD");
+    expect([nested.status, codeOf(nested)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    const worktree = await browser.get("/files/content?path=worktree/.git");
+    expect([worktree.status, codeOf(worktree)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    const link = await browser.get("/files/content?path=cfg-link");
+    expect([link.status, codeOf(link)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    expect(link.text).not.toContain("example.invalid");
+    const folderPath = await browser.get("/files/tree?path=.git");
+    expect([folderPath.status, codeOf(folderPath)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+    const inner = await browser.read<{ items: { path: string }[] }>("/files/tree?path=dir");
+    expect(inner.items.map((item) => item.path)).toEqual(["dir/b.md"]);
+    const top = await browser.read<{ items: { path: string }[] }>("/files/tree");
+    expect(top.items.map((item) => item.path)).not.toContain(".GIT");
+  });
+
+  it("a secret that the kernel holds is not in the text of a file of the project: the page shows it replaced, and says so", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const set = await browser.change("POST", "/secrets", {
+      command_id: "secret-files-0001",
+      name: "files-probe",
+      value: SECRET_VALUE,
+    });
+    expect(set.status).toBeLessThan(300);
+    const text = await browser.read<{ text: string; sha256: string; redacted: boolean }>(
+      "/files/content?path=notes.txt",
+    );
+    expect(text.text).not.toContain(SECRET_VALUE);
+    expect(text.redacted).toBe(true);
+    // The digest is the one of the real bytes, which the page can check against the file.
+    expect(text.sha256).toBe(
+      createHash("sha256").update(`before ${SECRET_VALUE} after\n`).digest("hex"),
+    );
+    const plain = await browser.read<{ text: string; redacted: boolean }>(
+      "/files/content?path=a.txt",
+    );
+    expect(plain.redacted).toBe(false);
   });
 });
