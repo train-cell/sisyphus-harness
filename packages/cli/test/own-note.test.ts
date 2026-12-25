@@ -37,13 +37,15 @@ const EDITS = ["-m", "accept-edits"];
 interface Wish {
   readonly sendsOn?: string | null;
   readonly words?: readonly string[];
+  /** The computer of a second model that the run may go to. */
+  readonly orElse?: string;
   readonly around?: Parameters<Workshop["cli"]>[1];
 }
 
 /** What the model reads after each of its calls. */
 async function answersTo(turns: unknown[], wish: Wish = {}) {
-  const { sendsOn = null, words = EDITS, around = {} } = wish;
-  const server = await places.model([...turns, DONE], sendsOn);
+  const { sendsOn = null, orElse = null, words = EDITS, around = {} } = wish;
+  const server = await places.model([...turns, DONE], sendsOn, orElse);
   const run = await places.ran(["Κράτα το.", ...words], around);
   const requests = server.player.requests.map(({ request }) => request);
   const told = requests.slice(1).map(({ messages }) => messages.at(-1)?.text ?? "");
@@ -167,12 +169,22 @@ describe("a note of the day", () => {
     expect(told[0]).toContain("It is found from now on");
     const later = await answersTo([recall("κοχύλι")], { sendsOn: FAR });
     expect(later.told[0]).toContain("κοχύλι");
+    // Whoever reads it does not take it for something that a person has said.
+    expect(later.told[0]).toContain('"by":"an agent"');
   });
 
   it("is refused where the conversation stays here, and the same words can wait for the person", async () => {
     const { told } = await answersTo([note(DAY), note({ ...DAY, kind: "fact" }, "c2")]);
     expect(told[0]).toContain("ERR_APPROVAL_REQUIRED");
     expect(told[1]).toContain("It waits for the user");
+    expect(await mineIn("10_episodic")).toEqual([]);
+  });
+
+  it("is refused too when the model works here and the run could only go somewhere else", async () => {
+    const { told, run_id } = await answersTo([note(DAY)], { orElse: FAR });
+    const { contract } = await shop.at.system.call("run.get", { run_id });
+    expect(contract.privacy.local_only).toBe(false);
+    expect(told[0]).toContain("ERR_APPROVAL_REQUIRED");
     expect(await mineIn("10_episodic")).toEqual([]);
   });
 });

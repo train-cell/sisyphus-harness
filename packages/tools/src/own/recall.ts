@@ -21,6 +21,8 @@ const NOTHING =
 interface Found {
   readonly hits: readonly unknown[];
   readonly remarks: readonly string[];
+  /** Who has written each note, by its ID. */
+  readonly origins: Readonly<Record<string, unknown>>;
 }
 
 /** `desk` is null where the memory program is not set up. */
@@ -54,8 +56,8 @@ export function recallTool(desk: MemoryDesk | null): Tool {
             ...{ project: contract.project.project_id, query, limit: MOST_NOTES },
             mode: values.deep === true ? "deep" : "auto",
           };
-          const { hits, remarks } = foundIn(await askMemory(desk, "search", wish, signal));
-          const notes = hits.map(noteOf);
+          const { hits, remarks, origins } = foundIn(await askMemory(desk, "search", wish, signal));
+          const notes = hits.map((hit) => noteOf(hit, origins));
           const lines = notes.length === 0 ? [NOTHING] : [HEAD, ...notes.map(lineOfData)];
           return {
             ok: true,
@@ -69,20 +71,22 @@ export function recallTool(desk: MemoryDesk | null): Tool {
 }
 
 function foundIn(answer: unknown): Found {
-  const { hits, remarks } = (answer ?? {}) as Partial<Found>;
+  const { hits, remarks, origins } = (answer ?? {}) as Partial<Found>;
   const isWhole = Array.isArray(hits) && Array.isArray(remarks);
   if (!isWhole || !remarks.every((one) => typeof one === "string")) throw strange("search");
-  return { hits, remarks };
+  return { hits, remarks, origins: origins ?? {} };
 }
 
 /** What the model needs to use a note and to name it. */
-function noteOf(given: unknown): { [name: string]: JsonValue } {
+function noteOf(given: unknown, origins: Found["origins"]): { [name: string]: JsonValue } {
   const hit = decode("MemoryHit", given);
   const { note_id, title, passage, layer, valid_from, rel_path, score, stale } = hit;
   return {
     note: note_id,
     title: title ?? "",
     text: passage,
+    // Only what a person has written is called theirs. A note of which nobody knows it is of an agent.
+    by: origins[note_id] === "user" ? "the user" : "an agent",
     kind: layer ?? "",
     since: dayOf(valid_from),
     file: rel_path,

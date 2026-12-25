@@ -2,7 +2,6 @@
  * `note`: keeps something for later conversations about this project (plan §9.1). A fact, a way to do something and a correction wait for
  * the user, and until then nobody finds them. Only a note of the day counts at once.
  */
-import type { TaskContract } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
 import { sha256Of } from "../files/text-file.ts";
 import { byForm } from "../run/redact.ts";
@@ -20,11 +19,13 @@ const ORIGIN = "curator_job";
 
 export interface NoteDesk {
   readonly memory: MemoryDesk | null;
+  /** Whether the model of this run works on this computer. The contract can allow another one all the same. */
+  readonly worksHere: boolean;
   /** Whether one of the secrets that are stored here stands in a text. */
   hasSecret(texts: readonly string[]): Promise<boolean>;
 }
 
-export function noteTool({ memory, hasSecret }: NoteDesk): Tool {
+export function noteTool({ memory, worksHere, hasSecret }: NoteDesk): Tool {
   return {
     name: "note",
     source: HARNESS,
@@ -57,7 +58,7 @@ export function noteTool({ memory, hasSecret }: NoteDesk): Tool {
       };
       if (claim.title === "" || claim.body === "")
         throw new ToolError("ERR_TOOL_ARGUMENTS", "note: the title or the text is empty", "none");
-      checkKind(kind, corrects, contract);
+      checkKind(kind, corrects, worksHere || contract.privacy.local_only);
       const words = [claim.title, claim.body, claim.about ?? ""];
       // The kernel knows the stored ones, and the others are known by their form.
       if (words.some((text) => byForm(text) !== text) || (await hasSecret(words))) {
@@ -104,12 +105,12 @@ const digestOf = ({ title, body }: { readonly title: string; readonly body: stri
   sha256Of(Buffer.from(JSON.stringify([title, body])));
 
 /** What would count at once although a person has to see it first. */
-function checkKind(kind: Kind, corrects: string, { privacy }: TaskContract): void {
+function checkKind(kind: Kind, corrects: string, staysHere: boolean): void {
   if (kind !== "day") return;
   const why =
     corrects !== ""
       ? "a correction is a fact or a how, because it waits for the user"
-      : privacy.local_only
+      : staysHere
         ? "this conversation stays on this computer, and a note of the day is read by every model at once. Keep it as a fact or a how: then the user sees it first"
         : null;
   if (why !== null) throw new ToolError("ERR_APPROVAL_REQUIRED", why, "none");

@@ -23,7 +23,7 @@ const HEAD =
 const NOTHING = "Nothing in the earlier conversations of this project fits these words.";
 const NOTHING_HERE = "Nothing in this conversation fits these words.";
 const STAYED =
-  "Conversations that stay on this computer were not looked at, because the model of this run is somewhere else.";
+  "Conversations that stay on this computer were not looked at, because this run may send words to a model somewhere else.";
 const NO_SUCH =
   "there is no such place for this run. It can be gone, belong to another project, or be in a conversation that stays on this computer";
 

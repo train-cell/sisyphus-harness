@@ -16,23 +16,37 @@ export const FAR = "https://models.example:443";
 
 export class TwoPlaces {
   readonly #shop: Workshop;
-  #named: NamedServer | null = null;
+  readonly #named: NamedServer[] = [];
 
   constructor(shop: Workshop) {
     this.#shop = shop;
   }
 
-  /** What the model says from now on. `sendsOn` is the other computer to which its server hands the words. */
-  async model(turns: unknown[], sendsOn: string | null = null) {
+  /**
+   * What the model says from now on. `sendsOn` is the other computer to which its server hands the words. `orElse` is the computer of a
+   * second model, to which a run may go when the first one is down.
+   */
+  async model(turns: unknown[], sendsOn: string | null = null, orElse: string | null = null) {
     const server = await this.#shop.modelSays(turns);
     await this.close();
-    this.#named = await nameServer(server, ID);
-    this.#named.remote = sendsOn;
-    const provider = {
-      ...{ id: "here", dialect: "openai", base_url: `${this.#named.url}/v1` },
-      models: [{ id: ID, context_window: 128_000, price: FREE }],
+    const provider = async (id: string, remote: string | null) => {
+      const named = await nameServer(server, ID);
+      named.remote = remote;
+      this.#named.push(named);
+      return {
+        ...{ id, dialect: "openai", base_url: `${named.url}/v1` },
+        models: [{ id: ID, context_window: 128_000, price: FREE }],
+      };
     };
-    this.#shop.models({ default: MODEL, providers: [provider] });
+    const here = await provider("here", sendsOn);
+    this.#shop.models(
+      orElse === null
+        ? { default: MODEL, providers: [here] }
+        : {
+            ...{ default: MODEL, providers: [here, await provider("there", orElse)] },
+            routing: { models: [MODEL, `there/${ID}`], local_only: false },
+          },
+    );
     return server;
   }
 
@@ -49,7 +63,6 @@ export class TwoPlaces {
   }
 
   async close(): Promise<void> {
-    await this.#named?.close();
-    this.#named = null;
+    for (const named of this.#named.splice(0)) await named.close();
   }
 }

@@ -316,6 +316,13 @@ class Vault:
                     return self._seen(self._stored(note_id))
             raise missing
 
+    def origins(self, note_ids: list[str]) -> dict[str, str]:
+        """Who has written each of these notes, as its file says it. One that is gone by now is left
+        out."""
+        with self.fresh():
+            found = [self.text(note_id) for note_id in note_ids]
+        return {one.note_id: one.one("origin") for one in found if one is not None}
+
     def text(self, note_id: str) -> note.Note | None:
         """The note in its file, or None when there is none that may be read. The caller holds the
         vault."""

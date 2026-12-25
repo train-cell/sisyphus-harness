@@ -246,7 +246,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
           close,
         );
   const ownTools = opened.add(
-    new OwnTools({ appHome, modelId: model.info.id, flags: rows, system, helpers }),
+    new OwnTools({
+      ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
+      ...{ flags: rows, system, helpers },
+    }),
     close,
   );
   for (const [source, more] of Map.groupBy(

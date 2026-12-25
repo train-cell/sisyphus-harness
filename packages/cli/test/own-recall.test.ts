@@ -80,7 +80,7 @@ describe("a run that asks for notes", () => {
     expect(notesIn(answer)[0]).toMatchObject({
       ...{ title: "Θύρα του API", text: "Η θύρα του API είναι 8080 και δεν αλλάζει." },
       ...{ since: "2026-12-01", file: "10_episodic/port.md", kind: "episodic" },
-      ...{ why: expect.stringMatching(/\w/), score: expect.any(Number) },
+      ...{ why: expect.stringMatching(/\w/), score: expect.any(Number), by: "the user" },
     });
   });
 

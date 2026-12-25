@@ -111,7 +111,9 @@ it.each([
         throw Object.assign(new Error("the program is gone"), { code: "ERR_MEMORY_PROGRAM" });
       },
     };
-    const at = await Place.hold(home, grant, [noteTool({ memory, hasSecret: async () => false })]);
+    const at = await Place.hold(home, grant, [
+      noteTool({ memory, worksHere: false, hasSecret: async () => false }),
+    ]);
     const { effects } = await at.run(adapter);
     expect(effects.map(({ kind, state }) => [kind, state])).toEqual([
       ["memory_note", "reconciled"],
