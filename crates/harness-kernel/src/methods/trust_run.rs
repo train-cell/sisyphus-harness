@@ -6,7 +6,7 @@
 
 use super::guarded::at_once;
 use super::sandbox_settings::SandboxSettings;
-use super::trust::{Addressee, Command, Judge, sandbox, wrong};
+use super::trust::{Addressee, Command, Judge, sandbox, shared_git, wrong};
 use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
@@ -123,6 +123,8 @@ pub(super) fn prepare(
     if let Some(opened) = &opened {
         opened.open(&judge.run, &mut spec)?;
     }
+    // Most work happens in a worktree, whose git data lies beside the main checkout. Git can read it, and nobody writes there.
+    spec.tools.extend(shared_git(judge.engine.guard().root()));
     let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),

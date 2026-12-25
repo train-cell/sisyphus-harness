@@ -26,7 +26,7 @@ use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
 use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 /// How long a command may run when nobody says anything else, and at most.
 const WALL_MS: u64 = 120_000;
@@ -174,6 +174,11 @@ impl Judge {
         self.engine
             .saved(top, &answer.map_err(|error| error.message().to_owned())?)
     }
+}
+
+/// The git data of a worktree that lies outside of it, when it really belongs to this worktree. Nobody writes there from the sandbox.
+pub(super) fn shared_git(root: &Path) -> Vec<PathBuf> {
+    git_folders(root).unwrap_or_default()
 }
 
 /// The sandbox of this machine. Nothing opens the folder of the kernel in it.
