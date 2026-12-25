@@ -371,6 +371,21 @@ export const el: Words = {
       n === 1 ? "Χρησιμοποιήθηκε 1 απάντησή σου" : `Χρησιμοποιήθηκαν ${n} απαντήσεις σου`,
     rollback: "Οι αλλαγές μπορούν να αναιρεθούν",
     corrections: "Διορθώσεις",
+    exit: (code) => `κωδικός εξόδου ${code}`,
+    ends: {
+      signal: "τερματίστηκε από σήμα",
+      deadline: "τερματίστηκε επειδή αργούσε πολύ",
+      "output limit": "τερματίστηκε επειδή έγραφε πάρα πολλά",
+      stopped: "σταμάτησε",
+    },
+    after: (time) => `μετά από ${time}`,
+    sayings: {
+      "The check that you have named passes": "Περνάει ο έλεγχος που όρισες",
+      "The tests of the project pass": "Περνούν τα τεστ του έργου",
+      "The run has changed nothing.": "Η εκτέλεση δεν άλλαξε τίποτα.",
+      "No model is asked while a check before this one has not passed.":
+        "Κανένα μοντέλο δεν ερωτάται όσο δεν έχει περάσει ένας έλεγχος πριν από αυτόν.",
+    },
   },
   details: {
     title: "Στοιχεία",

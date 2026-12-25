@@ -9,11 +9,13 @@ import { plain } from "../ui/text.ts";
 import { useWords, type Words } from "../words/index.ts";
 import { CheckOutput, CheckState } from "./activity.tsx";
 import { type End, endOf, yoursOf } from "./proof.ts";
+import { sayingOf } from "./saying.ts";
 import type { Checked, Timeline } from "./timeline.ts";
 
 export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
   const id = useId();
   const words = useWords();
+  const format = useFormat();
   const { receipt, contract } = run;
   const wanted = contract.acceptance_checks;
   // The receipt has the last word. Before it there is one, the events say how it stands.
@@ -62,12 +64,12 @@ export function Checks({ run, timeline }: { run: Run; timeline: Timeline }) {
                 )}
                 {asked !== undefined && (
                   <p className="text-sm text-secondary">
-                    {plain(asked.description)}
+                    {sayingOf(plain(asked.description), words, format)}
                     {!asked.required && ` (${words.checks.optional})`}
                   </p>
                 )}
                 {check !== undefined && check.detail !== "" && (
-                  <p className="text-sm text-secondary">{check.detail}</p>
+                  <p className="text-sm text-secondary">{sayingOf(check.detail, words, format)}</p>
                 )}
                 {check !== undefined && check.evidence !== null && (
                   <CheckOutput runId={run.run_id} handle={check.evidence} name={name} />

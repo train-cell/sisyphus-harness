@@ -369,6 +369,16 @@ export const en = {
       n === 1 ? "1 answer of you was used" : `${n} answers of you were used`,
     rollback: "The changes can be taken back",
     corrections: "Corrections",
+    exit: (code: string) => `exit code ${code}`,
+    ends: {
+      signal: "ended by a signal",
+      deadline: "ended because it took too long",
+      "output limit": "ended because it wrote too much",
+      stopped: "stopped",
+    } as Readonly<Record<string, string>>,
+    after: (time: string) => `after ${time}`,
+    /** The sentences of the harness itself, in the language of the page. */
+    sayings: {} as Readonly<Record<string, string>>,
   },
   details: {
     title: "Details",

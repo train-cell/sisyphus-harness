@@ -3,7 +3,7 @@ import { existsSync, mkdirSync, readFileSync, realpathSync, rmSync, writeFileSyn
 import type { Browser, Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { args, call, calls, says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -152,6 +152,25 @@ test.describe("one run, from both sides", () => {
     expect(await page.locator("main").locator("img, script, b, iframe").count()).toBe(0);
     expect(await page.evaluate(() => "hacked" in window)).toBe(false);
     for (const name of ["κακό.html", "<b onclick=x>.txt"]) rmSync(stage.shop.inProject(name));
+  });
+
+  test("says in the language of the page what the harness wrote about a check, and leaves what a program said", async ({
+    page,
+    context,
+  }) => {
+    await stage.shop.modelSays(Array.from({ length: 8 }, () => says(text("Έτοιμο."))));
+    const run = await stage.begins("Μέτρησε", "--check", "true", "--check", "cat missing.txt");
+    await prefers(context, { language: "el" });
+    await opens(page, run);
+    const tab = page.getByRole("tab", { name: /^Έλεγχοι/ });
+    const checks = page.getByRole("tabpanel", { name: /^Έλεγχοι/ });
+    await tab.click();
+    await expect(checks.getByText("Περνάει ο έλεγχος που όρισες")).toHaveCount(2);
+    await expect(checks.getByText(/^κωδικός εξόδου 0, μετά από [\d,]+ δ\.$/)).toBeVisible();
+    const failed = /^κωδικός εξόδου 1, μετά από [\d,]+ δ\.: .*missing\.txt: No such file/;
+    await expect(checks.getByText(failed)).toBeVisible();
+    const activity = page.getByRole("region", { name: "Δραστηριότητα" });
+    await expect(activity.getByText(failed).first()).toBeVisible();
   });
 
   test("shows files that are no text, have a line break in their name or never break a line", async ({

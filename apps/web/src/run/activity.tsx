@@ -23,6 +23,7 @@ import { useWords } from "../words/index.ts";
 import { type Followed, useContent, wordsIn } from "./data.ts";
 import { Output } from "./output.tsx";
 import { yoursOf } from "./proof.ts";
+import { sayingOf } from "./saying.ts";
 import type { Call, Checked, Item } from "./timeline.ts";
 
 /** So many entries come at once, when somebody asks for more of them. */
@@ -352,10 +353,14 @@ function CallLine({ call, runId }: { call: Call; runId: string }) {
 }
 
 function CheckLine({ check, runId }: { check: Checked; runId: string }) {
+  const words = useWords();
+  const format = useFormat();
   return (
     <Entry sign="files">
       <CheckState check={check} />
-      {check.detail !== "" && <p className="text-sm text-secondary">{check.detail}</p>}
+      {check.detail !== "" && (
+        <p className="text-sm text-secondary">{sayingOf(check.detail, words, format)}</p>
+      )}
       {check.evidence !== null && (
         <CheckOutput runId={runId} handle={check.evidence} name={check.name} />
       )}
