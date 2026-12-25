@@ -174,11 +174,12 @@ function Next({ run }: { run: Run }) {
   const id = useId();
   const words = useWords();
   const { command } = useSigned();
-  const { run_id, state, receipt } = run;
+  const { run_id, state, receipt, contract } = run;
+  const { succeeded, succeededApart } = words.next;
   const next =
     receipt !== undefined
       ? state === "succeeded"
-        ? ([words.next.succeeded, `review ${run_id}`] as const)
+        ? ([contract.mode === "worktree" ? succeededApart : succeeded, `review ${run_id}`] as const)
         : ([words.next.ended, `inspect ${run_id}`] as const)
       : state === "waiting_input" || state === "paused" || state === "reconciling"
         ? ([words.next[state], `resume ${run_id}`] as const)

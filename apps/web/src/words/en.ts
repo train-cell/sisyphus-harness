@@ -411,6 +411,8 @@ export const en = {
     reconciling: "Go on in the terminal:",
     succeeded:
       "Look at the changes. They are in the folder of the project and in no commit, so you decide what becomes of them. In the terminal:",
+    succeededApart:
+      "Look at the changes. They are in the copy of this run, beside the project, and in no commit, so you decide what becomes of them. In the terminal:",
     ended: "Look at what the checks said. To see the whole course in the terminal:",
   },
 

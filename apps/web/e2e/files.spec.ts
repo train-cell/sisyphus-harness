@@ -115,6 +115,9 @@ test("a run that nobody has checked does not say that its checks passed", async 
   const checks = page.getByRole("region", { name: "Checks" });
   await expect(checks.getByText("Whether it is right, only you can say")).toBeVisible();
   await expect(checks.getByText(/did not run/)).toHaveCount(0);
+  // It has worked in a copy, so its changes are not in the project.
+  await expect(page.getByText(/in the folder of the project/)).toHaveCount(0);
+  await expect(page.getByText(/in the copy of this run, beside the project/)).toBeVisible();
 });
 
 test("have colors that change no sign of the text", async ({ page }) => {
