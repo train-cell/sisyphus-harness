@@ -8,7 +8,7 @@ import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import { type ActionRequest, actionRequest } from "./trust.ts";
 
 export interface JobEnd {
-  /** How the job ended: `exited`, `signal`, `deadline`, `output_limit`, `stopped` or `refused`. */
+  /** How the job ended: `exited`, `signal`, `deadline`, `output_limit`, `stopped`, or `lost` when the kernel stopped first. */
   readonly end: string;
   readonly code: number | null;
   readonly duration_ms: number;

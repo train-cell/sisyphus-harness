@@ -12,6 +12,8 @@ import type { PermissionAnswer } from "../run/approver.ts";
 import type { ActionRequest } from "../tool.ts";
 
 export type CommandEnd = MethodResults["trust.run_sandboxed"];
+export type JobRecord = MethodResults["jobs.start"];
+export type JobOutput = MethodResults["jobs.read"];
 
 export interface CommandAsk {
   readonly request: ActionRequest;
@@ -36,6 +38,14 @@ export interface KernelAccess {
   blob(sha256: string, offset: number, length: number): Promise<Blob>;
   /** The run as the record has it, for the model. */
   status(): Promise<RunStatus>;
+  /** Starts a command that goes on after its turn. The answer is the job as it is at its start. */
+  job(ask: CommandAsk, signal: AbortSignal): Promise<JobRecord>;
+  /** The jobs of the session of this run, newest first. */
+  jobs(): Promise<JobRecord[]>;
+  /** A part of the output of a job of this session, from `offset`, with the job as it is now. */
+  jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput>;
+  /** Asks a job of this session to end. False when it has ended already. */
+  jobStop(jobId: string): Promise<boolean>;
 }
 
 export type RunStatus = {
@@ -57,6 +67,8 @@ const OPEN = ["prepared", "dispatched", "unknown"];
 /** More than the kernel needs to end a command after its time: asking, killing, looking, storing. */
 const AFTER_WALL_MS = 60_000;
 const STOP_AGAIN_MS = 200;
+/** The most jobs that the model sees in one list. */
+const MOST_JOBS = 50;
 
 export class KernelTools implements KernelAccess {
   readonly #run: RunGrant["run"];
@@ -106,6 +118,61 @@ export class KernelTools implements KernelAccess {
       if (signal.aborted && codeOf(error, "") === "ERR_ABORTED")
         throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before it began", "none");
       throw error;
+    }
+  }
+
+  job(ask: CommandAsk, signal: AbortSignal): Promise<JobRecord> {
+    const mine = this.#last.then(() => this.#job(ask, signal));
+    this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
+    return mine;
+  }
+
+  async #job(ask: CommandAsk, signal: AbortSignal): Promise<JobRecord> {
+    if (signal.aborted) {
+      throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before the job began", "none");
+    }
+    const { run_id, lease_epoch } = this.#run;
+    const before = await this.#openCommands();
+    try {
+      return await this.#commands.call(
+        "jobs.start",
+        {
+          run_id,
+          lease_epoch,
+          request: ask.request,
+          wall_ms: ask.wallMs,
+          ...(ask.approvalId === undefined ? {} : { approval_id: ask.approvalId }),
+        },
+        { deadlineMs: ask.wallMs + AFTER_WALL_MS },
+      );
+    } catch (error) {
+      const effect = await this.#fate(error, before);
+      throw new ToolError(codeOf(error, "ERR_TOOL_FAILED"), messageOf(error), effect);
+    }
+  }
+
+  async jobs(): Promise<JobRecord[]> {
+    const { session_id } = this.#run;
+    return this.#questions.call("jobs.list", { session_id, limit: MOST_JOBS });
+  }
+
+  async jobRead(jobId: string, offset: number, limit: number): Promise<JobOutput> {
+    const output = await this.#questions.call("jobs.read", { job_id: jobId, offset, limit });
+    this.#ofThisSession(output.job);
+    return output;
+  }
+
+  async jobStop(jobId: string): Promise<boolean> {
+    // Looked at first: a job of another session is not this run's to stop.
+    this.#ofThisSession(
+      (await this.#questions.call("jobs.read", { job_id: jobId, offset: 0, limit: 1 })).job,
+    );
+    return (await this.#questions.call("jobs.stop", { job_id: jobId })).stopped;
+  }
+
+  #ofThisSession(job: JobRecord): void {
+    if (job.session_id !== this.#run.session_id) {
+      throw new ToolError("ERR_NOT_FOUND", "this session has no such job", "none");
     }
   }
 

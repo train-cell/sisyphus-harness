@@ -40,6 +40,7 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
         command: { type: "string", minLength: 1 },
         folder: { type: "string", minLength: 1 },
         seconds: { type: "integer", minimum: 1, maximum: MAX_SECONDS },
+        background: { type: "boolean" },
       },
       required: ["command"],
       additionalProperties: false,
@@ -49,12 +50,25 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
     async prepare(values, { reader }) {
       const seconds = typeof values.seconds === "number" ? values.seconds : DEFAULT_SECONDS;
       const wallMs = seconds * 1_000;
+      const background = values.background === true;
       return {
-        summary: `bash: ${String(values.command)}`,
+        summary: `${background ? "bash in the background" : "bash"}: ${String(values.command)}`,
         // The kernel writes down the effect of a command itself, together with the approval that it uses.
         effects: [],
         wallMs,
+        ...(background ? { background } : {}),
         async run({ signal, approvalId }): Promise<Outcome> {
+          if (background) {
+            const job = await kernel.job(
+              {
+                request: requestOf(values),
+                wallMs,
+                ...(approvalId === undefined ? {} : { approvalId }),
+              },
+              signal,
+            );
+            return { ok: true, effect: "done", text: started(job.job_id) };
+          }
           const end = await kernel.command(
             {
               request: requestOf(values),
@@ -70,6 +84,11 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
       };
     },
   };
+}
+
+/** The command goes on after this turn. Its end comes to the model once; `job` lists, reads and stops it. */
+function started(jobId: string): string {
+  return `[job ${jobId} started in the background. Its end comes to you once, when it has ended; the job tool lists, reads and stops it.]`;
 }
 
 function requestOf(values: Values): ActionRequest {

@@ -312,7 +312,10 @@ export class KernelClient {
     if (this.#wire.closed) await within(this.#reconnect(), options.deadlineMs, options.signal);
     this.#pending += 1;
     try {
-      return await this.#wire.request(method, params, { ...options, deadlineMs: until - Date.now() });
+      return await this.#wire.request(method, params, {
+        ...options,
+        deadlineMs: until - Date.now(),
+      });
     } finally {
       this.#pending -= 1;
     }

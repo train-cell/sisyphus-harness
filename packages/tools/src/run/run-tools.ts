@@ -18,6 +18,7 @@ import type {
 import { bashTool, type ShortenOutput } from "../core/bash-tool.ts";
 import { codeTool, SCRIPT_EFFECT, SCRIPT_LIMITS } from "../core/code-tool.ts";
 import { editTool, readTool, writeTool } from "../core/file-tools.ts";
+import { jobTool } from "../core/job-tool.ts";
 import { CODE, CORE, TOOL_SEARCH } from "../core/names.ts";
 import { runStatusTool } from "../core/run-status.ts";
 import type { ScriptLimits } from "../core/sandbox.ts";
@@ -83,6 +84,7 @@ export class RunTools implements ToolHost, ToolGate {
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
+      jobTool(kernel),
     ]);
     this.shelf = new Shelf(registry, contract, settings);
     const { tool_classes } = contract;

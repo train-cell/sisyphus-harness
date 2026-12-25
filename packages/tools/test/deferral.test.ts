@@ -178,7 +178,7 @@ describe("what the model gets at the beginning", () => {
 
   it("is everything in full, without the two, when all is off", async () => {
     const all = await names({ more: [weather], settings: ALL_OFF });
-    expect(all).toEqual(["read", "edit", "write", "bash", "run_status", "weather"]);
+    expect(all).toEqual(["read", "edit", "write", "bash", "job", "run_status", "weather"]);
   });
 
   it("follows the profile of the model and the contract of the run", async () => {

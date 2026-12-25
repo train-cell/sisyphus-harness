@@ -21,6 +21,7 @@ import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
@@ -77,6 +78,9 @@ export const COMMANDS: readonly Command[] = [
   modelsUse,
   keySet,
   keyStatus,
+  jobs,
+  jobsRead,
+  jobsStop,
   keyDelete,
   benchHardware,
   benchModel,

@@ -67,6 +67,9 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
 | `key delete NAME` | forgets it |
+| `jobs` | the background jobs, newest first: running, ended or lost, and the command of each. `--session ID` shows one session |
+| `jobs read JOB` | what a job has printed so far. `--offset N` and `--bytes N` choose the part |
+| `jobs stop JOB` | ends a running job. A job that has ended is left as it is |
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
