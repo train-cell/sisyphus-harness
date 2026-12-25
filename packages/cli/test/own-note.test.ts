@@ -149,11 +149,15 @@ describe("a correction", () => {
       ...{ rel: "10_episodic/foreign.md", project: "proj-other" },
       ...{ title: "Ξένη", body: "Ξένη σημείωση." },
     });
-    const { told } = await answersTo([
-      note({ ...PORT, kind: "day", corrects: "note-foreign" }),
-      note({ ...PORT, corrects: "note-foreign" }, "c2"),
-      note({ ...PORT, corrects: "note-foreigm" }, "c3"),
-    ]);
+    // Here a note of the day would count at once.
+    const { told } = await answersTo(
+      [
+        note({ ...PORT, kind: "day", corrects: "note-foreign" }),
+        note({ ...PORT, corrects: "note-foreign" }, "c2"),
+        note({ ...PORT, corrects: "note-foreigm" }, "c3"),
+      ],
+      { sendsOn: FAR },
+    );
     expect(told[0]).toContain("ERR_APPROVAL_REQUIRED");
     expect(told[1]).toContain("ERR_NOT_FOUND");
     expect(told[2]).toBe(told[1]);
