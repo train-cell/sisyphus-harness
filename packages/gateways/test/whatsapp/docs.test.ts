@@ -52,6 +52,19 @@ describe("the guide", () => {
       expect(GUIDE).toContain(text);
   });
 
+  it("names the library as it was read: its version, licence, install scripts and native code, and that it was not installed", () => {
+    for (const text of [
+      "Baileys 7.3.0",
+      "416cacc7d32357ee1e6b76d89f13683efb5dd8aa",
+      "MIT",
+      "preinstall",
+      "better-sqlite3",
+      "not installed and not loaded",
+      "lib/Socket/index.d.ts:2",
+    ])
+      expect(GUIDE).toContain(text);
+  });
+
   it("names the switch by the flag that the code reads, and says that it is off by default", () => {
     expect(GUIDE).toContain(WHATSAPP_FLAG.flag_id);
     expect(GUIDE).toMatch(/Off by default/u);

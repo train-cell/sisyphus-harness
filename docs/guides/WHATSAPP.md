@@ -60,10 +60,35 @@ Everything the plugin keeps is below `$APP_HOME/gateways/whatsapp/`, mode 0700 (
 
 Before the first real use the owner must read the notice: WhatsApp may restrict or ban accounts that automate messages. The setup words say so in Greek and in English.
 
+## The library: Baileys 7.3.0 (read, not installed)
+
+The socket library is Baileys. It was read as data in this repository, and it is **not installed and not loaded**: no `pnpm install` of it, no import, no script of it has been run. The read was `npm pack baileys@7.3.0 --ignore-scripts` into a scratch folder, then the tarball was unpacked and its files read.
+
+- **Version read:** 7.3.0 (tarball shasum `416cacc7d32357ee1e6b76d89f13683efb5dd8aa`, 268 files).
+- **Licence:** MIT (the `LICENSE` file of the package).
+- **Install scripts:** the package has a `preinstall` that runs `engine-requirements.js`, which stops with an error on Node.js below 20. Its `prepack` builds the package when it is packed; a plain install does not build it. A real install runs the `preinstall`, so the owner runs it on purpose, with the check below first.
+- **Native code:** `better-sqlite3` (an optional peer, not used by the file-based session) has an install script that compiles a native module (`prebuild-install`, or `node-gyp rebuild`). `sharp` (an optional peer) uses native libvips binaries. The other direct dependencies and peers (`@cacheable/node-cache`, `@hapi/boom`, `async-mutex`, `long`, `lru-cache`, `pino`, `protococktail`, `baileys-core`, `libsignal`, `ws`, `audio-decode`, `jimp`, `link-preview-js`) have no install script and no `gypfile` in the latest version of their range, as read from the registry.
+- **Dependencies:** `@cacheable/node-cache`, `@hapi/boom`, `async-mutex`, `long`, `lru-cache`, `pino`, `protococktail`, `baileys-core`, `libsignal`, `ws`; the peers listed above.
+
+The shapes the adapter uses, in 7.3.0 (file and line in the package):
+
+| What | Where | Shape |
+|---|---|---|
+| the socket | `lib/Socket/index.d.ts:2`, default export `:308` | `makeWASocket(config)` |
+| the session | `lib/Utils/use-multi-file-auth-state.d.ts:39` | `useMultiFileAuthState(folder)` |
+| the close reasons | `lib/Types/index.d.ts:39`, `:56` | `DisconnectReason`: `loggedOut = 401`, `connectionLost = 408`, `connectionReplaced = 440`, `connectionClosed = 428` |
+| a send | `lib/Socket/messages-send.d.ts:79` | `sendMessage(jid, content, options?)` returns the message or `undefined` |
+| our ID of a message | `lib/Types/Message.d.ts:399` | the option `messageId` |
+| the message key | `lib/Types/Message.d.ts:49` | `WAMessageKey` |
+| connection events | `lib/Types/Events.d.ts:19` | `'connection.update'` |
+| incoming messages | `lib/Types/Events.d.ts:83`, `:85`; `lib/Types/Message.d.ts:555` | `'messages.upsert'` with `type: 'append' \| 'notify'` |
+| delivery status | `lib/Types/Events.d.ts:69`, `:93` | `'messages.update'`, `'message-receipt.update'` |
+| pairing by code | `lib/Socket/socket.d.ts:52` | `requestPairingCode(phoneNumber, customPairingCode?)` |
+
 ## Not in this build (open or owner-side)
 
 - **Real connection and pairing.** The owner pairs the phone, in a separate process, with a cleaned environment. This layer never pairs a device.
-- **Baileys.** The socket library is not in this repository and is not installed. The owner checks its version, licence and install scripts before the first real use. The loader names it only after the switch is on, and says what to install when it is missing.
+- **Baileys.** The library is not installed and not loaded here. Its version, licence, install scripts and native dependencies were read (see the section above). The owner runs the install on purpose, after reading that section, and the shapes must still be checked with the real library before its first use (pending-live).
 - **Voice notes.** Transcription needs the local speech model of M6.3, which the owner installs.
 - **Voice answers** (`/voice auto|text|audio`, `voice.ts`, `packages/voice/src/mode.ts`): `text` sends text. `audio` sends the sound, and the text only when no sound can be sent. `auto` (the default) sends text for a written message; for a voice note it sends **both**: the sound of the first line, then the text in full, so a diff, the counts and the command are still read. A sound that is not sent leaves the text to come.
 - **Sends and a crash** (`worker.ts` in the core, `socket.ts`): every reply is an outbox row of the kernel, and the ID of each part is written before the part is sent. After a kill the channel asks the account about that ID: a message the account has is noted and not sent again; one it does not have is sent once more after the settle time; one the account cannot say about waits for the owner, and is never sent again by the channel itself.
