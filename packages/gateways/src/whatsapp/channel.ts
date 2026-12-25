@@ -295,6 +295,18 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     answer: options.answer,
     note,
   });
+  // A damaged reminders file was kept beside: the owner is told once, under a key made from the name of that file.
+  if (reminders.damaged !== undefined)
+    await enqueueReply(
+      kernel,
+      {
+        channel: CHANNEL,
+        chat_id: ownerChat,
+        parts: [`${REPLY_PREFIX}${say("reminders_damaged", "both", { name: reminders.damaged })}`],
+        idempotency_key: replyKey(reminders.damaged),
+      },
+      clock,
+    );
   // The parts that were sent as sound only, by their text key: a lookup asks for their sound.
   const audioOnly = new Set<string>();
   // Both the outbox and the inbound messages go through this transport: its parts may come with a sound (see `sendPart`).

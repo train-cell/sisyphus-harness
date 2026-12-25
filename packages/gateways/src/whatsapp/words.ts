@@ -97,6 +97,8 @@ export const WORDS = {
       "Kept. First: {first}. Reminders reach this chat only while it is subscribed to alerts: send /subscribe <number> <days>.",
     reminder_expired: "That answer is too old to keep. Ask again.",
     reminder_not_saved: "The reminder was not kept ({reason}).",
+    reminders_damaged:
+      "The reminders file was damaged. It is kept as {name}, and the channel starts with an empty list; the reminders in the kernel are not changed.",
     reminder_list: "Your reminders:\n{lines}",
     reminder_list_none: "You have no reminders.",
     reminder_stop_none: "None of your reminders matches that.",
@@ -240,6 +242,8 @@ export const WORDS = {
       "Κρατήθηκε. Πρώτη φορά: {first}. Οι υπενθυμίσεις έρχονται σε αυτό το chat μόνο όταν είναι εγγεγραμμένο στις ειδοποιήσεις: στείλε /subscribe <αριθμός> <ημέρες>.",
     reminder_expired: "Αυτή η απάντηση είναι πολύ παλιά για να κρατηθεί. Ρώτα ξανά.",
     reminder_not_saved: "Η υπενθύμιση δεν κρατήθηκε ({reason}).",
+    reminders_damaged:
+      "Το αρχείο των υπενθυμίσεων ήταν χαλασμένο. Φυλάχτηκε ως {name}, και το κανάλι ξεκινά με κενή λίστα· οι υπενθυμίσεις στον πυρήνα δεν αλλάζουν.",
     reminder_list: "Οι υπενθυμίσεις σου:\n{lines}",
     reminder_list_none: "Δεν έχεις υπενθυμίσεις.",
     reminder_stop_none: "Καμία υπενθύμισή σου δεν ταιριάζει.",

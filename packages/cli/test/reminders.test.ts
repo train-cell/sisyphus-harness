@@ -4,8 +4,8 @@
  * message that a fired reminder sends goes through the real alerts pass of the channel. The clock is simulated and shared by the channel and
  * the scheduler of cron, so a test can sleep and restart the channel.
  */
-import { readFileSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { readdirSync, readFileSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
@@ -125,6 +125,15 @@ async function jobs(): Promise<JobRow[]> {
   };
   return page.items;
 }
+
+/** The file in which the reminders of the owner are kept. */
+const remindersFile = (): string => join(shop.at.home, "gateways", "whatsapp", "reminders.json");
+
+/** The names of the damaged files that were kept beside the reminders file. */
+const damagedFiles = (): string[] =>
+  readdirSync(dirname(remindersFile())).filter((name) =>
+    name.startsWith("reminders.json.damaged-"),
+  );
 
 /** True when the book of reminders has no waiting answer, and holds the answer of the given message key. */
 function settledAfter(file: string, key: string): boolean {
@@ -270,6 +279,45 @@ describe("a reminder asked in the owner's chat", () => {
       destination: OWNER_NUMBER,
       until_utc: "2027-01-01T07:00:00.000Z",
     });
+    expect(notes).toEqual([]);
+  });
+
+  it("a half-written reminders file is kept beside under another name, the channel starts, and the owner is told once", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await stop();
+    const file = remindersFile();
+    writeFileSync(file, readFileSync(file, "utf8").slice(0, 40));
+    await start();
+    await expect
+      .poll(() => reply().includes("reminders.json.damaged-"), { timeout: 8_000 })
+      .toBe(true);
+    const aside = damagedFiles();
+    expect(aside).toHaveLength(1);
+    expect(readFileSync(join(dirname(file), aside[0] ?? ""), "utf8")).toHaveLength(40);
+    expect(await jobs()).toHaveLength(1);
+    expect(notes).toEqual([]);
+    // A restart does not say it again: the file was moved, and the sentence has its own key.
+    const once = mentions("reminders.json.damaged-");
+    await stop();
+    await start();
+    await say("ping", CORE_ANSWER);
+    expect(mentions("reminders.json.damaged-")).toBe(once);
+  });
+
+  it("a list in the place of the reminders object is kept beside, and the channel starts empty", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await stop();
+    writeFileSync(remindersFile(), "[]");
+    await start();
+    await expect
+      .poll(() => reply().includes("reminders.json.damaged-"), { timeout: 8_000 })
+      .toBe(true);
+    expect(damagedFiles()).toHaveLength(1);
+    expect(await jobs()).toHaveLength(1);
     expect(notes).toEqual([]);
   });
 

@@ -6,6 +6,7 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { basename } from "node:path";
 import {
   BLUEPRINT_FORMAT,
   type Clock,
@@ -62,6 +63,36 @@ interface Book {
   answered?: AnsweredMessage[];
 }
 
+const emptyBook = (): Book => ({ pending: [], saved: [], answered: [] });
+
+/** The book of a file's text, or undefined when the text is not one: a half line, or a list or a value in place of the object. */
+function bookOf(text: string): Book | undefined {
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(text);
+  } catch {
+    return undefined;
+  }
+  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
+  const { pending = [], saved = [], answered = [] } = parsed as Record<string, unknown>;
+  if (!Array.isArray(pending) || !Array.isArray(saved) || !Array.isArray(answered))
+    return undefined;
+  return {
+    pending: pending as PendingReminder[],
+    saved: saved as SavedReminder[],
+    answered: answered as AnsweredMessage[],
+  };
+}
+
+/** A name beside the file that no file has yet, so a damaged file is never written over. */
+function asideOf(file: string): string {
+  const stamp = Date.now();
+  for (let n = 0; ; n += 1) {
+    const aside = n === 0 ? `${file}.damaged-${stamp}` : `${file}.damaged-${stamp}-${n}`;
+    if (!existsSync(aside)) return aside;
+  }
+}
+
 /** The reminders of this program: the answers waiting for a yes, and the jobs that were saved. The file is written as a whole. */
 export class ReminderBook {
   readonly #file: string;
@@ -69,20 +100,27 @@ export class ReminderBook {
   /** The answers that are being made now, by message key: a message that comes again while its answer is made waits for it. */
   readonly #running = new Map<string, Promise<string | undefined>>();
 
-  private constructor(file: string, book: Book) {
+  /** The name of the damaged file that was kept beside when the book was opened; undefined when the file was sound or missing. */
+  readonly damaged: string | undefined;
+
+  private constructor(file: string, book: Book, damaged: string | undefined) {
     this.#file = file;
     this.#book = book;
+    this.damaged = damaged;
   }
 
+  /**
+   * The book of the file. A damaged file (a half line, a list in place of the object) is kept beside under another name, and the book starts
+   * empty: the jobs that were saved are in the kernel, and they are not touched. `damaged` names the kept file, so the owner can be told.
+   */
   static open(appHome: string): ReminderBook {
     const file = inside(appHome, "reminders.json");
-    if (!existsSync(file)) return new ReminderBook(file, { pending: [], saved: [], answered: [] });
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as Book;
-    return new ReminderBook(file, {
-      pending: parsed.pending ?? [],
-      saved: parsed.saved ?? [],
-      answered: parsed.answered ?? [],
-    });
+    if (!existsSync(file)) return new ReminderBook(file, emptyBook(), undefined);
+    const book = bookOf(readFileSync(file, "utf8"));
+    if (book !== undefined) return new ReminderBook(file, book, undefined);
+    const aside = asideOf(file);
+    renameSync(file, aside);
+    return new ReminderBook(file, emptyBook(), basename(aside));
   }
 
   get pending(): readonly PendingReminder[] {
