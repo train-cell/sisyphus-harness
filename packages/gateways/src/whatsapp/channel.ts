@@ -557,16 +557,16 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return (await answerCommandOf(message)) ? undefined : spelled;
   };
 
-  /**
-   * One text part of an answer. Its sound goes out first when the chat's choice and the voice say so, and its text follows unless the choice
-   * is sound only. A sound that is not sent, or a voice that is off or fails, leaves the text to come: the text is never lost for the sound.
-   */
   /** The summary that is spoken for a text: its first line that has words in it. */
   const summaryOf = (words: string): string => {
     const first = words.split("\n").find((line) => line.trim() !== "");
     return first === undefined ? words : first.trim();
   };
 
+  /**
+   * One text part of an answer. Its sound goes out first when the chat's choice and the voice say so, and its text follows unless the choice
+   * is sound only. A sound that is not sent, or a voice that is off or fails, leaves the text to come: the text is never lost for the sound.
+   */
   const sendPart = async (message: OutboundMessage, index: number): Promise<DeliveryResult> => {
     const mode = modes.of(message.chat_id);
     const cameAsVoice = message.reply_to !== undefined && heardIds.has(message.reply_to);
