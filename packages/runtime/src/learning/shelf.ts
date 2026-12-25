@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
+import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { type KeptLesson, LESSONS_FILE, readLessons } from "./kept.ts";
 import type { SkillDesk } from "./skill-desk.ts";
@@ -30,6 +30,8 @@ export interface Shelved {
   readonly live: Version | null;
   /** Newer than the live one, and not yet decided. */
   readonly waiting: Version | null;
+  /** The highest number that the store has, also of a version that the person did not want. The next one comes after it. */
+  readonly highest?: string;
 }
 
 export interface Shelf {
@@ -125,16 +127,43 @@ export class StoreShelf implements Shelf {
       );
     }
     const live = manifests.find((manifest) => manifest.sha256 === current) ?? null;
-    const newest = manifests.reduce<Manifest | null>(
-      (best, one) => (best === null || isNewer(one.version, best.version) ? one : best),
-      live,
-    );
-    const waiting = newest === null || newest.sha256 === current ? null : newest;
+    const newestOfAll = newestIn(manifests, live);
+    if (newestOfAll === null) return null;
+    let waiting: Manifest | null = null;
+    if (newestOfAll.sha256 !== current) {
+      const decided = await this.#decided(artifactId);
+      const newest = newestIn(
+        manifests.filter(({ sha256 }) => !decided.has(sha256)),
+        live,
+      );
+      waiting = newest === null || newest.sha256 === current ? null : newest;
+    }
     if (live === null && waiting === null) return null;
     return {
       live: live === null ? null : await this.#version(live),
       waiting: waiting === null ? null : await this.#version(waiting),
+      highest: newestOfAll.version,
     };
+  }
+
+  /** The versions that the person has refused or taken back. They wait for nobody, so the same words said again are a new lesson. */
+  async #decided(artifact_id: string): Promise<Set<string>> {
+    const decided = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const asked = { artifact_id, limit: 100, cursor };
+      const page: MethodResults["promotion.candidates"] = await this.#system.call(
+        "promotion.candidates",
+        asked,
+      );
+      for (const one of page.items) {
+        const isUntried = "is_untried" in one && one.is_untried === true;
+        const { status, candidate_sha256 } = one.candidate;
+        if (OVER.has(status) && !isUntried) decided.add(candidate_sha256);
+      }
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return decided;
   }
 
   async #version(manifest: Manifest): Promise<Version> {
@@ -145,6 +174,14 @@ export class StoreShelf implements Shelf {
     return { artifact_id, kind, version, sha256, files, lessons };
   }
 }
+
+const OVER: ReadonlySet<string> = new Set(["rejected", "rolled_back", "undecided"]);
+
+const newestIn = (manifests: readonly Manifest[], live: Manifest | null): Manifest | null =>
+  manifests.reduce<Manifest | null>(
+    (best, one) => (best === null || isNewer(one.version, best.version) ? one : best),
+    live,
+  );
 
 /** The files of one version in the store. `artifacts` is the folder `store/artifacts` of the app home. */
 export async function versionFiles(artifacts: string, manifest: Manifest): Promise<Files> {

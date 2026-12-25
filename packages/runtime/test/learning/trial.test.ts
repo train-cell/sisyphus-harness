@@ -123,13 +123,13 @@ describe("the replays before and after", () => {
   const decide = async (given: Habit, before: Artifact | null = null) => {
     const test = testOf(REQUEST, EXPECTS, await roundOfWork(REQUEST, npm()));
     const place = rooms(given);
-    const outcome = await tryLesson(
+    const { outcome, not_run } = await tryLesson(
       test,
       { before, after: ruleOf(RULE), about: "run-1" },
       replayIn(place),
       signal,
     );
-    return { outcome, place };
+    return { outcome, not_run, place };
   };
 
   it("say that a lesson helps when only the run with it does the work as asked", async () => {

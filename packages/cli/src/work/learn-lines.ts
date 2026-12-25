@@ -1,6 +1,7 @@
 /** The lines that a person reads about a lesson: before it is tried, when it was stopped or broke off, and what came of it. Each in their language. */
 import { BRAND } from "@harness/protocol";
 import type { Learned, LearnedCode, LessonToTry } from "@harness/runtime";
+import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import type { Language } from "../history/language.ts";
 import type { LearnWords } from "../history/learn-words.ts";
@@ -60,16 +61,26 @@ export function learnedLines(learned: Learned, { width }: Pick<Look, "width">): 
   if (where !== null && digest !== null) lines.push(...yesLines(where, digest, words));
   else if (where !== null && proposal === null) lines.push(words.isAt(where));
   if (error !== null && WITH_CODE.has(code)) lines.push(words.forReport(error));
+  const opens = OPENS[code];
+  if (opens !== undefined) lines.push(words.toAllow, `  ${BRAND.command} ${opens}`);
   if (proposal === null) return lines;
-  const { artifact_id, sha256, line, is_new, instead_of, kind } = proposal;
+  const { artifact_id, sha256, line, is_new, instead_of, kind, not_run } = proposal;
   const title =
     kind === "skill"
       ? [words.changedSkill, words.newSkill][Number(is_new)]
       : [words.changedRule, words.newRule][Number(is_new)];
   lines.push(title ?? "", ...line.split("\n").map((one) => `  ${one}`));
   if (instead_of.length > 0) lines.push(words.insteadOf, ...instead_of.map((one) => `  ${one}`));
+  if (not_run.length > 0)
+    lines.push(words.notRun, ...not_run.map((one) => `  ${oneLine(one, 200)}`));
   return [...lines, ...yesLines(artifact_id, sha256, words)];
 }
+
+/** What opens the switch that was in the way. */
+const OPENS: { readonly [code in LearnedCode]?: string } = {
+  switched_off: "learn on",
+  changes_are_off: "learn on --changes",
+};
 
 /** The digest goes along, so the yes is to exactly the text that was tried. A skill is compared before anybody is asked about it. */
 const yesLines = (artifact_id: string, sha256: string, words: LearnWords): string[] => [

@@ -5,7 +5,7 @@
  */
 import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
-import { mayWrite, stage, sweep } from "./candidate.ts";
+import { closedFor, stage, sweep } from "./candidate.ts";
 import { type Draft, draftOf, guidanceKey, type SkillText } from "./draft.ts";
 import {
   claimOfExperience,
@@ -310,12 +310,18 @@ export class Learner {
     }
     const { decision, draft } = planned;
     const ofWhatIsInUse = decision.kind === "update" && decision.target.live !== null;
-    const isAllowed = () => mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
+    const closed = () => closedFor(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
     // Two replays cost time, so the switches are asked first, and again after them.
-    if (!(await isAllowed())) return ["switched_off", {}];
+    const isClosed = await closed();
+    if (isClosed !== null) return [isClosed, {}];
     const about = lead.about.run_id;
     await this.#deps.beforeTries?.({ line, language: lead.language, about });
-    const outcome = await tryLesson(test, { ...draft.guidance, about }, replay, signal);
+    const { outcome, not_run } = await tryLesson(
+      test,
+      { ...draft.guidance, about },
+      replay,
+      signal,
+    );
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
     // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
@@ -328,12 +334,13 @@ export class Learner {
       if (now.draft === null || !isTried) {
         throw new RuntimeError("ERR_LEARN_CHANGED", "the text has changed since it was tried");
       }
-      if (!(await isAllowed())) return null;
+      const isClosedNow = await closed();
+      if (isClosedNow !== null) return isClosedNow;
       await sweep(appHome);
       const sha256 = await stage(system, appHome, now.draft, linkOf(lead.taught), signal);
       return { ...now.draft, sha256 };
     });
-    if (stored === null) return ["switched_off", {}];
+    if (typeof stored === "string") return [stored, {}];
     const proposal: Proposal = {
       artifact_id: stored.artifact_id,
       version: stored.version,
@@ -344,6 +351,7 @@ export class Learner {
       line,
       instead_of: decision.kind === "update" ? decision.replaces.map((old) => old.line) : [],
       test,
+      not_run,
     };
     return ["proposed", { proposal }];
   }

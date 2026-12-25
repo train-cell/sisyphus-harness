@@ -39,7 +39,7 @@ describe("/learn in the interface", () => {
     expect(at.text).toContain(`${BRAND.command} learn on`);
     at.type("/learn on", KEY.enter);
     // Only the answer to this command has the sentence, so nothing older on the screen is taken for it.
-    await at.sees("The last switch also opens new parts");
+    await at.sees("The last two switches count for");
     at.save("learn-on");
     // The state that the interface set is the state that the command line sees.
     expect((await shop.cli(["learn"])).out).toContain("Learning is on.");

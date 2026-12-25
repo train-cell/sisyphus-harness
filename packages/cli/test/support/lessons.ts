@@ -64,8 +64,8 @@ export const WITHOUT = [bash("npm install"), says(text("Έγινε."))];
 /** A first try in which the model thinks until the test lets it go on, or until nobody waits for it any more. */
 export const THINKS = says(text("Σκέφτομαι.", 60_000));
 /** And in the second one, when the lesson stands in its prompt. */
-export const withIt = (lesson: string) => [
-  { ...bash(`${lesson} install`), when: { contains: lesson } },
+export const withIt = (lesson: string, tool = lesson) => [
+  { ...bash(`${tool} install`), when: { contains: lesson } },
   says(text("Έγινε.")),
 ];
 

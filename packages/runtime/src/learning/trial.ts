@@ -126,17 +126,27 @@ export type Outcome =
   | "passes_without"
   | "does_not_help";
 
+/** What came of the two tries. `not_run`: what the model chose with the lesson, and nobody could allow, so it counts as chosen only (D47). */
+export interface Tried {
+  readonly outcome: Outcome;
+  readonly not_run: readonly string[];
+}
+
 export async function tryLesson(
   test: LessonTest,
   given: { readonly before: Artifact | null; readonly after: Artifact; readonly about: string },
   replay: Replayer,
   signal: AbortSignal,
-): Promise<Outcome> {
+): Promise<Tried> {
   const { request } = test;
   const { before, after, about } = given;
   const order = { request, about };
-  if (passes(test, await replay({ ...order, artifact: before }, signal))) return "passes_without";
-  return passes(test, await replay({ ...order, artifact: after }, signal))
-    ? "helps"
-    : "does_not_help";
+  if (passes(test, await replay({ ...order, artifact: before }, signal)))
+    return { outcome: "passes_without", not_run: [] };
+  const done = await replay({ ...order, artifact: after }, signal);
+  const unasked = done.acts.filter((act) => act.unasked === true).map((act) => act.target);
+  return {
+    outcome: passes(test, done) ? "helps" : "does_not_help",
+    not_run: [...new Set(unasked)],
+  };
 }

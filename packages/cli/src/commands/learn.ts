@@ -4,18 +4,20 @@
  * command.
  */
 import { randomUUID } from "node:crypto";
-import { isDamaged, isLesson } from "@harness/bff/wire";
+import { setTimeout as pause } from "node:timers/promises";
+import { isDamaged, isLesson, standingOf } from "@harness/bff/wire";
 import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { afterYes, readable, sayYes } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
-import { allChanges, changeText, whatOf } from "../history/changes.ts";
+import { allChanges, changeText, shortChange, whatOf } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import type { LearnWords } from "../history/learn-words.ts";
+import { countedLines } from "../history/lines.ts";
 import { setFlagsAll } from "../history/status.ts";
-import { wordsIn } from "../history/words.ts";
+import { type Words, wordsIn } from "../history/words.ts";
 import { findRun } from "../runs.ts";
 import { fit, wrapped } from "../show/look.ts";
 import { askPython, refusalIn } from "../trials/python.ts";
@@ -44,17 +46,23 @@ A lesson is only proposed. It counts from the next run on once you say yes: ${BR
 export const learnOn: Command = {
   name: "learn on",
   places: [],
-  options: {},
+  options: { changes: { type: "boolean" } },
   summary: "let the harness learn from your words; each lesson still waits for your yes",
-  help: `It sets the two learning flags for every model, and lets the kernel take new parts, without which no lesson can be written. That
-last switch counts for new parts of ${BRAND.command} evolve too. Changes of parts that are in use stay as they are.`,
+  help: `It sets the two learning flags for every model, and lets the kernel take new parts, without which no lesson can be written.
+  --changes       also let a lesson change a rule or a skill that is in use already
+Both switches of the kernel count for ${BRAND.command} evolve too, if that is on.`,
   async run(invocation) {
-    const { kernel } = invocation;
+    const { given, kernel } = invocation;
     const owner = await kernel.owner();
     // The flags go on first, so a command that is cut off leaves nothing on that is only half switched.
     await setFlagsAll(owner, LEARNING_FLAGS, true);
-    await owner.call("guards.set_killswitch", { command_id: randomUUID(), growth_enabled: true });
-    return tellStatus(invocation, owner, (words) => [words.alsoOpens]);
+    const also = given.options.changes === true ? { evolution_enabled: true } : {};
+    const wish = { command_id: randomUUID(), growth_enabled: true, ...also };
+    await owner.call("guards.set_killswitch", wish);
+    return tellStatus(invocation, owner, (words, { changes }) => [
+      words.alsoOpens,
+      ...(changes ? [] : [words.toChange, `  ${BRAND.command} learn on --changes`]),
+    ]);
   },
 };
 
@@ -64,14 +72,14 @@ export const learnOff: Command = {
   options: {},
   summary: "stop learning from your words",
   help: `It clears the two learning flags and nothing else. What you have said yes to stays in use, and ${BRAND.command} undo takes it back.
-New parts of ${BRAND.command} evolve stay as they are: ${BRAND.command} evolve off switches those off.`,
+The switches of the kernel, which count for ${BRAND.command} evolve too, stay as they are: ${BRAND.command} evolve off closes them.`,
   async run(invocation) {
     const { kernel } = invocation;
     const owner = await kernel.owner();
     await setFlagsAll(owner, LEARNING_FLAGS, false);
-    return tellStatus(invocation, owner, (words, { new_parts }) => [
+    return tellStatus(invocation, owner, (words, { new_parts, changes }) => [
       words.staysYours,
-      ...(new_parts ? [words.staysOpen, `  ${BRAND.command} evolve off`] : []),
+      ...(new_parts || changes ? [words.staysOpen, `  ${BRAND.command} evolve off`] : []),
     ]);
   },
 };
@@ -86,7 +94,10 @@ nothing counts before that. A skill is compared on other tasks first, and this c
   run: yesCommand,
 };
 
-/** Whether learning is on: both learning flags for every model, and the kill switch for new parts. */
+/**
+ * Whether learning is on: both learning flags for every model, and the kill switch for new parts. A lesson that changes what is in use
+ * needs the other kill switch as well.
+ */
 async function statusOf(system: KernelClient) {
   const [rows, switches] = await Promise.all([
     storedFlags(system),
@@ -96,8 +107,8 @@ async function statusOf(system: KernelClient) {
     flag_id,
     on: isOn(flag_id, EVERY_MODEL, rows),
   }));
-  const new_parts = switches.growth_enabled;
-  return { on: new_parts && flags.every(({ on }) => on), new_parts, flags };
+  const { growth_enabled: new_parts, evolution_enabled: changes } = switches;
+  return { on: new_parts && flags.every(({ on }) => on), new_parts, changes, flags };
 }
 
 type Status = Awaited<ReturnType<typeof statusOf>>;
@@ -118,6 +129,7 @@ async function tellStatus(
       line(corrections?.on === true, `${words.corrections} (${corrections?.flag_id})`),
       line(experience?.on === true, `${words.experience} (${experience?.flag_id})`),
       line(status.new_parts, words.newParts),
+      line(status.changes, words.changes),
       ...more(words, status),
     ].join("\n"),
   );
@@ -161,8 +173,17 @@ async function yesCommand(invocation: Invocation): Promise<ExitCode> {
   // Nobody can say yes to a text that does not read any more. The yes is for the text that is shown here, and no other (plan §10.1).
   const shown = await readable(owner, kernel.appHome, proposal.candidate.candidate_id, words);
   const change = shown.proposal;
-  const seen = await changeText(shown, language, look);
-  await mustAgree(invocation, seen, words.askYes, { ...words, addYes: words.learn.atTerminal });
+  const { candidate_id } = change.candidate;
+  // All of it, and at last the lines that count: a small terminal shows only the end of a long text.
+  const whole = await changeText(shown, language, look, true);
+  const lines = await countedLines(shown.files, words.learn, look);
+  const seen = [whole, "", ...lines].join("\n");
+  const refuse = `${BRAND.command} evolve reject ${shortChange(candidate_id)}`;
+  await mustAgree(invocation, seen, words.askYes, {
+    ...words,
+    addYes: words.learn.atTerminal,
+    unchanged: `${words.unchanged}. ${words.learn.stillWaits} ${refuse}`,
+  });
   const story = await sayYes(owner, change, words);
   output.result(story, () =>
     [
@@ -179,13 +200,16 @@ export const handedOver = ({ candidate }: Proposal, words: LearnWords): string[]
   `  ${BRAND.command} evolve show ${candidate.candidate_id}`,
 ];
 
-/** What `python -m harness_evolve learned` says about each part with a lesson that waits: the proposal, or why there is none. */
+/** What `python -m harness_evolve learned` says about each part with a lesson that waits: why there is no proposal of it. */
 interface Answer {
   readonly artifact_id: string;
-  readonly sha256?: string;
   readonly code?: string;
   readonly reason?: string;
 }
+
+/** So long another window that says yes to the same lesson has to end its own question to the engine. */
+const BUSY_MS = 15_000;
+const LOOK_MS = 500;
 
 /**
  * The proposal of this artifact at this digest. A lesson that the store has staged but nobody has proposed yet is proposed by the
@@ -198,19 +222,33 @@ export async function proposalOf(
 ): Promise<Proposal> {
   const words = wordsIn(languageOf(io.env));
   const owner = await kernel.owner();
-  const found = await proposalIn(owner, artifact_id, digest);
-  if (found !== null) return found;
-  const args = ["-m", "harness_evolve", "learned", "--app-home", kernel.appHome];
-  const made = await askPython({ args, io });
-  if (made.code !== 0) {
-    const code = refusalIn("evolve", made.err)?.code ?? "ERR_EVOLVE";
-    throw new UsageError(`${words.learn.noProposal} ${words.learn.forReport(code)}`);
+  const isAsked = ({ candidate }: Proposal) => candidate.candidate_sha256 === digest;
+  for (const end = Date.now() + BUSY_MS; ; await pause(LOOK_MS, null, { signal: io.interrupted })) {
+    const found = (await changesOf(owner, artifact_id)).find(isAsked);
+    if (found !== undefined) return found;
+    const why = (await askEngine(io, kernel.appHome, words)).find(
+      (one) => one.artifact_id === artifact_id,
+    );
+    const after = await changesOf(owner, artifact_id);
+    const made = after.find(isAsked);
+    if (made !== undefined) return made;
+    if (why?.code === "busy" && Date.now() < end) continue;
+    const other = after.find((one) => isLesson(one) && standingOf(one) === "awaiting_approval");
+    throw new UsageError(
+      other === undefined
+        ? (whyNot(why, words.learn) ?? words.noChange(`${artifact_id} ${digest}`))
+        : `${words.learn.first} ${BRAND.command} learn yes ${artifact_id} ${other.candidate.candidate_sha256}`,
+    );
   }
-  const after = await proposalIn(owner, artifact_id, digest);
-  if (after !== null) return after;
-  const answers = JSON.parse(made.out) as readonly Answer[];
-  const why = answers.find((one) => one.artifact_id === artifact_id);
-  throw new UsageError(whyNot(why, words.learn) ?? words.noChange(`${artifact_id} ${digest}`));
+}
+
+/** The engine looks at every lesson that waits, and proposes those that it may. */
+async function askEngine(io: Invocation["io"], appHome: string, words: Words): Promise<Answer[]> {
+  const args = ["-m", "harness_evolve", "learned", "--app-home", appHome];
+  const { code, out, err } = await askPython({ args, io });
+  if (code === 0) return JSON.parse(out) as Answer[];
+  const refusal = refusalIn("evolve", err)?.code ?? "ERR_EVOLVE";
+  throw new UsageError(`${words.learn.noProposal} ${words.learn.forReport(refusal)}`);
 }
 
 /** Why the engine has proposed nothing: by its code where a command helps, and else in its own sentence. */
@@ -218,26 +256,15 @@ function whyNot(why: Answer | undefined, words: LearnWords): string | null {
   if (why?.code === "learning_off") return `${words.offNow} ${BRAND.command} learn on`;
   if (why?.code === "proposals_off")
     return `${words.proposalsOff} ${BRAND.command} flags set evolve.propose on`;
-  // The person has said something else since, and has not read that text yet.
-  if (why?.sha256 !== undefined)
-    return `${words.newer} ${BRAND.command} learn yes ${why.artifact_id} ${why.sha256}`;
   return why?.reason ?? null;
 }
 
-async function proposalIn(
-  owner: KernelClient,
-  artifact_id: string,
-  digest: string,
-): Promise<Proposal | null> {
-  for await (const change of allChanges(owner)) {
-    if (isDamaged(change)) continue;
-    if (
-      change.candidate.artifact_id === artifact_id &&
-      change.candidate.candidate_sha256 === digest
-    )
-      return change;
-  }
-  return null;
+/** The changes of this part that read, the newest first. */
+async function changesOf(owner: KernelClient, artifact_id: string): Promise<Proposal[]> {
+  const found: Proposal[] = [];
+  for await (const change of allChanges(owner))
+    if (!isDamaged(change) && change.candidate.artifact_id === artifact_id) found.push(change);
+  return found;
 }
 
 /** The project of the run and the model that worked in it, by its record: the one of now can be another one. */

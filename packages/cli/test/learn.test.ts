@@ -52,11 +52,12 @@ const SAID = {
   "in Greek": {
     off: "Η μάθηση είναι κλειστή. Άνοιξέ τη με: sisyphus learn on",
     on: "Η μάθηση είναι ανοιχτή.",
-    also: "Ο τελευταίος διακόπτης ανοίγει και τα νέα κομμάτια του sisyphus evolve.",
+    also: "Οι δύο τελευταίοι μετρούν και για το sisyphus evolve, αν είναι ανοιχτό.",
+    change: "Για μάθημα που αλλάζει κάτι που ισχύει ήδη:",
     stays: "Όσα έχουν το ναι σου μένουν σε χρήση. Τα παίρνει πίσω το sisyphus undo.",
-    open: "Ο πυρήνας αφήνει ακόμη το sisyphus evolve να φτιάχνει κομμάτια. Κλείνει με:",
+    open: "Ο πυρήνας αφήνει ακόμη το sisyphus evolve να αλλάζει κομμάτια. Κλείνει με:",
     already: "Η ίδια πρόταση περιμένει ήδη.",
-    didNotHelp: "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή",
+    didNotHelp: "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
     room: "αυτό το έργο δεν έχει commit στο git για να αντιγραφεί",
     budget:
       "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
@@ -67,11 +68,12 @@ const SAID = {
   "in English": {
     off: "Learning is off. Turn it on with: sisyphus learn on",
     on: "Learning is on.",
-    also: "The last switch also opens new parts for sisyphus evolve, if that is on.",
+    also: "The last two switches count for sisyphus evolve too, if that is on.",
+    change: "For a lesson that changes what is in use already:",
     stays: "What you said yes to stays in use. sisyphus undo takes it back.",
-    open: "The kernel still lets sisyphus evolve make new parts. To close that too:",
+    open: "The kernel still lets sisyphus evolve make or change parts. To close that too:",
     already: "The same proposal waits already.",
-    didNotHelp: "The rule did not help in a second try",
+    didNotHelp: "In one try with the rule it went wrong again, so I wrote nothing.",
     room: "this project has no commit in git to copy",
     budget:
       "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",
@@ -91,6 +93,7 @@ describe("learn on and learn off", () => {
       const on = await learn("on");
       expect(on).toContain(says.on);
       expect(on).toContain(says.also);
+      expect(on).toContain(`${says.change}\n  sisyphus learn on --changes`);
       expect(await learn()).toContain(says.on);
       const off = await learn("off");
       expect(off).toContain(says.off);
@@ -99,7 +102,7 @@ describe("learn on and learn off", () => {
       for (const line of `${on}\n${off}`.split("\n")) expect([...line].length).toBeLessThan(81);
       if (name === "in Greek") {
         // The names of the flags are for `flags set`. Everything else is in the language of the person.
-        const words = `${on}\n${off}`.replace(/\(learning\.\w+\)|sisyphus( \w+)*|skill/g, "");
+        const words = `${on}\n${off}`.replace(/\(learning\.\w+\)|sisyphus( [\w-]+)*|skill/g, "");
         expect(words).not.toMatch(/[a-z]{3,}/i);
       }
     });
@@ -115,6 +118,13 @@ describe("learn on and learn off", () => {
     expect((await shop.cli(["learn", "off", "--json"])).json()).toMatchObject({ on: false });
     expect([await flagValue(CORRECTIONS), await flagValue(EXPERIENCE)]).toEqual([false, false]);
     expect(await switches()).toMatchObject({ growth_enabled: true, evolution_enabled: false });
+  });
+
+  it("learn on --changes also lets a lesson change what is in use, and nothing of the engine", async () => {
+    const on = await shop.cli(["learn", "on", "--changes", "--json"]);
+    expect(on.json()).toMatchObject({ on: true, new_parts: true, changes: true });
+    expect(await switches()).toMatchObject({ growth_enabled: true, evolution_enabled: true });
+    expect(await flagValue("evolve.propose")).toBe(false);
   });
 
   it("learn off leaves the engine on that the person has switched on by its own name", async () => {
@@ -172,12 +182,18 @@ describe("a correction in a real conversation", () => {
 
   it("with new parts on, the first try runs without the lesson and the second with it, and a proposal waits", async () => {
     await wentWrong(shop);
-    const { model } = await corrects(shop, IN_GREEK);
+    const { model, said } = await corrects(shop, IN_GREEK);
     expect(await triesOf(shop)).toHaveLength(2);
     const withLesson = model.player.requests.map(({ request }) =>
       request.messages.some((one) => one.role === "system" && one.text.includes("pnpm")),
     );
     expect(withLesson).toEqual([false, false, false, true, true]);
+    // Nobody sits at a try, so the command was chosen there and did not run. The person has to know that before they say yes (D47).
+    expect(flat(said)).toContain(
+      "Αυτό το διάλεξε στη δοκιμή και δεν έτρεξε, γιατί κανείς δεν το επέτρεψε: pnpm install",
+    );
+    expect(flat(said)).toContain("τίποτα δεν ισχύει πριν από το ναι σου");
+    expect(flat(said)).toContain("ένδειξη, όχι απόδειξη");
     expect(await notesOf(shop)).toEqual(["proposed"]);
   });
 

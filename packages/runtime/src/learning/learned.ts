@@ -21,6 +21,8 @@ export type LearnedCode =
   | "your_file_says_it"
   | "your_file_says_the_opposite"
   | "switched_off"
+  /** It would change a part that is in use, and the owner has not opened that. */
+  | "changes_are_off"
   | "works_without_it"
   | "does_not_help"
   | "learning_failed"
@@ -51,6 +53,8 @@ export interface Proposal {
   readonly line: string;
   readonly instead_of: readonly string[];
   readonly test: LessonTest;
+  /** The commands of the try with the lesson that nobody could allow. They were chosen, and they did not run (D47). */
+  readonly not_run: readonly string[];
 }
 
 export interface Learned {
@@ -167,19 +171,23 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   ],
   switched_off: [
     "You have not allowed me to write rules or skills myself, so I wrote nothing.",
-    "Δεν μου έχεις επιτρέψει να γράφω κανόνες ή δεξιότητες, οπότε δεν έγραψα τίποτα.",
+    "Δεν μου έχεις επιτρέψει να γράφω κανόνες ή skills, οπότε δεν έγραψα τίποτα.",
+  ],
+  changes_are_off: [
+    "This would change a rule or a skill that is in use, and you have not allowed that, so I wrote nothing.",
+    "Αυτό θα άλλαζε κανόνα ή skill που ισχύει ήδη, και δεν το έχεις επιτρέψει, οπότε δεν έγραψα τίποτα.",
   ],
   works_without_it: [
-    "In a second try it worked without a new rule, so I wrote nothing.",
-    "Σε δεύτερη δοκιμή πέτυχε και χωρίς νέο κανόνα, οπότε δεν έγραψα τίποτα.",
+    "In one try it worked without a new rule, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή πέτυχε και χωρίς νέο κανόνα, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   does_not_help: [
-    "The rule did not help in a second try, so I wrote nothing.",
-    "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή, οπότε δεν έγραψα τίποτα.",
+    "In one try with the rule it went wrong again, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   learning_failed: [
     "Learning broke off. No rule and no skill in use has changed.",
-    "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
+    "Η μάθηση διακόπηκε. Κανένας κανόνας και κανένα skill σε χρήση δεν άλλαξε.",
   ],
   no_room: [
     "The lesson is tried in a copy of the project, and this project has no commit in git to copy, so nothing was tried.",
@@ -202,8 +210,8 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
   ],
   proposed: [
-    "I made a proposal and a test for it. It counts only after it was checked.",
-    "Έκανα μια πρόταση και ένα τεστ γι' αυτήν. Ισχύει μόνο αφού ελεγχθεί.",
+    "It is a proposal, and nothing counts before your yes. One try without it went wrong and one with it went right: a hint, and no proof.",
+    "Είναι πρόταση, και τίποτα δεν ισχύει πριν από το ναι σου. Μία δοκιμή χωρίς αυτήν πήγε λάθος και μία με αυτήν σωστά: ένδειξη, όχι απόδειξη.",
   ],
 };
 const PLACES: { readonly [reason in PlaceReason]: readonly [en: string, el: string] } = {
@@ -217,11 +225,11 @@ const PLACES: { readonly [reason in PlaceReason]: readonly [en: string, el: stri
   ],
   same_kind_of_work: [
     "It goes into the skill for this kind of work.",
-    "Μπαίνει στη δεξιότητα για αυτό το είδος δουλειάς.",
+    "Μπαίνει στο skill για αυτό το είδος δουλειάς.",
   ],
   nothing_fits: [
     "It is new, because no rule and no skill fits.",
-    "Είναι νέα, γιατί κανένας κανόνας και καμία δεξιότητα δεν ταιριάζει.",
+    "Είναι νέα, γιατί κανένας κανόνας και κανένα skill δεν ταιριάζει.",
   ],
 };
 

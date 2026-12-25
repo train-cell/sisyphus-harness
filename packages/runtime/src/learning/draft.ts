@@ -61,7 +61,7 @@ export function draftOf({ lesson, decision, language, skill, taken }: DraftOrder
   return {
     artifact_id: base.artifact_id,
     kind: base.kind,
-    version: nextVersion(base.version),
+    version: nextVersion(target.highest ?? base.version),
     files,
     live: live?.sha256 == null ? null : { version: live.version, sha256: live.sha256 },
     guidance: {

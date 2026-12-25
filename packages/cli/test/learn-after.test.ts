@@ -187,7 +187,7 @@ describe("the exit code of a task that has succeeded stays", () => {
     expect((await runWithYes(shop, ["run", INSTALL, "--continue"])).exit).toBe(0);
     const said = await runWithYes(shop, ["run", "Όχι, βάλε yarn αντί για npm.", "--continue"]);
     expect(flat(said)).toContain(
-      "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
+      "Η μάθηση διακόπηκε. Κανένας κανόνας και κανένα skill σε χρήση δεν άλλαξε.",
     );
     expect(said.err).toContain("Για αναφορά σφάλματος: ERR_LEARN_DRIFT");
     expect(said.exit).toBe(0);
