@@ -41,6 +41,9 @@ mkdir -p "$main/.cache"
 lock="$main/.cache/land.lock"
 mkdir "$lock" 2>/dev/null || fail "another landing is running (if you are sure it is not, remove $lock)"
 trap 'rmdir "$lock"' EXIT
+# Git takes its hooks from `.githooks` of the folder in which it works (`scripts/setup.sh`). In the next
+# steps that is a folder with the files of a branch, and nothing of a branch starts before it may land.
+export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null
 
 # Cheap questions first: the check takes minutes.
 [ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main"
@@ -84,13 +87,14 @@ for chunk in "${chunks[@]}"; do
   done
 done
 # Once the owner has sealed Ring 0, only a commit of the owner on main changes it, and no landing does
-# (plan §6.1, §6.3). The seal and the program that compares are those of main: a branch could bring its own.
-seal=policy/RING0.sha256
-if git -C "$main" cat-file -e "main:$seal" 2>/dev/null; then
-  git -C "$stage" diff --quiet main HEAD -- "$seal" || fail "the seal of Ring 0 is not the one of main"
-  python3.12 "$main/scripts/harness_dev/ring0.py" --root "$stage" --verify ||
-    fail "Ring 0 is sealed, and the merged result differs from its seal"
+# (plan §6.1, §6.3). The seal, the list and the program that compares are those of main: a branch could
+# bring its own. The first question sees every change of a branch, the second one what is wrong on main.
+if git -C "$main" cat-file -e main:policy/RING0.sha256 2>/dev/null; then
+  judge=(python3.12 -I -B "$main/scripts/harness_dev/ring0.py" --root "$stage")
+  "${judge[@]}" --since main || fail "Ring 0 is sealed, and only the owner changes these files, on main"
+  "${judge[@]}" --verify || fail "Ring 0 is sealed, and main differs from its seal"
 fi
+unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
   fail "setup failed"

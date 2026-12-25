@@ -97,15 +97,26 @@ def staged_ring0(root: Path) -> list[str]:
     Without rename detection a moved file also shows the place that it left.
 
     This is a help and no wall. The hook and this file are started as they lie on the disk, and git
-    starts no hook for a merge, a rebase or `--no-verify`. What has gone past is found afterwards:
-    by the full check, by `scripts/land.sh`, which asks the seal of main with the program of main,
-    and by the kernel before each automatic step.
+    does not start it for a merge, a cherry-pick, a rebase or `--no-verify`. What has gone past is
+    found afterwards: by the full check, by the next `scripts/land.sh`, and by the kernel before
+    each automatic step. These compare what stands in the files, not the right to start them.
     """
     if not is_sealed(root):
         return []
     rules = [*patterns(root), *parse_rules(committed(root, RULES) or "paths = []")]
     names = git(root, "diff", "--cached", "--name-only", "--no-renames", "-z").split("\0")
     return [name for name in names if name and is_ring0(name, rules)]
+
+
+def changed_since(root: Path, base: str) -> list[str]:
+    """Protected files that differ between a commit and the last one, by the rules of that commit.
+
+    Git compares, so this sees what the seal does not hold: the right to start a file, and another
+    repository in its place, of which nothing is on the disk yet.
+    """
+    rules = parse_rules(git(root, "show", f"{base}:{RULES}"))
+    words = ("diff-tree", "-r", "-z", "--name-only", "--no-renames", base, "HEAD")
+    return [name for name in git(root, *words).split("\0") if name and is_ring0(name, rules)]
 
 
 def seal(root: Path) -> int:
@@ -139,6 +150,7 @@ def main(argv: list[str] | None = None) -> int:
     group.add_argument("--list", action="store_true", help="show the files of Ring 0")
     group.add_argument("--verify", action="store_true", help="compare the files with the seal")
     group.add_argument("--staged", action="store_true", help="show sealed files in the next commit")
+    group.add_argument("--since", metavar="COMMIT", help="show its files that changed since then")
     group.add_argument("--write", action="store_true", help="seal, after a typed confirmation")
     options = parser.parse_args(argv)
     root = options.root.resolve()
@@ -150,7 +162,10 @@ def main(argv: list[str] | None = None) -> int:
             print("\n".join(names))
             print(f"{len(names)} files belong to Ring 0")
             return 0
-        found = staged_ring0(root) if options.staged else differences(root)
+        if options.since is not None:
+            found = changed_since(root, options.since)
+        else:
+            found = staged_ring0(root) if options.staged else differences(root)
     except (CheckError, OSError, EOFError, KeyError, ValueError) as error:
         print(f"ring0: could not run: {error}", file=sys.stderr)
         return 2
