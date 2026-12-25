@@ -128,6 +128,11 @@ A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly th
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
 not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
 
+In a run, each tool of a pack is on the shelf under the name `organ__<pack>__<tool>`: `tool_search` finds it, and a call goes to the kernel,
+which runs the program of the version that the run began with. A refusal of the program reaches the model as a failed call with its code and
+words. An answer is the text of a stranger, as the answer of an MCP tool is, and the secrets in it are taken out before the model reads it.
+A pack counts as offered once for each run, and as used only when one of its calls answered.
+
 ## The cases
 
 ```json
@@ -209,7 +214,7 @@ Nothing here needs an account or a server. The SDK opens no connection.
 
 | What | Today | Card |
 | --- | --- | --- |
-| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Not yet shown with a live pack from start to end: the way to live goes through the gate | M5.2 |
+| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
 | Try a plugin folder, and turn a plugin off and on | There are no commands for them yet (`plugin try FOLDER`, `plugin off ID`, `plugin on ID`). The kernel has `store.disable_organ` and `store.enable_organ` for them | M5.1 §12, point 6 |
 | Add a plugin of a stranger from a folder | There is no command for it yet. The functions for a stranger are in the kit (`strangers.ts`), and no command calls them | M5.1 §12, point 6 |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
