@@ -263,8 +263,8 @@ of 23 when the old version solves 95%. So the rule is not there.
 
 In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
 count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
-table. In your own work no such limit cuts them off. The report of a run says how many attempts went above four times the usual. Read that
-line before you accept a saving.
+table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
+each one used stands only in the journals of the trial (`attempts.jsonl`).
 
 ## The rules
 
