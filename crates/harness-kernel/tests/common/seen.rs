@@ -29,19 +29,22 @@ pub fn failed(seq: i64) -> Value {
     )
 }
 
-/// A person has corrected something, and the learning has written it into this part. The answer is the case of the lesson and the event.
+/// A person has corrected something in the project `shop`, and the learning has written it into this part. The answer is the case of the
+/// lesson, as `python/harness_evolve/propose/learned.py` names it, and the event.
 pub fn taught(lesson: &str, artifact: &str) -> (String, Value) {
     let digest =
         |text: &str, letters: usize| super::evolving::sha256(text.as_bytes())[..letters].to_owned();
     let test_id = format!("lesson-{}", digest(lesson, 16));
     let facts = json!({"way": "correction", "test_id": test_id});
     let parts = json!({artifact: "0.0.1"});
-    let said = event(
+    let mut said = event(
         &format!("heard-{lesson}"),
         "user_correction",
         "proposed",
         parts,
         facts,
     );
-    (format!("{test_id}-{}", digest(artifact, 12)), said)
+    said["project_id"] = json!("shop");
+    let place = digest(&format!("{artifact}\nshop"), 12);
+    (format!("{test_id}-{place}"), said)
 }

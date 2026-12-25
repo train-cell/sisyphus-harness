@@ -144,7 +144,7 @@ fn a_lesson_is_known_when_a_person_has_taught_it_for_this_part() {
         let asked = ledger.read(|connection| is_taught_on(connection, case, part));
         asked.unwrap()
     };
-    let case = "lesson-0123456789abcdef-abcdef012345";
+    let case = "lesson-0123456789abcdef-d743b0076764";
     assert!(!knows(case, RULE));
     // A hard task has written a skill. No person has said anything.
     let mut tried = event(
@@ -154,6 +154,7 @@ fn a_lesson_is_known_when_a_person_has_taught_it_for_this_part() {
         json!({"way": "experience", "test_id": "lesson-0123456789abcdef"}),
     );
     tried.artifact_versions = json!({RULE: "0.0.1"});
+    tried.project_id = Some("shop".into());
     keep(&ledger, &tried);
     assert!(!knows(case, RULE));
     assert_eq!(taught(&ledger, RULE), case);
@@ -163,11 +164,47 @@ fn a_lesson_is_known_when_a_person_has_taught_it_for_this_part() {
         (case, "rule.other"),
         ("lesson-0123456789abcdef", RULE),
         ("lesson-0123456789abcdef-anything", RULE),
-        ("lesson-ffffffffffffffff-abcdef012345", RULE),
+        ("lesson-ffffffffffffffff-d743b0076764", RULE),
         ("lesson-anything", "rule.anything"),
     ] {
         assert!(!knows(case, part), "{case} {part}");
     }
+}
+
+#[test]
+fn a_lesson_has_one_case_in_each_project_and_nobody_can_make_more_of_it() {
+    let (_home, ledger) = common::fresh();
+    let knows = |place: &str| {
+        let case = format!("lesson-0123456789abcdef-{place}");
+        let asked = ledger.read(|connection| is_taught_on(connection, &case, RULE));
+        asked.unwrap()
+    };
+    taught(&ledger, RULE);
+    let of_the_shop = "d743b0076764";
+    assert!(knows(of_the_shop));
+    // A case has three trials. Another ending would be another case with three more, and so on without an end.
+    for place in [
+        "abcdef012345",
+        "000000000000",
+        "ffffffffffff",
+        "b31a8230839a",
+    ] {
+        assert!(!knows(place), "{place}");
+    }
+    let of_the_other = "e5e683150cb3";
+    assert!(!knows(of_the_other));
+    let mut lesson = event(
+        EventKind::UserCorrection,
+        Some("proposed"),
+        "another talk",
+        json!({"way": "correction", "test_id": "lesson-0123456789abcdef"}),
+    );
+    lesson.artifact_versions = json!({RULE: "0.0.1"});
+    keep(&ledger, &lesson);
+    assert!(!knows(of_the_other), "nobody knows where that was");
+    lesson.project_id = Some("bakery".into());
+    keep(&ledger, &lesson);
+    assert!(knows(of_the_other) && knows(of_the_shop));
 }
 
 #[test]

@@ -57,12 +57,15 @@ pub fn failed_twice(ledger: &Ledger) -> &'static str {
     WRONG_TOOL
 }
 
-/// A person has corrected something, and the learning has written it into this part. The answer is the case of the lesson.
+/// A person has corrected something in the project `shop`, and the learning has written it into this part. The answer is the case of the
+/// lesson, as `python/harness_evolve/propose/learned.py` names it.
 pub fn taught(ledger: &Ledger, artifact_id: &str) -> String {
     let test_id = "lesson-0123456789abcdef";
     let facts = json!({"way": "correction", "test_id": test_id});
     let mut lesson = event(EventKind::UserCorrection, Some("proposed"), "a talk", facts);
     lesson.artifact_versions = json!({artifact_id: "0.0.1"});
+    lesson.project_id = Some("shop".into());
     keep(ledger, &lesson);
-    format!("{test_id}-abcdef012345")
+    let place = super::hash_of(&format!("{artifact_id}\nshop"));
+    format!("{test_id}-{}", &place[..12])
 }

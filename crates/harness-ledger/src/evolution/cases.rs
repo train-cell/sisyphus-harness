@@ -35,33 +35,45 @@ pub fn exemption_on(
 }
 
 /// Whether a person has taught what this case stands for, and the learning has written it into this part. Its case is called after the test of
-/// the lesson and the place of the part (`python/harness_evolve/propose/learned.py`).
+/// the lesson and the place, which is the part in the project of the person (`python/harness_evolve/propose/learned.py`). Another ending is no
+/// case: whoever could choose it would have a new case, with trials of its own, as often as they like.
 pub fn is_taught_on(connection: &Connection, cluster_id: &str, artifact_id: &str) -> Result<bool> {
     let cluster_id = cluster_id.to_ascii_lowercase();
     let Some((test_id, place)) = cluster_id.rsplit_once('-') else {
         return Ok(false);
     };
-    let is_place = place.len() == 12 && place.bytes().all(|one| one.is_ascii_hexdigit());
-    if !is_place || !test_id.starts_with("lesson-") {
+    if !test_id.starts_with("lesson-") {
         return Ok(false);
     }
     // A hard task writes a skill too, and its event is no correction: no person has said anything there.
     let mut statement = connection.prepare_cached(
-        "SELECT artifact_versions_json, metadata_json FROM telemetry_events WHERE event_kind = 'user_correction' AND origin_id = 'user'",
+        "SELECT artifact_versions_json, metadata_json, project_id FROM telemetry_events
+         WHERE event_kind = 'user_correction' AND origin_id = 'user'",
     )?;
     let mut rows = statement.query([])?;
     while let Some(row) = rows.next()? {
         let (parts, facts) = (stored::json(row, 0), stored::json(row, 1));
-        let is_here = |parts: &serde_json::Map<String, Value>| {
-            parts
-                .keys()
-                .any(|part| part.eq_ignore_ascii_case(artifact_id))
+        let Some(project_id) = stored::text(row, 2).filter(|_| facts["test_id"] == test_id) else {
+            continue;
         };
-        if facts["test_id"] == test_id && parts.as_object().is_some_and(is_here) {
+        let is_here = |part: &String| {
+            part.eq_ignore_ascii_case(artifact_id) && place_of(part, &project_id) == place
+        };
+        if parts
+            .as_object()
+            .is_some_and(|parts| parts.keys().any(is_here))
+        {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// `case_of` in `python/harness_evolve/propose/learned.py`.
+fn place_of(artifact_id: &str, project_id: &str) -> String {
+    let mut place = sha256_hex(&format!("{artifact_id}\n{project_id}"));
+    place.truncate(12);
+    place
 }
 
 /// How a task has ended, as the observer has written it down.
