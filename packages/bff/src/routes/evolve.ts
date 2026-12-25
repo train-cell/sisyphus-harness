@@ -207,7 +207,7 @@ export function evolveRoutes(app: App, server: Server): void {
 }
 
 /** The page's paging: the limit and the cursor it sent, which the kernel checks. */
-function pageOf(c: Request, fallback?: number): { limit?: number; cursor?: string } {
+export function pageOf(c: Request, fallback?: number): { limit?: number; cursor?: string } {
   const limit = limitIn(c.req.query("limit")) ?? fallback;
   const cursor = c.req.query("cursor");
   if (cursor !== undefined && (cursor.trim() === "" || [...cursor].length > LONGEST_CURSOR))
@@ -218,23 +218,28 @@ function pageOf(c: Request, fallback?: number): { limit?: number; cursor?: strin
   };
 }
 
-/** A change of the kernel that the page asks for once, with one command. The kernel repeats its answer for the same command. */
-async function changeOnce<T>(
+/**
+ * A change of the kernel that the page asks for once, with one command. The kernel repeats its answer for the same command, when the
+ * method says so (`sendCommand`). A method that does not repeat is kept here by this server, so its fingerprint must hold no secret.
+ */
+export async function changeOnce<T>(
   server: Server,
   session: Session,
   input: Input,
   method: MethodName,
   params: Record<string, unknown>,
   act: string,
+  sendCommand = true,
+  fingerprint: Record<string, unknown> = params,
 ): Promise<T> {
   return server.commands.once(
     session,
     input.commandId,
-    { act, ...params },
-    "asks",
+    { act, ...fingerprint },
+    sendCommand ? "asks" : "stays",
     () =>
       change(session.kernel, (kernel) =>
-        kernel.call(method, { command_id: input.commandId, ...params }),
+        kernel.call(method, sendCommand ? { command_id: input.commandId, ...params } : params),
       ) as Promise<T>,
   );
 }

@@ -195,6 +195,12 @@ describe("the routes", () => {
       "POST /api/v1/approvals/:id/deny",
       "POST /api/v1/evolve/candidates/:id/approve",
       "POST /api/v1/evolve/candidates/:id/reject",
+      "POST /api/v1/organs/:id/archive",
+      "POST /api/v1/organs/:id/restore",
+      "POST /api/v1/secrets",
+      "DELETE /api/v1/secrets/:name",
+      "POST /api/v1/memory/probation/:id/approve",
+      "POST /api/v1/memory/probation/:id/reject",
       "PUT /api/v1/flags",
       "PUT /api/v1/autopromote",
     ]);

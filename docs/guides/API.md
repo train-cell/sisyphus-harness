@@ -16,7 +16,7 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | no | no | Health | `kernel.ping` | built |
-| `GET /api/v1/doctor` | a signed-in session | no | none | no | no | Doctor | `kernel.health`, `kernel.resource_status` | unavailable: not built yet (M7.1 step 5) |
+| `GET /api/v1/doctor` | a signed-in session | no | none | no | no | Doctor | `kernel.health`, `kernel.resource_status` | unavailable: the kernel has no method for a doctor report |
 | `GET /api/v1/away` | a signed-in session | no | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | `enabled`, `reason` | yes | no | AwayMode | `kernel.away_mode_set` | unavailable: the kernel's away mode takes until_utc, may_run and the limits, and has no reason field; the contract of enabled and reason is not settled yet |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | no | no | Switches | `guards.killswitch_status` | built |
@@ -104,11 +104,11 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/organs` | a signed-in session | no | none | no | no | Page of OrganMetrics | `store.list_organs`, `ledger.organ_accounts` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/organs` | a signed-in session | no | none | no | no | Page of organ IDs | `store.list_organs` | built |
 | `POST /api/v1/organs/:id/enable` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for enabling an organ (archive and restore are there) |
 | `POST /api/v1/organs/:id/disable` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for disabling an organ (archive and restore are there) |
-| `POST /api/v1/organs/:id/archive` | a session started at this computer | no | none | yes | no | ArchivedOrgan | `store.archive_organ` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/organs/:id/restore` | a session started at this computer | no | none | yes | no | RestoredOrgan | `store.restore_organ` | unavailable: not built yet (M7.1 step 6) |
+| `POST /api/v1/organs/:id/archive` | a session started at this computer | no | `command_id` | yes | no | ArchivedOrgan | `store.archive_organ` | built |
+| `POST /api/v1/organs/:id/restore` | a session started at this computer | no | `command_id` | yes | no | RestoredOrgan | `store.restore_organ` | built |
 | `GET /api/v1/skills` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the skill catalog (it is the curator's, in Python) |
 | `POST /api/v1/skills/:id/pin` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for pinning a skill (the curator keeps skills) |
 | `POST /api/v1/skills/:id/unpin` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for unpinning a skill (the curator keeps skills) |
@@ -123,7 +123,7 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/tokenizer/status` | a signed-in session | no | none | no | no | Page of TokenizerReport | `tokenizer.list_profiles` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/tokenizer/status` | a signed-in session | no | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
 | `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift is in Appendix B only) |
 
 ## Providers, secrets, MCP and webhooks
@@ -144,29 +144,29 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `POST /api/v1/secrets` | a session started at this computer | no | `command_id`, `name`, `value` | yes | no | SecretState | `trust.secret_set` | unavailable: not built yet (M7.1 step 6) |
-| `DELETE /api/v1/secrets/:name` | a session started at this computer | no | none | yes | no | SecretDropped | `trust.secret_delete` | unavailable: not built yet (M7.1 step 6) |
+| `POST /api/v1/secrets` | a session started at this computer | no | `command_id`, `name`, `value` | yes | no | SecretState | `trust.secret_set` | built |
+| `DELETE /api/v1/secrets/:name` | a session started at this computer | no | `command_id` | yes | no | SecretDropped | `trust.secret_delete` | built |
 
 ## Memory
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/memory/search` | a signed-in session | no | none | no | no | Page of MemoryHit | `memory.fts_search` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/memory/search` | a signed-in session | no | none | no | no | Page of MemoryHit | `memory.fts_search` | built |
 | `GET /api/v1/memory/galaxy` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the galaxy of nodes and edges |
-| `GET /api/v1/memory/note` | a signed-in session | no | none | no | no | NoteHeader | `memory.get_note` | unavailable: not built yet (M7.1 step 6) |
-| `GET /api/v1/memory/probation` | a signed-in session | no | none | no | no | Page of NoteHeader | `memory.list_probation` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | none | yes | no | ApprovedNote | `memory.approve_probation` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/memory/probation/:id/reject` | a session started at this computer | no | none | yes | no | NoteHeader | `memory.reject_probation` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/memory/note` | a signed-in session | no | none | no | no | NoteHeader | `memory.get_note` | built |
+| `GET /api/v1/memory/probation` | a signed-in session | no | none | no | no | Page of NoteHeader | `memory.list_probation` | built |
+| `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | `command_id`, `content_sha256` | yes | no | ApprovedNote | `memory.approve_probation` | built |
+| `POST /api/v1/memory/probation/:id/reject` | a session started at this computer | no | `command_id`, `content_sha256`, `reason` | yes | no | NoteHeader | `memory.reject_probation` | built |
 
 ## Cron, gateways and voice
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/cron` | a signed-in session | no | none | no | no | CronPage | `cron.list` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/cron` | a session started at this computer | no | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | yes | no | CronJob | `cron.trigger_now` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | yes | no | CronJob | `cron.pause` | unavailable: not built yet (M7.1 step 6) |
-| `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | yes | no | CronJob | `cron.resume` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/cron` | a signed-in session | no | none | no | no | CronPage | `cron.list` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
+| `POST /api/v1/cron` | a session started at this computer | no | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
+| `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | yes | no | CronJob | `cron.trigger_now` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
+| `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | yes | no | CronJob | `cron.pause` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
+| `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | yes | no | CronJob | `cron.resume` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
 
 ## Gateways
 
@@ -187,9 +187,9 @@ in its message, and it never answers with an empty success.
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/traces` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for a list of traces (only one trace by its ID) |
-| `GET /api/v1/traces/:traceId` | a signed-in session | no | none | no | no | Page of SpanRecord | `ledger.query_trace` | unavailable: not built yet (M7.1 step 6) |
-| `GET /metrics` | a signed-in session | no | none | no | no | text of Prometheus | none | unavailable: not built yet (M7.1 step 5) |
-| `GET /api/v1/hardware/status` | a signed-in session | no | none | no | no | HardwareStatus | `kernel.resource_status` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/traces/:traceId` | a signed-in session | no | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
+| `GET /metrics` | a signed-in session | no | none | no | no | text of Prometheus | none | unavailable: not built in M7.1: the server counts no metrics yet |
+| `GET /api/v1/hardware/status` | a signed-in session | no | none | no | no | HardwareAnswer | `ability.hardware` | built |
 
 ## Arena, flags and profiles
 
@@ -205,8 +205,8 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/files/tree` | a signed-in session | no | none | no | no | FileTree | `run.get` | unavailable: not built yet (M7.1 step 6) |
-| `GET /api/v1/files/content` | a signed-in session | no | none | no | no | FileContent | `run.get` | unavailable: not built yet (M7.1 step 6) |
+| `GET /api/v1/files/tree` | a signed-in session | no | none | no | no | FileTree | `run.get` | unavailable: not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root |
+| `GET /api/v1/files/content` | a signed-in session | no | none | no | no | FileContent | `run.get` | unavailable: not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root |
 | `GET /api/v1/files/diff` | a signed-in session | no | none | no | no | DiffView | `run.review` | built |
 
 ## Beyond Appendix C

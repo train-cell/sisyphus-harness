@@ -18,6 +18,7 @@ import { fileRoutes } from "./routes/files.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
+import { surfaceRoutes } from "./routes/surfaces.ts";
 import { systemRoutes } from "./routes/system.ts";
 import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
 import { type Grant, KernelLine, Sessions } from "./sessions.ts";
@@ -139,6 +140,7 @@ function appOf(server: Server, page: Page): App {
   authRoutes(app, server);
   runRoutes(app, server);
   evolveRoutes(app, server);
+  surfaceRoutes(app, server);
   sessionRoutes(app, server);
   snapshotRoutes(app, server);
   approvalRoutes(app, server);

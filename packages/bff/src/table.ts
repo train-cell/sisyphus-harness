@@ -114,7 +114,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/doctor", "system", "session", {
     answer: "Doctor",
     via: ["kernel.health", "kernel.resource_status"],
-    missing: LATER(5),
+    missing: KERNEL_NO("a doctor report"),
   }),
   row("POST", "/api/v1/auth/session", "auth", "public", {
     body: ["code"],
@@ -350,9 +350,8 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
-    answer: "Page of OrganMetrics",
-    via: ["store.list_organs", "ledger.organ_accounts"],
-    missing: LATER(6),
+    answer: "Page of organ IDs",
+    via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
     command: true,
@@ -365,16 +364,16 @@ export const TABLE: readonly Entry[] = [
     missing: KERNEL_NO("disabling an organ (archive and restore are there)"),
   }),
   row("POST", "/api/v1/organs/:id/archive", "organs", "local", {
+    body: ["command_id"],
     command: true,
     answer: "ArchivedOrgan",
     via: ["store.archive_organ"],
-    missing: LATER(6),
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
+    body: ["command_id"],
     command: true,
     answer: "RestoredOrgan",
     via: ["store.restore_organ"],
-    missing: LATER(6),
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     answer: "none",
@@ -419,9 +418,9 @@ export const TABLE: readonly Entry[] = [
     missing: KERNEL_NO("the persona file SOUL.md"),
   }),
   row("GET", "/api/v1/tokenizer/status", "tokenizer", "session", {
-    answer: "Page of TokenizerReport",
+    answer: "{ items: TokenizerReport[] }",
+    needs: ["system"],
     via: ["tokenizer.list_profiles"],
-    missing: LATER(6),
   }),
   row("POST", "/api/v1/tokenizer/calibrate", "tokenizer", "local", {
     body: ["command_id", "model_id"],
@@ -450,13 +449,12 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "SecretState",
     via: ["trust.secret_set"],
-    missing: LATER(6),
   }),
   row("DELETE", "/api/v1/secrets/:name", "secrets", "local", {
+    body: ["command_id"],
     command: true,
     answer: "SecretDropped",
     via: ["trust.secret_delete"],
-    missing: LATER(6),
   }),
   row("GET", "/api/v1/mcp", "providers", "session", {
     answer: "none",
@@ -495,7 +493,6 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/memory/search", "memory", "session", {
     answer: "Page of MemoryHit",
     via: ["memory.fts_search"],
-    missing: LATER(6),
   }),
   row("GET", "/api/v1/memory/galaxy", "memory", "session", {
     answer: "none",
@@ -504,31 +501,30 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/memory/note", "memory", "session", {
     answer: "NoteHeader",
     via: ["memory.get_note"],
-    missing: LATER(6),
   }),
   row("GET", "/api/v1/memory/probation", "memory", "session", {
     answer: "Page of NoteHeader",
     via: ["memory.list_probation"],
-    missing: LATER(6),
   }),
   row("POST", "/api/v1/memory/probation/:id/approve", "memory", "local", {
+    body: ["command_id", "content_sha256"],
     command: true,
     answer: "ApprovedNote",
     via: ["memory.approve_probation"],
-    missing: LATER(6),
   }),
   row("POST", "/api/v1/memory/probation/:id/reject", "memory", "local", {
+    body: ["command_id", "content_sha256", "reason"],
     command: true,
     answer: "NoteHeader",
     via: ["memory.reject_probation"],
-    missing: LATER(6),
   }),
 
   // Cron, gateways and voice
   row("GET", "/api/v1/cron", "cron", "session", {
     answer: "CronPage",
     via: ["cron.list"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron", "cron", "local", {
     body: [
@@ -547,25 +543,29 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "CronJob",
     via: ["cron.register"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/trigger", "cron", "local", {
     command: true,
     answer: "CronJob",
     via: ["cron.trigger_now"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/pause", "cron", "local", {
     command: true,
     answer: "CronJob",
     via: ["cron.pause"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/resume", "cron", "local", {
     command: true,
     answer: "CronJob",
     via: ["cron.resume"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     answer: "none",
@@ -593,18 +593,17 @@ export const TABLE: readonly Entry[] = [
     missing: KERNEL_NO("a list of traces (only one trace by its ID)"),
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
-    answer: "Page of SpanRecord",
+    answer: "{ items: SpanRecord[] }",
+    needs: ["system"],
     via: ["ledger.query_trace"],
-    missing: LATER(6),
   }),
   row("GET", "/metrics", "telemetry", "session", {
     answer: "text of Prometheus",
-    missing: LATER(5),
+    missing: "not built in M7.1: the server counts no metrics yet",
   }),
   row("GET", "/api/v1/hardware/status", "telemetry", "session", {
-    answer: "HardwareStatus",
-    via: ["kernel.resource_status"],
-    missing: LATER(6),
+    answer: "HardwareAnswer",
+    via: ["ability.hardware"],
   }),
 
   // Arena, flags and profiles
@@ -676,12 +675,14 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/files/tree", "files", "session", {
     answer: "FileTree",
     via: ["run.get"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/content", "files", "session", {
     answer: "FileContent",
     via: ["run.get"],
-    missing: LATER(6),
+    missing:
+      "not built in M7.1: the server reads no file of a project yet; the reading must stay inside the project root",
   }),
   row("GET", "/api/v1/files/diff", "files", "session", {
     answer: "DiffView",
