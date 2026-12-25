@@ -91,10 +91,10 @@ def test_a_word_of_the_person_in_the_code_is_found(checkout: Checkout, tmp_path:
     home = Path.home()
     code = share.REPAIRED + f"\n// {home}/notes\n"
     wrong = wrong_in(checkout.judge(tmp_path / "room", OLD, repair(code=code)))
-    assert list(wrong) == ["private-data"]
-    assert CODE in wrong["private-data"]
+    assert list(wrong) == ["private_data"]
+    assert CODE in wrong["private_data"]
     # The reason goes into the evidence, so it does not repeat the word.
-    assert home.name not in wrong["private-data"]
+    assert home.name not in wrong["private_data"]
 
 
 def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: Path) -> None:
