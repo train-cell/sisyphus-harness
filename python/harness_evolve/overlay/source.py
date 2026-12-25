@@ -9,13 +9,14 @@ from __future__ import annotations
 
 import os
 import re
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Final
 
 from harness_eval.core.errors import CoreError
 
+from harness_evolve.overlay.names import OURS, TIP
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.standing import quiet
 
@@ -70,8 +71,10 @@ class Source:
             found[name.removesuffix(_PEELED)] = found.pop(name)
         return found
 
-    def fetch(self, release: str | None, under: str) -> Release:
-        """Its objects come into the checkout, where only the name `under` leads to them."""
+    def fetch(self, release: str | None, under: str, own: Collection[str] = ()) -> Release:
+        """Its objects come into the checkout, where only the name `under` leads to them. `own`: the
+        commits of the overlay. The source can be this very checkout, or a copy of it, and what the
+        person has made is no release: the next real one would take it out of the files again."""
         names = self.names()
         wanted = self._default(names) if release is None else self._named(names, release)
         git = quiet(self.checkout, **_ONLY_FILES)
@@ -80,22 +83,34 @@ class Source:
             commit = git.commit(under)
         except CoreError as problem:
             raise Refused("ERR_INVALID_SOURCE", str(self.place), problem.message) from None
+        names_it = [name for name, at in names.items() if at == commit and _can_be_release(name)]
+        if TIP in names and commit in own and not names_it:
+            raise self._choose(names)
         # A bundle of one release says its tag and not to which commit the tag leads.
         chosen = wanted.removeprefix(_TAGS) if wanted.startswith(_TAGS) else None
         return Release(release or chosen or _tag_of(names, commit) or commit[:12], commit)
 
     def _default(self, names: Mapping[str, str]) -> str:
         """What the source itself stands on. A bundle of one release has only that one."""
+        if _stands_on_overlay(names):
+            raise self._choose(names)
         if "HEAD" in names:
             return "HEAD"
         if len(names) == 1:
             return next(iter(names))
-        shown = sorted(name.removeprefix(_TAGS).removeprefix(_HEADS) for name in names)
-        raise Refused("ERR_INVALID_SOURCE_NAME", str(self.place), *shown)
+        raise self._choose(names)
+
+    def _choose(self, names: Mapping[str, str]) -> Refused:
+        code = "ERR_INVALID_SOURCE_OWN" if TIP in names else "ERR_INVALID_SOURCE_NAME"
+        there = sorted(name for name in names if _can_be_release(name))
+        shown = [name.removeprefix(_TAGS).removeprefix(_HEADS) for name in there]
+        return Refused(code, str(self.place), *shown)
 
     def _named(self, names: Mapping[str, str], release: str) -> str:
         for name in (f"{_TAGS}{release}", f"{_HEADS}{release}", release):
             if name in names:
+                if name == TIP or (name == "HEAD" and _stands_on_overlay(names)):
+                    raise self._choose(names)
                 return name
         if _COMMIT.fullmatch(release):
             return release
@@ -105,6 +120,14 @@ class Source:
             if len({names[name] for name in found}) == 1:
                 return min(found)
         raise Refused("ERR_NOT_FOUND_IN_SOURCE", release, str(self.place))
+
+
+def _can_be_release(name: str) -> bool:
+    return name not in ("HEAD", TIP) and not name.startswith(OURS)
+
+
+def _stands_on_overlay(names: Mapping[str, str]) -> bool:
+    return TIP in names and names.get("HEAD") == names[TIP]
 
 
 def _tag_of(names: Mapping[str, str], commit: str) -> str | None:
