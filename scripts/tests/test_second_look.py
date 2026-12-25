@@ -69,6 +69,10 @@ if Path(__file__).with_suffix(".seen").exists():
     os._exit(0)
 """
 )
+# The first time the second test is not started at all.
+TAKES_AWAY = SLOW_ONCE.replace("test_quick()", "test_quick(request)").replace(
+    "    assert not", "    if is_first:\n        del request.session.items[1:]\n    assert not"
+)
 CRASHES = "import os\n\n\ndef test_ends():\n    os._exit(1)\n"
 # Its program ends well before any result is written, so only the missing results show it.
 ENDS_EARLY = "import os\n\n\ndef test_ends():\n    os._exit(0)\n"
@@ -177,6 +181,7 @@ def test_the_second_look_of_an_earlier_check_does_not_count(
         {"slow": SLOW_ONCE, "broken": "import not_there\n" + GOOD},
         {"slow": SLOW_ONCE, "early": ENDS_EARLY},
         {"dies": DIES_AFTERWARDS},
+        {"takes": TAKES_AWAY},
     ],
     ids=[
         "four files",
@@ -184,6 +189,7 @@ def test_the_second_look_of_an_earlier_check_does_not_count(
         "one that cannot be imported",
         "one without results",
         "one that crashed after its tests",
+        "one that never started a test",
     ],
 )
 def test_nobody_looks_again_when_it_is_no_accident(looked: Look, files: dict[str, str]) -> None:
