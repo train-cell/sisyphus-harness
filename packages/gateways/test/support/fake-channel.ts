@@ -84,6 +84,12 @@ export async function startFakeChannel(): Promise<FakeChannel> {
         chat_id: string;
         text: string;
       };
+      // A real account keeps one message for one ID: a second message with an ID that it has is refused, text and sound alike.
+      if (
+        arrivals.some((item) => item.key === body.key) ||
+        sounds.some((item) => item.key === body.key)
+      )
+        return reply(response, 409, { result: "refused", error: "this ID is taken" });
       const outcome = outcomes.shift() ?? "ok";
       const arrives = (): void => {
         arrivals.push({ key: body.key, chat_id: body.chat_id, text: body.text });
@@ -119,6 +125,11 @@ export async function startFakeChannel(): Promise<FakeChannel> {
         audio_base64: string;
       };
       if (refusingSounds) return reply(response, 503, { error: "down" });
+      if (
+        arrivals.some((item) => item.key === body.key) ||
+        sounds.some((item) => item.key === body.key)
+      )
+        return reply(response, 409, { result: "refused", error: "this ID is taken" });
       sounds.push({
         key: body.key,
         chat_id: body.chat_id,
@@ -137,7 +148,8 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     if (request.method === "GET" && url.pathname === "/lookup") {
       const key = url.searchParams.get("key") ?? "";
       if (unknown) return reply(response, 200, { state: "unknown" });
-      const here = arrivals.some((item) => item.key === key);
+      const here =
+        arrivals.some((item) => item.key === key) || sounds.some((item) => item.key === key);
       const work = hold;
       hold = null;
       await work?.();

@@ -159,6 +159,47 @@ describe("the reminders of the owner, from the gateway command", () => {
   });
 });
 
+describe("the sound and the text of one answer, from the gateway command", () => {
+  it("a voice note gets both: its echo and its answer come as text, and the sound comes too, under its own ID", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    for (const flag of [VOICE_FLAGS.hear, VOICE_FLAGS.speak])
+      await shop.at.owner.call("flags.set", {
+        flag_id: flag.flag_id,
+        model_id: "*",
+        value: { kind: "switch", value: true },
+        default_value: { kind: "switch", value: false },
+        proven_benefit: false,
+      });
+    const both = await startFakeChannel();
+    try {
+      both.media("note-both", new Uint8Array([4, 5, 6]));
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: both.url,
+        // stands in: the speech program that the owner installs (python/harness_voice); it hears and says the words it is given.
+        APP_VOICE_PROGRAM: JSON.stringify({
+          command: [process.execPath, SPEECH_STAND_IN],
+          env: { STAND_IN_MODE: "hear", STAND_IN_TEXT: "/status", STAND_IN_LANGUAGE: "en" },
+        }),
+        ...NUMBERS,
+      });
+      await gateway.first;
+      both.push(voiceFrom("note-both"));
+      // The echo and the answer are both text, and in `both` each comes with a sound as well. The text of the answer must not be lost to the
+      // ID of its sound: two text replies arrive, and a sound arrives too.
+      await expect
+        .poll(() => both.arrived().filter((message) => message.text.startsWith("🤖")).length, {
+          timeout: 90_000,
+        })
+        .toBeGreaterThanOrEqual(2);
+      await expect.poll(() => both.sounds().length, { timeout: 90_000 }).toBeGreaterThan(0);
+      await gateway.stop();
+    } finally {
+      await both.close();
+    }
+  });
+});
+
 describe("the voice of the owner, from the gateway command", () => {
   it("a voice note of the owner is heard by the speech program, and the words it hears are answered", async () => {
     await setWhatsApp(shop.at.owner, true);
