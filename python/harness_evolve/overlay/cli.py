@@ -55,7 +55,9 @@ def main(arguments: Sequence[str]) -> int:
     except (EvolveFailure, KernelError, CoreError) as failure:
         known = failure if isinstance(failure, Refused) else None
         told: Json = {"code": failure.code, "message": failure.message}
-        told |= {"about": known.about, "more": known.more} if known else {"about": (), "more": {}}
+        # Git and the kernel say it in one sentence, and the terminal says who has said it.
+        about = known.about if known else (failure.message,)
+        told |= {"about": about, "more": known.more if known else {}}
         print(json.dumps(told, ensure_ascii=False))
         print(f"overlay: {failure.code}: {failure.message}", file=sys.stderr)
         return 1

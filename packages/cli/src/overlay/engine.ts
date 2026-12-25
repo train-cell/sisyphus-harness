@@ -31,6 +31,8 @@ export interface Standing {
   readonly release: string | null;
   readonly own: readonly OwnCommit[];
   readonly changed: readonly string[];
+  /** Files that git has been told not to write here. */
+  readonly left_out: readonly string[];
   readonly beside: readonly string[];
   readonly conflicts: readonly string[];
   readonly begun: string | null;
@@ -105,8 +107,8 @@ export interface GoingBack extends Shown {
   readonly from: string | null;
   /** What the person has done since the update. */
   readonly lost: readonly OwnCommit[];
-  /** The name of git below which that stays. */
-  readonly left: string;
+  /** The name of git below which that stays. Null: there is nothing to keep. */
+  readonly left: string | null;
   readonly paths: readonly string[];
 }
 

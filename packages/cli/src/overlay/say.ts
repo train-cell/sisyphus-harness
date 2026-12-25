@@ -1,6 +1,7 @@
 /** What every command of the overlay does with the answers of the engine: it says them in the language of the person. */
 import { visible } from "@harness/tools/text";
 import type { Invocation } from "../command.ts";
+import { Interrupted } from "../errors.ts";
 import { languageOf } from "../history/language.ts";
 import { type Words, wordsIn } from "../history/words.ts";
 import { type Look, wrapped } from "../show/look.ts";
@@ -30,6 +31,7 @@ export async function asked<T>(
   try {
     return shown(await overlaySays<T>(invocation, tells, command, ...wish));
   } catch (error) {
+    if (error instanceof Interrupted) throw new Interrupted(words.stopped);
     if (!(error instanceof OverlayRefused)) throw error;
     const said = words.refused[error.code]?.(error.about) ?? error.message;
     throw new OverlayRefused(error.code, said, error.about, shown(error.more));

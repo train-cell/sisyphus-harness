@@ -186,6 +186,7 @@ function standingText(seen: Standing, words: OverlayWords, look: Look): string {
   lines.push([words.branch, seen.branch ?? words.noBranch]);
   if (seen.base !== null) lines.push([words.own, ownText(seen.own, words)]);
   if (seen.changed.length > 0) lines.push([words.changed, seen.changed.join(", ")]);
+  if (seen.left_out.length > 0) lines.push([words.leftOut, seen.left_out.join(", ")]);
   if (seen.beside.length > 0) lines.push([words.beside, seen.beside.join(", ")]);
   if (seen.begun !== null || seen.conflicts.length > 0)
     lines.push([words.begun, [seen.begun, ...seen.conflicts].filter(Boolean).join(", ")]);

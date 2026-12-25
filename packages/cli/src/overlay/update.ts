@@ -23,9 +23,11 @@ export const overlayUpdate: Command = {
   },
   summary: "put a new release under your changes",
   help: `It joins the release with your own commits in a folder of its own, installs and builds it there, and runs all of its checks. Only when they
-have passed do the files here change, and the state before stays for "overlay back".
+have passed do the files here change, and the state before stays for "overlay back". Those programs run as you, and nothing holds them back:
+take a release only from a place that you trust.
   --from PATH       a folder with the repository of the project, or a file of git bundle. Nothing is fetched from the network for it: get the
-                    release with your own git first. When you have fetched it into this repository, PATH is its folder
+                    release with your own git first. When you have fetched it into this repository, PATH is its folder, and --release says
+                    which one it is
   --release NAME    a tag, a branch or a commit in it. Without it: the state on which that folder stands
   --keep-own-ring0  your own versions of protected files stay. You are asked for that at a terminal, also with --yes
 ${ASKS}`,
@@ -90,7 +92,7 @@ It also works when the new version does not start.`,
     const shown = await asked<GoingBack>(invocation, words, "back");
     const lines = [
       words.back(shown.release),
-      ...(shown.lost.length > 0 ? [words.isLeft(titles(shown.lost), shown.left)] : []),
+      ...leftText(shown, words),
       ...(shown.paths.length > 0 ? [words.filesHere(shown.paths)] : []),
     ];
     const seen = textOfAll(shown.notes, lines, words, look);
@@ -99,9 +101,7 @@ It also works when the new version does not start.`,
     output.result(done, () =>
       [
         look.good(words.isBack(done.release)),
-        ...(done.lost.length > 0
-          ? [wrapped(words.isLeft(titles(done.lost), done.left), look.width)]
-          : []),
+        ...leftText(done, words).map((line) => wrapped(line, look.width)),
         wrapped(words.newKernel, look.width),
       ].join("\n"),
     );
@@ -110,6 +110,9 @@ It also works when the new version does not start.`,
 };
 
 const titles = (own: readonly OwnCommit[]): string[] => own.map(({ title }) => title);
+
+const leftText = ({ lost, left }: GoingBack, words: OverlayWords): string[] =>
+  left === null ? [] : [words.isLeft(titles(lost), left)];
 
 /** Before the refusal itself the person reads whose commits are meant, and how it can go on. */
 async function explained<T>(
