@@ -494,6 +494,10 @@ project in the sandbox, one program for each run. It changes nothing, reaches no
   What is left makes the answer open: a name that is made at run time (`dynamic_call`), a method that the language or a type of others calls
   without its name (`implicit_use`), a name that too many have (`common_name`), a file with code that is not read (`unreadable`). It cannot
   see a caller outside of the project, code that a build makes, or a Python package that is installed under a name that no file has.
+- **A name that more than 30 symbols have leads to none of them**, also where all of them stand in the file of the use. It says nothing about
+  which one is meant, and an edge to each would only make the list of callers longer and worse. The answer has the gap `common_name` instead, also
+  when the use has another name for it (`from a import f as g`), and for a constructor when a type below its own one was left out. So the work
+  grows with the project: before, 2,000 functions of one name in 38 KB took 1.5 s, and 50,000 more than three minutes and 13 GB.
 - **Stored secrets** are taken out of every answer. Only `insert_hex` has the bytes as they are, because they go into the file. It has
   whole lines, from the first changed one to the last one, so a secret in them that the edit itself does not name refuses the edit. An answer that no
   line holds goes into the store without secrets too, also without those in hexadecimal. In what a language server says each byte of a secret becomes a `*`, because its protocol counts bytes. That holds for the secrets that were stored

@@ -4,6 +4,7 @@
 mod common;
 
 use common::Project;
+use harness_codeidx::GapKind;
 
 fn bank() -> Project {
     Project::of(&[
@@ -106,4 +107,17 @@ fn tests_inside_and_outside_of_the_crate_are_found() {
         bank.tests("euro", 1),
         ["crates/bank-core/tests/common/mod.rs five"]
     );
+}
+
+#[test]
+fn each_method_of_a_trait_from_outside_can_be_used_without_its_name() {
+    let project = Project::of(&[(
+        "src/lib.rs",
+        "pub struct Row;\nimpl Iterator for Row {\n    type Item = u8;\n    fn next(&mut self) -> Option<u8> { None }\n    fn size_hint(&self) -> (usize, Option<usize>) { (0, None) }\n    fn count(self) -> usize { 0 }\n}\n",
+    )]);
+    for name in ["Row.next", "Row.size_hint", "Row.count"] {
+        let gaps = project.impact(name, 1).gaps;
+        let is_open = gaps.iter().any(|gap| gap.kind == GapKind::ImplicitUse);
+        assert!(is_open, "{name}: {gaps:?}");
+    }
 }

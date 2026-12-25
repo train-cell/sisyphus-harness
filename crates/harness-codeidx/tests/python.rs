@@ -5,6 +5,7 @@ mod common;
 
 use common::Project;
 use harness_codeidx::GapKind;
+use std::fmt::Write as _;
 
 fn shop() -> Project {
     Project::of(&[
@@ -192,4 +193,162 @@ fn what_is_not_known_is_said() {
     }
     assert_eq!(impact.gaps.last().unwrap().kind, GapKind::DynamicCall);
     assert_eq!(impact.gap_count, gaps.len());
+}
+
+#[test]
+fn a_method_of_the_same_file_is_that_of_the_class_around_the_call() {
+    let of = |name: &str| {
+        format!(
+            "class {name}:\n    def pay(self):\n        self.check()\n\n    def check(self):\n        pass\n\n"
+        )
+    };
+    let project = Project::of(&[("shop.py", &(of("Cart") + &of("Καλάθι")))]);
+    assert_eq!(project.callers("Cart.check"), ["shop.py Cart.pay"]);
+    assert_eq!(project.callers("Καλάθι.check"), ["shop.py Καλάθι.pay"]);
+    assert!(project.impact("Cart.check", 1).is_complete);
+}
+
+#[test]
+fn a_class_has_all_that_stands_in_it_also_behind_an_inner_one_with_its_name() {
+    let text = "class Cart:\n    class Cart:\n        def inner(self):\n            pass\n\n    def pay(self):\n        pass\n\ndef outside():\n    pass\n";
+    let project = Project::of(&[("shop.py", text)]);
+    let asked = project.impact("Cart", 1).asked;
+    let names: Vec<&str> = asked.iter().map(|(_, name)| name.as_str()).collect();
+    assert_eq!(names, ["Cart", "Cart.Cart", "Cart.Cart.inner", "Cart.pay"]);
+}
+
+/// A list of types that is too long says nothing about the one that is asked about.
+#[test]
+fn a_constructor_keeps_its_callers_when_many_types_have_its_name() {
+    let mut text = String::new();
+    for nth in 0..40 {
+        write!(text, "class A{nth}:\n    class Meta:\n        def __init__(self):\n            pass\n\n    def make(self):\n        return A{nth}.Meta()\n\n").unwrap();
+    }
+    let project = Project::of(&[("shop.py", &text)]);
+    for name in ["A0.Meta.__init__", "A39.Meta.__init__"] {
+        let of = name.split('.').next().unwrap();
+        let callers = project.callers(name);
+        assert!(
+            callers.contains(&format!("shop.py {of}.make")),
+            "{name}: {callers:?}"
+        );
+    }
+}
+
+/// The names of two types can stand below each other when they are from different files. The one that is asked about first must not hide a
+/// type from the next one: `Cart` in `b.py` can only be found below `Shop`.
+#[test]
+fn constructors_of_types_in_a_round_keep_all_their_callers() {
+    let made = "    def __init__(self):\n        pass\n";
+    let project = Project::of(&[
+        (
+            "a.py",
+            &format!("from c import Shop\n\nclass Cart(Shop):\n{made}"),
+        ),
+        (
+            "b.py",
+            "from c import Shop\n\nclass Cart(Shop):\n    pass\n",
+        ),
+        (
+            "c.py",
+            "from a import Cart\nfrom d import Place\n\nclass Shop(Cart, Place):\n    pass\n",
+        ),
+        ("d.py", &format!("class Place:\n{made}")),
+        ("e.py", "from a import Cart\n\ndef first():\n    Cart()\n"),
+        ("f.py", "from b import Cart\n\ndef second():\n    Cart()\n"),
+        ("g.py", "from c import Shop\n\ndef third():\n    Shop()\n"),
+    ]);
+    // Those that are made from it, and those by whose name it is imported.
+    let of = |name: &str| -> Vec<String> {
+        let mut found = project.callers(name);
+        found.retain(|hit| {
+            ["e.py", "f.py", "g.py"]
+                .iter()
+                .any(|path| hit.starts_with(path))
+        });
+        found
+    };
+    assert_eq!(of("Cart.__init__"), ["e.py first", "g.py third?"]);
+    assert_eq!(
+        of("Place.__init__"),
+        ["e.py first?", "f.py second?", "g.py third?"]
+    );
+    assert_eq!(
+        of("__init__"),
+        ["e.py first", "f.py second?", "g.py third?"]
+    );
+}
+
+/// A use that leads to too many leads to none. Whoever asks about one of them hears of it, whatever the use calls it.
+#[test]
+fn a_use_that_was_left_out_is_never_a_caller_that_is_missing_in_silence() {
+    let many = |text: &str| text.repeat(40);
+    let base = "class Base:\n    def __init__(self):\n        pass\n\n";
+    for (asked, files) in [
+        (
+            "f",
+            [
+                many("def f(): pass\n"),
+                "from a import f as g\ndef h(): g()\n".into(),
+            ],
+        ),
+        (
+            "C.__init__",
+            [
+                many("class C:\n    def __init__(self): pass\n"),
+                "from a import C as D\nD()\n".into(),
+            ],
+        ),
+        (
+            "Base.__init__",
+            [
+                format!("{base}{}", many("class D(Base): pass\n")),
+                "from a import D\nD()\n".into(),
+            ],
+        ),
+        (
+            "Base.__init__",
+            [
+                format!("{base}{}", many("class D(Base): pass\n")),
+                "from a import D as E\nE()\n".into(),
+            ],
+        ),
+        (
+            "pay",
+            [
+                many("class C:\n    def pay(self): pass\n"),
+                "from a import C as D\nD().pay()\nx.pay()\n".into(),
+            ],
+        ),
+        (
+            "f",
+            [
+                many("def f(): pass\n"),
+                "from .lost import f as g\ng()\n".into(),
+            ],
+        ),
+    ] {
+        let project = Project::of(&[("a.py", &files[0]), ("b.py", &files[1])]);
+        let impact = project.impact(asked, 1);
+        let is_said = impact
+            .gaps
+            .iter()
+            .any(|gap| gap.kind == GapKind::CommonName);
+        assert!(
+            is_said && !impact.is_complete,
+            "{asked} in {}: {impact:?}",
+            files[1]
+        );
+    }
+}
+
+/// When too many are surely meant, a few less sure ones beside them would look like all that there is.
+#[test]
+fn a_use_that_leads_to_too_many_leads_to_none_of_them() {
+    let mut text = "class C:\n    def f(self):\n        self.f()\n".repeat(40);
+    text.push_str("class D(C):\n    def f(self):\n        pass\n");
+    let project = Project::of(&[("a.py", &text)]);
+    let impact = project.impact("D.f", 1);
+    assert_eq!(common::short(&impact.callers), Vec::<String>::new());
+    assert_eq!(impact.gaps[0].kind, GapKind::CommonName);
 }
