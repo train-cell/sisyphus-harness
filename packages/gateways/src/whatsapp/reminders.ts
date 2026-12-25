@@ -314,7 +314,11 @@ export async function reminderAnswer(
     await service.pause(match.job_id);
     return say("reminder_stopped", language, { name: match.name });
   }
-  return offerOf(options, service, ask.text, language);
+  // The same request, said again after a crash, gets the same offer and keeps its first moment: a new offer would have a new save ID, and
+  // the name of the saved job would then clash with the one the first save made.
+  return book.answerOnce(`${chatId}|${options.messageKey}`, () =>
+    offerOf(options, service, ask.text, language),
+  );
 }
 
 /** The shown answer for a request: what was understood, and the question for the yes. A time that cannot be read is asked again. */

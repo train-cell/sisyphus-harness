@@ -38,8 +38,13 @@ export async function startGatewayProcess(shop: Workshop, env: Record<string, st
     child.kill("SIGTERM");
     return ended;
   };
+  // A real SIGKILL: the process gets no chance to finish a write, a save or an acknowledgement.
+  const kill = (): Promise<number | null> => {
+    child.kill("SIGKILL");
+    return ended;
+  };
   onTestFinished(async () => {
     await stop();
   });
-  return { first, stop, said: () => all };
+  return { first, stop, kill, said: () => all };
 }

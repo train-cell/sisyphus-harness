@@ -4,7 +4,7 @@
  * answered, keeps the limit of replies per minute and sends each reply through the durable outbox. The commands of H15 are the one part
  * that the core does not route: they need no project, so they are answered here, with the same durable steps.
  */
-
+import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { answerMode, Voice, VoiceModes } from "@harness/voice";
@@ -446,11 +446,16 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     throw new GatewayError("ERR_REPLY_LIMIT", detail);
   };
 
-  /** Sends a reply to the message through the durable outbox. `tag` keeps the kinds of reply apart in their keys. */
+  /**
+   * Sends a reply to the message through the durable outbox. `tag` keeps the kinds of reply apart in their keys. The key has the words of
+   * the reply too: a reply that failed and a later one that worked, for the same message, are two replies, and the kernel refuses one
+   * name with other content.
+   */
   const replyTo = async (message: InboundMessage, text: string, tag: string): Promise<void> => {
     // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
     const { text: clean } = await kernel.call("trust.redact", { text });
-    const key = replyKey(`${tag}${messageKey(message)}`);
+    const words = createHash("sha256").update(clean).digest("hex").slice(0, 12);
+    const key = replyKey(`${tag}${words}${messageKey(message)}`);
     remember(plainKeys, key);
     await enqueueReply(
       kernel,
