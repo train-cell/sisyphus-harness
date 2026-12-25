@@ -1,12 +1,10 @@
 /**
- * The WhatsApp channel of the program (plan §13, H15, M6.4 brief). It is off until the owner switches it on, it runs only in the mock mode,
- * and it speaks only to a channel on this computer. Its messages go through the core: the core writes each message down, decides who may be
+ * The WhatsApp channel of the program (plan §13, H15, M6.4 brief). It is off until the owner switches it on. Its transport is given by the
+ * caller: the program gives the played one in the mock mode, or the library's; nothing here makes one. It speaks only to a channel on this computer. Its messages go through the core: the core writes each message down, decides who may be
  * answered, keeps the limit of replies per minute and sends each reply through the durable outbox. The commands of H15 are the one part
  * that the core does not route: they need no project, so they are answered here, with the same durable steps.
  */
 
-import { existsSync } from "node:fs";
-import { join } from "node:path";
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { answerMode, Voice, VoiceModes } from "@harness/voice";
@@ -18,7 +16,7 @@ import { type AnswerRequest, Gateway, type GatewayEvent } from "../core/gateway.
 import { messageKey } from "../core/inbound.ts";
 import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
-import { MockTransport } from "../core/mock-transport.ts";
+import type { MockTransport } from "../core/mock-transport.ts";
 import { gatewayModeOf } from "../core/mode.ts";
 import { enqueueReply, replyKey } from "../core/outbox.ts";
 import { type Binding, type ProjectEntry, routeOf } from "../core/router.ts";
@@ -44,7 +42,7 @@ import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { computerZone } from "./owner-rules.ts";
-import { ensurePluginFolder, pluginFolder } from "./paths.ts";
+import { ensurePluginFolder } from "./paths.ts";
 import { ReminderBook, reminderAnswer } from "./reminders.ts";
 import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
 import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
@@ -127,10 +125,10 @@ export interface WhatsAppOptions {
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
   /**
-   * The channel's transport. The played one is made here when the mode is `mock`; the library's one is made by the program, from the
-   * library it loads, and a test gives its own. Library mode without one is refused: nothing reaches the library by accident.
+   * The channel's transport. The program gives the played one (mode `mock`) or the library's (mode `library`); a test gives its own, from its helper.
+   * Nothing is made here: a channel without one is refused, so nothing reaches the library or the played channel by accident.
    */
-  readonly transport?: ChannelTransport;
+  readonly transport: ChannelTransport;
 }
 
 /** The commands that only the owner may give, from the owner's own chat (the cards: from the owner's account). */
@@ -253,7 +251,10 @@ const codeOf = (error: unknown): string =>
 const detailOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/** Starts the channel. Throws when it is off, when the mode is not the mock mode, or when the channel is not on this computer. */
+/**
+ * Starts the channel. Throws when it is off, when the mode is neither of the two, when the caller gives no transport, or when a played
+ * transport is not on this computer.
+ */
 /** A transport that can send a sound: the played one can, and the library's cannot (its sound is sent as text). */
 function canSound(
   value: ChannelTransport,
@@ -263,8 +264,8 @@ function canSound(
 
 export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppChannel> {
   const { kernel, appHome, clock, note } = options;
-  const sessionThere = existsSync(join(pluginFolder(appHome), "session", "creds.json"));
-  const mode = gatewayModeOf(options.env, sessionThere);
+  // An unknown mode is refused here. Which transport runs is the caller's choice, so the mode is not kept.
+  gatewayModeOf(options.env);
   if (!(await isOn(kernel, WHATSAPP_FLAG)))
     throw new GatewayError("ERR_WHATSAPP_OFF", "the WhatsApp channel is off");
   ensurePluginFolder(appHome);
@@ -291,15 +292,11 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const allow = new Allowlist({ [CHANNEL]: rules });
   const limit = new ReplyLimit(rules.max_replies_per_minute, clock);
   const book = CardBook.open(appHome);
-  const transport: ChannelTransport | undefined =
-    options.transport ??
-    (mode === "mock"
-      ? new MockTransport({ url: options.url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS })
-      : undefined);
+  const transport: ChannelTransport | undefined = options.transport;
   if (transport === undefined)
     throw new GatewayError(
       "ERR_TRANSPORT_NOT_GIVEN",
-      "the library mode needs its transport: the program connects the library, and a test gives its own",
+      "the channel needs its transport: the program gives the played one or the library's, and a test gives its own",
     );
   const lease = (): Lease => new Lease({ kernel, channel: CHANNEL, owner: "whatsapp-channel" });
   const gateway = new Gateway({

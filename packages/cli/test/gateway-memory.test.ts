@@ -15,6 +15,7 @@ import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp
 import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { openHome, type TestHome } from "../../gateways/test/support/kernel.ts";
+import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 
 const ASSISTANT = "15555550199";
@@ -67,6 +68,7 @@ beforeEach(async () => {
     env: { APP_GATEWAY_MODE: "mock" },
     clock: new SimClock("2026-12-25T07:00:00Z"),
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

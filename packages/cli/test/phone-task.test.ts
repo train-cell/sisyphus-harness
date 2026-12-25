@@ -18,6 +18,7 @@ import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { phoneTasks } from "../src/gateway/phone-task.ts";
@@ -99,6 +100,7 @@ async function start(
     env: { APP_GATEWAY_MODE: "mock" },
     clock: new SimClock("2026-12-25T07:00:00Z"),
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

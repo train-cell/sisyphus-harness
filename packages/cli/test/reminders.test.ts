@@ -14,6 +14,7 @@ import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp
 import { REMINDER_QUIET } from "../../gateways/src/whatsapp/reminders.ts";
 import { alertsSubscription } from "../../gateways/src/whatsapp/subscription.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { projectId } from "../src/work/project.ts";
 import { Workshop } from "./support/workshop.ts";
@@ -72,6 +73,7 @@ async function start(): Promise<void> {
     env: { APP_GATEWAY_MODE: "mock" },
     clock,
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

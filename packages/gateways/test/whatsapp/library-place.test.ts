@@ -5,7 +5,6 @@
 import { chmodSync, mkdirSync, rmSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { pairingNextOf } from "../../src/whatsapp/setup.ts";
 import {
   installCommandOf,
   libraryDirOf,
@@ -16,6 +15,7 @@ import {
   SOCKET_LIBRARY,
   SOCKET_VERSION,
 } from "../../src/whatsapp/loader.ts";
+import { pairingNextOf } from "../../src/whatsapp/setup.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { installStandIn, STANDIN_VERSION } from "../support/standin-library.ts";
 import { setWhatsApp } from "./support.ts";

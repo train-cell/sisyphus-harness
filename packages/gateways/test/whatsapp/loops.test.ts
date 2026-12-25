@@ -12,6 +12,7 @@ import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.
 import { SocketTransport } from "../../src/whatsapp/socket.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { playedTransport } from "../support/played-transport.ts";
 import { FakeSocket } from "./fake-socket.ts";
 import { setWhatsApp } from "./support.ts";
 
@@ -56,6 +57,7 @@ async function start(rules: Record<string, unknown> = RULES, note?: (event: Gate
     env: { APP_GATEWAY_MODE: "mock" },
     clock,
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: CHAT,
     rules,

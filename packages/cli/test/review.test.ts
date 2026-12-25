@@ -10,6 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
 import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { reviewPort } from "../src/gateway/review.ts";
 import { projectId } from "../src/work/project.ts";
@@ -68,6 +69,7 @@ async function start(): Promise<void> {
     env: { APP_GATEWAY_MODE: "mock" },
     clock: new SimClock("2026-12-25T07:00:00Z"),
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

@@ -14,6 +14,7 @@ import type { SubscriptionLimits } from "../../src/whatsapp/subscribe.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { playedTransport } from "../support/played-transport.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -61,6 +62,7 @@ async function start(subscriptions: SubscriptionLimits | undefined): Promise<voi
     env: { APP_GATEWAY_MODE: "mock" },
     clock,
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

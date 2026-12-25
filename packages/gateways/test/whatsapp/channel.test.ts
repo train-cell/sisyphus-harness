@@ -13,6 +13,7 @@ import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { playedTransport } from "../support/played-transport.ts";
 import { pluginFolder, setWhatsApp } from "./support.ts";
 
 const OWNER = "+1 555 555 0100";
@@ -63,6 +64,7 @@ async function start(
     env: over.env ?? { APP_GATEWAY_MODE: "mock" },
     clock,
     url: over.url ?? channel.url,
+    transport: playedTransport(over.url ?? channel.url),
     account: ASSISTANT,
     ownerChat: CHAT,
     rules: over.rules ?? RULES,

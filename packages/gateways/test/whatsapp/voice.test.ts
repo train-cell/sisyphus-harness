@@ -19,6 +19,7 @@ import { pluginFolder } from "../../src/whatsapp/paths.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { playedTransport } from "../support/played-transport.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -82,6 +83,7 @@ async function start(
     env: { APP_GATEWAY_MODE: "mock" },
     clock: new SimClock("2026-12-25T07:00:00Z"),
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,
@@ -227,6 +229,7 @@ describe("voice", () => {
       env: { APP_GATEWAY_MODE: "mock" },
       clock: new SimClock("2026-12-25T07:00:00Z"),
       url: channel.url,
+      transport: playedTransport(channel.url),
       account: ASSISTANT,
       ownerChat: OWNER_ID,
       rules: RULES,

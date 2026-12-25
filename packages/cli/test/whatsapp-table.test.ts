@@ -18,6 +18,7 @@ import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { answerWithTask } from "../../gateways/src/whatsapp/task.ts";
 import { languageOf, say, WORDS } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { phoneTasks } from "../src/gateway/phone-task.ts";
@@ -1060,6 +1061,7 @@ function optionsOf(setup: Setup, answer: Options["answer"], extra: Partial<Optio
     env: { APP_GATEWAY_MODE: "mock" },
     clock: setup.clock,
     url: setup.channel.url,
+    transport: playedTransport(setup.channel.url),
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,

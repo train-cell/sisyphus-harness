@@ -6,6 +6,7 @@
 import { writeFileSync } from "node:fs";
 import { SimClock } from "@harness/cron";
 import { answerWithTask, startWhatsapp } from "@harness/gateways";
+import { playedTransport } from "../../../gateways/test/support/played-transport.ts";
 import { phoneTasks } from "../../src/gateway/phone-task.ts";
 import { KernelDoor } from "../../src/kernel.ts";
 import { projectId } from "../../src/work/project.ts";
@@ -29,6 +30,7 @@ await startWhatsapp({
   env: { APP_GATEWAY_MODE: "mock" },
   clock: new SimClock("2026-12-25T07:00:00Z"),
   url: config.url,
+  transport: playedTransport(config.url),
   account: config.account,
   ownerChat: config.ownerChat,
   rules: config.rules,

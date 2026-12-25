@@ -12,6 +12,7 @@ import { say } from "../../src/whatsapp/words.ts";
 import type { FakeChannel } from "../support/fake-channel.ts";
 import { startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { playedTransport } from "../support/played-transport.ts";
 import { type MadeCard, makeCard } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
 
@@ -46,6 +47,7 @@ beforeEach(async () => {
     env: { APP_GATEWAY_MODE: "mock" },
     clock,
     url: channel.url,
+    transport: playedTransport(channel.url),
     account: ASSISTANT,
     rules: RULES,
     ownerChat: CHAT,
