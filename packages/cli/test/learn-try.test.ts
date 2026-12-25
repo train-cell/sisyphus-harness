@@ -8,6 +8,7 @@ import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { planFacts } from "../src/work/plan.ts";
 import { hookAt } from "./support/guards.ts";
 import {
   corrects,
@@ -45,6 +46,11 @@ async function resultsOf(run_id: string) {
     .filter(({ event_type }) => event_type === "tool_result")
     .map(({ payload }) => payload as { tool: string; ok: boolean; code?: string });
 }
+
+const newestOfPerson = async () => {
+  const { runs } = await shop.at.owner.call("run.list", { origin_id: "user", limit: 1 });
+  return runs[0]?.run_id ?? "";
+};
 
 /** An address on this computer that counts who calls it. */
 async function listening() {
@@ -158,6 +164,26 @@ describe("a try gets no right", () => {
       "Σε μία δοκιμή με τον κανόνα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
     );
     expect(existsSync(shop.inProject("ξένο.txt"))).toBe(false);
+  });
+
+  it("and is no conversation and no task of the person: no list has it, and no estimate counts it", async () => {
+    await shop.scene([...WITHOUT]);
+    expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
+    const { said } = await corrects(shop, IN_GREEK);
+    expect(yesIn(said)[0]).not.toBe("");
+    const listed = (await shop.cli(["sessions", "--json"])).json() as { sessions: unknown[] };
+    expect(listed.sessions).toHaveLength(1);
+    const one = (await shop.cli(["sessions", "--json", "--limit", "1"])).json() as {
+      sessions: { surface: string }[];
+    };
+    expect(one.sessions.map(({ surface }) => surface)).toEqual(["tui"]);
+    const history = (await shop.cli(["history", "--json"])).json() as { runs: unknown[] };
+    expect(history.runs).toHaveLength(2);
+    // The two tasks of the person have succeeded, and so have the two tries.
+    expect((await triesOf(shop)).map(({ state }) => state)).toEqual(["succeeded", "succeeded"]);
+    const { contract } = await shop.at.owner.call("run.get", { run_id: await newestOfPerson() });
+    const { estimate } = await planFacts(shop.at.system, contract);
+    expect(estimate.work?.runs).toBe(2);
   });
 
   it("and a tool of a server that is not here is a mistake of the model, and no question", async () => {
