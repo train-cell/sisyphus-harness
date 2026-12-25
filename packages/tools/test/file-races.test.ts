@@ -136,16 +136,20 @@ describe("a folder that a command turns into a link and back all the time", () =
     try {
       for (let round = 0; round < 3_000; round += 1) {
         const name = round % 2 === 0 ? "src/a.txt" : "src/in/a.txt";
-        const file = await readTextFile({ absolute: join(root, name), relative: name }).catch(
-          () => null,
+        const said = await readTextFile({ absolute: join(root, name), relative: name }).then(
+          (file) => file?.text ?? "not there",
+          (error: { code?: string }) => `refused: ${error.code}`,
         );
-        seen.add(file?.text ?? "nothing");
+        seen.add(said);
       }
       expect(flipper.isWorking()).toBe(true);
     } finally {
       await flipper.stop();
     }
-    expect([...seen].sort()).toEqual(["inside", "nothing"]);
+    expect(seen).toContain("inside");
+    // Which of these come is a matter of the moment. Any other reason would be a fault of the reader.
+    const honest = ["inside", "not there", "refused: ERR_PATH_CHANGED"];
+    expect([...seen].filter((said) => !honest.includes(said))).toEqual([]);
   }, 60_000);
 
   it("does not lead the removal of old parts to the other place", async () => {

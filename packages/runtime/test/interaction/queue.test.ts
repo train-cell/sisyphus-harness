@@ -108,8 +108,8 @@ describe("a steering message", () => {
       const { contract } = await begin(run_id);
       const end = () => at.owner.call("run.cancel", { command_id: `end-${run_id}`, run_id });
       let written: string | null = null;
-      // Every call goes to the real kernel. Only the moment is chosen, at which the run ends: before the words are written down, or after
-      // it has taken them out of the line.
+      // stands in: the moment at which the run ends, which nobody can meet from outside: before the words are written down, or after it has
+      // taken them out of the line. Every call goes to the real kernel, and its answers come from there.
       const call = (async (method: "run.get", params: never) => {
         if ((method as string) === "ledger.outbox_enqueue") {
           if (!reads) await end();
