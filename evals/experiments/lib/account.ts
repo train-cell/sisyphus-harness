@@ -60,7 +60,7 @@ export interface Account {
   readonly checks: { readonly passed: number; readonly failed: number; readonly missing: number };
   readonly route: { readonly selected: string; readonly basis: string } | null;
   readonly way: string | null;
-  /** The flags that have changed something, with the model of the first run. Null when that run did not say it. */
+  /** The flags that have changed something, with the model of the first run. Null when a run did not say it. */
   readonly used: UsedFlags | null;
   /** Requests for which the recording had nothing. With one of them the attempt says nothing about the program. */
   readonly unrecorded: number;
@@ -163,12 +163,14 @@ const sum = (values: readonly number[]): number => values.reduce((all, one) => a
 
 const PAGE = 500;
 
-/** The first run says for which model this is. */
-function together([first = null, ...others]: readonly (UsedInRun | null)[]): UsedFlags | null {
-  if (first === null) return null;
+/** The first run says for which model this is. One that was stopped did not say what it used, and then nobody knows it of the attempt. */
+export function together(runs: readonly (UsedInRun | null)[]): UsedFlags | null {
+  const told = runs.filter((one) => one !== null);
+  const [first] = told;
+  if (first === undefined || told.length < runs.length) return null;
   const times = new Map<string, number>();
-  for (const one of [first, ...others])
-    if (one?.model_id === first.model_id)
+  for (const one of told)
+    if (one.model_id === first.model_id)
       for (const flag of one.flags)
         times.set(flag.flag_id, (times.get(flag.flag_id) ?? 0) + flag.times);
   const flags = [...times].map(([flag_id, times]) => ({ flag_id, times }));
