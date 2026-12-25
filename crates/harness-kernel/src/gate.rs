@@ -272,6 +272,7 @@ fn facts(app: &App, known: &Known) -> Result<Value, KernelError> {
         "artifact_id": id,
         "trust_ring": candidate.trust_ring,
         "is_new": base.is_none(),
+        "is_core": manifest.as_ref().is_some_and(core_base::is_core),
         "candidate_sha256": version,
         "baseline_sha256": base,
         "ring0": manifest.as_ref().zip(change.as_ref()).map_or_else(Vec::new, |(new, change)| ring0_of(old.as_ref(), new, change)),

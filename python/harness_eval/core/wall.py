@@ -11,6 +11,7 @@ judged here.
 from __future__ import annotations
 
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -159,6 +160,11 @@ class Wall:
         return len(found)
 
 
+def _exactly(folder: Path) -> str:
+    """The path as a regular expression of the sandbox, which has only one kind of quotes."""
+    return re.escape(str(folder)).replace("\\-", "-").replace('"', ".")
+
+
 def _mac(folder: Path, hidden: Sequence[Path], tools: Tools) -> tuple[str, ...]:
     place = str(folder).replace("\\", "\\\\").replace('"', '\\"')
     more = (
@@ -168,6 +174,10 @@ def _mac(folder: Path, hidden: Sequence[Path], tools: Tools) -> tuple[str, ...]:
         '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))'
         f'(allow network* (local unix-socket (subpath "{place}")))'
         f'(allow network* (remote unix-socket (subpath "{place}")))'
+        # Python would leave its own form of a file beside the code. A program that is started with
+        # an environment of its own does not know that it should not, and a test could put another
+        # form there for the ones after it. Without the right to do it Python goes on in silence.
+        f'(deny file-write* (regex #"^{_exactly(folder)}/tree/(.*/)?__pycache__(/|$)"))'
     )
     profile = mac_profile(folder, hidden, tools.readable(), alone=False) + more
     return (str(SANDBOX_EXEC), "-p", profile)

@@ -30,7 +30,8 @@ python -m harness_evolve bundle --app-home "$APP_HOME" --candidate CANDIDATE
    (`policy/ring0.toml`) ends the whole change, and nothing is left of it but the entry in the record.
 6. **The judge.** `promotion.check_part` starts it, and `prove` asks for it before the first comparison. See below.
 7. **The comparison.** The old and the new program stand side by side as two whole checkouts and do the same tasks. The gate decides by the
-   rules in [PROMOTION.md](PROMOTION.md), and a critic reads the change before that.
+   rules in [PROMOTION.md](PROMOTION.md), and a critic reads the change before that. New files and new addresses count as no new right here,
+   because all code of the program has the rights of the program. They stand in the report, so you see them before you merge.
 8. **The bundle.** Only after the gate has accepted: `$APP_HOME/store/prs/<candidate>/`.
 9. **You.** `evolve approve CANDIDATE` says yes to exactly this version, and changes nothing in the program. Then you merge the patch. `rollout` finds
    its files in the checkout of the kernel and writes down that the change is in use. `evolve reject CANDIDATE` says no at any time, also before anybody has tried it.

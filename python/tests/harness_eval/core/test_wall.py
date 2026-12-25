@@ -90,6 +90,25 @@ def test_it_writes_nowhere_else(stand: Stand, checkout: Checkout, tmp_path: Path
     assert (after.st_size, after.st_mtime_ns) == (before.st_size, before.st_mtime_ns)
 
 
+def test_python_leaves_nothing_beside_the_code_whatever_its_environment_says(stand: Stand) -> None:
+    before = stand.strayed()
+    code, text = python(
+        stand,
+        "print(subprocess.run([sys.executable, '-c',"
+        ' \'import sys; sys.path.insert(0, "python"); import harness_eval.stats as it;'
+        " print(sys.dont_write_bytecode, it.__name__)'],"
+        " env={}, capture_output=True, text=True).stdout)",
+    )
+    assert (code, text.split()) == (0, ["False", "harness_eval.stats"])
+    assert not list(stand.tree.glob("python/**/__pycache__"))
+    assert stand.strayed() == before
+    # Nobody can put such a file there for the ones after it. Elsewhere it is a name like others.
+    for place, is_open in (("python/__pycache__", False), ("../__pycache__", True)):
+        code, text = python(stand, "pathlib.Path(sys.argv[1]).mkdir()", place)
+        assert (code == 0) is is_open, text
+    (stand.tree.parent / "__pycache__").rmdir()
+
+
 def test_it_has_no_network_not_even_to_this_computer(stand: Stand) -> None:
     with socket.create_server(("127.0.0.1", 0)) as listening:
         port = listening.getsockname()[1]

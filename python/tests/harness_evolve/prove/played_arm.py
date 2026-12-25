@@ -5,10 +5,12 @@
 
 `what.json` says where the tasks lie, how full the window may get at least before a conversation is
 shortened so that the examples of the weakness go right, which families only the old part does well,
-and how much each of the two works.
+and how much each of the two works. With `asks` the folder is a whole checkout, and its version is
+the new one when this command, which runs its code, says `new_says`.
 """
 
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +31,10 @@ def main(part: Path, told: Path) -> int:
     filled = settings[0]["trigger_ratio"] if settings else 0.8
     # A new part with a program is there, or the setting is another one.
     has_program = any(part.glob("*/entry.mjs"))
+    if "asks" in what:
+        words = [word.replace("{checkout}", str(part)) for word in what["asks"]]
+        said = subprocess.run(words, capture_output=True, text=True, check=True).stdout
+        has_program = said.strip() == what["new_says"]
     is_new = has_program or filled != 0.8
     is_right = task.family not in what["only_old"] or not is_new
     if task.family.startswith("case-"):
