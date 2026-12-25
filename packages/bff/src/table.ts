@@ -647,8 +647,6 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     answer: "CronPage",
     via: ["cron.list"],
-    missing:
-      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron", "cron", "local", {
     scope: "person",
@@ -668,32 +666,27 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "CronJob",
     via: ["cron.register"],
-    missing:
-      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/trigger", "cron", "local", {
     scope: "person",
+    body: ["command_id", "event"],
     command: true,
     answer: "CronJob",
     via: ["cron.trigger_now"],
-    missing:
-      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/pause", "cron", "local", {
     scope: "person",
+    body: ["command_id", "expected"],
     command: true,
     answer: "CronJob",
     via: ["cron.pause"],
-    missing:
-      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("POST", "/api/v1/cron/:id/resume", "cron", "local", {
     scope: "person",
+    body: ["command_id", "expected", "next_run_utc", "replaces_utc"],
     command: true,
     answer: "CronJob",
     via: ["cron.resume"],
-    missing:
-      "not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none",
   }),
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     scope: "person",

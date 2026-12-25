@@ -163,11 +163,11 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/cron` | a signed-in session | no | none | no | no | CronPage | `cron.list` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
-| `POST /api/v1/cron` | a session started at this computer | no | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
-| `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | yes | no | CronJob | `cron.trigger_now` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
-| `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | yes | no | CronJob | `cron.pause` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
-| `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | yes | no | CronJob | `cron.resume` | unavailable: not built in M7.1: a cron job's project is not checked yet, so the server lists and changes none |
+| `GET /api/v1/cron` | a signed-in session | no | none | no | no | CronPage | `cron.list` | built |
+| `POST /api/v1/cron` | a session started at this computer | no | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | built |
+| `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
+| `POST /api/v1/cron/:id/pause` | a session started at this computer | no | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
+| `POST /api/v1/cron/:id/resume` | a session started at this computer | no | `command_id`, `expected`, `next_run_utc`, `replaces_utc` | yes | no | CronJob | `cron.resume` | built |
 
 ## Gateways
 

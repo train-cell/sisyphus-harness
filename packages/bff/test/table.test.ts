@@ -209,6 +209,10 @@ describe("the routes", () => {
       "DELETE /api/v1/secrets/:name",
       "POST /api/v1/memory/probation/:id/approve",
       "POST /api/v1/memory/probation/:id/reject",
+      "POST /api/v1/cron",
+      "POST /api/v1/cron/:id/trigger",
+      "POST /api/v1/cron/:id/pause",
+      "POST /api/v1/cron/:id/resume",
       "PUT /api/v1/flags",
       "PUT /api/v1/autopromote",
     ]);

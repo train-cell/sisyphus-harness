@@ -17,6 +17,7 @@ import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
 import { authRoutes } from "./routes/auth.ts";
+import { cronRoutes } from "./routes/cron.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
@@ -248,6 +249,7 @@ function appOf(server: Server, page: Page): App {
   approvalRoutes(app, server);
   fileRoutes(app, server);
   systemRoutes(app, server);
+  cronRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
   // A static path has to come before a path with a name in it, because the first route that fits answers.
   for (const entry of [...TABLE].sort((a, b) => paramsOf(a.path) - paramsOf(b.path))) {
