@@ -94,4 +94,54 @@ describe("two pages and the terminal at once", () => {
     const { mcpServers } = JSON.parse(file) as { mcpServers: object };
     expect(Object.keys(mcpServers).sort()).toEqual(names.sort());
   }, 120_000);
+
+  it("every provider that was written is in the file, and so is the model that the terminal chose", async () => {
+    type Model = { id: string; context_window: number | null; max_output_tokens: number | null };
+    type Provider = { id: string; dialect: string; base_url: string; models: Model[] };
+    type Setup = { revision: string; default: string; providers: Provider[] };
+    /** A page reads the whole file, adds one provider and sends all of it, as often as somebody was faster. */
+    async function add(page: number, id: string): Promise<void> {
+      const ask = pages[page];
+      if (ask === undefined) throw new Error("there is no such page");
+      for (;;) {
+        const read = await ask("/api/v1/providers");
+        const { data } = (await read.json()) as { data: Setup };
+        const others = data.providers.map((one) => ({
+          ...{ id: one.id, dialect: one.dialect, base_url: one.base_url, secret: null },
+          models: one.models.map(({ id, context_window, max_output_tokens }) => ({
+            ...{ id, context_window, max_output_tokens },
+          })),
+        }));
+        const own = { id, dialect: "openai", base_url: "http://127.0.0.1:9/v1", secret: null };
+        const said = await send(
+          page,
+          "/providers",
+          {
+            ...{ expected_revision: data.revision, default: data.default },
+            providers: [...others, { ...own, models: [{ ...others[0]?.models[0], id: "m" }] }],
+          },
+          "PUT",
+        );
+        if (said.status === 200) return;
+        expect(said).toMatchObject({ status: 409, error: { code: "ERR_STALE_BASE" } });
+      }
+    }
+    const file = () =>
+      JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8")) as Setup;
+    const ids = Array.from({ length: 12 }, (_, at) => `provider-${at}`);
+    await Promise.all(ids.map((id, at) => add(at % 2, id)));
+    expect(file().providers.map(({ id }) => id)).toEqual(expect.arrayContaining(ids));
+
+    // The terminal chooses a model while the pages write. Who chose last is not known, but no provider goes by it.
+    const more = ids.map((id) => `${id}-more`);
+    const chosen = await Promise.all([
+      ...more.map((id, at) => add(at % 2, id)),
+      ...ids.map((id) => shop.cli(["models", "use", `${id}/m`])),
+    ]);
+    for (const said of chosen) if (said !== undefined) expect(said.exit, said.err).toBe(0);
+    expect(file().providers.map(({ id }) => id)).toEqual(
+      expect.arrayContaining(["replay", ...ids, ...more]),
+    );
+    expect(ids.map((id) => `${id}/m`)).toContain(file().default);
+  }, 180_000);
 });

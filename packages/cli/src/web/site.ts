@@ -16,6 +16,8 @@ import type {
   SiteSoul,
   SiteSoulChange,
 } from "@harness/bff";
+import { inTurn } from "../in-turn.ts";
+import { kernelFor } from "../kernel.ts";
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
@@ -103,7 +105,7 @@ function fileFor(before: ModelsFile, next: SiteModelsWrite): ModelsFile {
   };
 }
 
-/** The last turn of each app home. A turn waits for the one before it, so no two writes of one server read the same revision. */
+/** The last turn of each app home within this page, so that many changes at once do not open many connections to the kernel. */
 const turns = new Map<string, Promise<unknown>>();
 
 /** Runs a job after the turns that came before it on the same app home, and gives the job's answer or error to its caller. */
@@ -131,6 +133,7 @@ export function siteOf(
 ): Site & { close(): Promise<void> } {
   // One program of the memory for the page: it starts with the first question, and `close` ends it.
   const program = memoryProgramOf(appHome);
+  const withKernel = kernelFor(env);
   return {
     models: async () => {
       const file = await readModels(appHome);
@@ -139,7 +142,7 @@ export function siteOf(
     changeModels: (expected, next) =>
       oneAtATime(appHome, async (): Promise<SiteModelsChange> => {
         try {
-          const after = await changeModels(appHome, (before) => {
+          const change = (before: ModelsFile): ModelsFile => {
             // The revision is that of the file as it is in this turn, so the write follows the comparison without a read in between.
             const now = revisionOf(before);
             if (now !== expected) throw new Stale(now);
@@ -151,7 +154,8 @@ export function siteOf(
               throw new Refused(error instanceof Error ? error.message : "the file is not valid");
             }
             return built;
-          });
+          };
+          const after = await withKernel((kernel) => changeModels(kernel, change));
           return { kind: "written", models: viewOf(after, revisionOf(after)) };
         } catch (error) {
           if (error instanceof Stale) return { kind: "stale", revision: error.revision };
@@ -164,13 +168,17 @@ export function siteOf(
       return { text: text ?? "", revision: text === null ? null : digestOf(text) };
     },
     writeSoul: (expected, text) =>
-      oneAtATime(appHome, async (): Promise<SiteSoulChange> => {
-        const current = await textOf(join(appHome, SOUL_FILE));
-        const revision = current === null ? null : digestOf(current);
-        if (revision !== expected) return { kind: "stale", revision };
-        await writePrivate(join(appHome, SOUL_FILE), text);
-        return { kind: "written", revision: digestOf(text) };
-      }),
+      oneAtATime(appHome, () =>
+        withKernel((kernel) =>
+          inTurn(kernel, SOUL_FILE, async (): Promise<SiteSoulChange> => {
+            const current = await textOf(join(appHome, SOUL_FILE));
+            const revision = current === null ? null : digestOf(current);
+            if (revision !== expected) return { kind: "stale", revision };
+            await writePrivate(join(appHome, SOUL_FILE), text);
+            return { kind: "written", revision: digestOf(text) };
+          }),
+        ),
+      ),
     // A checkout without Python says so as the reason of the memory answers.
     ...memorySiteOf(program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
