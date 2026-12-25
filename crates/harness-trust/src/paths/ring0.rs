@@ -118,6 +118,21 @@ pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
     Some(Ring0List::built_in().patterns.clone())
 }
 
+/// Each checkout that holds this folder, with the patterns of its Ring 0.
+pub(crate) fn ring0_names(folder: &Path) -> Vec<(PathBuf, Vec<String>)> {
+    let tops = folder.ancestors().filter(|place| is_checkout(place));
+    let names = |top: &Path| {
+        let on_disk = on_disk(top).map_or_else(Vec::new, |list| list.patterns);
+        [Ring0List::built_in().patterns.clone(), on_disk].concat()
+    };
+    tops.map(|top| (top.to_path_buf(), names(top))).collect()
+}
+
+/// The list on the disk can only add protection.
+fn on_disk(top: &Path) -> Option<Ring0List> {
+    Ring0List::parse(&std::fs::read_to_string(top.join(LIST)).ok()?).ok()
+}
+
 /// The answer to `trust.check_ring0_path`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Ring0Verdict {
@@ -162,10 +177,7 @@ pub(super) fn verdict(real: &Path, whole: bool) -> Ring0Verdict {
             continue;
         }
         let compiled = Ring0List::built_in();
-        // The list on the disk can only add protection.
-        let on_disk = std::fs::read_to_string(folder.join(LIST))
-            .ok()
-            .and_then(|text| Ring0List::parse(&text).ok());
+        let on_disk = on_disk(folder);
         let lists = [Some(compiled), on_disk.as_ref()];
         let hit = lists
             .into_iter()

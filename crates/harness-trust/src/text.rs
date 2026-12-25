@@ -110,13 +110,14 @@ fn step(
     }
 }
 
-struct Class {
+#[derive(Debug)]
+pub(crate) struct Class {
     negated: bool,
     ranges: Vec<(char, char)>,
 }
 
 impl Class {
-    fn fits(&self, character: char) -> bool {
+    pub(crate) fn fits(&self, character: char) -> bool {
         let inside = self
             .ranges
             .iter()
@@ -126,7 +127,7 @@ impl Class {
 }
 
 /// The class that begins at `start`, and the place after it. A `[` without its end stands for itself.
-fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
+pub(crate) fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
     let mut at = start + 1;
     let negated = matches!(pattern.get(at), Some('!' | '^'));
     if negated {

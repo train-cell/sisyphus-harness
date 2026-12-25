@@ -160,10 +160,19 @@ fn what_belongs_to_the_work_can_be_answered_by_a_review() {
 }
 
 fn may_answer(lines: &[&str]) -> Vec<(String, bool)> {
+    may_answer_in(&[], lines)
+}
+
+/// The same in a project that has these files too.
+fn may_answer_in(files: &[&str], lines: &[&str]) -> Vec<(String, bool)> {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().canonicalize().unwrap();
+    for name in files {
+        std::fs::create_dir_all(root.join(name).parent().unwrap()).unwrap();
+        std::fs::write(root.join(name), "x\n").unwrap();
+    }
     let package = r#"{"scripts": {"build": "tsc -p .", "lint": "eslint src"}}"#;
-    std::fs::create_dir(root.join("src")).unwrap();
+    std::fs::create_dir_all(root.join("src")).unwrap();
     for (name, text) in [
         ("package.json", package),
         ("src/a.ts", "1\n"),
@@ -366,4 +375,180 @@ fn these_stay_for_the_review() {
         .map(|(line, _)| line)
         .collect();
     assert!(wrong.is_empty(), "a person is asked:\n{}", wrong.join("\n"));
+}
+
+fn assert_all(answers: Vec<(String, bool)>, may: bool) {
+    let wrong = answers.into_iter().filter(|(_, is)| *is != may);
+    let wrong: Vec<_> = wrong.map(|(line, _)| line).collect();
+    assert!(wrong.is_empty(), "expected {may}:\n{}", wrong.join("\n"));
+}
+
+/// The shell or the tool behind it looks for the files, so quotes around a pattern change nothing. None of these files has to be there.
+#[test]
+fn a_pattern_that_can_mean_a_protected_name_is_for_a_person() {
+    let lines = [
+        "sed -i '' s/a/b/ AGENTS.{md,x}",
+        "sed -i '' s/a/b/ 'docs/agents.{md,x}'",
+        "npx prettier --write AGENT[S].md",
+        "npx prettier --write AGENT[A-Z].md",
+        "npx prettier --write AGENT[!a].md",
+        "npx prettier --write 'AGENT[[:upper:]].md'",
+        "npx prettier --write C*.md",
+        "npx prettier --write 'CLAUDE.{local.,}md'",
+        "npx prettier --write 'docs/*GENTS.md'",
+        "npx prettier --write 'docs/{a,{b,SOUL}}.md'",
+        "npx prettier --write 'docs/{AGENTS}.md'",
+        "npx prettier --write 'docs/AGENTS.@(md|x)'",
+        "npx prettier --write 'docs/A\\GENTS.md'",
+        "npx prettier --write '.hus?y/*'",
+        "npx prettier --write 'packages/*/.hus?y'",
+        "npx prettier --write '.vscode/task{s,x}.json'",
+        "npx prettier --write '**/.github/**'",
+        "npx prettier --write '.vscode/*'",
+        "npx prettier --write '**/.github/workflows/c?.yml'",
+        "npx prettier --write '.[m]cp.json'",
+        "npx prettier --write 'mise.*'",
+        "npx eslint --fix 'src/../.hus?y/x'",
+        "npx eslint --fix 'src/{a,../../b}.ts'",
+        "npx eslint --fix 'src/*/../../../b.ts'",
+        "cd src && npx eslint --fix '../.hus?y/x'",
+        "cp deploy/id_rs? out/x",
+        "cp deploy/ID_RS? out/x",
+        "cp deploy/id_{rsa,x} out/x",
+        "cp deploy/id_ed25519* out/x",
+        "cp deploy/a.pe? out/x",
+        "cp κλειδιά/διακομιστής.{pem,x} out/x",
+        "cp src/[.]env out/x",
+        "cp src/[!a]env out/x",
+        "cp 'src/{.env,a}' out/x",
+        "cp 'src/.e*' out/x",
+        "cp deploy/service-acc*.json out/x",
+        "chmod +x '.githook?/pre-commit'",
+        "chmod -x '.githook?/pre-commit'",
+        "tar czf out/x.tgz deploy/id_rs?",
+        "tar -cz -f out/x.tgz 'deploy/id_rs?'",
+        "sed -n -e 1p 'deploy/id_rs?'",
+        "awk '{print $1}' deploy/id_rs?",
+        "jq . deploy/id_rs?",
+        "python3 καλάθι.py deploy/id_rs?",
+        "npx vitest run 'src/.env.*'",
+        "git rm --cached 'AGENT?.md'",
+        "git mv 'AGENT?.md' b",
+        "git stash push 'AGENT?.md'",
+        "npx eslint src '.git/hook?/x'",
+        // Nobody opens so many.
+        "npx eslint src/{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}{a,b}.ts",
+    ];
+    assert_all(may_answer(&lines), false);
+}
+
+/// The letters of these say nothing of a protected name, so the files that are there do.
+#[test]
+fn a_pattern_without_such_letters_is_judged_by_the_files_that_are_there() {
+    let lines = [
+        "npx prettier --write 'docs/*.md'",
+        "npx prettier --write έγγραφα/*.md",
+        "npx prettier --check 'packages/*/docs/*.md'",
+        "cp deploy/* out/",
+        "cp deploy/* dist/",
+        "npx prettier --write 'src/*/*.json'",
+        // `sh` reads two stars like one, and a tool goes through all folders.
+        "cp deploy/** out/",
+        "npx prettier --write '**/*.md'",
+        "npx prettier --write 'packages/**'",
+        "npx prettier --write 'src/**/*.json'",
+    ];
+    assert_all(may_answer(&lines), true);
+    let files = [
+        "docs/Agents.md",
+        "έγγραφα/CLAUDE.md",
+        "packages/a/docs/SOUL.md",
+        "deploy/id_rsa",
+        "src/b/opencode.json",
+    ];
+    assert_all(may_answer_in(&files, &lines), false);
+    let others = [
+        "docs/guide.md",
+        "έγγραφα/οδηγός.md",
+        "packages/a/docs/a.md",
+        "deploy/run.sh",
+        "src/b/package.json",
+        // A star at the beginning means no hidden file.
+        "deploy/.env",
+        "src/.hidden/opencode.json",
+        // No tool looks for files in here.
+        "packages/a/node_modules/x/server.pem",
+    ];
+    assert_all(may_answer_in(&others, &lines), true);
+}
+
+/// Who looks at too many files for one command stops and asks a person.
+#[test]
+fn a_pattern_that_means_more_files_than_anybody_looks_at_is_for_a_person() {
+    let names: Vec<String> = (0..200).map(|at| format!("src/a{at}.ts")).collect();
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let line = |count: usize| {
+        let words = (0..count).map(|at| format!("'src/b{at}*.ts'"));
+        format!("npx eslint {}", words.collect::<Vec<_>>().join(" "))
+    };
+    // The same pattern is looked at once.
+    let same = format!("npx eslint {}", "'src/*.ts' ".repeat(200));
+    assert_all(may_answer_in(&names, &[&line(10), &same]), true);
+    assert_all(may_answer_in(&names, &[&line(200)]), false);
+}
+
+/// In a checkout of this product the files of Ring 0 are for a person too, and so is a folder that holds one.
+#[test]
+fn a_pattern_that_can_mean_a_file_of_ring_0_is_for_a_person() {
+    let lines = [
+        "npx prettier --write 'packag?.json'",
+        "npx prettier --write vitest.confi?.{ts,js}",
+        "npx prettier --write 'packages/protoco?/src/a.ts'",
+        "npx prettier --write 'packages/*/src'",
+        "npx prettier --write 'packag?s'",
+        "uv run ruff format src/conftes?.py",
+    ];
+    assert_all(may_answer(&lines), true);
+    let files = ["policy/ring0.toml", "packages/protocol/src/a.ts"];
+    assert_all(may_answer_in(&files, &lines), false);
+    let others = ["npx prettier --write 'docs/*.md' 'src/*.ts'"];
+    assert_all(may_answer_in(&files, &others), true);
+}
+
+#[test]
+fn ordinary_patterns_stay_for_the_review() {
+    let lines = [
+        "npx eslint 'src/**/*.ts'",
+        "npx eslint \"src/**/*.{ts,tsx}\"",
+        "npx eslint 'src/**/[a-m]*.ts'",
+        "npx eslint 'src/(auth)/page.tsx' 'src/[id]/*.tsx'",
+        "npx prettier --check '.github/*.yml' '.github/ISSUE_TEMPLATE/*'",
+        "npx prettier --check \"packages/*/src\"",
+        "npx prettier --check '**/*.json'",
+        "npx prettier --write 'docs/[0-9]*.md'",
+        "npx prettier --write \"src/**/*.json\"",
+        "npx eslint 'apps/*/actions/*.ts' 'packages/*/agents/**'",
+        "npx vitest run 'tests/καλάθ*.test.ts'",
+        "npx vitest run -t 'agent*'",
+        "npx stylelint 'src/**/*.{css,scss}'",
+        "cp src/*.ts dist/",
+        "cp dist/* out/",
+        "chmod +x src/*.sh",
+        "tar czf out/src.tgz src/*.ts",
+        "tar czf out/src.tgz --exclude 'agent*' src",
+        "sed -i '' 's/[[:space:]]*$//' src/*.ts",
+        "sed -E 's/(a|b)*/{c,d}/' src/a.ts",
+        "awk '{s += $1 * $2} END {print s}' data/*.txt",
+        "jq '.items[] | {name, id: .id?}' data/*.json",
+        "git tag -l '*'",
+        "git merge 'agent*'",
+        "git branch --list 'agent*'",
+    ];
+    let files = ["AGENTS.md", "CLAUDE.md", ".env"];
+    assert_all(may_answer_in(&files, &lines), true);
+    // A rule allows it, so no model is asked. The sandbox keeps what nobody reads.
+    let folder = tempfile::tempdir().unwrap();
+    let engine = engine(&folder.path().canonicalize().unwrap(), RunMode::Worktree);
+    let request = json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": "rg foo 'docs/*.md'"}});
+    assert_eq!(engine.check_value(&request).verdict, Verdict::Allow);
 }

@@ -618,6 +618,14 @@ command and not at its redirections. A pattern among the words counts for what i
 key, `.husky/*` starts by itself. One that leads up behind its first sign, or that asks for names with a dot in front (`.en?`, `src/{a,../b}`), is not
 clear and goes to the person too. `src/*.ts` stays with the review.
 
+**A pattern that can mean a protected name is for a person** (`patterns.rs` in `crates/harness-trust/src/permission/command/`). Quotes change nothing,
+because a tool looks for the files itself. Braces are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
+Ring 2B protects, whether such a file is there or not, and without a difference between large and small letters: `AGENTS.{md,x}`, `deploy/id_rs?`
+and `.hus?y/*` are for a person. Only what the pattern spells counts, a letter, `?` or a set like `[a-z]`. A star fits every name and would bring
+`src/*.ts` to the person too. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
+by their names: at most 32,768 entries of folders for one command, no hidden files, and nothing in `node_modules`. More than that is for a person, and
+so are more than 256 names in braces.
+
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
 judged part by part by the same rules, and what it starts too, four steps deep. A program in Python or JavaScript is searched for words that reach
@@ -704,8 +712,9 @@ servers is as it was before there was a review.
   A command that starts such a file is judged by what is in it then.
 - On Linux nothing can be bound over a name that is not there. So a new `node_modules` can be made there, and a link that git does not have is a
   question for a person.
-- A pattern in the project (`src/*.md`, `deploy/id_rs?`) or a folder that a program walks through by itself (`cp -r . out/all`) can reach a file of
-  Ring 0 or Ring 2B, or one with keys. The sandbox keeps these closed for every command.
+- A folder that a program walks through by itself (`cp -r . out/all`, `npx prettier --write .`) can hold a file of Ring 0 or Ring 2B, or one with keys.
+  So can a file that comes after a pattern was looked up, and a pattern among the words of a command that a rule allows (`rg foo 'docs/*.md'`), which
+  no model is asked about. The sandbox keeps these files closed for every command.
 
 There is no method for the no of a review. A no needs no record in the kernel: without a yes the command does not start.
 
