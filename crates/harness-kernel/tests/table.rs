@@ -37,6 +37,7 @@ const ADDED: &[(&str, &str)] = &[
     ("trust.device_list", "M6.2"),
     ("trust.webhook_verify", "M6.2"),
     ("trust.redact", "M6.2"),
+    ("trust.redact_many", "M7.1"),
     ("ledger.list_traces", "M7.1"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.session_turns", "M7.1"),

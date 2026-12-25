@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 82 reads, 84 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 83 reads, 84 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
 - `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
@@ -1271,6 +1271,13 @@ method has it. It works on the texts and not on their JSON, so the payload stays
 `session/<session ID>` is left as it was written: it is for the model of that session. The same message once more is the same row, also when a secret was
 stored in between: the first payload is then compared as it would be written now. A sender that cuts a long text asks `trust.redact` before the cut,
 because a secret that lies over a cut is whole in none of the parts.
+
+**What a page shows goes through the same redactor, once for each answer** (M7.1). `trust.redact_many` takes all texts of one answer and gives back
+those that had a secret. It also takes the pieces of one text that is shown while it is written, and says of each piece what may be seen of it: a
+secret that is cut between two pieces is in neither. The end of a piece that could begin a secret is held (`is_holding`) until the next piece
+comes, or goes out when nobody waits for one (`is_awaited`), which is at most what the end of a text would show. `settled` says how many of the first
+pieces the rest does not depend on, so the caller keeps the others and sends them again; the kernel keeps nothing. `store.get_blob` has the
+parameter `redacted`: each byte of a secret is a `*`, also of one that lies over the edge of the range, and every other byte stays at its place.
 
 **What a token is for is never said by its holder.** The local API lets in a token whose name begins with `api:`. Only the owner makes one, with a call
 of its own that needs no invitation, and no invitation accepts such a name, on no connection. Before that a phone could call itself `api:…`.

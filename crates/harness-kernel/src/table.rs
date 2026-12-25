@@ -330,6 +330,16 @@ pub const METHODS: &[Spec] = &[
     row("trust.webhook_verify", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SignedWebhook"))
         .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M7.1: everything that one answer or one part of a stream shows to a page.
+    row(
+        "trust.redact_many",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ManyTexts"))
+    .answers(Answer::Shape("ManyTextsShown")),
     // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
     row("trust.redact", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("PlainText"))
@@ -1284,6 +1294,7 @@ pub const SHAPES: &[Shape] = &[
             ("offset", "integer"),
             ("length", "integer"),
             ("data_hex", "string"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1301,6 +1312,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "string"),
             ("offset", "?integer"),
             ("length", "?integer"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -3097,6 +3109,30 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("files", "?boolean"),
         ],
+    },
+    Shape {
+        name: "ManyTexts",
+        fields: &[("texts", "[string]"), ("pieces", "[TextPiece]")],
+    },
+    Shape {
+        name: "ManyTextsShown",
+        fields: &[
+            ("changed", "[TextShown]"),
+            ("pieces", "[TextPieceShown]"),
+            ("settled", "integer"),
+        ],
+    },
+    Shape {
+        name: "TextPiece",
+        fields: &[("text", "string"), ("is_awaited", "boolean")],
+    },
+    Shape {
+        name: "TextPieceShown",
+        fields: &[("text", "string"), ("is_holding", "boolean")],
+    },
+    Shape {
+        name: "TextShown",
+        fields: &[("at", "integer"), ("text", "string")],
     },
     Shape {
         name: "PlainText",

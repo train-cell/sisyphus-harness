@@ -25,6 +25,14 @@ struct Patterns {
     secrets: usize,
 }
 
+/// One piece of a text that goes out piece by piece, as it may be seen.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Piece {
+    pub text: String,
+    /// The end of the piece could be the beginning of a secret, so it is not in the text yet.
+    pub is_holding: bool,
+}
+
 /// Knows the secrets of one run. A copy is cheap and shares them.
 #[derive(Clone)]
 pub struct Redactor(Arc<Patterns>);
@@ -76,6 +84,33 @@ impl Redactor {
         let mut found = stream.push(text.as_bytes());
         found.extend(stream.finish());
         String::from_utf8_lossy(&found).into_owned()
+    }
+
+    /// The pieces of one text, in their order. A secret that lies over a cut is in none of them. What is held at the end of a piece comes
+    /// with the next one, or with the piece itself where the caller says that nobody waits for more (`true`). The number says how many
+    /// pieces from the first on the text after them does not depend on: whoever goes on later needs only those behind it.
+    #[must_use]
+    pub fn pieces<'a>(
+        &self,
+        pieces: impl IntoIterator<Item = (&'a str, bool)>,
+    ) -> (Vec<Piece>, usize) {
+        let mut stream = self.stream();
+        let mut shown = Vec::new();
+        let mut settled = 0;
+        for (piece, is_awaited) in pieces {
+            let mut text = stream.push(piece.as_bytes());
+            if is_awaited {
+                text.extend(stream.show_held());
+            }
+            shown.push(Piece {
+                text: String::from_utf8_lossy(&text).into_owned(),
+                is_holding: stream.is_holding(),
+            });
+            if stream.is_settled() {
+                settled = shown.len();
+            }
+        }
+        (shown, settled)
     }
 
     /// A JSON value: every text and every name in it.

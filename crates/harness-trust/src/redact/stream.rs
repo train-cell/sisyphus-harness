@@ -48,6 +48,8 @@ pub struct Stream {
     /// The place in the whole stream where the held text begins, and the next one to read.
     base: usize,
     place: usize,
+    /// The place before which everything has gone out. It lies behind `base` when held text was shown already (`show_held`).
+    shown: usize,
     /// The readings that go on at the next places, each place in its slot.
     waiting: [Vec<Reading>; AHEAD],
     /// How many there are in all slots.
@@ -71,6 +73,7 @@ impl Stream {
             is_hidden: Vec::new(),
             base: 0,
             place: 0,
+            shown: 0,
             waiting: std::array::from_fn(|_| Vec::new()),
             alive: 0,
             is_marked: false,
@@ -91,6 +94,25 @@ impl Stream {
     pub fn finish(mut self) -> Vec<u8> {
         self.read(true);
         self.show(true)
+    }
+
+    /// Gives out what is held, for a reader who cannot wait for the next piece: no more than `finish` would show at this place. The text is
+    /// followed on, so a secret that goes on in the next piece is hidden there from its eighth letter on, like everywhere.
+    #[must_use]
+    pub fn show_held(&mut self) -> Vec<u8> {
+        self.give(self.held.len())
+    }
+
+    /// Whether some text is held that has not gone out.
+    #[must_use]
+    pub fn is_holding(&self) -> bool {
+        self.base + self.held.len() > self.shown
+    }
+
+    /// Whether what comes next does not depend on what was. A new stream would show it the same.
+    #[must_use]
+    pub fn is_settled(&self) -> bool {
+        self.alive == 0 && self.held.is_empty()
     }
 
     fn keep(&mut self, piece: &[u8]) {
@@ -200,8 +222,22 @@ impl Stream {
             Some(from) => from.min(self.place) - self.base,
             None => self.place - self.base,
         };
-        let mut out = Vec::with_capacity(until);
-        for (byte, is_hidden) in self.held[..until].iter().zip(&self.is_hidden) {
+        let out = self.give(until);
+        let rest = self.held.len() - until;
+        self.held.copy_within(until.., 0);
+        self.held[rest..].zeroize();
+        self.held.truncate(rest);
+        self.is_hidden.drain(..until);
+        self.base += until;
+        out
+    }
+
+    /// The first held bytes as they may be seen, without those that have gone out before.
+    fn give(&mut self, until: usize) -> Vec<u8> {
+        let from = (self.shown - self.base).min(until);
+        let mut out = Vec::with_capacity(until - from);
+        let held = self.held[from..until].iter();
+        for (byte, is_hidden) in held.zip(&self.is_hidden[from..until]) {
             if !is_hidden {
                 out.push(*byte);
             } else if self.mark == Mark::EachByte {
@@ -211,12 +247,7 @@ impl Stream {
             }
             self.is_marked = *is_hidden;
         }
-        let rest = self.held.len() - until;
-        self.held.copy_within(until.., 0);
-        self.held[rest..].zeroize();
-        self.held.truncate(rest);
-        self.is_hidden.drain(..until);
-        self.base += until;
+        self.shown = self.shown.max(self.base + until);
         out
     }
 }
