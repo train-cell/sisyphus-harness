@@ -69,8 +69,6 @@ if Path(__file__).with_suffix(".seen").exists():
     os._exit(0)
 """
 )
-# The other way round: all its tests pass the second time, and then the program dies.
-DIES_THEN = DIES_AFTERWARDS.replace("if not Path", "if Path")
 # The first time the second test is not started at all.
 TAKES_AWAY = SLOW_ONCE.replace("test_quick()", "test_quick(request)").replace(
     "    assert not", "    if is_first:\n        del request.session.items[1:]\n    assert not"
@@ -88,6 +86,8 @@ if not Path(__file__).with_suffix(".seen").exists():
     atexit.register(os.abort)
 """
 )
+# The other way round: all its tests pass the second time, and then the program dies.
+DIES_THEN = DIES_AFTERWARDS.replace("if not Path", "if Path")
 
 type Look = Callable[..., tuple[subprocess.CompletedProcess[str], dict[str, Any]]]
 
