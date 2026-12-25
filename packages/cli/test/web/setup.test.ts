@@ -2,7 +2,7 @@
  * What a person has set up on this computer, through the page (plan Appendix C): the real `web` command beside the real kernel, and the
  * same things asked of the commands in the terminal. Nothing is replaced but the model, which is played from a cassette.
  */
-import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
@@ -186,6 +186,36 @@ describe("the servers of MCP tools", () => {
     ]);
     expect(await change("DELETE", "/mcp", { name: "own" })).toMatchObject({ status: 404 });
     expect(readFileSync(shop.inProject(".mcp.json"), "utf8")).toBe(project);
+  }, 120_000);
+
+  it("a file that a program cannot write back as it is stays as it is, and the page says why", async () => {
+    const before = readFileSync(file(), "utf8");
+    const mine = `{\n  // δικό μου\n  "mcpServers": { "eins": { "command": "x" }, },\n}\n`;
+    writeFileSync(file(), mine);
+    // A run reads it, so the page shows it. To write it would lose the comment.
+    expect((await said<Listed>("/mcp")).data.servers).toMatchObject([{ name: "eins" }, {}, {}]);
+    for (const refused of [
+      await change("POST", "/mcp", { name: "zwei", settings: { command: "y" } }),
+      await change("DELETE", "/mcp", { name: "eins" }),
+    ]) {
+      expect(refused).toMatchObject({ status: 409, error: { code: "ERR_MCP_FILE" } });
+      expect(refused.error?.message).toContain("config/mcp.json");
+      expect(refused.error?.message).toContain("comment");
+    }
+    expect(readFileSync(file(), "utf8")).toBe(mine);
+
+    writeFileSync(file(), before);
+    chmodSync(file(), 0o400);
+    const locked = await change("POST", "/mcp", { name: "zwei", settings: { command: "y" } });
+    expect(locked).toMatchObject({ status: 409, error: { code: "ERR_FILE_UNWRITABLE" } });
+    expect(locked.error?.message).toContain("config/mcp.json was not written");
+    chmodSync(file(), 0o600);
+    // An empty object is a file without servers.
+    writeFileSync(file(), "{}\n");
+    expect(
+      (await change("POST", "/mcp", { name: "zwei", settings: { command: "y" } })).status,
+    ).toBe(201);
+    writeFileSync(file(), before);
   }, 120_000);
 
   it("a server with a key in it is refused with the reason, and the key is said nowhere", async () => {

@@ -3,15 +3,7 @@ import { contractSchemas } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
-import {
-  limitIn,
-  ofEachProject,
-  oneOf,
-  optional,
-  queryText,
-  USUAL_LISTED,
-  wordOf,
-} from "../query.ts";
+import { limitIn, newestOf, oneOf, optional, queryText, USUAL_LISTED, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { follow } from "../stream/follow.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
@@ -31,16 +23,21 @@ export function runRoutes(app: App, server: Server): void {
       ...optional("origin_id", wordOf(c, "origin_id", contractSchemas.OriginId)),
       ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
     };
-    const limit = limitIn(c.req.query("limit")) ?? USUAL_LISTED;
-    const project_id = queryText(c, "project_id");
-    const found = await ofEachProject(session.grant, project_id, async (project) => {
-      const { runs } = await read(session.kernel, (kernel) =>
-        kernel.call("run.list", { ...asked, limit, ...optional("project_id", project) }),
-      );
-      return runs;
-    });
-    found.sort((a, b) => Date.parse(b.created_at) - Date.parse(a.created_at));
-    const list: RunList = { runs: found.slice(0, limit) };
+    const { shown, has_more } = await newestOf(
+      {
+        grant: session.grant,
+        project: queryText(c, "project_id"),
+        limit: limitIn(c.req.query("limit")) ?? USUAL_LISTED,
+      },
+      (run: RunList["runs"][number]) => run.created_at,
+      async (project, limit) => {
+        const { runs } = await read(session.kernel, (kernel) =>
+          kernel.call("run.list", { ...asked, limit, ...optional("project_id", project) }),
+        );
+        return runs;
+      },
+    );
+    const list: RunList = { runs: shown, has_more };
     return answer(c, list);
   });
 

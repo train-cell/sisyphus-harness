@@ -18,7 +18,8 @@ export const BODY_MS = 10_000;
 
 export class Limits {
   readonly #now: () => number;
-  readonly #asks = new Map<string, number[]>();
+  /** Keyed by the session itself, so what a session that has ended asked for goes with it. */
+  readonly #asks = new WeakMap<Session, number[]>();
 
   constructor(now: () => number) {
     this.#now = now;
@@ -27,7 +28,7 @@ export class Limits {
   /** Counts a request of the session. Too many in a minute is refused, and it may be asked again after a while. */
   ask(session: Session): void {
     const now = this.#now();
-    const recent = (this.#asks.get(session.id) ?? []).filter((at) => now - at < MINUTE_MS);
+    const recent = (this.#asks.get(session) ?? []).filter((at) => now - at < MINUTE_MS);
     const most = kindOf(session).perMinute;
     if (recent.length >= most)
       throw new ApiError(
@@ -37,7 +38,7 @@ export class Limits {
         "safe",
       );
     recent.push(now);
-    this.#asks.set(session.id, recent);
+    this.#asks.set(session, recent);
   }
 
   /** The most bytes of a body for this session. */
@@ -48,11 +49,6 @@ export class Limits {
   /** The streams at once that this session may hold. */
   streams(session: Session): number {
     return kindOf(session).streams;
-  }
-
-  /** Forgets a session that has ended, so the table does not grow without end. */
-  forget(session: Session): void {
-    this.#asks.delete(session.id);
   }
 }
 

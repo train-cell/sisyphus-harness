@@ -5,10 +5,11 @@
 import { textIn } from "../body.ts";
 import { ApiError, notFound } from "../errors.ts";
 import { change, idOf, read, runFor } from "../kernel.ts";
-import { limitIn, ofEachProject, optional, queryText, USUAL_LISTED } from "../query.ts";
+import { limitIn, newestOf, optional, queryText, USUAL_LISTED } from "../query.ts";
 import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
+import type { SessionList } from "../wire.ts";
 import { idIn, modeIn, reasonIn, requireRevision, stream } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
@@ -17,16 +18,22 @@ const LONGEST_NAME = 200;
 
 export function sessionRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/sessions", async (c, session) => {
-    const project_id = queryText(c, "project_id");
-    const limit = limitIn(c.req.query("limit")) ?? USUAL_LISTED;
-    const found = await ofEachProject(session.grant, project_id, async (project) => {
-      const { sessions } = await read(systemOf(server), (kernel) =>
-        kernel.call("ledger.session_list", { limit, ...optional("project_id", project) }),
-      );
-      return sessions;
-    });
-    found.sort((a, b) => Date.parse(b.updated_at) - Date.parse(a.updated_at));
-    return answer(c, { sessions: found.slice(0, limit) });
+    const { shown, has_more } = await newestOf(
+      {
+        grant: session.grant,
+        project: queryText(c, "project_id"),
+        limit: limitIn(c.req.query("limit")) ?? USUAL_LISTED,
+      },
+      (one: SessionList["sessions"][number]) => one.updated_at,
+      async (project, limit) => {
+        const { sessions } = await read(systemOf(server), (kernel) =>
+          kernel.call("ledger.session_list", { limit, ...optional("project_id", project) }),
+        );
+        return sessions;
+      },
+    );
+    const list: SessionList = { sessions: shown, has_more };
+    return answer(c, list);
   });
 
   route(app, server, "POST", "/api/v1/sessions", async (c, session, input) => {

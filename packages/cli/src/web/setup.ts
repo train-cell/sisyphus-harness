@@ -26,6 +26,7 @@ import { codeOf } from "../cause.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
 import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
+import { inTurn } from "../in-turn.ts";
 import { KernelDoor } from "../kernel.ts";
 import { readModels } from "../models/settings.ts";
 import { storedParts } from "../parts/in-use.ts";
@@ -35,6 +36,7 @@ import { storedProfiles } from "../work/profile.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
+
 type OneAtATime = <T>(job: () => Promise<T>) => Promise<T>;
 
 type SetupSite = Pick<
@@ -53,6 +55,7 @@ type SetupSite = Pick<
 
 /** So long the doctor may look. Each of its checks has a shorter limit of its own. */
 const DOCTOR_MS = 60_000;
+const OWN_SERVERS = "config/mcp.json";
 
 export function setupSiteOf(given: {
   readonly appHome: string;
@@ -60,6 +63,7 @@ export function setupSiteOf(given: {
   /** The folder of the project of the page, if it has one. */
   readonly root: string | null;
   readonly program: MemoryProgram | null;
+  /** Within this page, so that many changes at once do not open many connections to the kernel. */
   readonly oneAtATime: OneAtATime;
 }): SetupSite {
   const { appHome, env, root, program, oneAtATime } = given;
@@ -72,6 +76,8 @@ export function setupSiteOf(given: {
       await kernel.close();
     }
   };
+  const serversInTurn = (change: () => Promise<void>): Promise<void> =>
+    oneAtATime(() => withKernel((kernel) => inTurn(kernel, OWN_SERVERS, change)));
   return {
     doctor: () =>
       withKernel(async (kernel) => {
@@ -92,19 +98,19 @@ export function setupSiteOf(given: {
       }
     },
     senders: () => withKernel(sendersOf),
-    addSender: ({ name, event, secret }) =>
+    addSender: ({ name, event, secret, replaces }) =>
       oneAtATime(() =>
         withKernel(async (kernel) => {
           const value = secret ?? newSecret();
-          await setSender(kernel, { name, event, secret: value });
+          await setSender(kernel, { name, event, secret: value }, { replaces });
           return { name, event, path: `/hooks/${name}`, value: secret === null ? value : null };
         }),
       ),
     dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
     toolServers: () => toolServersOf(appHome, root),
     addToolServer: ({ name, settings, replaces }) =>
-      oneAtATime(() => setOwnServer(appHome, name, settings, { replaces })),
-    dropToolServer: (name) => oneAtATime(() => dropOwnServer(appHome, name)),
+      serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
+    dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
     contextPolicies: () => withKernel((kernel) => policiesOf(kernel, root)),
   };
 }

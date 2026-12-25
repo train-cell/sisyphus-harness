@@ -444,22 +444,36 @@ type Servers = { [name: string]: object };
 async function ownServers(
   appHome: string,
 ): Promise<{ all: Readonly<Record<string, unknown>>; servers: Servers; before: string | null }> {
-  const bytes = await contentOf(join(appHome, OWN.servers));
+  const bytes = await readFile(join(appHome, OWN.servers)).catch((error: unknown) => {
+    const { code } = error as NodeJS.ErrnoException;
+    if (code === "ENOENT") return null;
+    throw new ServerFile(`it cannot be read, the system says ${code}`);
+  });
   if (bytes === null) return { all: {}, servers: {}, before: null };
   let all: unknown;
   try {
     all = JSON.parse(bytes.toString("utf8"));
   } catch {
-    // intentionally ignored: the line below says it, without a piece of the file in the message
+    // A run reads such a file too (`servers.ts`). Nothing of it is in the message, because it may hold a key.
+    throw new ServerFile(
+      "it has a comment, a comma too many or another thing that plain JSON has not, and writing it would lose that. Change it by hand",
+    );
   }
-  const servers = (all as { mcpServers?: unknown } | null | undefined)?.mcpServers;
-  if (typeof servers !== "object" || servers === null || Array.isArray(servers))
-    throw new Error(`${OWN.servers} in the app home is no JSON with a member mcpServers`);
-  return {
-    all: all as Record<string, unknown>,
-    servers: servers as Servers,
-    before: sha256Of(bytes),
-  };
+  if (!isObject(all)) throw new ServerFile("it is no object");
+  const servers = all.mcpServers ?? {};
+  if (!isObject(servers)) throw new ServerFile("its member mcpServers is no object");
+  return { all, servers: servers as Servers, before: sha256Of(bytes) };
+}
+
+const isObject = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+/** The person's own file is in a state in which a program does not write it. */
+class ServerFile extends Error {
+  readonly code = "ERR_MCP_FILE";
+  constructor(why: string) {
+    super(`${OWN.servers} was not changed: ${why}`);
+  }
 }
 
 async function addServer(

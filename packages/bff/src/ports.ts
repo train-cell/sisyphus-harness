@@ -218,6 +218,8 @@ export interface Site {
     readonly name: string;
     readonly event: string;
     readonly secret: string | null;
+    /** Without it a name that is taken is refused: the secret of the sender with this name would count no more. */
+    readonly replaces: boolean;
   }) => Promise<{
     readonly name: string;
     readonly event: string;

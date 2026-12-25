@@ -35,7 +35,7 @@ nothing: they are kept in the outbox, and the job does what you have written int
     const event = eventName(textOf(given, "event"));
     const isNew = given.options["new-secret"] === true;
     const secret = isNew ? newSecret() : givenSecret(await valueFrom(io, secretOf(name)));
-    const hook = await setSender(kernel, { name, event, secret });
+    const hook = await setSender(kernel, { name, event, secret }, { replaces: true });
     output.result({ ...hook, path: `/hooks/${name}`, ...(isNew ? { value: secret } : {}) }, () =>
       isNew ? secret : look.good(`✓ ${name} may send to /hooks/${name}`),
     );

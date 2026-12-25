@@ -6,8 +6,9 @@ import { randomBytes } from "node:crypto";
 import { roomOf, waitingRows } from "@harness/gateways";
 import type { KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import { inTurn } from "../in-turn.ts";
 import type { KernelDoor } from "../kernel.ts";
-import { readHooks, writeHooks } from "./hooks-file.ts";
+import { HOOKS_FILE, readHooks, writeHooks } from "./hooks-file.ts";
 
 const NAME = /^[a-z][a-z0-9-]{0,39}$/;
 const EVENT = /^[a-z][a-z0-9_]{0,63}$/;
@@ -69,31 +70,48 @@ async function stateOf(
   return { has_secret: is_set, waiting: rows.length };
 }
 
-/** Sets a sender up, or gives the one with this name another event or secret. */
+/** Sets a sender up. With `replaces` the one with this name gets another event and secret, and its old secret counts no more. */
 export async function setSender(
   kernel: Door,
   sender: { readonly name: string; readonly event: string; readonly secret: string },
+  { replaces }: { readonly replaces: boolean },
 ): Promise<Sender> {
   const name = senderName(sender.name);
   const hook = { name, secret: secretOf(name), event: eventName(sender.event) };
   const value = givenSecret(sender.secret);
-  const before = await readHooks(kernel.appHome);
-  // First the secret: a hook without one would refuse its first messages.
-  await (await kernel.owner()).call("trust.secret_set", { name: hook.secret, value });
-  await writeHooks(kernel.appHome, new Map([...before, [name, hook]]));
-  return hook;
+  return inTurn(kernel, HOOKS_FILE, async () => {
+    const before = await readHooks(kernel.appHome);
+    if (before.has(name) && !replaces) throw new SenderExists(`a sender is called ${name} by now`);
+    // First the secret: a hook without one would refuse its first messages.
+    await (await kernel.owner()).call("trust.secret_set", { name: hook.secret, value });
+    await writeHooks(kernel.appHome, new Map([...before, [name, hook]]));
+    return hook;
+  });
 }
 
 /** Takes nothing of this sender any more, from the next message on, and forgets its secret. */
 export async function dropSender(kernel: Door, name: string): Promise<void> {
-  const hooks = new Map(await readHooks(kernel.appHome));
-  const hook = hooks.get(senderName(name));
-  if (hook === undefined) throw new NoSender(`no sender is called ${name}`);
-  hooks.delete(name);
-  await writeHooks(kernel.appHome, hooks);
-  await (await kernel.owner()).call("trust.secret_delete", { name: hook.secret });
+  senderName(name);
+  const read = async () => {
+    const hooks = new Map(await readHooks(kernel.appHome));
+    const hook = hooks.get(name);
+    if (hook === undefined) throw new NoSender(`no sender is called ${name}`);
+    return { hooks, hook };
+  };
+  // A name that nobody has starts no kernel.
+  await read();
+  await inTurn(kernel, HOOKS_FILE, async () => {
+    const { hooks, hook } = await read();
+    hooks.delete(name);
+    await writeHooks(kernel.appHome, hooks);
+    await (await kernel.owner()).call("trust.secret_delete", { name: hook.secret });
+  });
 }
 
 export class NoSender extends Error {
   readonly code = "ERR_NOT_FOUND";
+}
+
+class SenderExists extends Error {
+  readonly code = "ERR_EXISTS";
 }

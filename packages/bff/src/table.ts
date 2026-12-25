@@ -254,7 +254,8 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/runs", "runs", "session", {
     query: ["project_id", "session_id", "origin_id", "open", "limit"],
     scope: "project",
-    answer: "{ runs: RunSummary[] }, the newest first; open=true leaves out what has ended",
+    answer:
+      "RunList: the newest first; open=true leaves out what has ended, has_more says that there are others",
     inPlan: false,
     via: ["run.list"],
   }),
@@ -311,7 +312,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/sessions", "sessions", "session", {
     query: ["project_id", "limit"],
     scope: "project",
-    answer: "Page of Session; project_id and limit narrow it",
+    answer: "SessionList: the last changed first; has_more says that there are others",
     mobile: true,
     needs: ["system"],
     via: ["ledger.session_list"],
@@ -343,7 +344,8 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     body: ["command_id"],
     command: true,
-    answer: "{ run_id }: the run that does it before its next request, or null for the next run",
+    answer:
+      "{ run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more",
     needs: ["system", "talk"],
     via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
@@ -646,7 +648,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/webhooks", "providers", "local", {
     scope: "person",
-    body: ["command_id", "name", "event", "secret"],
+    body: ["command_id", "name", "event", "secret", "replaces"],
     command: true,
     answer: "the sender; value has a secret that was made here, and it is shown this one time",
     needs: ["site"],

@@ -90,9 +90,16 @@ export interface RunView {
   };
 }
 
-/** Runs, the newest first. The goal of each is its beginning. */
+/** Runs, the newest first. The goal of each is its beginning. With `has_more` there are older ones that are not here. */
 export interface RunList {
   readonly runs: readonly MethodResults["run.list"]["runs"][number][];
+  readonly has_more: boolean;
+}
+
+/** Sessions, the last changed first. */
+export interface SessionList {
+  readonly sessions: readonly MethodResults["ledger.session_list"]["sessions"][number][];
+  readonly has_more: boolean;
 }
 
 export interface NewRun {

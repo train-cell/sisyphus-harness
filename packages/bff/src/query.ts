@@ -86,17 +86,21 @@ export const optional = <Name extends string, Value>(
   value === undefined ? {} : ({ [name]: value } as { [Key in Name]?: Value });
 
 /**
- * Asks for the lists of a session that sees only some projects: one question for each of its projects, so that the newest of other
- * projects do not take the places in its list. A session of the whole person asks once.
+ * The newest rows of the projects that a session sees: one question for each of its projects, so that the newest of other projects do not
+ * take the places in its list. A session of the whole person asks once. The kernel has no cursor for these lists, so each question asks for
+ * one row more than is shown, and the answer says when something was left out.
  */
-export async function ofEachProject<T>(
-  grant: Grant,
-  project: string | undefined,
-  ask: (project: string | undefined) => Promise<readonly T[]>,
-): Promise<T[]> {
+export async function newestOf<T>(
+  asked: { readonly grant: Grant; readonly project: string | undefined; readonly limit: number },
+  timeOf: (row: T) => string,
+  ask: (project: string | undefined, limit: number) => Promise<readonly T[]>,
+): Promise<{ shown: T[]; has_more: boolean }> {
+  const { grant, project, limit } = asked;
   const projects =
     grant.projects === null
       ? [project]
       : [...grant.projects].filter((one) => project === undefined || one === project);
-  return (await Promise.all(projects.map(ask))).flat();
+  const found = (await Promise.all(projects.map((one) => ask(one, limit + 1)))).flat();
+  found.sort((a, b) => Date.parse(timeOf(b)) - Date.parse(timeOf(a)));
+  return { shown: found.slice(0, limit), has_more: found.length > limit };
 }

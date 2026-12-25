@@ -49,6 +49,7 @@ export function setupRoutes(app: App, server: Server): void {
     const event = textIn(input.fields, "event", LONGEST_NAME);
     const isGiven = input.fields.secret !== undefined;
     const secret = isGiven ? textIn(input.fields, "secret", LONGEST_SECRET) : null;
+    const replaces = boolOptionalIn(input.fields, "replaces") ?? false;
     const add = of(server, "addSender");
     const secret_sha256 =
       secret === null ? null : createHash("sha256").update(secret).digest("hex");
@@ -56,9 +57,9 @@ export function setupRoutes(app: App, server: Server): void {
     const made = await server.commands.once(
       session,
       input.commandId,
-      { act: "sender-add", name, event, secret_sha256 },
+      { act: "sender-add", name, event, secret_sha256, replaces },
       "stays",
-      () => add({ name, event, secret }),
+      () => add({ name, event, secret, replaces }),
     );
     return answer(c, made, 201);
   });

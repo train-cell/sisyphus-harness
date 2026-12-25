@@ -114,6 +114,26 @@ describe("the list of runs", () => {
     expect(await ids(await Browser.signIn(server, others))).toEqual([]);
   });
 
+  it("says when there are more than it shows, for one project, for several and for the whole person", async () => {
+    for (const at of [1, 2, 3])
+      await lab.run(`run-list-more-${at}`, at === 2 ? "more-b" : "more-a");
+    const server = await withPort();
+    const several = await Browser.signIn(server, { projects: new Set(["more-a", "more-b"]) });
+    const person = await Browser.signIn(server);
+    type Page = { has_more: boolean; runs?: unknown[]; sessions?: unknown[] };
+    for (const list of ["/runs", "/sessions"]) {
+      const page = async (browser: Browser, words: string) => {
+        const { has_more, runs, sessions } = await browser.read<Page>(`${list}?${words}`);
+        return [has_more, (runs ?? sessions)?.length];
+      };
+      expect(await page(several, "limit=2"), list).toEqual([true, 2]);
+      expect(await page(several, "limit=3"), list).toEqual([false, 3]);
+      expect(await page(several, "limit=1&project_id=more-a"), list).toEqual([true, 1]);
+      expect(await page(several, "limit=1&project_id=more-b"), list).toEqual([false, 1]);
+      expect(await page(person, "limit=1"), list).toEqual([true, 1]);
+    }
+  });
+
   it("refuses a word that the contract does not have", async () => {
     const browser = await Browser.signIn(await withPort());
     for (const words of ["origin_id=nobody", "open=yes", "open=false", "limit=0", "limit=201"]) {
