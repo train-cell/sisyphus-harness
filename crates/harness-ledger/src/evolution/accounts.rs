@@ -415,10 +415,12 @@ fn month_on(connection: &Connection, window: Window) -> Result<Month> {
     })
 }
 
-/// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone.
+/// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone. A case
+/// whose name does not read any more is taken for one of its own: one damaged record holds up nobody else.
 fn saved_in(connection: &Connection, window: Window) -> Result<Spent> {
     let mut statement = connection.prepare_cached(
-        "SELECT r.candidate_id, c.cluster_id FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
+        "SELECT r.candidate_id, CASE typeof(c.cluster_id) WHEN 'text' THEN c.cluster_id ELSE r.candidate_id END
+         FROM rollouts r JOIN evolution_candidates c USING (candidate_id)
          JOIN evolution_economics e USING (candidate_id) WHERE r.canary_at IS NOT NULL AND e.exempt_reason IS NULL ORDER BY r.candidate_id",
     )?;
     let rows = statement.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?;
