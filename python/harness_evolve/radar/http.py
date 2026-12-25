@@ -101,7 +101,8 @@ def _connect(connection: http.client.HTTPConnection, ends: float) -> None:
     def connect() -> None:
         try:
             connection.connect()
-        except (OSError, http.client.HTTPException) as problem:
+        except (OSError, http.client.HTTPException, ValueError) as problem:
+            # Whoever waits raises it again. Here nobody would hear of it.
             problems.append(problem)
         if is_late.is_set():
             connection.close()

@@ -7,7 +7,7 @@ from __future__ import annotations
 import socket
 import threading
 import time
-from typing import Any, NoReturn
+from typing import Any
 
 import pytest
 from harness_evolve.errors import EvolveFailure
@@ -187,25 +187,28 @@ def test_a_name_that_nobody_answers_for_is_given_up_at_the_deadline(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     """stands in: the lookup of names of the system, which has no timeout and which no test can make
-    slow. Everything else is the real reader."""
-    has_answer = threading.Event()
+    slow. It waits for the test and then does its work. Everything else is the real reader."""
+    has_answer, really = threading.Event(), socket.getaddrinfo
 
-    def lookup(*_: Any, **__: Any) -> NoReturn:
-        has_answer.wait(30)
-        raise socket.gaierror("nobody knows this name")
+    def lookup(*words: Any, **more: Any) -> Any:
+        has_answer.wait(60)
+        return really(*words, **more)
 
-    with FeedSite() as site:
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
         monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        policy = HostPolicy(("http",), frozenset({"127.0.0.1"}), port)
+        slow = Feed("test", "Test", f"http://127.0.0.1:{port}/atom.xml", "atom", "test")
         with pytest.raises(EvolveFailure) as refused:
-            read_feed(
-                feed(site, "/atom.xml", "atom"),
-                NetworkTransport(),
-                site.policy,
-                deadline_s=SHORT_DEADLINE_S,
-            )
-        has_answer.set()
+            read_feed(slow, NetworkTransport(), policy, deadline_s=SHORT_DEADLINE_S)
         assert refused.value.code == "ERR_FEED_TIMEOUT"
-        assert site.paths() == []
+        # The answer comes after all. Nobody asks for the page any more, and nothing stays open.
+        has_answer.set()
+        server.settimeout(30)
+        late, _ = server.accept()
+        with late:
+            late.settimeout(30)
+            assert late.recv(1) == b""
 
 
 def test_a_mark_of_another_form_is_not_kept_and_not_sent() -> None:
