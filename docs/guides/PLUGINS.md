@@ -133,6 +133,13 @@ A yes that the owner has taken back is taken back for that hook only: a hook in 
 part is put away by the `hook_id` in its `hook.json`. A run that is open keeps the version it began with, but the next hook call finds its yes
 gone, so the hook does not run for that call. The terminal counts the live hooks as the `hooks` command does.
 
+## A cron blueprint that the store has live
+
+A live part of kind `cron_blueprint` is copied, whole, into a folder under `blueprints-live` in the home (the same way as a hook). The cron
+service lists it as an offer, beside your jobs: "offered, not registered". An offer registers no job and runs nothing. Only your own yes, given
+through the cron service's `save`, makes a job of it. `plugin off ID` takes the offer away from the list. The list does not show the offers yet:
+no command calls it (see "What does not work yet").
+
 ## The tools of a tool pack
 
 A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
@@ -244,6 +251,7 @@ it goes off ends at once with the words "this part is put away".
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
 | Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
+| A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet | M5.1 §12, step 4 |
 | Plugins of strangers from a command, and bundles | Only the functions above | M8.6 |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |
