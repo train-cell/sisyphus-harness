@@ -2,17 +2,15 @@
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
-import { KernelRunStore, runTask } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   kernelBinary,
   killKernel,
   removeHomes,
 } from "../../protocol/test/client/support/real-kernel.ts";
-import { FolderHost } from "../../runtime/test/support/folder-host.ts";
 import { type KernelHome, kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, replay, says, text } from "../../runtime/test/support/replay.ts";
-import { allowAll, passes } from "../../runtime/test/support/task.ts";
+import { Place } from "../../runtime/test/support/task.ts";
 import { type Around, cli } from "./support/terminal.ts";
 
 let at: KernelHome;
@@ -54,21 +52,17 @@ async function asks(runId: string, shell: string) {
 }
 
 async function toEnd(runId: string) {
-  const { contract, grant } = await submit(at.system, runId, { project: project() });
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
+  const check = { check_id: "a", kind: "command", description: "a", required: true } as const;
+  const { grant } = await submit(at.system, runId, {
+    project: project(),
+    acceptance_checks: [{ ...check, target: "cat a.txt" }],
+  });
   const { adapter } = await replay("openai", [
     says(text("Έτοιμο: \u001b[31mthe note"), text(" is fixed.")),
   ]);
-  const { receipt } = await runTask(contract, {
-    provider: adapter,
-    modelId: "replay-model",
-    systemPrompt: "x",
-    host: new FolderHost(root, join(root, "log.txt")),
-    gate: allowAll,
-    checks: passes,
-    store,
-  });
-  await store.close();
+  const place = await Place.hold(at, grant);
+  const { receipt } = await place.run(adapter);
+  await place.close();
   return receipt;
 }
 

@@ -15,7 +15,6 @@ import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
-from typing import Any
 
 import pytest
 from harness_voice import programs
@@ -61,6 +60,7 @@ def test_a_program_cannot_reach_the_network(desk: Desk) -> None:
 
 def test_without_a_wall_no_program_starts(desk: Desk, monkeypatch: pytest.MonkeyPatch) -> None:
     worker = desk.with_ear()
+    # stands in: a computer that has neither sandbox-exec nor bubblewrap.
     monkeypatch.setattr("harness_voice.wall.SANDBOX_EXEC", Path("/nowhere"))
     monkeypatch.setattr("harness_voice.wall.BWRAP_IN", "/nowhere")
     error = ask(worker, "hear", data=as_text(tone()))["error"]
@@ -146,6 +146,8 @@ def test_a_full_disk_leaves_no_sound(desk: Desk, monkeypatch: pytest.MonkeyPatch
         original(self, data[: len(data) // 2])
         raise OSError(errno.ENOSPC, "No space left on device", str(self))
 
+    # stands in: a full disk, which a test cannot make without the rights of an administrator. The
+    # program after it is never reached.
     monkeypatch.setattr(Path, "write_bytes", full)
     monkeypatch.setattr("harness_voice.convert.ffmpeg", lambda: "/usr/bin/ffmpeg")
     error = ask(worker, "hear", data=as_text(ogg(5)))["error"]
@@ -159,22 +161,22 @@ def test_a_full_disk_leaves_no_sound(desk: Desk, monkeypatch: pytest.MonkeyPatch
 def test_ffmpeg_reads_one_file_of_one_kind_with_limits(
     desk: Desk, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[list[str], dict[str, Any]]] = []
-
-    def run(command: list[str], folder: Path, seconds: float, **more: Any) -> programs.Ran:
-        seen.append((command, more))
-        return programs.Ran(1, "")
-
-    monkeypatch.setattr("harness_voice.convert.programs.run", run)
-    monkeypatch.setattr("harness_voice.convert.ffmpeg", lambda: "/usr/bin/ffmpeg")
-    ask(desk.with_ear(), "hear", data=as_text(ogg(5)))
-    (command, more), *_ = seen
+    # stands in: ffmpeg, with a program that keeps the words that it was started with.
+    monkeypatch.setattr("harness_voice.convert.ffmpeg", lambda: STAND_IN)
+    error = ask(desk.with_ear(code=1), "hear", data=as_text(ogg(5)))["error"]
+    assert (error["code"], error["detail"]) == ("ERR_VOICE_FILE", "ffmpeg: exit code 1")
+    command = [STAND_IN, *desk.called["words"]]
     at = command.index("-i")
     option = dict(itertools.pairwise(command[: at + 1]))
     assert (option["-protocol_whitelist"], option["-f"]) == ("file", "ogg")
     assert option["-codec_whitelist"] == "opus,libopus"
     assert command[at + 1].startswith("/")
-    assert (int(option["-max_alloc"]) <= 64 << 20, more["memory"] <= 1 << 30) == (True, True)
+    assert int(option["-max_alloc"]) <= 64 << 20
+    # It also gets no more memory than that, whatever the file makes it ask for.
+    greedy = desk.with_ear(eat=1 << 30, sleep=600)
+    error = ask(greedy, "hear", data=as_text(ogg(5)))["error"]
+    assert error["code"] == "ERR_VOICE_FILE"
+    assert sys.platform != "darwin" or error["detail"] == "ffmpeg: it took too much memory"
 
 
 @pytest.mark.skipif(ffmpeg() is None, reason="ffmpeg is not on this machine")

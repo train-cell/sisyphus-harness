@@ -509,6 +509,7 @@ fn the_judges_take_no_program_from_a_project() {
     assert!(!mark.exists());
 }
 
+/// stands in: a program of a stranger that has the name of ours. It only says that somebody has started it.
 fn fake_node(folder: &Path, mark: &Path) {
     use std::os::unix::fs::PermissionsExt;
     std::fs::create_dir_all(folder).unwrap();

@@ -111,6 +111,7 @@ def test_a_sound_that_cannot_be_removed_is_said_and_goes_at_the_next_start(
         raise PermissionError(1, "no")
 
     with monkeypatch.context() as patch:
+        # stands in: a disk that does not let go of a file for one moment
         patch.setattr("os.unlink", refuse)
         error = ask(worker, "hear", data=as_text(tone()))["error"]
     assert (error["code"], error["detail"]) == ("ERR_VOICE_KEPT", "PermissionError")
@@ -242,6 +243,7 @@ def test_a_line_that_is_too_long_gets_one_answer(
 ) -> None:
     monkeypatch.setattr("harness_voice.worker.LINE", 100)
     lines = [json.dumps({"id": "1", "op": "hear", "data": "A" * 950}), '{"id": "2", "op": "x"}']
+    # stands in: the input of a program of its own, so that its signals can be looked at from here.
     monkeypatch.setattr("sys.stdin", io.StringIO("\n".join(lines)))
     before = [signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)]
     assert main(["--app-home", str(desk.home)]) == 0

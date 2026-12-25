@@ -1054,6 +1054,23 @@
           },
           "hops": {
             "t": "int"
+          },
+          "before": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "path": {
+                    "t": "str"
+                  },
+                  "text": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
           }
         }
       },

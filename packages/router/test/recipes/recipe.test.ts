@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { cook, type Recipe, retiresBecause } from "../../src/recipes/recipe.ts";
 
 type State = { readonly n: number };
+// stands in: one of the recipes, the smallest that can go wrong at each step. The ones of the product have tests of their own.
 const recipe = (
   more: Partial<Recipe<number, State, number>> = {},
 ): Recipe<number, State, number> => ({

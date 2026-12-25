@@ -61,8 +61,11 @@ const tone = (): Uint8Array => {
 describe("a voice note", () => {
   it("is asked for in writing while the flag is off, and no program starts", async () => {
     const voice = new Voice({ program: start(["/nowhere/at/all"]), flags: VoiceFlags.allOff() });
-    const answer = await voice.hear(new Uint8Array(3), true);
-    expect(answer).toMatchObject({ kind: "write", code: "ERR_VOICE_OFF" });
+    // From a messenger, and from the computer itself.
+    for (const fromChannel of [true, false]) {
+      const answer = await voice.hear(new Uint8Array(3), fromChannel);
+      expect(answer).toMatchObject({ kind: "write", code: "ERR_VOICE_OFF" });
+    }
     expect(await voice.reply("Έτοιμο", "audio", true)).toEqual({ text: "Έτοιμο" });
   });
 

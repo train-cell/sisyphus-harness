@@ -8,6 +8,7 @@ export interface FakeHome {
   readonly fake: FakeKernel;
 }
 
+/** stands in: a kernel that breaks its own protocol, as `startFakeKernel` says. */
 export async function fakeHome(script: Script = "plain", custom?: Custom): Promise<FakeHome> {
   const home = await makeHome();
   await prepareTokens(home);

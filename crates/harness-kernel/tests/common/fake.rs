@@ -11,7 +11,8 @@ use std::path::Path;
 
 use super::Home;
 
-/// The fake holder. Dropping it releases the lock and stops answering.
+/// stands in: a kernel of another protocol major, which nobody has built yet. The lock and the socket are real.
+/// Dropping it releases the lock and stops answering.
 pub struct FakeHolder {
     _lock: Flock<File>,
 }

@@ -83,6 +83,7 @@ export async function replay(
   const running = await startReplayServer(cassetteOf(turns), server);
   open.push(running);
   const bodies: string[] = [];
+  // watches: what is sent to the server over the real connection.
   const watched: FetchFunction = (input, init) => {
     if (typeof init?.body === "string") bodies.push(init.body);
     return (options.fetch ?? fetch)(input, init);
@@ -97,6 +98,7 @@ export async function closeReplays(): Promise<void> {
   for (const server of open.splice(0)) await server.close();
 }
 
+// stands in: the budget of a run, which says yes here, for tests of one request without a run.
 export function request(content: string, extra: Partial<ModelRequest> = {}): ModelRequest {
   const messages: Message[] = [{ role: "user", content, timestamp: 1 }];
   return {

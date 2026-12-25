@@ -61,6 +61,7 @@ const call = (id: string, name: string) => ({
 /** Plays the answers against one tool "good", and returns what ran, the events and the messages. */
 async function play(answers: AssistantMessage[], config: Partial<AgentLoopConfig>) {
   const ran: string[] = [];
+  // stands in: any tool, for the loop of the library that is tested here without ours.
   const good: AgentTool = {
     name: "good",
     label: "good",

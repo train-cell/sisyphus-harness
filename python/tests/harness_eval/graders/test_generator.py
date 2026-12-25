@@ -82,6 +82,7 @@ def batch(tmp_path_factory: pytest.TempPathFactory) -> Batch:
         return trials
 
     with pytest.MonkeyPatch.context() as patch:
+        # watches: what the real self-test says about each task
         patch.setattr(gen, "self_test", kept)
         ids = gen.generate(folder / "app", seed, "private", 6)
     return Batch(folder / "app", ids, seed, trials)
@@ -123,6 +124,7 @@ def test_a_batch_with_a_task_that_fails_its_self_test_is_not_written(
     trials = [*batch.trials]
     failed = trials[-1].record.model_copy(update={"passed": False})
     trials[-1] = replace(trials[-1], record=failed)
+    # stands in: a generated task that fails, because the generator makes only sound ones today
     monkeypatch.setattr(gen, "self_test", lambda _: trials)
     with pytest.raises(gen.GenerateError, match="ERR_GENERATOR_SELF_TEST: 1 generated task"):
         gen.generate(tmp_path / "app", batch.seed, "private", 6)

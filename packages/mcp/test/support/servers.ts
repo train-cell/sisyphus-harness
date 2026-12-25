@@ -24,7 +24,9 @@ import { McpServers, type McpServersOptions } from "../../src/servers.ts";
 import type { HttpSettings, ProgramSettings, ServerSettings } from "../../src/settings.ts";
 import type { Behavior } from "../stand-ins/behavior.ts";
 
-const PROGRAM = fileURLToPath(new URL("../stand-ins/server.ts", import.meta.url));
+const PROGRAM = new URL("../stand-ins/server.ts", import.meta.url).href;
+/** The kernel asks about each command that names a place outside of the project, whatever the owner has allowed. So it lies inside. */
+const INSIDE = "server.mjs";
 const HTTP_PROGRAM = fileURLToPath(new URL("../stand-ins/http-server.ts", import.meta.url));
 
 export interface StandIn<S extends ServerSettings = ServerSettings> {
@@ -44,10 +46,13 @@ export interface Entry {
 }
 
 const folders: string[] = [];
+/** What each program does, by the name that its file has in the project. */
+const behaviors = new Map<string, string>();
 const children: ChildProcess[] = [];
 const open: McpServers[] = [];
 
-function folder(): string {
+/** A new folder, which goes away with the servers. */
+export function folder(): string {
   const made = realpathSync(mkdtempSync(join(tmpdir(), "mcp-")));
   folders.push(made);
   return made;
@@ -60,8 +65,9 @@ export async function closeServers(): Promise<void> {
     child.stdin?.end();
     if (child.exitCode === null && child.signalCode === null) await once(child, "exit");
   }
+  behaviors.clear();
   for (const made of folders.splice(0)) rmSync(made, { recursive: true, force: true });
-  removeFolders();
+  await removeFolders();
 }
 
 function prepare(behavior: Partial<Behavior>) {
@@ -87,17 +93,31 @@ export function program(
   extra: Partial<ProgramSettings> = {},
 ): StandIn<ProgramSettings> {
   const { file, log, notes } = prepare(behavior);
+  const name = `behavior-${behaviors.size + 1}.json`;
+  behaviors.set(name, file);
   return {
     settings: {
       kind: "stdio",
       name: "demo",
       command: process.execPath,
-      args: [PROGRAM, file],
+      args: [INSIDE, name],
       ...extra,
     },
     log,
     notes,
   };
+}
+
+/** Puts the programs of these servers into the project of a run, where their commands look for them. */
+export function bring(root: string, settings: readonly ServerSettings[]): void {
+  for (const one of settings) {
+    if (one.kind !== "stdio") continue;
+    const [, name = ""] = one.args ?? [];
+    const file = behaviors.get(name);
+    if (file === undefined) continue;
+    writeFileSync(join(root, INSIDE), `import ${JSON.stringify(PROGRAM)};\n`);
+    writeFileSync(join(root, name), readFileSync(file));
+  }
 }
 
 export async function overHttp(
@@ -121,35 +141,51 @@ export interface McpWorld extends World {
   readonly servers: McpServers;
 }
 
+/** stands in: a person who says yes to everything. */
 export const saysYes: Approver = { ask: async () => ({ yes: true }) };
 
-/** A run with these servers. The kernel allows everything, unless the test says something else. */
+/** The command that starts a program, as the kernel is asked about it. */
+export const argvOf = ({ command, args = [] }: ProgramSettings): string[] => [command, ...args];
+
+/**
+ * A run with these servers under the real kernel. The owner has a rule that allows the calls of each program, unless the test wants none.
+ * About a server at an address the kernel always asks.
+ */
 export async function withServers(
   settings: readonly ServerSettings[],
   options: WorldOptions & {
     readonly begin?: boolean;
     /** Nobody is there who could say yes to a start. */
     readonly nobody?: boolean;
+    /** The owner has written nothing about these programs. */
+    readonly hasNoRules?: boolean;
   } & Partial<Pick<McpServersOptions, "fetch">> = {},
 ): Promise<McpWorld> {
-  const { begin = true, nobody = false, fetch, ...rest } = options;
+  const { begin = true, nobody = false, hasNoRules = false, fetch, ...rest } = options;
+  // A program never starts without a person, so in most tests there is one.
+  const approver = nobody ? {} : { approver: rest.approver ?? saysYes };
   const made: McpServers[] = [];
   const at = await world({
     ...rest,
-    fill: async ({ registry, kernel, contract }) => {
+    ...approver,
+    fill: async ({ registry, kernel, contract, rules }) => {
+      bring(contract.project.root, settings);
+      for (const one of settings) {
+        if (one.kind === "stdio" && !hasNoRules) rules.command("allow", argvOf(one));
+      }
       const servers = new McpServers({
         servers: settings,
         contract,
         kernel,
         registry,
         homes: folder(),
-        // A program never starts without a person, so in most tests there is one.
-        ...(nobody ? {} : { approver: rest.approver ?? saysYes }),
+        ...approver,
         ...(fetch === undefined ? {} : { fetch }),
       });
       open.push(servers);
       made.push(servers);
       if (begin) await servers.start(new AbortController().signal);
+      return undefined;
     },
   });
   const [servers] = made;

@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import os
+import signal
+import subprocess
 import sys
 import time
 from pathlib import Path
@@ -11,11 +13,10 @@ from typing import Any
 import pytest
 from harness_eval.arena import bounded
 from harness_eval.arena.bounded import RunResult, run_bounded
-from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.processes import Identity
-from harness_eval.arena.streams import Stream
-from tests.harness_eval.arena.arena_kit import alive
+from tests.harness_eval.arena.arena_kit import Disk, Tools, alive, wait_for
 
 CHILD = (
     "import signal, subprocess, sys, time, pathlib\n"
@@ -41,6 +42,28 @@ def go(tmp_path: Path, code: str, **more: Any) -> RunResult:
         "mark": mark,
     }
     return run_bounded([sys.executable, "-c", code], **(options | more))
+
+
+# The same as a program of its own, for what would hit pytest too:
+# a signal, or a limit of the system.
+RUNNER = """
+import resource, sys
+from pathlib import Path
+from tests.harness_eval.arena.test_arena_bounded import go
+size = int(sys.argv[3])
+if size:
+    resource.setrlimit(resource.RLIMIT_FSIZE, (size, resource.getrlimit(resource.RLIMIT_FSIZE)[1]))
+sys.stdout.buffer.write(go(Path(sys.argv[1]), sys.argv[2]).stdout)
+"""
+
+
+def runner(tmp_path: Path, code: str, *, largest_file: int = 0) -> subprocess.Popen[bytes]:
+    return subprocess.Popen(
+        [sys.executable, "-c", RUNNER, str(tmp_path), code, str(largest_file)],
+        cwd=Path(__file__).parents[3],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    )
 
 
 def child_pid(tmp_path: Path) -> int:
@@ -160,10 +183,10 @@ def test_a_flood_is_stopped_at_the_limit_on_both_outputs(tmp_path: Path, stream:
 def test_too_much_output_of_a_program_that_ended_first_counts_too(
     tmp_path: Path, stream: str, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # The loop never looks, as with a program that writes and ends between two looks.
-    monkeypatch.setattr(bounded, "_watch", lambda proc, *a, **k: proc.wait() and None)
+    # The program writes and ends between two looks, because there is more time between them.
+    monkeypatch.setattr(bounded, "POLL_S", 4.0)
 
-    result = go(tmp_path, f"import sys\nsys.{stream}.write('x' * 70000)")
+    result = go(tmp_path, f"import sys, time\ntime.sleep(0.7)\nsys.{stream}.write('x' * 70000)")
 
     assert result.exit_code == 0
     assert result.output_exceeded
@@ -224,17 +247,17 @@ def test_the_identity_is_told_at_once(tmp_path: Path) -> None:
 
 @pytest.mark.parametrize("own", [False, True])
 def test_an_error_of_the_runner_leaves_no_program_behind(tmp_path: Path, own: bool) -> None:
-    def interrupt(proc: Any, *args: Any, **more: Any) -> None:
-        while not (tmp_path / "child.pid").exists():
-            time.sleep(0.02)
-        time.sleep(0.2)
-        raise KeyboardInterrupt
+    # Somebody presses Ctrl-C while the program works.
+    ours = runner(tmp_path, CHILD.format(own=own) + "time.sleep(60)")
+    wait_for((tmp_path / "child.pid").exists, "the child of the program")
+    wait_for(lambda: bool((tmp_path / "child.pid").read_text(encoding="ascii")), "its number")
+    time.sleep(0.5)
 
-    with pytest.MonkeyPatch.context() as patch:
-        patch.setattr(bounded, "_watch", interrupt)
-        with pytest.raises(KeyboardInterrupt):
-            go(tmp_path, CHILD.format(own=own) + "time.sleep(60)")
+    ours.send_signal(signal.SIGINT)
+    _, said = ours.communicate(timeout=60)
 
+    assert ours.returncode == -signal.SIGINT
+    assert b"KeyboardInterrupt" in said
     assert not alive(child_pid(tmp_path))
 
 
@@ -252,11 +275,12 @@ def test_a_disk_that_fills_up_stops_the_program(
 def test_the_room_that_comes_back_with_the_end_of_a_program_is_measured(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    free = iter([100, 700])
-    monkeypatch.setattr(bounded, "free_bytes", lambda _: next(free, 700))
-    monkeypatch.setattr(bounded, "disk_is_low", lambda _: True)
+    # As long as the program lives, the disk is full.
+    told: list[Identity] = []
+    Disk(monkeypatch, lambda _: 100 if told and alive(told[0].group) else 700)
+    monkeypatch.setattr(bounded, "MIN_FREE_BYTES", 500)
 
-    result = go(tmp_path, "import time\ntime.sleep(60)")
+    result = go(tmp_path, "import time\ntime.sleep(60)", on_start=told.append)
 
     # Files that were removed while they were still open.
     assert (result.disk_low, result.disk_freed) == (True, 600)
@@ -268,26 +292,30 @@ def test_a_program_that_ends_has_given_no_room_back(tmp_path: Path) -> None:
     assert (result.disk_low, result.disk_freed) == (False, 0)
 
 
+def open_files() -> set[str]:
+    return {entry.name for entry in Path("/dev/fd").iterdir()}
+
+
 def test_no_pipe_stays_open_when_the_list_of_processes_fails_at_the_end(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    opened: list[Stream] = []
-    real = Stream
+    tools = Tools(monkeypatch, tmp_path / "tools")
+    monkeypatch.setattr(bounded, "SAMPLE_S", 0.01)
+    monkeypatch.setattr(bounded, "TABLE_WAIT_S", 0.0)
+    # A child that left the group has both outputs, so nothing but us closes the pipes.
+    child = CHILD.format(own=True).replace(" stdout=subprocess.PIPE)", ")")
+    code = child.replace("child.stdout.readline()\n", "") + "time.sleep(60)"
 
-    def keep(*args: Any) -> Stream:
-        opened.append(real(*args))
-        return opened[-1]
+    def lose(who: Identity) -> None:
+        wait_for((tmp_path / "child.pid").exists, "the child")
+        tools.broken_while("ps", "true")
 
-    def fail(*args: Any) -> None:
-        raise ArenaError("ERR_PROCESS_TABLE", "no list")
+    before = open_files()
+    with pytest.raises(ArenaError, match=NO_PROCESS_TABLE) as lost:
+        go(tmp_path, code, on_start=lose)
 
-    monkeypatch.setattr(bounded, "Stream", keep)
-    monkeypatch.setattr(bounded, "_watch", fail)
-    monkeypatch.setattr(bounded, "_stop_family", fail)
-
-    # It runs on for a moment, so nothing but us closes the pipes.
-    with pytest.raises(ArenaError, match="no list"):
-        go(tmp_path, "import time\ntime.sleep(3)")
-
-    assert len(opened) == 2
-    assert all(stream.ended(0) for stream in opened)
+    assert open_files() == before
+    # The error still holds everything that was open when it came.
+    assert lost.tb is not None
+    # The system can say without `ps` who the children were.
+    assert not alive(child_pid(tmp_path))

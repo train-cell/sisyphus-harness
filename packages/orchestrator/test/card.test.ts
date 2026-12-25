@@ -1,10 +1,10 @@
 /** Parts of a task and their places: two that share one never work at the same time (plan §8.3, H4). */
-import { mkdir, mkdtemp, realpath, rm, symlink, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, realpath, rm, stat, symlink, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { inOrder, MOST_CARDS, type NewCard } from "../src/board/card.ts";
-import { mustBeNoLink, outside, placeIn, sharedPlace } from "../src/board/scope.ts";
+import { asOnDisk, mustBeNoLink, outside, placeIn, sharedPlace } from "../src/board/scope.ts";
 
 const card = (id: string, scope: string[], after: string[] = []): NewCard => ({
   ...{ id, scope, after },
@@ -51,6 +51,27 @@ describe("places", () => {
     expect(placeIn("Έργο/β")).toBe("Έργο/β");
     for (const wrong of ["", " ", "/etc", "../x", "a/../b", "a//b", "./"])
       expect(() => placeIn(wrong), wrong).toThrow(/is no place in the project/);
+  });
+
+  it("get the spelling of the disk, where the disk knows them by another one too", async () => {
+    const root = await realpath(await mkdtemp(join(tmpdir(), "έργο-")));
+    try {
+      await mkdir(join(root, "Μέρη"));
+      await writeFile(join(root, "Μέρη", "Readme.md"), "");
+      // Some disks tell `A` from `a`. There another spelling is another file.
+      const isOne = await stat(join(root, "μέρη")).then(
+        () => true,
+        () => false,
+      );
+      for (const typed of ["Μέρη/Readme.md", "μέρη/README.MD", "ΜΈΡΗ/readme.md"])
+        expect(await asOnDisk(root, typed)).toBe(isOne ? "Μέρη/Readme.md" : typed);
+      expect(await asOnDisk(root, "μέρη/New/A.ts")).toBe(isOne ? "Μέρη/New/A.ts" : "μέρη/New/A.ts");
+      expect(await asOnDisk(root, "New/μέρη")).toBe("New/μέρη");
+      expect(await asOnDisk(root, "Μέρη/Readme.md/x")).toBe("Μέρη/Readme.md/x");
+      expect(await asOnDisk(root, ".")).toBe(".");
+    } finally {
+      await rm(root, { recursive: true });
+    }
   });
 
   it("go through no link", async () => {

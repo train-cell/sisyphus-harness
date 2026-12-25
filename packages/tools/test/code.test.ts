@@ -1,10 +1,26 @@
 /** Code Mode: only the given tools, every call checked, and limits for time, memory, output and calls (plan §7.4). */
+import { existsSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
-import { ToolError } from "../src/errors.ts";
-import { ALLOWS, denies, read, removeFolders, toolOf, world } from "./support/world.ts";
+import { read, removeFolders, toolOf, world } from "./support/world.ts";
 
 afterEach(removeFolders);
 const script = (text: string) => ({ script: text });
+/** A command that says who it is and then only waits. */
+const SLEEPS =
+  "open(F, '>', 'began.new'); print F $$; close F; rename 'began.new', 'began'; sleep 60;";
+
+async function comes(root: string, name: string): Promise<void> {
+  while (!existsSync(join(root, name))) await new Promise((done) => setTimeout(done, 10));
+}
+
+/** The program of the command has really ended. */
+async function isGone(root: string): Promise<void> {
+  const pid = Number(read(root, "began"));
+  expect(pid).toBeGreaterThan(1);
+  // The signal 0 only asks.
+  expect(() => process.kill(pid, 0)).toThrow("ESRCH");
+}
 
 describe("a script", () => {
   it("calls tools, filters, and only what it returns comes back", async () => {
@@ -20,7 +36,7 @@ describe("a script", () => {
       `),
     );
     expect(done).toEqual({ ok: true, text: '["a.md","b.md"]', effect: "done" });
-    expect(events("inside_result").map(({ tool, ok }) => [tool, ok])).toEqual([
+    expect((await events("inside_result")).map(({ tool, ok }) => [tool, ok])).toEqual([
       ["read", true],
       ["read", true],
       ["read", true],
@@ -28,7 +44,7 @@ describe("a script", () => {
   });
 
   it("changes files through the same tools, one after the other, and each change is in the record", async () => {
-    const { call, root, store, events } = await world({ files: { "a.txt": "1\n" } });
+    const { call, root, effects, events } = await world({ files: { "a.txt": "1\n" } });
     const done = await call(
       "code",
       script(`
@@ -40,14 +56,13 @@ describe("a script", () => {
     );
     expect(done.ok).toBe(true);
     expect([read(root, "a.txt"), read(root, "νέο2")]).toEqual(["δύο\n", "x2"]);
-    const effects = [...store.effects.values()];
-    expect(effects.map(({ kind, target, state }) => [kind, target, state])).toEqual([
+    expect((await effects()).map(({ kind, target, state }) => [kind, target, state])).toEqual([
       ["file_write", "νέο1", "confirmed"],
       ["file_write", "νέο2", "confirmed"],
       ["file_write", "νέο3", "confirmed"],
       ["file_write", "a.txt", "confirmed"],
     ]);
-    expect(events("inside_call")[0]).toMatchObject({
+    expect((await events("inside_call"))[0]).toMatchObject({
       parent: "call-1",
       inside: 2,
       tool: "write",
@@ -57,20 +72,19 @@ describe("a script", () => {
   });
 
   it("gets the result of a command as data, also when the command failed", async () => {
-    const { call, kernel } = await world();
-    kernel.onCommand = async () => kernel.end({ out: "a\nb\n", err: "όχι", code: 2 });
+    const { call } = await world();
     const done = await call(
       "code",
       script(
-        'const r = await tools.bash({command: "x"}); return [r.code, r.stdout.length, r.stderr, r.end]',
+        'const r = await tools.bash({command: "echo a; echo b; printf όχι >&2; false"}); return [r.code, r.stdout.length, r.stderr, r.end]',
       ),
     );
-    expect(done.text).toBe('[2,4,"όχι","exited"]');
+    expect(done.text).toBe('[1,4,"όχι","exited"]');
   });
 
   it("hears a refusal as an error with a code, and can go on", async () => {
-    const { call, kernel, events, root } = await world({ files: { "a.txt": "x" } });
-    kernel.rule = ({ permission }) => (permission === "fs_write" ? denies() : ALLOWS);
+    const contract = { editable_scope: ["src"] };
+    const { call, events, root } = await world({ files: { "a.txt": "x" }, contract });
     const done = await call(
       "code",
       script(`
@@ -92,7 +106,7 @@ describe("a script", () => {
       "ERR_TOOL_ARGUMENTS",
       "x",
     ]);
-    expect(events("inside_result").map(({ code }) => code)).toEqual([
+    expect((await events("inside_result")).map(({ code }) => code)).toEqual([
       "ERR_DENIED",
       "ERR_PATH_OUTSIDE",
       "ERR_TOOL_ARGUMENTS",
@@ -131,7 +145,7 @@ describe("what a script does not have", () => {
     const { call, events } = await world();
     const done = await call("code", script(text));
     expect([done.ok, done.effect]).toEqual([false, "done"]);
-    expect(events("inside_result")).toEqual([]);
+    expect(await events("inside_result")).toEqual([]);
   });
 
   it("keeps nothing from one script to the next", async () => {
@@ -164,7 +178,7 @@ describe("the limits of a script", () => {
     const { call, events } = await world({ files: { a: "x" }, insideLimits: { calls: 5 } });
     const done = await call("code", script('for (;;) await tools.read({ path: "a" })'));
     expect([done.ok, done.code]).toEqual([false, "ERR_CALLS_TOO_MANY"]);
-    expect(events("inside_result").filter(({ ok }) => ok)).toHaveLength(5);
+    expect((await events("inside_result")).filter(({ ok }) => ok)).toHaveLength(5);
   });
 
   it.each([
@@ -174,8 +188,8 @@ describe("the limits of a script", () => {
     // Its time limit is two minutes, so only the number of its calls can end it here.
     const { call, events } = await world({ files: { a: "x" }, insideLimits: { calls: 5 } });
     const done = await call("code", script(text));
-    expect([done.ok, done.code, done.effect]).toEqual([false, "ERR_CALLS_TOO_MANY", "done"]);
-    expect(events("inside_result").filter(({ ok }) => ok).length).toBeLessThanOrEqual(5);
+    expect(done).toMatchObject({ ok: false, code: "ERR_CALLS_TOO_MANY", effect: "done" });
+    expect((await events("inside_result")).filter(({ ok }) => ok).length).toBeLessThanOrEqual(5);
   });
 
   it("let it give back what it has when it hears that there are no more calls", async () => {
@@ -193,23 +207,18 @@ describe("the limits of a script", () => {
   });
 
   it("stop it when the run is stopped, and the command that it waits for", async () => {
-    const { call, kernel } = await world();
-    let stopped = false;
+    const at = await world({ files: { "say.pl": SLEEPS } });
+    at.rules.command("allow", ["perl", "say.pl"]);
     const stop = new AbortController();
-    kernel.onCommand = (_ask, signal) =>
-      new Promise((done) => {
-        setTimeout(() => stop.abort(), 20);
-        signal.addEventListener("abort", () => {
-          stopped = true;
-          done(kernel.end({ end: "stopped", code: null }));
-        });
-      });
-    const done = await call(
+    const work = at.call(
       "code",
-      script('return await tools.bash({ command: "sleep 100" })'),
+      script('return await tools.bash({ command: "perl say.pl" })'),
       stop.signal,
     );
-    expect([done.code, done.effect, stopped]).toEqual(["ERR_TOOL_STOPPED", "done", true]);
+    await comes(at.root, "began");
+    stop.abort();
+    expect(await work).toMatchObject({ code: "ERR_TOOL_STOPPED", effect: "done" });
+    await isGone(at.root);
   });
 });
 
@@ -255,53 +264,64 @@ describe("the answer of a script", () => {
     expect(done.text).toContain('there is no tool "web_fetsh". Did you mean web_fetch?');
   });
 
+  it("does not get lost when it did not wait for calls that only ask", async () => {
+    // They are at the kernel with their questions when the script is over.
+    const { call } = await world({ files: { a: "x" } });
+    for (let round = 0; round < 5; round += 1) {
+      const many = 'for (let n = 0; n < 6; n += 1) tools.read({ path: "a" }); return "όλα καλά"';
+      const done = await call("code", script(many));
+      expect([done.ok, done.effect, done.text.split("\n")[0]]).toEqual([true, "done", "όλα καλά"]);
+    }
+  });
+
   it("says that a call was not awaited, and that call has ended", async () => {
-    const { call, kernel } = await world();
-    let ended = false;
-    kernel.onCommand = (_ask, signal) =>
-      new Promise((done) => {
-        signal.addEventListener("abort", () =>
-          setTimeout(() => {
-            ended = true;
-            done(kernel.end({ end: "stopped", code: null }));
-          }, 50),
-        );
-      });
-    const done = await call("code", script('tools.bash({ command: "x" }); return 1'));
-    expect([done.text, ended]).toEqual(["1\n[1 calls were not awaited and were stopped]", true]);
+    const at = await world({ files: { "say.pl": SLEEPS } });
+    at.rules.command("allow", ["perl", "say.pl"]);
+    // The script waits for a while, so that the command has begun when it ends.
+    const text = `const begin = Date.now(); tools.bash({ command: "perl say.pl" });
+      while (Date.now() - begin < 1500) await null; return 1;`;
+    const done = await at.call("code", script(text));
+    expect(done.text).toBe("1\n[1 calls were not awaited and were stopped]");
+    await isGone(at.root);
   });
 });
 
 describe("a change inside a script whose outcome nobody knows", () => {
-  it("ends the script there, and the runtime is told to look", async () => {
-    const { call, kernel, store, tools, root } = await world();
-    kernel.onCommand = async () => {
-      throw new ToolError("ERR_SANDBOX_TEARDOWN", "it may still run", "unknown");
-    };
-    const done = await call(
+  it("ends the script there, and the runtime is told to look", { timeout: 60_000 }, async () => {
+    const at = await world({ files: { "say.pl": SLEEPS }, hasWay: true });
+    at.rules.command("allow", ["perl", "say.pl"]);
+    const work = at.call(
       "code",
       script(
-        'await tools.bash({ command: "x" }).catch(() => 0); await tools.write({ path: "after", text: "x" }); return 1',
+        'await tools.bash({ command: "perl say.pl" }).catch(() => 0); await tools.write({ path: "after", text: "x" }); return 1',
       ),
     );
-    expect(done).toMatchObject({ ok: false, code: "ERR_SANDBOX_TEARDOWN", effect: "unknown" });
-    expect([...store.effects.values()].map(({ target, state }) => [target, state])).toEqual([
-      ["bash", "unknown"],
-    ]);
-    expect(() => read(root, "after")).toThrow();
-    const [effect] = store.effects.values();
+    await comes(at.root, "began");
+    // The way to the kernel is gone for a moment, while the command runs on.
+    await at.way?.cut();
+    await at.way?.mend();
+    expect(await work).toMatchObject({ ok: false, effect: "unknown" });
+    const { openEffects } = await at.store.account();
+    const open = openEffects.filter(({ target }) => target === "bash");
+    expect(open.map(({ state }) => state)).toEqual(["unknown"]);
+    expect(existsSync(join(at.root, "after"))).toBe(false);
+    const [effect] = open;
     if (effect === undefined) throw new Error("no effect");
-    expect(await tools.probe(effect, new AbortController().signal)).toBe("unknown");
+    expect(await at.tools.probe(effect, new AbortController().signal)).toBe("unknown");
+    // The kernel still has the command, and ends it when it is told to.
+    await at.system.call("trust.kill_sandbox", { run_id: at.contract.run_id });
   });
 
   it("knows of a change that certainly did not happen", async () => {
-    const { call, kernel, store, tools } = await world();
-    kernel.onCommand = async () => {
-      throw new ToolError("ERR_SANDBOX_UNAVAILABLE", "it did not start", "none");
-    };
-    const done = await call("code", script('return await tools.bash({ command: "x" })'));
+    const { call, store, tools } = await world();
+    // The kernel does not begin in a folder that is not there.
+    const done = await call(
+      "code",
+      script('return await tools.bash({ command: "echo x", folder: "nowhere" })'),
+    );
     expect(done.effect).toBe("unknown");
-    const [effect] = store.effects.values();
+    const { openEffects } = await store.account();
+    const effect = openEffects.find(({ target }) => target === "bash");
     if (effect === undefined) throw new Error("no effect");
     expect(await tools.probe(effect, new AbortController().signal)).toBe("not_applied");
   });

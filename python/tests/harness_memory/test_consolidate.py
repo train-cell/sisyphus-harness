@@ -4,37 +4,36 @@ way."""
 from __future__ import annotations
 
 import time
+from collections.abc import Callable
 from itertools import pairwise
 from typing import Any
 
 import pytest
 from harness_memory.curator import Consolidation, Consolidator, Words
-from harness_memory.vault import Vault
 from harness_memory.vault.index import Json
 from tests.harness_memory.memory_support import PROJECT, Lab
 
 DEPLOY = "Το deploy γίνεται με το script release.sh από το main.\nΠρώτα περνούν όλα τα τεστ."
 
 
-class Machine:
-    """The system client on a machine whose state the test decides. The rest is the real kernel."""
+class Looks:  # watches: when the real kernel is asked whether the computer is free
+    """`before` is what happens on this computer right before a look, with the number of the
+    look."""
 
-    def __init__(self, lab: Lab, *waits: str, after: int = 0) -> None:
+    def __init__(self, lab: Lab, before: Callable[[int], None]) -> None:
         self._system = lab.system
-        self._waits = list(waits)
-        self._after = after
-        self.looks = 0
+        self._before = before
+        self.count = 0
 
     def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
-        if method != "kernel.resource_status":
-            return self._system.call(method, params, deadline_ms=deadline_ms)
-        self.looks += 1
-        is_busy = self.looks > self._after
-        return {"machine": {"background_waits_for": self._waits if is_busy else []}}
+        if method == "kernel.resource_status":
+            self.count += 1
+            self._before(self.count)
+        return self._system.call(method, params, deadline_ms=deadline_ms)
 
 
 def tidy(lab: Lab, project: str = PROJECT) -> Consolidation:
-    return Consolidator(lab.vault, Machine(lab)).run(project)
+    return Consolidator(lab.vault, lab.system).run(project)
 
 
 def bodies(lab: Lab) -> dict[str, str]:
@@ -248,7 +247,9 @@ def test_short_or_opposite_sentences_teach_nothing(lab: Lab) -> None:
 def test_it_does_nothing_while_somebody_works(lab: Lab) -> None:
     two_notes(lab)
     before = bodies(lab)
-    done = Consolidator(lab.vault, Machine(lab, "foreground", "battery")).run(PROJECT)
+    lab.begins()
+    lab.battery(10)
+    done = tidy(lab)
     assert (done.skipped, done.looked_at) == ("foreground, battery", 0)
     assert bodies(lab) == before
 
@@ -261,14 +262,19 @@ def test_it_stops_at_once_when_somebody_begins(lab: Lab, monkeypatch: pytest.Mon
             f"10_episodic/{number}.md", body=f"- γραμμή {number} κάτι", valid_from="2026-11-02"
         )
     before = bodies(lab)
-    whole = Machine(lab)
-    Consolidator(Vault(lab.home, lab.index), whole).run("proj-nothing")
     for after in range(1, 9):
-        machine = Machine(lab, "foreground", after=after)
-        done = Consolidator(lab.vault, machine).run(PROJECT)
+        begun: list[str] = []
+
+        def person(look: int, after: int = after, begun: list[str] = begun) -> None:
+            if look == after + 1:
+                begun.append(lab.begins())
+
+        looks = Looks(lab, person)
+        done = Consolidator(lab.vault, looks).run(PROJECT)
+        lab.ends(*begun)
         assert done.skipped == "foreground"
         # It asked once more, was told, and never asked again.
-        assert machine.looks == after + 1
+        assert looks.count == after + 1
         assert done.proposed == []
         assert bodies(lab) == before
     assert len(tidy(lab).proposed) == 1
@@ -284,15 +290,9 @@ def test_with_many_notes_it_looks_up_all_the_time(lab: Lab) -> None:
         )
         lab.file(f"10_episodic/n-{number}.md", body=lines, valid_from="2026-11-02")
     lab.vault.refresh()
-
-    class Watched(Machine):
-        def call(self, method: str, params: Json | None = None, **more: Any) -> Any:
-            if method == "kernel.resource_status":
-                looks.append(time.process_time())
-            return super().call(method, params, **more)
-
     looks: list[float] = []
-    assert Consolidator(lab.vault, Watched(lab)).run(PROJECT).looked_at == 1000
+    watched = Looks(lab, lambda _: looks.append(time.process_time()))
+    assert Consolidator(lab.vault, watched).run(PROJECT).looked_at == 1000
     looks.append(time.process_time())
     longest = max(later - earlier for earlier, later in pairwise(looks))
     print(f"{looks[-1] - looks[0]:.1f} s of work, longest without a look {longest:.2f} s")
@@ -302,13 +302,10 @@ def test_with_many_notes_it_looks_up_all_the_time(lab: Lab) -> None:
 
 def test_the_kernel_says_what_the_machine_is_needed_for(lab: Lab) -> None:
     two_notes(lab)
-    done = Consolidator(lab.vault, lab.system).run(PROJECT)
-    known = {"foreground", "memory", "memory_unknown", "load", "load_unknown", "gpu", "battery",
-             "battery_unknown", "heat"}  # fmt: skip
-    if done.skipped:
-        assert set(done.skipped.split(", ")) <= known
-    else:
-        assert len(done.proposed) == 1
+    for percent, skipped, proposals in ((10, "battery", 0), (95, "", 1)):
+        lab.battery(percent)
+        done = tidy(lab)
+        assert (done.skipped, len(done.proposed)) == (skipped, proposals)
 
 
 def test_there_are_never_many_proposals_at_once(lab: Lab, monkeypatch: pytest.MonkeyPatch) -> None:
