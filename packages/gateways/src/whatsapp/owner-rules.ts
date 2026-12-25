@@ -5,6 +5,7 @@
  */
 import { CronError, Zone } from "@harness/cron";
 import { GatewayError } from "../core/errors.ts";
+import { canonicalId } from "./identity.ts";
 import { OwnerFileError, readOwnerOnly } from "./owner-only.ts";
 import { inside } from "./paths.ts";
 import type { SubscriptionLimits } from "./subscribe.ts";
@@ -33,16 +34,33 @@ function refused(problem: string): GatewayError {
   return new GatewayError("ERR_OWNER_RULES", `${FILE} is not right: ${problem}`);
 }
 
+/** A phone number of the owner's file, in the one spelling that the channel compares: its digits. Undefined for anything that is no number. */
+function numberOf(text: unknown): string | undefined {
+  if (typeof text !== "string") return undefined;
+  const canonical = canonicalId(text);
+  return canonical !== undefined && /^\d+$/.test(canonical) ? canonical : undefined;
+}
+
 function subscriptionsOf(value: unknown): SubscriptionLimits | undefined {
   if (value === undefined) return undefined;
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw refused("subscriptions must be an object");
   const { destinations, max_days } = value as Record<string, unknown>;
-  if (!Array.isArray(destinations) || !destinations.every((id) => typeof id === "string"))
+  if (!Array.isArray(destinations))
     throw refused("subscriptions.destinations must be a list of numbers");
+  const numbers = destinations.map((text) => {
+    const number = numberOf(text);
+    if (number === undefined)
+      throw refused(
+        "subscriptions.destinations must be a list of numbers, each one a phone number",
+      );
+    return number;
+  });
+  if (new Set(numbers).size !== numbers.length)
+    throw refused("subscriptions.destinations has a number twice");
   if (!Number.isInteger(max_days) || (max_days as number) < 1 || (max_days as number) > MOST_DAYS)
     throw refused(`subscriptions.max_days must be a whole number from 1 to ${MOST_DAYS}`);
-  return { destinations, max_days: max_days as number };
+  return { destinations: numbers, max_days: max_days as number };
 }
 
 function aliasesOf(value: unknown): ReadonlyMap<string, string> {
@@ -51,9 +69,10 @@ function aliasesOf(value: unknown): ReadonlyMap<string, string> {
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw refused("aliases must be an object");
   for (const [lid, number] of Object.entries(value)) {
-    if (!/^lid:\d+$/.test(lid) || typeof number !== "string")
+    const canonical = numberOf(number);
+    if (!/^lid:\d+$/.test(lid) || canonical === undefined)
       throw refused("aliases must map lid:NUMBER to a phone number");
-    found.set(lid, number);
+    found.set(lid, canonical);
   }
   return found;
 }

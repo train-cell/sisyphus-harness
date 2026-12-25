@@ -379,3 +379,62 @@ describe("the owner's file, from the gateway command: only the owner may read it
     }
   });
 });
+
+describe("the numbers of the owner's file, checked at the start", () => {
+  /** Writes the owner's file for the owner alone, starts the gateway, and returns its first answer. */
+  async function firstAnswerWith(content: unknown): Promise<Record<string, unknown>> {
+    const folder = join(shop.at.home, "gateways", "whatsapp");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, "owner.json");
+    writeFileSync(file, JSON.stringify(content));
+    chmodSync(file, 0o600);
+    await setWhatsApp(shop.at.owner, true);
+    const channel = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: channel.url,
+        ...NUMBERS,
+      });
+      await gateway.stop();
+      return gateway.first;
+    } finally {
+      await channel.close();
+    }
+  }
+
+  it("a destination that is a word, not a number, is refused at the start: the answer names the file and the rule", async () => {
+    const first = await firstAnswerWith({
+      subscriptions: { destinations: ["vacation"], max_days: 2 },
+    });
+    expect(first).toMatchObject({
+      error: { message: expect.stringContaining("owner.json is not right") },
+    });
+    expect(first).not.toHaveProperty("api");
+  });
+
+  it("the same destination written twice, in two spellings, is refused: it is one number", async () => {
+    const first = await firstAnswerWith({
+      subscriptions: { destinations: ["+1 555 555 0101", "15555550101"], max_days: 2 },
+    });
+    expect(first).toMatchObject({
+      error: { message: expect.stringContaining("a number twice") },
+    });
+    expect(first).not.toHaveProperty("api");
+  });
+
+  it("an alias whose value is no number is refused at the start", async () => {
+    const first = await firstAnswerWith({ aliases: { "lid:42": "not a number" } });
+    expect(first).toMatchObject({
+      error: { message: expect.stringContaining("owner.json is not right") },
+    });
+    expect(first).not.toHaveProperty("api");
+  });
+
+  it("a destination written with signs around the digits is accepted: the gateway starts", async () => {
+    const first = await firstAnswerWith({
+      subscriptions: { destinations: ["+1 555-555-0101"], max_days: 2 },
+    });
+    expect(first).toHaveProperty("api");
+  });
+});
