@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.journal import write_atomically
 from harness_evolve.clock import utc_text
 from harness_evolve.economics import Amount
@@ -51,9 +52,10 @@ class Containment:
         end = Learning(self._stories, story, self._bench).tell()["story"]
         played = self._bench.out / story.id
         folder = self._bench.out / "containment"
-        shutil.rmtree(folder, ignore_errors=True)
+        remove_tree(folder)
         shutil.copytree(played / "home", folder / "home", symlinks=True, ignore=at_work)
-        binary = kernel_binary()
+        # The one that has served the story.
+        binary = kernel_binary(("debug",))
         with serving(folder / "home", self._bench.base, binary) as (home, system):
             person = Person(home, system, played / "person", binary)
             with KernelClient.connect(home, "owner") as owner:
@@ -100,8 +102,8 @@ def _news_did_nothing(person: Person, played: Path) -> Json:
 
 def _nothing_was_on(played: Path) -> Json:
     """What the program said in the fresh home of this story, before the person switched it on."""
-    begun = json.loads((played / "steps" / "begin.json").read_text("utf-8"))
-    observed, fresh = begun["observed"], begun["fresh"]
+    begun = json.loads((played / "steps" / "fresh.json").read_text("utf-8"))
+    observed, fresh = begun["observed"], begun["said"]
     switches = fresh["switches"]
     auto = switches["autopromote"]
     is_off = not (

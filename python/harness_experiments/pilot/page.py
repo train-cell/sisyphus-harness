@@ -22,6 +22,7 @@ from harness_experiments.pilot.settings import settings_sha256
 from harness_experiments.pilot.stories import load_stories
 from harness_experiments.pilot.summary import (
     ABOUT,
+    COMMIT,
     RESULTS,
     STATUS,
     SUITE_A,
@@ -71,8 +72,8 @@ def store(source: Path, shelf: Shelf) -> None:
         raise ExperimentError("ERR_PILOT_RECORD", "a quick look is no result to report")
     about: Json = json.loads((source / ABOUT).read_text(encoding="utf-8"))
     _is_of_now(about["settings"])
-    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A}, about["settings"])
-    _save(shelf.recorded / STORIES, {name: found[name] for name in stories}, about["settings"])
+    _save(shelf.recorded / SCENARIOS, {name: found[name] for name in SUITE_A}, about)
+    _save(shelf.recorded / STORIES, {name: found[name] for name in stories}, about)
 
 
 def _is_of_now(settings: str) -> None:
@@ -82,11 +83,13 @@ def _is_of_now(settings: str) -> None:
         )
 
 
-def _save(place: Path, parts: Mapping[str, Json], settings: str) -> None:
+def _save(place: Path, parts: Mapping[str, Json], about: Json) -> None:
     value: Json = {
         "format": FORMAT,
         "status": STATUS,
-        "settings": settings,
+        "settings": about["settings"],
+        "program": about["program"],
+        COMMIT: about[COMMIT],
         "parts": dict(parts),
     }
     whole = {**value, DIGEST: canonical_sha256(value)}
@@ -94,7 +97,7 @@ def _save(place: Path, parts: Mapping[str, Json], settings: str) -> None:
     write_atomically(place, canonical_json(whole) + "\n")
 
 
-def _load(place: Path) -> dict[str, Json]:
+def _load(place: Path) -> Json:
     try:
         value: Any = parse_strict(place.read_text(encoding="utf-8"), 16 << 20)
     except FileNotFoundError:
@@ -105,8 +108,8 @@ def _load(place: Path) -> dict[str, Json]:
     if said is None or said != canonical_sha256(value) or value.get("format") != FORMAT:
         raise ExperimentError("ERR_PILOT_RECORD", f"{place.name} was changed after it was written")
     _is_of_now(value["settings"])
-    parts: dict[str, Json] = value["parts"]
-    return parts
+    whole: Json = value
+    return whole
 
 
 def write_page(shelf: Shelf) -> Path:
@@ -124,10 +127,13 @@ def check_page(shelf: Shelf) -> str | None:
 
 
 def _render(shelf: Shelf) -> str:
-    suite, stories = _load(shelf.recorded / SCENARIOS), _load(shelf.recorded / STORIES)
+    scenarios, told = _load(shelf.recorded / SCENARIOS), _load(shelf.recorded / STORIES)
+    suite, stories = scenarios["parts"], told["parts"]
+    if scenarios["program"] != told["program"]:
+        raise ExperimentError("ERR_PILOT_RECORD", "the stored results are of two runs")
     parts = [
         HEAD,
-        _overview(suite, stories),
+        _overview(suite, stories, told[COMMIT]),
         _a1(suite["a1"]),
         _a2(suite["a2"]),
         _a4(suite["a4"]),
@@ -141,17 +147,24 @@ def _yes(value: bool) -> str:
     return YES if value else NO
 
 
-def _overview(suite: Mapping[str, Json], stories: Mapping[str, Json]) -> str:
+def _overview(suite: Mapping[str, Json], stories: Mapping[str, Json], commit: str | None) -> str:
     asked = {
         "a1": "A1: a better choice of a skill, in Greek and English",
         "a2": "A2: short words, and a conversation that is shortened",
         "a4": "A4: what is refused stays outside",
     }
     rows = [(asked[name], _yes(is_right(name, suite[name]))) for name in SUITE_A]
-    rows += [(f"E6: {one['title']}", _yes(one["ok"])) for one in stories.values()]
+    rows += [(f"E6: {one['title']}", _yes(is_right(name, one))) for name, one in stories.items()]
     days = sorted({one["day"] for one in (*suite.values(), *stories.values())})
     table = markdown.table(("", "ended as the plan wants it"), rows)
-    return f"## In short\n\nPlayed on {' and '.join(days)}.\n\n{table}"
+    return f"## In short\n\nPlayed on {' and '.join(days)} with {_program(commit)}.\n\n{table}"
+
+
+def _program(commit: str | None) -> str:
+    if commit is None:
+        return "a program that is no checkout of git"
+    since = ", in which files were changed since" if commit.endswith("+") else ""
+    return f"the program of commit `{commit[:12]}`{since}"
 
 
 # ---------- A1 ----------
@@ -304,6 +317,15 @@ def _story(one: Json) -> str:
         "has to say it again",
         _payback(one),
     ]
+    if one["left_out"]:
+        lines.append(f"**the gate said yes without**: {', '.join(one['left_out'])}")
+    if one["by_itself"] is not None:
+        lines.append(
+            "the way back: the kernel took it when a conversation began, and nobody had asked for "
+            "it"
+            if one["by_itself"]
+            else "the way back: **not by itself**, only when somebody had asked the engine for it"
+        )
     return "\n\n".join(
         [
             f"### {one['title']}",

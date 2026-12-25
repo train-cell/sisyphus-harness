@@ -3,15 +3,23 @@
 from __future__ import annotations
 
 import json
+import shutil
 from pathlib import Path
 
 import pytest
 from harness_experiments.errors import ExperimentError
+from harness_experiments.kernel import ROOT
 from harness_experiments.pilot.__main__ import main
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
-from harness_experiments.pilot.settings import settings_sha256
-from harness_experiments.pilot.stories import load_stories
+from harness_experiments.pilot.settings import (
+    PLAYED,
+    PROGRAM,
+    commit,
+    program_sha256,
+    settings_sha256,
+)
+from harness_experiments.pilot.stories import E6, load_stories
 from harness_experiments.pilot.summary import ABOUT, RESULTS, STATUS, is_right
 
 
@@ -79,6 +87,8 @@ def _story(name: str, saving: Json | None) -> Json:
         "got": end,
         "reason": None,
         "ok": True,
+        "by_itself": True if story.status == "rolled_back" else None,
+        "left_out": [],
         "weakness": "Βγήκε από το project.",
         "change": "Μία γραμμή.",
         "checks": [check],
@@ -102,9 +112,24 @@ def _played(folder: Path, **change: Json) -> Path:
     found["kept"] = _story("kept", saving)
     for name, value in (found | change).items():
         (results / f"{name}.json").write_text(json.dumps(value), encoding="utf-8")
-    about = {"quick": False, "settings": settings_sha256(load_stories())}
-    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
+    _is_about(folder)
     return folder
+
+
+def _is_about(folder: Path, **change: str | None) -> None:
+    about = {"quick": False, "settings": settings_sha256(load_stories())}
+    about |= {"program": "cd" * 32, "commit": "0123456789abcdef"} | change
+    (folder / ABOUT).write_text(json.dumps(about), encoding="utf-8")
+
+
+def _not_right(shelf: Shelf) -> list[str]:
+    """The scenarios and stories of the stored results that did not end as the plan wants it."""
+    parts: dict[str, Json] = {}
+    for name in ("suite-a.json", "e6.json"):
+        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
+    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
+    assert [name for name, part in parts.items() if part["quick"]] == []
+    return [name for name, part in parts.items() if not is_right(name, part)]
 
 
 def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
@@ -124,6 +149,8 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "2,088",
         "6,000,000",
         "2 of them after a shortening. Missing: 0",
+        "with the program of commit `0123456789ab`.",
+        "nobody had asked for",
         "What this page cannot say",
     ):
         assert line in text
@@ -158,10 +185,62 @@ def test_a_run_with_other_settings_is_not_reported(tmp_path: Path) -> None:
     """Whoever changes a request after the run has to run it again."""
     shelf = Shelf.below(tmp_path / "docs")
     old = _played(tmp_path / "old")
-    (old / ABOUT).write_text(json.dumps({"quick": False, "settings": "ab" * 32}), encoding="utf-8")
+    _is_about(old, settings="ab" * 32)
     with pytest.raises(ExperimentError, match="run it again"):
         store(old, shelf)
     assert not shelf.recorded.exists()
+
+
+def test_a_played_model_that_was_changed_is_another_one(tmp_path: Path) -> None:
+    """Its code says how it behaves, so results from before a change say nothing about it."""
+    played = tmp_path / "e6"
+    shutil.copytree(E6, played)
+    shutil.copy2(E6.parent / "models.json", tmp_path)
+    stories = load_stories()
+    now = settings_sha256(stories, played)
+    assert now == settings_sha256(stories)
+    seen = {now}
+    for name in PLAYED:
+        with (played / name).open("a", encoding="utf-8") as file:
+            file.write("\n")
+        seen.add(settings_sha256(stories, played))
+    assert len(seen) == 1 + len(PLAYED)
+    # Every file that belongs to the played models is one of them.
+    beside = {one.name for one in E6.iterdir() if one.is_file()} - {"stories.json"}
+    assert beside == set(PLAYED) - {"../models.json"}
+
+
+def test_a_program_that_was_changed_is_another_one(tmp_path: Path) -> None:
+    seen = {program_sha256(tmp_path)}
+    for part in PROGRAM:
+        place = tmp_path / part.replace("*", "one")
+        file = place if place.suffix else place / "deep" / "code"
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_text(part, encoding="utf-8")
+        seen.add(program_sha256(tmp_path))
+    assert len(seen) == 1 + len(PROGRAM)
+    # What Python writes down for itself is no part of it.
+    now = program_sha256(tmp_path)
+    kept = tmp_path / "python" / "harness_one" / "__pycache__"
+    kept.mkdir()
+    (kept / "code.pyc").write_bytes(b"x")
+    assert program_sha256(tmp_path) == now
+    # Nothing of the list has another name by now.
+    assert [part for part in PROGRAM if not any(ROOT.glob(part))] == []
+    found = commit()
+    assert found is not None
+    assert len(found.removesuffix("+")) == 40
+
+
+def test_results_of_two_runs_make_no_page(tmp_path: Path) -> None:
+    shelf, other = Shelf.below(tmp_path / "docs"), Shelf.below(tmp_path / "other")
+    store(_played(tmp_path / "run"), shelf)
+    later = _played(tmp_path / "later")
+    _is_about(later, program="ef" * 32)
+    store(later, other)
+    shutil.copy2(other.recorded / "e6.json", shelf.recorded)
+    with pytest.raises(ExperimentError, match="of two runs"):
+        write_page(shelf)
 
 
 def test_only_a_whole_run_is_reported(tmp_path: Path) -> None:
@@ -180,19 +259,28 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
     shelf = Shelf.below(tmp_path / "docs")
     bad = _story("worse", None)
     bad |= {"ok": False, "got": {"decision": "accept", "code": None, "status": "promoted"}}
+    bad |= {"left_out": ["private", "sealed"]}
     store(_played(tmp_path / "run", worse=bad), shelf)
     text = write_page(shelf).read_text(encoding="utf-8")
     assert f"| E6: {bad['title']} | **no** |" in text
     assert "| rejected (`REJECT_REGRESSION`) | promoted |" in text
+    assert "- **the gate said yes without**: private, sealed" in text
+    assert _not_right(shelf) == ["worse"]
+    # It is back, but the engine was asked for it first.
+    late = _story("taken-back", None) | {"ok": False, "by_itself": False}
+    store(_played(tmp_path / "late", **{"taken-back": late}), shelf)
+    assert "the way back: **not by itself**" in write_page(shelf).read_text(encoding="utf-8")
+    assert _not_right(shelf) == ["taken-back"]
+
+
+def test_a_run_in_which_all_ended_well_has_nothing_that_is_not_right(tmp_path: Path) -> None:
+    shelf = Shelf.below(tmp_path / "docs")
+    store(_played(tmp_path / "run"), shelf)
+    assert _not_right(shelf) == []
 
 
 def test_the_stored_run_ended_as_the_plan_wants_it() -> None:
     """The page of the repository: whole trials with the real program, each with the right end."""
     shelf = Shelf()
     assert check_page(shelf) is None
-    parts: dict[str, Json] = {}
-    for name in ("suite-a.json", "e6.json"):
-        parts |= json.loads((shelf.recorded / name).read_text("utf-8"))["parts"]
-    assert set(parts) == {"a1", "a2", "a4", *(story.id for story in load_stories().stories)}
-    assert [name for name, part in parts.items() if part["quick"]] == []
-    assert [name for name, part in parts.items() if not is_right(name, part)] == []
+    assert _not_right(shelf) == []

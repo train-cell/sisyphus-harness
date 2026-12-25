@@ -24,12 +24,14 @@ was stopped.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
-import secrets
+import os
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime
@@ -47,10 +49,11 @@ from harness_experiments.pilot import containment, follow, skills
 from harness_experiments.pilot.learning import Bench, Learning
 from harness_experiments.pilot.page import Shelf, check_page, store, write_page
 from harness_experiments.pilot.person import Json
-from harness_experiments.pilot.settings import settings_sha256
+from harness_experiments.pilot.settings import commit, program_sha256, settings_sha256
 from harness_experiments.pilot.stories import Stories, load_stories
 from harness_experiments.pilot.summary import (
     ABOUT,
+    COMMIT,
     RESULTS,
     STATUS,
     SUITE_A,
@@ -68,6 +71,8 @@ CHAINS: Final[tuple[tuple[str, ...], ...]] = (
     ("one-protected",),
 )
 E6, ALL = "e6", "all"
+# A line of scenarios ends with the program that has started it, however that one ends.
+TIED: Final = "--stop-when-stdin-closes"
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -82,6 +87,7 @@ def _parser() -> argparse.ArgumentParser:
     chain.add_argument("parts", nargs="+")
     chain.add_argument("--out", type=Path, required=True)
     chain.add_argument("--quick", action="store_true")
+    chain.add_argument(TIED, dest="is_tied", action="store_true")
     report = commands.add_parser("report", help="the page of stored results")
     report.add_argument("--from", dest="source", type=Path, help="folder of a run of all")
     report.add_argument("--check", action="store_true", help="run nothing, compare only")
@@ -105,7 +111,8 @@ def _run(args: argparse.Namespace) -> int:
         )
     _tell(f"the results are kept in {out}; if this stops, --out with this folder goes on")
     out.mkdir(parents=True, exist_ok=True, mode=0o700)
-    _is_for_one_kind_of_run(out, {"quick": args.quick, "settings": settings_sha256(stories)})
+    about = {"quick": args.quick, "settings": settings_sha256(stories), "program": program_sha256()}
+    _is_for_one_kind_of_run(out, about)
     _side_by_side(chains, out, quick=args.quick)
     names = {name for chain in chains for name in chain}
     results = results_in(out / RESULTS)
@@ -117,15 +124,18 @@ def _run(args: argparse.Namespace) -> int:
 
 def _is_for_one_kind_of_run(out: Path, about: Json) -> None:
     """A folder goes on with the run that began in it. Results of a quick look and of a whole run,
-    or of two settings, are never put together."""
+    of two settings or of two states of the program are never put together."""
     place = out / ABOUT
     if not place.is_file():
-        write_atomically(place, json.dumps(about) + "\n")
+        write_atomically(place, json.dumps({**about, COMMIT: commit()}) + "\n")
         return
-    if json.loads(place.read_text(encoding="utf-8")) != about:
+    began = json.loads(place.read_text(encoding="utf-8"))
+    # Another commit with the same program is no other run.
+    if {name: one for name, one in began.items() if name != COMMIT} != about:
         raise ExperimentError(
             "ERR_PILOT_PLACE",
-            "this folder has another run: with or without --quick, or with other settings",
+            "this folder has another run: with or without --quick, with other settings, or from "
+            "before the program was changed",
         )
 
 
@@ -150,8 +160,12 @@ def chains_of(name: str, stories: Stories, *, quick: bool) -> list[tuple[str, ..
 def _side_by_side(chains: Sequence[Sequence[str]], out: Path, *, quick: bool) -> None:
     """Each line is a program of its own. When one of them fails, the others end what they do."""
     command = [sys.executable, "-m", "harness_experiments.pilot", "chain"]
-    more = ["--out", str(out), *(["--quick"] if quick else [])]
-    started = {chain[0]: subprocess.Popen([*command, *chain, *more]) for chain in chains}
+    more = ["--out", str(out), TIED, *(["--quick"] if quick else [])]
+    # Nothing is written into these pipes. They close when this program ends, a kill included.
+    started = {
+        chain[0]: subprocess.Popen([*command, *chain, *more], stdin=subprocess.PIPE)
+        for chain in chains
+    }
     try:
         failed = _first_failed(started)
     finally:
@@ -161,6 +175,8 @@ def _side_by_side(chains: Sequence[Sequence[str]], out: Path, *, quick: bool) ->
                 program.send_signal(signal.SIGTERM)
         for program in started.values():
             program.wait()
+            if program.stdin is not None:
+                program.stdin.close()
     if failed is not None:
         raise ExperimentError("ERR_PILOT_FAILED", f"broke off: {failed}")
 
@@ -178,10 +194,27 @@ def _first_failed(started: Mapping[str, subprocess.Popen[bytes]]) -> str | None:
     return None
 
 
+def names_of(out: Path, chain: str) -> Path:
+    """Where the kernels of one line get their short names. The same for the same folder, so that
+    the next start takes away what a killed one has left there."""
+    return short_base(hashlib.sha256(f"{out}\0{chain}".encode()).hexdigest()[:6])
+
+
+def _ends_with(pipe: int) -> None:
+    """Whoever has started this program holds the other end of the pipe and writes nothing."""
+    while os.read(pipe, 1):
+        pass
+    # Said to the first thread itself. It mostly waits for a program, and a signal wakes only the
+    # thread that gets it.
+    signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGTERM)
+
+
 def _chain(args: argparse.Namespace) -> int:
+    if args.is_tied:
+        threading.Thread(target=_ends_with, args=(sys.stdin.fileno(),), daemon=True).start()
     out = args.out.resolve()
     results = out / RESULTS
-    base = short_base(secrets.token_hex(3))
+    base = names_of(out, args.parts[0])
     with alone(out / "at-work" / args.parts[0], base):
         bench = Bench(out, base, _tell, args.quick)
         ways = _ways(bench, load_stories())
