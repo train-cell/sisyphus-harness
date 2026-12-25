@@ -104,6 +104,8 @@ export class VoiceProgram {
       env: {
         PATH: process.env.PATH ?? "/usr/bin:/bin",
         LANG: "en_US.UTF-8",
+        // The folder of the program stays as it was installed.
+        PYTHONDONTWRITEBYTECODE: "1",
         ...this.#options.env,
       },
     });

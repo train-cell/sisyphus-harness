@@ -113,6 +113,23 @@ def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: P
     assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing_lost") == lost
 
 
+def test_an_old_test_that_leaves_a_file_is_named_with_it(tmp_path: Path) -> None:
+    leaves = """import { mkdirSync, writeFileSync } from "node:fs";
+import { expect, it } from "vitest";
+
+it("leaves something behind", () => {
+  mkdirSync("docs", { recursive: true });
+  writeFileSync("docs/left.txt", "x");
+  expect(1).toBe(1);
+});
+"""
+    files = {**share.BASE, "packages/context/test/leaves.test.ts": leaves}
+    checkout = Checkout(tmp_path / "installation", files=files)
+    found = checkout.judge(tmp_path / "room", OLD, repair())
+    said = one_wrong(found, "nothing_lost")
+    assert said == "a test has changed files: docs/left.txt is new"
+
+
 def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_path: Path) -> None:
     test = share.NEW_TEST.replace(
         'describe("the limits',

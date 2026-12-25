@@ -29,6 +29,7 @@ from harness_eval.core.tests import (
     language_of,
     run_tests,
 )
+from harness_eval.core.tree import Difference
 from harness_eval.core.variants import emptied, mistakes
 
 SCRIPT: Final = "scripts/harness_dev/check.py"
@@ -298,16 +299,19 @@ class Check:
             self.found.not_judged += sum(
                 _BROWSER.fullmatch(path) is not None for path in kept.files
             )
-        for stand in (kept, self.base):
-            if stand.strayed():
-                lost.append("a test has changed the files that it is about")
+        # What the test does on one of them it does on the other too.
+        strayed = {*kept.strayed(), *self.base.strayed()}
+        lost += [f"a test has changed files: {said}" for said in _named(sorted(strayed))]
         return self.found.add("nothing_lost", lost)
 
     def _tested_tree(self) -> bool:
         """After all of this the files are still the ones that were sent: no step has made or
         changed one that the change does not name."""
-        found = self.candidate.strayed()
-        return self.found.add("tested_tree", [f"{one.path} is {one.fate}" for one in found])
+        return self.found.add("tested_tree", _named(self.candidate.strayed()))
+
+
+def _named(strayed: Iterable[Difference]) -> list[str]:
+    return [f"{one.path} is {one.fate}" for one in strayed]
 
 
 def _is_no(how: str) -> bool:
