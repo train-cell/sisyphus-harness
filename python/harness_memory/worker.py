@@ -119,7 +119,7 @@ class Memory:
         self._retriever = Retriever(self._vault, self._vectors, embedder)
         operations: list[Callable[..., Any]] = [
             self.search, self.still_there, self.learn,
-            self.remember, self.correct,
+            self.remember, self.correct, self.name_of,
             self.waiting, self.inspect, self.inspect_at, self.problems, self.rebuild,
             self.confirm, self.reject, self.forget, self.adopt,
             self.search_sessions, self.search_everywhere, self.open_turn,
@@ -179,6 +179,9 @@ class Memory:
 
     def correct(self, note: str, claim: Json, session: str = "") -> Json:
         return asdict(self._vault.correct(note, _claim(claim), session=session))
+
+    def name_of(self, claim: Json, corrects: str = "") -> str:
+        return self._vault.name_of(_claim(claim), corrects)
 
     def waiting(self, project: str) -> list[Json]:
         return [asdict(seen) for seen in self._vault.waiting(project)]

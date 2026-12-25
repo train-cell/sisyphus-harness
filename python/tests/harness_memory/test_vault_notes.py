@@ -195,7 +195,9 @@ def test_a_correction_ends_the_old_claim_and_what_was_made_from_it(lab: Lab) -> 
     lab.yes(rule["note_id"])
     assert len(lab.found("θύρα")) == 2
 
+    named = lab.vault.name_of(claim("Η θύρα είναι 4470."), old["note_id"])
     done = lab.vault.correct(old["note_id"], claim("Η θύρα είναι 4470."))
+    assert done.note["note_id"] == named != lab.vault.name_of(claim("Η θύρα είναι 4470."))
     assert done.waits, "a proposal ends nothing"
     assert len(lab.found("θύρα")) == 2
     assert _header(lab, done.note)["about"] == "θύρα"

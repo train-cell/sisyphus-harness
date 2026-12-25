@@ -36,6 +36,10 @@ export const OWN_TOOL_FLAGS = {
     flag_id: "tools.past",
     what: "Gives the model the tool `past`: it searches earlier conversations about the project. What was said to a model on this computer goes to no other computer",
   },
+  note: {
+    flag_id: "tools.note",
+    what: "Gives the model the tool `note`: it keeps a note for the project. A fact, a way to do something and a correction wait for your yes",
+  },
 } as const;
 
 export type OwnTool = keyof typeof OWN_TOOL_FLAGS;

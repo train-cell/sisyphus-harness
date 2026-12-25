@@ -275,14 +275,20 @@ class Vault:
     def correct(self, note_id: str, claim: Claim, *, session: str = "") -> Remembered:
         """Writes the corrected claim. When it is confirmed, the old one ends, and with it
         everything that was made from it."""
+        return self.remember(self._corrected(note_id, claim), session=session)
+
+    def name_of(self, claim: Claim, corrects: str = "") -> str:
+        """The ID that a claim will have, before it is kept: so whoever keeps it can look for it
+        when the answer was lost."""
+        return (self._corrected(corrects, claim) if corrects else claim).identity()
+
+    def _corrected(self, note_id: str, claim: Claim) -> Claim:
         with self.fresh():
             old = self._note(self._known(note_id))
             if old.project != claim.project:
                 raise MemoryFailure("ERR_DENIED", "a correction stays in the project of the note")
         about = claim.about or old.one("about")
-        return self.remember(
-            replace(claim, about=about, replaces=(note_id, *claim.replaces)), session=session
-        )
+        return replace(claim, about=about, replaces=(note_id, *claim.replaces))
 
     # Look
 

@@ -215,7 +215,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
   const ownTools = opened.add(
-    new OwnTools({ appHome, modelId: model.info.id, flags: rows }),
+    new OwnTools({ appHome, modelId: model.info.id, flags: rows, system }),
     close,
   );
   for (const [source, more] of Map.groupBy(

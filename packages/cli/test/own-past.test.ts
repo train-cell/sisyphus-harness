@@ -6,23 +6,18 @@
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { heardOf } from "./support/heard.ts";
-import { type NamedServer, nameServer } from "./support/named-server.ts";
+import { FAR, TwoPlaces } from "./support/two-places.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const ID = "qwen3:8b";
-/** What a server on another computer costs has to be known, or nothing is sent to it. */
-const FREE = {
-  ...{ input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok: 0 },
-  as_of: "2026-12-01",
-};
 let shop: Workshop;
-let named: NamedServer;
+let places: TwoPlaces;
 
 beforeAll(async () => {
   shop = await Workshop.open();
+  places = new TwoPlaces(shop);
 });
 afterEach(async () => {
-  await named.close();
+  await places.close();
   await closeReplays();
 });
 afterAll(() => shop.close());
@@ -35,40 +30,16 @@ const switched = async (value: "on" | "off") =>
   expect((await shop.cli(["flags", "set", "tools.past", value])).exit).toBe(0);
 const past = (values: object, id = "c1") => calls(call(id, "past"), args(values));
 
-/** What the model says from now on. `sendsOn` is the other computer to which its server hands the words. */
-async function model(turns: unknown[], sendsOn: string | null = null) {
-  const server = await shop.modelSays(turns);
-  await named?.close();
-  named = await nameServer(server, ID);
-  named.remote = sendsOn;
-  const provider = {
-    ...{ id: "here", dialect: "openai", base_url: `${named.url}/v1` },
-    models: [{ id: ID, context_window: 128_000, price: FREE }],
-  };
-  shop.models({ default: `here/${ID}`, providers: [provider] });
-  return server;
-}
-const FAR = "https://models.example:443";
-
-async function ran(words: readonly string[]): Promise<{ run_id: string; session_id: string }> {
-  const said = await shop.cli(["run", "--json", ...words]);
-  expect(said.exit, said.err).toBe(0);
-  const { run_id } = said.json() as { run_id: string };
-  const { runs } = await shop.at.system.call("run.list", { limit: 50 });
-  const found = runs.find((one) => one.run_id === run_id);
-  return { run_id, session_id: found?.session_id ?? "" };
-}
-
 /** One earlier conversation: a question of the person and the answer. */
 async function talked(goal: string, answer: string, sendsOn: string | null = null) {
-  await model([says(text(answer))], sendsOn);
-  return ran([goal]);
+  await places.model([says(text(answer))], sendsOn);
+  return places.ran([goal]);
 }
 
 /** What the model reads after each of its calls. */
 async function answersTo(turns: unknown[], sendsOn: string | null = null, goal = "Θυμήσου.") {
-  const server = await model([...turns, says(text("Εντάξει."))], sendsOn);
-  const run = await ran([goal]);
+  const server = await places.model([...turns, says(text("Εντάξει."))], sendsOn);
+  const run = await places.ran([goal]);
   const requests = server.player.requests.map(({ request }) => request);
   return { ...run, told: requests.slice(1).map(({ messages }) => messages.at(-1)?.text ?? "") };
 }
@@ -99,11 +70,11 @@ describe("a run that asks what was said earlier", () => {
   });
 
   it("knows the words of the person from those of the model and of a tool", async () => {
-    await model([
+    await places.model([
       calls(call("r1", "read"), args({ path: "a.txt" })),
       says(text("Το μοντέλο λέει: κουκουβάγια.")),
     ]);
-    await ran(["Ο άνθρωπος λέει: κουκουβάγια."]);
+    await places.ran(["Ο άνθρωπος λέει: κουκουβάγια."]);
     const { told } = await answersTo([past({ query: "κουκουβάγια" })]);
     expect(placesIn(told[0]).map(({ who, text }) => [who, text.slice(0, 11)])).toEqual(
       expect.arrayContaining([
@@ -170,8 +141,8 @@ describe("a run that asks what was said earlier", () => {
       { flag_id: "tools.past", times: 1 },
     ]);
     await switched("off");
-    const server = await model([says(text("Ναι."))]);
-    await ran(["Τίποτα."]);
+    const server = await places.model([says(text("Ναι."))]);
+    await places.ran(["Τίποτα."]);
     expect(server.player.requests[0]?.request.tools.map(({ name }) => name)).not.toContain("past");
   });
 });

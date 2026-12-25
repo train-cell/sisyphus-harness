@@ -155,9 +155,12 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   ...readersOf(OWN_TOOL_FLAGS, (name) =>
     fromRows((flags) =>
-      new OwnTools({ appHome: shop.at.home, modelId: MODEL, flags }).tools.some(
-        (tool) => tool.name === name,
-      ),
+      new OwnTools({
+        appHome: shop.at.home,
+        modelId: MODEL,
+        flags,
+        system: shop.at.system,
+      }).tools.some((tool) => tool.name === name),
     ),
   ),
   ...readersOf(ORCHESTRATION_FLAGS, (name) =>
