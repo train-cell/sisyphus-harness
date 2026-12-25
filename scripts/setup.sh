@@ -18,7 +18,11 @@ if [ "${#missing[@]}" -gt 0 ]; then
 fi
 pnpm install --frozen-lockfile ${offline[@]+"${offline[@]}"}
 uv sync --locked ${offline[@]+"${offline[@]}"}
-cargo fetch --locked ${offline[@]+"${offline[@]}"}
+# The programs of an app have a lock file of their own.
+for manifest in Cargo.toml apps/*/Cargo.toml; do
+  [ -f "$manifest" ] || continue
+  cargo fetch --locked --manifest-path "$manifest" ${offline[@]+"${offline[@]}"}
+done
 # The kernel starts its own programs with these two and never looks into the search path of a caller.
 ln -sfn "$(command -v node)" .venv/bin/node
 # The commit hook, for this repository only. An unpacked archive inside another repository must not

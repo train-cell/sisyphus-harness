@@ -20,12 +20,13 @@ from harness_dev import results as collect
 from harness_dev import ring0
 from harness_dev.plan_trace import is_chunk_done
 from harness_dev.repo import CheckError, tracked_and_new_files
+from harness_dev.rust_places import left_out_here, rust_places
 
 PASSED, FAILED, NOT_APPLICABLE = "passed", "failed", "not-applicable"
 RUST, SCRIPT, PYTHON = "rust", "typescript", "python"
 # Every file with such a name must show up in the results, wherever somebody put it.
 TEST_FILES = {
-    RUST: re.compile(r"crates/[^/]+/tests/[^/]+\.rs"),
+    RUST: re.compile(r"(?:crates|apps/[^/]+)/[^/]+/tests/[^/]+\.rs"),
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
     PYTHON: re.compile(r"(?:python|scripts)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"),
 }
@@ -110,6 +111,23 @@ def in_order(context: Context, name: str, *commands: list[str]) -> Outcome:
     return Outcome(PASSED)
 
 
+def cargo(context: Context, name: str, args: list[str], *rest: str) -> Outcome:
+    """The same command in every Cargo workspace that can be built on this system."""
+    places = rust_places(context.root)
+    commands = [
+        [*args, "--manifest-path", str(place.manifest), *rest]
+        for place in places
+        if place.is_checked_here
+    ]
+    outcome = in_order(context, name, *commands)
+    return and_note(outcome, left_out_here(places))
+
+
+def and_note(outcome: Outcome, note: str) -> Outcome:
+    outcome.note = "; ".join(text for text in (outcome.note, note) if text)
+    return outcome
+
+
 def python(*args: str) -> list[str]:
     return tool("python", *args)
 
@@ -157,20 +175,23 @@ def judge_files(context: Context, language: str, outcome: Outcome) -> Outcome:
 
 def step_format(context: Context) -> Outcome:
     commands: list[list[str]] = []
-    if RUST in context.languages:
-        commands.append(["cargo", "fmt", "--all", "--check"])
+    places = rust_places(context.root) if RUST in context.languages else []
+    for place in places:
+        if place.is_checked_here:
+            manifest = ["--manifest-path", str(place.manifest)]
+            commands.append(["cargo", "fmt", "--all", *manifest, "--check"])
     if PYTHON in context.languages:
         commands.append(tool("ruff", "format", "--check", "."))
     if SCRIPT in context.languages:
         commands.append([node_bin(context, "biome"), "ci", "--error-on-warnings", "."])
     if not commands:
         return Outcome(NOT_APPLICABLE, "no code change")
-    return in_order(context, "format", *commands)
+    return and_note(in_order(context, "format", *commands), left_out_here(places))
 
 
 def step_lint_rust(context: Context) -> Outcome:
     args = ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--quiet"]
-    return command(context, "lint-rust", [*args, "--", "-D", "warnings"])
+    return cargo(context, "lint-rust", args, "--", "-D", "warnings")
 
 
 def step_lint_python(context: Context) -> Outcome:
@@ -243,18 +264,28 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
     """Build everything once, and keep the list of the test programs."""
     log = context.log_dir / f"{step}.log"
     args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
-    with log.open("ab") as handle:
-        built = subprocess.run(
-            [*args, "--message-format=json-render-diagnostics"],
-            cwd=context.root,
-            stdout=subprocess.PIPE,
-            stderr=handle,
-            check=False,
-        )
-    if built.returncode != 0:
-        raise CheckError(f"the Rust programs do not build, see {log}")
+    said: list[str] = []
+    for place in rust_places(context.root):
+        if not place.is_checked_here:
+            continue
+        with log.open("ab") as handle:
+            built = subprocess.run(
+                [
+                    *args,
+                    "--message-format=json-render-diagnostics",
+                    "--manifest-path",
+                    str(place.manifest),
+                ],
+                cwd=context.root,
+                stdout=subprocess.PIPE,
+                stderr=handle,
+                check=False,
+            )
+        if built.returncode != 0:
+            raise CheckError(f"the Rust programs do not build, see {log}")
+        said += built.stdout.decode().splitlines()
     programs: list[RustProgram] = []
-    for line in built.stdout.decode().splitlines():
+    for line in said:
         message = json.loads(line)
         if message.get("reason") != "compiler-artifact" or not message.get("executable"):
             continue
@@ -274,7 +305,10 @@ def step_test_rust(context: Context) -> Outcome:
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(lambda item: rust_file(log, item), programs))
     ran = {source for _program, source, _folder in programs}
-    return judge_runs(runs, forgotten(RUST, tracked_and_new_files(context.root), ran))
+    places = rust_places(context.root)
+    apart = tuple(f"{place.folder}/" for place in places if not place.is_checked_here)
+    names = [name for name in tracked_and_new_files(context.root) if not name.startswith(apart)]
+    return and_note(judge_runs(runs, forgotten(RUST, names, ran)), left_out_here(places))
 
 
 def judge_runs(runs: list[FileRun], left_out: list[str]) -> Outcome:
@@ -322,7 +356,7 @@ def step_build_kernel(context: Context) -> Outcome:
     there. So nothing may build while they run."""
     # The programs of the tests may have more features of a library than the product has.
     args = ["cargo", "check", "--workspace", "--lib", "--bins", "--locked", "--offline", "--quiet"]
-    outcome = command(context, "build-rust", args)
+    outcome = cargo(context, "build-rust", args)
     if outcome.status == PASSED:
         build_rust(context, "build-rust")
     return outcome
@@ -446,7 +480,7 @@ def run_alone(context: Context, step: str, name: str) -> FileRun:
 
 def step_test_docs_rust(context: Context) -> Outcome:
     args = ["cargo", "test", "--workspace", "--doc", "--locked", "--offline", "--quiet"]
-    return command(context, "test-rust-docs", args)
+    return cargo(context, "test-rust-docs", args)
 
 
 def step_test_browser(context: Context) -> Outcome:
