@@ -150,6 +150,8 @@ class TaskRun {
   readonly #clock: Clock;
   /** Ends the span of the turn that is running. Null between turns and without a trace. */
   #turnEnd: EndSpan | null = null;
+  /** The shares of the letters of the goal. The goal does not change, so they are counted once for the run. */
+  readonly #language: string | null;
   readonly #flags: FlagSet;
   readonly #control = new RunControl();
   readonly #repeats = new Repeats();
@@ -184,6 +186,7 @@ class TaskRun {
     this.#deps = deps;
     this.#settings = { ...DEFAULT_SETTINGS, ...deps.settings };
     this.#clock = deps.clock ?? systemClock;
+    this.#language = languageMix(contract.goal);
     this.#flags = deps.flags ?? FlagSet.allOff();
     this.#journal = new Journal(deps.store, deps.observe);
     this.#shared = new SharedRetries(this.#settings.sharedRetries);
@@ -466,9 +469,7 @@ class TaskRun {
     this.#endTurn();
     spend.beginTurn();
     await this.#journal.event({ type: "status", payload: { phase: "request", turn: spend.turns } });
-    this.#turnEnd =
-      this.#deps.trace?.turn(spend.turns, { language_mix: languageMix(this.#contract.goal) }) ??
-      null;
+    this.#turnEnd = this.#deps.trace?.turn(spend.turns, { language_mix: this.#language }) ?? null;
     this.#leaveIfStopped();
     this.#stopped.asks(messages ?? (context.messages as Message[]));
     return messages === null ? undefined : { context: { ...context, messages } };
