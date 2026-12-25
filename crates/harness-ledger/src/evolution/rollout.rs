@@ -14,7 +14,7 @@ use crate::evolution::brake::{self, Outcome};
 use crate::evolution::canary::Verdict;
 use crate::evolution::candidates::{self, CandidateRecord, CandidateStatus as Status, Evidence};
 use crate::evolution::gate;
-use crate::evolution::look::{self, Look, Rules};
+use crate::evolution::look::{self, Heard, Look, Rules, Steps};
 use crate::evolution::proposals::{self, Proposal};
 use crate::journal::{self, JournalRow, Safe};
 use crate::ledger::Ledger;
@@ -736,9 +736,43 @@ pub fn is_chosen(candidate_id: &str, session_id: &str, share: f64) -> bool {
 
 /// What the sessions of a canary have shown up to now.
 pub fn look_on(connection: &Connection, candidate_id: &str, rules: &Rules) -> Result<Look> {
-    let old = look::sessions(connection, candidate_id, "old")?;
-    let new = look::sessions(connection, candidate_id, "new")?;
+    let mut steps = Steps::default();
+    look_with(
+        connection,
+        candidate_id,
+        rules,
+        &mut Heard::with(&mut steps),
+    )
+}
+
+fn look_with(
+    connection: &Connection,
+    candidate_id: &str,
+    rules: &Rules,
+    heard: &mut Heard<'_>,
+) -> Result<Look> {
+    let old = look::sessions(connection, candidate_id, "old", heard)?;
+    let new = look::sessions(connection, candidate_id, "new", heard)?;
     Ok(look::compare(&old, &new, rules))
+}
+
+/// Looks at each of these canaries about which there is something new.
+pub fn look_at_in<'a>(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    candidates: impl Iterator<Item = &'a str>,
+    rules: &Rules,
+) -> Result<()> {
+    let mut steps = ledger.steps();
+    let mut heard = Heard::with(&mut steps);
+    for id in candidates {
+        // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
+        if !journal::is_under_way(ledger, tx, id)? && has_news_in(tx, id)? {
+            let look = look_with(tx, id, rules, &mut heard)?;
+            heed_in(ledger, tx, id, &look)?;
+        }
+    }
+    Ok(())
 }
 
 /// Looks at the sessions of a canary, keeps what they show, and takes the change back when they speak against it.

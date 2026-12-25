@@ -12,11 +12,11 @@ use crate::left;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
 use crate::troubles::Trouble;
+use harness_ledger::Space;
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::Proposal;
 use harness_ledger::evolution::rollout::{self, Choice, Story};
-use harness_ledger::{Space, journal};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -241,12 +241,7 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let rules = gate::rules()?;
     let unreadable = app.ledger.write_with(Space::Reserve, |tx| {
         let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id, &rules.watch)?;
-        for id in open.in_canary() {
-            // While its files are switched, nobody moves it. Whatever the sessions say, somebody can take it back when that is done.
-            if !journal::is_under_way(&app.ledger, tx, id)? && rollout::has_news_in(tx, id)? {
-                rollout::look_in(&app.ledger, tx, id, &rules.watch)?;
-            }
-        }
+        rollout::look_at_in(&app.ledger, tx, open.in_canary(), &rules.watch)?;
         Ok(open.unreadable)
     })?;
     for candidate_id in unreadable {

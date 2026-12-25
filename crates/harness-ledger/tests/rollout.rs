@@ -514,6 +514,76 @@ fn the_sessions_are_read_again_only_when_one_of_them_says_something_new() {
     assert!(has_news());
 }
 
+/// Every new session has a version of every canary, and to read one takes a while.
+#[test]
+fn a_session_is_read_once_for_all_canaries() {
+    let world = World::new();
+    let ids = ["cand-1", "cand-2", "cand-3"];
+    for (id, part) in ids.iter().zip(["rule.one", "rule.two", "rule.three"]) {
+        world.in_canary(id, part);
+    }
+    world.session("first", "cand-1", |_| GOOD);
+    world.session("second", "cand-1", |_| GOOD);
+    // Whoever reads a second time finds other sessions.
+    world.raw(
+        "CREATE TRIGGER second_reading AFTER UPDATE OF look_json ON rollouts
+         BEGIN UPDATE runs SET state = 'failed' WHERE state = 'succeeded'; END",
+    );
+    world
+        .write(|tx| rollout::look_at_in(&world.ledger, tx, ids.into_iter(), &RULES))
+        .unwrap();
+    for id in ids {
+        let look = rollout::get(&world.ledger, id)
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap();
+        let all = look.old.sessions + look.new.sessions;
+        assert_eq!((all, look.old.unsolved + look.new.unsolved), (2, 0), "{id}");
+    }
+}
+
+/// A task has many steps, and a canary many sessions. What was read stays as it was, because events are only added.
+#[test]
+fn a_step_is_read_once_and_a_later_one_of_the_same_task_is_heard() {
+    let world = World::new();
+    world.in_canary("cand-1", PART);
+    let look = || {
+        world
+            .write(|tx| rollout::look_at_in(&world.ledger, tx, ["cand-1"].into_iter(), &RULES))
+            .unwrap();
+        rollout::get(&world.ledger, "cand-1")
+            .unwrap()
+            .unwrap()
+            .look
+            .unwrap()
+    };
+    let day = Day { errors: 3, ..GOOD };
+    (0..).find(|number| world.session(&format!("old-{number}"), "cand-1", |_| day) == "old");
+    assert_eq!(look().usual_errors, Some(3.0));
+    // Whoever reads them a second time finds nothing.
+    world.raw("UPDATE stream_events SET payload_json = '{}' WHERE event_type = 'tool_result'");
+    let run = (0..)
+        .map(|number| {
+            let (session, run) = (format!("new-{number}"), format!("run-{number}"));
+            world.session_in(&session, PILOT, Surface::Tui);
+            world.submit(&session, PILOT, &run, None, None);
+            run
+        })
+        .find(|run| world.versions(run, true)[0].arm == "new")
+        .unwrap();
+    world.starts(&run);
+    world.steps(&run, "ERR_EXIT_CODE", 0);
+    world.session("next", "cand-1", |_| day);
+    let seen = look();
+    assert_eq!(
+        (seen.usual_errors, seen.verdict),
+        (Some(3.0), Verdict::Undecided)
+    );
+    world.steps(&run, "ERR_RING0", 1);
+    assert_eq!(look().verdict, Verdict::RollBack);
+}
+
 /// The person has asked for one thing, and a helper that the task has started did the harm.
 #[test]
 fn a_step_of_a_helper_against_a_safety_rule_counts_for_the_session() {

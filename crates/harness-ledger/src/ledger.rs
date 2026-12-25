@@ -4,6 +4,7 @@
 
 use crate::clock::{Clock, utc_text};
 use crate::error::{LedgerError, Result};
+use crate::evolution::look::Steps;
 use crate::fault;
 use crate::ids::IdSource;
 use crate::open::BUSY_TIMEOUT;
@@ -59,6 +60,8 @@ pub struct Ledger {
     /// The switches of a live version that this program works on now, by their row in the journal. It is gone with the program, so a row that
     /// is open and not in here was cut off, and nobody goes on with it.
     switching: Mutex<BTreeSet<String>>,
+    /// What the runs of the sessions in a canary have said, for the next look at them.
+    steps: Mutex<Steps>,
 }
 
 impl Ledger {
@@ -84,6 +87,7 @@ impl Ledger {
             min_free_bytes: AtomicU64::new(DEFAULT_MIN_FREE_BYTES),
             full_flush,
             switching: Mutex::default(),
+            steps: Mutex::default(),
         })
     }
 
@@ -229,6 +233,11 @@ impl Ledger {
         self.switching
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only for a transaction that writes no event: an event that is rolled back would stay in here.
+    pub(crate) fn steps(&self) -> MutexGuard<'_, Steps> {
+        self.steps.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The connection. A panic in the work of another caller does not take the ledger from everybody else: its
