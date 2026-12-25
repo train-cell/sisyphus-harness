@@ -71,9 +71,13 @@ def test_changes_leave_with_nothing_but_themselves(place: Place) -> None:
     base = repo.git.commit()
     first = repo.commit(
         {TEXT: text(_2="μια δεύτερη"), "docs/πρόγραμμα.sh": program("#!/bin/bash\necho γεια\n")},
-        "Μια δεύτερη γραμμή\n\nΤο αρχείο είχε κενό.\n--- a/x\n\nSigned-off-by: Somebody <x@example.org>",
+        "Μια δεύτερη γραμμή\n\nΤο αρχείο είχε κενό.\n--- a/x\n\n"
+        "Signed-off-by: Somebody <x@example.org>",
     )
-    change = f"Shorter answers\n\nIt is about the tests.\n\n{CHANGE}: cand-short\n{VERSION}: {'a' * 64}\n"
+    change = (
+        "Shorter answers\n\nIt is about the tests.\n\n"
+        f"{CHANGE}: cand-short\n{VERSION}: {'a' * 64}\n"
+    )
     second = repo.commit(
         {
             TEXT: text(_2="μια δεύτερη", _9="μια ένατη"),
@@ -107,9 +111,10 @@ def test_changes_leave_with_nothing_but_themselves(place: Place) -> None:
     got = as_somebody_gets_it(place, to, base, place.bench.folder / "somebody")
     # What was taken back is not among them, and everything else is as it is here.
     assert got.git.tree_of(got.git.commit()) == repo.git.tree_of(repo.git.commit())
-    day = f"{datetime.now(UTC):%Y-%m-%d}T00:00:00+00:00"
-    signs = got.git.line("log", "-2", "--format=%an|%ae|%aI").splitlines()
-    assert set(signs) == {f"A. Contributor|contributor@example.org|{day}"}
+    # Counted, because not every version of git writes the zone in the same way.
+    day = int(datetime.now(UTC).replace(hour=0, minute=0, second=0, microsecond=0).timestamp())
+    signs = got.git.line("log", "-2", "--date=raw", "--format=%an|%ae|%ad").splitlines()
+    assert set(signs) == {f"A. Contributor|contributor@example.org|{day} +0000"}
     bodies = got.git.line("log", "-2", "--reverse", "--format=%B%x00").split("\0")
     assert bodies[0].strip() == "Μια δεύτερη γραμμή\n\nΤο αρχείο είχε κενό.\n --- a/x"
     assert bodies[1].strip() == "Shorter answers\n\nIt is about the tests."
@@ -176,9 +181,7 @@ def test_changes_from_before_an_update_leave_on_the_new_release(place: Place) ->
 
 def test_everything_private_is_found_wherever_it_stands_and_no_folder_is_left(place: Place) -> None:
     repo, folder, desk = place.repo, place.bench.folder, place.bench.desk
-    desk.owner.call(
-        "trust.secret_set", {"command_id": "set-one-secret", "name": "x", "value": STORED}
-    )
+    desk.owner.call("trust.secret_set", {"name": "x", "value": STORED})
     project = folder / "ΑΦΟΙ Λάμπρου"
     project.mkdir()
     session = {
@@ -191,7 +194,7 @@ def test_everything_private_is_found_wherever_it_stands_and_no_folder_is_left(pl
         "ledger.session_create", {**session, "surface": "tui", "mode": "ask", "model_profile": "x"}
     )
     note = place.home / "memory/10_episodic/hidden.md"
-    note.parent.mkdir(parents=True)
+    note.parent.mkdir(parents=True, exist_ok=True)
     note.write_text("---\ntitle: Τι μου είπε ο γιατρός\nai: no\n---\nκάτι\n", encoding="utf-8")
     listed = place.home / "config/private-words.toml"
     listed.write_text('version = 1\nwords = ["Zeta"]\n', encoding="utf-8")
@@ -228,9 +231,8 @@ def test_everything_private_is_found_wherever_it_stands_and_no_folder_is_left(pl
         ("docs/f.md", 1),
         ("docs/g", 0),
         (TEXT, 13),
-        # The message of the second commit, below its headers.
-        ("0002.patch", 6),
-        # And what it says in the first one of its files.
+        # The message of the second commit, below seven headers.
+        ("0002.patch", 9),
     }
     assert where[("docs/c.md", 1)] == ("owner-data", "your project name")
     assert where[("docs/d.md", 1)] == ("owner-data", "your title of a note")
@@ -284,6 +286,11 @@ def test_the_words_that_it_is_asked_with_are_checked(place: Place) -> None:
         (("--to", to), "ERR_INVALID_SIGN_NAME"),
         (("--to", to, "--name", "a"), "ERR_INVALID_SIGN_MAIL"),
         (("--to", to, "--name", "a <b>", "--mail", "a@example.org"), "ERR_INVALID_SIGN_NAME"),
+        # Git would leave nothing of it.
+        (("--to", to, "--name", " ,; ", "--mail", "a@example.org"), "ERR_INVALID_SIGN_NAME"),
+        # `git am` would write the address in the place of these.
+        (("--to", to, "--name", "α" * 31, "--mail", "a@example.org"), "ERR_INVALID_SIGN_NAME"),
+        (("--to", to, "--name", "a @ b", "--mail", "a@example.org"), "ERR_INVALID_SIGN_NAME"),
         (("--to", to, "--name", "a", "--mail", "a@example.org\nX: y"), "ERR_INVALID_SIGN_MAIL"),
         (("--to", f"{to}/b", *SIGN), "ERR_NOT_FOUND_PLACE"),
         (("--to", str(inside), *SIGN), "ERR_INVALID_PLACE_INSIDE"),
@@ -298,11 +305,32 @@ def test_the_words_that_it_is_asked_with_are_checked(place: Place) -> None:
 def test_the_own_name_leaves_only_when_the_person_says_it(place: Place) -> None:
     place.repo.commit({"docs/a.md": "x\n"}, "Ένα")
     folder = place.bench.folder
-    wish = Leaving((), "a", folder, NAME, MAIL)
-    told = export(place.overlay(), wish)
-    assert told["sign"] == f"{NAME} <{MAIL}>"
-    head = (folder / "a/0001.patch").read_text(encoding="utf-8")
-    assert f"From: {NAME} <{MAIL}>\n" in head
+    base = place.repo.git.line("rev-parse", "HEAD^")
+    # Git puts some names in quotes and takes some signs from the end.
+    for at, (name, leaves) in enumerate(
+        (
+            (NAME, NAME),
+            ("Γ. Παπαδόπουλος", "Γ. Παπαδόπουλος"),
+            ("Παπαδόπουλος, Γιάννης", "Παπαδόπουλος, Γιάννης"),
+            ('Γιάννης "ο ψηλός" Παπαδόπουλος,', 'Γιάννης "ο ψηλός" Παπαδόπουλος'),
+            (f" {NAME}   (Εργο) ", f"{NAME} (Εργο)"),
+        )
+    ):
+        told = export(place.overlay(), Leaving((), f"a{at}", folder, name, MAIL))
+        assert told["sign"] == f"{leaves} <{MAIL}>"
+        got = as_somebody_gets_it(place, folder / f"a{at}", base, folder / f"somebody{at}")
+        assert got.git.line("log", "-1", "--format=%an <%ae>") == told["sign"]
+    # The same line in the message is no signature. `git am` would take the author out of it.
+    place.repo.commit({"docs/b.md": "x\n"}, "Δύο\n\nFrom: B <b@example.org>\n\nΚαι κάτι ακόμη.")
+    export(place.overlay(), Leaving((), "a", folder, "A", "a@example.org"))
+    got = as_somebody_gets_it(place, folder / "a", base, folder / "somebody")
+    assert got.git.line("log", "-1", "--format=%an <%ae>|%b").strip() == (
+        "A <a@example.org>| From: B <b@example.org>\n\nΚαι κάτι ακόμη."
+    )
+    place.repo.commit({"docs/c.md": "x\n"}, f"Τρία\n\nFrom: {NAME} <{MAIL}>\n\nΤέλος.")
+    with pytest.raises(Refused) as said:
+        export(place.overlay(), Leaving((), "b", folder, NAME, MAIL))
+    assert said.value.code == "ERR_PRIVATE_FOUND"
 
 
 @pytest.mark.parametrize("does", ["another patch", "another file", "a word in the guide"])

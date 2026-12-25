@@ -12,6 +12,7 @@ import { mustAgree, YES } from "../history/ask.ts";
 import { OWNER_UNDO } from "../history/undo.ts";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import type { Beginning, Dropping, Note, OwnCommit, Standing, Taking } from "./engine.ts";
+import { overlayExport } from "./export.ts";
 import { ASKS, answersFor, asked, notesText, textOfAll, wordsFor } from "./say.ts";
 import { overlayBack, overlayUpdate } from "./update.ts";
 import type { OverlayWords } from "./words.ts";
@@ -29,6 +30,7 @@ export const overlay: Command = {
   ${BRAND.command} overlay drop CHANGE    take that change back
   ${BRAND.command} overlay update         put a new release under it
   ${BRAND.command} overlay back           the state before the last update
+  ${BRAND.command} overlay export         a folder with your changes for the public project
 A command that was stopped in the middle is finished or taken back by the next one.`,
   async run(invocation) {
     const { output, look } = invocation;
@@ -154,6 +156,7 @@ export const OVERLAY: readonly Command[] = [
   overlayDrop,
   overlayUpdate,
   overlayBack,
+  overlayExport,
 ];
 
 /** The record follows the code: whoever takes the change out does not want it. Null when it is written down. */

@@ -16,6 +16,7 @@ import secrets
 import shutil
 from collections.abc import Sequence
 from dataclasses import asdict, dataclass
+from email.utils import parseaddr
 from pathlib import Path
 from typing import Final
 
@@ -40,7 +41,10 @@ EXPORTS: Final = "exports"
 GUIDE, REPORTS = "READ-ME.md", "reports"
 RULES: Final = "policy/private-scan.toml"
 _MAIL: Final = re.compile(r"[^\s<>@,;\"]+@[^\s<>@,;\"]+")
-_NO_NAME: Final = re.compile(r"[<>\x00-\x1f\x7f]")
+# With one of these, or with more bytes, `git am` writes the address in the place of the name.
+_NO_NAME: Final = re.compile(r"[<>@\x00-\x1f\x7f]")
+_LONGEST_NAME: Final = 60
+_FROM: Final = re.compile(r"^From: (.*(?:\n[ \t].*)*)", re.MULTILINE)
 _LARGEST_REPORT: Final = 1 << 20
 _GUIDE: Final = """\
 # {count} for the project
@@ -67,7 +71,8 @@ class Leaving:
 
 
 def export(overlay: Overlay, wish: Leaving) -> Json:
-    _check_sign(wish.name, wish.mail)
+    name = " ".join(wish.name.split())
+    _check_sign(name, wish.mail)
     place = _place_for(overlay, wish)
     with held(overlay.app_home, "export"):
         overlay.first()
@@ -79,7 +84,8 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             raise Refused("ERR_NOT_FOUND_OVERLAY")
         own = history(overlay.checkout, base, tip)
         said = listed(overlay.app_home)
-        with series(overlay.checkout, wish.name.strip(), wish.mail) as make:
+        with series(overlay.checkout, name, wish.mail) as make:
+            sign = make.sign()
             leaves, is_one = _leaves(make, base, tip, own, wish.names)
             overlay.tells("look")
             policy = _policy(make, base)
@@ -91,7 +97,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             files = _written(overlay, make, leaves, base, release)
             try:
                 _write(mine, files)
-                found = _looked_at(make, reader, mine, base, leaves, wish)
+                found = _looked_at(make, reader, mine, base, leaves, sign)
                 _refuse(found, overlay.app_home)
                 part = place.parent / f".{place.name}.{secrets.token_hex(4)}"
                 shutil.copytree(mine, part)
@@ -101,7 +107,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             overlay.tells("look again")
             reader.pictures.clear()
             try:
-                again = _looked_at(make, reader, place, base, leaves, wish)
+                again = _looked_at(make, reader, place, base, leaves, sign)
                 _refuse(again, overlay.app_home)
             except BaseException:
                 remove_tree(place)
@@ -123,7 +129,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
             ],
             "is_one": is_one,
             "already_there": [one.title for one in left_out if len(one.parents) == 1],
-            "sign": f"{wish.name.strip()} <{wish.mail}>",
+            "sign": sign,
             "pictures": sorted(set(reader.pictures)),
             "allowed": [asdict(one) for one in sorted(found) if one.allowed is not None],
             "known": words.known,
@@ -136,7 +142,7 @@ def export(overlay: Overlay, wish: Leaving) -> Json:
 
 
 def _check_sign(name: str, mail: str) -> None:
-    if not name.strip() or _NO_NAME.search(name):
+    if not name or _NO_NAME.search(name) or len(name.encode()) > _LONGEST_NAME:
         raise Refused("ERR_INVALID_SIGN_NAME")
     if _MAIL.fullmatch(mail) is None:
         raise Refused("ERR_INVALID_SIGN_MAIL")
@@ -225,7 +231,7 @@ def _write(folder: Path, files: dict[str, bytes]) -> None:
 
 
 def _looked_at(
-    make: Series, reader: Reader, folder: Path, base: str, leaves: Sequence[Leaves], wish: Leaving
+    make: Series, reader: Reader, folder: Path, base: str, leaves: Sequence[Leaves], sign: str
 ) -> list[Found]:
     """Everything that is on the disk, as somebody else would get it."""
     names = sorted(str(one.relative_to(folder)) for one in folder.rglob("*") if one.is_file())
@@ -238,11 +244,7 @@ def _looked_at(
         if tree != make.git.tree_of(one.commit):
             raise Refused("ERR_RECONCILE_EXPORT_READ", name)
         head = data[name].partition(b"\ndiff --git ")[0].decode("utf-8", "replace")
-        # Whose change it is, the person has said just now.
-        sign = f"From: {wish.name.strip()} <{wish.mail}>"
-        found += reader.text(
-            name, "\n".join("" if line == sign else line for line in head.split("\n"))
-        )
+        found += reader.text(name, _unsigned(head, sign))
         for path, (before, mode, blob) in sorted(make.changed(at, tree).items()):
             if before is None:
                 found += reader.name(path)
@@ -257,6 +259,20 @@ def _looked_at(
             found += reader.name(name)
             found += reader.file(name, data[name])
     return list(dict.fromkeys(found))
+
+
+def _unsigned(head: str, sign: str) -> str:
+    """The beginning of a patch without the name that the person has given just now. Git writes some
+    names in quotes, and a long one on more lines. The other lines keep their numbers."""
+    top, blank, body = head.partition("\n\n")
+    found = _FROM.search(top)
+    if found is None:
+        return head
+    name, mail = parseaddr(re.sub(r"\n[ \t]", " ", found[1]))
+    if f"{name} <{mail}>" != sign:
+        return head
+    lines = "\n" * found[0].count("\n")
+    return top[: found.start()] + lines + top[found.end() :] + blank + body
 
 
 def _refuse(found: Sequence[Found], app_home: Path) -> None:

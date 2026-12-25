@@ -72,7 +72,7 @@ function exitOfReason(reason: string): ExitCode {
 
 /** The first pattern that fits the code of an error counts. */
 const CODES: readonly (readonly [RegExp, ExitCode])[] = [
-  [/^ERR_UPDATE_RED$/, EXIT.failedCheck],
+  [/^ERR_(?:UPDATE_RED|PRIVATE_FOUND)$/, EXIT.failedCheck],
   [/^ERR_(?:RECONCILE|NEEDS_REVIEW|STALE|HUMAN_DRIFT|APPROVAL_DRIFT)/, EXIT.reconcile],
   [
     /^ERR_(?:APPROVAL_REQUIRED|APPROVAL_EXPIRED|INPUT_REQUIRED|CRITIC_NEEDS_OWNER)$/,

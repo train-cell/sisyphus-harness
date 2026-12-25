@@ -110,8 +110,45 @@ export interface GoingBack extends Shown {
   readonly paths: readonly string[];
 }
 
+/** Something that may not leave, or that the person lets out. The word itself is never in it. */
+export interface Found {
+  /** Also the way into an archive: `a.zip › b.txt`. A name that has the word in it is hidden. */
+  readonly path: string;
+  /** 0: it is no text with lines. */
+  readonly line: number;
+  readonly rule: string;
+  /** In English. */
+  readonly kind: string;
+  /** The ways of writing that led to it. */
+  readonly how: readonly string[];
+  /** The reason of the person. */
+  readonly allowed: string | null;
+}
+
+/** A folder for the public project. */
+export interface Leaving {
+  readonly folder: string;
+  readonly files: readonly string[];
+  readonly base: string;
+  readonly release: string;
+  readonly commits: readonly { readonly title: string; readonly paths: readonly string[] }[];
+  readonly is_one: boolean;
+  readonly already_there: readonly string[];
+  readonly sign: string;
+  readonly pictures: readonly string[];
+  readonly allowed: readonly Found[];
+  /** How many names of the person stand in the public release too. */
+  readonly known: number;
+  readonly commands: readonly string[];
+  readonly notes: readonly Note[];
+}
+
 /** What a person needs to go on after a refusal. */
 export interface More {
+  readonly found?: readonly Found[];
+  readonly allowed?: readonly Found[];
+  /** The own list of the person, in which an exception stands. */
+  readonly list?: string;
   /** The file in which both sides of each conflict stand. */
   readonly report?: string;
   readonly to?: string;

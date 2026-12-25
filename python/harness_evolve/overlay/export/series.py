@@ -32,8 +32,11 @@ _PATCH: Final = (
 )
 # `Signed-off-by: …` and our own lines at the end say who and which, and not what.
 _TRAILERS: Final = re.compile(r"(?:\n+[A-Za-z][A-Za-z0-9-]*: \S.*)+\s*\Z")
-# With one of these at its beginning a line of the message would end it for `git am`.
-_ENDS_IT: Final = re.compile(r"^(?=---|diff |Index: |From |-+ *(?:>8|8<|>%|%<))", re.MULTILINE)
+# With one of these at its beginning a line of the message would end it for `git am`. In the first
+# line it would take another author or another title out of it.
+_ENDS_IT: Final = re.compile(
+    r"^(?=---|diff |Index: |From |-+ *(?:>8|8<|>%|%<))|\A(?=(?i:from|date|subject):)", re.MULTILINE
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,6 +65,14 @@ class Series:
         self.folder = folder
         self._env = {**borrowed, **QUIET, **signs}
         self.git = Git(folder, **self._env)
+
+    def sign(self) -> str:
+        """The name and the address as git writes them: it takes some signs away from their ends."""
+        try:
+            said = self.git.line("var", "GIT_AUTHOR_IDENT")
+        except CoreError:
+            raise Refused("ERR_INVALID_SIGN_NAME") from None
+        return said.rsplit(" ", 2)[0]
 
     # ---------- what leaves ----------
 

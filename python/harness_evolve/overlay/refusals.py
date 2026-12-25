@@ -59,7 +59,10 @@ REFUSALS: Final[Mapping[str, str]] = {
     "ERR_NOT_FOUND_OWN": "the release has everything already that is in the overlay",
     "ERR_INVALID_EXPORT_MERGE": "“{0}” joins two lines of work. Name the changes in it, or export "
     "everything with --all",
-    "ERR_INVALID_SIGN_NAME": "say with which name it leaves: --name",
+    "ERR_INVALID_SIGN_NAME": (
+        "say with which name it leaves: --name. Without < > @, and with at most 60 letters, or 30 "
+        "Greek ones: git would write the address in its place"
+    ),
     "ERR_INVALID_SIGN_MAIL": "say with which mail address it leaves: --mail",
     "ERR_INVALID_PLACE_THERE": "{0} is there already",
     "ERR_NOT_FOUND_PLACE": "there is no folder {0}",

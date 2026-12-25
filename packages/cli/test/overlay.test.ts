@@ -6,10 +6,12 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import { OVERLAY } from "../src/overlay/commands.ts";
+import { exportWords } from "../src/overlay/export-words.ts";
 import { overlayWords } from "../src/overlay/words.ts";
 
 const FOLDER = join(import.meta.dirname, "../../../python/harness_evolve/overlay");
 const EL = overlayWords("el");
+const [EN_OUT, EL_OUT] = [exportWords("en"), exportWords("el")];
 const refusals = readFileSync(join(FOLDER, "refusals.py"), "utf8");
 const [ofRefusals = "", ofNotes = ""] = refusals.split("NOTES: Final");
 /** Each code with the number of names that its English sentence has. */
@@ -62,11 +64,63 @@ describe("the overlay in both languages", () => {
 
   it("says in the help of each command that it asks, and how it is told not to", () => {
     const acts = OVERLAY.filter(({ name }) => name !== "overlay");
-    const names = ["begin", "take", "drop", "update", "back"].map((one) => `overlay ${one}`);
+    const names = ["begin", "take", "drop", "update", "back", "export"].map(
+      (one) => `overlay ${one}`,
+    );
     expect(acts.map(({ name }) => name)).toEqual(names);
-    for (const { help, options } of acts) {
+    // The export changes nothing here. It asks for a name, and no word stands in for that.
+    for (const { help, options } of acts.filter(({ name }) => name !== "overlay export")) {
       expect(options).toHaveProperty("yes");
       expect(help).toContain("--yes");
+    }
+  });
+
+  it("names in both languages everything that the scan of an export can find", () => {
+    const [parts, look, forms, person] = ["parts", "look", "forms", "person"].map((name) =>
+      readFileSync(join(FOLDER, `export/${name}.py`), "utf8"),
+    ) as [string, string, string, string];
+    const scripts = join(FOLDER, "../../../scripts");
+    const [scan, owner] = ["scan_private.py", "harness_dev/owner_words.py"].map((name) =>
+      readFileSync(join(scripts, name), "utf8"),
+    ) as [string, string];
+    const all = (text: string, pattern: RegExp) =>
+      [...text.matchAll(pattern)].map(([, one = ""]) => one);
+    const closed = [
+      ...all(parts, /^ {4}b"[^"]*": "([^"]+)",$/gm).map((one) => `it is ${one}`),
+      ...all(parts, /(?:_Closed\(|closed=)f?"((?!it is \{kind\})[^"]+)"/g),
+      ...all(parts, /^ {8}kind = "([^"]+)"$/gm).map((one) => `it is ${one}`),
+    ].map((one) => one.replace("{_MOST_ENTRIES}", "2000").replace(/\{type.*\}/, "ValueError"));
+    expect(closed.length).toBeGreaterThanOrEqual(18);
+    const [, block = ""] = /MAIL, COMPUTER[^=]*= \(([^)]*)\)/.exec(person) ?? [];
+    const people = [
+      ...all(block, /"([^"]+)"/g),
+      ...all(owner, /(?:FULL_NAME = |add\([^\n]*, )"([^"]+)"/g),
+    ].map((one) => (one === "word of your list" ? `a ${one}` : `your ${one}`));
+    expect(new Set(people).size).toBe(8);
+    const others = [
+      ...all(look, /"(a file that stays[^"]*|the link leads[^"]*|where the picture[^"]*)"/g),
+      ...all(look, /STORED, "([^"]+)"/g),
+      ...all(scan, /yield (?:rule|"(?!owner)[\w-]+"), "([^"]+)"/g),
+    ];
+    expect(new Set(others).size).toBeGreaterThanOrEqual(8);
+    for (const kind of [...closed, ...people, ...others]) {
+      expect(EL_OUT.kind(kind), kind).toMatch(/[α-ω]{3}/);
+      expect(EL_OUT.kind(kind), kind).not.toMatch(/\b(?:it|your|the|a|an)\b/);
+      expect(EN_OUT.kind(kind)).toBe(kind);
+    }
+    expect(EL_OUT.kind("in the name of the file: your login name")).toMatch(
+      /^στο όνομα του αρχείου: το/,
+    );
+    expect(EL_OUT.kind("in the link: your login name")).toMatch(/^στον σύνδεσμο: το/);
+    // One that is new in the engine is still said, as the engine says it.
+    expect(EL_OUT.kind("something new")).toBe("something new");
+
+    const [, ways = ""] = /^PERCENT, ([\s\S]*?)\n\n/m.exec(forms) ?? [];
+    const names = all(ways, /"([\w-]+)"/g);
+    expect(names.length).toBe(10);
+    for (const name of names) {
+      expect(EL_OUT.ways[name], name).toMatch(/^[α-ωό]{2}/);
+      expect(EN_OUT.ways[name], name).toBeDefined();
     }
   });
 });

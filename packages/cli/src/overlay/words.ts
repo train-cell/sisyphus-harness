@@ -231,6 +231,24 @@ const EL: typeof EN = {
     ERR_INVALID_CHECKOUT: ([place]) => `Ο πυρήνας τρέχει από άλλον φάκελο: ${place}`,
     ERR_NOT_FOUND_CHANGE: ([id]) => `Καμία αλλαγή που έγινε δεκτή δεν λέγεται ${id}.`,
     ERR_NOT_FOUND_IN_OVERLAY: ([id]) => `Η αλλαγή ${id} δεν είναι στο overlay.`,
+    ERR_NOT_FOUND_OWN: () => "Η έκδοση έχει ήδη όσα έχει το overlay σου.",
+    ERR_INVALID_EXPORT_MERGE: ([title]) =>
+      `Το «${title}» ενώνει δύο δουλειές. Πες τις αλλαγές που έχει μέσα ή βγάλε τα όλα με --all`,
+    ERR_INVALID_SIGN_NAME: () =>
+      "Πες με ποιο όνομα φεύγει: --name. Χωρίς < > @ και έως 30 ελληνικά γράμματα (60 λατινικά), γιατί αλλιώς το git γράφει στη θέση του τη διεύθυνση.",
+    ERR_INVALID_SIGN_MAIL: () => "Πες με ποια διεύθυνση email φεύγει: --mail",
+    ERR_INVALID_PLACE_THERE: ([place]) => `Το ${place} υπάρχει ήδη.`,
+    ERR_NOT_FOUND_PLACE: ([place]) => `Δεν υπάρχει ο φάκελος ${place}.`,
+    ERR_INVALID_PLACE_INSIDE: ([place, ours]) =>
+      `Το ${place} είναι μέσα στο ${ours}. Πες έναν φάκελο έξω από αυτό.`,
+    ERR_INVALID_WORDS: ([place, why]) =>
+      `Η λίστα ${place} έχει λάθος, οπότε κανείς δεν ξέρει τι πρέπει να ψάξει: ${why}`,
+    ERR_RECONCILE_EXPORT: ([title, ...paths]) =>
+      `Το «${title}» χρειάζεται και άλλη αλλαγή σου, που δεν την είπες. Αφορά: ${some.el(paths)}. Πες και εκείνη ή βγάλε τα όλα με --all`,
+    ERR_RECONCILE_EXPORT_READ: ([name]) =>
+      `Το ${name} δεν λέει το ίδιο με την αλλαγή από την οποία έγινε. Ο φάκελος σβήστηκε.`,
+    ERR_PRIVATE_FOUND: ([count, ...places]) =>
+      `Δεν γράφτηκε τίποτα. Δεν επιτρέπεται να φύγουν (${count}): ${some.el(places)}`,
     ERR_INVALID_CHANGE: ([id]) => `Η αλλαγή ${id} είναι ήδη στο overlay.`,
     ERR_APPROVAL_REQUIRED: ([id]) =>
       `Λείπει το δικό σου ναι για την αλλαγή ${id}: ${run} evolve approve ${id}`,
