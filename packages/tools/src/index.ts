@@ -1,4 +1,6 @@
 /** Public surface of @harness/tools (plan §7.2, §7.4). */
+
+export { problems, type Schema, schemaProblem } from "@harness/protocol";
 export { CodeIntel, type CodeIntelOptions } from "./code-intel/code-intel.ts";
 export type { FormatName } from "./code-intel/formats.ts";
 export { CODE_SOURCE } from "./code-intel/tools.ts";
@@ -44,8 +46,6 @@ export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
-export { schemaProblem } from "./schema/admit.ts";
-export { problems, type Schema } from "./schema/check.ts";
 export {
   ALL_OFF,
   defaultToolFlags,

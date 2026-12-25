@@ -6,7 +6,7 @@
  * It knows the part of JSON Schema that tools use. `pattern` and `format` are left to the tool: the schema of a server is
  * the text of a stranger, and a pattern can be made so that it needs hours.
  */
-import type { JsonValue } from "@harness/protocol";
+import type { JsonValue } from "../reader.ts";
 
 export type Schema = { readonly [key: string]: unknown } | boolean;
 

@@ -2,10 +2,11 @@
  * The one way of every call, of the model and of a script (plan §7.4, H4): the schema, the hooks, the kernel, what the call
  * would do, the kernel again right before it, the work itself within its limits, and the result without credentials.
  */
+
+import { problems, type Schema } from "@harness/protocol";
 import { type Clock, systemClock, type TaskContract, type Values } from "@harness/runtime";
 import { codeOf, type Fate, messageOf, ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
-import { problems, type Schema } from "../schema/check.ts";
 import { shortened } from "../text.ts";
 import {
   type ActContext,
