@@ -13,11 +13,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
-from gate import gate_report
+from gate import gate_report, second_looks
 
 from harness_dev.plan_trace import FOLDER, LEDGER, Evidence, read_traces, table
 from harness_dev.repo import DEFAULT_ROOT, CheckError
-from harness_dev.results import RESULT_FILE
+from harness_dev.results import NO_NETWORK_FILE, RESULT_FILE
 
 HANDOFF = "docs/HANDOFF.md"
 START, END = "<!-- table:start -->", "<!-- table:end -->"
@@ -53,9 +53,7 @@ def proven_result(root: Path, evidence: Evidence) -> str:
     text = f"{count(passed, 'step')} passed, {open_steps} not applicable"
     text += f", {count(tests.count('passed'), 'test')} passed"
     skipped = tests.count("skipped")
-    text = f"{text}, {skipped} skipped" if skipped else text
-    seen_twice = evidence.results.seen_twice if evidence.results else []
-    return f"{text}; passed at a second look: {', '.join(seen_twice)}" if seen_twice else text
+    return f"{text}, {skipped} skipped" if skipped else text
 
 
 def count(number: int, word: str) -> str:
@@ -72,10 +70,14 @@ def with_row(ledger: str, name: str, cells: list[str]) -> str:
 def record(root: Path, name: str, merge: str, claim: str | None) -> str:
     evidence = Evidence.load(root)
     result = proven_result(root, evidence)
+    reports = [RESULT_FILE]
     if name.startswith("gate-"):
         still_open = gate_report(root, name.removeprefix("gate-"))[1]
         if still_open:
             raise CheckError("the gate is open: " + "; ".join(still_open))
+        # A gate stands on the run without a network too.
+        reports.append(NO_NETWORK_FILE)
+    result = "; ".join([result, *second_looks(root, reports)])
     trace, ledger, handoff = (root / item for item in (f"{FOLDER}/{name}.md", LEDGER, HANDOFF))
     before, start, rest = handoff.read_text(encoding="utf-8").partition(START)
     _, end, after = rest.partition(END)

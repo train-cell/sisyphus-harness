@@ -26,8 +26,12 @@ fail() {
 }
 
 is_gate=""
-for chunk in "${chunks[@]}"; do
-  [[ "$chunk" =~ ^(M[0-9]\.[0-9]|gate-M[0-8])$ ]] || fail "$chunk is not the name of a chunk or a gate"
+is_name='^(M[0-9]\.[0-9]|gate-M[0-8])$'
+for at in "${!chunks[@]}"; do
+  chunk="${chunks[$at]}"
+  [[ "$chunk" =~ $is_name ]] || fail "$chunk is not the name of a chunk or a gate"
+  # `land.sh M4.3 M4.4` would land one of them, with the name of the other as its claim.
+  [[ ! "${claims[$at]}" =~ $is_name ]] || fail "${claims[$at]} stands in the place of a claim of $chunk"
   # A gate asks whether its chunks are done, so nothing may come after it.
   [ -z "$is_gate" ] || fail "$is_gate must be the last one of its batch"
   [[ "$chunk" != gate-* ]] || is_gate="$chunk"
@@ -90,8 +94,19 @@ if [ -n "$is_gate" ]; then
   bash scripts/no-network.sh bash scripts/check.sh --only test-rust,test-typescript,test-python ||
     fail "the tests without a network failed"
 fi
+commit_records() {
+  git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
+  git commit -q -m "$1 §19.3: record evidence, trace and handoff
+
+$trailer"
+}
 for at in "${!chunks[@]}"; do
   chunk="${chunks[$at]}" claim="${claims[$at]}"
+  # A gate asks whether the records of its chunks are committed. They are still only on the stage.
+  if [ "$chunk" = "$is_gate" ] && [ "$at" -gt 0 ]; then
+    commit_records "${chunks[*]:0:$at}"
+    names="$chunk"
+  fi
   python3.12 scripts/harness_dev/record.py "$chunk" --merge "${merges[$at]}" ${claim:+--claim "$claim"} ||
     fail "the result of $chunk could not be recorded"
   git add "docs/trace/$chunk.md"
@@ -100,9 +115,7 @@ python3.12 scripts/trace.py || fail "the trace is not complete"
 git add docs/EVIDENCE-LEDGER.md docs/HANDOFF.md
 rest="$(git status --porcelain | grep -v '^M  ' || true)"
 [ -z "$rest" ] || fail "the check left files behind: $rest"
-git commit -q -m "$names §19.3: record evidence, trace and handoff
-
-$trailer"
+commit_records "$names"
 git -C "$main" merge -q --ff-only "$(git rev-parse HEAD)" || fail "main changed in the meantime"
 mkdir -p "$main/.cache/check"
 cp "$stage/.cache/check/last-full.json" "$main/.cache/check/last-full.json"

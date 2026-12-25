@@ -3,16 +3,20 @@
 Real test programs run here: pytest, vitest and one that cargo builds."""
 
 import json
+import os
 import shutil
 import subprocess
+import sys
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
 
+import gate
 import pytest
 from harness_dev import steps
 from harness_dev.second_look import look_again
 from tests.conftest import REPO, run_check
+from tests.traces import HEAD, commit
 
 GOOD = "def test_good():\n    pass\n"
 BAD = "def test_bad():\n    assert False\n"
@@ -165,6 +169,45 @@ def test_nobody_looks_again_when_it_is_no_accident(looked: Look, files: dict[str
     assert done.returncode == 1, done.stdout + done.stderr
     assert report["second_look"] == []
     assert "seen twice" not in done.stdout
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_the_run_without_a_network_looks_again_and_the_gate_says_so(
+    looked: Look, sandbox_repo: Path
+) -> None:
+    """The real wall, the real check and the real gate, as in the landing of a gate."""
+    (sandbox_repo / "docs" / "trace").mkdir()
+    trace = f"# gate-M0\n\nStatus: building\n\n{HEAD}"
+    (sandbox_repo / "docs" / "trace" / "gate-M0.md").write_text(trace, encoding="utf-8")
+    # The first run is an ordinary one. Its report says nothing about a run without a network.
+    assert looked(good=GOOD, slow=SLOW_ONCE)[0].returncode == 0
+    seen = sandbox_repo / "python" / "tests" / "test_slow.seen"
+    seen.unlink()
+    exclude = sandbox_repo / ".git" / "info" / "exclude"
+    exclude.write_text(".venv\nnode_modules\n.cache\n*.seen\n__pycache__\n", encoding="utf-8")
+    commit(sandbox_repo, "tests")
+    wall = ["bash", str(sandbox_repo / "scripts" / "no-network.sh")]
+    check = [str(REPO / ".venv/bin/python"), str(sandbox_repo / "scripts/harness_dev/check.py")]
+    done = subprocess.run(
+        [*wall, *check, "--only", "test-python"],
+        cwd=sandbox_repo,
+        env={**os.environ, "UV_PROJECT_ENVIRONMENT": str(REPO / ".venv")},
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stdout + done.stderr
+    name = "python/tests/test_slow.py::test_quick"
+    assert f"seen twice: {name}\n" in done.stdout and "check (no-network)" in done.stdout
+    file = sandbox_repo / ".cache" / "check" / "last-no-network.json"
+    report = json.loads(file.read_text(encoding="utf-8"))
+    assert report["ok"] is True and report["steps"]["network-closed"]["status"] == "passed"
+    assert [(look["tests"], look["passed"]) for look in report["second_look"]] == [([name], True)]
+    assert (
+        f"passed at a second look without a network: {name}"
+        in gate.gate_report(sandbox_repo, "M0")[0]
+    )
 
 
 def finished(

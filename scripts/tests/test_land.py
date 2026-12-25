@@ -224,6 +224,9 @@ def test_a_batch_lands_whole_or_not_at_all(project: Path) -> None:
     assert "brings nothing" in land(project, "M0.2", "b", "M0.1", "a").stderr
     assert "twice" in land(project, "M0.1", "a", "M0.1", "a").stderr
     assert "must be the last one" in land(project, "gate-M0", "g", "M0.1", "a").stderr
+    # Somebody forgot a claim, and one of the two would not land and nobody would hear of it.
+    forgotten = land(project, "M0.1", "M0.2")
+    assert forgotten.returncode != 0 and "M0.2 stands in the place of a claim" in forgotten.stderr
     assert git(project, "rev-parse", "main") == before
     assert git(project, "status", "--porcelain") == ""
     assert land(project).returncode == 0
@@ -379,8 +382,37 @@ def test_a_gate_lands_with_its_tests_run_without_a_network(last_gate: Path) -> N
     # The gate still passes on main, where the evidence was committed after the check.
     lines, still_open = gate.gate_report(last_gate, "M0")
     assert still_open == []
-    # Once for the full check and once for the run without a network.
-    assert lines.count("passed at a second look: a.py::x") == 2
+    # The gate says in which of the two runs it was, and so does the evidence.
+    assert lines.count("passed at a second look: a.py::x") == 1
+    assert lines.count("passed at a second look without a network: a.py::x") == 1
+    ledger = (last_gate / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    row = next(row for row in ledger.splitlines() if row.startswith("| gate-M0 |"))
+    assert "; passed at a second look: a.py::x;" in row
+    assert "; passed at a second look without a network: a.py::x |" in row
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_a_gate_lands_as_the_last_one_of_its_batch(last_gate: Path) -> None:
+    second = load_plan(last_gate / "docs/PLAN.md").anchors_of_chunk("M1.1")
+    git(last_gate, "checkout", "-q", "-b", "build/M1.1", "main")
+    write_rows(last_gate, "M1.1", list(second))
+    (last_gate / "more.txt").write_text("more\n", encoding="utf-8")
+    commit(last_gate, "M1.1: work")
+    git(last_gate, "checkout", "-q", "main")
+    done = land(last_gate, "M1.1", "a chunk", "gate-M0", "the gate")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for name in ("M1.1", "gate-M0"):
+        text = (last_gate / f"docs/trace/{name}.md").read_text(encoding="utf-8")
+        assert "Status: done" in text
+    said = git(last_gate, "log", "--first-parent", "--format=%s", "-4", "main").split("\n")
+    assert said == [
+        "gate-M0 §19.3: record evidence, trace and handoff",
+        "M1.1 §19.3: record evidence, trace and handoff",
+        "gate-M0: merge reviewed work (the gate)",
+        "M1.1: merge reviewed work (a chunk)",
+    ]
+    assert git(last_gate, "status", "--porcelain") == ""
+    assert gate.gate_report(last_gate, "M0")[1] == []
 
 
 @pytest.fixture

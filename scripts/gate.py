@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import re
 import sys
+from collections.abc import Iterable
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -65,10 +66,19 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     problems += plan_trace.uncovered(wanted, [*own.rows, *helpful], plan)
     live = sorted({name for row in [*own.rows, *helpful] if row.is_live for name in row.covers})
     lines.append(f"pending live: {f'{len(live)} ({", ".join(live)})' if live else 'none'}")
-    for file in (RESULT_FILE, NO_NETWORK_FILE):
-        last = Results.load(root, file)
-        lines += [f"passed at a second look: {name}" for name in (last.seen_twice if last else [])]
+    lines += second_looks(root)
     return lines, sorted(set(problems))
+
+
+def second_looks(root: Path, files: Iterable[str] = (RESULT_FILE, NO_NETWORK_FILE)) -> list[str]:
+    """The tests that needed a second look (D53), and in which of the two runs."""
+    lines: list[str] = []
+    for file in files:
+        where = " without a network" if file == NO_NETWORK_FILE else ""
+        last = Results.load(root, file)
+        names = last.seen_twice if last else []
+        lines += [f"passed at a second look{where}: {name}" for name in names]
+    return lines
 
 
 def problems_without_network(root: Path, full: Results | None) -> list[str]:
