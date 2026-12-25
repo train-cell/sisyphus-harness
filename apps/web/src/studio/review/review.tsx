@@ -16,7 +16,7 @@ import { runPath } from "../../ui/address.ts";
 import { useFormat } from "../../ui/format.ts";
 import { useNow } from "../../ui/hooks.ts";
 import type { Sign } from "../../ui/icons.tsx";
-import { Empty, Loaded, Partial } from "../../ui/loaded.tsx";
+import { Empty, type Found, Loaded, Partial } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, CommandLine, LinkButton, State, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName, oneLine } from "../../ui/text.ts";
@@ -68,6 +68,7 @@ const LOOK_AGAIN_MS = 10_000;
 
 export default function Review() {
   const words = useReviewWords();
+  const usual = useWords();
   const { project } = useSigned();
   const questions = useOpenApprovals();
   const changes = useRead<Proposals>("/evolve/queue?status=awaiting_approval&limit=200", {
@@ -82,17 +83,26 @@ export default function Review() {
     ...(changes.data?.items ?? []).map(ofHarness),
     ...(notes.data ?? []).map(ofMemory),
   ]);
+  const others = [
+    { title: words.noChanges, found: changes },
+    ...(project === null ? [] : [{ title: words.noNotes, found: notes }]),
+  ];
+  // Until every list is there, nobody knows that nothing waits.
+  const isWhole = others.every(({ found }) => found.data !== undefined || isAbsent(found.error));
   return (
     <Page title={words.title} about={words.about}>
       {questions.data !== undefined && <Trouble {...questions.data} />}
-      <Unread found={changes} />
-      <Unread found={notes} />
+      <NotCome lists={others} />
       <Loaded found={questions}>
         {({ now }) =>
           waiting.length === 0 ? (
-            <Empty sign="check" title={words.none}>
-              <p>{words.noneAbout}</p>
-            </Empty>
+            isWhole ? (
+              <Empty sign="check" title={words.none}>
+                <p>{words.noneAbout}</p>
+              </Empty>
+            ) : (
+              <p role="status">{others.some(hasFailed) ? "" : usual.loading}</p>
+            )
           ) : (
             <Part title={words.list}>
               <ul className="space-y-3">
@@ -184,18 +194,27 @@ function Entry({ waiting, now }: { waiting: Waiting; now: string }) {
   );
 }
 
-/** One of the lists did not come. The others stand there, and the page says that something is missing. */
-function Unread({
-  found: { error, refetch },
-}: {
-  found: { error: unknown; refetch: () => unknown };
-}) {
-  if (error === null || isSignedOut(error)) return null;
-  // What this server does not have at all cannot wait for anybody.
-  if (error instanceof ApiFailed && error.status === 501) return null;
+interface List {
+  readonly title: string;
+  readonly found: Omit<Found<unknown>, "data"> & { readonly data?: unknown };
+}
+
+/** What this server does not have at all cannot wait for anybody. */
+const isAbsent = (error: unknown) => error instanceof ApiFailed && error.status === 501;
+const hasFailed = ({ found: { error } }: List) =>
+  error !== null && !isSignedOut(error) && !isAbsent(error);
+
+/** Lists that did not come. The others stand there, and the page names the ones that are missing. */
+function NotCome({ lists }: { lists: readonly List[] }) {
+  const failed = lists.filter(hasFailed);
+  if (failed.length === 0) return null;
   return (
     <Partial>
-      <Wrong error={error} onAgain={() => void refetch()} />
+      <div className="space-y-3">
+        {failed.map(({ title, found: { error, refetch } }) => (
+          <Wrong key={title} title={title} error={error} onAgain={() => void refetch()} />
+        ))}
+      </div>
     </Partial>
   );
 }

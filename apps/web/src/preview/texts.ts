@@ -40,7 +40,6 @@ export const en = {
     title: "Files",
     about: "The files of the project as they are now. Only reading: changes come from a run.",
     ofRun: "The files where this run works.",
-    top: "The project",
     tree: "Folders",
     empty: "This folder is empty.",
     more: "There are more entries than the page shows. Open the folder at your computer.",
@@ -97,7 +96,6 @@ export const el: typeof en = {
     about:
       "Τα αρχεία του έργου όπως είναι τώρα. Μόνο για ανάγνωση: οι αλλαγές έρχονται από μια εκτέλεση.",
     ofRun: "Τα αρχεία εκεί όπου δουλεύει αυτή η εκτέλεση.",
-    top: "Το έργο",
     tree: "Φάκελοι",
     empty: "Ο φάκελος είναι άδειος.",
     more: "Υπάρχουν περισσότερα από όσα δείχνει η σελίδα. Άνοιξε τον φάκελο στον υπολογιστή σου.",

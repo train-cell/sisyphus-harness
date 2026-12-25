@@ -59,6 +59,37 @@ async function receipts(page: Page, run: string): Promise<readonly [unknown, unk
   return [(said.json() as { run: { receipt: unknown } }).run.receipt, data.receipt];
 }
 
+test("nothing waits only when every list has come, and one that did not come is named", async ({
+  page,
+}) => {
+  await signIn(page, origin(), await web.anotherCode());
+  // stands in: a line to the server that is slow, and then one that breaks, for the lists that are not about runs.
+  let isBroken = false;
+  const { promise: later, resolve: goesOn } = Promise.withResolvers<void>();
+  await page.route(/\/api\/v1\/(?:evolve\/queue|memory\/probation)/, async (route) => {
+    if (isBroken) return route.abort();
+    await later;
+    await route.continue();
+  });
+  const nothing = page.getByText("Nothing waits for you");
+  const content = page.getByRole("main");
+  const answered = page.waitForResponse(/\/api\/v1\/approvals/);
+  await page.goto(`${origin()}/review`);
+  await (await answered).finished();
+  await page.waitForTimeout(300);
+  await expect(nothing).toHaveCount(0);
+  await expect(content.getByText("Loading…")).toBeVisible();
+  goesOn();
+  await expect(nothing).toBeVisible();
+
+  isBroken = true;
+  await page.reload();
+  await expect(content.getByText("Some of this is missing")).toBeVisible();
+  await expect(content.getByText("The changes of the harness did not come")).toBeVisible();
+  await expect(content.getByText("The notes did not come")).toBeVisible();
+  await expect(nothing).toHaveCount(0);
+});
+
 test.describe("one run, from both sides", () => {
   test("begins in the terminal, is approved on the page, and has one receipt", async ({ page }) => {
     const run = await asks("μήλο");

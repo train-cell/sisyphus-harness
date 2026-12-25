@@ -129,9 +129,9 @@ test.describe
         await expect
           .poll(async () => {
             const { questions } = await shop.at.owner.call("trust.approval_list", {});
-            return questions.length;
+            return questions.some(({ approval }) => approval.run_id === runs.at(-1));
           })
-          .toBe(runs.length);
+          .toBe(true);
       }
       await signIn(page, `${origin()}/work/split#run=${runs[0]}`, await web.anotherCode());
       const [left, right] = [paneOf(page, "Γράψε 1"), paneOf(page, "Γράψε 2")];

@@ -367,7 +367,6 @@ export const en = {
     unknownCost: "cost unknown",
     approvals: (n: number) =>
       n === 1 ? "1 answer of you was used" : `${n} answers of you were used`,
-    rollback: "The changes can be taken back",
     corrections: "Corrections",
     exit: (code: string) => `exit code ${code}`,
     ends: {

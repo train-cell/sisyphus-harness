@@ -4,8 +4,10 @@
  */
 import type { Capabilities, CommandLine, RunList } from "@harness/bff/wire";
 import { type KeyboardEvent, useId, useMemo, useState } from "react";
+import { useAsking } from "../api/approvals.ts";
 import { useRead } from "../api/read.ts";
 import { useSigned } from "../api/session.ts";
+import { stateOf } from "../run/states.ts";
 import { go, isRunId, runPath } from "../ui/address.ts";
 import { Dialog } from "../ui/dialog.tsx";
 import { Icon, type Sign } from "../ui/icons.tsx";
@@ -183,6 +185,7 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
   const { command } = useSigned();
   const { data: known } = useRead<Capabilities>("/capabilities");
   const { data: list } = useRead<RunList>("/runs?limit=50");
+  const asking = useAsking();
 
   return useMemo(() => {
     const opens = (path: string) => () => {
@@ -204,7 +207,7 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
       (run): Entry => ({
         id: run.run_id,
         name: oneLine(run.goal, 120),
-        about: `${usual.states[run.state] ?? run.state} · ${oneLine(list?.projects[run.project_id] ?? "", 60)}`,
+        about: `${usual.states[stateOf(run, asking)] ?? run.state} · ${oneLine(list?.projects[run.project_id] ?? "", 60)}`,
         kind: words.run,
         sign: "text",
         found: bare(`${run.goal} ${run.run_id}`),
@@ -275,5 +278,5 @@ function useEntries(say: (note: string) => void): readonly Entry[] {
       },
     ];
     return [...pages, ...runs, ...acts, ...terminal];
-  }, [all, command, frame, known, language, list, say, set, theme, usual, words]);
+  }, [all, asking, command, frame, known, language, list, say, set, theme, usual, words]);
 }
