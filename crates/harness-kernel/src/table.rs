@@ -926,7 +926,7 @@ pub const METHODS: &[Spec] = &[
         .repeats(Repeat::CommandId),
     row("promotion.propose", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ProposeRequest"))
-        .answers(Answer::Shape("Proposal"))
+        .answers(Answer::Shape("Proposed"))
         .repeats(Repeat::CommandId),
     row(
         "promotion.candidates",
@@ -1485,7 +1485,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "EconomyPause",
-        fields: &[("began_at", "string"), ("month", "MonthResult")],
+        fields: &[("began_at", "string|null"), ("month", "MonthResult|null")],
     },
     Shape {
         name: "EvolutionAccounts",
@@ -3180,6 +3180,20 @@ pub const SHAPES: &[Shape] = &[
             ("authors", "[ChangeAuthor]"),
             ("contract", "ChangeContract"),
             ("economics", "EvolutionEconomics"),
+        ],
+    },
+    Shape {
+        name: "Proposed",
+        fields: &[
+            ("candidate", "EvolutionCandidate"),
+            ("contract", "ChangeContract"),
+            ("economics", "EvolutionEconomics"),
+            ("trial_id", "string"),
+            ("change_key", "string"),
+            ("authors", "[ChangeAuthor]"),
+            ("reason", "string|null"),
+            ("is_untried", "boolean"),
+            ("no_exemption", "string|null"),
         ],
     },
     Shape {

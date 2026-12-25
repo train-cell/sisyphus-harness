@@ -13,6 +13,7 @@ use harness_ledger::journal::{self, JournalState};
 use harness_ledger::runs::{self, EventDraft, FinishRun, SubmitRun, TransitionRun};
 use harness_ledger::sessions::{self, NewSession};
 use harness_ledger::trials::{self, NewTrial};
+use harness_ledger::used::{Used, UsedPart};
 use harness_ledger::{FixedClock, Ledger, LedgerError, Result};
 use harness_protocol::contracts_generated::run_generated::{
     RunEventType, RunMode, RunState, Surface,
@@ -57,6 +58,20 @@ pub const BAD: Day = Day {
     end: "failed",
     ..GOOD
 };
+
+/// What a run says that it used: these parts, with this model.
+pub fn used(model: &str, parts: &[impl AsRef<str>]) -> Used {
+    let parts = parts.iter().map(|id| UsedPart {
+        part_id: id.as_ref().to_owned(),
+        tokens: None,
+    });
+    Used {
+        model_id: model.into(),
+        flags: vec![],
+        parts: parts.collect(),
+        offered: vec![],
+    }
+}
 
 pub struct World {
     pub home: Home,
@@ -121,6 +136,23 @@ impl World {
 
     /// What a person has taught, as the engine writes it down for them.
     pub fn lesson(&self, id: &str, artifact: &str, case: &str) {
+        self.propose_for(id, artifact, case, |_| {});
+    }
+
+    /// A change that repairs what has failed twice in real work, so it need not pay for itself.
+    pub fn repair(&self, id: &str, artifact: &str, edit: impl FnOnce(&mut NewProposal)) {
+        let case = super::cases::failed_twice(&self.ledger);
+        self.propose_for(id, artifact, case, edit);
+    }
+
+    /// A change for this case.
+    pub fn propose_for(
+        &self,
+        id: &str,
+        artifact: &str,
+        case: &str,
+        edit: impl FnOnce(&mut NewProposal),
+    ) {
         let wish = NewTrial {
             cluster_id: case.into(),
             artifact_id: artifact.into(),
@@ -131,6 +163,7 @@ impl World {
         let mut new = proposal(id, &begun.unwrap().trial_id, id);
         new.candidate.artifact_id = artifact.into();
         new.candidate.cluster_id = case.into();
+        edit(&mut new);
         self.write(|tx| proposals::propose_in(&self.ledger, tx, &new))
             .unwrap();
     }
@@ -250,8 +283,22 @@ impl World {
         runs::append_event(&self.ledger, &wish).unwrap();
     }
 
-    /// A run that works and ends.
+    /// A run that works and ends. Every part of the harness that was ever changed has a live version, and the run has worked with it.
     pub fn works(&self, run: &str, day: Day) {
+        let sql = "SELECT DISTINCT artifact_id FROM evolution_candidates ORDER BY artifact_id";
+        let parts: Vec<String> = self
+            .ledger
+            .read(|connection| {
+                let mut statement = connection.prepare(sql)?;
+                let rows = statement.query_map([], |row| row.get(0))?;
+                Ok(rows.collect::<rusqlite::Result<_>>()?)
+            })
+            .unwrap();
+        self.works_with(run, day, Some(&used("small", &parts)));
+    }
+
+    /// The same for a run that says itself what it used, or says nothing.
+    pub fn works_with(&self, run: &str, day: Day, used: Option<&Used>) {
         self.starts(run);
         for call in 0..day.errors {
             self.steps(run, day.code, call);
@@ -281,7 +328,7 @@ impl World {
             lease_epoch: 0,
             receipt: serde_json::from_value(told).unwrap(),
         };
-        runs::finish(&self.ledger, &finish).unwrap();
+        runs::finish_with(&self.ledger, &finish, used).unwrap();
     }
 
     fn step(&self, run: &str, to: RunState) {

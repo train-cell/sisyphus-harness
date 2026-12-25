@@ -20,6 +20,7 @@ from harness_evolve.economics.amounts import (
     Amount,
     Dollars,
     Measure,
+    Minutes,
     Tokens,
     lower_quartile,
 )
@@ -202,7 +203,19 @@ def rank(found: Sequence[tuple[Case, Worth]]) -> Ranked:
 
 
 def with_upkeep(costs: Costs, *, tokens_each: int, sessions: int) -> Costs:
-    """A line in the prompt costs its tokens in every session, also in those that do not need it."""
-    is_priced = costs.trial.dollars is not None
-    upkeep = Amount.of(0.0 if is_priced else None, tokens_each * sessions, 0.0)
+    """A line in the prompt costs its tokens in every session, also in those that do not need it.
+    Nobody has asked for their price yet, and they are not free where the trial was paid: they
+    count as much as its own tokens did."""
+    tokens = Tokens(tokens_each * sessions)
+    upkeep = Amount(_as_dear(costs.trial, tokens), tokens, Minutes(0))
     return replace(costs, upkeep=upkeep)
+
+
+def _as_dear(trial: Amount, tokens: Tokens) -> Dollars | None:
+    if (paid := trial.dollars) is None:
+        return None
+    if not paid.is_positive or not tokens.is_positive:
+        return Dollars(0)
+    if trial.tokens is None or not trial.tokens.is_positive:
+        return None
+    return Dollars(paid.exact * tokens.exact / trial.tokens.exact)

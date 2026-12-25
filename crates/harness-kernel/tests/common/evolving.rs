@@ -8,6 +8,7 @@
 use super::candidates::{wish, written};
 use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
+use super::seen::taught;
 use super::work::{moves, receipt, token_of, worker};
 use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
 use harness_ledger::evolution::{candidates, gate, rollout};
@@ -50,6 +51,8 @@ pub struct Lab {
     pub owner: Client,
     /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
     pub uses: Option<Uses>,
+    /// The part that every session says it worked with.
+    pub works_with: Option<&'static str>,
     moved_ms: i64,
     number: u32,
 }
@@ -94,6 +97,7 @@ impl Lab {
             system,
             owner,
             uses: None,
+            works_with: None,
             moved_ms: 0,
             number: 0,
         };
@@ -255,10 +259,12 @@ impl Lab {
         wish
     }
 
-    /// What a person has taught, as the engine writes it down for them.
+    /// What a person has taught, as the learning and then the engine write it down for them.
     pub fn lesson(&mut self, id: &str, artifact: &str, words: &str) {
         let kind = ("prompt_module", "ring_2a");
-        let wish = self.wish_for(id, id, artifact, kind, words);
+        let (case, said) = taught(id, artifact);
+        ok(&mut self.system, "ledger.record_telemetry", said);
+        let wish = self.wish_for(&case, id, artifact, kind, words);
         ok(&mut self.system, "promotion.propose", wish);
     }
 
@@ -450,7 +456,15 @@ impl Lab {
         if let Some(uses) = self.uses {
             self.asks_a_model(&run, uses(&arms));
         }
-        Begun { run, arms, worker }
+        let used = self.works_with.map(|part| {
+            json!({"model_id": "small", "flags": [], "parts": [{"part_id": part, "tokens": 9}], "offered": []})
+        });
+        Begun {
+            run,
+            arms,
+            used,
+            worker,
+        }
     }
 
     /// A new session of a project with one task. `task` says how it goes with the versions that it has.
@@ -529,6 +543,7 @@ impl Lab {
 pub struct Begun {
     pub run: String,
     pub arms: BTreeMap<String, String>,
+    used: Option<Value>,
     worker: Client,
 }
 
@@ -555,11 +570,11 @@ impl Begun {
             Task::Good => receipt(&run, "succeeded", None, "passed"),
             Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
         };
-        ok(
-            &mut self.worker,
-            "run.finish",
-            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
-        );
+        let mut ask = json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end});
+        if let Some(used) = self.used {
+            ask["used"] = used;
+        }
+        ok(&mut self.worker, "run.finish", ask);
         Went {
             run,
             arms: self.arms,

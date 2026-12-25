@@ -53,7 +53,8 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     assert isinstance(made, Proposal), made
     assert made.artifact_id == f"context.for-{SMALL}"
     [kept] = desk.candidates()
-    assert kept == made.kept
+    # The kernel knows the tasks that went wrong, so the change need not pay for itself.
+    assert made.kept == kept | {"no_exemption": None}
     candidate, contract, economics = kept["candidate"], kept["contract"], kept["economics"]
     assert (candidate["status"], candidate["mode"], candidate["trust_ring"]) == (
         "staged",
@@ -86,6 +87,14 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     # What is in use has not changed.
     assert desk.system.call("store.check_drift", {"artifact_id": made.artifact_id})["live"] is None
     assert not list((desk.home / "candidates").iterdir())
+
+
+def test_a_case_that_the_kernel_has_not_seen_has_to_pay(desk: Desk) -> None:
+    case = a_case(CONTEXT_LOSS)
+    made = desk.proposer().propose(case, shown(case))
+    assert isinstance(made, Proposal), made
+    assert "no task that went wrong" in made.kept["no_exemption"]
+    assert "exempt_reason" not in made.kept["economics"]
 
 
 def test_in_english_for_an_english_case(desk: Desk) -> None:

@@ -64,10 +64,10 @@ export interface MonthResult {
   readonly result: number;
 }
 
-/** The harness begins no trial by itself, because a month has cost more than it saved. */
+/** The harness begins no trial by itself, because a month has cost more than it saved. What of its record does not read is null. */
 export interface EconomyPause {
-  readonly began_at: string;
-  readonly month: MonthResult;
+  readonly began_at: string | null;
+  readonly month: MonthResult | null;
 }
 
 export interface EvolutionAccounts {
@@ -98,7 +98,7 @@ const month = object<MonthResult>({
   measure: oneOf("usd", "tokens"),
   result: num,
 });
-const pause = nullable(object<EconomyPause>({ began_at: str, month }));
+const pause = nullable(object<EconomyPause>({ began_at: nullable(str), month: nullable(month) }));
 
 export const accountSpecs: Specs<AccountMethods> = {
   "promotion.accounts": {
