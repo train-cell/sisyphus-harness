@@ -4,8 +4,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { digestsBelow, undoneIn } from "../../src/learning/undone.ts";
+import { run } from "../support/made-up.ts";
 import { closeReplays, replay } from "../support/replay.ts";
-import { run } from "../support/task.ts";
 import { answers, bash, CONTRACT, edit, roundsOfRun, Shop, work } from "./support.ts";
 
 afterEach(closeReplays);

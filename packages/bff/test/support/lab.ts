@@ -1,17 +1,21 @@
 /** A real kernel in a home of its own, runs whose worker is the test, and the server in front of both. */
-import { mkdirSync, realpathSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+import { existsSync, mkdirSync, realpathSync } from "node:fs";
 import { rm } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { KernelClient, KernelError, type MethodParams, Token } from "@harness/protocol";
+import { Before } from "../../../cli/src/tui/changes.ts";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
+import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
-import { contractOf } from "../../../runtime/test/support/task.ts";
 import type { Ports } from "../../src/ports.ts";
 import type { WebOptions, WebServer } from "../../src/server.ts";
 import type { Question, Run, RunEvent, StreamMessage } from "../../src/wire.ts";
 import { closeServers, NO_PORTS, serve } from "./web.ts";
 
+type Mode = Parameters<NonNullable<Ports["begin"]>>[0]["mode"];
 type NewEvent = Omit<MethodParams["run.append_event"], "run_id">;
 
 export class Lab {
@@ -32,6 +36,7 @@ export class Lab {
     return new Lab(at);
   }
 
+  // stands in: the command line around the server (`packages/cli/src/commands/web.ts`). Its ways to the kernel are these too.
   get ports(): Ports {
     const openKernel = () => KernelClient.connect({ appHome: this.at.home, as: "owner" });
     const branch = async ({ session_id }: Run) =>
@@ -39,12 +44,27 @@ export class Lab {
     return { ...NO_PORTS, openKernel, branch };
   }
 
-  /** The first call of this method gets no answer, and nobody knows whether the kernel has it. `arrives`: it has. */
+  /** stands in: the command line, which begins a run for the page. The kernel takes it as a real one. */
+  readonly begin: NonNullable<Ports["begin"]> = async ({ goal, mode }) => {
+    const { contract } = await this.#sessionFor(`run-${randomUUID()}`, "demo", mode);
+    const { run } = await this.at.system.call("run.submit", { contract: { ...contract, goal } });
+    return { run_id: run.run_id, session_id: run.session_id };
+  };
+
+  /** watches: nothing. It is the look of the command line at the files of the project of a run. */
+  readonly changes: Ports["changes"] = ({ contract }, written, signal) =>
+    Before.clean(contract.project.root, contract.base_revision, signal).changes(written);
+
+  /**
+   * The first call of this method gets no answer, and nobody knows whether the kernel has it. `arrives`: it has.
+   * stands in: a kernel that dies in this very moment. The kernel itself is the real one, before and after.
+   */
   losing(method: keyof MethodParams, arrives: boolean): Ports {
     let isLost = true;
     const openKernel = async () => {
       const client = await this.ports.openKernel();
       const call = client.call.bind(client);
+      // stands in: the one answer that is lost. Every other call goes to the real kernel.
       client.call = (async (...given: Parameters<typeof call>) => {
         if (!isLost || given[0] !== method) return call(...given);
         isLost = false;
@@ -60,24 +80,36 @@ export class Lab {
     return serve({ ports: this.ports, follow: { pauseMs: () => 50 }, ...given });
   }
 
-  /** A run, and the worker that writes its events. */
-  async run(runId: string, projectId = "demo"): Promise<Worker> {
+  async #sessionFor(runId: string, projectId: string, mode: Mode) {
     const folder = join(this.at.home, "..", projectId);
     mkdirSync(folder, { recursive: true });
-    const session = await this.at.system.call("ledger.session_create", {
-      surface: "studio",
-      mode: "ask",
-      model_profile: "replay",
-      project_id: projectId,
+    const { session_id } = await this.at.system.call("ledger.session_create", {
+      ...{ surface: "studio", mode, model_profile: "replay", project_id: projectId },
       git_branch: "δοκιμή",
     });
+    const root = realpathSync(folder);
+    const git = (...words: string[]) => execFileSync("git", ["-C", root, ...words]);
+    if (!existsSync(join(root, ".git"))) {
+      git("init", "--quiet", "-b", "main");
+      const person = ["-c", "user.name=t", "-c", "user.email=t"];
+      git(...person, "commit", "--quiet", "--allow-empty", "-m", "first");
+    }
     const contract = contractOf({
-      run_id: runId,
-      session_id: session.session_id,
-      project: { project_id: projectId, root: realpathSync(folder), display_name: projectId },
-      mode: "ask",
-      tool_classes: ["read", "shell"],
+      ...{ run_id: runId, session_id, mode, tool_classes: ["read", "shell"] },
+      project: { project_id: projectId, root, display_name: projectId },
+      base_revision: git("rev-parse", "HEAD").toString().trim(),
     });
+    return { contract, root };
+  }
+
+  /** The folder of the project of the runs. */
+  get root(): string {
+    return realpathSync(join(this.at.home, "..", "demo"));
+  }
+
+  /** A run, and the worker that writes its events. */
+  async run(runId: string, projectId = "demo"): Promise<Worker> {
+    const { contract } = await this.#sessionFor(runId, projectId, "ask");
     const grant = await this.at.system.call("run.submit", { contract });
     const client = await KernelClient.connectWith({
       socketPath: join(this.at.home, "run", "kernel.sock"),

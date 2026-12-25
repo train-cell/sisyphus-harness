@@ -29,6 +29,31 @@ export function modeOf(given: Given): Mode {
   return mode;
 }
 
+type Kind = TaskContract["tool_classes"][number];
+
+/** The tools that stand in every run, with the kind of right that each one needs. */
+export const TOOL_KINDS: Readonly<Record<string, Kind>> = {
+  read: "read",
+  edit: "edit",
+  write: "write",
+  bash: "shell",
+};
+
+export const TOOLS_HELP = `  --tools LIST        only these tools: ${Object.keys(TOOL_KINDS).join(", ")}, for example read,bash. With none the model only answers`;
+
+/** What `--tools` allows, or undefined without it. */
+export function kindsOf(given: Given): readonly Kind[] | undefined {
+  const typed = textOf(given, "tools");
+  if (typed === undefined) return undefined;
+  if (typed === "none") return [];
+  return typed.split(",").map((name) => {
+    const kind = Object.hasOwn(TOOL_KINDS, name) ? TOOL_KINDS[name] : undefined;
+    if (kind !== undefined) return kind;
+    const known = Object.keys(TOOL_KINDS).join(", ");
+    throw new UsageError(`--tools is none, or a list of ${known}, not "${typed}"`);
+  });
+}
+
 const MAX_GOAL = 100_000;
 
 export function goalIn(text: string): string {
@@ -54,11 +79,25 @@ export interface ContractParts {
   /** Paths below the project that may change. All of it when nobody has said less. */
   readonly scope?: readonly string[];
   readonly hasServers?: boolean;
+  /** Only tools of these kinds. Absent: all that the mode allows. */
+  readonly kinds?: readonly Kind[] | undefined;
 }
 
 export function contractOf(parts: ContractParts): TaskContract {
-  const { project, mode, scope = [] } = parts;
+  const { project, mode, scope = [], kinds } = parts;
   const changes = mode !== "plan";
+  // The checks at the end are no tool of the model, so their kind stays.
+  const isWanted = (kind: Kind): boolean =>
+    kinds === undefined || kind === "test" || kinds.includes(kind);
+  const classes: readonly Kind[] = [
+    "read",
+    "search",
+    "session",
+    "shell",
+    "code",
+    ...(changes ? (["edit", "write", "test"] as const) : []),
+    ...(parts.hasServers === true ? (["mcp"] as const) : []),
+  ];
   return {
     run_id: parts.runId,
     session_id: parts.sessionId,
@@ -69,15 +108,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     acceptance_checks: [...parts.checks],
     mode,
     editable_scope: changes ? (scope.length === 0 ? ["."] : [...scope]) : [],
-    tool_classes: [
-      "read",
-      "search",
-      "session",
-      "shell",
-      "code",
-      ...(changes ? (["edit", "write", "test"] as const) : []),
-      ...(parts.hasServers === true ? (["mcp"] as const) : []),
-    ],
+    tool_classes: classes.filter(isWanted),
     privacy: parts.privacy,
     caps: { ...parts.caps },
   };

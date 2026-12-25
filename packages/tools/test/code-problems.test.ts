@@ -143,7 +143,7 @@ describe("the problems that an edit has caused", () => {
   ];
   it.each(cases)("%s", (_what, before, after, old, now, expected) => {
     const map = lineMap(old, now);
-    const same: LineMap = (line) => ({ first: line, last: line, isSame: true });
+    const same = lineMap(old, old);
     const found = newProblems(before, after, (path) => (path === "a.ts" ? map : same));
     expect(found.map(({ line, message }) => `${line} ${message}`)).toEqual(expected);
   });

@@ -75,14 +75,18 @@ export interface ShadowSeen {
 export interface RolloutStory {
   readonly candidate_id: string;
   readonly artifact_id: string;
+  readonly artifact_type: string;
   readonly status: ContractTypes["CandidateStatus"];
   readonly reason: string | null;
+  /** Null when its way has not begun, and when the record of its way does not read. */
   readonly way: RolloutWay | null;
   readonly watched: ShadowSeen;
   /** The version that was live before it. Null when it is not in use, and when the part was not there. */
   readonly before_sha256: string | null;
   /** The changes of the same part that came after it. They stand on it, so an undo takes them along. */
   readonly later: string[];
+  /** A part of its record does not read. It goes on nowhere, and it can be taken back. */
+  readonly is_damaged: boolean;
   readonly waits_for: "owner" | "choices" | "sessions" | null;
 }
 
@@ -91,6 +95,11 @@ export interface UndoRequest {
   readonly reason: string;
   /** The caller knows that later changes of the same part go with it. */
   readonly with_later?: boolean;
+  /**
+   * The `live` of `store.check_drift`: the edited files that the owner has seen and lets go, or null when they were deleted. The store keeps a
+   * copy of them. Only the owner may say this.
+   */
+  readonly edited_sha256?: string | null;
 }
 
 /** What the old and the new version would have chosen in the same place. `error` when a version could not choose. */
@@ -262,6 +271,7 @@ const look = object<CanaryLook>({
 export const rolloutStory: Check<RolloutStory> = object<RolloutStory>({
   candidate_id: str,
   artifact_id: str,
+  artifact_type: str,
   status: contract("CandidateStatus"),
   reason: nullable(str),
   way: nullable(
@@ -282,6 +292,7 @@ export const rolloutStory: Check<RolloutStory> = object<RolloutStory>({
   watched: seen,
   before_sha256: nullable(str),
   later: list(str),
+  is_damaged: bool,
   waits_for: nullable(oneOf("owner", "choices", "sessions")),
 });
 
@@ -358,7 +369,12 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
     ...step,
     principals: OWNER_SYSTEM,
     types: { params: "UndoRequest", result: "RolloutStory" },
-    params: object<UndoRequest>({ candidate_id: str, reason: str, with_later: optional(bool) }),
+    params: object<UndoRequest>({
+      candidate_id: str,
+      reason: str,
+      with_later: optional(bool),
+      edited_sha256: optional(nullable(str)),
+    }),
   },
   "promotion.rollout": { ...step, principals: OWNER_SYSTEM, writes: false, repeat: "none" },
   "promotion.versions": {

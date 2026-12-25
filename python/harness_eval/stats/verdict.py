@@ -140,7 +140,7 @@ def _ratio_against(item: Evidence, metric: Metric, target: float) -> list[Reason
     ratio = item.ratios.get(metric)
     if ratio is None:
         return []
-    found = [_reason(problem) for problem in (ratio.problem, ratio.above_limit) if problem]
+    found = [_reason(ratio.problem)] if ratio.problem else []
     if ratio.totals is not None and ratio.totals > target:
         text = (
             f"all attempts together cost {ratio.totals:.3f} times as much {metric} per solved "
@@ -262,12 +262,15 @@ def _losses(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reaso
 
 
 def _side_effects(plan: ComparisonPlan, item: Evidence, band: NoiseBand) -> list[Reason]:
-    """What the reader must know and what does not decide: a cost that is unknown or higher."""
+    """What the reader must know and what does not decide: a cost that is unknown or higher, and
+    attempts that count as the limit only."""
     found = []
     for metric in RATIOS:
+        ratio = item.ratios.get(metric)
+        if ratio is not None and ratio.above_limit is not None:
+            found.append(_reason(ratio.above_limit))
         if metric in plan.judged:
             continue
-        ratio = item.ratios.get(metric)
         is_declared = plan.money_unknown and metric is Metric.COST  # then a remark says it
         if ratio is not None and ratio.problem is not None and not is_declared:
             if ratio.problem.code == UNKNOWN:

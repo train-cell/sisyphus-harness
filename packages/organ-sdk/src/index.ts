@@ -9,9 +9,10 @@ export {
 } from "./cases.ts";
 export { type Check, type CheckEnv, type Conformance, checkPlugin, MIN_NEGATIVE } from "./check.ts";
 export { OrganError, type OrganErrorCode } from "./errors.ts";
-export { type PluginFile, readFolder, sha256Of } from "./files.ts";
-export { type KernelClientLike, kernelRingOf } from "./kernel-ring.ts";
+export { MOST_BYTES, MOST_FILES, type PluginFile, readFolder, sha256Of } from "./files.ts";
+export { type KernelClientLike, kernelKindOf, kernelRingOf } from "./kernel-ring.ts";
 export {
+  type ArtifactKind,
   KERNEL_KIND,
   KIND_FLOOR,
   ORGAN_KINDS,
@@ -28,6 +29,7 @@ export {
   type OrganManifest,
   type Plugin,
   packFolder,
+  packPlugin,
   toArtifactFile,
   versionDigest,
 } from "./plugin.ts";
@@ -39,7 +41,7 @@ export {
   scopeProblem,
   WHOLE_SCOPE,
 } from "./policy.ts";
-export { type ConformanceReceipt, receiptOf } from "./receipt.ts";
+export { type Report, reportOn, type Unreadable } from "./report.ts";
 export {
   checkDeclaredRing,
   contentRing,
@@ -54,11 +56,13 @@ export {
   SCRIPT_EXTENSIONS,
 } from "./ring.ts";
 export {
+  answerOf,
   commandWords,
   hasRight,
   isTextTest,
   modeOf,
   type PluginAnswer,
+  type PluginEnd,
   PluginRun,
   type RunOptions,
   testWords,

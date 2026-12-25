@@ -1,0 +1,30 @@
+{
+  "_note": "synthetic: written by hand in the shape of the release list of Antigravity. It is not a copy of the real one.",
+  "$schema": "./releases.schema.json",
+  "schemaVersion": 1,
+  "contentHash": "0000",
+  "products": [{ "id": "hub", "name": "Hub" }, { "id": "cli", "name": "CLI" }],
+  "latest": { "hub": "2.43.1", "cli": "2.43.1" },
+  "releases": [
+    {
+      "product": "hub",
+      "version": "2.43.1",
+      "date": "2026-12-24",
+      "description": "The agent keeps its context after a restart",
+      "isPatch": true,
+      "isModelLaunch": false,
+      "changes": { "improvements": 0, "fixes": 1, "patches": 0 },
+      "url": "/docs/changelog/?tab=app#rel-hub-2.43.1"
+    },
+    {
+      "product": "cli",
+      "version": "2.43.1",
+      "date": "2026-12-24",
+      "description": "Permission rules for each tool",
+      "isPatch": false,
+      "isModelLaunch": false,
+      "changes": { "improvements": 1, "fixes": 0, "patches": 0 },
+      "url": "/docs/changelog/?tab=cli#rel-cli-2.43.1"
+    }
+  ]
+}

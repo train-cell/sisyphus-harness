@@ -26,6 +26,7 @@ from harness_eval.gate.policy import Policy
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.gate.run import Ground, Subject, declare
 from harness_eval.gate.size import attempts_of_drift, size_of_drift
+from harness_eval.gate.tasks import OPEN_SUITES, drift_name
 from harness_eval.gate.trial import CANDIDATE, EVERY_PART, PRIVATE, REGRESSION, STEADY, Trial, read
 from harness_eval.gate.trial import FILE as DECLARATION
 from harness_eval.stats import Claim
@@ -48,7 +49,7 @@ from harness_evolve.prove.arm import PLACES, Places, below
 from harness_evolve.prove.prover import OVER
 from harness_evolve.prove.tasks import batch_of
 from harness_evolve.prove.told import Told, read_json
-from harness_evolve.suites import OPEN_SUITES, largest_limit, tasks_in
+from harness_evolve.suites import largest_limit, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
 SESSION: Final = "drift-engine"
@@ -180,8 +181,8 @@ class Drift:
         if folder.name.startswith(OPEN):
             good = canonical_sha256(standing["state"]["items"])
             live = canonical_sha256(standing["live"])
-            versions = {name: good[:12] for name in ("baseline", "baseline-again")}
-            arms = self._tried.arms(folder, places, versions | {CANDIDATE: live[:12]})
+            versions = {"baseline": good, "baseline-again": good, CANDIDATE: live}
+            arms = self._tried.arms(folder, places, versions)
             subject = Subject(
                 candidate_id=pair.state_id,
                 artifact_id=EVERY_PART,
@@ -219,8 +220,12 @@ class Drift:
             host_env=dict(os.environ),
             prices=self._prices,
             is_live=self._tried.is_live,
-            stops=lambda: self._stops(pair),
+            stops=lambda: self._before_an_attempt(folder, pair),
         )
+
+    def _before_an_attempt(self, folder: Path, pair: Pair) -> str | None:
+        self._told.so_far(folder)
+        return self._stops(pair)
 
     def _stops(self, pair: Pair) -> str | None:
         """Asked before each attempt: why nobody goes on with this comparison now."""
@@ -240,7 +245,8 @@ class Drift:
     def _every_suite(self, pair: Pair) -> tuple[Path, ...]:
         """With too few families of tasks nobody could say yes, so nothing is spent."""
         count = self._policy.private.families
-        roots = (*OPEN_SUITES, batch_of(self._home, PRIVATE, f"drift-{pair.key}", count))
+        name = drift_name(pair.state_id, pair.live_sha256)
+        roots = (*OPEN_SUITES, batch_of(self._home, PRIVATE, name, count))
         families = {task.spec.family for root in roots for task in load_suite(root).tasks}
         least = Claim.RELEASE.families_at_least()
         if len(families) < least:

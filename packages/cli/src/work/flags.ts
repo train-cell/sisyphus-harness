@@ -1,5 +1,6 @@
 /** The switches of the program: every feature that a run can do without has one, and each is off until it is switched on (plan §4 rule 6). */
 import { CONTEXT_FLAGS } from "@harness/context";
+import { GATEWAY_FLAGS } from "@harness/gateways";
 import { HOOKS_FLAG } from "@harness/hooks";
 import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
@@ -31,9 +32,10 @@ const asSwitch = ({ flag_id, what }: Pick<KnownFlag, "flag_id" | "what">): Known
 
 export const HOOKS: KnownFlag = asSwitch(HOOKS_FLAG);
 
-/** The two switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
+/** The switches of the self-upgrade engine. The program behind them is `python/harness_evolve`, and it reads them itself. */
 export const OBSERVE = "evolve.observe";
 export const PROPOSE = "evolve.propose";
+export const RADAR = "evolve.radar";
 export const EVOLVE_FLAGS: readonly KnownFlag[] = [
   {
     flag_id: OBSERVE,
@@ -43,6 +45,10 @@ export const EVOLVE_FLAGS: readonly KnownFlag[] = [
     flag_id: PROPOSE,
     what: "Tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone",
   },
+  {
+    flag_id: RADAR,
+    what: "Reads the public release pages of six other agent programs once a day, and keeps short idea cards. It sends nothing about you",
+  },
 ].map(asSwitch);
 
 export const KNOWN_FLAGS: readonly KnownFlag[] = [
@@ -51,6 +57,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
+  ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   HOOKS,
   asSwitch(RECIPES_FLAG),
   asSwitch(REVIEW_FLAG),

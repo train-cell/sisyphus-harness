@@ -183,6 +183,28 @@ export interface IdeaMove {
   readonly expected?: string | null;
 }
 
+/** A run of the arena in a list, with how many of its attempts solved their task. */
+export interface ArenaRunRow {
+  readonly arena_run_id: string;
+  readonly experiment_id: string | null;
+  /** The change that it was the trial of, and the word of that trial. */
+  readonly candidate_id: string | null;
+  readonly verdict: string | null;
+  readonly purpose: string;
+  readonly arm: string;
+  readonly model_id: string;
+  readonly suite_id: string;
+  readonly started_utc: string;
+  readonly finished_utc: string | null;
+  readonly attempts: number;
+  readonly solved: number;
+}
+/** The report is null before the run has ended. */
+export interface ArenaRunReport {
+  readonly run: ArenaRunRow;
+  readonly report: JsonValue;
+}
+
 export interface RecordMethods {
   "cron.list": { params: Listing; result: CronPage };
   "cron.register": { params: NewJob; result: C["CronJob"] };
@@ -208,11 +230,28 @@ export interface RecordMethods {
   "arena.finish_run": { params: EndOfRun; result: EndOfRun };
   "arena.look": { params: LookRequest; result: Look };
   "arena.report": { params: ExperimentRef; result: ArmCounts };
+  /** The newest first. */
+  "arena.list_runs": { params: Listing; result: Page<ArenaRunRow> };
+  "arena.get_run": { params: { arena_run_id: string }; result: ArenaRunReport };
   "ideas.list": { params: Listing; result: Page<C["IdeaCard"]> };
   "ideas.add": { params: IdeaAdd; result: C["IdeaCard"] };
   "ideas.resolve": { params: IdeaMove; result: C["IdeaCard"] };
 }
 
+const arenaRunRow = object<ArenaRunRow>({
+  arena_run_id: str,
+  experiment_id: nullable(str),
+  candidate_id: nullable(str),
+  verdict: nullable(str),
+  purpose: str,
+  arm: str,
+  model_id: str,
+  suite_id: str,
+  started_utc: str,
+  finished_utc: nullable(str),
+  attempts: int,
+  solved: int,
+});
 const ideaState = oneOf<IdeaState>(...IDEA_STATES);
 const split = oneOf<Split>("private_validation", "sealed_confirmation");
 const endOfRun = object<EndOfRun>({
@@ -453,6 +492,22 @@ export const recordSpecs: Specs<RecordMethods> = {
     result: object<ArmCounts>({
       counts: list(object<ArmOutcomeCount>({ arm: str, outcome: str, count: int })),
     }),
+  },
+  "arena.list_runs": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "Listing", result: "ArenaRunPage" },
+    params: listing,
+    result: page(arenaRunRow),
+  },
+  "arena.get_run": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ArenaRunRef", result: "ArenaRunReport" },
+    params: object<{ arena_run_id: string }>({ arena_run_id: str }),
+    result: object<ArenaRunReport>({ run: arenaRunRow, report: anyJson }),
   },
   "ideas.list": {
     principals: OWNER_SYSTEM,

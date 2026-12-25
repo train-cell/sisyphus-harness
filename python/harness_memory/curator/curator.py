@@ -110,13 +110,15 @@ class Curator:
             if account["organ_kind"] == "skill_hook"
         }
 
-    def put_away(self) -> list[str]:
-        """The IDs that the store has in its archive."""
+    def put_away(self) -> dict[str, str]:
+        """What the store has in its archive, by its ID: `archived`, or `disabled` when the owner
+        turned it off."""
         cursor: str | None = None
-        away: list[str] = []
+        away: dict[str, str] = {}
         while True:
             page = self._system.call("store.list_organs", {"limit": 200, "cursor": cursor})
-            away += page["items"]
+            away |= dict.fromkeys(page["items"], "archived")
+            away |= dict.fromkeys(page["disabled"], "disabled")
             cursor = page["next_cursor"]
             if cursor is None:
                 return away
@@ -126,7 +128,7 @@ class Curator:
     def review(self, now: datetime) -> Review:
         """One look at every skill. Called again at once it changes nothing."""
         shelf = self._sources.read()
-        accounts, away = self.accounts(), set(self.put_away())
+        accounts, away = self.accounts(), self.put_away()
         since = text_of(now - ACCOUNT)
         usage = {
             use["organ_id"]: use
@@ -143,7 +145,7 @@ class Curator:
         for skill in shelf.skills:
             old, use = accounts.get(skill.id), usage.get(skill.id, {})
             facts = self._facts(skill)
-            if old is not None and old["state"] == "archived" and skill.source == INSTALLED:
+            if old is not None and _is_away(old) and skill.source == INSTALLED:
                 # Somebody brought it back at the store itself.
                 old = self._record(old, "active", now)
             by_job = (
@@ -161,7 +163,7 @@ class Curator:
                 done.steps.append(Step(skill.id, old["state"], stored["state"], reason))
             done.accounts.append(_shown(skill, stored, use))
         for skill_id in sorted(away):
-            self._note_away(accounts.get(skill_id), now, done)
+            self._note_away(accounts.get(skill_id), away[skill_id], now, done)
         done.proposals += self._twins(shelf, usage)
         return done
 
@@ -240,14 +242,16 @@ class Curator:
         stored: Json = self._system.call("ledger.record_organ", report)
         return stored
 
-    def _note_away(self, old: Json | None, now: datetime, done: Review) -> None:
+    def _note_away(self, old: Json | None, state: str, now: datetime, done: Review) -> None:
         """Somebody else put it away, or a crash came between the store and the account."""
-        if old is None or old["state"] == "archived" or old["pinned"]:
+        if old is None or old["state"] == state or old["pinned"]:
             return
-        self._record(old, "archived", now)
-        done.steps.append(
-            Step(old["organ_id"], old["state"], "archived", "it is in the archive of the store")
-        )
+        self._record(old, state, now)
+        why = {
+            "archived": "it is in the archive of the store",
+            "disabled": "the owner turned it off",
+        }
+        done.steps.append(Step(old["organ_id"], old["state"], state, why[state]))
 
     def _record(self, old: Json, state: str, now: datetime) -> Json:
         report = {name: value for name, value in old.items() if name != "pinned"}
@@ -308,9 +312,11 @@ class Curator:
         if self._owner is None:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "a person decides this, and none is here")
         old = self._account(skill_id)
-        if skill_id in self.put_away():
-            self._owner.call("store.restore_organ", {"artifact_id": skill_id})
-        elif old["state"] not in ("archived", "disabled"):
+        away = self.put_away().get(skill_id)
+        if away is not None:
+            back = "store.enable_organ" if away == "disabled" else "store.restore_organ"
+            self._owner.call(back, {"artifact_id": skill_id})
+        elif not _is_away(old):
             raise MemoryFailure("ERR_INVALID_TRANSITION", f"{skill_id} is not put away")
         return self._record(old, "active", now)
 
@@ -321,6 +327,10 @@ class Curator:
         return found
 
 
+def _is_away(account: Json) -> bool:
+    return account["state"] in ("archived", "disabled")
+
+
 def _next(
     old: Json | None, use: Json, version: str, now: datetime, *, is_kept: bool
 ) -> tuple[str, str]:
@@ -328,7 +338,7 @@ def _next(
     if old is None:
         return "active", "it is new here"
     state = str(old["state"])
-    if state in ("archived", "disabled"):
+    if _is_away(old):
         return state, "somebody has to restore it"
     if old["pinned"]:
         return "active", "it is pinned"

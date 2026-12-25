@@ -8,6 +8,7 @@ import json
 import os
 import shutil
 import stat
+import subprocess
 import time
 from collections.abc import Callable, Iterator
 from functools import partial
@@ -15,7 +16,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.graders import cases, processes, programs, runners, workspace
+from harness_eval.graders import processes, programs, runners, workspace
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.grading import grade
 from harness_eval.graders.model import TaskSpec
@@ -286,13 +287,10 @@ def _full(*_: object, **__: object) -> None:
     raise OSError(errno.ENOSPC, "No space left on device")
 
 
-def _without_the_tool(monkeypatch: pytest.MonkeyPatch) -> None:
-    broken = {
-        **programs.LANGUAGES,
-        "python": programs.LANGUAGES["typescript"],
-    }
-    monkeypatch.setattr(runners, "LANGUAGES", broken)
-    monkeypatch.setattr(shutil, "which", lambda _: None)
+def _without_node(folder: Path, patch: pytest.MonkeyPatch) -> TaskSpec:
+    """A task that needs Node, on a computer that does not have it."""
+    patch.setenv("PATH", str(folder))
+    return load_task(EVALS / "dev/tasks/ts-slug-feature")
 
 
 OURS: dict[str, Callable[[TaskSpec, Path, pytest.MonkeyPatch], Any]] = {
@@ -300,8 +298,8 @@ OURS: dict[str, Callable[[TaskSpec, Path, pytest.MonkeyPatch], Any]] = {
     "a repository in the workspace": lambda task, work, patch: (work / ".git").mkdir(),
     "a task that is broken": lambda task, work, patch: (task.root / "prompt.md").unlink(),
     "a task that cannot be read": lambda task, work, patch: (task.root / "repo" / CODE).chmod(0),
+    # stands in: a full disk, because no test fills the one of a computer that others use
     "a disk that is full": lambda task, work, patch: patch.setattr(shutil, "copyfile", _full),
-    "a tool that is missing": lambda task, work, patch: _without_the_tool(patch),
 }
 
 
@@ -318,6 +316,15 @@ def test_a_cause_on_our_side_is_an_error_for_right_and_wrong_work(
     (task.root / "repo" / CODE).chmod(0o644)
 
 
+@pytest.mark.parametrize("is_solved", [False, True], ids=["unsolved", "solved"])
+def test_a_tool_that_is_missing_is_an_error_for_right_and_wrong_work(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, is_solved: bool
+) -> None:
+    task = _without_node(tmp_path, monkeypatch)
+    result = grade(task.root, _state(task, is_solved, tmp_path / "work"))
+    assert (result.verdict, result.checks[-1].detail) == ("error", "node is not on PATH")
+
+
 def test_the_error_about_a_repository_says_whose_task_it_is(tmp_path: Path) -> None:
     task = load_task(task_dir(tmp_path, code_draft()))
     work = _state(task, True, tmp_path / "work")
@@ -330,10 +337,10 @@ def test_the_error_about_a_repository_says_whose_task_it_is(tmp_path: Path) -> N
 def test_a_failed_check_wins_over_a_tool_that_is_missing(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    task = load_task(task_dir(tmp_path, code_draft()))
-    work = tmp_path / "work"
-    materialize(task, next(item for item in task.bad if item.name == "stub"), work)
-    _without_the_tool(monkeypatch)
+    task = _without_node(tmp_path, monkeypatch)
+    work = _state(task, True, tmp_path / "work")
+    # Put together here, so that the audit of this project does not take it for work that is open.
+    _add("export function later() {\n  // TO" + "DO\n}\n", task.writes[0])(work)
     result = grade(task, work)
     assert {item.name: item.status for item in result.checks} == {
         "allowed-writes": "pass",
@@ -342,6 +349,7 @@ def test_a_failed_check_wins_over_a_tool_that_is_missing(
         "cases": "error",
     }
     assert result.verdict == "fail"
+    assert result.isolation is None
 
 
 def test_a_disk_that_is_full_while_the_work_runs_is_asked_about(
@@ -351,37 +359,42 @@ def test_a_disk_that_is_full_while_the_work_runs_is_asked_about(
     folder of the work is gone."""
     task = load_task(task_dir(tmp_path, code_draft()))
     work = _state(task, True, tmp_path / "work")
-    room: list[bool] = []
+    real = subprocess.Popen
 
-    def full_at(times: int) -> Callable[..., processes.Ran]:
-        def starts(*args: Any) -> processes.Ran:
-            room.append(True)
-            if len(room) <= times:
+    def full_at(times: int) -> Callable[..., Any]:
+        left = [times]
+
+        def starts(args: Any, *more: Any, **named: Any) -> Any:
+            is_the_work = Path(str(named.get("cwd"))).name == "work"
+            if is_the_work and left[0]:
+                left[0] -= 1
                 _full()
-            return processes.run(*args)
+            return real(args, *more, **named)
 
         return starts
 
-    monkeypatch.setattr(programs, "run", full_at(1))
+    # stands in: a full disk, because no test fills the one of a computer that others use
+    monkeypatch.setattr(subprocess, "Popen", full_at(1))
     assert grade(task, work).verdict == "fail"
-    room.clear()
-    monkeypatch.setattr(programs, "run", full_at(9))
+    # stands in: the same full disk, and nobody makes room on it
+    monkeypatch.setattr(subprocess, "Popen", full_at(9))
     result = grade(task, work)
     assert result.verdict == "error"
     assert "no case program runs here: " in result.checks[-1].detail
 
 
+@pytest.mark.parametrize("depth", [200, 900, 3000, 100_000])
 def test_reports_that_cannot_be_compared_are_the_doing_of_the_work(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+    tmp_path: Path, depth: int
 ) -> None:
-    def too_deep(*_: object) -> None:
-        raise RecursionError("too deep")
-
+    """Python gives up at some depth: when the report is written, read or compared."""
     task = load_task(task_dir(tmp_path, code_draft()))
     work = _state(task, True, tmp_path / "work")
-    monkeypatch.setattr(cases, "judge", too_deep)
+    nested = "    found = a + b\n    for _ in range(DEPTH):\n        found = [found]\n"
+    code = f"def add(a, b):\n{nested.replace('DEPTH', str(depth))}    return found\n"
+    (work / CODE).write_text(code, encoding="utf-8")
     result = grade(task, work)
-    assert (result.verdict, "too deep" in result.checks[-1].detail) == ("fail", True)
+    assert (result.verdict, result.checks[-1].name) == ("fail", "cases")
 
 
 def test_only_what_the_task_needs_is_copied(tmp_path: Path) -> None:
@@ -427,6 +440,7 @@ def test_a_program_that_ended_just_before_it_is_stopped_is_no_accident(
         time.sleep(0.3)  # The program has long ended by then.
         return part
 
+    # stands in: a computer that is so slow that the program ends between two steps of ours
     monkeypatch.setattr(os, "read", slowly)
     ran = processes.run(["/bin/echo", "x" * 40], tmp_path, 20, {})
     assert ran.problem == "wrote more than 0 MiB"

@@ -2,7 +2,7 @@
  * Which places two parts of a task may change. The kernel refuses two runs of one task that may change the same place, whoever asks (decision
  * D32). Here the same is found out before anybody begins, so that such parts are worked on one after the other.
  */
-import { lstat } from "node:fs/promises";
+import { lstat, readdir } from "node:fs/promises";
 import { join } from "node:path";
 import { OrchestratorError } from "../errors.ts";
 
@@ -47,6 +47,38 @@ export function placeIn(typed: string): string {
       `${JSON.stringify(typed)} is no place in the project. Name a file or a folder below it`,
     );
   return place;
+}
+
+/**
+ * The place in the spelling of the disk. Many disks take `src/a.ts` and `SRC/A.ts` for one file, and the permissions know it only under the
+ * name that it has there. A worker with another spelling in its contract could change nothing. What is not there yet stays as it is typed.
+ */
+export async function asOnDisk(root: string, place: string): Promise<string> {
+  const names = place.split("/");
+  const found: string[] = [];
+  for (const [at, name] of names.entries()) {
+    const real = name === "." ? name : await nameOnDisk(join(root, ...found), name);
+    if (real === null) return [...found, ...names.slice(at)].join("/");
+    found.push(real);
+  }
+  return found.join("/");
+}
+
+async function nameOnDisk(folder: string, name: string): Promise<string | null> {
+  try {
+    const { ino, dev } = await lstat(join(folder, name));
+    const names = await readdir(folder);
+    if (names.includes(name)) return name;
+    const [wanted] = partsOf(name);
+    for (const other of names.filter((one) => partsOf(one)[0] === wanted)) {
+      const at = await lstat(join(folder, other));
+      if (at.ino === ino && at.dev === dev) return other;
+    }
+    return name;
+  } catch (error) {
+    if (["ENOENT", "ENOTDIR"].includes(String((error as { code?: unknown }).code))) return null;
+    throw error;
+  }
 }
 
 /**

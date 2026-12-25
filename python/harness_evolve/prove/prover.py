@@ -28,6 +28,7 @@ from harness_eval.gate.trial import (
     CANDIDATE,
     FIX,
     PRIVATE,
+    PROTECTED,
     REGRESSION,
     REPAIR,
     SEALED,
@@ -41,7 +42,7 @@ from harness_memory.distill.place import keep
 from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import Clock
-from harness_evolve.economics.used import OPEN, ROOM, folder_for
+from harness_evolve.economics.used import OPEN, ROOM, Spending, folder_for
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.record import Json
 from harness_evolve.propose.part import built_in, version_files
@@ -64,7 +65,7 @@ from harness_evolve.prove.arm import PLACES, Places, Tried, below
 from harness_evolve.prove.critic import Critic
 from harness_evolve.prove.tasks import Tasks
 from harness_evolve.prove.told import REGISTERED, Told
-from harness_evolve.suites import tasks_in
+from harness_evolve.suites import protected_in, tasks_in
 from harness_evolve.switches import PROPOSE, is_on
 
 LOOK_OF: Final = {PRIVATE: "private_validation", SEALED: "sealed_confirmation"}
@@ -73,6 +74,8 @@ PAGE: Final = 100
 CRITIC_STARTS: Final = 2
 # What the kernel says when a look has to wait, or when there is none left.
 NO_LOOK: Final = frozenset({"ERR_LOOK_TOO_EARLY", "ERR_BUDGET_EXHAUSTED"})
+# A change has one trial for good, and the kernel knows another one than the folder that is here.
+KNOWN: Final = "ERR_TRIAL_KNOWN"
 # The runs of this trial cannot go on: the judge or the harness is another one by now, or somebody
 # has changed what was written down.
 OVER: Final = frozenset(
@@ -83,10 +86,13 @@ OVER: Final = frozenset(
 )
 LONGEST_REASON: Final = 1000
 NO_CRITIC: Final = "DEFER_CRITIC_MISSING"
+OWNER_REVIEW: Final = "DEFER_OWNER_REVIEW"
+NOT_NOW: Final = "DEFER_NOT_READABLE_NOW"
+# A protected task was solved less often. Both versions do it once more, and never a third time.
+SECOND_LOOK: Final = "DEFER_PROTECTED_AGAIN"
+UNSEEN: Final = frozenset({"DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING"})
 # What is open as long as the critic and the unseen tasks have not had their turn.
-WAIT_FOR_LATER: Final = frozenset(
-    {NO_CRITIC, "DEFER_PRIVATE_MISSING", "DEFER_SEALED_MISSING", "DEFER_OWNER_REVIEW"}
-)
+WAIT_FOR_LATER: Final = UNSEEN | {NO_CRITIC, OWNER_REVIEW}
 
 
 @dataclass(frozen=True)
@@ -107,7 +113,7 @@ class _Work:
 
 
 class Prover:
-    """`critic` can be left out. Then the gate waits for one, and no unseen task is used up.
+    """`critic` can be left out. Then the change waits for one, and no unseen task is used up.
 
     A trial that somebody has stopped goes on with the same call: after a kill, after Ctrl-C, or
     when the owner has switched changes on again."""
@@ -132,9 +138,11 @@ class Prover:
         self._tasks = tasks or Tasks(app_home, self._policy)
         self._prices = prices
         self._told = Told(system, clock)
+        self._spending: Spending | None = None
 
     def prove(self, candidate_id: str) -> Json:
-        """The last word of the gate with every check, and the candidate as it stands then."""
+        """The last word of the gate with every check, and the candidate as it stands then. When it
+        waits for a critic or for the owner, that is no last word, and the same call goes on."""
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
         # The kernel opens it again when this connection ends.
@@ -148,6 +156,10 @@ class Prover:
             except (ArenaError, GateError, KernelError) as problem:
                 if problem.code == TOO_DEAR:
                     self._give_up(candidate_id, str(problem))
+                elif problem.code == KNOWN:
+                    make_room(self._system, candidate_id, str(problem)[:LONGEST_REASON])
+                elif self._spending is not None and (why := self._spending.is_too_much()):
+                    make_room(self._system, candidate_id, why)
                 elif problem.code in OVER:
                     self._stop_here(candidate_id, str(problem)[:LONGEST_REASON])
                 # Somebody else can have decided in the meantime. Then there is a last word.
@@ -155,9 +167,7 @@ class Prover:
                     code, text = problem.code, str(problem)
                     raise EvolveFailure(code, text.removeprefix(f"{code}: ")) from None
                 return last
-            last = self._last_word(candidate_id)
-            assert last is not None, "the gate was asked for its last word"
-            return last
+            return self._last_word(candidate_id) or self._so_far(candidate_id)
         finally:
             self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
 
@@ -178,10 +188,10 @@ class Prover:
     def _last_word(self, candidate_id: str) -> Json | None:
         """What the gate has said at last, when there is nothing left to try. What was used is
         charged then, and the folders of the attempts go."""
-        one = self._candidate(candidate_id)
-        decision = self._system.call("promotion.decision", {"candidate_id": candidate_id})
+        said = self._so_far(candidate_id)
+        decision, status = said["decision"], said["proposal"]["candidate"]["status"]
         is_accepted = decision is not None and decision["decision"] == "accept"
-        if one["candidate"]["status"] in ("staged", "evaluating") and not is_accepted:
+        if status in ("staged", "evaluating") and not is_accepted:
             return None
         if (asks := self._asks(candidate_id)) is not None:
             works = run_of(self._system, works_of(asks))
@@ -190,12 +200,16 @@ class Prover:
         folder = folder_for(self._home, candidate_id)
         if folder is not None and (folder / PLACES).is_file():
             Places.of(folder).close()
-        return {"decision": decision, "proposal": one}
+        return said
+
+    def _so_far(self, candidate_id: str) -> Json:
+        decision = self._system.call("promotion.decision", {"candidate_id": candidate_id})
+        return {"decision": decision, "proposal": self._candidate(candidate_id)}
 
     def _give_up(self, candidate_id: str, why: str) -> None:
-        """Nobody can try it with this money, so it does not stand in the way of the next one."""
-        command = {"command_id": f"{candidate_id}.dear", "candidate_id": candidate_id}
-        self._system.call("promotion.reject", {**command, "reason": why})
+        """Nobody will try it, so it does not stand in the way of the next one."""
+        command = {"command_id": f"{candidate_id}.given-up", "candidate_id": candidate_id}
+        self._system.call("promotion.reject", {**command, "reason": why[:LONGEST_REASON]})
 
     def _stop_here(self, candidate_id: str, why: str) -> None:
         """Before the new version has done anything, nothing is known about the change, and it may
@@ -224,6 +238,10 @@ class Prover:
             raise EvolveFailure("ERR_NO_MONEY", "nothing is set aside for this comparison any more")
         return asks, works
 
+    def _before_an_attempt(self, folder: Path, candidate: Json, asks: str) -> str | None:
+        self._told.so_far(folder)
+        return self._stops(candidate, asks)
+
     def _stops(self, candidate: Json, asks: str) -> str | None:
         """Asked before each attempt: why nobody goes on with this trial now."""
         switch = "growth" if candidate["mode"] == "organic_growth" else "evolution"
@@ -237,13 +255,19 @@ class Prover:
         wish: Json = {"limit": PAGE, "artifact_id": candidate["artifact_id"]}
         for one in self._system.call("promotion.candidates", wish)["items"]:
             if one["candidate"]["candidate_id"] == candidate["candidate_id"]:
-                return "somebody has ended it" if one["candidate"]["status"] in GONE else None
+                if one["candidate"]["status"] in GONE:
+                    return "somebody has ended it"
+                return None if self._spending is None else self._spending.is_too_much()
         return "nobody knows this change any more"
 
     def _declared(self, one: Json, asks: str, works: Json) -> _Work:
         candidate = one["candidate"]
         name, artifact_id = candidate["candidate_id"], candidate["artifact_id"]
         base = candidate["baseline_sha256"]
+        is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
+        benefit = FIX if is_repair else str(Metric.TOKENS)
+        attempts, caps = self._attempts(benefit), works["contract"]["caps"]
+        self._spending = Spending(self._home, name, caps, attempts)
         trials = self._home / "evals" / "trials"
         folder = folder_for(self._home, name) or trials / f"{OPEN}{name}"
         folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -257,12 +281,10 @@ class Prover:
         )
         places = Places.of(folder)
         places.open(old, new)
-        is_repair = one["economics"].get("exempt_reason") in (SAFETY, CORRECTNESS)
-        benefit = FIX if is_repair else str(Metric.TOKENS)
         if folder.name.startswith(OPEN):
             ground = self._ground(folder, places, candidate, benefit, asks)
             versions = {
-                arm: (candidate["candidate_sha256"] if arm == CANDIDATE else base or "none")[:12]
+                arm: candidate["candidate_sha256"] if arm == CANDIDATE else base
                 for arm in (BASELINE, "baseline-again", CANDIDATE)
             }
             arms = self._tried.arms(folder, places, versions)
@@ -274,7 +296,7 @@ class Prover:
                 benefit=benefit,
                 money_unknown=self._prices is None and not self._tried.is_paid,
             )
-            size = self._size(name, benefit, works)
+            size = self._size(name, benefit, caps["max_tokens"] // attempts)
             keep(folder / ROOM, {"tokens_each": size.tokens_each})
             trial = declare(ground, arms, size, subject, self._policy)
             # From here on the folder has the name of the experiment, and the gate finds it there.
@@ -290,16 +312,17 @@ class Prover:
         found: Json = self._system.call("store.get_manifest", wish)
         return found
 
-    def _size(self, candidate_id: str, benefit: str, works: Json) -> Size:
-        """The trial that the rules ask for. No attempt gets more than its part of the money, so all
-        of them together cannot use more than was set aside."""
-        open_tasks = tasks_in(self._tasks.open_suites)
-        attempts = attempts_of(self._policy, benefit, open_tasks)
-        each = works["contract"]["caps"]["max_tokens"] // attempts
+    def _attempts(self, benefit: str) -> int:
+        suites = self._tasks.open_suites
+        return attempts_of(self._policy, benefit, tasks_in(suites), protected_in(suites))
+
+    def _size(self, candidate_id: str, benefit: str, each: int) -> Size:
+        """The trial that the rules ask for. No attempt may use more than its part of the money, and
+        when one does the others have to use less (`Spending`)."""
         if each < 1:
-            text = f"{attempts} attempts are needed, and there is not one token for each of them"
+            text = "there is not one token for each attempt that is needed"
             raise EvolveFailure("ERR_NO_MONEY", text)
-        seed = int(candidate_id[-7:], 16)
+        open_tasks, seed = tasks_in(self._tasks.open_suites), int(candidate_id[-7:], 16)
         return size_for(self._policy, benefit, open_tasks, seed=seed, tokens_each=each)
 
     def _ground(
@@ -313,7 +336,7 @@ class Prover:
             host_env=dict(os.environ),
             prices=self._prices,
             is_live=self._tried.is_live,
-            stops=lambda: self._stops(candidate, asks),
+            stops=lambda: self._before_an_attempt(folder, candidate, asks),
         )
 
     # ---------- the steps ----------
@@ -324,30 +347,56 @@ class Prover:
         asks, works = self._money(candidate_id)
         if why := self._stops(one["candidate"], asks):
             raise EvolveFailure("ERR_RUN_STOPPED", why)
+        if why := self._fails_the_kit(one["candidate"]):
+            self._give_up(candidate_id, why)
+            return
         work = self._declared(one, asks, works)
         for stage in (REPAIR, REGRESSION):
             if stage in work.trial.stages:
                 self._run(work, stage)
                 if (said := self._ask_gate(work))["decision"]["decision"] == "reject":
                     return
+        if wants_second_look(said):
+            self._run(work, PROTECTED)
+            if (said := self._ask_gate(work))["decision"]["decision"] == "reject":
+                return
         said = self._ask_critic(work, said)
         for stage in (PRIVATE, SEALED):
             if said["decision"]["decision"] == "reject" or not self._may_look(work, stage):
                 break
             self._run(work, stage)
             said = self._ask_gate(work)
-        if said["decision"]["decision"] == "defer":
+        if said["decision"]["decision"] == "defer" and not waits_for_somebody(said):
             self._ask_gate(work, is_last=True)
+
+    def _fails_the_kit(self, candidate: Json) -> str | None:
+        """A part with a program has to pass the kit for plugins, which costs no model anything, so
+        that comes before the first attempt. The kernel starts it and keeps what it has found, for
+        the gate. After a stop it is asked again: only a check with the kit of now counts."""
+        if not self._policy.rings[candidate["trust_ring"]].needs_conformance:
+            return None
+        wish: Json = {"candidate_id": candidate["candidate_id"]}
+        receipt: Json = self._system.call("promotion.check_part", wish)
+        if receipt["passed"]:
+            return None
+        found = "; ".join(f"{one['check_id']}: {one['detail']}" for one in receipt["failed"])
+        counts = f"{receipt['checks_passed']} of {receipt['checks_total']}"
+        return f"only {counts} checks of its kind have passed. {found}"
 
     def _ask_gate(self, work: _Work, *, is_last: bool = False) -> Json:
         said: Json = self._system.call("promotion.evaluate", {**work.asked, "is_last": is_last})
         return said
 
     def _ask_critic(self, work: _Work, said: Json) -> Json:
-        """Only when nothing else is open that costs less than the unseen tasks."""
-        for _ in range(CRITIC_STARTS):
-            still = {one["code"] for one in said["decision"]["checks"] if one["state"] == "open"}
-            if self._critic is None or NO_CRITIC not in still or still - WAIT_FOR_LATER:
+        """Only when nothing else is open that costs less than the unseen tasks. One that was not
+        able enough can be followed by another one, but not in the same call: that would only ask
+        the same model again."""
+        for turn in range(CRITIC_STARTS):
+            still = _open_in(said)
+            is_open = still.get("critic") == NO_CRITIC or (
+                still.get("critic") == OWNER_REVIEW and turn == 0
+            )
+            if self._critic is None or not is_open or set(still.values()) - WAIT_FOR_LATER:
                 break
             self._critic.look(work.candidate_id, work.trial.experiment_id)
             said = self._ask_gate(work)
@@ -379,3 +428,26 @@ class Prover:
     def _run(self, work: _Work, stage: str) -> None:
         self._told.run(work.ground, work.trial, work.arms, stage)
         work.places.check(work.old, work.new)
+
+
+def _open_in(said: Json) -> dict[str, str]:
+    checks = said["decision"]["checks"]
+    return {one["check"]: one["code"] for one in checks if one["state"] == "open"}
+
+
+def wants_second_look(said: Json) -> bool:
+    """A protected task was solved less often, and nothing else is open that a second look at it
+    would not close. So nobody pays for one when the trial cannot be accepted anyway."""
+    return set(_open_in(said).values()) - WAIT_FOR_LATER == {SECOND_LOOK}
+
+
+def waits_for_somebody(said: Json) -> bool:
+    """A critic that is able enough, the owner, or whoever works in a folder at this moment. No run
+    of ours can close that, and nothing is known against the change, so it stays open until then or
+    until its time is over."""
+    still = _open_in(said)
+    if NOT_NOW in still.values():
+        return True
+    if still.get("critic") in (NO_CRITIC, OWNER_REVIEW):
+        return not set(still.values()) - WAIT_FOR_LATER
+    return set(still) == {"rights"}

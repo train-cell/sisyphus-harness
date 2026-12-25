@@ -3,20 +3,22 @@
  * Whatever goes back asks no model and no switch.
  */
 import { randomUUID } from "node:crypto";
-import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@harness/protocol";
+import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { fit, wrapped } from "../show/look.ts";
-import { afterYes, sayNo, sayYes, waiting } from "./approval.ts";
+import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
 import {
+  type AnyChange,
+  aboutOf,
   allChanges,
   changeOf,
   changeText,
   findChange,
-  partName,
+  idOf,
   shortChange,
   standingOf,
   whatOf,
@@ -25,7 +27,7 @@ import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
 import { goodText, restoredText } from "./restore.ts";
 import { statusOf, statusText, switchAll } from "./status.ts";
-import { takeBack, undoOf, undoText } from "./undo.ts";
+import { copyOf, takeBack, undoOf, undoText } from "./undo.ts";
 import { type Words, wordsIn } from "./words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
@@ -38,27 +40,41 @@ const wordsFor = ({ io }: Invocation): Words => wordsIn(languageOf(io.env));
 export const undo: Command = {
   name: "undo",
   places: ["CHANGE"],
-  options: { ...YES, reason: { type: "string" } },
+  options: {
+    ...YES,
+    reason: { type: "string" },
+    "force-overwrite-drift": { type: "boolean" },
+  },
   summary: "take back a change that the harness has made in itself",
   help: `${CHANGE}
   --reason WORDS  why, for the record
 ${YES_HELP}
+  --force-overwrite-drift
+                  write over files of this part that you have edited. A copy of them stays, and you see where
 Changes that came later and stand on it go with it, and you see them first. A file that you have edited is not written over.`,
   async run(invocation) {
     const { given, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
     const change = await findChange(owner, given.places[0] ?? "", words, ["promoted", "canary"]);
-    const wish = await undoOf(owner, change, words);
+    const letsEditsGo = given.options["force-overwrite-drift"] === true;
+    const wish = await undoOf(owner, change, words, letsEditsGo);
     const question = wish.later.length > 0 ? words.askUndoAll : words.askUndo;
     await mustAgree(invocation, undoText(wish, words, look), question, words);
-    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"));
+    const { story, isEdited } = await takeBack(owner, wish, textOf(given, "reason"), words);
     if (isEdited) {
-      output.result({ ...story, is_edited: true }, () => look.bad(`✗ ${words.edited}`));
+      output.result({ ...story, is_edited: true }, () =>
+        [look.bad(`✗ ${words.edited}`), words.sayEditsGo(shortChange(idOf(change)))].join("\n"),
+      );
       return EXIT.reconcile;
     }
-    output.result(story, () =>
-      [look.good(fit(words.undone(whatOf(change)), look.width)), words.undoneNow].join("\n"),
+    const copy = copyOf(kernel.appHome, wish);
+    output.result({ ...story, ...(copy === null ? {} : { copy_of_edits: copy }) }, () =>
+      [
+        look.good(fit(words.undone(whatOf(change, words)), look.width)),
+        words.undoneNow,
+        ...(copy === null ? [] : [words.editsAre(copy)]),
+      ].join("\n"),
     );
     return EXIT.success;
   },
@@ -143,17 +159,13 @@ when they go worse.`,
     const { given, io, output, kernel, look } = invocation;
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
-    const change = await waiting(owner, given.places[0] ?? "", words);
-    const seen = await changeText(
-      await changeOf(owner, kernel.appHome, change),
-      languageOf(io.env),
-      look,
-    );
+    const change = await readable(owner, kernel.appHome, given.places[0] ?? "", words);
+    const seen = await changeText(change, languageOf(io.env), look);
     await mustAgree(invocation, seen, words.askYes, words);
-    const story = await sayYes(owner, change);
+    const story = await sayYes(owner, change.proposal, words);
     output.result(story, () =>
       [
-        look.good(fit(words.accepted(whatOf(change)), look.width)),
+        look.good(fit(words.accepted(whatOf(change.proposal, words)), look.width)),
         wrapped(afterYes(story, words), look.width),
       ].join("\n"),
     );
@@ -174,11 +186,11 @@ ${YES_HELP}`,
     const words = wordsFor(invocation);
     const owner = await kernel.owner();
     const change = await waiting(owner, given.places[0] ?? "", words);
-    const line = `${shortChange(change.candidate.candidate_id)}  ${whatOf(change)}`;
-    const shown = `${fit(line, look.width)}\n${fit(partName(change, words), look.width)}`;
-    await mustAgree(invocation, shown, words.askNo, words);
-    const done = await sayNo(owner, change, textOf(given, "reason"));
-    output.result(done, () => look.good(fit(words.refusedNow(whatOf(change)), look.width)));
+    const about = aboutOf(change, words).map(([name, text]) => `${name}: ${text}`);
+    const lines = [shortChange(idOf(change)), ...about].map((line) => fit(line, look.width));
+    await mustAgree(invocation, lines.join("\n"), words.askNo, words);
+    const done = await sayNo(owner, change, textOf(given, "reason"), words);
+    output.result(done, () => look.good(fit(words.refusedNow(whatOf(change, words)), look.width)));
     return EXIT.success;
   },
 };
@@ -303,9 +315,9 @@ After a month that has cost more than it saved, no trial begins by itself until 
     const system = await kernel.system();
     const told = await system.call("promotion.accounts", { limit });
     const ids = new Set(told.accounts.map((one) => one.candidate_id));
-    const changes: Proposal[] = [];
+    const changes: AnyChange[] = [];
     for await (const one of allChanges(system)) {
-      if (ids.has(one.candidate.candidate_id)) changes.push(one);
+      if (ids.has(idOf(one))) changes.push(one);
       if (changes.length === ids.size) break;
     }
     output.result(told, () => accountsText(told, changes, languageOf(io.env), look));

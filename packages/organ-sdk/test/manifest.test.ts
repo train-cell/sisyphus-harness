@@ -1,5 +1,6 @@
-import { readFileSync } from "node:fs";
+import { readFileSync, renameSync, symlinkSync } from "node:fs";
 import { join } from "node:path";
+import { PROTOCOL_VERSION } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { loadSource, OrganError } from "../src/index.ts";
 import { newFolder, removeFolders, writeFile, writePlugin } from "./support/folder.ts";
@@ -133,6 +134,49 @@ describe("manifest", () => {
     const folder = newFolder();
     writeFile(folder, "SKILL.md", "x\n");
     expect(refusedWith(folder)).toBe("ERR_MANIFEST");
+  });
+
+  it("a refusal names the file and never the place where the folder lies", () => {
+    const folder = newFolder();
+    writeFile(folder, "SKILL.md", "x\n");
+    let said = "";
+    try {
+      loadSource(folder);
+    } catch (error) {
+      said = (error as Error).message;
+    }
+    expect(said).toContain("organ.json");
+    expect(said).not.toContain(folder);
+  });
+
+  it("a manifest or a list of checksums that is a link is refused, so no other file is read for it", () => {
+    for (const name of ["organ.json", "checksums.json"]) {
+      const folder = writePlugin(newFolder());
+      const elsewhere = join(newFolder(), "elsewhere.json");
+      if (name === "checksums.json") writeFile(folder, name, "{}");
+      renameSync(join(folder, name), elsewhere);
+      symlinkSync(elsewhere, join(folder, name));
+      expect(refusedWith(folder), name).toBe("ERR_LINK");
+    }
+  });
+
+  it("the versions of the protocol that a plugin names must hold the one of this harness", () => {
+    const { major, minor } = PROTOCOL_VERSION;
+    const range = (from: [number, number], to: [number, number]) => ({
+      compatibility: {
+        protocol_min: { major: from[0], minor: from[1] },
+        protocol_max: { major: to[0], minor: to[1] },
+      },
+    });
+    const now: [number, number] = [major, minor];
+    const codeFor = (from: [number, number], to: [number, number]) =>
+      refusedWith(writePlugin(newFolder(), undefined, range(from, to)));
+    expect(codeFor(now, now)).toBeNull();
+    expect(codeFor([0, 0], [major + 1, 0])).toBeNull();
+    expect(codeFor([major, minor + 1], [major + 1, 0])).toBe("ERR_COMPATIBILITY");
+    expect(codeFor([major + 1, 0], [major + 2, 0])).toBe("ERR_COMPATIBILITY");
+    // The end lies before the beginning.
+    expect(codeFor([major + 1, 0], [major - 1, 9])).toBe("ERR_COMPATIBILITY");
   });
 
   it("text of a file cannot grant a right: only the manifest's list counts", () => {

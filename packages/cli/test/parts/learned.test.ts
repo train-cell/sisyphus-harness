@@ -20,7 +20,7 @@ import { Workshop } from "../support/workshop.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
 });
 // Another folder is another project for the harness.
@@ -110,7 +110,7 @@ describe("the setting for a model", () => {
     expect(usual.prompt).toContain("Κανόνας 0:");
     expect(usual.prompt).not.toContain("Κανόνας 29:");
     expect(usual.err).toMatch(/\d+ learned rules have no room in the \d+ tokens for them/u);
-    const sha256 = await changes.taught("lesson-room", SETTING, settingOf(0.7, 4_000));
+    const sha256 = await changes.tried("cand-room", SETTING, settingOf(0.7, 4_000));
     const wide = await run();
     expect(wide.prompt).toContain("Κανόνας 29:");
     expect(wide.err).not.toContain("no room");

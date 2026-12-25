@@ -8,9 +8,10 @@ A run belongs to the trial only when it carries that name and has exactly what s
 from __future__ import annotations
 
 import json
-from collections.abc import Mapping, Sequence
+import re
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -40,7 +41,10 @@ BASELINE, AGAIN, CANDIDATE = "baseline", "baseline-again", "candidate"
 ARMS: Final = (BASELINE, AGAIN, CANDIDATE)
 # `usual` is the run of the baseline from before, which shows what each task usually needs.
 USUAL, REGRESSION, REPAIR, PRIVATE, SEALED = "usual", "regression", "repair", "private", "sealed"
-STAGES: Final = (REGRESSION, REPAIR, PRIVATE, SEALED)
+# The second look at protected tasks of the open suites. It is declared with all of them, and only
+# those have a run that were solved less often in the first look.
+PROTECTED: Final = "protected_again"
+STAGES: Final = (REGRESSION, PROTECTED, REPAIR, PRIVATE, SEALED)
 # The stages whose numbers are ratios to what a task usually needs.
 MEASURED: Final = (REGRESSION, PRIVATE)
 # What a change is good for: a saving, or a weakness that is gone.
@@ -50,6 +54,8 @@ FIX: Final = "repair"
 STEADY: Final = "steady"
 # What stands for the part in such a trial. Its versions are the digests of the two lists of parts.
 EVERY_PART: Final = "every-part"
+# The folder with the files of one version, in the command of its arm. Its name says nothing.
+PLACE: Final = re.compile(r"(?<=/)[0-9a-f]{32}(?![0-9a-f])")
 # What goes wrong in a text that has another shape than ours.
 UNREADABLE: Final = (ValueError, KeyError, TypeError, AttributeError, RecursionError)
 
@@ -66,6 +72,17 @@ class Stage:
     @property
     def tasks(self) -> tuple[TaskFacts, ...]:
         return tuple(task for suite in self.suites for task in suite.tasks)
+
+    def only(self, wanted: Callable[[TaskFacts], bool]) -> Stage:
+        """The same with fewer tasks. A suite that has none of them is not there any more."""
+        parts = [
+            (replace(suite, tasks=tasks), {task.task: limits[task.task] for task in tasks})
+            for suite, limits in zip(self.suites, self.limits, strict=True)
+            if (tasks := tuple(filter(wanted, suite.tasks)))
+        ]
+        return replace(
+            self, suites=tuple(one for one, _ in parts), limits=tuple(one for _, one in parts)
+        )
 
     def to_json(self) -> dict[str, Any]:
         return {
@@ -169,6 +186,42 @@ class Trial:
         return canonical_json(self.to_json())
 
 
+def version_of(harness: str, sha256: str | None) -> str:
+    """What an arm calls itself: the harness that runs it, and the version of the part it has."""
+    return f"{harness}+{(sha256 or 'none')[:12]}"
+
+
+def more_than_the_part(trial: Trial) -> str | None:
+    """What else the declaration changes between the two versions. They are the same program, asked
+    in the same way, with the same model. Only the folder of the part is another one, and the name
+    of the version. Whoever could compare two models would call a cheaper model a better part."""
+    old, again, new = (dict(trial.arms[name]) for name in ARMS)
+    if old != again:
+        return "the two runs of the old version are not made in the same way"
+    harness = old["version"].rpartition("+")[0]
+    for arm, sha256 in ((old, trial.baseline_sha256), (new, trial.candidate_sha256)):
+        if arm.pop("version") != version_of(harness, sha256):
+            return "an arm calls itself another version than the one that it is there for"
+    before, after = old.pop("command"), new.pop("command")
+    names = sorted(name for name in old.keys() | new.keys() if old.get(name) != new.get(name))
+    if names:
+        return f"the versions do not have the same {', '.join(names)}"
+    left, right = (
+        {one for word in words for one in PLACE.findall(word)} for words in (before, after)
+    )
+    if len(left - right) != 1 or len(right - left) != 1:
+        return "the commands of the versions do not differ in exactly one folder"
+    [was], [now] = left - right, right - left
+    if after != [before[0], *(word.replace(was, now) for word in before[1:])]:
+        return "the versions are not started with the same command"
+    return None
+
+
+def arms_of(stage: str) -> tuple[str, ...]:
+    """The second run of the old version shows the noise, and a second look has a rule for that."""
+    return (BASELINE, CANDIDATE) if stage == PROTECTED else ARMS
+
+
 def folder_of(stage: str, suite: int, *, usual: bool = False) -> str:
     """The folder of one run, beside the declaration."""
     return f"{USUAL}-{stage}-{suite}" if usual else f"{stage}-{suite}"
@@ -208,6 +261,8 @@ def check(trial: Trial) -> None:
         wrong = "two states are compared in one stage, with all suites in it"
     elif (REPAIR in trial.stages) != (trial.benefit == FIX):
         wrong = "examples of the weakness belong to a repair"
+    elif not _protected_again(trial):
+        wrong = "the protected tasks of the open suites have a second look, and no others do"
     elif set(trial.usual) != set(trial.stages) & set(MEASURED):
         wrong = "each measured stage names the runs that show what is usual"
     elif not _suites_apart(trial):
@@ -216,6 +271,18 @@ def check(trial: Trial) -> None:
         wrong = "both versions are the same"
     if wrong is not None:
         raise GateError(WRONG, wrong)
+
+
+def _protected_again(trial: Trial) -> bool:
+    """Exactly the protected tasks of the first look, with the same limits. Two states are compared
+    in one stage, and its number of repetitions is enough for the protected ones too."""
+    again = trial.stages.get(PROTECTED)
+    if trial.benefit == STEADY:
+        return again is None
+    first = trial.stages[REGRESSION].only(lambda task: task.protected)
+    if again is None:
+        return not first.suites
+    return (again.suites, again.limits) == (first.suites, first.limits) and bool(first.suites)
 
 
 def _suites_apart(trial: Trial) -> bool:
@@ -244,6 +311,10 @@ def _trial(data: Mapping[str, Any]) -> Trial:
         raise TypeError("the base is a digest or null")
     if not isinstance(data["money_unknown"], bool):
         raise TypeError("money_unknown is true or false")
+    for arm in data["arms"].values():
+        words = (arm["version"], *arm["command"])
+        if not arm["command"] or not all(isinstance(word, str) for word in words):
+            raise TypeError("an arm has a version, and a command of texts")
     return Trial(
         **{name: data[name] for name in (*texts, "python_sha256", "benefit")},
         baseline_sha256=data["baseline_sha256"],

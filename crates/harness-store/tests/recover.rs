@@ -16,7 +16,7 @@ use harness_protocol::contracts_generated::artifact_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestText, UtcTime};
 use harness_store::ports::Journal;
-use harness_store::{ErrorCode, RecoveryAction};
+use harness_store::{ErrorCode, RecoveryAction, RecoveryReport};
 
 /// Stages v1 and v2 of an artifact and promotes v1. Returns (v1, v2).
 fn setup(env: &Env, artifact: &str) -> (String, String) {
@@ -53,11 +53,21 @@ fn setup(env: &Env, artifact: &str) -> (String, String) {
 
 /// Writes a row in state prepared, as a crash right after `prepare` would leave it.
 fn open_row(env: &Env, artifact: &str, old: Option<&str>, new: &str) -> String {
+    open_row_of(env, artifact, None, old, new)
+}
+
+fn open_row_of(
+    env: &Env,
+    artifact: &str,
+    candidate: Option<&str>,
+    old: Option<&str>,
+    new: &str,
+) -> String {
     let id = format!("rec-row-{:016x}", rand::random::<u64>());
     let row = PromotionJournal {
         journal_id: Id(id.clone()),
         artifact_id: Id(artifact.to_string()),
-        candidate_id: None,
+        candidate_id: candidate.map(|id| Id(id.to_string())),
         old_sha256: old.map(|digest| DigestText(digest.to_string())),
         new_sha256: DigestText(new.to_string()),
         state: PromotionState::Prepared,
@@ -207,6 +217,99 @@ fn recover_marks_a_human_edit_as_needs_review_and_keeps_it() {
         .promote("rec-d", &v2)
         .expect_err("refused while open");
     assert_eq!(refused.code(), ErrorCode::ReconcileRequired);
+}
+
+/// Somebody does not want the new version, or wants the way back at its end. What a person has written stays theirs.
+#[test]
+fn a_switch_that_was_cut_off_can_be_given_up() {
+    let env = Env::new();
+    let artifacts = &env.store().artifacts;
+    for (name, candidate) in [("change", Some("cand-1")), ("back", None)] {
+        for (at, pointer) in ["one", "two"].iter().enumerate() {
+            for live in ["one", "two", "EDITED", "gone"] {
+                let id = format!("up-{name}-{at}-{live}");
+                let (v1, v2) = setup(&env, &id);
+                let row = open_row_of(&env, &id, candidate, Some(&v1), &v2);
+                if *pointer == "two" {
+                    fs::write(
+                        common::artifact_dir(&env.root, &id).join("current"),
+                        format!("{v2}\n"),
+                    )
+                    .unwrap();
+                }
+                write_live(&env.root, &id, live.as_bytes());
+                if live == "gone" {
+                    fs::remove_dir_all(live_dir(&env.root, &id)).unwrap();
+                }
+                artifacts.give_up_switches(&id).expect("it is given up");
+                let (safe, text, end) = match candidate {
+                    Some(_) => (&v1, "one", PromotionState::Reverted),
+                    None => (&v2, "two", PromotionState::Finalized),
+                };
+                assert_eq!(artifacts.current(&id).unwrap().as_ref(), Some(safe), "{id}");
+                let text = if live == "EDITED" { "EDITED" } else { text };
+                let found = tree_fingerprint(&live_dir(&env.root, &id));
+                assert_eq!(found, live_fingerprint(&env, text.as_bytes()), "{id}");
+                assert_eq!(env.journal.state_of(&row), Some(end), "{id}");
+                let drift = artifacts.check_drift(&id).unwrap();
+                assert_eq!(drift.drifted, live == "EDITED", "{id}");
+            }
+        }
+    }
+}
+
+/// Nobody copies bytes that are not the ones of the digest. The part has no live files then, and it can still be taken away.
+#[test]
+fn a_damaged_version_does_not_come_back_with_a_switch_that_is_given_up() {
+    let env = Env::new();
+    let artifacts = &env.store().artifacts;
+    let (v1, v2) = setup(&env, "up-damaged");
+    open_row_of(&env, "up-damaged", Some("cand-1"), Some(&v1), &v2);
+    write_live(&env.root, "up-damaged", b"two");
+    let version = env.root.join("artifacts/up-damaged/versions").join(&v1);
+    fs::set_permissions(&version, fs::Permissions::from_mode(0o700)).unwrap();
+    fs::set_permissions(version.join("a.txt"), fs::Permissions::from_mode(0o600)).unwrap();
+    fs::write(version.join("a.txt"), "other").unwrap();
+    assert!(!artifacts.is_whole("up-damaged", &v1).unwrap());
+    artifacts
+        .give_up_switches("up-damaged")
+        .expect("it is given up");
+    assert_eq!(artifacts.current("up-damaged").unwrap(), Some(v1.clone()));
+    assert!(!live_dir(&env.root, "up-damaged").exists());
+    assert_eq!(artifacts.withdraw("up-damaged").expect("it goes away"), v1);
+    assert_eq!(artifacts.current("up-damaged").unwrap(), None);
+}
+
+/// A version that is gone from the disk cannot be put in place. That is the trouble of one artifact.
+#[test]
+fn one_switch_that_cannot_be_ended_keeps_no_other_one_open() {
+    let mut env = Env::new();
+    let (a1, a2) = setup(&env, "rec-f");
+    let (b1, b2) = setup(&env, "rec-g");
+    let first = open_row(&env, "rec-f", Some(&a1), &a2);
+    let second = open_row(&env, "rec-g", Some(&b1), &b2);
+    let version = env.root.join("artifacts/rec-f/versions").join(&a1);
+    let aside = env.dir.path().join("aside");
+    fs::rename(&version, &aside).expect("the version is gone");
+    fs::remove_dir_all(live_dir(&env.root, "rec-f")).expect("live is gone");
+    env.reopen();
+    let store = env.store();
+    let report = store.recover().expect("recovery goes on");
+    let action = |report: &RecoveryReport, row: &str| {
+        let mut entries = report.entries.iter();
+        let found = entries.find(|item| item.journal_id == row);
+        found.map(|item| item.action)
+    };
+    assert!(
+        matches!(action(&report, &first), Some(RecoveryAction::Failed(_))),
+        "{report:?}"
+    );
+    assert_eq!(action(&report, &second), Some(RecoveryAction::Reverted));
+    // It stays open until it can be done.
+    fs::rename(&aside, &version).expect("the version is there again");
+    let report = store.recover().expect("recovery goes on");
+    assert_eq!(action(&report, &first), Some(RecoveryAction::Reverted));
+    assert_eq!(action(&report, &second), None);
 }
 
 #[test]

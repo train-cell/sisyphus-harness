@@ -157,6 +157,7 @@ pub fn roundtrip_named(
         "Mac" => roundtrip::<eval_generated::Mac>(value),
         "EvalReceipt" => roundtrip::<eval_generated::EvalReceipt>(value),
         "GraderSelfTest" => roundtrip::<eval_generated::GraderSelfTest>(value),
+        "ConformanceFailure" => roundtrip::<eval_generated::ConformanceFailure>(value),
         "ConformanceReceipt" => roundtrip::<eval_generated::ConformanceReceipt>(value),
         "CriticReceipt" => roundtrip::<eval_generated::CriticReceipt>(value),
         "GateCheck" => roundtrip::<eval_generated::GateCheck>(value),

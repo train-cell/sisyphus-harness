@@ -1014,6 +1014,186 @@
         }
       }
     },
+    "arena.get_run": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ArenaRunRef",
+        "result": "ArenaRunReport"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "arena_run_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "object",
+            "fields": {
+              "arena_run_id": {
+                "t": "str"
+              },
+              "experiment_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "candidate_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "verdict": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "purpose": {
+                "t": "str"
+              },
+              "arm": {
+                "t": "str"
+              },
+              "model_id": {
+                "t": "str"
+              },
+              "suite_id": {
+                "t": "str"
+              },
+              "started_utc": {
+                "t": "str"
+              },
+              "finished_utc": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "attempts": {
+                "t": "int"
+              },
+              "solved": {
+                "t": "int"
+              }
+            }
+          },
+          "report": {
+            "t": "json"
+          }
+        }
+      }
+    },
+    "arena.list_runs": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ArenaRunPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "arena_run_id": {
+                  "t": "str"
+                },
+                "experiment_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "verdict": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "purpose": {
+                  "t": "str"
+                },
+                "arm": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "suite_id": {
+                  "t": "str"
+                },
+                "started_utc": {
+                  "t": "str"
+                },
+                "finished_utc": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "attempts": {
+                  "t": "int"
+                },
+                "solved": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "arena.look": {
       "principals": [
         "system"
@@ -1338,6 +1518,23 @@
           },
           "hops": {
             "t": "int"
+          },
+          "before": {
+            "t": "optional",
+            "of": {
+              "t": "list",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "path": {
+                    "t": "str"
+                  },
+                  "text": {
+                    "t": "str"
+                  }
+                }
+              }
+            }
           }
         }
       },
@@ -2381,6 +2578,9 @@
               }
             }
           },
+          "is_new": {
+            "t": "bool"
+          },
           "trial": {
             "t": "nullable",
             "of": {
@@ -3361,6 +3561,15 @@
               "of": {
                 "t": "num"
               }
+            },
+            "reason": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
             }
           }
         },
@@ -3404,6 +3613,12 @@
             "t": "nullable",
             "of": {
               "t": "num"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
             }
           },
           "keeps_awake": {
@@ -3478,6 +3693,12 @@
               "t": "num"
             }
           },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
           "keeps_awake": {
             "t": "bool"
           },
@@ -3528,6 +3749,32 @@
           },
           "clients": {
             "t": "int"
+          },
+          "troubles": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "detail": {
+                  "t": "str"
+                }
+              }
+            }
           }
         }
       }
@@ -3712,6 +3959,12 @@
                     "t": "nullable",
                     "of": {
                       "t": "num"
+                    }
+                  },
+                  "reason": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
                     }
                   },
                   "keeps_awake": {
@@ -4454,6 +4707,101 @@
         }
       }
     },
+    "ledger.list_traces": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceList",
+        "result": "TracePage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "trace_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "turn_index": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "name": {
+                  "t": "str"
+                },
+                "spans": {
+                  "t": "int"
+                },
+                "errors": {
+                  "t": "int"
+                },
+                "wall_ms": {
+                  "t": "int"
+                },
+                "ended_utc": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "ledger.observe": {
       "principals": [
         "system"
@@ -4679,6 +5027,54 @@
                       },
                       "longest_ms": {
                         "t": "int"
+                      }
+                    }
+                  }
+                },
+                "used": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "flags": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "flag_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "times": {
+                              "t": "int"
+                            }
+                          }
+                        }
+                      },
+                      "parts": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "part_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "tokens": {
+                              "t": "nullable",
+                              "of": {
+                                "t": "int"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "offered": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "Id"
+                        }
                       }
                     }
                   }
@@ -4978,6 +5374,12 @@
           },
           "limit": {
             "t": "int"
+          },
+          "after": {
+            "t": "optional",
+            "of": {
+              "t": "str"
+            }
           }
         }
       },
@@ -6416,6 +6818,98 @@
         }
       }
     },
+    "ledger.session_turns": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TurnList",
+        "result": "TurnPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "snapshot_id": {
+                  "t": "str"
+                },
+                "turn_index": {
+                  "t": "int"
+                },
+                "parent_snapshot_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "created_utc": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "git_head_sha": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "context_budget": {
+                  "t": "json"
+                },
+                "hooks": {
+                  "t": "int"
+                },
+                "is_compacted": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "ledger.session_update": {
       "principals": [
         "system"
@@ -6740,6 +7234,116 @@
       "result": {
         "t": "contract",
         "name": "NoteHeader"
+      }
+    },
+    "memory.graph": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "GraphRequest",
+        "result": "NoteGraph"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "nodes": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "note_id": {
+                  "t": "str"
+                },
+                "rel_path": {
+                  "t": "str"
+                },
+                "title": {
+                  "t": "str"
+                },
+                "layer": {
+                  "t": "contract",
+                  "name": "MemoryLayer"
+                },
+                "about": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "tags": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "pinned": {
+                  "t": "bool"
+                },
+                "ai_visible": {
+                  "t": "bool"
+                },
+                "probation": {
+                  "t": "bool"
+                },
+                "valid_to": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "edges": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "from": {
+                  "t": "str"
+                },
+                "to": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "enum",
+                  "v": [
+                    "made_from",
+                    "corrects",
+                    "same_question"
+                  ]
+                }
+              }
+            }
+          },
+          "left_out": {
+            "t": "int"
+          },
+          "edges_left_out": {
+            "t": "int"
+          }
+        }
       }
     },
     "memory.index_sync": {
@@ -7511,6 +8115,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -7712,6 +8319,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -7915,6 +8525,35 @@
             }
           }
         }
+      }
+    },
+    "promotion.check_part": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 840000,
+      "types": {
+        "params": "CandidateRef",
+        "result": "ConformanceReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ConformanceReceipt"
       }
     },
     "promotion.decision": {
@@ -8351,6 +8990,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -8552,6 +9194,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -8772,6 +9417,15 @@
               "of": {
                 "t": "bool"
               }
+            },
+            "edited_sha256": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
             }
           }
         },
@@ -8784,6 +9438,9 @@
             "t": "str"
           },
           "artifact_id": {
+            "t": "str"
+          },
+          "artifact_type": {
             "t": "str"
           },
           "status": {
@@ -8987,6 +9644,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9030,6 +9690,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9231,6 +9894,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9432,6 +10098,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9633,6 +10302,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -9682,6 +10354,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -9883,6 +10558,9 @@
             "of": {
               "t": "str"
             }
+          },
+          "is_damaged": {
+            "t": "bool"
           },
           "waits_for": {
             "t": "nullable",
@@ -10785,6 +11463,57 @@
             "receipt": {
               "t": "contract",
               "name": "ResultReceipt"
+            },
+            "used": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "flags": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "flag_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "times": {
+                          "t": "int"
+                        }
+                      }
+                    }
+                  },
+                  "parts": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "part_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "tokens": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "int"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "offered": {
+                    "t": "list",
+                    "of": {
+                      "t": "contract",
+                      "name": "Id"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -11470,6 +12199,9 @@
           "artifact_id": {
             "t": "str"
           },
+          "artifact_type": {
+            "t": "str"
+          },
           "status": {
             "t": "contract",
             "name": "CandidateStatus"
@@ -11672,6 +12404,9 @@
               "t": "str"
             }
           },
+          "is_damaged": {
+            "t": "bool"
+          },
           "waits_for": {
             "t": "nullable",
             "of": {
@@ -11771,6 +12506,80 @@
             "of": {
               "t": "str"
             }
+          }
+        }
+      }
+    },
+    "store.disable_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganArchived"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "archived_sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          }
+        }
+      }
+    },
+    "store.enable_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganRestored"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "restored": {
+            "t": "lit",
+            "v": true
           }
         }
       }
@@ -12184,6 +12993,13 @@
         "t": "object",
         "fields": {
           "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "disabled": {
             "t": "list",
             "of": {
               "t": "contract",
@@ -13195,6 +14011,47 @@
         }
       }
     },
+    "trust.device_list": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": null,
+        "result": "PairedDevices"
+      },
+      "params": {
+        "t": "object",
+        "fields": {}
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "devices": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "device_id": {
+                  "t": "str"
+                },
+                "name": {
+                  "t": "str"
+                },
+                "paired_at": {
+                  "t": "str"
+                },
+                "acts_for_owner": {
+                  "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "trust.device_pair": {
       "principals": [
         "owner",
@@ -13391,6 +14248,33 @@
         }
       }
     },
+    "trust.redact": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "PlainText",
+        "result": "PlainText"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "text": {
+            "t": "str"
+          }
+        }
+      }
+    },
     "trust.review_allow": {
       "principals": [
         "system"
@@ -13559,6 +14443,80 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "trust.run_part": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "deadline_ms": 180000,
+      "types": {
+        "params": "PartQuestion",
+        "result": "PartAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "lease_epoch": {
+            "t": "int"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "sha256": {
+            "t": "str"
+          },
+          "input": {
+            "t": "json"
+          },
+          "wall_ms": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "end": {
+            "t": "enum",
+            "v": [
+              "exited",
+              "signal",
+              "deadline",
+              "output_limit",
+              "stopped"
+            ]
+          },
+          "answer": {
+            "t": "json"
+          },
+          "refusal": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "duration_ms": {
+            "t": "int"
           }
         }
       }
@@ -13815,6 +14773,45 @@
             "t": "str"
           },
           "is_set": {
+            "t": "bool"
+          }
+        }
+      }
+    },
+    "trust.webhook_verify": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "SignedWebhook",
+        "result": "WebhookAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "name": {
+            "t": "str"
+          },
+          "id": {
+            "t": "str"
+          },
+          "timestamp": {
+            "t": "str"
+          },
+          "body_base64": {
+            "t": "str"
+          },
+          "signatures": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "is_valid": {
             "t": "bool"
           }
         }

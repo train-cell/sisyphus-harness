@@ -19,8 +19,10 @@ from harness_evolve.errors import EvolveFailure
 
 TWO_CHANGES: Final = "ERR_TWO_CHANGES"
 NO_CHANGE: Final = "ERR_NO_CHANGE"
-# When a skill is used is one thing, in two languages.
-WHEN: Final = frozenset({"description", "metadata/triggers-en", "metadata/triggers-el"})
+# When a skill is used, and when it is not, is one thing, in two languages.
+WHEN: Final = frozenset(
+    {"description", "metadata/triggers-en", "metadata/triggers-el", "metadata/not-for"}
+)
 
 
 def the_one_change(before: Mapping[str, bytes], after: Mapping[str, bytes]) -> str:

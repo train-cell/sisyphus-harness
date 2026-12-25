@@ -88,6 +88,12 @@ fn the_process_has_no_open_file_of_the_kernel() {
     );
     fs::write(&program, text).expect("a program");
     fs::set_permissions(&program, fs::Permissions::from_mode(0o700)).expect("its rights");
+    // A program that starts in the usual way has the file. The system also looks at a new program when it starts for the first time,
+    // and on a busy computer that takes longer than a count may.
+    let usual = Command::new(&program).status().expect("it starts");
+    assert!(usual.success());
+    assert_eq!(fs::read_to_string(&mark).expect("it ran"), "open\n");
+    fs::remove_file(&mark).expect("the first answer is away");
     // It answers nothing, so there is no count.
     let counter = CountProcess::new(program);
     assert!(counter.count(Path::new("/x"), "0", &["a"]).is_err());
@@ -132,11 +138,12 @@ fn a_file_that_takes_for_ever_or_fills_the_memory_costs_one_count_and_the_others
     let text = "a".repeat(1_000_000);
 
     for (name, why) in [("large", "too much memory"), ("slow", "takes too long")] {
-        // On a very busy computer nobody can say at once whose fault it is, and then the file is tried again.
-        let got = (0..10)
+        // On a very busy computer nobody can say at once whose fault it is, and then the file is tried again. How often that
+        // happens is up to the computer: eight times in a row were seen.
+        let got = (0..60)
             .map(|_| reason(count(&book, &id(name), &text)))
             .find(|got| !got.contains("in time"))
-            .expect("a reason that lies in the file");
+            .unwrap_or_else(|| panic!("{name}: no reason that lies in the file"));
         assert!(got.contains(why), "{name}: {got}");
         // The others do not notice, and nobody waits for this file a second time.
         assert_eq!(count(&book, &id("good"), "ένα δύο"), Ok(2));

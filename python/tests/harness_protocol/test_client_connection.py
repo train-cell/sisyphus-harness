@@ -6,7 +6,9 @@ from __future__ import annotations
 import socket
 import threading
 import time
+import uuid
 from collections.abc import Callable, Iterator
+from dataclasses import replace
 from pathlib import Path
 
 import pytest
@@ -31,6 +33,8 @@ class Handshakes(FakeKernel):
     def __init__(self, home: Path) -> None:
         self.connections = 0
         self.open_now = 0
+        # It reads every call and answers none.
+        self.is_mute = False
         self.reads = True
         # The handshake of each later connection waits this long; None: it is never answered.
         self.later_handshake_s: float | None = 0.0
@@ -57,12 +61,22 @@ class Handshakes(FakeKernel):
     def _answer(
         self, conn: socket.socket, request: dict[str, object], method: str, count: int
     ) -> None:
+        if self.is_mute:
+            return
         if method != "ideas.add":
             super()._answer(conn, request, method, count)
         elif self.connections == 1:
             conn.shutdown(socket.SHUT_RDWR)
 
 
+def _no_connection_is_left(server: Handshakes) -> None:
+    until = time.monotonic() + 2
+    while server.open_now > 0 and time.monotonic() < until:
+        time.sleep(0.02)
+    assert server.open_now == 0
+
+
+# stands in: a kernel that is mute or does not read, which ours is not
 @pytest.fixture
 def fake() -> Iterator[tuple[Path, Handshakes]]:
     home = make_home()
@@ -88,21 +102,20 @@ def test_a_call_waits_longer_than_the_kernel_for_the_end_of_an_old_command(
     fake: tuple[Path, Handshakes], monkeypatch: pytest.MonkeyPatch, method: str, waits_ms: int
 ) -> None:
     """The kernel waits up to 25 seconds before it answers these (docs/decisions/guards.md)."""
-    asked: list[int] = []
-
-    def request(_method: str, _params: JsonObject, deadline_ms: int, _repeat: str) -> None:
-        asked.append(deadline_ms)
-        raise KernelError("ERR_DEADLINE", "no answer", outcome="unknown_outcome")
-
-    with KernelClient.connect(fake[0], "owner") as client:
-        monkeypatch.setattr(client, "_request", request)
-        with pytest.raises(KernelError):
-            client.call(method, RUN)
-        with pytest.raises(KernelError):
-            client.call(method, RUN, deadline_ms=700)
-    assert waits_ms - 500 < asked[0] <= waits_ms
-    assert asked[1] <= 700
+    assert METHODS[method].deadline_ms == waits_ms
     assert METHODS["run.finish"].deadline_ms == 30_000
+    home, server = fake
+    server.is_mute = True
+    # stands in: half a minute, with a second and a half. The way of the call is the same.
+    monkeypatch.setitem(METHODS, method, replace(METHODS[method], deadline_ms=waits_ms // 20))
+    for given, most in ((None, waits_ms / 20), (200, 200)):
+        with KernelClient.connect(home, "owner") as client:
+            started = time.monotonic()
+            with pytest.raises(KernelError) as caught:
+                client.call(method, RUN, deadline_ms=given)
+            waited = (time.monotonic() - started) * 1000
+        assert (caught.value.code, caught.value.outcome) == ("ERR_DEADLINE", "unknown_outcome")
+        assert most - 50 <= waited
 
 
 def test_a_kernel_that_does_not_read_does_not_hold_a_call_past_its_deadline(
@@ -172,10 +185,7 @@ def test_a_client_that_is_closed_while_it_connects_again_leaves_no_connection(
     client.close()
     other.join()
     assert (seen[0].code, seen[0].outcome) == ("ERR_CLOSED", "unknown_outcome")
-    until = time.monotonic() + 2
-    while server.open_now > 0 and time.monotonic() < until:
-        time.sleep(0.02)
-    assert server.open_now == 0
+    _no_connection_is_left(server)
 
 
 def test_a_request_of_exactly_the_line_limit_is_sent_and_one_byte_more_is_refused() -> None:
@@ -263,3 +273,32 @@ def test_a_client_gives_up_when_every_new_token_is_refused(started_again: Start)
         KernelClient.connect(server.file.parent.parent, "owner")
     assert caught.value.code == "ERR_UNAUTHENTICATED"
     assert server.refused == 5
+
+
+def test_a_kernel_of_another_major_is_refused_and_one_of_another_minor_is_not(
+    fake: tuple[Path, Handshakes],
+) -> None:
+    home, server = fake
+    server.protocol = {"major": 2, "minor": 0}
+    with pytest.raises(KernelError) as caught:
+        KernelClient.connect(home, "owner")
+    assert (caught.value.code, caught.value.outcome) == ("ERR_PROTOCOL_VERSION", "answered")
+    assert caught.value.details == {"client_major": 1, "server_major": 2}
+    _no_connection_is_left(server)
+    server.protocol = {"major": 1, "minor": 9}
+    with KernelClient.connect(home, "owner") as client:
+        assert client.call("kernel.ping", {}) == {"pong": True}
+
+
+def test_a_write_without_a_command_gets_one_and_is_sent_again_with_it() -> None:
+    home = make_home()
+    prepare_tokens(home)
+    server = FakeKernel(home, "drop_once_write")
+    try:
+        with KernelClient.connect(home, "owner") as client:
+            client.call("ideas.add", IDEA)
+        assert server.seen["ideas.add"] == 2
+        assert uuid.UUID(str(server.lost_command_id)).version == 4
+    finally:
+        server.close()
+        remove_homes()

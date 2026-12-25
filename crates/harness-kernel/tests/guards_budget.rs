@@ -228,11 +228,11 @@ fn away_mode_has_its_own_limit_from_the_moment_it_begins() {
     let (home, _kernel) = world(json!({}));
     let mut system = home.system();
     ok(&mut system, "guards.reserve", wish(1, 100, Some(0.0)));
-    let set = json!({"command_id": "cmd-away", "until_utc": in_seconds(3600), "may_run": ["cron"], "max_tokens": 50});
+    let set = json!({"command_id": "cmd-away", "until_utc": in_seconds(3600), "may_run": ["cron"], "max_tokens": 50, "reason": "στο γραφείο"});
     let on = ok(&mut home.owner(), "kernel.away_mode_set", set);
     assert_eq!(
-        (&on["is_on"], &on["keeps_awake"]),
-        (&json!(true), &json!(true))
+        (&on["is_on"], &on["keeps_awake"], &on["reason"]),
+        (&json!(true), &json!(true), &json!("στο γραφείο"))
     );
     ok(&mut system, "guards.reserve", wish(2, 40, Some(0.0)));
     assert_eq!(
@@ -292,6 +292,8 @@ fn away_mode_ends_with_the_battery_and_its_program_with_it() {
         set(8 * 24 * 60),
         json!({"until_utc": "tomorrow"}),
         json!({"until_utc": null, "max_tokens": 1}),
+        json!({"until_utc": null, "reason": "back"}),
+        json!({"until_utc": in_seconds(60), "reason": "two\nlines"}),
         json!({"until_utc": in_seconds(60), "max_tokens": -1}),
         json!({"until_utc": in_seconds(60), "may_run": ["everything"]}),
     ] {

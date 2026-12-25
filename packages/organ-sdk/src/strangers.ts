@@ -1,5 +1,5 @@
 /**
- * A plugin written by someone else. It is pinned by its version digest, it is scanned when it loads like any plugin, and it starts
+ * A plugin written by someone else. It is pinned by a digest of its files and of its manifest, it is scanned when it loads like any plugin, and it starts
  * with no rights at all. Only the owner approves rights, and only rights that the plugin declares. A clean scan approves nothing. A new
  * version that asks for other rights is never taken over by itself: the owner approves it again.
  */
@@ -11,7 +11,7 @@ export type Origin = "human" | "harness" | "imported" | "upstream";
 
 export interface Admission {
   readonly plugin: Plugin;
-  /** The version digest that the owner pinned. A file that changes after the pin is refused. */
+  /** What the owner pinned (`Plugin.pin`). A file, a right or a test that changes after that is refused. */
   readonly pin: string;
   readonly origin: Origin;
   /** An imported plugin needs its license, so the owner can see what may be done with it. */
@@ -36,7 +36,7 @@ export function admitStranger(folder: string, options: AdmitOptions): Admission 
       "ERR_LICENSE",
       "an imported plugin needs its license before it is admitted",
     );
-  if (plugin.digest !== options.pin)
+  if (plugin.pin !== options.pin)
     throw new OrganError("ERR_DIGEST", "the plugin is not the version that the owner pinned");
   return {
     plugin,
@@ -81,7 +81,13 @@ export function renew(previous: Admission, folder: string, pin: string): Admissi
     origin: previous.origin,
     ...(previous.license === null ? {} : { license: previous.license }),
   });
-  if (rightsOf(previous.plugin.manifest) !== rightsOf(next.plugin.manifest))
+  const [was, is] = [previous.plugin.manifest, next.plugin.manifest];
+  if (was.organ_id !== is.organ_id || was.owner !== is.owner || was.kind !== is.kind)
+    throw new OrganError(
+      "ERR_OTHER_PLUGIN",
+      "this is no new version of the plugin: its ID, its owner or its kind is another one",
+    );
+  if (rightsOf(was) !== rightsOf(is))
     throw new OrganError(
       "ERR_RIGHT_CHANGED",
       "the new version asks for other rights, so the owner must approve it again",
@@ -89,10 +95,10 @@ export function renew(previous: Admission, folder: string, pin: string): Admissi
   return { ...next, granted: previous.granted };
 }
 
-/** The declared rights with their scopes, in a fixed order, so that two manifests can be compared. */
-function rightsOf(manifest: OrganManifest): string {
-  return manifest.permissions
-    .map((grant) => `${grant.permission}:${[...grant.scopes].sort().join(",")}`)
-    .sort()
-    .join("|");
+/** The declared rights with their scopes and the ring, in a fixed order, so that two manifests can be compared. */
+function rightsOf({ ring, permissions }: OrganManifest): string {
+  const grants = permissions.map(({ permission, scopes }) =>
+    JSON.stringify([permission, [...scopes].sort()]),
+  );
+  return JSON.stringify([ring, grants.sort()]);
 }

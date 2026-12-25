@@ -11,7 +11,7 @@
       "scopes": ["entry.mjs"]
     }
   ],
-  "prompt_cost_tokens": 288,
+  "prompt_cost_tokens": 506,
   "flags": [],
   "compatibility": {
     "protocol_min": {

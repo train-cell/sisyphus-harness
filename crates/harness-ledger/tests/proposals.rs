@@ -244,6 +244,22 @@ fn a_rejected_change_is_known_again_with_its_reason() {
     elsewhere("cand-4", "evolution", Mode::RepairOptimize).unwrap();
 }
 
+#[test]
+fn a_new_part_is_not_tried_under_two_names_at_once() {
+    let world = world();
+    let named = |id: &str, name: &str, content: &str| {
+        let mut new = proposal(id, &world.trial(name, "growth"), content);
+        new.candidate.artifact_id = name.into();
+        (new.candidate.mode, new.contract.mode) = (Mode::OrganicGrowth, Mode::OrganicGrowth);
+        world.propose(&new)
+    };
+    named("cand-1", "rule.one", "v2").unwrap();
+    let again = named("cand-2", "rule.two", "v2").unwrap_err();
+    assert_eq!(again.code(), "ERR_CHANGE_KNOWN");
+    assert!(again.to_string().contains("cand-1"), "{again}");
+    named("cand-3", "rule.two", "v3").unwrap();
+}
+
 /// Everything in the run of the trial and below it counts, whether it was only set aside, used, or nobody knows.
 #[test]
 fn a_cost_is_at_least_what_was_used() {

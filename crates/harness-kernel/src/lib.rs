@@ -6,6 +6,7 @@ pub mod answer;
 pub mod app;
 pub mod attach;
 pub mod base;
+mod built_in;
 pub mod catalog;
 pub mod cli;
 pub mod clock;
@@ -19,6 +20,8 @@ pub mod goods;
 pub mod guards;
 pub mod home;
 pub mod intents;
+pub mod kit;
+pub mod left;
 pub mod line;
 pub mod lock;
 pub mod logs;
@@ -42,7 +45,9 @@ pub mod session;
 pub mod store_ports;
 pub mod table;
 pub mod tokens;
+pub mod troubles;
 pub mod trust;
+pub mod word;
 pub mod workers;
 
 /// The protocol this build speaks: major 1, minor 0 (decision 0002, Appendix H1).

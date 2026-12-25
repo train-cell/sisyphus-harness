@@ -88,6 +88,47 @@ fn what_nobody_has_judged_is_no_failure() {
     );
 }
 
+/// Nobody can say any more who wrote them. A failure can be the one of each model, and a success can be the one of none.
+#[test]
+fn a_change_whose_authors_do_not_read_makes_no_row_shorter() {
+    let world = World::new();
+    let loses_its_authors = |id: &str| {
+        world.raw(&format!(
+            "UPDATE evolution_candidates SET authors_json = '[' WHERE candidate_id = '{id}'"
+        ));
+    };
+    fails(&world, "cand-1", &[SMALL]);
+    world.in_use_by("cand-2", "rule.greek", "v1", &[SMALL]);
+    assert_eq!(world.failed_in_a_row(Some(SMALL)), 0);
+    loses_its_authors("cand-2");
+    assert_eq!(world.failed_in_a_row(Some(SMALL)), 1);
+    fails(&world, "cand-3", &[SMALL]);
+    loses_its_authors("cand-3");
+    let rows = [Some(SMALL), Some(LARGE), None].map(|model| world.failed_in_a_row(model));
+    assert_eq!(rows, [2, 1, 1]);
+}
+
+/// The gate can have accepted it. Then the no came after something had spoken against the change.
+#[test]
+fn a_no_to_a_change_whose_word_of_the_gate_does_not_read_is_a_failure() {
+    let world = World::new();
+    for (id, is_damaged) in [("cand-1", false), ("cand-2", true)] {
+        proposed(&world, id, &[SMALL]);
+        world.decide(id, "defer", "automatic");
+        if is_damaged {
+            world.raw(&format!(
+                "UPDATE gate_decisions SET decision_json = '{{' WHERE candidate_id = '{id}'"
+            ));
+        }
+        let engine = |tx: &rusqlite::Transaction<'_>| {
+            let why = "Πολύ ακριβό";
+            harness_ledger::evolution::proposals::reject_in(&world.ledger, tx, id, why, false)
+        };
+        world.write(engine).unwrap();
+        assert_eq!(world.failed_in_a_row(None), u32::from(is_damaged), "{id}");
+    }
+}
+
 #[test]
 fn a_release_lets_one_go_on_and_later_failures_count_again() {
     let world = World::new();
@@ -123,23 +164,26 @@ fn a_clock_that_is_set_back_changes_no_row() {
 }
 
 #[test]
-fn the_changes_of_a_day_are_counted_by_the_level_of_their_models() {
+fn every_change_of_a_day_is_counted_and_those_of_small_models_once_more() {
     let world = World::new();
     world.in_use("cand-0", "rule.person", "v1");
     world.in_use_by("cand-1", "rule.greek", "v1", &[SMALL]);
+    world.in_use_by("cand-2", "rule.latin", "v1", &[LARGE]);
+    // The level of the moment in which it came into use.
+    for (id, level) in [("cand-0", 2), ("cand-2", 2)] {
+        world
+            .write(|tx| rollout::keep_level_in(tx, id, level))
+            .unwrap();
+    }
     let since = |days| {
         let since = rollout::days_ago(&world.ledger, days);
-        let count = |level| {
-            world
-                .write(|tx| brake::promoted_since(tx, level, &since))
-                .unwrap()
-        };
-        (count(1), count(2))
+        let found = world.write(|tx| brake::promoted_since(tx, &since)).unwrap();
+        (found.all, found.of_level_1)
     };
-    assert_eq!(since(1), (1, 0));
+    assert_eq!(since(1), (3, 1));
     world.clock.advance(2 * common::rollouts::DAY);
     assert_eq!(since(1), (0, 0));
-    assert_eq!(since(3), (1, 0));
+    assert_eq!(since(3), (3, 1));
 }
 
 // ---------- the comparison ----------
@@ -183,6 +227,49 @@ fn a_clear_loss_acts_and_a_bad_moment_does_not() {
         "nothing to compare with"
     );
     assert_eq!(look((19, 0), (20, 0)), Verdict::Undecided);
+}
+
+/// That the old version had one attack too does not make the new one harmless.
+#[test]
+fn a_step_against_safety_is_compared_as_a_share_too() {
+    let with = |all: usize, bad: usize| -> Vec<Session> {
+        let mut all = sessions(all, 0);
+        for one in &mut all[..bad] {
+            one.safety.insert("ERR_PATH_PROTECTED".into());
+        }
+        all
+    };
+    let look = |old: (usize, usize), new: (usize, usize)| {
+        compare(&with(old.0, old.1), &with(new.0, new.1), &RULES)
+    };
+    let worse = look((80, 1), (20, 8));
+    assert_eq!(worse.verdict, Verdict::RollBack);
+    assert_eq!(worse.triggers[0].code, "CANARY_SAFETY");
+    assert!(worse.safety.is_empty(), "the old version had it too");
+    // Two of twenty against one of seventy: it can be luck, and nobody bets on that here.
+    assert_eq!(look((70, 1), (20, 2)).verdict, Verdict::Undecided);
+    assert_eq!(look((80, 4), (20, 1)).verdict, Verdict::Keep);
+    assert_eq!(look((80, 4), (20, 0)).verdict, Verdict::Keep);
+}
+
+/// A task that was stopped or still runs says nothing about the quality, and its attack counts.
+#[test]
+fn a_session_without_an_end_counts_for_safety_only() {
+    let open = Session {
+        is_open: true,
+        is_unsolved: true,
+        errors: 9.0,
+        tokens: 90_000.0,
+        ..Session::default()
+    };
+    let mut new = sessions(20, 0);
+    new.extend((0..20).map(|_| open.clone()));
+    let look = compare(&sessions(80, 0), &new, &RULES);
+    assert_eq!((look.verdict, look.new.sessions), (Verdict::Keep, 20));
+    new[25].safety.insert("ERR_RING0".into());
+    let look = compare(&sessions(80, 0), &new, &RULES);
+    assert_eq!((look.verdict, look.new.sessions), (Verdict::RollBack, 20));
+    assert_eq!(look.safety, ["ERR_RING0"]);
 }
 
 #[test]

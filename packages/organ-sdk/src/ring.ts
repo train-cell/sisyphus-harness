@@ -1,9 +1,9 @@
 /**
- * The ring of a plugin's content (H3, Appendix B). Ring 2A is only for text that the harness reads as data: UTF-8 without a NUL byte,
- * with one of the data endings below. Any other file is at least Ring 2B, because nobody can say what it does. Some files are
- * programs whatever their ending: host code is Ring 1, and a script, a file with the executable bit, a file with a shebang, an
- * archive, or a hook with a `command` key is Ring 2B. The kernel decides the same ring from the same files; the cases that differ
- * are listed in the test of the table, and a reviewer decides them.
+ * The ring of a plugin's content (H3, Appendix B, decision D44). Ring 2A is only for text that the harness reads as data: UTF-8 without a
+ * zero byte, with one of the data endings below. Any other file is at least Ring 2B, because nobody can say what it does. Some files are
+ * programs whatever their bytes are: host code is Ring 1, and a script, a file with the executable bit, a file with a shebang or an
+ * archive is Ring 2B. The harness starts a command from a JSON file only when that file is a hook, so only `hook.json` counts as a
+ * program. The kernel has the same rule, and `evals/contracts/rings.json` is the table of cases that both have to pass.
  */
 import { OrganError } from "./errors.ts";
 import {
@@ -76,7 +76,12 @@ export const SCRIPT_EXTENSIONS: readonly string[] = [
 ];
 
 /** The only endings of Ring 2A: text that the harness reads as data. Everything else is at least Ring 2B. */
-export const DATA_EXTENSIONS: readonly string[] = ["md", "json", "toml", "yaml", "txt"];
+export const DATA_EXTENSIONS: readonly string[] = ["md", "json", "toml", "yaml", "yml", "txt"];
+
+/** Files without an ending that every imported plugin has to bring along. Nobody starts them, and they are text. */
+const LEGAL_NAMES: readonly string[] = ["LICENSE", "NOTICE"];
+
+const HOOK_FILE = "hook.json";
 
 const ARCHIVE_EXTENSIONS: readonly string[] = ["zip", "tar", "gz", "tgz", "7z", "rar", "xz", "bz2"];
 
@@ -91,10 +96,15 @@ const MAGIC: readonly Uint8Array[] = [
 const TAR_MAGIC = Uint8Array.of(0x75, 0x73, 0x74, 0x61, 0x72);
 const NO_RAISE: OrganRing = "ring_2a";
 
+const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** The manifest of a hook names the command that the harness starts at an event. The disk of a Mac does not tell capital letters apart. */
+export const isHookFile = (path: string): boolean => nameOf(path).toLowerCase() === HOOK_FILE;
+
 const extensionOf = (path: string): string | null => {
-  const name = path.slice(path.lastIndexOf("/") + 1);
+  const name = nameOf(path);
   const dot = name.lastIndexOf(".");
-  return dot <= 0 ? null : name.slice(dot + 1).toLowerCase();
+  return dot === -1 ? null : name.slice(dot + 1).toLowerCase();
 };
 
 const startsWith = (bytes: Uint8Array, head: Uint8Array, at = 0): boolean =>
@@ -116,31 +126,6 @@ function isArchive(bytes: Uint8Array): boolean {
   return MAGIC.some((head) => startsWith(bytes, head)) || startsWith(bytes, TAR_MAGIC, 257);
 }
 
-/** Keys named `command` at any depth of JSON. TOML and YAML are read by line, so a key at any depth is seen there too. */
-function hasCommandKey(path: string, text: string): boolean {
-  const name = path.slice(path.lastIndexOf("/") + 1);
-  if (name === "hook.json") return true;
-  const ending = extensionOf(path);
-  if (ending === "json") {
-    let value: unknown;
-    try {
-      value = JSON.parse(text);
-    } catch {
-      // intentionally ignored: a JSON file that does not parse is not data, so it is not Ring 2A
-      return true;
-    }
-    return containsCommand(value);
-  }
-  if (ending === "toml" || ending === "yaml") return /(^|\n)\s*["']?command["']?\s*[:=]/.test(text);
-  return false;
-}
-
-function containsCommand(value: unknown): boolean {
-  if (Array.isArray(value)) return value.some(containsCommand);
-  if (typeof value !== "object" || value === null) return false;
-  return Object.entries(value).some(([key, inner]) => key === "command" || containsCommand(inner));
-}
-
 function contentRules(file: RingFile): RingReason[] {
   const found: RingReason[] = [];
   const add = (rule: RingRule, ring: OrganRing) => found.push({ path: file.path, rule, ring });
@@ -152,11 +137,11 @@ function contentRules(file: RingFile): RingReason[] {
     add("script_extension", "ring_2b");
   if ((extension !== null && ARCHIVE_EXTENSIONS.includes(extension)) || isArchive(file.bytes))
     add("archive", "ring_2b");
-  const text = isText(file.bytes);
-  if (!text || extension === null || !DATA_EXTENSIONS.includes(extension))
-    add("not_data", "ring_2b");
-  if (text && hasCommandKey(file.path, new TextDecoder("utf-8").decode(file.bytes)))
-    add("hook_command", "ring_2b");
+  const hasDataName =
+    LEGAL_NAMES.includes(nameOf(file.path)) ||
+    (extension !== null && DATA_EXTENSIONS.includes(extension));
+  if (!hasDataName || !isText(file.bytes)) add("not_data", "ring_2b");
+  if (isHookFile(file.path)) add("hook_command", "ring_2b");
   return found;
 }
 

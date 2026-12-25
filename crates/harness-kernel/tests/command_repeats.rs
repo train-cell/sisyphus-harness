@@ -58,7 +58,7 @@ fn experiment(hypothesis: &str) -> Value {
 fn run(purpose: &str) -> Value {
     json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": purpose, "arm": "candidate",
         "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": DIGEST.repeat(32),
-        "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0},
+        "started_utc": "2099-12-23T10:01:00.000Z", "settings": {"temperature": 0},
         "cache_state": "unknown", "attempts": []})
 }
 

@@ -300,6 +300,12 @@ fn these_are_for_a_person_in_every_spelling() {
         "python3 -c 'print(1 + 1)'",
         "node -e 'console.log(1)'",
         "python3 - <<'X'\nprint(1)\nX",
+        // A pattern that leads up, or that asks for hidden names, in other spellings.
+        "npx eslint src/{a,../../b}.ts",
+        "npx eslint src/*/../../../b",
+        "cp src/../.e[n]v dist/x",
+        "npx prettier --write src/{.vscode,a}/tasks.json",
+        "git log --oneline >> src/*.md",
     ];
     let wrong: Vec<_> = may_answer(&lines)
         .into_iter()
@@ -339,6 +345,11 @@ fn these_stay_for_the_review() {
         "NODE_ENV=test npm run build",
         "npm run lint -- --fix",
         "npx prettier --write src/*.ts",
+        "npx eslint ./src/*.ts",
+        "npx prettier --write src/**/*.{ts,tsx}",
+        "npx prettier --check src/a.{test,spec}.ts",
+        "npx eslint src/[id]/a.ts src/[...rest]/a.ts",
+        "npx tsc >> tsc.log 2>&1",
         "sed -i '' 's/a/b/g' x",
         "sed -n '1,20p' x",
         "sed '/^#/d' x",

@@ -1,7 +1,7 @@
 {
   "organ_id": "toolpack-template",
   "owner": "owner",
-  "purpose": "Πρότυπο εργαλείου με δύο λειτουργίες και αυστηρά ορίσματα (template: a toolpack with checked arguments)",
+  "purpose": "Πρότυπο πακέτου με δύο εργαλεία και αυστηρά ορίσματα (template: a toolpack with checked arguments)",
   "kind": "toolpack",
   "ring": "ring_2b",
   "version": "0.1.0",
@@ -11,7 +11,7 @@
       "scopes": ["entry.mjs"]
     }
   ],
-  "prompt_cost_tokens": 277,
+  "prompt_cost_tokens": 384,
   "flags": [],
   "compatibility": {
     "protocol_min": {
@@ -32,6 +32,6 @@
       "command": ["organ-sdk", "text-test", "text-test.json"]
     }
   ],
-  "uninstall": ["Διαγραφή του φακέλου του εργαλείου", "Αφαίρεση του εργαλείου από τον κατάλογο"],
+  "uninstall": ["Αφαίρεση των εργαλείων από τον κατάλογο", "Διαγραφή του φακέλου του πακέτου"],
   "files": []
 }

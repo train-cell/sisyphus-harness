@@ -1,13 +1,15 @@
 //! Secrets go in and never come out (Appendix B, "Secrets"). A caller can store one, delete it and ask whether it is there.
-//! Only the broker uses it, for a request that it has checked.
+//! Only the broker uses it, for a request that it has checked, and `webhook` to say whether a signature fits.
 
 pub mod broker;
 mod store;
 mod vault;
+mod webhook;
 
 pub(crate) use store::needed;
 pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor};
 pub use vault::{Cost, VaultStore};
+pub use webhook::{SignedWebhook, verify_webhook};
 
 use crate::error::{Code, Result, TrustError};
 use std::fmt;

@@ -1,7 +1,7 @@
 /** What the trials of the harness have cost and what came of them (plan §10.5, H8). Tokens, dollars and minutes stand side by side. */
-import type { EvolutionAccounts, MonthResult, Proposal, Spent } from "@harness/protocol";
+import type { EvolutionAccounts, MonthResult, Spent } from "@harness/protocol";
 import { type Look, localTime, table, wrapped } from "../show/look.ts";
-import { shortChange, whatOf } from "./changes.ts";
+import { type AnyChange, idOf, shortChange, whatOf } from "./changes.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
 
@@ -10,7 +10,7 @@ const NOT_YET = "-";
 
 export function accountsText(
   told: EvolutionAccounts,
-  changes: readonly Proposal[],
+  changes: readonly AnyChange[],
   language: Language,
   look: Look,
 ): string {
@@ -66,11 +66,11 @@ function monthText(name: string, month: MonthResult, numbers: Numbers, look: Loo
 
 function rowsOf(
   { accounts }: EvolutionAccounts,
-  changes: readonly Proposal[],
+  changes: readonly AnyChange[],
   numbers: Numbers,
 ): string[][] {
   const { words } = numbers;
-  const names = new Map(changes.map((one) => [one.candidate.candidate_id, whatOf(one)]));
+  const names = new Map(changes.map((one) => [idOf(one), whatOf(one, words)]));
   return accounts.map(({ candidate_id: id, artifact_id, exempt_reason, cost, saving }) => [
     id === null ? NOT_YET : shortChange(id),
     numbers.both(cost) + (exempt_reason === null ? "" : EXEMPT),

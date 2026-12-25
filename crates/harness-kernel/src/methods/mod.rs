@@ -17,6 +17,8 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+pub mod outbox;
+mod part_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -39,8 +41,8 @@ use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::{Ledger, Space};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, PoisonError};
 
@@ -94,6 +96,7 @@ pub fn command_key(
 /// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
 /// the act. Without a command ID the act runs once and nothing is recorded.
 pub fn act<P, F>(
+    space: Space,
     context: &Context<'_>,
     method: &str,
     params: &Value,
@@ -131,7 +134,7 @@ where
     }
     let decision = plan()?;
     if let Begun::Replayed(answer) = ledger
-        .command_begin(&key, params, &decision)
+        .command_begin(space, &key, params, &decision)
         .map_err(KernelError::from)?
     {
         return Ok(answer);
@@ -238,6 +241,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "promotion.accounts" => Some(accounts::accounts),
         "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
+        "promotion.check_part" => Some(gate::check_part),
         "promotion.evaluate" => Some(gate::evaluate),
         "promotion.decision" => Some(gate::decision),
         "promotion.ask_critic" => Some(gate::ask_critic),
@@ -260,14 +264,16 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),
+        "ledger.list_traces" => Some(ledger::list_traces),
+        "ledger.session_turns" => Some(ledger::session_turns),
         "ledger.save_turn_snapshot" => Some(ledger::save_turn_snapshot),
         "ledger.get_turn_snapshots" => Some(ledger::get_turn_snapshots),
         "ledger.fork_session" => Some(ledger::fork_session),
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
-        "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
-        "ledger.outbox_pending" => Some(ledger::outbox_pending),
-        "ledger.outbox_ack" => Some(ledger::outbox_ack),
+        "ledger.outbox_enqueue" => Some(outbox::enqueue),
+        "ledger.outbox_pending" => Some(outbox::pending),
+        "ledger.outbox_ack" => Some(outbox::ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
         "ledger.prune_expired" => Some(ledger::prune_expired),
@@ -298,6 +304,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),
         "memory.get_note" => Some(memory::get_note),
+        "memory.graph" => Some(memory::graph),
         "memory.fts_search" => Some(memory::fts_search),
         "memory.approve_probation" => Some(memory::approve_probation),
         "memory.reject_probation" => Some(memory::reject_probation),
@@ -305,6 +312,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "arena.record_run" => Some(records::arena_record_run),
         "arena.record_result" => Some(records::arena_record_result),
         "arena.report" => Some(records::arena_report),
+        "arena.list_runs" => Some(records::arena_list_runs),
+        "arena.get_run" => Some(records::arena_get_run),
         "ideas.add" => Some(records::ideas_add),
         "ideas.resolve" => Some(records::ideas_resolve),
         "kernel.ping" => Some(kernel::ping),
@@ -321,12 +330,16 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.webhook_verify" => Some(trust::webhook_verify),
+        "trust.redact" => Some(trust::redact),
+        "trust.run_part" => Some(part_run::run_part),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_list" => Some(trust_approvals::device_list),
         "trust.device_revoke" => Some(trust_approvals::device_revoke),
         "route.record" => Some(route::record),
         "route.list" => Some(route::list),
@@ -365,6 +378,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.rollback" => Some(artifacts::rollback),
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
+        "store.disable_organ" => Some(artifacts::disable_organ),
+        "store.enable_organ" => Some(artifacts::enable_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
         "tokenizer.count" => Some(token_count::count),
         "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
@@ -410,6 +425,11 @@ pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
         }
     }
     Ok(())
+}
+
+/// Tells `null` from a member that was left out.
+pub fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have

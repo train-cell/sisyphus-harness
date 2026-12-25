@@ -29,6 +29,7 @@ fn plan(hours: i64) -> Plan {
         until_ms: NOW.wall_ms + hours * HOUR,
         may_run: vec![Work::Cron],
         limit: Cap::default(),
+        reason: None,
     }
 }
 
@@ -170,6 +171,25 @@ fn its_limit_counts_from_its_begin() {
     away.begin(limited, NOW, MAINS, 99).unwrap();
     assert_eq!(away.limit(NOW, MAINS), Some((7, cap)));
     assert_eq!(away.limit(later(2), MAINS), None);
+}
+
+#[test]
+fn the_reason_of_the_owner_is_shown_until_the_end() {
+    let away = away();
+    let because = |text: &str| Plan {
+        reason: Some(text.into()),
+        ..plan(2)
+    };
+    for wrong in ["", "two\nlines", &"α".repeat(201)] {
+        let refused = away.begin(because(wrong), NOW, MAINS, 0).unwrap_err();
+        assert_eq!(refused.code(), Code::InvalidInput, "{wrong:?}");
+    }
+    assert!(!away.look(NOW, MAINS).is_on);
+    let status = away.begin(because("στο γραφείο"), NOW, MAINS, 0).unwrap();
+    assert_eq!(status.reason.as_deref(), Some("στο γραφείο"));
+    away.begin(because(&"α".repeat(200)), NOW, MAINS, 0)
+        .unwrap();
+    assert_eq!(away.look(later(3), MAINS).reason, None);
 }
 
 #[test]

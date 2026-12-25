@@ -1,5 +1,6 @@
 /** `undo` and `/undo`: a change that the harness has made in itself goes back, on a word of the person (plan §4 rule 6, §10.4, H12). */
 import { appendFileSync, chmodSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
 import { cells } from "../../src/show/look.ts";
@@ -11,7 +12,7 @@ import { Opened } from "../tui/support/desk.ts";
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
 });
 beforeEach(() => shop.scene([says(text("Έτοιμο."))]));
@@ -76,7 +77,7 @@ describe("undo", () => {
       answers(["Take all of this back?", "yes"]),
     );
     expect(asked.exit, asked.err).toBe(0);
-    expect(asked.err).toMatch(/go with it:\n {2}lesson-last .*\n {2}lesson-next /);
+    expect(asked.err).toMatch(/go with it:\n {2}lesson-last: .*\n {2}lesson-next: /);
     expect(asked.json()).toMatchObject({ status: "rolled_back", reason: "δεν βοηθά" });
     for (const id of ["lesson-next", "lesson-last"]) expect(await statusOf(id)).toBe("rolled_back");
     // The one before stands again.
@@ -91,8 +92,50 @@ describe("undo", () => {
     const done = await shop.cli(["undo", "lesson-mine", "--yes"], inGreek());
     expect(done.exit).toBe(7);
     expect(done.out).toContain("με το χέρι");
+    expect(done.out).toContain("undo lesson-mine --force-overwrite-drift");
     expect(rule()).toContain("Από μένα");
     expect(await statusOf("lesson-mine")).toBe("promoted");
+  });
+
+  it("writes over the edited file when the person asks for that, and says where the copy is", async () => {
+    const words = ["undo", "lesson-mine", "--force-overwrite-drift"];
+    const edited = rule();
+    const no = await shop.cli(words, answers(["Take this back?", "n"]));
+    expect([no.exit, rule()]).toEqual([3, edited]);
+    expect(no.err).toContain("They are written over, and a copy of them stays.");
+    // Somebody writes on while the question stands there: nobody has agreed to lose that.
+    const meanwhile = await shop.cli(
+      words,
+      answers([
+        "Take this back?",
+        () => {
+          appendFileSync(changes.liveFile(RULE, "RULE.md"), "- Και κάτι ακόμη\n");
+          return "yes";
+        },
+      ]),
+    );
+    expect(meanwhile.exit).toBe(7);
+    expect(rule()).toBe(`${edited}- Και κάτι ακόμη\n`);
+    expect(await statusOf("lesson-mine")).toBe("promoted");
+
+    const yes = await shop.cli([...words, "--json"], answers(["Take this back?", "yes"]));
+    expect(yes.exit, yes.err).toBe(0);
+    const { copy_of_edits } = yes.json() as { copy_of_edits: string };
+    expect(readFileSync(join(copy_of_edits, "RULE.md"), "utf8")).toContain("Και κάτι ακόμη");
+    expect(rule()).toContain("Γράφε σύντομα");
+    expect(rule()).not.toContain("Από μένα");
+    expect(await statusOf("lesson-mine")).toBe("rolled_back");
+  });
+
+  it("goes the ordinary way with that option when nobody has edited anything", async () => {
+    await changes.taught("lesson-plain", RULE, ruleOf("Χωρίς αλλαγές με το χέρι"));
+    const done = await shop.cli(
+      ["undo", "lesson-plain", "--yes", "--force-overwrite-drift"],
+      inGreek(),
+    );
+    expect(done.exit, done.err).toBe(0);
+    expect(done.out).not.toContain("με το χέρι είναι στο");
+    expect(rule()).toContain("Γράφε σύντομα");
   });
 
   it("works with every switch off, also for a change that is only on trial", async () => {
@@ -123,30 +166,30 @@ describe("undo", () => {
 
 describe("/undo", () => {
   it("asks on the screen with the change and what goes with it, and one key takes them back", async () => {
-    await changes.taught("lesson-key", SETTING, settingOf(0.7, 900));
-    await changes.taught("lesson-key2", SETTING, settingOf(0.7, 1_200));
+    await changes.tried("cand-key", SETTING, settingOf(0.7, 900));
+    await changes.tried("cand-key2", SETTING, settingOf(0.7, 1_200));
     const at = new Opened(shop);
     await at.desk.open();
     await at.desk.submit("/undo");
     expect(at.lines.at(-1)).toContain("/history shows them");
-    const undoing = at.desk.submit("/undo lesson-key2");
+    const undoing = at.desk.submit("/undo cand-key2");
     expect(await at.asks()).toContain(`Part: setting for a model, ${SETTING}`);
     expect(at.question?.shown.title).toBe("Take this back?");
     at.answers(false);
     await undoing;
     expect(at.lines.at(-1)).toContain("nothing was changed");
-    expect(await statusOf("lesson-key2")).toBe("promoted");
+    expect(await statusOf("cand-key2")).toBe("promoted");
 
-    const wanted = shop.at.system.call("promotion.rollout", { candidate_id: "lesson-key" });
-    expect((await wanted).later).toEqual(["lesson-key2"]);
+    const wanted = shop.at.system.call("promotion.rollout", { candidate_id: "cand-key" });
+    expect((await wanted).later).toEqual(["cand-key2"]);
     // The whole ID, although another one begins with it.
-    const both = at.desk.submit("/undo lesson-key");
+    const both = at.desk.submit("/undo cand-key");
     await at.asks();
-    expect(at.question?.shown.text).toMatch(/go with it:\n {2}lesson-key2 /);
+    expect(at.question?.shown.text).toMatch(/go with it:\n {2}cand-key2: /);
     at.answers(true);
     await both;
-    expect(await statusOf("lesson-key")).toBe("rolled_back");
-    expect(await statusOf("lesson-key2")).toBe("rolled_back");
+    expect(await statusOf("cand-key")).toBe("rolled_back");
+    expect(await statusOf("cand-key2")).toBe("rolled_back");
     expect(at.lines.join("\n")).toContain("✓ taken back");
     expect(await changes.live(SETTING)).toBeNull();
   });

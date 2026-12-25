@@ -43,6 +43,7 @@
     "limit_factor": 4.0,
     "most_growth": 1.1
   },
+  "protected": { "repetitions": 9, "fewer": 2, "level": 0.05 },
   "benefit": { "target": 1.0, "examples": 12, "repetitions": 3, "level": 0.05 },
   "private": {
     "pairs": 400,
@@ -51,7 +52,7 @@
     "looks_per_candidate": 1,
     "looks_per_batch": 40
   },
-  "sealed": { "families": 5, "repetitions": 3, "looks_per_candidate": 1, "looks_per_batch": 1 },
+  "sealed": { "families": 10, "repetitions": 3, "looks_per_candidate": 1, "looks_per_batch": 1 },
   "critic": { "most_letters": 60000 },
   "shadow": { "sessions": 5, "days": 14 },
   "canary": { "share": 0.2, "sessions": 20, "looks": 20, "days": 30 },

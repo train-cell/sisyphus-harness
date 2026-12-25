@@ -4,16 +4,18 @@
 //! A right belongs to its place in a file: what one permission may touch says nothing about another one. And a rule that went can have been the one
 //! that protected somebody. So every member that came, went or changed counts, except a few of which we know that they give nobody a right.
 
-use super::ring::file_floor;
+use super::ring;
 use super::{Part, Parts, head};
 use crate::names::is_invisible;
-use harness_protocol::contracts_generated::artifact_generated::TrustRing;
 use harness_protocol::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use serde_json::{Map, Value};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// What a person taught, with the place in our own record where they said it. No program reads a right out of it.
 const LESSONS: &str = "lessons.json";
+/// The examples of a plugin, which only its own tests read. What the plugin may do stands in the file that makes the folder one.
+const EXAMPLES: &str = "cases.json";
+const PLUGIN: &str = "organ.json";
 /// Members of our own files that give nobody a right, and texts that say what something is. Only when a plain value stands there.
 const HARMLESS: &[(&str, &str)] = &[
     ("compaction.json", "/procedural_allowance_tokens"),
@@ -63,7 +65,12 @@ pub(super) fn more(old: &Parts, new: &Parts) -> Vec<String> {
         if before.map(|part| &part.bytes) == after.map(|part| &part.bytes) {
             continue;
         }
-        in_file(path, before, after, &mut found);
+        // A person who is asked about a hundred examples reads none of the rights.
+        if path == EXAMPLES && new.contains_key(PLUGIN) {
+            found.insert(format!("{path}: other examples for its tests"));
+        } else {
+            in_file(path, before, after, &mut found);
+        }
         let there = after.into_iter().flat_map(addresses);
         found.extend(
             there
@@ -75,7 +82,7 @@ pub(super) fn more(old: &Parts, new: &Parts) -> Vec<String> {
 }
 
 fn is_program(path: &str, part: &Part) -> bool {
-    file_floor(path, part.executable, part.bytes.starts_with(b"#!")) != TrustRing::Ring2a
+    ring::is_program(path, part.executable, part.bytes.starts_with(b"#!"))
 }
 
 /// What is asked for in a file that is not the same.

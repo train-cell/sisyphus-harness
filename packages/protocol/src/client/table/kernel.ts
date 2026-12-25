@@ -39,6 +39,8 @@ export interface AwayMode {
   readonly may_run: Work[];
   readonly max_tokens: number | null;
   readonly max_cost_usd: number | null;
+  /** The words of the owner. */
+  readonly reason: string | null;
   readonly keeps_awake: boolean;
   readonly ended: "time" | "battery" | "person" | null;
 }
@@ -59,6 +61,15 @@ export interface Machine {
   readonly away: AwayMode;
 }
 
+/** Something that the kernel could not do as it should. It goes on, and a person should know of it. */
+export interface Trouble {
+  readonly code: string;
+  readonly artifact_id: string | null;
+  readonly candidate_id: string | null;
+  /** In English, for whoever looks for the cause. */
+  readonly detail: string;
+}
+
 export interface KernelMethods {
   "kernel.ping": { params: NoParams; result: { pong: true } };
   "kernel.version": {
@@ -72,6 +83,7 @@ export interface KernelMethods {
       instance_id: string;
       server_version: string;
       clients: number;
+      troubles: Trouble[];
     };
   };
   "kernel.shutdown": { params: NoParams; result: { stopping: true } };
@@ -87,6 +99,7 @@ export interface KernelMethods {
       may_run?: Work[];
       max_tokens?: number;
       max_cost_usd?: number;
+      reason?: string | null;
     };
     result: AwayMode;
   };
@@ -106,6 +119,7 @@ const awayMode = object<AwayMode>({
   may_run: list(oneOf(...WORK)),
   max_tokens: nullable(int),
   max_cost_usd: nullable(num),
+  reason: nullable(str),
   keeps_awake: bool,
   ended: nullable(oneOf("time", "battery", "person")),
 });
@@ -155,6 +169,14 @@ export const kernelSpecs: Specs<KernelMethods> = {
       instance_id: str,
       server_version: str,
       clients: int,
+      troubles: list(
+        object<Trouble>({
+          code: str,
+          artifact_id: nullable(str),
+          candidate_id: nullable(str),
+          detail: str,
+        }),
+      ),
     }),
   },
   "kernel.shutdown": {
@@ -189,6 +211,7 @@ export const kernelSpecs: Specs<KernelMethods> = {
       may_run: optional(list(oneOf(...WORK))),
       max_tokens: optional(int),
       max_cost_usd: optional(num),
+      reason: optional(nullable(str)),
     }),
     result: awayMode,
   },

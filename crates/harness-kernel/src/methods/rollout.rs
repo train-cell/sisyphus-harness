@@ -5,14 +5,18 @@
 
 use super::artifacts::artifact_id_of;
 use super::store::sha256_param;
-use super::{Context, command_key, decode, only_keys, write};
+use super::{Context, command_key, decode, given, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::gate;
+use crate::left;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
-use harness_ledger::evolution::candidates::{self, CandidateStatus as Status};
+use crate::troubles::Trouble;
+use harness_ledger::Space;
+use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::pages::{self, Filter};
-use harness_ledger::evolution::rollout::{self, Choice, Served};
+use harness_ledger::evolution::proposals::Proposal;
+use harness_ledger::evolution::rollout::{self, Choice, Served, Story};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -39,16 +43,22 @@ fn step<T: DeserializeOwned + Serialize>(
         return Ok(answer);
     }
     let candidate_id = act(&ask)?;
-    let answer = told(context, &candidate_id)?;
-    write(context, name, params, |_, _, _: Value| Ok(answer))
+    let story = rollout::story(&context.app.ledger, &candidate_id)?;
+    // The end of a change is written down on a full disk too, and a step forward is not taken then.
+    let space = match story.status {
+        Status::Rejected | Status::RolledBack | Status::Undecided => {
+            left::tidy_held(app);
+            Space::Reserve
+        }
+        _ => Space::Normal,
+    };
+    let answer = told(story)?;
+    write_with(space, context, name, params, |_, _, _: Value| Ok(answer))
 }
 
 /// Where a change stands.
-fn told(context: &Context<'_>, candidate_id: &str) -> Result<Value, KernelError> {
-    let ledger = &context.app.ledger;
-    let story = rollout::story(ledger, candidate_id)?;
-    let kind = candidates::get(ledger, candidate_id)?.artifact_type;
-    let waits_for = steps::waits_for(&story, &kind, gate::rules()?);
+fn told(story: Story) -> Result<Value, KernelError> {
+    let waits_for = steps::waits_for(&story, gate::rules()?);
     let mut told = serde_json::to_value(story).map_err(|_| KernelError::internal())?;
     told["waits_for"] = json!(waits_for);
     Ok(told)
@@ -62,7 +72,7 @@ struct CandidateRef {
 /// `promotion.rollout`: where a change stands, what its sessions have shown, and what goes with it when it is taken back.
 pub fn rollout_of(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: CandidateRef = decode(params)?;
-    told(context, &ask.candidate_id)
+    told(rollout::story(&context.app.ledger, &ask.candidate_id)?)
 }
 
 #[derive(Deserialize, Serialize)]
@@ -138,16 +148,36 @@ struct UndoRequest {
     /// The later changes of the same part go too.
     #[serde(default)]
     with_later: bool,
+    /// The `live` of `store.check_drift`: the edited files that the owner has seen and lets go. A copy of them stays in the store.
+    #[serde(
+        default,
+        deserialize_with = "given",
+        skip_serializing_if = "Option::is_none"
+    )]
+    edited_sha256: Option<Option<String>>,
 }
 
-/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off.
+/// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off. Files that a person has edited are
+/// overwritten only when the owner names them.
 pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     step(
         context,
         "promotion.roll_back",
         params,
         |ask: &UndoRequest| {
-            Way::of(context.app, &ask.candidate_id)?.roll_back(&ask.reason, ask.with_later)?;
+            if ask.edited_sha256.is_some() && *context.principal != Principal::Owner {
+                return Err(KernelError::new(
+                    -32001,
+                    "ERR_DENIED",
+                    "only the owner lets files go that somebody has edited",
+                ));
+            }
+            let undo = steps::Undo {
+                reason: &ask.reason,
+                with_later: ask.with_later,
+                edited: ask.edited_sha256.as_ref().map(Option::as_deref),
+            };
+            steps::roll_back(context.app, &ask.candidate_id, undo)?;
             Ok(ask.candidate_id.clone())
         },
     )
@@ -220,34 +250,43 @@ struct RunRef {
 }
 
 /// `promotion.versions`: which versions a run uses that are not the live ones. A canary whose sessions speak against it ends here, before
-/// anybody gets its version once more.
+/// anybody gets its version once more, and it ends on a full disk too.
 pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id"])?;
     let ask: RunRef = decode(params)?;
+    Ok(json!({"versions": served(context, &ask.run_id)?}))
+}
+
+/// The versions that a run uses in the place of the live ones.
+pub(super) fn served(context: &Context<'_>, run_id: &str) -> Result<Vec<Served>, KernelError> {
     let app = context.app;
     if !rollout::is_any_served(&app.ledger)? {
-        return Ok(json!({"versions": []}));
+        return Ok(Vec::new());
     }
     let rules = gate::rules()?;
-    let versions: Vec<Served> = app.ledger.write(|tx| {
-        let may_serve =
-            |candidate: &candidates::CandidateRecord| steps::may_serve(app, tx, candidate);
-        let served = rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve)?;
-        let mut is_changed = false;
-        for one in served
-            .iter()
-            .filter(|one| matches!(one.arm.as_str(), "old" | "new"))
-        {
-            steps::look_in(app, tx, &one.candidate_id, rules)?;
-            is_changed |= candidates::load(tx, &one.candidate_id)?.status != Status::Canary;
-        }
-        if is_changed {
-            rollout::versions_in(&app.ledger, tx, &ask.run_id, may_serve)
-        } else {
-            Ok(served)
-        }
+    let unreadable = app.ledger.write_with(Space::Reserve, |tx| {
+        let open = rollout::open_for_in(&app.ledger, tx, run_id, &rules.watch)?;
+        rollout::look_at_in(&app.ledger, tx, open.in_canary(), &rules.watch)?;
+        Ok(open.unreadable)
     })?;
-    Ok(json!({"versions": versions}))
+    for candidate_id in unreadable {
+        app.troubles.tell(Trouble {
+            code: "ERR_LEDGER_CORRUPT",
+            artifact_id: None,
+            candidate_id: Some(candidate_id),
+            detail: "a part of its record does not read, so its trial has ended",
+        });
+    }
+    left::tidy(app);
+    // A version that cannot be read is not whole.
+    let is_whole = |part: &str, sha256: &str| {
+        let artifacts = &app.store.artifacts;
+        artifacts.is_whole(part, sha256).unwrap_or(false)
+    };
+    Ok(app.ledger.write(|tx| {
+        let may_serve = |proposal: &Proposal| steps::may_serve(app, tx, proposal);
+        rollout::versions_in(&app.ledger, tx, run_id, &rules.watch, may_serve, is_whole)
+    })?)
 }
 
 #[derive(Deserialize, Serialize)]

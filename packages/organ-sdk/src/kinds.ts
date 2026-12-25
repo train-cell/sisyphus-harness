@@ -38,8 +38,9 @@ export const KIND_FLOOR: Readonly<Record<OrganKind, OrganRing>> = {
 };
 
 /**
- * The kind of artifact that the kernel stores for each organ kind. The kernel derives its own floor from that kind, so the two agree
- * on the floor of a kind. A gateway, a backend and a surface are stored as core code, which is Ring 1 in the kernel.
+ * The kind of artifact that the kernel stores for each organ kind. A plugin that brings a hook is stored as a `hook` (`kernelKindOf`). The
+ * kernel derives its own floor from that kind, so the two agree on the floor of a kind. A gateway, a backend and a surface are stored as
+ * core code, which is Ring 1 in the kernel.
  */
 export const KERNEL_KIND: Readonly<Record<OrganKind, ArtifactKind>> = {
   skill_hook: "skill",

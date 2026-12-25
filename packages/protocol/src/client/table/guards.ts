@@ -72,11 +72,14 @@ const trial = object<Trial>({
 
 export interface LockReply {
   readonly locks: LockName[];
+  /** False when this owner held them on this connection already. True on asking again: they were lost meanwhile. */
+  readonly is_new: boolean;
   readonly trial: Trial | null;
 }
 
 const lockReply = object<LockReply>({
   locks: list(lockName),
+  is_new: bool,
   trial: nullable(trial),
 });
 

@@ -5,6 +5,7 @@ use crate::blobs;
 use crate::codec::{canonical, parse_stored};
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::lists::{Page, check_limit};
 use rusqlite::{OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -126,6 +127,74 @@ pub fn get(ledger: &Ledger, session_id: &str, turn_index: i64) -> Result<Snapsho
         let id = find(connection, session_id, turn_index)?
             .ok_or_else(|| LedgerError::NotFound(format!("snapshot of turn {turn_index}")))?;
         load(connection, &id)
+    })
+}
+
+/// One turn in the list of a session: what its context held, without the messages.
+#[derive(Debug, Clone, PartialEq, Serialize)]
+pub struct TurnSummary {
+    pub snapshot_id: String,
+    pub turn_index: i64,
+    pub parent_snapshot_id: Option<String>,
+    pub created_utc: String,
+    pub model_id: String,
+    pub git_branch: Option<String>,
+    pub git_head_sha: Option<String>,
+    pub context_budget: Value,
+    /// How many hooks ran in it.
+    pub hooks: i64,
+    pub is_compacted: bool,
+}
+
+/// The turns of a session that have a snapshot, in their order. The cursor is the number of the last turn.
+pub fn turns(
+    ledger: &Ledger,
+    session_id: &str,
+    limit: u32,
+    after: Option<&str>,
+) -> Result<Page<TurnSummary>> {
+    let limit = check_limit(limit)?;
+    let from: i64 = after.map_or(Ok(-1), |cursor| {
+        cursor.parse().map_err(|_| LedgerError::ContractRule {
+            path: "/cursor".into(),
+            message: "this cursor comes from no page of turns".into(),
+        })
+    })?;
+    ledger.read(|connection| {
+        connection
+            .query_row("SELECT 1 FROM sessions WHERE session_id = ?1", [session_id], |_| Ok(()))
+            .optional()?
+            .ok_or_else(|| LedgerError::NotFound(format!("session {session_id}")))?;
+        let mut statement = connection.prepare(
+            "SELECT snapshot_id, turn_index, parent_snapshot_id, ts_utc, model_id, git_branch, git_head_sha, context_budget_json,
+                    json_array_length(hooks_executed_json), compaction_diff_json IS NOT NULL
+             FROM session_turn_snapshots WHERE session_id = ?1 AND turn_index > ?2 ORDER BY turn_index LIMIT ?3",
+        )?;
+        let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
+        let mut rows = statement.query(params![session_id, from, fetch])?;
+        let mut items = Vec::new();
+        while let Some(row) = rows.next()? {
+            items.push(TurnSummary {
+                snapshot_id: row.get(0)?,
+                turn_index: row.get(1)?,
+                parent_snapshot_id: row.get(2)?,
+                created_utc: row.get(3)?,
+                model_id: row.get(4)?,
+                git_branch: row.get(5)?,
+                git_head_sha: row.get(6)?,
+                context_budget: parse_stored(&row.get::<_, String>(7)?)?,
+                hooks: row.get(8)?,
+                is_compacted: row.get(9)?,
+            });
+        }
+        let next_cursor = (items.len() > limit).then(|| {
+            items.truncate(limit);
+            items.last().map(|turn| turn.turn_index.to_string())
+        });
+        Ok(Page {
+            items,
+            next_cursor: next_cursor.flatten(),
+        })
     })
 }
 

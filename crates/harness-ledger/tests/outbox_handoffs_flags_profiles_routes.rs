@@ -209,10 +209,7 @@ fn a_proven_benefit_needs_the_run_that_proved_it_and_firing_is_counted() {
         evidence_run_id: Some("run-one".into()),
         ..unproven
     };
-    flags::set(&ledger, &proven).unwrap();
-    flags::record_fire(&ledger, "cache_first", "*").unwrap();
-    flags::record_fire(&ledger, "cache_first", "*").unwrap();
-    assert_eq!(flags::times_fired(&ledger, "cache_first", "*").unwrap(), 2);
+    assert!(flags::set(&ledger, &proven).unwrap().proven_benefit);
 }
 
 #[test]

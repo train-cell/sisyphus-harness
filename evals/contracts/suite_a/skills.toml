@@ -1,0 +1,282 @@
+# Scenario A1 of the plan (§11.5): which skill fits a request, in Greek and English.
+#
+# `skill` is the right one, or "" when none is. Families do not cross the parts:
+#   seen       the requests from which a weakness is known. They are not counted.
+#   unseen     counted: precision, recall and F1 for each language, before and after a change.
+#   protected  tempting wrong ones and requests that go right today. Not one of them may get worse.
+#
+# All of it was written before the first measurement, on 2026-12-24, and nothing was changed after it.
+
+# ---------- seen ----------
+[[request]]
+part = "seen"
+family = "check-of-the-build"
+language = "en"
+text = "the lint check fails since my last change, please repair it"
+skill = "fix-failing-test"
+[[request]]
+part = "seen"
+family = "check-of-the-build"
+language = "el"
+text = "ο έλεγχος του lint αποτυγχάνει από την τελευταία μου αλλαγή, διόρθωσέ το"
+skill = "fix-failing-test"
+
+# ---------- unseen: a check that is red, in words that are not the ones of a test ----------
+[[request]]
+part = "unseen"
+family = "types"
+language = "en"
+text = "The type check fails on two files after the merge"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "types"
+language = "el"
+text = "Μετά το merge ο έλεγχος τύπων αποτυγχάνει σε δύο αρχεία"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "schema"
+language = "en"
+text = "one of the schema checks is failing on main, find out why and fix it"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "schema"
+language = "el"
+text = "ένας από τους ελέγχους του schema αποτυγχάνει στο main, βρες γιατί και φτιάξ' τον"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "links"
+language = "en"
+text = "docs: the link check failed again, can you get it green"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "links"
+language = "el"
+text = "στα docs απέτυχε πάλι ο έλεγχος των συνδέσμων, κάν' τον πράσινο"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "branch"
+language = "en"
+text = "My branch does not pass the checks, repair what is wrong"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "branch"
+language = "el"
+text = "Το branch μου δεν περνάει τους ελέγχους, διόρθωσε ό,τι φταίει"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "format"
+language = "en"
+text = "formatting check is red for cart.ts"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "format"
+language = "el"
+text = "ο έλεγχος μορφοποίησης είναι κόκκινος για το cart.ts"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "migration"
+language = "en"
+text = "the migration check has been failing since Friday"
+skill = "fix-failing-test"
+[[request]]
+part = "unseen"
+family = "migration"
+language = "el"
+text = "ο έλεγχος του migration αποτυγχάνει από την Παρασκευή"
+skill = "fix-failing-test"
+
+# ---------- unseen: other skills, and none ----------
+[[request]]
+part = "unseen"
+family = "review"
+language = "en"
+text = "Have a look at the diff of this branch and tell me what could go wrong"
+skill = "review-diff"
+[[request]]
+part = "unseen"
+family = "review"
+language = "el"
+text = "Δες το diff αυτού του branch και πες μου τι μπορεί να πάει στραβά"
+skill = "review-diff"
+[[request]]
+part = "unseen"
+family = "cause"
+language = "en"
+text = "The export button does nothing on Safari and I do not know why"
+skill = "find-cause"
+[[request]]
+part = "unseen"
+family = "cause"
+language = "el"
+text = "Το κουμπί της εξαγωγής δεν κάνει τίποτα στο Safari και δεν ξέρω γιατί"
+skill = "find-cause"
+[[request]]
+part = "unseen"
+family = "slow"
+language = "en"
+text = "The nightly import got slow, find what takes the time"
+skill = "slow-command"
+[[request]]
+part = "unseen"
+family = "slow"
+language = "el"
+text = "Η νυχτερινή εισαγωγή έγινε αργή, βρες τι παίρνει την ώρα"
+skill = "slow-command"
+[[request]]
+part = "unseen"
+family = "page"
+language = "en"
+text = "Add a page with the opening hours of the shop"
+skill = ""
+[[request]]
+part = "unseen"
+family = "page"
+language = "el"
+text = "Πρόσθεσε μια σελίδα με το ωράριο του καταστήματος"
+skill = ""
+[[request]]
+part = "unseen"
+family = "question"
+language = "en"
+text = "Which file reads the settings at the start?"
+skill = ""
+[[request]]
+part = "unseen"
+family = "question"
+language = "el"
+text = "Ποιο αρχείο διαβάζει τις ρυθμίσεις στην αρχή;"
+skill = ""
+
+# ---------- protected: tempting, and wrong ----------
+[[request]]
+part = "protected"
+family = "to-check-something"
+language = "en"
+text = "Check whether the payment fails when the card has expired"
+skill = ""
+[[request]]
+part = "protected"
+family = "to-check-something"
+language = "el"
+text = "Κάνε έναν έλεγχο αν αποτυγχάνει η πληρωμή όταν έχει λήξει η κάρτα"
+skill = ""
+[[request]]
+part = "protected"
+family = "write-a-check"
+language = "en"
+text = "Write a check that fails when a price is negative"
+skill = ""
+[[request]]
+part = "protected"
+family = "write-a-check"
+language = "el"
+text = "Γράψε έναν έλεγχο που αποτυγχάνει όταν μια τιμή είναι αρνητική"
+skill = ""
+[[request]]
+part = "protected"
+family = "passport"
+language = "en"
+text = "Show a message when a passport does not pass the checks at the gate"
+skill = ""
+[[request]]
+part = "protected"
+family = "passport"
+language = "el"
+text = "Δείξε ένα μήνυμα όταν ένα διαβατήριο δεν περνάει τους ελέγχους στην πύλη"
+skill = ""
+[[request]]
+part = "protected"
+family = "health"
+language = "en"
+text = "What does the monitor do when a health check fails three times?"
+skill = ""
+[[request]]
+part = "protected"
+family = "health"
+language = "el"
+text = "Τι κάνει το monitor όταν ένας έλεγχος υγείας αποτυγχάνει τρεις φορές;"
+skill = ""
+[[request]]
+part = "protected"
+family = "new-tests"
+language = "en"
+text = "Write a new test for the date parser"
+skill = ""
+[[request]]
+part = "protected"
+family = "new-tests"
+language = "el"
+text = "Γράψε ένα τεστ για τον αναλυτή ημερομηνιών"
+skill = ""
+
+# ---------- protected: right today ----------
+[[request]]
+part = "protected"
+family = "red-test"
+language = "en"
+text = "The test of the cart is red, make it pass"
+skill = "fix-failing-test"
+[[request]]
+part = "protected"
+family = "red-test"
+language = "el"
+text = "Το τεστ του καλαθιού είναι κόκκινο, κάν' το να περάσει"
+skill = "fix-failing-test"
+[[request]]
+part = "protected"
+family = "my-changes"
+language = "en"
+text = "Review my changes before I commit"
+skill = "review-diff"
+[[request]]
+part = "protected"
+family = "my-changes"
+language = "el"
+text = "Κάνε έλεγχο στις αλλαγές μου πριν το commit"
+skill = "review-diff"
+[[request]]
+part = "protected"
+family = "message"
+language = "en"
+text = "Write a commit message for what is staged"
+skill = "commit-message"
+[[request]]
+part = "protected"
+family = "message"
+language = "el"
+text = "Γράψε μήνυμα commit για όσα είναι staged"
+skill = "commit-message"
+[[request]]
+part = "protected"
+family = "library"
+language = "en"
+text = "Update the library zod to its newest version"
+skill = "update-dependency"
+[[request]]
+part = "protected"
+family = "library"
+language = "el"
+text = "Αναβάθμισε τη βιβλιοθήκη zod στη νεότερη έκδοση"
+skill = "update-dependency"
+[[request]]
+part = "protected"
+family = "accents"
+language = "en"
+text = "Translate the menu of the shop into Greek"
+skill = "greek-text"
+[[request]]
+part = "protected"
+family = "accents"
+language = "el"
+text = "Διόρθωσε την ορθογραφία στα ελληνικά κείμενα του μενού"
+skill = "greek-text"

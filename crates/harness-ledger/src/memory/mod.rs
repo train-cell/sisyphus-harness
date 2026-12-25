@@ -5,12 +5,14 @@
 //! note is kept apart from the index and names the claim by its digest, so it outlives a rebuild and never covers another text.
 
 mod decide;
+mod graph;
 mod index;
 mod search;
 mod settle;
 
 pub use crate::question::{ScoreParts, Word, words};
 pub use decide::{By, approve, approve_in, reject, reject_in, still_in_force};
+pub use graph::{EdgeKind, GraphEdge, GraphNode, MOST_NODES, NoteGraph, graph};
 pub use index::{
     IndexSync, NoteStamp, RefusedNote, SyncRequest, after_sync, index_sync, index_sync_in, upsert,
     upsert_in,

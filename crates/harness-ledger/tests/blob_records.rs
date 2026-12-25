@@ -21,7 +21,7 @@ use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::{FixedClock, Ledger, outbox, sessions};
+use harness_ledger::{FixedClock, Ledger, outbox, retention, sessions};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use serde_json::{Map, json};
@@ -138,6 +138,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
         &ledger,
         &NewExperiment {
             experiment_id: "exp-1".into(),
+            candidate_id: None,
             hypothesis: "ο βοηθός απαντά σωστά".into(),
             primary_outcome: "pass".into(),
             margin: 0.05,
@@ -161,7 +162,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
             suite_sha256: suite,
             settings: json!({ "temperature": 0, "profile": format!("evidence://{settings}") }),
             cache_state: "unknown".into(),
-            started_utc: "2026-12-23T10:01:00.000Z".into(),
+            started_utc: ledger.now(),
             finished_utc: None,
             attempts: Vec::new(),
             report: None,
@@ -196,7 +197,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     let report = json!({ "full": format!("evidence://{report}") });
     let end = EndOfRun {
         arena_run_id: "arun-1".into(),
-        finished_utc: "2026-12-23T10:05:00.000Z".into(),
+        finished_utc: ledger.now(),
         journal_sha256: journal,
         report: Some(report),
     };
@@ -330,6 +331,20 @@ fn every_record_that_names_content_keeps_it() {
     assert!(named.len() >= 15);
     let unused = store(&ledger, "nothing names this");
     assert_eq!(taken_after_the_grace(&ledger, &clock), [unused]);
+}
+
+#[test]
+fn a_message_that_is_forgotten_lets_its_content_go() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = store(&ledger, "το συνημμένο ενός μηνύματος");
+    let message = json!({ "attachment": format!("evidence://{digest}") });
+    let (row, _) = outbox::enqueue(&ledger, "echo", "key-1", &message, &ledger.now()).unwrap();
+    outbox::ack(&ledger, &row.outbox_id).unwrap();
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    clock.advance(1);
+    assert_eq!(retention::prune_outbox(&ledger).unwrap(), 1);
+    assert_eq!(taken_after_the_grace(&ledger, &clock), [digest]);
 }
 
 #[test]

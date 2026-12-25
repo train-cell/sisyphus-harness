@@ -6,7 +6,7 @@ mod common;
 use std::fs;
 use std::os::unix::fs::symlink;
 
-use common::{Env, part, write_candidate};
+use common::{Env, part, tree_fingerprint, write_candidate};
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
 use harness_store::{ErrorCode, names};
 
@@ -143,4 +143,52 @@ fn a_link_put_into_a_version_is_refused_when_read() {
         .read_file("tool-y", &digest, "notes/a.txt")
         .expect_err("a link");
     assert_eq!(refused.code(), ErrorCode::ArtifactPath);
+}
+
+/// Whoever puts a link in the place of a folder of the store must not get anything written, moved or removed where it leads.
+#[test]
+fn a_link_in_the_place_of_a_folder_of_the_store_is_not_followed() {
+    for folder in ["", "versions", "manifests", "drift"] {
+        let mut env = Env::new();
+        let stage = |env: &Env, words: &str, before: Option<String>| {
+            let scratch = env.scratch(words);
+            let files = [part("notes/a.txt", words.as_bytes())];
+            let (kind, ring) = (ArtifactKind::Skill, TrustRing::Ring2a);
+            let manifest =
+                write_candidate(&scratch, "tool-y", kind, ring, before.as_deref(), &files);
+            env.store().artifacts.stage(&scratch, &manifest)
+        };
+        let one = stage(&env, "one", None).expect("stage");
+        let two = stage(&env, "two", Some(one.clone())).expect("stage");
+        env.store().artifacts.promote("tool-y", &one).expect("live");
+        let inside = env.root.join("artifacts/tool-y").join(folder);
+        let outside = env.dir.path().join("mine");
+        if inside.exists() {
+            fs::rename(&inside, &outside).expect("move");
+        } else {
+            fs::create_dir(&outside).expect("a folder");
+        }
+        symlink(&outside, inside.components().as_path()).expect("link");
+        let before = tree_fingerprint(&outside);
+        let artifacts = &env.store().artifacts;
+        let refused = [
+            artifacts.promote("tool-y", &two).map(drop),
+            artifacts.rollback("tool-y", &one).map(drop),
+            artifacts.withdraw("tool-y").map(drop),
+            artifacts.archive("tool-y").map(drop),
+            artifacts.remove_version("tool-y", &two),
+            stage(&env, "three", Some(one.clone())).map(drop),
+        ];
+        for (number, answer) in refused.into_iter().enumerate() {
+            let code = answer.map_err(|error| error.code());
+            assert_eq!(
+                code,
+                Err(ErrorCode::ArtifactPath),
+                "{folder:?}, act {number}"
+            );
+        }
+        env.reopen();
+        env.store().artifacts.recover().expect("the next start");
+        assert_eq!(tree_fingerprint(&outside), before, "{folder:?}");
+    }
 }

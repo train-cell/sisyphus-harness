@@ -16,7 +16,8 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import Case
 from harness_evolve.propose.operators import ALLOWANCE, Draft, Say, tokens_in
 from harness_evolve.propose.part import EDITED, POLICY, RULE, SKILL, listed, of_model, part_of
-from harness_evolve.switches import EVERY_MODEL, FITTING, is_on
+from harness_evolve.propose.standing import rows_of, standing_of, switches_id
+from harness_evolve.switches import FITTING, is_on
 
 # The lines that corrections of the person have taught (`packages/runtime/src/learning/shelf.ts`).
 LEARNED: Final = "rule.learned-"
@@ -38,7 +39,7 @@ def why_useless(system: KernelClient, app_home: Path, case: Case, draft: Draft) 
     """Why the change can have no effect, or nothing when it can have one."""
     is_greek = case.language == "el"
     if draft.part.kind == SKILL:
-        is_used = is_on(system, FITTING, case.model_id or EVERY_MODEL)
+        is_used = _are_looked_for(system, app_home, case.model_id)
         return None if is_used else _NOBODY_LOOKS[is_greek]
     if draft.part.kind != POLICY or not draft.is_only_about(ALLOWANCE):
         return None
@@ -47,6 +48,18 @@ def why_useless(system: KernelClient, app_home: Path, case: Case, draft: Draft) 
     if needed is None or needed > room:
         return None
     return _ALL_FIT[is_greek].format(tokens=needed)
+
+
+def _are_looked_for(system: KernelClient, app_home: Path, model_id: str | None) -> bool:
+    if model_id is None:
+        return is_on(system, FITTING)
+    try:
+        measured = part_of(system, app_home, switches_id(model_id), POLICY).files
+        return FITTING in standing_of(rows_of(system), measured, model_id).now
+    except EvolveFailure:
+        # intentionally ignored: a person has written in the measured switches, or they cannot be
+        # read. Nobody can say it then, so the trial has to show it.
+        return True
 
 
 def _tokens_of_rules(system: KernelClient, app_home: Path, model_id: str | None) -> int | None:

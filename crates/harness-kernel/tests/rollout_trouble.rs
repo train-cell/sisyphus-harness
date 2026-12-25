@@ -185,19 +185,22 @@ fn an_owner_who_says_no_in_the_middle_is_heard_at_once() {
     assert_eq!(files, [text("Κράτα το έργο.")]);
 }
 
-/// The first step of this change waits, for this reason and no other one. The kernel looks at the machine every few seconds only.
-fn waits(lab: &mut Lab, id: &str, reason: &str) {
-    let wanted = format!("background work waits: {reason}");
+/// The first step of this change waits, for this reason and no other one. The kernel looks at the machine every few seconds only, so the test
+/// waits until it has seen it.
+fn waits(lab: &mut Lab, id: &str, reasons: &[&str]) {
     let until = Instant::now() + Duration::from_secs(60);
     loop {
-        let answer = lab.try_step("promotion.start_shadow", id);
-        assert_eq!(code_of(&answer), "ERR_PAUSED", "{answer}");
-        if answer["error"]["message"] == json!(wanted) {
-            return;
+        let machine = ok(&mut lab.system, "kernel.resource_status", json!({}))["machine"].clone();
+        if machine["background_waits_for"] == json!(reasons) {
+            break;
         }
-        assert!(Instant::now() < until, "{answer}");
+        assert!(Instant::now() < until, "{machine}");
         std::thread::sleep(Duration::from_millis(100));
     }
+    let answer = lab.try_step("promotion.start_shadow", id);
+    assert_eq!(code_of(&answer), "ERR_PAUSED", "{answer}");
+    let wanted = format!("background work waits: {}", reasons.join(", "));
+    assert_eq!(answer["error"]["message"], json!(wanted));
 }
 
 #[test]
@@ -210,10 +213,10 @@ fn what_goes_by_itself_waits_for_a_computer_with_nothing_better_to_do() {
     let shadow = "promotion.start_shadow";
     let full = "MemTotal: 16384000 kB\nMemAvailable: 81920 kB\n";
     lab.home.machine("proc/meminfo", full);
-    waits(&mut lab, "cand-1", "memory");
+    waits(&mut lab, "cand-1", &["memory"]);
     lab.home
         .machine("proc/loadavg", "4000.00 0.05 0.01 1/500 12345\n");
-    waits(&mut lab, "cand-1", "memory, load");
+    waits(&mut lab, "cand-1", &["memory", "load"]);
     // A person waits for their task.
     let session = json!({"session_id": "sess-mine", "surface": "tui", "mode": "ask", "model_profile": "default", "project_id": PILOT});
     ok(&mut lab.system, "ledger.session_create", session);
@@ -223,7 +226,7 @@ fn what_goes_by_itself_waits_for_a_computer_with_nothing_better_to_do() {
     let mut mine = worker(&lab.home, &token);
     ok(&mut mine, "run.append_event", moves("run-mine", "running"));
     lab.home.calm();
-    waits(&mut lab, "cand-1", "foreground");
+    waits(&mut lab, "cand-1", &["foreground"]);
     assert_eq!(lab.status("cand-1"), "evaluating");
     // What the owner has said yes to is no background work.
     assert_eq!(lab.step(shadow, "cand-2")["status"], "shadow");

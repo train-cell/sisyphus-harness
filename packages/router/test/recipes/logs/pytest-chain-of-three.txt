@@ -1,0 +1,55 @@
+F                                                                        [100%]
+=================================== FAILURES ===================================
+_________________________________ test_μέγεθος _________________________________
+
+settings = {}
+
+    def size(settings):
+        try:
+            try:
+>               return settings["size"]
+                       ^^^^^^^^^^^^^^^^
+E               KeyError: 'size'
+
+config.py:4: KeyError
+
+During handling of the above exception, another exception occurred:
+
+settings = {}
+
+    def size(settings):
+        try:
+            try:
+                return settings["size"]
+            except KeyError:
+>               return settings["μέγεθος"]
+                       ^^^^^^^^^^^^^^^^^^^
+E               KeyError: 'μέγεθος'
+
+config.py:6: KeyError
+
+During handling of the above exception, another exception occurred:
+
+    def test_μέγεθος():
+>       assert size({}) == 5
+               ^^^^^^^^
+
+tests/test_config.py:5: 
+_ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ _ 
+
+settings = {}
+
+    def size(settings):
+        try:
+            try:
+                return settings["size"]
+            except KeyError:
+                return settings["μέγεθος"]
+        except KeyError:
+>           raise ValueError("λείπει το μέγεθος")
+E           ValueError: λείπει το μέγεθος
+
+config.py:8: ValueError
+=========================== short test summary info ============================
+FAILED tests/test_config.py::test_μέγεθος - ValueError: λείπει το μέγεθος
+1 failed in 0.07s

@@ -32,10 +32,11 @@ import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
 import { checksFor, testCommandOf } from "../work/checks.ts";
 import { chooseProject } from "../work/choose.ts";
-import { goalIn, MODE_HELP, type Mode, modeOf } from "../work/contract.ts";
+import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
+import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
@@ -64,6 +65,7 @@ export const run: Command = {
     session: { type: "string" },
     "no-servers": { type: "boolean" },
     parts: { type: "string" },
+    tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
     ...BUDGET_OPTIONS,
@@ -86,6 +88,7 @@ ${BUDGET_HELP}
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
+${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
 };
@@ -113,11 +116,23 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
+  const rows = await storedFlags(system);
+  if (before !== null) {
+    const modelId = before.model.slice(before.model.indexOf("/") + 1);
+    const home = before.home ?? before.contract.project.root;
+    // A project that the person has named is no question any more.
+    const isNamed = given.options.project !== undefined;
+    // What the person has typed counts, and not the text of a command that they call.
+    const said = await follow(invocation, { system, words: typed, home, isNamed, modelId, rows });
+    const next = nextOf(given, said, modeIn(before));
+    if (next !== null) return start({ ...invocation, given: { ...next, places: [typed] } });
+  }
   const wanted = textOf(given, "model");
   const story = before === null ? null : await storyOf(system, before.contract.run_id);
 
   const mode = given.options.mode === undefined && before !== null ? modeIn(before) : modeOf(given);
   const scope = wordsOf(given.options.scope);
+  const kinds = kindsOf(given);
   const until = untilIn(given, mode);
   const goal = goalUntil(words, until);
   if (mode === "plan" && scope.length > 0) {
@@ -178,7 +193,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { model } = one;
   mustBeUsable(model);
   const places = scope.length > 0 ? scope : (before?.scope ?? ["."]);
-  const rows = await storedFlags(system);
   const cast = await castFor({
     ...{ chosen: one, file, given, localOnly, note, goesOn, goal, cwd: io.cwd },
     isCommitted: kept.base !== null && kept.changed.length === 0,
@@ -223,7 +237,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const project = copy?.project ?? kept;
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
-  const hasServers = given.options["no-servers"] !== true;
+  const hasServers = given.options["no-servers"] !== true && kinds === undefined;
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -247,6 +261,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       mode,
       chosen,
       hasServers,
+      kinds,
       caps,
       checks,
       scope: before !== null && scope.length === 0 ? before.scope : scope,
@@ -299,6 +314,18 @@ async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   if (found?.isDirectory() !== true)
     throw new UsageError(`--parts names a folder, and ${typed} is none`);
   return folder;
+}
+
+/** The same command as the words change it: in another project, or without the right to change anything. Null when they change nothing. */
+function nextOf(given: Given, said: Followed, mode: Mode): Given | null {
+  const typed = given.options.mode;
+  const isReading = (typed ?? mode) === "plan";
+  const { goesTo, readOnly, wantsChange } = said;
+  if (goesTo === null && wantsChange && isReading && typed === undefined) mustGiveRight();
+  if (goesTo === null && (!readOnly || isReading)) return null;
+  const { continue: _, session: __, project: ___, ...rest } = given.options;
+  const kept = goesTo === null ? given.options : { ...rest, project: goesTo };
+  return { ...given, options: readOnly ? { ...kept, mode: "plan" } : kept };
 }
 
 const modeIn = ({ contract }: Earlier): Mode =>

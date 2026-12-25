@@ -1,16 +1,18 @@
 /** The end of a server program and of everything that it had started, proved by the system. */
 import { afterEach, describe, expect, it } from "vitest";
 import { isStillOurs, ServerProgram } from "../src/program.ts";
-import { closeServers, isAlive, program } from "./support/servers.ts";
+import { bring, closeServers, folder, isAlive, program } from "./support/servers.ts";
 
 afterEach(closeServers);
 
 function start(behavior: Parameters<typeof program>[0]) {
   const { settings, log } = program(behavior);
+  const place = folder();
+  bring(place, [settings]);
   const server = new ServerProgram({
     command: settings.command,
     args: settings.args ?? [],
-    folder: "/",
+    folder: place,
     env: { PATH: "/usr/bin:/bin" },
     maxMessageBytes: 1_000,
     stopMs: 300,

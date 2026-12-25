@@ -1,6 +1,6 @@
 /**
- * The SDK sends nothing out. Its source and its shipped programs may not reach the network. One exception is named: the kit's
- * kernel home checks that a local socket accepts connections, which is a local kernel and not another machine.
+ * The SDK sends nothing out. No file of it, and no program that it ships, names a network API. Its own kernel answers on a local socket, and
+ * the client of the protocol asks that one.
  */
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { join, relative } from "node:path";
@@ -19,14 +19,6 @@ const FORBIDDEN: readonly RegExp[] = [
   /\bfrom\s+["'](?:http|https|net|dgram|tls)["']/u,
 ];
 
-/** The one file that may name node:net, and why. */
-const LOCAL_SOCKET_ONLY = new Map<string, string>([
-  [
-    "kernel-home.ts",
-    "checks that the kernel's local socket accepts a connection; nothing leaves the machine",
-  ],
-]);
-
 function filesUnder(folder: string): string[] {
   return readdirSync(folder).flatMap((name) => {
     const path = join(folder, name);
@@ -35,25 +27,16 @@ function filesUnder(folder: string): string[] {
 }
 
 describe("no egress", () => {
-  it("no file of the SDK names a network API, except the named local socket check", () => {
+  it("no file of the SDK names a network API", () => {
     const found: string[] = [];
     for (const path of filesUnder(SRC)) {
       if (!/\.(?:ts|mjs)$/u.test(path)) continue;
       const text = readFileSync(path, "utf8");
       const name = relative(SRC, path);
       for (const pattern of FORBIDDEN) {
-        if (!pattern.test(text)) continue;
-        const allowed = LOCAL_SOCKET_ONLY.get(name);
-        if (allowed !== undefined && pattern.source.includes("net")) continue;
-        found.push(`${name}: ${pattern.source}`);
+        if (pattern.test(text)) found.push(`${name}: ${pattern.source}`);
       }
     }
     expect(found.join("\n")).toBe("");
-  });
-
-  it("the local socket exception is used only where it is stated", () => {
-    const text = readFileSync(join(SRC, "kernel-home.ts"), "utf8");
-    expect(text).toContain("node:net");
-    expect(LOCAL_SOCKET_ONLY.size).toBe(1);
   });
 });

@@ -8,11 +8,10 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.graders import mutants, runners
+from harness_eval.graders import mutants
 from harness_eval.graders.__main__ import main
 from harness_eval.graders.model import TaskSpec
 from harness_eval.graders.mutants import changes_of, mutants_of, report
-from harness_eval.graders.processes import RunnerError
 from harness_eval.graders.spec import TaskSpecError, load_task
 from tests.harness_eval.graders.conftest import code_draft, question_draft, task_dir
 
@@ -293,11 +292,10 @@ def test_the_command_has_the_exit_codes_of_the_others(
     assert capsys.readouterr().out.startswith(f"passed  {task.id} ")
     assert main([*command[:-1], "no-such-task"]) == 2
 
-    def broken(*_: object) -> None:
-        raise RunnerError("node is not on PATH")
-
-    monkeypatch.setattr(runners, "run_cases", broken)
-    assert main(command) == 2
+    monkeypatch.setenv("PATH", str(tmp_path))
+    repository = Path(__file__).resolve().parents[4]
+    needs_node = ["mutants", "--root", str(repository), "--split", "dev", "--task"]
+    assert main([*needs_node, "ts-slug-feature"]) == 2
     assert "node is not on PATH" in capsys.readouterr().err
 
 

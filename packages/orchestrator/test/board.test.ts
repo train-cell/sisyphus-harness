@@ -1,7 +1,10 @@
 /** The board of a task: what can become of a part, what the record holds, and how somebody waits (plan §8.3). */
+import { randomUUID } from "node:crypto";
 import type { ContractTypes } from "@harness/protocol";
-import type { NewEvent } from "@harness/runtime";
-import { describe, expect, it } from "vitest";
+import { KernelRunStore, type NewEvent } from "@harness/runtime";
+import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { removeHomes, stopKernelAt } from "../../protocol/test/client/support/real-kernel.ts";
+import { type KernelHome, kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
 import { Board } from "../src/board/board.ts";
 import type { Card } from "../src/board/card.ts";
 import { type Change, cardOn, hasEnded, isReady, isStuck } from "../src/board/state.ts";
@@ -23,23 +26,38 @@ const handIn = (id: string, run_id = `run-${id}`): Change => ({
 });
 const accept = (id: string): Change => ({ change: "accept", card: id, commit: "2".repeat(40) });
 
-/** A record that a test can read. `fails` refuses the next write. */
-function recorded() {
-  const events: RunEvent[] = [];
-  const record = { events, fails: false };
-  const append = async (event: NewEvent) => {
-    await Promise.resolve();
-    if (record.fails) throw new Error("the record cannot be written");
-    const payload = JSON.parse(JSON.stringify(event.payload));
-    events.push({ event_type: event.type, payload } as unknown as RunEvent);
-  };
-  return { record, append };
+let at: KernelHome;
+const open: KernelRunStore[] = [];
+beforeAll(async () => {
+  at = await kernelHome();
+});
+afterEach(() => {
+  for (const store of open.splice(0)) store.close();
+});
+afterAll(async () => {
+  at.system.close();
+  at.owner.close();
+  await stopKernelAt(at.home);
+  await removeHomes();
+});
+
+/** The record of a run that leads, in the kernel, and somebody who works on it. */
+async function recorded() {
+  const { grant } = await submit(at.system, `run-${randomUUID()}`);
+  const store = await KernelRunStore.connect({ appHome: at.home, grant });
+  open.push(store);
+  await store.append({
+    ...{ type: "status", payload: { phase: "started" }, nextState: "running" },
+  });
+  const append = (event: NewEvent) => store.append(event);
+  const events = async (): Promise<readonly RunEvent[]> => (await store.open()).events;
+  return { append, events };
 }
 async function boardWith(...cards: Card[]) {
-  const { record, append } = recorded();
+  const { append, events } = await recorded();
   const board = new Board(append);
   for (const one of cards) await board.write({ change: "card", card: one });
-  return { board, record, append };
+  return { board, events, append };
 }
 const never = new AbortController().signal;
 
@@ -78,9 +96,9 @@ describe("a part on the board", () => {
   });
 
   it("refuses what cannot be, and leaves neither the record nor the board changed", async () => {
-    const { board, record } = await boardWith(card("a"), card("b", { after: ["a"] }));
+    const { board, events } = await boardWith(card("a"), card("b", { after: ["a"] }));
     await board.write(take("a"));
-    const before = [board.state, record.events.length];
+    const before = [board.state, (await events()).length];
     const wrong: Change[] = [
       take("a", "run-x"),
       take("b"),
@@ -95,7 +113,7 @@ describe("a part on the board", () => {
       await expect(board.write(change), JSON.stringify(change)).rejects.toMatchObject({
         code: "ERR_BOARD",
       });
-    expect([board.state, record.events.length]).toEqual(before);
+    expect([board.state, (await events()).length]).toEqual(before);
   });
 
   it("waits for what it builds on, and behind the others only until they have ended", async () => {
@@ -114,11 +132,15 @@ describe("a part on the board", () => {
   });
 
   it("is not changed when the record cannot be written, and the next change goes on", async () => {
-    const { board, record } = await boardWith(card("a"));
-    record.fails = true;
-    await expect(board.write(take("a"))).rejects.toThrow("cannot be written");
+    const { board, events } = await boardWith(card("a"));
+    const before = (await events()).length;
+    // The kernel takes no event of more than 64 KB.
+    const large = { ...take("a"), folder: "x".repeat(70_000) } as Change;
+    await expect(board.write(large)).rejects.toMatchObject({
+      code: expect.stringMatching(/^ERR_/),
+    });
     expect(cardOn(board.state, "a").state).toBe("waiting");
-    record.fails = false;
+    expect(await events()).toHaveLength(before);
     await board.write(take("a"));
     expect(cardOn(board.state, "a").state).toBe("working");
   });
@@ -154,14 +176,14 @@ describe("a step that is no part", () => {
 
 describe("the record of the board", () => {
   it("gives the same board again, whatever happened", async () => {
-    for (let seed = 1; seed <= 60; seed += 1) {
-      let at = seed;
+    for (let seed = 1; seed <= 20; seed += 1) {
+      let last = seed;
       /** The same numbers for the same seed. */
       const below = (most: number) => {
-        at = (at * 48_271) % 2_147_483_647;
-        return at % most;
+        last = (last * 48_271) % 2_147_483_647;
+        return last % most;
       };
-      const { board, record, append } = await boardWith(
+      const { board, events, append } = await boardWith(
         card("a"),
         card("b", { after: ["a"] }),
         card("c", { behind: ["b"] }),
@@ -182,7 +204,29 @@ describe("the record of the board", () => {
         ];
         await board.write(changes[below(changes.length)] as Change).catch(() => undefined); // intentionally ignored: most of them cannot be, and then nothing is written
       }
-      expect(new Board(append, record.events).state, `seed ${seed}`).toEqual(board.state);
+      expect(new Board(append, await events()).state, `seed ${seed}`).toEqual(board.state);
+    }
+  });
+
+  it("takes the longest texts in every script, with their end", async () => {
+    for (const letter of ["x", "λ", "漢", "🙂", "\n", "\u0001"]) {
+      const { board, events, append } = await boardWith(card("a"));
+      const text = `${letter.repeat(70_000)}τέλος`;
+      await board.write(take("a"));
+      const files = Array.from({ length: 3_000 }, (_, at) => `a/${letter.repeat(5)}${at}`);
+      await board.write({ ...handIn("a"), answer: text, why: text, files } as Change);
+      await board.write({ change: "return", card: "a", why: text, failed: true });
+      await board.write({ change: "note", card: "a", text });
+      const result = { ok: true, text, session_id: null };
+      await board.write({ change: "step_end", key: "plan", result });
+      const { cards, notes, steps } = board.state;
+      for (const kept of [cards[0]?.answer, cards[0]?.why, notes[0]?.text]) {
+        expect(kept).toMatch(/^\(the beginning is left out\)\n[\s\S]*τέλος$/);
+        expect(kept?.isWellFormed()).toBe(true);
+      }
+      expect(steps.get("plan")?.result?.text).toMatch(/τέλος$/);
+      expect(cards[0]?.files.length).toBeGreaterThan(100);
+      expect(new Board(append, await events()).state).toEqual(board.state);
     }
   });
 

@@ -59,6 +59,8 @@ def test_the_file_says_what_the_plan_says() -> None:
     assert (alone.needs_seal, alone.needs_switch, alone.canary) == (True, True, "before_default")
     assert (rules.regression.margin, rules.regression.pairs) == (0.1, 125)
     assert (rules.private.looks_per_candidate, rules.sealed.looks_per_batch) == (1, 1)
+    assert (rules.protected.repetitions, rules.protected.fewer) == (9, 2)
+    assert (rules.sealed.families, rules.sealed.repetitions) == (10, 3)
     assert (rules.drift.promotions, rules.drift.margin, rules.drift.pairs) == (10, 0.05, 500)
     assert (rules.canary.share, rules.canary.sessions, rules.canary.looks) == (0.2, 20, 20)
 
@@ -89,6 +91,13 @@ def test_the_file_says_what_the_plan_says() -> None:
         to(2, "sealed", "looks_per_candidate"),
         to(2, "sealed", "looks_per_batch"),
         to(0, "sealed", "families"),
+        # A second look that finds no loss, or none that is looked for.
+        to(2, "protected", "repetitions"),
+        to(0, "protected", "fewer"),
+        to(3, "protected", "fewer"),
+        to(0, "protected", "level"),
+        to(0.6, "protected", "level"),
+        without("protected"),
         to(1.1, "benefit", "target"),
         to(0, "benefit", "level"),
         to(0.6, "rollback", "margin"),

@@ -1,5 +1,6 @@
 /** The skill that fits a task goes to the model with the goal: found by the real memory program, read from the real store (plan §7.2, H9). */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
   args,
@@ -11,13 +12,13 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import type { UsedPart } from "../../src/parts/in-use.ts";
 import { setupOfRun } from "../../src/work/story.ts";
-import { Changes } from "../support/changes.ts";
+import { Changes, lessonsOf } from "../support/changes.ts";
 import { Workshop } from "../support/workshop.ts";
 
 let shop: Workshop;
 let changes: Changes;
 beforeAll(async () => {
-  shop = await Workshop.open();
+  shop = await Workshop.open({ keepsSecrets: true });
   changes = await Changes.in(shop);
   await shop.scene([says(text("Έτοιμο."))]);
   await turned("on");
@@ -98,17 +99,60 @@ describe("a skill of the store", () => {
   });
 
   it("is used from the next conversation on, and one that has begun keeps what it had", async () => {
-    const first = await changes.taught("lesson-1", "skill.tides", skillOf("Πρώτη έκδοση."));
+    const first = await changes.tried("cand-1", "skill.tides", skillOf("Πρώτη έκδοση."));
     const old = await run("Πότε έχει παλίρροια;");
     expect(old.requests[0]).toContain("Πρώτη έκδοση.");
     expect(old.parts).toEqual([{ id: "skill.tides", sha256: first, arm: "live" }]);
 
-    const second = await changes.taught("lesson-2", "skill.tides", skillOf("Δεύτερη έκδοση."));
+    const second = await changes.tried("cand-2", "skill.tides", skillOf("Δεύτερη έκδοση."));
     const goesOn = await run("Και αύριο, παλίρροια;", "--session", old.session_id);
     expect(goesOn.parts).toEqual([{ id: "skill.tides", sha256: first, arm: "kept" }]);
     expect(goesOn.requests[0]).not.toContain("Δεύτερη έκδοση.");
     const next = await run("Πότε έχει παλίρροια;");
     expect(next.parts).toEqual([{ id: "skill.tides", sha256: second, arm: "live" }]);
     expect(next.requests[0]).toContain("Δεύτερη έκδοση.");
+  });
+
+  it("says the lines of its project only, also when a person has written it over", async () => {
+    const seen = await run("Καλημέρα");
+    const { runs } = await shop.at.system.call("run.list", { session_id: seen.session_id });
+    const here = runs[0]?.project_id ?? "";
+    const lessons = [
+      [here, "Κράτα την ώρα"],
+      ["elsewhere", "Κράτα τα μέτρα"],
+    ] as const;
+    const lines = lessons.map(([project, line]) => `- Στο project \`${project}\`: ${line}\n`);
+    const text = `Τρίτη έκδοση.\n\n## Τι έμαθα από διορθώσεις\n\n${lines.join("")}`;
+    await changes.tried("cand-3", "skill.tides", {
+      ...skillOf(text),
+      "lessons.json": lessonsOf(...lessons),
+    });
+    const usual = await run("Πότε έχει παλίρροια;");
+    expect(usual.requests[0]).toContain("Κράτα την ώρα");
+    expect(usual.requests[0]).not.toContain("Κράτα τα μέτρα");
+
+    const file = changes.liveFile("skill.tides", "SKILL.md");
+    const own = readFileSync(file, "utf8").replace("Κράτα την ώρα", "Κράτα μόνο το λεπτό");
+    chmodSync(file, 0o644);
+    writeFileSync(file, own);
+    const edited = await run("Πότε έχει παλίρροια;");
+    expect(edited.parts).toMatchObject([{ id: "skill.tides", is_edited: true }]);
+    expect(edited.requests[0]).toContain("Κράτα μόνο το λεπτό");
+    expect(edited.requests[0]).not.toContain("Κράτα την ώρα");
+    expect(edited.requests[0]).not.toContain("Κράτα τα μέτρα");
+  });
+
+  it("that is damaged stops no task, and the others are found", async () => {
+    const sha256 = await changes.tried("cand-4", "skill.moons", {
+      "SKILL.md": `---\nname: moons\ndescription: Reads the moon.\nmetadata:\n  triggers-el: "φεγγάρι"\n---\nΚοίτα ψηλά.\n`,
+    });
+    const manifests = join(shop.at.home, "store/artifacts/skill.moons/manifests");
+    rmSync(join(manifests, `${sha256}.json`));
+    const other = await run("Ένα τεστ αποτυγχάνει, φτιάξε το");
+    expect(times(other.requests[0], FIX)).toBe(1);
+    expect(other.err).toContain("skill.moons cannot be read (ERR_NOT_FOUND)");
+    const own = await run("Πότε έχει φεγγάρι;");
+    expect(own.requests[0]).not.toContain("Κοίτα ψηλά.");
+    expect(own.parts).toEqual([]);
   });
 });

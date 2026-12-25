@@ -14,6 +14,7 @@ import {
   KernelClient,
   type MessageEntry,
   Token,
+  type UsedInRun,
 } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
 import {
@@ -83,6 +84,7 @@ export class KernelRunStore implements RunStore {
   readonly #closing = new AbortController();
   #following: Promise<void> = Promise.resolve();
   #lastEntry: string | null = null;
+  #used: (() => UsedInRun) | null = null;
   /** The turn of the entry that this run goes on from. */
   #firstTurn = 0;
 
@@ -355,11 +357,16 @@ export class KernelRunStore implements RunStore {
     return receipt;
   }
 
+  /** Whoever puts the run together knows what it uses. It is asked once, when the run ends, and stands in the record with the receipt. */
+  tellsUse(used: () => UsedInRun): void {
+    this.#used = used;
+  }
+
   async finish(receipt: ResultReceipt): Promise<ResultReceipt> {
+    const used = this.#used?.();
+    const end = { run_id: this.runId, receipt, ...(used === undefined ? {} : { used }) };
     try {
-      const { run } = await this.#held((options) =>
-        this.#worker.call("run.finish", { run_id: this.runId, receipt }, options),
-      );
+      const { run } = await this.#held((options) => this.#worker.call("run.finish", end, options));
       return run.receipt ?? receipt;
     } catch (error) {
       if (this.#lost.signal.aborted || codeOf(error) === "ERR_STALE_LEASE") throw error;

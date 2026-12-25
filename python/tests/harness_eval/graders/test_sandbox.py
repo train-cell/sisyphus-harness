@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import socket
 import sys
 import tempfile
@@ -16,6 +15,7 @@ import pytest
 from harness_eval.graders import sandbox
 from harness_eval.graders.programs import HELPERS, LANGUAGES, Room
 from harness_eval.graders.sandbox import NONE, REPOSITORY, Box, Tool, open_box, suite_of
+from tests.harness_eval.arena.arena_kit import stand_in_program
 from tests.harness_eval.graders.rooms import room, said
 
 on_macos = pytest.mark.skipif(sys.platform != "darwin", reason="the profile is one of macOS")
@@ -225,9 +225,8 @@ def _open(tmp_path: Path) -> Box:
 def test_a_sandbox_that_does_not_hold_is_not_claimed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, script: str
 ) -> None:
-    fake = tmp_path / "sandbox-exec"
-    fake.write_text(f"#!/bin/sh\n{script}\n", encoding="utf-8")
-    fake.chmod(0o755)
+    fake = stand_in_program(tmp_path / "programs", "sandbox-exec", script)
+    # stands in: a sandbox of the system that holds nothing back, or only now and then
     monkeypatch.setattr(sandbox, "SANDBOX_EXEC", fake)
     assert _open(tmp_path) == Box(NONE)
 
@@ -254,6 +253,7 @@ def test_a_probe_that_does_not_end_is_no_proof(
 def test_without_any_sandbox_none_is_claimed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    # stands in: a computer that has no sandbox
     monkeypatch.setattr(sandbox, "SANDBOX_EXEC", tmp_path / "absent")
     monkeypatch.setenv("PATH", str(tmp_path))
     assert _open(tmp_path) == Box(NONE)
@@ -278,20 +278,26 @@ def test_on_linux_only_the_system_the_tool_and_the_run_are_there(tmp_path: Path)
 def test_a_linux_machine_uses_bwrap_and_probes_it_too(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    seen: list[tuple[str, ...]] = []
-
-    def refuses(box: Box, _run: Path, _secret: Path) -> bool:
-        seen.append(box.alone)
-        return len(seen) == 1
-
+    # It shows the file of the run and not the one of the task, as the real one does. The next time
+    # it holds nothing back.
+    programs = tmp_path / "programs"
+    holds = (
+        'while [ "$1" != -- ]; do shift; done; shift\n'
+        'if [ -e "$0.weak" ]; then exec "$@"; fi\n/bin/cat "$2"; exit 1'
+    )
+    bwrap = stand_in_program(programs, "bwrap", holds)
+    monkeypatch.setenv("PATH", str(programs))
+    # stands in: a computer with Linux; no real one runs here
     monkeypatch.setattr(sys, "platform", "linux")
-    monkeypatch.setattr(shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(sandbox, "_refuses", refuses)
     tool = Tool(Path("/opt/py/bin/python3"), Path("/opt/py"))
-    first = open_box(tmp_path, tmp_path / "task", tmp_path / "secret", tool)
-    assert (first.name, first.build, first.alone) == ("linux-bwrap", seen[0], seen[0])
+    secret = tmp_path / "secret"
+    secret.write_text("the right value", encoding="utf-8")
+    first = open_box(tmp_path, tmp_path / "task", secret, tool)
+    assert (first.name, first.build) == ("linux-bwrap", first.alone)
+    assert first.alone[0] == str(bwrap)
     assert "/opt/py" in first.alone
-    assert open_box(tmp_path, tmp_path / "task", tmp_path / "secret", tool) == Box(NONE)
+    (programs / "bwrap.weak").write_text("", encoding="utf-8")
+    assert open_box(tmp_path, tmp_path / "task", secret, tool) == Box(NONE)
 
 
 def _order(profile: str, *parts: str) -> list[int]:
@@ -326,6 +332,7 @@ def test_the_wall_of_a_run_names_every_place_that_is_closed(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """The folders of a test lie in a closed place anyway, so here the text of the rules counts."""
+    # stands in: a computer with these places. Nothing starts behind this wall.
     monkeypatch.setattr(sandbox, "_refuses", lambda *_: True)
     monkeypatch.setattr(sandbox, "_home", lambda: Path("/srv/home/example"))
     monkeypatch.setattr(tempfile, "gettempdir", lambda: "/srv/tmp")
@@ -345,6 +352,7 @@ def test_a_tool_next_to_other_files_of_the_home_opens_only_itself(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     home = Path("/Users/example")
+    # stands in: the home of another person; only the names count here
     monkeypatch.setattr(sandbox, "_home", lambda: home)
     for folder, readable in (
         (home, "bin/node"),
@@ -368,6 +376,7 @@ def test_an_installed_grader_does_not_hide_the_library_of_python(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     library = Path(os.__file__).resolve().parent
+    # stands in: a grader that is installed as a package, where our folder is the library
     monkeypatch.setattr(sandbox, "REPOSITORY", library)
     claims, ran = said(tmp_path, "python", {"cases.py": LANGUAGES["python"].probe})
     assert "probe" in claims, ran.text

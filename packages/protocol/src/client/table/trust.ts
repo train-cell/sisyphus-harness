@@ -1,6 +1,18 @@
 /** The `trust.*` methods: what one action may do, and the person who is asked about it (trust.rs, plan §6.2, Appendix B). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { bool, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
+import type { JsonValue } from "../../reader.ts";
+import {
+  anyJson,
+  bool,
+  contract,
+  int,
+  list,
+  nullable,
+  object,
+  oneOf,
+  optional,
+  str,
+} from "../checks.ts";
 import { type NoParams, OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
 
 type ApprovalDecision = ContractTypes["ApprovalDecision"];
@@ -391,6 +403,49 @@ const sandboxEnd = object<SandboxEnd>({
   effect_id: nullable(str),
 });
 
+/** What a run asks a tool that the harness has grown. `sha256` is the version with which the run works. */
+export interface PartQuestion {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly artifact_id: string;
+  readonly sha256: string;
+  readonly input: JsonValue;
+  /** 10 seconds without it, and at most two minutes. */
+  readonly wall_ms?: number;
+}
+
+const partQuestion = object<PartQuestion>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  artifact_id: str,
+  sha256: str,
+  input: anyJson,
+  wall_ms: optional(int),
+});
+
+export interface PartRefusal {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** `refusal` is null when there is an answer. A program that crashed or did not end in time has refused too. */
+export interface PartAnswer {
+  readonly end: SandboxEnd["end"];
+  readonly answer: JsonValue;
+  readonly refusal: PartRefusal | null;
+  readonly duration_ms: number;
+}
+
+const partAnswer = object<PartAnswer>({
+  end: oneOf("exited", "signal", "deadline", "output_limit", "stopped"),
+  answer: anyJson,
+  refusal: nullable(object<PartRefusal>({ code: str, message: str })),
+  duration_ms: int,
+});
+
+/** The longest time of a part, and then some to lay it out and to end it. */
+const PART_MS = 180_000;
+
 export interface SecretDrop {
   readonly name: string;
 }
@@ -437,21 +492,68 @@ const secretRef = object<SecretRef>({
   name: str,
 });
 
+/** A webhook as it came, for the kernel to say whether it is signed. The secret stays there. */
+export interface SignedWebhook {
+  /** The name of the secret, never its value. */
+  readonly name: string;
+  readonly id: string;
+  /** Seconds since 1970, in the digits of the sender. */
+  readonly timestamp: string;
+  readonly body_base64: string;
+  readonly signatures: string;
+}
+
+const signedWebhook = object<SignedWebhook>({
+  name: str,
+  id: str,
+  timestamp: str,
+  body_base64: str,
+  signatures: str,
+});
+
+export interface WebhookAnswer {
+  readonly is_valid: boolean;
+}
+
+const webhookAnswer = object<WebhookAnswer>({
+  is_valid: bool,
+});
+
+/** A text on its way out. The answer has `***` where a stored secret of the owner was. */
+export interface PlainText {
+  readonly text: string;
+}
+
+const plainText = object<PlainText>({ text: str });
+
+export interface PairedDevices {
+  readonly devices: PairedDevice[];
+}
+
+const pairedDevices = object<PairedDevices>({
+  devices: list(pairedDevice),
+});
+
 export interface TrustMethods {
   "trust.approval_create": { params: ApprovalAsk; result: ApprovalQuestion };
   "trust.approval_list": { params: NoParams; result: OpenQuestions };
   "trust.approval_resolve": { params: ApprovalDecision; result: ApprovalAnswer };
   "trust.check_permission": { params: PermissionAsk; result: PermissionAnswer };
   "trust.check_ring0_path": { params: PathRef; result: Ring0Answer };
+  "trust.device_list": { params: NoParams; result: PairedDevices };
   "trust.device_pair": { params: DevicePairing; result: DevicePaired };
   "trust.device_revoke": { params: DeviceDrop; result: DeviceDropped };
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
   "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
+  /** The program of a part in use answers one question of this run. It changes nothing. */
+  "trust.run_part": { params: PartQuestion; result: PartAnswer };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
+  "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
+  "trust.redact": { params: PlainText; result: PlainText };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -495,6 +597,14 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: pathRef,
     result: ring0Answer,
   },
+  "trust.device_list": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: null, result: "PairedDevices" },
+    params: object<NoParams>({}),
+    result: pairedDevices,
+  },
   "trust.device_pair": {
     principals: OWNER_SYSTEM,
     writes: true,
@@ -535,6 +645,15 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: reviewYes,
     result: givenAnswer,
   },
+  "trust.run_part": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    deadlineMs: PART_MS,
+    types: { params: "PartQuestion", result: "PartAnswer" },
+    params: partQuestion,
+    result: partAnswer,
+  },
   "trust.run_sandboxed": {
     principals: SYSTEM,
     writes: true,
@@ -566,5 +685,21 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "SecretRef", result: "SecretState" },
     params: secretRef,
     result: secretState,
+  },
+  "trust.webhook_verify": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "SignedWebhook", result: "WebhookAnswer" },
+    params: signedWebhook,
+    result: webhookAnswer,
+  },
+  "trust.redact": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "PlainText", result: "PlainText" },
+    params: plainText,
+    result: plainText,
   },
 };

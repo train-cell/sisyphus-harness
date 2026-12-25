@@ -201,6 +201,69 @@ fn the_artifact_and_organ_lists_page_with_a_limit_and_a_cursor() {
     assert!(restored.get("result").is_some(), "restored: {restored}");
 }
 
+/// Appendix C, `POST /api/v1/organs/:id/{enable,disable}`: only the owner turns a part off and on, and while it is off nobody else brings
+/// it back.
+#[test]
+fn only_the_owner_turns_a_part_off_and_on() {
+    let home = Home::new();
+    let _kernel = start(&home);
+    let mut system = system(&home);
+    let mut owner = owner(&home);
+    let manifest = candidate(&home, "tool-a", b"one");
+    let stage = json!({"candidate": "tool-a", "manifest": manifest});
+    let staged = system.call("store.stage_candidate", stage.clone());
+    assert!(staged.get("result").is_some(), "staged: {staged}");
+    let tool = json!({"artifact_id": "tool-a"});
+
+    for method in ["store.disable_organ", "store.enable_organ"] {
+        let refused = system.call(method, tool.clone());
+        assert_eq!(code(&refused), json!("ERR_DENIED"), "{method}: {refused}");
+        let nobody = owner.call(method, json!({"artifact_id": "tool-z"}));
+        assert_eq!(code(&nobody), json!("ERR_NOT_FOUND"), "{method}: {nobody}");
+    }
+    let account = json!({
+        "organ_id": "tool-a", "organ_kind": "skill_hook", "provenance": "human", "state": "active", "state_since_utc":
+        "2026-12-01T10:00:00.000Z", "invocations_30d": 0, "errors_30d": 0, "avg_prompt_tokens": 0, "avg_wall_ms": 0, "last_used_utc": null,
+        "installed_sha256": manifest["sha256"],
+    });
+    let written = system.call("ledger.record_organ", account);
+    assert!(written.get("result").is_some(), "account: {written}");
+    let mut pin = |is_pinned: bool| {
+        let answer = owner.call(
+            "ledger.pin_organ",
+            json!({"organ_id": "tool-a", "pinned": is_pinned}),
+        );
+        assert_eq!(answer["result"]["pinned"], json!(is_pinned), "{answer}");
+        owner.call("store.disable_organ", tool.clone())
+    };
+    let pinned = pin(true);
+    assert_eq!(code(&pinned), json!("ERR_CONTRACT_RULE"), "{pinned}");
+    let off = pin(false);
+    assert_eq!(off["result"]["artifact_id"], json!("tool-a"), "{off}");
+    let organs = owner.call("store.list_organs", json!({}));
+    let one = json!(["tool-a"]);
+    assert_eq!(
+        (&organs["result"]["items"], &organs["result"]["disabled"]),
+        (&one, &one)
+    );
+    for (method, params) in [
+        ("store.restore_organ", tool.clone()),
+        ("store.stage_candidate", stage),
+    ] {
+        let refused = system.call(method, params);
+        assert_eq!(code(&refused), json!("ERR_INVALID_TRANSITION"), "{refused}");
+    }
+    let on = owner.call("store.enable_organ", tool.clone());
+    assert_eq!(on["result"]["restored"], json!(true), "{on}");
+    let archived = system.call("store.archive_organ", tool);
+    assert!(archived.get("result").is_some(), "{archived}");
+    let organs = owner.call("store.list_organs", json!({}));
+    assert_eq!(
+        (&organs["result"]["items"], &organs["result"]["disabled"]),
+        (&one, &json!([]))
+    );
+}
+
 #[test]
 fn promotion_needs_a_person_for_every_caller_and_a_wrong_input_is_refused_first() {
     let home = Home::new();

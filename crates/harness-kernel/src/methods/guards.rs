@@ -15,7 +15,7 @@ use harness_guards::locks::{Kind, LockName};
 use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
-use harness_ledger::evolution::brake::is_lesson;
+use harness_ledger::evolution::brake::can_be_lesson;
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::contracts_generated::rpc_generated::PrincipalKind;
 use harness_protocol::error::{Code, ContractError};
@@ -63,7 +63,8 @@ fn names(locks: &[LockRef]) -> Result<Vec<LockName>, KernelError> {
     Ok(named.collect::<Result<_, _>>()?)
 }
 
-/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. With `trial` it is the whole admission of an
+/// `guards.acquire_lock`: all the locks or none, for the named owner and for as long as this connection lives. `is_new` is false when this
+/// owner held them here already: who asks again and hears true had lost them, for example with a kernel that was started again. With `trial` it is the whole admission of an
 /// experiment: the lock, the kill switch, where the work comes from, room on the machine, and the limits, counted once for the command.
 /// A refused trial keeps no lock.
 pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
@@ -96,7 +97,7 @@ pub fn acquire_lock(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             return Err(error);
         }
     };
-    Ok(json!({"locks": ask.locks, "trial": trial}))
+    Ok(json!({"locks": ask.locks, "is_new": is_new, "trial": trial}))
 }
 
 fn missing(path: &str, why: &str) -> KernelError {
@@ -127,8 +128,9 @@ fn begin_trial(
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
-    // What a person teaches is held by neither the brake nor the month.
-    let goes_by_itself = !is_lesson(&trial.cluster_id);
+    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
+    // again when the files are there.
+    let goes_by_itself = !can_be_lesson(&trial.cluster_id, &trial.artifact_id);
     if goes_by_itself {
         judge_month(&app.ledger)?;
     }

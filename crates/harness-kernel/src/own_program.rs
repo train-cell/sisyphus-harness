@@ -1,5 +1,6 @@
-//! Programs of our own that judge something: the examiner of the models (`exam/examiner.rs`, plan Appendix J2) and the gate of a change
-//! (`gate.rs`, plan §10.3). They are written in Python, belong to the installation of this kernel, and nobody can name another one.
+//! Programs of our own that judge something: the examiner of the models (`exam/examiner.rs`, plan Appendix J2), the gate of a change
+//! (`gate.rs`, plan §10.3) and the kit for plugins (`kit.rs`, plan §12). They belong to the installation of this kernel, and nobody can
+//! name another one.
 //!
 //! One start answers one question: one JSON document goes in, one comes out, both have an end. The question goes over the input, because
 //! every process of the user can read the arguments of the others. Nothing of what the program says on its error output is kept: it could
@@ -9,7 +10,7 @@ pub mod place;
 
 use crate::app::App;
 use crate::errors::KernelError;
-use nix::sys::signal::{Signal, killpg};
+use nix::sys::signal::{Signal, kill, killpg};
 use nix::unistd::Pid;
 use place::Place;
 use serde_json::Value;
@@ -24,19 +25,40 @@ use std::time::{Duration, Instant};
 const MOST_BYTES: u64 = 4 << 20;
 /// How often somebody looks whether the kernel stops.
 const TICK: Duration = Duration::from_millis(50);
-/// The Python of the installation.
+/// The Python and the Node of the installation. `scripts/setup.sh` makes both, and the search path of a caller names neither.
 const PYTHON: &str = ".venv/bin/python";
+const NODE: &str = ".venv/bin/node";
 /// It starts a program without the folder in which the packages lie: a run may write beside those of the judges.
 const ALONE: &str = "python/harness_eval/alone.py";
 /// Below a checkout: the folder with one folder of programs for each way to build.
 const BUILDS: &str = ".cache/target";
+/// So long a program that is told to end may work on: it ends what it has started, and only it knows all of that.
+const GRACE: Duration = Duration::from_secs(90);
+
+/// What starts a program.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Starts {
+    /// Python, with the name of the module.
+    Python(&'static str),
+    /// Node, with the file itself.
+    Node,
+}
+
+/// Why nobody waits for an answer any more.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Over {
+    /// The program is left alone. It ends by itself soon, and then it has ended the programs that it judges, which nobody else would.
+    KernelStops,
+    /// Whoever has asked is gone. The program is told to end.
+    NobodyAsks,
+}
 
 /// One of the programs.
 #[derive(Debug, Clone, Copy)]
 pub struct Program {
-    /// Its file below the folder of the installation, and the name by which Python starts it.
+    /// Its file below the folder of the installation.
     pub file: &'static str,
-    pub module: &'static str,
+    pub starts: Starts,
     /// What a person calls it.
     pub who: &'static str,
     /// The code of an error that means that there is no answer.
@@ -50,6 +72,29 @@ impl Program {
         KernelError::new(-32005, self.code, why)
     }
 
+    /// The folder of this installation.
+    pub fn root(&self) -> Result<PathBuf, KernelError> {
+        let own = std::env::current_exe().ok();
+        own.and_then(|own| installation(&own, self.file, self.starts))
+            .ok_or_else(|| {
+                self.silent(&format!(
+                    "{} is not there. In a checkout: scripts/setup.sh",
+                    self.who
+                ))
+            })
+    }
+
+    /// The Node of this installation: what `scripts/setup.sh` has linked, because a sandbox reads no folder of the installation.
+    pub fn node(&self) -> Result<PathBuf, KernelError> {
+        let linked = self.root()?.join(NODE);
+        let node = std::fs::read_link(&linked).unwrap_or(linked);
+        if node.is_absolute() && node.is_file() {
+            return Ok(node);
+        }
+        Err(self
+            .silent("the Node of this installation is not there. In a checkout: scripts/setup.sh"))
+    }
+
     /// Starts the program of this installation and asks it one thing. `path` is where it finds other programs, for one that needs any.
     pub fn ask(
         &self,
@@ -58,31 +103,50 @@ impl Program {
         path: &str,
         limit: Duration,
     ) -> Result<Value, KernelError> {
-        let own = std::env::current_exe().ok();
-        let Some(root) = own.and_then(|own| installation(&own, self.file)) else {
-            return Err(self.silent(&format!(
-                "{} is not there. In a checkout: scripts/setup.sh",
-                self.who
-            )));
+        let place = Place::new(&app.home).map_err(|error| self.no_place(&error))?;
+        let over = || app.stopping().then_some(Over::KernelStops);
+        self.ask_in(place, question, path, limit, &over)
+    }
+
+    pub fn no_place(&self, error: &std::io::Error) -> KernelError {
+        self.silent(&format!("there is no place to judge: {}", error.kind()))
+    }
+
+    /// `ask`, in a folder that the caller has prepared. `over` says when nobody waits any more.
+    pub fn ask_in(
+        &self,
+        place: Place,
+        question: &Value,
+        path: &str,
+        limit: Duration,
+        over: &dyn Fn() -> Option<Over>,
+    ) -> Result<Value, KernelError> {
+        let root = self.root()?;
+        let mut command = match self.starts {
+            Starts::Python(module) => {
+                let mut command = Command::new(root.join(PYTHON));
+                command
+                    .args(["-I", "-S", "-B"])
+                    .args(["-X", "pycache_prefix=/dev/null", "-X", "utf8"])
+                    .arg(root.join(ALONE))
+                    .arg(module);
+                command
+            }
+            Starts::Node => {
+                let mut command = Command::new(root.join(NODE));
+                command.arg(root.join(self.file));
+                command
+            }
         };
-        let place = Place::new(&app.home).map_err(|error| {
-            self.silent(&format!("there is no place to judge: {}", error.kind()))
-        })?;
-        let mut command = Command::new(root.join(PYTHON));
         command
-            .args(["-I", "-S", "-B"])
-            .args(["-X", "pycache_prefix=/dev/null", "-X", "utf8"])
-            .arg(root.join(ALONE))
-            .arg(self.module)
             .current_dir("/")
             .env_clear()
             .env("PATH", path)
             .env("HOME", place.path())
             .env("TMPDIR", place.path())
             .env("LC_ALL", "C.UTF-8");
-        let stops = || app.stopping();
-        let told = self.talk(command, question.to_string(), limit, &stops);
-        if stops() {
+        let told = self.talk(command, question.to_string(), limit, over);
+        if over() == Some(Over::KernelStops) {
             place.leave();
         } else {
             drop(place);
@@ -97,7 +161,7 @@ impl Program {
         mut command: Command,
         question: String,
         limit: Duration,
-        stops: &dyn Fn() -> bool,
+        over: &dyn Fn() -> Option<Over>,
     ) -> Result<Vec<u8>, KernelError> {
         let end = Instant::now() + limit;
         let mut child = command
@@ -132,9 +196,13 @@ impl Program {
                 }
                 Err(RecvTimeoutError::Timeout) => {}
             }
-            if stops() {
-                // It is not ended here. It ends by itself soon, and then it has ended the programs that it judges, which nobody else would.
-                return Err(self.silent("the kernel stops"));
+            match over() {
+                None => {}
+                Some(Over::KernelStops) => return Err(self.silent("the kernel stops")),
+                Some(Over::NobodyAsks) => {
+                    self.tell_to_end(&mut child);
+                    return Err(self.end_of(&mut child, "was told to end"));
+                }
             }
             if Instant::now() >= end {
                 return Err(self.end_of(&mut child, "did not come to its end"));
@@ -158,6 +226,19 @@ impl Program {
         }
     }
 
+    /// Asks the program to end, and waits for that a while. Only it can end the kernel that it has started, and what that has started.
+    fn tell_to_end(&self, child: &mut Child) {
+        let Ok(leader) = i32::try_from(child.id()) else {
+            return;
+        };
+        // intentionally ignored: one that has ended already is what this wants
+        let _ = kill(Pid::from_raw(leader), Signal::SIGTERM);
+        let end = Instant::now() + GRACE;
+        while matches!(child.try_wait(), Ok(None)) && Instant::now() < end {
+            std::thread::sleep(TICK);
+        }
+    }
+
     /// Ends the program with its group. Nobody has waited for it yet, so its number still belongs to it.
     fn end_of(&self, child: &mut Child, why: &str) -> KernelError {
         if let Ok(leader) = i32::try_from(child.id()) {
@@ -172,13 +253,17 @@ impl Program {
 
 /// The folder of the installation that this program belongs to: the checkout for a build in `.cache/target/<profile>`, else the folder
 /// above `bin`. Its own path says which of the two it is, and only that one counts: what lies further up belongs to somebody else.
-fn installation(own: &Path, program: &str) -> Option<PathBuf> {
+fn installation(own: &Path, program: &str, starts: Starts) -> Option<PathBuf> {
     let own = own.canonicalize().ok()?;
     let folder = own.parent()?;
     let is_build = folder.parent().is_some_and(|above| above.ends_with(BUILDS));
     let root = folder.join(if is_build { "../../.." } else { ".." });
     let root = root.canonicalize().ok()?;
-    let is_whole = root.join(program).is_file() && root.join(PYTHON).is_file();
+    let starter = match starts {
+        Starts::Python(_) => PYTHON,
+        Starts::Node => NODE,
+    };
+    let is_whole = root.join(program).is_file() && root.join(starter).is_file();
     is_whole.then_some(root)
 }
 
@@ -188,7 +273,7 @@ mod tests {
 
     const PROGRAM: Program = Program {
         file: "python/harness_eval/ability/__main__.py",
-        module: "harness_eval.ability",
+        starts: Starts::Python("harness_eval.ability"),
         who: "the examiner",
         code: "ERR_ABILITY_UNMEASURED",
     };
@@ -199,7 +284,7 @@ mod tests {
         command.args(["-c", script]);
         let limit = Duration::from_millis(limit_ms);
         PROGRAM
-            .talk(command, question.to_owned(), limit, &|| false)
+            .talk(command, question.to_owned(), limit, &|| None)
             .map(|text| String::from_utf8(text).unwrap())
             .map_err(|error| {
                 assert_eq!(error.code, "ERR_ABILITY_UNMEASURED");
@@ -274,7 +359,9 @@ mod tests {
         command.args(["-c", &format!("sleep 1; : > '{}'", mark.display())]);
         let begun = Instant::now();
         let error = PROGRAM
-            .talk(command, String::new(), Duration::from_secs(600), &|| true)
+            .talk(command, String::new(), Duration::from_secs(600), &|| {
+                Some(Over::KernelStops)
+            })
             .unwrap_err();
         assert!(error.message.contains("the kernel stops"));
         let end = begun + Duration::from_secs(60);
@@ -282,6 +369,26 @@ mod tests {
             assert!(Instant::now() < end, "the examiner was ended");
             std::thread::sleep(TICK);
         }
+    }
+
+    /// It ends what it has started before it goes. One that does not hear is ended after a while, like one that hangs.
+    #[test]
+    fn a_program_that_nobody_waits_for_is_told_to_end_first() {
+        let folder = tempfile::tempdir().unwrap();
+        let (begun, mark) = (folder.path().join("begun"), folder.path().join("ended"));
+        let mut command = Command::new("/bin/sh");
+        let words = format!(
+            "trap 'sleep 1; : > \"{}\"; exit 3' TERM; : > '{}'; while :; do sleep 0.1; done",
+            mark.display(),
+            begun.display(),
+        );
+        command.args(["-c", &words]);
+        let over = || begun.exists().then_some(Over::NobodyAsks);
+        let error = PROGRAM
+            .talk(command, String::new(), Duration::from_secs(600), &over)
+            .unwrap_err();
+        assert!(error.message.contains("was told to end"), "{error:?}");
+        assert!(mark.exists(), "it had no time to end what it has started");
     }
 
     #[test]
@@ -296,7 +403,7 @@ mod tests {
         put(".venv/bin/python");
         let own = |path: &str| {
             put(path);
-            installation(&root.join(path), PROGRAM.file)
+            installation(&root.join(path), PROGRAM.file, PROGRAM.starts)
         };
         // Without the examiner itself there is none.
         assert_eq!(own("bin/harness-kernel"), None);
@@ -317,8 +424,20 @@ mod tests {
             assert_eq!(own(other), None, "{other}");
         }
         assert_eq!(
-            installation(&root.join("nowhere/harness-kernel"), PROGRAM.file),
+            installation(
+                &root.join("nowhere/harness-kernel"),
+                PROGRAM.file,
+                PROGRAM.starts
+            ),
             None
+        );
+        // Each program needs what starts it, and nothing else.
+        let kernel = root.join("bin/harness-kernel");
+        assert_eq!(installation(&kernel, PROGRAM.file, Starts::Node), None);
+        put(".venv/bin/node");
+        assert_eq!(
+            installation(&kernel, PROGRAM.file, Starts::Node),
+            Some(root.clone())
         );
         // One of a checkout takes no other one, also when that of the checkout is gone.
         put(".cache/target/.venv/bin/python");
