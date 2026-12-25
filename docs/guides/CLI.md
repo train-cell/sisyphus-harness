@@ -667,6 +667,9 @@ whatever is written here.
 ### What a project brings along
 
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
+An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there.
+Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
+was the only one to touch a file.
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
 ```bash
