@@ -130,7 +130,9 @@ describe("what the harness spends on itself", () => {
     for (const command of [["evolve"], ["evolve", "costs"]])
       expect((await shop.cli(command)).out).toContain("! No new trial begins by itself");
     const doctor = (await shop.cli(["doctor", "--no-servers"])).out.replace(/\s+/g, " ");
-    expect(doctor).toMatch(/! Its own parts the harness: the record of the pause .* `evolve go-on`/);
+    expect(doctor).toMatch(
+      /! Its own parts the harness: the record of the pause .* `evolve go-on`/,
+    );
     const all = await shop.cli(["evolve", "go-on"]);
     expect([all.exit, all.out]).toEqual([0, expect.stringContaining("may try again")]);
     await four();

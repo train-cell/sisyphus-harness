@@ -6,6 +6,7 @@ mod common;
 
 use common::evolving::{DAY_MS, Lab, PILOT, Task, code_of};
 use common::machine::{ok, refused};
+use common::seen::{WRONG_TOOL, failed};
 use serde_json::{Value, json};
 
 const NEGATIVE: &str = "ERR_MONTH_NEGATIVE";
@@ -83,6 +84,12 @@ fn a_trial_that_has_begun_goes_on() {
 fn what_a_person_wants_goes_on_and_only_their_word_ends_the_pause() {
     let mut lab = after_a_bad_month();
     assert_eq!(code_of(&lab.trial("case-third", "rule.third")), NEGATIVE);
+    // What repairs something wrong need not pay, and still it does not begin by itself.
+    for seq in [1, 2] {
+        ok(&mut lab.system, "ledger.record_telemetry", failed(seq));
+    }
+    let repair = lab.trial(WRONG_TOOL, "rule.repair");
+    assert_eq!(code_of(&repair), NEGATIVE);
     // The name of a lesson is not enough: nobody has taught this one.
     let named = lab.trial("lesson-anything", "rule.anything");
     assert_eq!(code_of(&named), NEGATIVE);
