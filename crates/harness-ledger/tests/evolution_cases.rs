@@ -105,11 +105,17 @@ fn what_no_event_says_is_no_case() {
 
 #[test]
 fn a_model_that_runs_into_a_limit_has_only_worked_for_nothing() {
-    let (_home, ledger) = common::fresh();
     let words = json!({"at": "read\"\\é\n\u{7f}", "project_type": "python", "language": "el"});
-    fail(&ledger, "model_limit", &words);
-    let case = "case-f4230ffe7ba6fb335cb0b3e5d302d871";
-    assert_eq!(exemption(&ledger, case), None);
+    for (cause, case) in [
+        ("model_limit", "case-f4230ffe7ba6fb335cb0b3e5d302d871"),
+        // An ability that is not there is no wrong result, and a cause that nobody knows can be cured by nobody.
+        ("capability_gap", "case-d8d80e6b56a60188d681ea9d05db855f"),
+        ("unknown", "case-f1c8f48b9b26f6e39a844fc34ccd862b"),
+    ] {
+        let (_home, ledger) = common::fresh();
+        fail(&ledger, cause, &words);
+        assert_eq!(exemption(&ledger, case), None, "{cause}");
+    }
 }
 
 #[test]
@@ -122,7 +128,8 @@ fn a_task_that_lost_something_when_its_talk_was_made_shorter_went_wrong() {
             facts["compactions"] = json!(compactions);
             facts["ended_utc"] = json!(format!("{ended}T00:00:00.000Z"));
             facts["project_type"] = json!("python");
-            facts["language"] = json!("el");
+            // The person says it in the second task, and what was lost was lost in the first one. The other one would be another case.
+            facts["language"] = json!(if seq == 1 { "el" } else { "en" });
             keep(&ledger, &event(EventKind::TaskDone, None, talk, facts));
         }
         assert_eq!(exemption(&ledger, case), None);

@@ -50,3 +50,31 @@ fn a_pause_ends_by_itself_only_when_neither_month_is_in_the_red() {
     assert!(!books.is_paused());
     assert!(books.read().pause.is_none());
 }
+
+#[test]
+fn what_was_spent_exactly_thirty_days_ago_is_the_first_that_counts() {
+    let books = Books::new();
+    books.tries("first", 50_000, None);
+    let spent = |books: &Books| books.read().last_30_days.spent.tokens;
+    books.days(30);
+    assert_eq!(spent(&books), 50_000);
+    books.0.clock.advance(1);
+    assert_eq!(spent(&books), 0);
+}
+
+#[test]
+fn what_a_repair_saves_is_shown_and_pays_for_no_other_trial() {
+    let books = Books::new();
+    // The cost of a repair is in no month, so its saving is in none either.
+    books.in_use("cand", TEXT, (10_000, 7_000));
+    let saved = |books: &Books| books.read().last_30_days.saved.tokens;
+    let all = saved(&books);
+    assert!(all > 0);
+    books
+        .0
+        .raw("UPDATE evolution_economics SET exempt_reason = 'correctness'");
+    assert_eq!((saved(&books), books.saving().saved.tokens), (0, all));
+    books.tries("other", 10_000, None);
+    books.days(30);
+    assert!(books.is_paused());
+}
