@@ -10,6 +10,8 @@ const FREE = {
   ...{ input_per_mtok: 0, cached_input_per_mtok: 0, output_per_mtok: 0 },
   as_of: "2026-12-01",
 };
+/** The name of the model, wherever it works. */
+export const MODEL = `here/${ID}`;
 export const FAR = "https://models.example:443";
 
 export class TwoPlaces {
@@ -30,7 +32,7 @@ export class TwoPlaces {
       ...{ id: "here", dialect: "openai", base_url: `${this.#named.url}/v1` },
       models: [{ id: ID, context_window: 128_000, price: FREE }],
     };
-    this.#shop.models({ default: `here/${ID}`, providers: [provider] });
+    this.#shop.models({ default: MODEL, providers: [provider] });
     return server;
   }
 

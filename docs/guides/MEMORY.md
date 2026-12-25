@@ -161,7 +161,9 @@ sisyphus flags set tools.recall on
 - **A fact, a way to do something and every correction wait for your yes,** also when it says the same again in other conversations: it
   is not you. A note of the day counts at once.
 - **What stays on this computer stays here.** A model on another computer neither finds nor opens a conversation that you had with a
-  model on this one. In such a conversation a note of the day is refused too, because every model could read it at once.
+  model on this one, nor a fork of it. When you go on with the conversation itself and name a model somewhere else, that model gets it whole. In
+  such a conversation a note of the day is refused too, because every model could read it at once.
+- A key that you have stored is not shown, also when it was said in a conversation before you stored it.
 - A note with a stored secret in it, or with something that has the form of a key, is refused.
 
 ## Forget
