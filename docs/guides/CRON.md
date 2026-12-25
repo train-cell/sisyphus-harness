@@ -3,6 +3,9 @@
 A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
 what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
 
+No command of the program makes a job or runs the scheduler yet, so nothing starts by itself until a program of yours does both with this
+package. `sisyphus gateway` only makes jobs due that exist already.
+
 ## Make a job
 
 ```ts
