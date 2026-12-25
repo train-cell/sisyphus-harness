@@ -15,6 +15,16 @@ import { ALL, Browser, codeOf } from "./support/web.ts";
 
 const SECRET = "the secret of the other place";
 const SECRET_VALUE = "value-kept-by-the-kernel-7731";
+const ENV_VALUE = "TOKEN=value-in-a-file-of-secrets-5519";
+const SECRET_NAMES = [
+  ".env",
+  ".env.local",
+  "server.pem",
+  "id_rsa",
+  ".netrc",
+  ".npmrc",
+  "credentials.json",
+];
 const run = promisify(execFile);
 let lab: Lab;
 let folder: string;
@@ -42,6 +52,9 @@ beforeAll(async () => {
   await symlink(join(folder, ".git", "config"), join(folder, "cfg-link"));
   // The secret that the kernel holds, written into a file of the project: the page must not show it.
   await writeFile(join(folder, "notes.txt"), `before ${SECRET_VALUE} after\n`);
+  // Files whose names say that they hold secrets: listed as hidden, and never read. The example file is a placeholder, so it is shown.
+  for (const name of SECRET_NAMES) await writeFile(join(folder, name), ENV_VALUE);
+  await writeFile(join(folder, ".env.example"), "TOKEN=put-your-own-here\n");
 });
 afterAll(async () => {
   await lab.close();
@@ -153,6 +166,26 @@ describe("the files of the project", () => {
       "/files/content?path=a.txt",
     );
     expect(plain.redacted).toBe(false);
+  });
+
+  it("a file whose name says that it holds secrets is listed as hidden, and its text is refused whatever it holds", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, project, root: folder } });
+    const browser = await Browser.signIn(server, ALL);
+    const top = await browser.read<{ items: { path: string; kind: string; hidden: boolean }[] }>(
+      "/files/tree",
+    );
+    const shown = Object.fromEntries(top.items.map((item) => [item.path, item]));
+    for (const name of SECRET_NAMES)
+      expect(shown[name]).toEqual({ path: name, kind: "file", hidden: true });
+    expect(shown["a.txt"]).toEqual({ path: "a.txt", kind: "file", hidden: false });
+    expect(shown[".env.example"]).toEqual({ path: ".env.example", kind: "file", hidden: false });
+    for (const name of [".env", "server.pem"]) {
+      const refused = await browser.get(`/files/content?path=${name}`);
+      expect([refused.status, codeOf(refused)]).toEqual([403, "ERR_PATH_HIDDEN"]);
+      expect(refused.text).not.toContain("value-in-a-file-of-secrets");
+    }
+    const example = await browser.read<{ text: string }>("/files/content?path=.env.example");
+    expect(example.text).toBe("TOKEN=put-your-own-here\n");
   });
 
   it("a pipe in the project is refused at once: nothing waits for somebody to write into it", async () => {

@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { constants, type Dirent } from "node:fs";
 import { type FileHandle, open, readdir, realpath, stat } from "node:fs/promises";
 import { isAbsolute, relative, resolve, sep } from "node:path";
+import { isPrivateFile } from "@harness/importers";
 import { canonicalSha256, type JsonValue } from "@harness/protocol";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
@@ -20,6 +21,13 @@ const PART_BYTES = 1 << 20;
  */
 const hiddenPart = (parts: readonly string[]): boolean =>
   parts.some((part) => part.toLowerCase() === ".git");
+
+/**
+ * A file whose name says that it holds secrets (`.env`, `*.pem`, `id_rsa`, `.netrc`, `credentials*` and the like) is listed as hidden, and
+ * its text is never read. The rule is the importers' own, so there is no second list of such names here. A name that is no file, such as
+ * a folder, is not refused by it: the names of the files in it are looked at one by one.
+ */
+const holdsSecrets = (path: string): boolean => isPrivateFile(path);
 
 /** The most entries that a folder lists at once. */
 const TREE_ENTRIES = 500;
@@ -179,23 +187,35 @@ export function fileRoutes(app: App, server: Server): void {
     const entries = listed
       .filter((entry) => !hiddenPart([entry.name]))
       .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    const items = entries.slice(0, TREE_ENTRIES).map((entry) => ({
-      path: place.relative === "." ? entry.name : `${place.relative}/${entry.name}`,
-      kind: entry.isDirectory()
-        ? "dir"
-        : entry.isFile()
-          ? "file"
-          : entry.isSymbolicLink()
-            ? "link"
-            : "other",
-    }));
+    const items = entries.slice(0, TREE_ENTRIES).map((entry) => {
+      const path = place.relative === "." ? entry.name : `${place.relative}/${entry.name}`;
+      return {
+        path,
+        kind: entry.isDirectory()
+          ? "dir"
+          : entry.isFile()
+            ? "file"
+            : entry.isSymbolicLink()
+              ? "link"
+              : "other",
+        hidden: !entry.isDirectory() && holdsSecrets(path),
+      };
+    });
     return answer(c, { path: place.relative, items, truncated: entries.length > TREE_ENTRIES });
   });
 
   route(app, server, "GET", "/api/v1/files/content", async (c, session) => {
     const root = rootOf(server, session);
-    const place = await placeIn(root, c.req.query("path") ?? "");
+    const given = c.req.query("path") ?? "";
+    const place = await placeIn(root, given);
     if (place === null) throw notFound();
+    // Refused by the name the page asked for and by the real name, so a link called safe.txt to .env is refused too, before any read.
+    if (holdsSecrets(given.split(/[\\/]+/).join("/")) || holdsSecrets(place.relative))
+      throw new ApiError(
+        403,
+        "ERR_PATH_HIDDEN",
+        "the file holds secrets by its name, so the page does not show it",
+      );
     const bytes = await bytesOf(place.absolute);
     if (bytes === null) throw notFound();
     // A file with a NUL in its first part is binary, and so is one that is not UTF-8: the page shows text only.
