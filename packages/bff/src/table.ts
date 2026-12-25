@@ -864,7 +864,8 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     body: ["command_id", "text"],
     command: true,
-    answer: "{ run_id }",
+    answer:
+      "{ run_id }: the words wait for this run, which reads them after its current call. A run that ends before that leaves them unread",
     needs: ["system", "talk"],
     via: ["ledger.session_get", "run.list", "ledger.outbox_enqueue"],
   }),
