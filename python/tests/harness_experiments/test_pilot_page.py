@@ -144,7 +144,7 @@ def test_the_page_says_what_came_and_what_it_cannot_say(tmp_path: Path) -> None:
         "| Too wide. | 0.50 | 0.62 | 1 | refused: 1 of the protected requests get worse |",
         "| ναι / συνέχισε | ask | ask | stay |",
         "| a refused change is not in use | yes |",
-        "A task with the change surely uses 3,000 tokens less, so it is paid back after 2,000 tasks",
+        "with the change surely uses 3,000 tokens less, so it is paid back after 2,000 tasks",
         "Nothing was saved: the change was never in use",
         "2,088",
         "6,000,000",

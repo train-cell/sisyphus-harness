@@ -39,7 +39,7 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.errors import ArenaError
-from harness_eval.arena.journal import write_atomically
+from harness_eval.arena.journal import locked, write_atomically
 from harness_protocol.client.errors import KernelError
 
 from harness_experiments.__main__ import DIFFERS, DONE, INTERRUPTED, REFUSED, Stop
@@ -71,8 +71,12 @@ CHAINS: Final[tuple[tuple[str, ...], ...]] = (
     ("one-protected",),
 )
 E6, ALL = "e6", "all"
-# A line of scenarios ends with the program that has started it, however that one ends.
+# A program ends with the one that has started it, however that one ends: a line of scenarios with
+# `run`, and `run` with the command line.
 TIED: Final = "--stop-when-stdin-closes"
+# So long a new line waits for one of a program that was killed. That one ends its own programs
+# first, and in a trial this has taken eleven seconds.
+ENDS_S: Final = 60.0
 
 
 def _parser() -> argparse.ArgumentParser:
@@ -82,6 +86,7 @@ def _parser() -> argparse.ArgumentParser:
     run.add_argument("name", help="a1, a2, a4, e6 or all")
     run.add_argument("--out", type=Path, help="folder of the results (default: a new one)")
     run.add_argument("--quick", action="store_true", help="without the trials of the Arena")
+    run.add_argument(TIED, dest="is_tied", action="store_true", help="end when nobody holds it")
     # One line of scenarios in a program of its own. `run` starts it.
     chain = commands.add_parser("chain")
     chain.add_argument("parts", nargs="+")
@@ -209,13 +214,30 @@ def _ends_with(pipe: int) -> None:
     signal.pthread_kill(threading.main_thread().ident or 0, signal.SIGTERM)
 
 
+def _wait_for_a_killed_one(place: Path, name: str) -> None:
+    """Whoever still works here after this time was not killed, and the lock says so then."""
+    until = time.monotonic() + ENDS_S
+    is_told = False
+    while time.monotonic() < until:
+        try:
+            with locked(place):
+                return
+        except ArenaError as busy:
+            if busy.code != "ERR_RUN_BUSY":
+                raise
+        if not is_told:
+            _tell(f"{name}: waits for an earlier run in this folder, which has to end first")
+            is_told = True
+        time.sleep(0.5)
+
+
 def _chain(args: argparse.Namespace) -> int:
-    if args.is_tied:
-        threading.Thread(target=_ends_with, args=(sys.stdin.fileno(),), daemon=True).start()
     out = args.out.resolve()
     results = out / RESULTS
     base = names_of(out, args.parts[0])
-    with alone(out / "at-work" / args.parts[0], base):
+    place = out / "at-work" / args.parts[0]
+    _wait_for_a_killed_one(place, args.parts[0])
+    with alone(place, base):
         bench = Bench(out, base, _tell, args.quick)
         ways = _ways(bench, load_stories())
         for part in args.parts:
@@ -271,6 +293,8 @@ def main(argv: list[str] | None = None) -> int:
     for number in (signal.SIGINT, signal.SIGTERM):
         signal.signal(number, stop)
     try:
+        if getattr(args, "is_tied", False):
+            threading.Thread(target=_ends_with, args=(sys.stdin.fileno(),), daemon=True).start()
         return {"run": _run, "chain": _chain, "report": _report}[args.command](args)
     except (ExperimentError, ArenaError) as error:
         why = str(error)
