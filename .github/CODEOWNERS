@@ -8,6 +8,11 @@
 /crates/harness-guards/          @owner
 /crates/harness-kernel/          @owner
 /crates/harness-tokenizer/       @owner
+/crates/Cargo.toml               @owner
+/crates/*/Cargo.toml             @owner
+/crates/*/build.rs               @owner
+/crates/*/src/bin/harness-kernel.rs @owner
+/crates/*/src/bin/harness-kernel/ @owner
 /defaults/permissions/           @owner
 /schemas/                        @owner
 /python/harness_protocol/        @owner
@@ -42,7 +47,6 @@
 /package.json                    @owner
 /pnpm-workspace.yaml             @owner
 /pnpm-lock.yaml                  @owner
-/pyproject.toml                  @owner
 /uv.lock                         @owner
 /tsconfig.base.json              @owner
 /tsconfig.json                   @owner
@@ -51,7 +55,9 @@
 /.gitattributes                  @owner
 /.npmrc                          @owner
 .cargo/                          @owner
+pyproject.toml                   @owner
 conftest.py                      @owner
+*.pyc                            @owner
 pytest.ini                       @owner
 .pytest.ini                      @owner
 pytest.toml                      @owner

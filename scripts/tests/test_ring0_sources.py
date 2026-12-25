@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 from pathlib import Path
+from typing import Any
 
 import pytest
 from harness_dev import ring0
@@ -80,8 +81,7 @@ def below(place: Path) -> str:
     return place.relative_to(REPO).as_posix()
 
 
-def crates_of_the_kernel() -> dict[str, Path]:
-    """Our own packages that the build of the kernel and its tests need. Cargo says which."""
+def told_by_cargo() -> dict[str, Any]:
     done = subprocess.run(
         ["cargo", "metadata", "--offline", "--locked", "--format-version", "1"],
         cwd=REPO,
@@ -90,7 +90,13 @@ def crates_of_the_kernel() -> dict[str, Path]:
         text=True,
         check=True,
     )
-    told = json.loads(done.stdout)
+    told: dict[str, Any] = json.loads(done.stdout)
+    return told
+
+
+def crates_of_the_kernel() -> dict[str, Path]:
+    """Our own packages that the build of the kernel and its tests need. Cargo says which."""
+    told = told_by_cargo()
     ours = {one["id"]: one for one in told["packages"] if one["source"] is None}
     needs = {node["id"]: node["dependencies"] for node in told["resolve"]["nodes"]}
     todo = [key for key, one in ours.items() if one["name"] in {f"harness-{n}" for n in CRATES}]
@@ -114,6 +120,28 @@ def test_every_crate_that_the_kernel_is_built_from_is_ring0() -> None:
     files = {name for name in tracked_and_new_files(REPO) if name.startswith(tuple(folders))}
     assert {f"{folder}Cargo.toml" for folder in folders} <= files
     assert free(files | {f"{folder}build.rs" for folder in folders}) == []
+
+
+def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
+    """A build of the whole checkout builds every crate. What any manifest asks of a library holds
+    for the kernel too, a build script runs with all rights, and a second program with the name of
+    the kernel can take its place: cargo only warns."""
+    ours = [one for one in told_by_cargo()["packages"] if one["source"] is None]
+    needed: set[str] = set()
+    kernels: list[str] = []
+    for one in ours:
+        folder = Path(one["manifest_path"]).parent
+        # The script and the program do not have to be there today.
+        for name in ("Cargo.toml", "build.rs", "src/bin/harness-kernel.rs"):
+            needed.add(below(folder / name))
+        for made in one["targets"]:
+            if "custom-build" in made["kind"]:
+                needed.add(below(Path(made["src_path"])))
+            if "bin" in made["kind"] and made["name"].casefold() == "harness-kernel":
+                kernels.append(one["name"])
+    assert len(ours) > len(crates_of_the_kernel())
+    assert free(needed) == []
+    assert kernels == ["harness-kernel"]
 
 
 def test_every_file_that_is_compiled_into_the_kernel_or_judges_it_is_ring0() -> None:

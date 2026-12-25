@@ -47,8 +47,8 @@ earlier version never asks for the seal.
 The plan (§6.1) counts "everything these need to build" to Ring 0. These tests follow the build and the programs, and fail when
 `policy/ring0.toml` leaves something out:
 
-- `scripts/tests/test_ring0_sources.py`: every file of each of our crates that cargo needs for the kernel, each file that their code takes in or
-  that their tests name, what the Python of the judge, of the generator and of the scripts imports, what the gate, the examiner and the generator
+- `scripts/tests/test_ring0_sources.py`: every file of each of our crates that cargo needs for the kernel, of the other crates
+  what changes that build, each file that their code takes in or that their tests name, what the Python of the judge, of the generator and of the scripts imports, what the gate, the examiner and the generator
   open when they start, and the open tasks that the gate counts. Where the test cannot follow a name it fails, until somebody has looked and
   written down why it is harmless.
 - `crates/harness-kernel/tests/trust_judge.rs`: every file that the compiler has read for the kernel, as cargo has written it down.
@@ -129,13 +129,14 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 | Group | Patterns |
 |---|---|
 | Rust | `crates/harness-protocol/**`, `crates/harness-ledger/**`, `crates/harness-store/**`, `crates/harness-trust/**`, `crates/harness-guards/**`, `crates/harness-kernel/**`, `crates/harness-tokenizer/**` |
+| Of the other crates, what changes the build of the kernel | `crates/Cargo.toml`, `crates/*/Cargo.toml`, `crates/*/build.rs`, `crates/*/src/bin/harness-kernel.rs`, `crates/*/src/bin/harness-kernel/**` |
 | Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
 | What vitest loads before each test | `packages/testkit/package.json`, `packages/testkit/src/errors.ts`, `packages/testkit/src/egress/**` |
 | Programs and what they are built from, not in git | `.venv/**`, `.cache/target/*/harness-kernel`, `.cache/cargo/**`, `.cache/uv/**`, `.cache/pnpm-store/**`, `bin/harness-kernel`, `target/*/harness-kernel`, `node_modules/**`, `packages/*/node_modules/**` |
-| Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `pyproject.toml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
-| Settings that would override others, in every folder | `**/.cargo/**`, `**/conftest.py`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
+| Build, at the top | `Cargo.toml`, `Cargo.lock`, `package.json`, `pnpm-workspace.yaml`, `pnpm-lock.yaml`, `uv.lock`, `tsconfig.base.json`, `tsconfig.json`, `brand.toml`, `.gitignore`, `.gitattributes`, `.npmrc` |
+| Settings and hidden code that would come before others, in every folder | `**/.cargo/**`, `**/pyproject.toml`, `**/conftest.py`, `**/*.pyc`, `**/pytest.ini`, `**/.pytest.ini`, `**/pytest.toml`, `**/.pytest.toml`, `**/tox.ini`, `**/setup.cfg`, `**/mypy.ini`, `**/.mypy.ini`, `**/ruff.toml`, `**/.ruff.toml`, `**/clippy.toml`, `**/.clippy.toml`, `**/rustfmt.toml`, `**/.rustfmt.toml`, `**/biome.json`, `**/biome.jsonc` |
 | The same, at the top | `rust-toolchain`, `rust-toolchain.toml`, `uv.toml`, `.pnpmfile.*`, `pnpmfile.*`, `vite.config.*`, `vitest.config.*`, `vitest.workspace.*` |
 
 Most patterns of the last two groups match nothing today. They are there so that nobody adds such a file unseen.

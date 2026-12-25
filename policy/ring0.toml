@@ -12,6 +12,14 @@ paths = [
   "crates/harness-kernel/**",
   # The kernel counts tokens and folds words of a search with it, so its code runs inside of the kernel.
   "crates/harness-tokenizer/**",
+  # A build of the whole checkout builds the other crates beside the kernel. A library then has every
+  # feature that any manifest asks for, a build script runs with all rights of the person, and the
+  # program that is finished last gets the name. The rest of those crates is free.
+  "crates/Cargo.toml",
+  "crates/*/Cargo.toml",
+  "crates/*/build.rs",
+  "crates/*/src/bin/harness-kernel.rs",
+  "crates/*/src/bin/harness-kernel/**",
   # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
   "defaults/permissions/**",
   "schemas/**",
@@ -70,7 +78,6 @@ paths = [
   "package.json",
   "pnpm-workspace.yaml",
   "pnpm-lock.yaml",
-  "pyproject.toml",
   "uv.lock",
   "tsconfig.base.json",
   "tsconfig.json",
@@ -79,9 +86,14 @@ paths = [
   ".gitattributes",
   ".npmrc",
   # Files that do not exist today but would override the settings above: another build, other
-  # lint rules, fewer tests. `**/` means: in every folder, the top one included.
+  # lint rules, fewer tests. `**/` means: in every folder, the top one included. Pytest and ruff take
+  # the `pyproject.toml` that is nearest to a file.
+  "**/pyproject.toml",
   "**/.cargo/**",
   "**/conftest.py",
+  # Python in its own form. Git ignores such a file, so nobody sees it, and one with the name of a
+  # library is loaded in its place: by pytest out of `python`, by `python -m` out of the top folder.
+  "**/*.pyc",
   "**/pytest.ini",
   "**/.pytest.ini",
   "**/pytest.toml",

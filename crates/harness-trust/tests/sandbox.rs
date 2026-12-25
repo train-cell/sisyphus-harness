@@ -1305,6 +1305,57 @@ fn no_run_changes_what_the_next_build_is_made_from() {
     assert!(works("echo a > .cache/target/debug/deps/one.rlib"));
 }
 
+/// Cargo builds all crates of a checkout at once. Then the program that is finished last gets its name, a build script runs with all rights,
+/// and a library has every feature that any manifest asks for. So a crate beside Ring 0 brings no other kernel, and the rest of it is free.
+#[test]
+fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
+    // What a folder or a link brings is put aside when the command has ended.
+    let refused = |command: &str| {
+        let place = place();
+        for file in [
+            "policy/ring0.toml",
+            "crates/harness-edit/Cargo.toml",
+            "crates/harness-edit/src/lib.rs",
+            "mine/harness-kernel.rs",
+            "mine/harness-kernel/main.rs",
+        ] {
+            let file = place.project.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "mine").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", command]), &Stop::default());
+        let bin = place.project.join("crates/harness-edit/src/bin");
+        for name in ["harness-kernel.rs", "harness-kernel/main.rs"] {
+            assert!(!bin.join(name).exists(), "{command}: {name}");
+        }
+        match &ended {
+            Ok(done) => done.end != End::Exited(0),
+            Err(error) => error.code() == Code::PathProtected,
+        }
+    };
+    for command in [
+        "echo evil > crates/harness-edit/Cargo.toml",
+        "echo evil > crates/harness-edit/build.rs",
+        "mkdir crates/harness-edit/src/bin; cp mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; mv mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; mv mine/harness-kernel crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; ln -s ../../../../mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mv mine crates/harness-edit/src/bin",
+        "ln -s ../../../mine crates/harness-edit/src/bin",
+        "mv crates/harness-edit old",
+    ] {
+        assert!(refused(command), "{command}");
+    }
+    for command in [
+        "echo a > crates/harness-edit/src/lib.rs",
+        "mkdir crates/harness-edit/tests && echo a > crates/harness-edit/tests/one.rs",
+    ] {
+        assert!(!refused(command), "{command}");
+    }
+}
+
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
 /// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
 #[test]
