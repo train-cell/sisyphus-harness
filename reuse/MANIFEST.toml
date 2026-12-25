@@ -49,6 +49,16 @@ path = "evals/experiments/*.csv"
 origin = "made for this project"
 license = "MIT"
 
+[[asset]]
+path = "docs/assets/banner.svg"
+origin = "made for this project"
+license = "MIT"
+
+[[asset]]
+path = "docs/assets/social-preview.png"
+origin = "made for this project"
+license = "MIT"
+
 [[file]]
 source = "pi"
 original = "packages/agent/src/agent-loop.ts"
