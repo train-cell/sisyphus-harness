@@ -17,6 +17,7 @@ import type { ToolShape } from "../checks/arguments.ts";
 import { type Clock, systemClock } from "../clock.ts";
 import { codeOf, RuntimeError } from "../errors.ts";
 import { FlagSet } from "../flags/registry.ts";
+import { jobEventOf } from "../jobs/report.ts";
 import type { AttemptEnd, Interruption, ResultReceipt, RunStore } from "../kernel/run-store.ts";
 import type { Admitted, ModelInfo, ProviderAdapter } from "../providers/types.ts";
 import { estimateTokens, type Weight } from "../providers/weight.ts";
@@ -650,14 +651,18 @@ class TaskRun {
     // At its limit the run asks no more, so nobody would read them. They go on waiting, and begin the next task.
     if (this.#spent().reached() !== null) return [];
     const said: AgentMessage[] = [];
-    for (const { id, text } of await inbox()) {
+    for (const { id, text, job } of await inbox()) {
       try {
         said.push(await this.#say(text, id));
       } catch (error) {
         // Somebody took it back, or another run of the session has it. When it still waits, the refusal had another reason.
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
         if ((await inbox()).some((other) => other.id === id)) throw error;
+        continue;
       }
+      // The end of a job is written in the record too, when its report goes into the conversation: a person sees it on the terminal.
+      if (job !== undefined)
+        await this.#journal.event({ type: "status", payload: jobEventOf(job) });
     }
     return said;
   }

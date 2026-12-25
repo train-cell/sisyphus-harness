@@ -63,6 +63,30 @@ function howItEnded({ end, code, durationMs }: JobEnd): string {
   }
 }
 
+/**
+ * The end of a job as an event of the run (phase `job`): what a person sees of it on the terminal. Its output is already redacted by the
+ * kernel, so only the last line with words is kept, and at most 200 letters of it.
+ */
+export function jobEventOf(job: JobEnd): Readonly<Record<string, JsonValue>> {
+  const line = lastLineOf(job.tail);
+  const exact = job.code !== null && Number.isInteger(job.code) && job.code >= 0 && job.code <= 255;
+  return {
+    phase: "job",
+    job_id: job.jobId,
+    end: job.end,
+    ...(exact ? { exit_code: job.code as number } : {}),
+    ...(line === "" ? {} : { last_line: line }),
+  };
+}
+
+export function lastLineOf(tail: string): string {
+  const line = tail
+    .split("\n")
+    .map((text) => text.trim())
+    .findLast((text) => text !== "");
+  return [...(line ?? "")].slice(0, 200).join("");
+}
+
 /** What the job printed is data of a stranger, so it stands in a frame that it cannot close. */
 export function jobReport(job: JobEnd): string {
   const lead = `The background job ${job.jobId} ${howItEnded(job)}. Command: ${job.title}`;

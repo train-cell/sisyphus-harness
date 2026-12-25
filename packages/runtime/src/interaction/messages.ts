@@ -104,9 +104,13 @@ export class SessionMessages {
     return async () => {
       const messages = await this.waiting();
       return messages.flatMap((message): WaitingMessage[] => {
-        const { id, text, kind } = message;
-        if (kind === "job") return [{ id, text, holds: false }];
-        return kind === "steer" && message.runId === runId ? [{ id, text, holds: true }] : [];
+        if (message.kind === "job") {
+          return [{ id: message.id, text: message.text, holds: false, job: message.job }];
+        }
+        const { id, text } = message;
+        return message.kind === "steer" && message.runId === runId
+          ? [{ id, text, holds: true }]
+          : [];
       });
     };
   }

@@ -299,6 +299,14 @@ describe("a message", () => {
     expect(told(bodies[2]).filter(isJobReport)).toHaveLength(1);
     expect(told(bodies[2]).filter(isJobReport)[0]).toContain("ended with exit code 0");
     expect(await waiting(at)).toEqual([]);
+    // The end of the job is in the record too, once, when its report went into the conversation: what the terminal shows.
+    const ends = (await at.events()).filter(
+      ({ event_type, payload }) =>
+        event_type === "status" && (payload as { phase?: unknown }).phase === "job",
+    );
+    expect(ends.map(({ payload }) => payload)).toEqual([
+      { phase: "job", job_id: expect.any(String), end: "exited", exit_code: 0, last_line: "ready" },
+    ]);
   });
 
   it("of a job that ends after its run has ended comes to the next run of the conversation, once", async () => {

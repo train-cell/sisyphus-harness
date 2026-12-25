@@ -68,7 +68,10 @@ describe("jobs from the command line, while a run is open", () => {
     expect(stopped.exit).toBe(0);
     expect(stopped.out).toContain(`${id} is being stopped`);
     expect((await shop.cli(["approve", await shop.questionCode(), "--yes"])).exit).toBe(0);
-    expect((await going).exit).toBe(0);
+    const finished = await going;
+    expect(finished.exit).toBe(0);
+    // The end of the job is one line in the plain output of the run, in the words of the person.
+    expect(finished.out).toContain(`The background job ${id} was stopped`);
     const asJson = (await shop.cli(["jobs", "--json"])).json() as {
       job_id: string;
       state: string;
@@ -81,5 +84,18 @@ describe("jobs from the command line, while a run is open", () => {
     expect(next.exit).toBe(0);
     const heard = JSON.stringify(server.player.requests).split(`background job ${id}`).length - 1;
     expect(heard).toBe(1);
+    // The end is in the record of the conversation, once: this is what the terminal shows as one line.
+    const { session_id } = next.json() as { session_id: string };
+    const { runs } = await shop.at.system.call("run.list", { session_id, limit: 10 });
+    const ends: unknown[] = [];
+    for (const { run_id: each } of runs) {
+      const { events } = await shop.at.system.call("run.events", { run_id: each, after_seq: 0 });
+      ends.push(
+        ...events
+          .map(({ payload }) => payload)
+          .filter((payload) => (payload as { phase?: unknown }).phase === "job"),
+      );
+    }
+    expect(ends).toEqual([expect.objectContaining({ phase: "job", job_id: id, end: "stopped" })]);
   });
 });

@@ -5,6 +5,7 @@
 import type { Message } from "@earendil-works/pi-ai";
 import type { ContractTypes, EffectIntent, JsonValue } from "@harness/protocol";
 import type { ToolShape } from "../checks/arguments.ts";
+import type { JobEnd } from "../jobs/report.ts";
 import type { EffectRef } from "../kernel/run-store.ts";
 
 export type TaskContract = ContractTypes["TaskContract"];
@@ -85,6 +86,8 @@ export type Steering = () => Promise<readonly string[]>;
 export interface WaitingMessage {
   readonly id: string;
   readonly text: string;
+  /** The end of the job, when this message is the report of one. */
+  readonly job?: JobEnd | undefined;
   /** The model has to read it before it changes anything more: calls that change something and have not begun are not run. */
   readonly holds: boolean;
 }
