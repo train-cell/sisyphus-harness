@@ -71,6 +71,7 @@ function bookOf(text: string): Book | undefined {
   try {
     parsed = JSON.parse(text);
   } catch {
+    // intentionally fixed: a text that is no JSON has no book; the caller keeps that file beside and tells the owner once.
     return undefined;
   }
   if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
