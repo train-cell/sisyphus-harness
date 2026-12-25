@@ -1035,7 +1035,7 @@ in one below it, and that is not named as an author is a refusal: the budget kno
 the rules of the program. The budget knows the model and not its version. So the version that the engine names can only lower the level: it has to be measured itself, and
 of all versions of the model whose measurement began in the last 30 days with the same exercises, the lowest one counts. An older one does not, or a version that nobody uses any more would hold the model back for ever.
 
-**What stays a claim of the engine:** the expected saving, the reason for which a change need not pay (`exempt_reason`, only `safety` or `correctness`), and the words of the contract. The kernel
+**What stays a claim of the engine:** the expected saving and the words of the contract. The reason for which a change need not pay (`exempt_reason`) is one no longer: it comes from the case that the kernel knows (M4.7, below). The kernel
 checks what it can look up. The cost of the trial is at least what was used in its run and below it, a saving that somebody has measured is refused (the kernel works that out later, M4.7), and the costs are those of this candidate.
 
 **A row that cannot be read** is trouble of its own artifact. `promotion.candidates` names it in `unreadable`, with its state and what is wrong, and goes on with the others. `promotion.reject` can end it, or its
@@ -1170,11 +1170,13 @@ one from another project). It says the origin `evolve_trial`, and the trial that
 A trial that brought no change costs, too. `promotion.propose` looks up the case of a change in the telemetry (`evolution/cases.rs`). When it
 finds neither two tasks that went wrong nor a lesson of a person, the change has to pay for itself, whatever `exempt_reason` said, and
 `no_exemption` in the answer says so. No case of today is one of safety, so `correctness` is the only reason that is given. Before each trial the kernel looks at the month in a transaction of its own and writes a
-pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. Lessons of the owner are free of it when the telemetry knows them (the name of the case is not enough), and with a
+pause (`economy_pauses`) with the numbers it stands on; the refusal is `ERR_MONTH_NEGATIVE`. All costs and savings are read once for that, so the
+work grows with the number of sessions and not with its square. What a change saves ends at a place in the list of events
+(`rollouts.ended_through`), written by the one step through which every change of a state goes. Lessons of the owner are free of it when the telemetry knows them (the name of the case is not enough), and with a
 `cluster_id` `promotion.go_on` lets one trial of one case through and leaves the pause. What was up to the owner's word does not count again: the end of the pause keeps the newest `rowid` of `budget_entries` and
 the newest `seq_id` of `stream_events` and no time, because a word that was given while the clock was ahead would exclude all costs until then. A
 pause whose record does not read holds, `promotion.go_on` ends it, and `kernel.health` names it (it asks anew each time, so what is put in order
-is gone from the list).
+is gone from the list). It names a number of tokens that is none in the same way, with the change in whose canary the session was.
 
 **The brake.** Three changes of one model that fail one after the other stop that model, five of everybody stop everything that goes by itself, and only the owner lets them go on (`ability.release_brake` answers whether anybody was held, and to let everybody go on does not let a model go on that is held for itself; a
 new measurement also counts for its own model). A change that came into use and stayed ends the row. Undone together with another one it counts for nobody. What was live before does not come back
