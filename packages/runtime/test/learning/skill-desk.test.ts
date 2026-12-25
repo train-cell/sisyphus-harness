@@ -1,4 +1,4 @@
-import { existsSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -31,9 +31,14 @@ async function program(answers: unknown[], options: { stopMs?: number; stubborn?
   return {
     desk: made,
     starts: async () => (await readFile(`${file}.starts`, "utf8")).split("\n").length - 1,
-    /** Until the program has read its first question, however long the computer takes to start it. */
+    /**
+     * Until the program has written down its first question, however long the computer takes to start it. The file is there a moment before
+     * its line, and a program that is killed in between leaves the next one to count from the beginning.
+     */
     hasAsked: async () => {
-      while (!existsSync(`${file}.asked`)) await new Promise(setImmediate);
+      const asked = () =>
+        existsSync(`${file}.asked`) ? readFileSync(`${file}.asked`, "utf8") : "";
+      while (!asked().endsWith("\n")) await new Promise(setImmediate);
     },
   };
 }
