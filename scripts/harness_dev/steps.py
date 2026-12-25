@@ -42,6 +42,24 @@ class Outcome:
     status: str
     note: str = ""
     tests: dict[str, str] = field(default_factory=dict)
+    # The test files with a failed test, when nothing else was wrong with the step. Each of them may
+    # run once more, alone (docs/DECISIONS.md, D53).
+    failed_files: list[str] = field(default_factory=list)
+
+
+@dataclass(frozen=True)
+class FileRun:
+    """What one test file has said."""
+
+    name: str
+    tests: dict[str, str]
+    # Why it did not pass. None: it did.
+    problem: str | None = None
+
+    @property
+    def only_failed(self) -> bool:
+        """A test of it failed. It did not crash or hang, and it did not lose a result."""
+        return self.problem == self.name and collect.FAILED in self.tests.values()
 
 
 @dataclass
@@ -252,34 +270,47 @@ def step_test_rust(context: Context) -> Outcome:
     programs = context.rust_programs
     if programs is None:  # `--only test-rust`
         programs = build_rust(context, "test-rust")
-    tests: dict[str, str] = {}
-    broken: list[str] = []
-    guard = threading.Lock()
-
-    def run_one(item: RustProgram) -> None:
-        program, source, folder = item
-        environment = {**os.environ, "CARGO_MANIFEST_DIR": str(folder)}
-        done = subprocess.run(
-            [str(program)], cwd=folder, env=environment, capture_output=True, check=False
-        )
-        output = done.stdout.decode(errors="replace")
-        with guard:
-            found = collect.rust_results(source, output)
-            tests.update(found)
-            if done.returncode != 0:
-                broken.append(source)
-            elif not collect.is_complete_rust_output(output, found):
-                broken.append(f"{source} (its output does not name every test)")
-            with (context.log_dir / "test-rust.log").open("a", encoding="utf-8") as handle:
-                handle.write(f"== {source}\n{output}\n{done.stderr.decode(errors='replace')}\n")
-
+    log = context.log_dir / "test-rust.log"
     with ThreadPoolExecutor(max_workers=6) as pool:
-        list(pool.map(run_one, programs))
-    if broken:
-        return Outcome(FAILED, f"failed: {', '.join(sorted(broken))}", tests)
+        runs = list(pool.map(lambda item: rust_file(log, item), programs))
+    if any(run.problem for run in runs):
+        return failed_runs(runs)
     ran = {source for _program, source, _folder in programs}
     left_out = forgotten(RUST, tracked_and_new_files(context.root), ran)
-    return judged(Outcome(PASSED, tests=tests), left_out)
+    return judged(Outcome(PASSED, tests=tests_of(runs)), left_out)
+
+
+def tests_of(runs: list[FileRun]) -> dict[str, str]:
+    return {name: state for run in runs for name, state in run.tests.items()}
+
+
+def failed_runs(runs: list[FileRun]) -> Outcome:
+    broken = [run for run in runs if run.problem]
+    note = f"failed: {', '.join(sorted(run.problem or '' for run in broken))}"
+    files = sorted(run.name for run in broken) if all(run.only_failed for run in broken) else []
+    return Outcome(FAILED, note, tests_of(runs), files)
+
+
+# Several files run at once and write into one log.
+LOG_GUARD = threading.Lock()
+
+
+def rust_file(log: Path, item: RustProgram) -> FileRun:
+    program, source, folder = item
+    environment = {**os.environ, "CARGO_MANIFEST_DIR": str(folder)}
+    done = subprocess.run(
+        [str(program)], cwd=folder, env=environment, capture_output=True, check=False
+    )
+    output = done.stdout.decode(errors="replace")
+    found = collect.rust_results(source, output)
+    problem = None
+    if not collect.is_complete_rust_output(output, found):
+        problem = f"{source} (its output does not name every test)"
+    elif done.returncode != 0:
+        problem = source
+    with LOG_GUARD, log.open("a", encoding="utf-8") as handle:
+        handle.write(f"== {source}\n{output}\n{done.stderr.decode(errors='replace')}\n")
+    return FileRun(source, found, problem)
 
 
 def step_build_kernel(context: Context) -> Outcome:
@@ -301,7 +332,31 @@ def step_test_typescript(context: Context) -> Outcome:
     outcome = command(context, "test-typescript", [*args, f"--outputFile.json={report}"])
     if report.is_file():
         outcome.tests = collect.vitest_results(context.root, report)
+    if outcome.status == FAILED and not has_loose_error(context.log_dir / "test-typescript.log"):
+        ran = {name.split("::", 1)[0] for name in outcome.tests}
+        if not forgotten(SCRIPT, tracked_and_new_files(context.root), ran):
+            outcome.failed_files = files_with_a_failure(outcome.tests)
     return judge_files(context, SCRIPT, outcome)
+
+
+def files_with_a_failure(tests: dict[str, str]) -> list[str]:
+    return sorted({name.split("::")[0] for name, state in tests.items() if state == collect.FAILED})
+
+
+def has_loose_error(log: Path) -> bool:
+    """An error outside of every test, which vitest cannot lay to a file."""
+    return "Unhandled Error" in log.read_text(encoding="utf-8", errors="replace")
+
+
+def typescript_file(context: Context, name: str, log: str) -> FileRun:
+    report = context.log_dir / "vitest-again.json"
+    report.unlink(missing_ok=True)
+    args = [node_bin(context, "vitest"), "run", "--reporter=default", "--reporter=json"]
+    outcome = command(context, log, [*args, f"--outputFile.json={report}", name])
+    tests = collect.vitest_results(context.root, report) if report.is_file() else {}
+    # The name is a filter for vitest, which can find a second file too.
+    tests = {key: state for key, state in tests.items() if key.startswith(f"{name}::")}
+    return FileRun(name, tests, None if outcome.status == PASSED else name)
 
 
 def step_test_python(context: Context) -> Outcome:
@@ -313,41 +368,60 @@ def step_test_python(context: Context) -> Outcome:
     reports = context.log_dir / "pytest"
     shutil.rmtree(reports, ignore_errors=True)
     reports.mkdir()
-    tests: dict[str, str] = {}
-    broken: list[str] = []
-    guard = threading.Lock()
+    log = context.log_dir / "test-python.log"
 
-    def run_one(name: str) -> None:
-        report = reports / f"{names.index(name)}.json"
-        output = report.with_suffix(".log")
-        with output.open("wb") as handle:
-            done = subprocess.run(
-                tool("pytest", name),
-                cwd=context.root,
-                env={
-                    **os.environ,
-                    "HARNESS_PYTEST_RESULTS": str(report),
-                    "HARNESS_PYTEST_LIMIT_S": str(PYTHON_FILE_LIMIT_S),
-                },
-                stdout=handle,
-                stderr=subprocess.STDOUT,
-                check=False,
-            )
-        hang = report.with_suffix(".hang")
-        places = hang.read_bytes() if hang.is_file() else b""
-        found = collect.pytest_results(report, name)
-        with guard:
-            tests.update(found)
-            if done.returncode != 0 or not set(found.values()) <= {collect.PASSED, collect.SKIPPED}:
-                broken.append(f"{name} (no end)" if places else name)
-            with (context.log_dir / "test-python.log").open("ab") as handle:
-                handle.write(f"== {name}\n".encode() + output.read_bytes() + places + b"\n")
+    def run_one(name: str) -> FileRun:
+        return python_file(context, name, reports / f"{names.index(name)}.json", log)
 
     with ThreadPoolExecutor(max_workers=6) as pool:
-        list(pool.map(run_one, names))
-    if broken:
-        return Outcome(FAILED, f"failed: {', '.join(sorted(broken))}", tests)
-    return judge_files(context, PYTHON, Outcome(PASSED, tests=tests))
+        runs = list(pool.map(run_one, names))
+    if any(run.problem for run in runs):
+        return failed_runs(runs)
+    return judge_files(context, PYTHON, Outcome(PASSED, tests=tests_of(runs)))
+
+
+def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun:
+    output = report.with_suffix(".log")
+    with output.open("wb") as handle:
+        done = subprocess.run(
+            tool("pytest", name),
+            cwd=context.root,
+            env={
+                **os.environ,
+                "HARNESS_PYTEST_RESULTS": str(report),
+                "HARNESS_PYTEST_LIMIT_S": str(PYTHON_FILE_LIMIT_S),
+            },
+            stdout=handle,
+            stderr=subprocess.STDOUT,
+            check=False,
+        )
+    hang = report.with_suffix(".hang")
+    places = hang.read_bytes() if hang.is_file() else b""
+    found = collect.pytest_results(report, name)
+    problem = None
+    if places:
+        problem = f"{name} (no end)"
+    elif done.returncode != 0 or not set(found.values()) <= {collect.PASSED, collect.SKIPPED}:
+        problem = name
+    with LOG_GUARD, log.open("ab") as handle:
+        handle.write(f"== {name}\n".encode() + output.read_bytes() + places + b"\n")
+    return FileRun(name, found, problem)
+
+
+def run_alone(context: Context, step: str, name: str) -> FileRun:
+    """One test file of a step once more, with nothing beside it. It has a log of its own."""
+    log = f"{step}.again"
+    if step == "test-rust":
+        programs = [item for item in context.rust_programs or [] if item[1] == name]
+        if len(programs) != 1:
+            raise CheckError(f"{name} is not one test program")
+        return rust_file(context.log_dir / f"{log}.log", programs[0])
+    if step == "test-typescript":
+        return typescript_file(context, name, log)
+    report = context.log_dir / "pytest-again.json"
+    for old in (report, report.with_suffix(".hang")):
+        old.unlink(missing_ok=True)
+    return python_file(context, name, report, context.log_dir / f"{log}.log")
 
 
 def step_test_docs_rust(context: Context) -> Outcome:

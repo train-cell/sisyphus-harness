@@ -53,7 +53,9 @@ def proven_result(root: Path, evidence: Evidence) -> str:
     text = f"{count(passed, 'step')} passed, {open_steps} not applicable"
     text += f", {count(tests.count('passed'), 'test')} passed"
     skipped = tests.count("skipped")
-    return f"{text}, {skipped} skipped" if skipped else text
+    text = f"{text}, {skipped} skipped" if skipped else text
+    seen_twice = evidence.results.seen_twice if evidence.results else []
+    return f"{text}; passed at a second look: {', '.join(seen_twice)}" if seen_twice else text
 
 
 def count(number: int, word: str) -> str:

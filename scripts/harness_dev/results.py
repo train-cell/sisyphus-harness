@@ -14,6 +14,8 @@ RESULT_FILE = ".cache/check/last-full.json"
 NO_NETWORK = "no-network"
 # The step of such a run that looks for the wall itself.
 NETWORK_CLOSED = "network-closed"
+# The name of a file that failed before any of its tests.
+NOT_LOADED = "::(file could not be loaded)"
 NO_NETWORK_FILE = f".cache/check/last-{NO_NETWORK}.json"
 RUST_LINE = re.compile(
     r"^test (?P<name>\S.*?)(?: - should panic)? \.\.\. (?P<result>ok|FAILED|ignored)"
@@ -57,7 +59,7 @@ def vitest_results(root: Path, report: Path) -> dict[str, str]:
             outcome = {"passed": PASSED, "failed": FAILED}.get(case["status"], SKIPPED)
             keep_worst(found, f"{path}::{title}", outcome)
         if file["status"] == "failed" and not file["assertionResults"]:
-            found[f"{path}::(file could not be loaded)"] = FAILED
+            found[f"{path}{NOT_LOADED}"] = FAILED
     return found
 
 

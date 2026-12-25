@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from harness_dev import plan_trace
 from harness_dev.plan_trace import Evidence, Results, Row
 from harness_dev.repo import DEFAULT_ROOT, CheckError, is_record, uncommitted_files
-from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, NO_NETWORK_FILE, PASSED
+from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, NO_NETWORK_FILE, PASSED, RESULT_FILE
 
 NETWORK_STEPS = ("test-rust", "test-typescript", "test-python")
 RUN_WITHOUT = f"run scripts/no-network.sh scripts/check.sh --only {','.join(NETWORK_STEPS)}"
@@ -65,6 +65,9 @@ def gate_report(root: Path, milestone: str) -> tuple[list[str], list[str]]:
     problems += plan_trace.uncovered(wanted, [*own.rows, *helpful], plan)
     live = sorted({name for row in [*own.rows, *helpful] if row.is_live for name in row.covers})
     lines.append(f"pending live: {f'{len(live)} ({", ".join(live)})' if live else 'none'}")
+    for file in (RESULT_FILE, NO_NETWORK_FILE):
+        last = Results.load(root, file)
+        lines += [f"passed at a second look: {name}" for name in (last.seen_twice if last else [])]
     return lines, sorted(set(problems))
 
 

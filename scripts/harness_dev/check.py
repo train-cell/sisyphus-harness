@@ -28,6 +28,7 @@ from harness_dev.repo import (
     has_uncommitted_changes,
 )
 from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, RESULT_FILE
+from harness_dev.second_look import SecondLook, look_again
 from harness_dev.steps import (
     FAILED,
     NOT_APPLICABLE,
@@ -142,7 +143,11 @@ def tree_of(root: Path) -> str:
 
 
 def write_report(
-    context: Context, finished: dict[str, tuple[Outcome, float]], ok: bool, tree: str
+    context: Context,
+    finished: dict[str, tuple[Outcome, float]],
+    ok: bool,
+    tree: str,
+    looks: list[SecondLook],
 ) -> None:
     tests: dict[str, str] = {}
     for outcome, _seconds in finished.values():
@@ -163,6 +168,7 @@ def write_report(
             for name, (outcome, seconds) in finished.items()
         },
         "tests": dict(sorted(tests.items())),
+        "second_look": looks,
     }
     # Escaped text: a test title may hold half a character, which no file encoding can store.
     text = json.dumps(report, indent=1)
@@ -223,6 +229,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{wall.status:<15}{NETWORK_CLOSED}  {wall.note}")
         steps = steps if wall.status == PASSED else []
     finished |= run_steps(steps, context)
+    looks = look_again(context, finished)
+    for look in looks:
+        step, words = look["step"], "passed" if look["passed"] else "failed again"
+        print(f"second look    {step:<18}{look['file']} {words}")
     if options.full or label == NO_NETWORK:
         same = tree_of(root) == before
         note = "" if same else "files changed while the check ran"
@@ -230,7 +240,7 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{finished['same-files'][0].status:<15}same-files  {note}")
     failed = [name for name, (outcome, _s) in finished.items() if outcome.status == FAILED]
     context.mode = label
-    write_report(context, finished, not failed, before)
+    write_report(context, finished, not failed, before, looks)
     if options.full and not options.only:
         # The trace reads the report of this very run, so it comes last.
         (log_dir / "trace.log").unlink(missing_ok=True)
@@ -239,7 +249,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"{outcome.status:<15}trace  {outcome.note}")
         if outcome.status == FAILED:
             failed.append("trace")
-        write_report(context, finished, not failed, before)
+        write_report(context, finished, not failed, before, looks)
+    for look in looks:
+        for name in look["tests"]:
+            print(f"seen twice: {name}")
     return summary(label, finished, failed, time.monotonic() - started)
 
 

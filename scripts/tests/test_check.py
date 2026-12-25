@@ -1,7 +1,6 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
-import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,7 +9,7 @@ from pathlib import Path
 import pytest
 from harness_dev import check, packages, results, steps
 from harness_dev.repo import CheckError
-from tests.conftest import SmallCheck
+from tests.conftest import SmallCheck, run_check
 
 REPO = Path(__file__).resolve().parents[2]
 TOKEN = "ghp_" + "a1B2c3D4" * 5
@@ -27,40 +26,6 @@ PLANTED = {
     ),
     "marker": ("crates/x/src/lib.rs", f"// {UNFINISHED}: write this\n", "stub-audit"),
 }
-
-
-def run_check(root: Path, *args: str) -> "subprocess.CompletedProcess[str]":
-    """Run the real script of the copy with this environment's tools."""
-    environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(REPO / ".venv")}
-    for name in (".venv", "node_modules"):
-        if not (root / name).exists():
-            (root / name).symlink_to(REPO / name)
-    exclude = root / ".git" / "info" / "exclude"
-    exclude.write_text(".venv\nnode_modules\n.cache\n", encoding="utf-8")
-    return subprocess.run(
-        [str(REPO / ".venv/bin/python"), str(root / "scripts/harness_dev/check.py"), *args],
-        cwd=root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-@pytest.fixture
-def local_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """In the copy there is no project to sync, so `uv run X` becomes X from this environment."""
-    folder = tmp_path / "bin"
-    folder.mkdir()
-    fake = folder / "uv"
-    fake.write_text(
-        "#!/bin/sh\n# drops: run --locked --offline\nshift 3\n"
-        f'tool="$1"; shift\nexec "{REPO}/.venv/bin/$tool" "$@"\n',
-        encoding="utf-8",
-    )
-    fake.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
-    monkeypatch.setenv("PYTHONPATH", "python")
 
 
 @pytest.mark.usefixtures("local_tools")
@@ -494,36 +459,6 @@ def test_a_step_that_does_not_apply_says_why(tmp_path: Path) -> None:
 
 def test_unknown_step_is_refused() -> None:
     assert check.main(["--only", "nonsense"]) == 2
-
-
-RUST_FILES = {
-    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/part", "crates/prog"]\n',
-    "crates/part/Cargo.toml": '[package]\nname = "part"\nversion = "0.1.0"\nedition = "2024"\n'
-    "\n[features]\nmore = []\n",
-    "crates/part/src/lib.rs": '#[cfg(feature = "more")]\npub fn more() {}\n',
-    # Its tests get a feature of the other crate that the product does not have.
-    "crates/prog/Cargo.toml": '[package]\nname = "prog"\nversion = "0.1.0"\nedition = "2024"\n'
-    '\n[dependencies]\npart = { path = "../part" }\n'
-    '\n[dev-dependencies]\npart = { path = "../part", features = ["more"] }\n',
-    "crates/prog/src/main.rs": "fn main() {}\n",
-    "crates/prog/tests/runs.rs": "#[test]\nfn runs() {\n    part::more();\n}\n",
-}
-
-
-@pytest.fixture
-def rust_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> steps.Context:
-    """A small Rust workspace with its own folder for what is built."""
-    root = tmp_path / "rust"
-    for name, text in RUST_FILES.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text, encoding="utf-8")
-    monkeypatch.setenv("CARGO_TARGET_DIR", str(root / "target"))
-    lock = ["cargo", "generate-lockfile", "--offline", "--quiet"]
-    subprocess.run(lock, cwd=root, check=True)
-    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-    log_dir = tmp_path / "log"
-    log_dir.mkdir()
-    return steps.Context(root, "full", {"rust"}, [], log_dir)
 
 
 def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Context) -> None:

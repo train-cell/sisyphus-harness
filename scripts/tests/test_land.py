@@ -50,6 +50,9 @@ report = {
     | {"demo": {"status": "not-applicable"}},
     "tests": {"a.py::x": "passed", "a.py::y": "passed"},
 }
+if mode == "twice":
+    look = {"step": "fake", "file": "a.py", "tests": ["a.py::x"], "passed": True}
+    report["second_look"] = [look]
 target = root / f".cache/check/last-{report['mode']}.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(report))
@@ -135,6 +138,13 @@ def test_a_reviewed_chunk_lands_with_real_numbers(project: Path) -> None:
     assert "1 step passed, 1 not applicable, 2 tests passed" in ledger
     assert "Last words." in (project / "docs/HANDOFF.md").read_text(encoding="utf-8")
     assert not (project / ".cache/land.lock").exists()
+
+
+def test_the_evidence_names_a_test_that_needed_a_second_look(project: Path) -> None:
+    done = land(project, FAKE_CHECK="twice")
+    assert done.returncode == 0, done.stdout + done.stderr
+    ledger = (project / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    assert "2 tests passed; passed at a second look: a.py::x |" in ledger
 
 
 @pytest.mark.parametrize(
@@ -363,11 +373,14 @@ def test_a_gate_lands_with_its_tests_run_without_a_network(last_gate: Path) -> N
     refused = land(last_gate, "gate-M0", FAKE_CHECK="network-fail")
     assert refused.returncode != 0 and "without a network failed" in refused.stderr
     assert git(last_gate, "rev-parse", "main") == before
-    done = land(last_gate, "gate-M0")
+    done = land(last_gate, "gate-M0", FAKE_CHECK="twice")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Status: done" in (last_gate / "docs/trace/gate-M0.md").read_text(encoding="utf-8")
     # The gate still passes on main, where the evidence was committed after the check.
-    assert gate.gate_report(last_gate, "M0")[1] == []
+    lines, still_open = gate.gate_report(last_gate, "M0")
+    assert still_open == []
+    # Once for the full check and once for the run without a network.
+    assert lines.count("passed at a second look: a.py::x") == 2
 
 
 @pytest.fixture
