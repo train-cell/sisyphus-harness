@@ -246,6 +246,32 @@ describe("the voice of the owner, from the gateway command", () => {
 });
 
 describe("the memory of the owner, from the gateway command", () => {
+  it("a note that is refused is named by its code only: its words are in no line of the gateway and in no reply", async () => {
+    // The mark stands in the title and in the text of the note. A refusal of the program may name the note; the gateway may not print it.
+    const MARK = "ZQ-MARK-5520";
+    await setWhatsApp(shop.at.owner, true);
+    const remember = await startFakeChannel();
+    try {
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: remember.url,
+        ...NUMBERS,
+      });
+      await gateway.first;
+      remember.push(from(`/remember ${MARK} #noai la tajna sxedia`));
+      await expect
+        .poll(() => remember.arrived().some((message) => message.text.includes("not kept")), {
+          timeout: 60_000,
+        })
+        .toBe(true);
+      await gateway.stop();
+      expect(gateway.said()).not.toContain(MARK);
+      expect(remember.arrived().some((message) => message.text.includes(MARK))).toBe(false);
+    } finally {
+      await remember.close();
+    }
+  });
+
   it("the memory program is connected: /recall is answered by the memory itself, not by 'not built yet'", async () => {
     await setWhatsApp(shop.at.owner, true);
     const recall = await startFakeChannel();

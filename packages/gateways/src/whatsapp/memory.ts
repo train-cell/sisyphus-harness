@@ -52,8 +52,9 @@ export function memoryPortOf(client: MemoryClient): MemoryPort {
       return await client.ask(op, members);
     } catch (error) {
       const code = (error as { code?: unknown }).code;
+      // The program's own message may name a note or a file, so the channel keeps only the code and says what it means itself.
       if (error instanceof Error && typeof code === "string")
-        throw new GatewayError(code, error.message);
+        throw new GatewayError(code, `the memory program refused the request (${code})`);
       throw error;
     }
   };

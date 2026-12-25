@@ -158,6 +158,20 @@ describe("memory", () => {
     expect(await phone.waiting("harness")).toEqual([]);
   });
 
+  it("a refusal of the program keeps its code, and its message names neither the title nor the words of the program", async () => {
+    // The title has a mark. The program's own message for #noai must not reach the gateway, so the port writes its own sentence.
+    const MARK = "ZQ-MARK-5520";
+    const failure = await phone.remember("harness", `${MARK} #noai`, "#noai το μυστικό μου").then(
+      () => undefined,
+      (problem: unknown) => problem,
+    );
+    expect(failure).toMatchObject({ code: "ERR_NOTE_HIDDEN" });
+    const message = (failure as Error).message;
+    expect(message).not.toContain(MARK);
+    expect(message).not.toContain("the text says");
+    expect(message).toContain("ERR_NOTE_HIDDEN");
+  });
+
   it("the phone's program cannot confirm a note: only the program that a person sits in front of can", async () => {
     await phone.remember("harness", PUBLIC_TITLE, "Η θύρα του API είναι 8443.");
     const [waiting] = await phone.waiting("harness");
