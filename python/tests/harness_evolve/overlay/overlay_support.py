@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import base64
+import json
 import os
 import subprocess
 import sys
@@ -21,6 +23,7 @@ from tests.harness_evolve.core.core_bench import CoreBench, small_checkout
 What = str | bytes | tuple[str, str] | None
 REFUSED = "refused"
 REPO = Path(__file__).resolve().parents[4]
+DRIVER = REPO / "packages/cli/test/tui/support/pseudo-terminal.py"
 
 
 def program(text: str) -> tuple[str, str]:
@@ -160,3 +163,35 @@ def ran(bench: CoreBench, *words: str, language: str) -> subprocess.CompletedPro
     return subprocess.run(
         program, cwd=bench.folder, env=env, capture_output=True, text=True, check=False
     )
+
+
+def at_terminal(
+    bench: CoreBench, words: tuple[str, ...], *answers: tuple[str, str]
+) -> tuple[int, str]:
+    """A person at a real pseudo terminal, who answers each question when it stands there."""
+    root = bench.checkout.root
+    program = [str(root / ".venv/bin/node"), str(root / "packages/cli/src/bin.ts")]
+    env = {name: value for name, value in os.environ.items() if name != "CI"}
+    env |= {"APP_HOME": str(bench.desk.home), "LANG": "el_GR.UTF-8", "LC_ALL": "", "TERM": "xterm"}
+    env["NO_COLOR"] = "1"
+    with subprocess.Popen(
+        [sys.executable, str(DRIVER), "200", "50", *program, *words],
+        cwd=bench.folder,
+        env=env,
+        stdin=subprocess.PIPE,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+    ) as driver:
+        assert driver.stdin is not None and driver.stdout is not None and driver.stderr is not None
+        said = b""
+        for question, answer in answers:
+            while question.encode() not in said:
+                piece = os.read(driver.stdout.fileno(), 65536)
+                assert piece, said.decode("utf-8", "replace")
+                said += piece
+            typed_in = base64.b64encode(f"{answer}\r".encode()).decode()
+            driver.stdin.write(json.dumps({"type": typed_in}).encode() + b"\n")
+            driver.stdin.flush()
+        said += driver.stdout.read()
+        ended = json.loads(driver.stderr.read().decode().strip().splitlines()[-1])
+    return int(ended["code"]), " ".join(said.decode("utf-8", "replace").split())

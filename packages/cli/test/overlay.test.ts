@@ -44,7 +44,7 @@ describe("the overlay in both languages", () => {
 
   it("uses no code that has no sentence", () => {
     const known = new Set([...codesIn(ofRefusals), ...codesIn(ofNotes)].map(({ code }) => code));
-    const used = readdirSync(FOLDER)
+    const used = readdirSync(FOLDER, { recursive: true, encoding: "utf8" })
       .filter((name) => name.endsWith(".py"))
       .flatMap((name) => [
         ...readFileSync(join(FOLDER, name), "utf8").matchAll(
@@ -52,7 +52,7 @@ describe("the overlay in both languages", () => {
         ),
       ])
       .map(([, code = ""]) => code);
-    expect(new Set(used).size).toBeGreaterThan(25);
+    expect(new Set(used).size).toBeGreaterThan(36);
     expect(used.filter((code) => !known.has(code))).toEqual([]);
   });
 

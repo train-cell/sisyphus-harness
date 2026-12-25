@@ -52,7 +52,14 @@ END
 echo "1 step failed"
 exit 1
 """
-WAITS = "touch ../waits\nwhile [ ! -e ../go ]; do sleep 0.1; done\n"
+# It ends by itself, also when the whole run of the tests was stopped.
+WAITS = """touch ../waits
+for _ in $(seq 3000); do
+  [ -e ../go ] && exit 0
+  sleep 0.1
+done
+exit 1
+"""
 TEXT = "docs/κείμενο.md"
 LINES = "".join(f"γραμμή {number}\n" for number in range(1, 13))
 

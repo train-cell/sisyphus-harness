@@ -4,22 +4,23 @@ understand it, and nothing of theirs may stand on the screen."""
 
 from __future__ import annotations
 
-import base64
 import json
-import os
-import subprocess
-import sys
 from collections.abc import Iterator
 
 import pytest
 from tests.harness_evolve.core.core_bench import CoreBench, a_core_bench
-from tests.harness_evolve.overlay.overlay_support import REPO, Repo, an_installation, ran, typed
+from tests.harness_evolve.overlay.overlay_support import (
+    Repo,
+    an_installation,
+    at_terminal,
+    ran,
+    typed,
+)
 from tests.harness_protocol.client_support import keep_secrets
 
 GREEK, ENGLISH = "el_GR.UTF-8", "en_US.UTF-8"
 NAME, MAIL = "Γιάννης Παπαδόπουλος", "giannis@" + "acme-labs.gr"
 SIGN = ("--name", "A. Contributor", "--mail", "contributor@example.org")
-DRIVER = REPO / "packages/cli/test/tui/support/pseudo-terminal.py"
 
 
 @pytest.fixture(scope="module")
@@ -113,9 +114,9 @@ def test_a_wish_that_cannot_be_done_leaves_no_folder(
 
 def test_at_a_terminal_it_asks_for_the_name_and_the_address(bench: CoreBench) -> None:
     folder = bench.folder / "ρωτά"
-    code, said = _at_terminal(
+    code, said = at_terminal(
         bench,
-        ("--all", "--to", folder.name),
+        ("overlay", "export", "--all", "--to", folder.name),
         ("Με ποιο όνομα", "A. Contributor"),
         ("Με ποια διεύθυνση", "contributor@example.org"),
     )
@@ -125,7 +126,9 @@ def test_at_a_terminal_it_asks_for_the_name_and_the_address(bench: CoreBench) ->
     head = (folder / "0001.patch").read_text(encoding="utf-8")
     assert 'From: "A. Contributor" <contributor@example.org>\n' in head
     # Without an answer nothing leaves.
-    code, said = _at_terminal(bench, ("--all", "--to", "κενό"), ("Με ποιο όνομα", ""))
+    code, said = at_terminal(
+        bench, ("overlay", "export", "--all", "--to", "κενό"), ("Με ποιο όνομα", "")
+    )
     assert (code, (bench.folder / "κενό").exists()) == (2, False), said
 
 
@@ -188,35 +191,3 @@ def test_what_may_not_leave_is_named_with_its_place_and_the_way_on(bench: CoreBe
     finally:
         listed.unlink(missing_ok=True)
         repo.git.ask("reset", "-q", "--hard", before)
-
-
-def _at_terminal(
-    bench: CoreBench, words: tuple[str, ...], *answers: tuple[str, str]
-) -> tuple[int, str]:
-    """A person at a real pseudo terminal, who answers each question when it stands there."""
-    root = bench.checkout.root
-    program = [str(root / ".venv/bin/node"), str(root / "packages/cli/src/bin.ts")]
-    env = {name: value for name, value in os.environ.items() if name != "CI"}
-    env |= {"APP_HOME": str(bench.desk.home), "LANG": GREEK, "LC_ALL": "", "TERM": "xterm"}
-    env["NO_COLOR"] = "1"
-    with subprocess.Popen(
-        [sys.executable, str(DRIVER), "200", "50", *program, "overlay", "export", *words],
-        cwd=bench.folder,
-        env=env,
-        stdin=subprocess.PIPE,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.PIPE,
-    ) as driver:
-        assert driver.stdin is not None and driver.stdout is not None and driver.stderr is not None
-        said = b""
-        for question, answer in answers:
-            while question.encode() not in said:
-                piece = os.read(driver.stdout.fileno(), 65536)
-                assert piece, said.decode("utf-8", "replace")
-                said += piece
-            typed_in = base64.b64encode(f"{answer}\r".encode()).decode()
-            driver.stdin.write(json.dumps({"type": typed_in}).encode() + b"\n")
-            driver.stdin.flush()
-        said += driver.stdout.read()
-        ended = json.loads(driver.stderr.read().decode().strip().splitlines()[-1])
-    return int(ended["code"]), " ".join(said.decode("utf-8", "replace").split())
