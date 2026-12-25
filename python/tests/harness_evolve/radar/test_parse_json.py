@@ -3,6 +3,8 @@ known."""
 
 from __future__ import annotations
 
+import json
+
 import pytest
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.radar.parse_json import parse_json
@@ -61,3 +63,29 @@ def test_a_link_that_nobody_can_read_leaves_the_item_without_a_source() -> None:
     body = b'{"releases": [{"version": "1.0.0", "title": "a tool", "url": "https://[x"}]}'
     [item] = parse_json(body, BASE).items
     assert item.link is None
+
+
+def test_the_launch_of_a_model_keeps_its_place_in_the_list() -> None:
+    """Such a release has a `link` to an article too, and the news of a model is the largest."""
+    launch = {
+        "product": "hub",
+        "version": "2.44.0",
+        "date": "2026-12-25",
+        "summary": "A new model",
+        "description": "The agent works with a new model",
+        "isModelLaunch": True,
+        "surfaces": ["app", "cli"],
+        "link": "https://another.example/blog/new-model",
+        "url": "/docs/changelog/?tab=app#rel-hub-2.44.0",
+    }
+    body = json.dumps({"releases": [launch]}).encode()
+    (item,) = parse_json(body, f"{BASE}/api/releases.json").items
+    assert item.link == f"{BASE}/docs/changelog/?tab=app#rel-hub-2.44.0"
+    assert item.body == "A new model\nThe agent works with a new model"
+
+
+def test_a_sign_that_is_none_is_shown_as_such() -> None:
+    """Half of a pair cannot be written in UTF-8, so nobody could keep a card with it."""
+    row = r'{"version": "1.0.0", "title": "a \ud800 tool", "body": "\udfffb", "url": "/r"}'
+    (item,) = parse_json(f'{{"releases": [{row}]}}'.encode(), BASE).items
+    assert (item.title, item.body) == ("a \ufffd tool", "\ufffdb")

@@ -2,7 +2,8 @@
 //! for new parts. Both are off until a whole, private file says `true` (plan Appendix B).
 //!
 //! The file is read again at each question, so a person can stop everything with an editor or by deleting it. Going back to an
-//! older version and archiving an organ make the harness smaller or older, so they do not ask here.
+//! older version makes the harness older, so it does not ask here. The harness asks before it puts a part away by itself, and
+//! its owner does not have to.
 
 use crate::error::{Code, GuardError, Result};
 use crate::file::{Fault, Settings};

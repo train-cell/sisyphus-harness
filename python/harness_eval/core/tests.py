@@ -19,7 +19,7 @@ from harness_eval.core.wall import Said, Wall
 
 PASSED, SAYS_NO, BROKEN, LEFT_OUT = "passed", "says no", "broken", "left out"
 SCRIPT, PYTHON, RUST = "typescript", "python", "rust"
-# Where the programs of the tests look for them (`vitest.config.ts`, `pyproject.toml`).
+# Where the programs of the tests look for them (`vitest.config.cts`, `pyproject.toml`).
 FILES: Final = {
     SCRIPT: re.compile(r"packages/[^/]+/test/(?:.*/)?[^/]+\.test\.ts"),
     PYTHON: re.compile(r"(?:python|scripts)/tests/(?:.*/)?test_[^/]*\.py"),

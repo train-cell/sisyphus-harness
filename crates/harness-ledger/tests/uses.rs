@@ -7,9 +7,9 @@ use common::desk::{Desk, TALK};
 use common::{receipt, runs::key};
 use harness_ledger::flags::{self, FlagSetting};
 use harness_ledger::lists;
-use harness_ledger::runs::{self, FinishRun};
+use harness_ledger::runs::{self, CancelRun, EventDraft, FinishRun, RunEventRequest};
 use harness_ledger::used::{Used, UsedFlag, UsedPart, UsedParts};
-use harness_protocol::contracts_generated::run_generated::{RunState, Surface};
+use harness_protocol::contracts_generated::run_generated::{RunEventType, RunState, Surface};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::decode::decode;
 use serde_json::{Value, json};
@@ -342,4 +342,78 @@ fn a_wrong_word_about_the_use_is_refused_and_the_run_can_still_end() {
         end(&desk, "run-a", Some(&strange)).unwrap(),
         RunState::Succeeded
     );
+}
+
+#[test]
+fn only_the_end_of_a_run_says_what_it_used() {
+    let desk = Desk::new();
+    desk.begin("run-a", TALK, "Διόρθωσε το test", None);
+    let request = RunEventRequest {
+        key: None,
+        run_id: "run-a".into(),
+        lease_epoch: 0,
+        draft: EventDraft {
+            event_type: RunEventType::Status,
+            payload: json!({"phase": "used", "used": used("small", &[], &[("skill.a", Some(5))])}),
+            handle: None,
+            correlation_id: None,
+        },
+        next_state: None,
+        state_reason: None,
+        effects: vec![],
+    };
+    // Its worker says it too early, and then a person stops the run. A stopped run says nothing.
+    let early = runs::append_event(desk.ledger(), &request);
+    let stop = CancelRun {
+        key: key("stop"),
+        run_id: "run-a".into(),
+        reason: "user_cancelled".into(),
+        note: None,
+    };
+    runs::cancel(desk.ledger(), &stop).unwrap();
+    assert_eq!(desk.only().used, None);
+    assert_eq!(early.unwrap_err().code(), "ERR_CONTRACT_RULE");
+}
+
+#[test]
+fn what_a_clock_that_was_ahead_has_dated_is_not_of_the_last_thirty_days() {
+    let desk = Desk::new();
+    on(&desk, REPAIR, "*");
+    let said = used("small", &[(REPAIR, 2)], &[]);
+    desk.clock().advance(400 * DAY_MS);
+    finished(&desk, "run-a", TALK, None, &said);
+    assert_eq!(times(&desk, REPAIR, "*"), 2);
+    desk.clock().advance(-400 * DAY_MS);
+    assert_eq!(times(&desk, REPAIR, "*"), 0);
+    finished(&desk, "run-b", TALK, None, &said);
+    assert_eq!(times(&desk, REPAIR, "*"), 2);
+}
+
+#[test]
+fn a_count_that_does_not_read_takes_no_flag_away() {
+    let desk = Desk::new();
+    on(&desk, REPAIR, "*");
+    on(&desk, SKILLS, "*");
+    let said = used("small", &[(REPAIR, 2), (SKILLS, 3)], &[]);
+    finished(&desk, "run-a", TALK, None, &said);
+    for damage in ["'δύο'", "x'00ff'", "2.5", "9e18"] {
+        let connection = rusqlite::Connection::open(desk.file()).unwrap();
+        connection
+            .execute_batch(&format!(
+                "PRAGMA ignore_check_constraints = ON;
+                 UPDATE flag_uses SET times = {damage} WHERE flag_id = '{REPAIR}';
+                 INSERT INTO flag_uses SELECT flag_id, 'large', day, times FROM flag_uses WHERE flag_id = '{REPAIR}'
+                 ON CONFLICT DO UPDATE SET times = excluded.times;"
+            ))
+            .unwrap();
+        let listed = lists::flags(desk.ledger(), 10, None);
+        assert_eq!(
+            listed.map(|page| page.items.len()).ok(),
+            Some(2),
+            "{damage}"
+        );
+        let known = flags::get(desk.ledger(), REPAIR, "*").unwrap();
+        assert!(known.times_fired_30d >= 0, "{damage}");
+        assert_eq!(times(&desk, SKILLS, "*"), 3, "{damage}");
+    }
 }

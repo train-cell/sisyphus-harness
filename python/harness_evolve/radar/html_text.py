@@ -12,7 +12,12 @@ from typing import Final
 
 from harness_evolve.radar.limits import MAX_TEXT_CHARS
 
-_BREAKS: Final = frozenset({"p", "br", "li", "div", "h1", "h2", "h3", "h4", "tr"})
+# Each of them begins a line, and what comes after it begins another one.
+_BREAKS: Final = frozenset(
+    {"p", "br", "hr", "div", "section", "article", "details", "summary", "blockquote", "pre"}
+    | {"h1", "h2", "h3", "h4", "h5", "h6", "ul", "ol", "li", "dl", "dt", "dd"}
+    | {"table", "tr", "th", "td"}
+)
 _BEGINS: Final = re.compile(r"<(script|style)\b[^>]{0,500}>", re.I)
 _ENDS: Final = {name: re.compile(rf"</{name}[ \t]{{0,10}}>", re.I) for name in ("script", "style")}
 
@@ -23,7 +28,13 @@ class _Text(HTMLParser):
         self._parts: list[str] = []
 
     def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
-        if tag in _BREAKS:
+        self._new_line(tag)
+
+    def handle_endtag(self, tag: str) -> None:
+        self._new_line(tag)
+
+    def _new_line(self, tag: str) -> None:
+        if tag in _BREAKS and self._parts and not self._parts[-1].endswith("\n"):
             self._parts.append("\n")
 
     def handle_data(self, data: str) -> None:

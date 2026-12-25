@@ -5,7 +5,6 @@ export { REFUSALS, type RefusalCode } from "./checks/codes.ts";
 export { type Clock, systemClock } from "./clock.ts";
 export { RuntimeError } from "./errors.ts";
 export {
-  defaultRows,
   type FeatureFlag,
   FlagSet,
   RUNTIME_FLAGS,
@@ -36,7 +35,6 @@ export { textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,
-  learningFlagRows,
   learningIsOn,
 } from "./learning/flags.ts";
 export type { Redact } from "./learning/guard.ts";
@@ -121,7 +119,7 @@ export {
 export type { Draft } from "./record/draft.ts";
 export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
 export type { RecordedEvent } from "./record/events.ts";
-export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { RECORD_FLAG, screenMayBeRecorded } from "./record/flags.ts";
 export { macRecorder } from "./record/mac-recorder.ts";
 export {
   MemoryFinder,

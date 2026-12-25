@@ -40,8 +40,6 @@ export {
   type Cooked,
   cook,
   type Recipe,
-  type RecipeRecord,
-  retiresBecause,
 } from "./recipes/recipe.ts";
 export {
   type Candidate,

@@ -6,6 +6,7 @@ test suites."""
 
 from __future__ import annotations
 
+import atexit
 import hashlib
 import json
 import os
@@ -19,6 +20,7 @@ import threading
 import time
 from collections import Counter
 from collections.abc import Callable
+from functools import cache
 from pathlib import Path
 from typing import Final
 
@@ -129,9 +131,35 @@ def passphrase_of(home: Path) -> Path:
     return home.with_name(f"{home.name}-machine") / "passphrase"
 
 
-def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes]:
+@cache
+def sealed_kernel() -> Path:
+    """The kernel in a small checkout whose Ring 0 is sealed, as only the owner may seal a real one.
+    There, and nowhere else, the owner can turn automatic changes on. The checkout is the one of
+    the Rust tests (crates/harness-guards/tests/common/checkout.rs), and it goes with this program.
+    """
+    folder = tempfile.TemporaryDirectory(prefix="hk-sealed-")
+    atexit.register(folder.cleanup)
+    root = Path(folder.name).resolve()
+    sealed = {
+        "Cargo.lock": b"version = 4\n",
+        "crates/harness-kernel/src/main.rs": b"fn main() {}\n",
+        "policy/ring0.toml": (REPO_ROOT / "policy/ring0.toml").read_bytes(),
+    }
+    lines = [f"{hashlib.sha256(text).hexdigest()}  {name}\n" for name, text in sealed.items()]
+    for name, text in {**sealed, "policy/RING0.sha256": "".join(lines).encode()}.items():
+        (root / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / name).write_bytes(text)
+    program = root / "target/debug/harness-kernel"
+    program.parent.mkdir(parents=True)
+    shutil.copy2(kernel_binary(), program)
+    return program
+
+
+def start_kernel(
+    home: Path, fault: str | None = None, program: Path | None = None
+) -> subprocess.Popen[bytes]:
     """Starts the kernel and waits until its socket accepts connections. `fault` is a HARNESS_FAULT
-    value.
+    value, and `program` is another copy of the kernel than the one of this checkout.
 
     The kernel runs with `--stop-when-stdin-closes`, and its standard input is a pipe that this
     program holds (the returned process owns it). The kernel stops when the pipe closes, which
@@ -145,7 +173,8 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
     vault = ["--secret-store", "vault", "--vault-passphrase-file", str(passphrase)]
     child = subprocess.Popen(
         [
-            *(str(kernel_binary()), "--app-home", str(home), "--stop-when-stdin-closes"),
+            *(str(program or kernel_binary()), "--app-home", str(home)),
+            "--stop-when-stdin-closes",
             *(vault if passphrase.exists() else ()),
         ],
         env=env,

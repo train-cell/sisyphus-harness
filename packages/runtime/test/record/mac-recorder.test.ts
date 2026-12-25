@@ -9,10 +9,11 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import type { RecordedEvent } from "../../src/record/events.ts";
-import { recordFlagRows } from "../../src/record/flags.ts";
+import { RECORD_FLAG } from "../../src/record/flags.ts";
 import { macRecorder, SCREEN_PROGRAM } from "../../src/record/mac-recorder.ts";
 import { ProgramRecorder, type Start, startProgram } from "../../src/record/program-recorder.ts";
 import type { RecordingOrder } from "../../src/record/recorder.ts";
+import { switchRow } from "../support/flag-row.ts";
 import type { Script } from "./stand-in/recorder.ts";
 import { click, END, events, inApp } from "./support.ts";
 
@@ -23,12 +24,7 @@ const never = new AbortController().signal;
 
 let folder: string;
 let children: ChildProcess[];
-const rows = (value: boolean, model_id = "*") =>
-  recordFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
-    ...row,
-    model_id,
-    value: { kind: "switch", value } as const,
-  }));
+const rows = (value: boolean, model_id = "*") => [switchRow(RECORD_FLAG.flag_id, value, model_id)];
 const ON = rows(true);
 
 beforeEach(() => {
@@ -73,7 +69,6 @@ const nobody: Start = (program) => {
 describe("the real recorder", () => {
   it.each([
     ["nobody has set a switch", []],
-    ["the switch has its first value", recordFlagRows("2026-03-02T10:00:00.000Z")],
     ["the switch is off", rows(false)],
     ["the switch is on for one model only", rows(true, "some-model")],
     ["another switch is on", ON.map((row) => ({ ...row, flag_id: "voice.hear" }))],
@@ -85,12 +80,6 @@ describe("the real recorder", () => {
   it("starts no program on another system, also with the switch on", async () => {
     const recorder = macRecorder(ON, { start: nobody, platform: "linux" });
     await expect(heard(recorder.record(ORDER, never))).rejects.toEqual(code("ERR_RECORD_PLATFORM"));
-  });
-
-  it("is off in every row that a first start writes", () => {
-    expect(recordFlagRows("2026-03-02T10:00:00.000Z")).toMatchObject([
-      { flag_id: "record.screen", value: { value: false }, default_value: { value: false } },
-    ]);
   });
 
   it("would start this one program, and tells the list of processes nothing about the workflow", async () => {

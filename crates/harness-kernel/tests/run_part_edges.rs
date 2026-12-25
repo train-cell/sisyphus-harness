@@ -11,6 +11,7 @@ use common::machine::{ok, refused};
 use common::parts::{
     LONG, METHOD, PART, READS, RUNS, Run, files, in_use, lab, places, staged, trying, until,
 };
+use common::work::until_lost;
 use harness_protocol::reader::parse_strict;
 use serde_json::{Value, json};
 use std::fs;
@@ -133,6 +134,34 @@ fn a_run_that_is_cancelled_takes_its_part_with_it() {
     assert_eq!((at_work(&place), places(&lab)), (0, 0));
     let told = lab.system.call(METHOD, ask);
     assert!(told["error"].is_object(), "{told}");
+}
+
+/// The next worker gets its token when nothing of the last one works any more. The conversation goes on with the version that it has.
+#[test]
+fn a_run_that_changes_hands_takes_its_part_with_it_and_the_next_worker_can_ask() {
+    let mut lab = lab();
+    let sha256 = in_use(&mut lab, "grow-1", &files("ένα", &[RUNS]));
+    let mut run = Run::new(&mut lab, "run-1");
+    let mut asking = lab.home.system();
+    asking.wait_up_to(LONG);
+    let mut ask = run.ask(&sha256, "wait", json!({}));
+    ask["wall_ms"] = json!(120_000);
+    let line = json!({"jsonrpc": "2.0", "id": "waits", "method": METHOD, "params": ask.clone()});
+    asking.send_raw(&line.to_string());
+    until(|| places(&lab) == 1);
+    let place = place_of(&lab);
+    until(|| at_work(&place) > 0);
+    let begun = Instant::now();
+    let take = json!({"command_id": "take-1", "run_id": "run-1"});
+    let taken = until_lost(|| lab.system.call("run.take_over", take.clone()));
+    assert_eq!((at_work(&place), places(&lab)), (0, 0));
+    assert!(begun.elapsed() < LONG / 2);
+    let told = asking.next_answer();
+    assert_eq!(told["result"]["answer"], Value::Null, "{told}");
+    assert_eq!(refused(&mut lab.system, METHOD, ask), "ERR_STALE_LEASE");
+    run.lease = taken["result"]["run"]["lease_epoch"].as_i64().unwrap();
+    let said = run.answer(&mut lab.system, &sha256, "which", json!({}));
+    assert_eq!(said, json!("ένα"));
 }
 
 #[test]

@@ -141,7 +141,6 @@ impl Savings {
             };
             let place = self.all.len();
             for part in used::at_work_in(connection, &run_id)? {
-                let part = part.to_ascii_lowercase();
                 if parts.contains(&part) {
                     self.tasks.entry(part).or_default().push(place);
                 }

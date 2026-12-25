@@ -248,6 +248,8 @@ mod tests {
             ".venv/lib/python3.12/site-packages/zz.pth",
             ".cache/target/debug/harness-kernel",
             ".cache/target/release/Harness-Kernel",
+            "bin/harness-kernel",
+            "target/release/harness-kernel",
             // The kit that the kernel starts, with what it loads.
             "packages/organ-sdk/src/judge.ts",
             "node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js",
@@ -264,6 +266,7 @@ mod tests {
             "docs/σημειώσεις.md",
             "policyx/a",
             ".cache/target/debug/harness-code",
+            ".cache/own-target/debug/harness-kernel",
             ".cache/target/debug/deps/a.o",
             ".cache/scratch/a.txt",
             "packages/hooks/src/runner.ts",
