@@ -1,0 +1,134 @@
+use desktop_core::program::{ENV_NAME, ProgramError, Sources, resolve};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::{Path, PathBuf};
+
+fn file(dir: &Path, name: &str, mode: u32) -> PathBuf {
+    let path = dir.join(name);
+    fs::write(&path, "#!/bin/sh\n").expect("a test file");
+    fs::set_permissions(&path, fs::Permissions::from_mode(mode)).expect("its mode");
+    path
+}
+
+fn home_with_program(root: &Path) -> PathBuf {
+    let home = root.join("home");
+    let bin = home.join("program/current/bin");
+    fs::create_dir_all(&bin).expect("the install folder");
+    file(&bin, "sisyphus", 0o755);
+    home
+}
+
+#[test]
+fn the_environment_word_is_named_after_the_brand() {
+    assert_eq!(
+        ENV_NAME,
+        format!("{}_PROGRAM", harness_protocol::brand::NAME.to_uppercase())
+    );
+}
+
+#[test]
+fn the_environment_word_wins_when_it_names_an_executable_file() {
+    let root = tempfile::tempdir().expect("a folder");
+    let program = file(root.path(), "given", 0o755);
+    let sources = Sources {
+        env: Some(program.clone().into_os_string()),
+        bundle_json: None,
+        app_home: None,
+    };
+    assert_eq!(resolve(&sources), Ok(program));
+}
+
+#[test]
+fn an_environment_word_that_is_not_a_usable_program_is_refused_and_never_falls_back() {
+    let root = tempfile::tempdir().expect("a folder");
+    let home = home_with_program(root.path());
+    let plain = file(root.path(), "plain", 0o644);
+    let folder = root.path().join("folder");
+    fs::create_dir(&folder).expect("a folder");
+    let hostile = [
+        "bin/sisyphus".to_string(),
+        root.path().join("missing").display().to_string(),
+        folder.display().to_string(),
+        plain.display().to_string(),
+        String::new(),
+    ];
+    for value in hostile {
+        let sources = Sources {
+            env: Some(value.clone().into()),
+            bundle_json: None,
+            app_home: Some(home.clone()),
+        };
+        assert!(
+            matches!(resolve(&sources), Err(ProgramError::EnvUnusable(_))),
+            "accepted {value:?}"
+        );
+    }
+}
+
+#[test]
+fn the_package_file_names_the_program_when_no_environment_word_is_set() {
+    let root = tempfile::tempdir().expect("a folder");
+    let program = file(root.path(), "packaged", 0o755);
+    let json = root.path().join("program.json");
+    fs::write(&json, format!(r#"{{"program":"{}"}}"#, program.display()))
+        .expect("the package file");
+    let sources = Sources {
+        env: None,
+        bundle_json: Some(json),
+        app_home: None,
+    };
+    assert_eq!(resolve(&sources), Ok(program));
+}
+
+#[test]
+fn a_broken_package_file_is_refused() {
+    let root = tempfile::tempdir().expect("a folder");
+    let program = file(root.path(), "packaged", 0o755);
+    let hostile = [
+        "not json".to_string(),
+        r#"["x"]"#.to_string(),
+        r#"{"program":"relative/sisyphus"}"#.to_string(),
+        format!(r#"{{"program":"{}","extra":1}}"#, program.display()),
+        r#"{"program":5}"#.to_string(),
+        r#"{"program":"/does/not/exist"}"#.to_string(),
+    ];
+    for (index, text) in hostile.iter().enumerate() {
+        let json = root.path().join(format!("program-{index}.json"));
+        fs::write(&json, text).expect("the package file");
+        let sources = Sources {
+            env: None,
+            bundle_json: Some(json),
+            app_home: None,
+        };
+        assert!(
+            matches!(resolve(&sources), Err(ProgramError::BundleUnusable(_))),
+            "accepted {text:?}"
+        );
+    }
+}
+
+#[test]
+fn the_install_place_of_the_home_is_used_when_nothing_else_names_a_program() {
+    let root = tempfile::tempdir().expect("a folder");
+    let home = home_with_program(root.path());
+    let sources = Sources {
+        env: None,
+        bundle_json: None,
+        app_home: Some(home.clone()),
+    };
+    assert_eq!(
+        resolve(&sources),
+        Ok(home.join("program/current/bin/sisyphus"))
+    );
+}
+
+#[test]
+fn nothing_found_is_said_as_nothing_found() {
+    let root = tempfile::tempdir().expect("a folder");
+    let sources = Sources {
+        env: None,
+        bundle_json: None,
+        app_home: Some(root.path().join("empty")),
+    };
+    assert_eq!(resolve(&sources), Err(ProgramError::NoneFound));
+}
