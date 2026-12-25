@@ -12,6 +12,8 @@
     "@earendil-works/pi-tui": "1.11.0",
     "@harness/bff": "workspace:*",
     "@harness/context": "workspace:*",
+    "@harness/cron": "workspace:*",
+    "@harness/gateways": "workspace:*",
     "@harness/hooks": "workspace:*",
     "@harness/importers": "workspace:*",
     "@harness/mcp": "workspace:*",

@@ -109,7 +109,9 @@ Quiet hours and the policy for missed moments do not stand against such a run. I
 waits for them as long as it takes. The schedule stays as it is. When a planned moment is due anyway, its run is the one that was asked for,
 so one yes never gives two runs.
 
-An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours.
+An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours. Whoever tells of something
+that could be told twice gives a key with it, `service.emit("calendar_changed", "message-1")`: the same key starts each job once, also after a
+stop in between. The webhooks of the gateway do so ([GATEWAYS.md](GATEWAYS.md)).
 
 ## Missed moments
 

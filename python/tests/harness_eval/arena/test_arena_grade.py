@@ -338,8 +338,9 @@ def test_kept_attempts_are_graded_again_without_running_the_arm(tmp_path: Path) 
 
 def test_a_second_grading_that_is_killed_leaves_no_grader(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    # The same work is judged twice and sees nothing outside of its wall but the clock.
-    ready = time.time() + 15
+    # The same work is judged twice and sees nothing outside of its wall but the clock. The first
+    # grader still has to be there when the second begins, and a busy computer needs long for that.
+    ready = time.time() + 45
     slow = f"import time\ntime.sleep(max(0, {ready} - time.time()))\n{SOLVED}"
     ungraded(bench, arm("good", READ + f"pathlib.Path({CODE_FILE!r}).write_text({slow!r})\n"))
     paths = ["--suite", str(bench.suite_dir), "--out", str(bench.out)]

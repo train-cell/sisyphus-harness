@@ -5,7 +5,7 @@ import type { TaskContract } from "@harness/runtime";
 import { type Given, numberOf } from "../arguments.ts";
 import { messageOf } from "../cause.ts";
 import type { Invocation } from "../command.ts";
-import { Interrupted, UsageError } from "../errors.ts";
+import { Interrupted, NotBegun, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { shortId } from "../runs.ts";
 import { planText } from "../show/plan.ts";
@@ -61,11 +61,26 @@ export async function goOn(
   if (!isDetached) return attend({ ...invocation, more }, job);
   const id = shortId({ run_id });
   const { interrupted } = io;
-  const started = interrupted.aborted ? null : await giveAway(job, kernel.appHome, { ...io.env });
-  if (started === null || interrupted.aborted) {
-    // Nobody at this terminal would see what it does, so it does nothing.
+  const cancel = async (): Promise<void> => {
     const owner = await kernel.owner();
     await owner.call("run.cancel", { command_id: randomUUID(), run_id });
+  };
+  let started: Awaited<ReturnType<typeof giveAway>> | null = null;
+  try {
+    if (!interrupted.aborted) started = await giveAway(job, kernel.appHome, { ...io.env });
+  } catch (error) {
+    // Nobody works on it, for example because the disk is full. Without this it would wait for ever.
+    const left = await cancel().then(
+      () => "The run is cancelled",
+      (one: unknown) =>
+        `The run is still open (${messageOf(one)}). Cancel it: ${BRAND.command} cancel ${id}`,
+    );
+    const why = `the program that works on the run ${id} could not begin: ${messageOf(error)}`;
+    throw new NotBegun(`${why}. ${left}`);
+  }
+  if (started === null || interrupted.aborted) {
+    // Nobody at this terminal would see what it does, so it does nothing.
+    await cancel();
     throw new Interrupted(`the run ${id} is cancelled, and nobody works on it`);
   }
   output.result({ run_id, session_id, log: started.log, ...more }, () =>
