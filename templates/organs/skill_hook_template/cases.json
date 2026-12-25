@@ -79,12 +79,20 @@
       "case_id": "p-1",
       "input": {
         "text": "Γράφε σύντομα και καθαρά."
+      },
+      "answer": {
+        "accepted": true,
+        "chars": 25
       }
     },
     {
       "case_id": "p-2",
       "input": {
         "text": "Write briefly and clearly."
+      },
+      "answer": {
+        "accepted": true,
+        "chars": 26
       }
     }
   ]
