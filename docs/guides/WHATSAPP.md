@@ -105,6 +105,8 @@ The owner puts the library there by hand. `gateway whatsapp setup` prints this c
 
 The time that the owner has to take a pairing code is `gateway whatsapp setup --wait SECONDS`, from 30 to 600, and 180 by default. A value outside that range is refused before anything starts.
 
+`gateway whatsapp setup` asks, after your yes, whether the code is shown here for the phone to scan (the QR code, drawn as text; a new code replaces the old one on the screen), or whether you type the phone number and the code for that number is shown. The code is drawn with black ink on white paper, so it reads the same in a dark terminal. A terminal narrower than the code is told so, with the columns that the code needs, and the phone number is offered instead; nothing is paired until you say so. The code is drawn by the QR package `qrcode-generator` (MIT, version 2.0.4, pinned in `packages/gateways/package.json`, with no install script).
+
 ## Not in this build (open or owner-side)
 
 - **Real connection and pairing.** The owner pairs the phone, in a separate process, with a cleaned environment. This layer never pairs a device.

@@ -43,6 +43,11 @@ export default function makeWASocket(config) {
   let cursor = -1;
 
   const deliver = (name, value) => {
+    // The library emits a new code as `connection.update` with the text in `qr` (lib/Socket/socket.js:1204).
+    if (name === "pair.qr") {
+      events.emit("connection.update", { qr: value.qr });
+      return;
+    }
     if (name === "pair.accepted") {
       creds.registered = true;
       creds.me = { id: value.id };

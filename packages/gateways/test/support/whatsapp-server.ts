@@ -113,6 +113,15 @@ export class StandInServer {
     this.#push("pair.accepted", { id: "15555550199:1@s.whatsapp.net" });
   }
 
+  /** Every code that the device has shown for the phone to scan, in order: the test gives each text. */
+  readonly qrs: string[] = [];
+
+  /** The device shows a code for the phone to scan, as the library does when its code changes: the text is the one the test gives. */
+  showQr(text: string): void {
+    this.qrs.push(text);
+    this.#push("pair.qr", { qr: text });
+  }
+
   #push(name: string, value: unknown): void {
     this.#head += 1;
     this.#events.push({ id: this.#head, name, value });

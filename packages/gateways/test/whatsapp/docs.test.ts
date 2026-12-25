@@ -61,6 +61,11 @@ describe("the guide", () => {
       expect(GUIDE).toContain(text);
   });
 
+  it("names the two ways to pair, the code for the phone to scan and the phone number, and what a narrow terminal does", () => {
+    for (const text of ["the QR code", "the phone number", "narrower than the code"])
+      expect(GUIDE).toContain(text);
+  });
+
   it("the guide names no environment variable that a person could use to load another file", () => {
     expect(GUIDE).not.toContain("APP_WHATSAPP_LIBRARY_MODULE");
     expect(GUIDE).not.toContain("APP_PAIRING_TIMEOUT_MS");

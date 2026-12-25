@@ -115,6 +115,14 @@ export const WORDS = {
     pair_question:
       "Pair your phone now? This starts a program of yours at this terminal, and then asks for the phone number.",
     pair_declined: "Nothing was paired.",
+    pair_question_qr:
+      "Show the code here, to scan with the phone? If not, you pair with the phone number.",
+    pair_qr_hint:
+      "Scan this code with WhatsApp on the phone (Linked devices, then Link a device). When the code changes, the new one takes its place here.",
+    pair_qr_narrow:
+      "The terminal is narrower than the code: the code needs {needed} columns and this terminal has {columns}. Make the window wider, or pair with the phone number instead. Nothing was paired.",
+    pair_narrow_offer:
+      "The terminal is too narrow for the code. Pair with the phone number instead?",
     pair_bad_phone:
       "A phone number is digits only, with its country code, for example 15555550101. Nothing was paired.",
     pair_ask_phone: "The phone number to pair, with its country code, digits only:",
@@ -279,6 +287,14 @@ export const WORDS = {
     pair_question:
       "Να συζευχθεί τώρα το τηλέφωνο; Ξεκινά ένα πρόγραμμα σου σε αυτό το τερματικό, και μετά ζητά τον αριθμό του τηλεφώνου.",
     pair_declined: "Δεν συζεύχθηκε τίποτα.",
+    pair_question_qr:
+      "Να εμφανιστεί ο κωδικός εδώ, για σάρωση με το τηλέφωνο; Αν όχι, η σύζευξη γίνεται με τον αριθμό του τηλεφώνου.",
+    pair_qr_hint:
+      "Σάρωσε αυτόν τον κωδικό με το WhatsApp του τηλεφώνου (Συνδεδεμένες συσκευές, μετά Σύνδεση συσκευής). Όταν αλλάξει ο κωδικός, ο νέος παίρνει τη θέση του εδώ.",
+    pair_qr_narrow:
+      "Το τερματικό είναι στενότερο από τον κωδικό: ο κωδικός θέλει {needed} στήλες και το τερματικό έχει {columns}. Φάρδυνε το παράθυρο, ή σύζευξε με τον αριθμό του τηλεφώνου. Δεν συζεύχθηκε τίποτα.",
+    pair_narrow_offer:
+      "Το τερματικό είναι πολύ στενό για τον κωδικό. Να συζευχθεί με τον αριθμό του τηλεφώνου;",
     pair_bad_phone:
       "Ο αριθμός τηλεφώνου είναι μόνο ψηφία, με τον κωδικό χώρας, για παράδειγμα 15555550101. Δεν συζεύχθηκε τίποτα.",
     pair_ask_phone: "Ο αριθμός του τηλεφώνου για σύζευξη, με τον κωδικό χώρας, μόνο ψηφία:",

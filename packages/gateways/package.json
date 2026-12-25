@@ -11,7 +11,8 @@
   "dependencies": {
     "@harness/cron": "workspace:*",
     "@harness/protocol": "workspace:*",
-    "@harness/voice": "workspace:*"
+    "@harness/voice": "workspace:*",
+    "qrcode-generator": "2.0.4"
   },
   "devDependencies": {
     "@harness/testkit": "workspace:*",

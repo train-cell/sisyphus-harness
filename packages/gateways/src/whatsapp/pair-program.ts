@@ -15,18 +15,27 @@ import {
   setSessionRights,
 } from "./library-socket.ts";
 import { installCommandOf, libraryEntryOf } from "./loader.ts";
+import { qrDrawingOf, replacementOf } from "./qr.ts";
 import { say } from "./words.ts";
 
 /** How the pairing ended. Only `paired` leaves a session behind. */
-export type PairingOutcome = "paired" | "refused" | "timeout" | "interrupted";
+/** `narrow`: the code could not be shown, because the terminal is narrower than the code; nothing is paired. */
+export type PairingOutcome = "paired" | "refused" | "timeout" | "interrupted" | "narrow";
 
 export interface PairingOptions {
   /** The session folder: `$APP_HOME/gateways/whatsapp/session`, and no other place. */
   readonly folder: string;
-  /** The phone number, digits only, with its country code. */
-  readonly phone: string;
+  /**
+   * The phone number, digits only, with its country code; null for a code that the owner scans with the phone's camera (`--qr`).
+   */
+  readonly phone: string | null;
   /** One line for the owner's terminal, as it comes. */
   readonly out: (line: string) => void;
+  /**
+   * Shows a code for the owner to scan, each time the device gives a new one. Returns false when the code cannot be shown here, because
+   * the terminal is narrower than the code: the pairing then ends with `narrow`.
+   */
+  readonly show?: (text: string) => boolean;
   /** The longest time that the phone may take to answer. */
   readonly timeoutMs: number;
   /** Ctrl-C of the owner. */
@@ -40,6 +49,7 @@ export const PAIRING_EXIT = {
   timeout: 4,
   interrupted: 130,
   missing: 2,
+  narrow: 5,
 } as const;
 
 /** Removes the files of the session, and keeps the folder itself, empty. */
@@ -79,6 +89,11 @@ export async function pairSession(
   options.signal?.addEventListener("abort", onAbort, { once: true });
   const limit = setTimeout(() => finish?.("timeout"), options.timeoutMs);
 
+  // A code for the phone's camera comes as `connection.update` with the text in `qr`; the code for a phone number is asked for instead.
+  socket.ev.on("connection.update", (update: { qr?: string }) => {
+    if (update.qr === undefined || options.phone !== null) return;
+    if (options.show?.(update.qr) !== true) finish?.("narrow");
+  });
   socket.ev.on("creds.update", () => {
     void auth.saveCreds().then(() => {
       setSessionRights(options.folder);
@@ -89,8 +104,10 @@ export async function pairSession(
 
   let outcome: PairingOutcome;
   try {
-    const code = await socket.requestPairingCode(options.phone);
-    options.out(say("pair_code", "both", { code }));
+    if (options.phone !== null) {
+      const code = await socket.requestPairingCode(options.phone);
+      options.out(say("pair_code", "both", { code }));
+    }
     outcome = await ended;
   } catch {
     // intentionally ignored: the library says why in its own error, and the owner is told only that the phone was not paired.
@@ -105,16 +122,18 @@ export async function pairSession(
     options.out(say("pair_done", "both"));
   } else {
     removeSession(options.folder);
-    options.out(
-      say(
-        outcome === "timeout"
-          ? "pair_timeout"
-          : outcome === "interrupted"
-            ? "pair_interrupted"
-            : "pair_refused",
-        "both",
-      ),
-    );
+    // A narrow terminal has been told so already, by the code's own drawing.
+    if (outcome !== "narrow")
+      options.out(
+        say(
+          outcome === "timeout"
+            ? "pair_timeout"
+            : outcome === "interrupted"
+              ? "pair_interrupted"
+              : "pair_refused",
+          "both",
+        ),
+      );
   }
   return outcome;
 }
@@ -137,9 +156,28 @@ export function waitSecondsOf(args: readonly string[]): number | null {
  */
 async function main(): Promise<void> {
   const home = process.env.APP_HOME ?? "";
-  const phone = process.env.APP_PAIRING_PHONE ?? "";
+  // The phone number comes from the environment, which the starter cleans; `--qr` means that the code is scanned instead.
+  const scanned = process.argv.includes("--qr");
+  const phone = scanned ? null : (process.env.APP_PAIRING_PHONE ?? "");
   const write = (line: string): void => {
     process.stdout.write(`${line}\n`);
+  };
+  // The code is drawn on the owner's terminal. A new code replaces the old one there; in a pipe it is only written.
+  let hinted = false;
+  let drawnLines = 0;
+  const show = (text: string): boolean => {
+    const { lines, columns } = qrDrawingOf(text);
+    const terminal = process.stdout.isTTY === true;
+    const width = process.stdout.columns;
+    if (terminal && width !== undefined && columns > width) {
+      write(say("pair_qr_narrow", "both", { needed: String(columns), columns: String(width) }));
+      return false;
+    }
+    if (!hinted) write(say("pair_qr_hint", "both"));
+    hinted = true;
+    process.stdout.write(replacementOf(terminal ? drawnLines : 0, lines));
+    drawnLines = lines.length;
+    return true;
   };
   const seconds = waitSecondsOf(process.argv.slice(2));
   if (seconds === null) {
@@ -179,6 +217,7 @@ async function main(): Promise<void> {
       folder,
       phone,
       out: write,
+      show,
       timeoutMs: seconds * 1_000,
       signal: controller.signal,
     });

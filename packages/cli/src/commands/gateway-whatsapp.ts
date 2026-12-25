@@ -20,6 +20,7 @@ import {
   PAIR_PROGRAM,
   PAIRING_EXIT,
   type PairingNext,
+  type PairingRun,
   packageVersionAt,
   pairedNumberAt,
   pairedSessionAt,
@@ -38,7 +39,7 @@ import { askYes, Person } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { hasPerson } from "../io.ts";
+import { hasPerson, type Io } from "../io.ts";
 
 const ACTIONS = ["allow-approvals", "deny-approvals", "status", "setup", "remove"] as const;
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
@@ -199,11 +200,48 @@ async function setup(invocation: Invocation): Promise<ExitCode> {
   output.result({ steps: plan.steps, stoppedAt: plan.stoppedAt, pairing: "asked" }, () =>
     lines.join("\n"),
   );
+  /** The pairing program, at this terminal: with the phone's number, or with `--qr` for the code the phone scans. */
+  async function pairWith(phone: string | null): Promise<PairingRun> {
+    return runPairing({
+      command: [process.execPath, PAIR_PROGRAM],
+      args: ["--wait", String(seconds), ...(phone === null ? ["--qr"] : [])],
+      parent: io.env,
+      added:
+        phone === null
+          ? { APP_HOME: kernel.appHome }
+          : { APP_HOME: kernel.appHome, APP_PAIRING_PHONE: phone },
+      terminal: true,
+    });
+  }
+
   const yes = await askYes(io, say("pair_question", "both"), say("pair_declined", "both"));
   if (!yes) {
     output.result({ pairing: "declined" }, () => look.quiet(say("pair_declined", "both")));
     return EXIT.success;
   }
+  // The code is scanned from this terminal, or the phone number is typed. A terminal too narrow for the code offers the number instead.
+  const byCode = await askYes(io, say("pair_question_qr", "both"), say("pair_declined", "both"));
+  let run: PairingRun | undefined;
+  if (byCode) {
+    run = await pairWith(null);
+    if (run.code !== PAIRING_EXIT.narrow) return exitOf(run.code);
+    const instead = await askYes(
+      io,
+      say("pair_narrow_offer", "both"),
+      say("pair_declined", "both"),
+    );
+    if (!instead) return EXIT.success;
+  }
+  const phone = await askPhone(io);
+  if (phone === null) {
+    output.result({ pairing: "bad_phone" }, () => look.quiet(say("pair_bad_phone", "both")));
+    return EXIT.invalidRequest;
+  }
+  return exitOf((await pairWith(phone)).code);
+}
+
+/** The phone number that the owner types, digits only with its country code, or null when it is not one. */
+async function askPhone(io: Io): Promise<string | null> {
   const person = new Person(io);
   let phone: string | null;
   try {
@@ -211,21 +249,16 @@ async function setup(invocation: Invocation): Promise<ExitCode> {
   } finally {
     person.close();
   }
-  if (phone === null || !/^\d{8,15}$/u.test(phone.trim())) {
-    output.result({ pairing: "bad_phone" }, () => look.quiet(say("pair_bad_phone", "both")));
-    return EXIT.invalidRequest;
-  }
-  const run = await runPairing({
-    command: [process.execPath, PAIR_PROGRAM],
-    args: ["--wait", String(seconds)],
-    parent: io.env,
-    added: { APP_HOME: kernel.appHome, APP_PAIRING_PHONE: phone.trim() },
-    terminal: true,
-  });
-  if (run.code === PAIRING_EXIT.paired) return EXIT.success;
-  if (run.code === PAIRING_EXIT.interrupted) return EXIT.interrupted;
-  if (run.code === PAIRING_EXIT.refused) return EXIT.denied;
-  if (run.code === PAIRING_EXIT.missing) return EXIT.unavailable;
+  if (phone === null || !/^\d{8,15}$/u.test(phone.trim())) return null;
+  return phone.trim();
+}
+
+/** The exit code of the command for the end of the pairing program. */
+function exitOf(code: number | null): ExitCode {
+  if (code === PAIRING_EXIT.paired) return EXIT.success;
+  if (code === PAIRING_EXIT.interrupted) return EXIT.interrupted;
+  if (code === PAIRING_EXIT.refused) return EXIT.denied;
+  if (code === PAIRING_EXIT.missing) return EXIT.unavailable;
   return EXIT.failedCheck;
 }
 
