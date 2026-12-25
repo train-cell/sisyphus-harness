@@ -189,7 +189,13 @@ pub fn check(
         }
     };
     let rules = judge.digest()?;
-    let place = Place::with_a_short_name(&app.home).map_err(|error| program.no_place(&error))?;
+    let is_code = program.file == CORE.file;
+    let place = if is_code {
+        Place::for_the_code(&app.home)
+    } else {
+        Place::with_a_short_name(&app.home)
+    };
+    let place = place.map_err(|error| program.no_place(&error))?;
     let kernel = std::env::current_exe().map_err(|error| program.no_place(&error))?;
     let folder = place.path().join("part");
     let files = lay_out(app, id, version, &folder, &[])?;
@@ -197,7 +203,7 @@ pub fn check(
         "folder": folder, "scratch": place.path(), "kernel": kernel,
         "limit_ms": u64::try_from(judge.limit.as_millis()).unwrap_or(u64::MAX),
     });
-    if program.file == CORE.file {
+    if is_code {
         let old = place.path().join("old");
         let before = match &candidate.baseline_sha256 {
             Some(base) => lay_out(app, id, base, &old, &[])?,

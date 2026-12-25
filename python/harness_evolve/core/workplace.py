@@ -11,7 +11,6 @@ from __future__ import annotations
 import json
 import os
 import secrets
-import tempfile
 import unicodedata
 from collections.abc import Collection, Mapping
 from pathlib import Path
@@ -36,6 +35,9 @@ MOST_BYTES: Final = 512 << 10
 # What Python remembers of a file that it has read. It is never a part of a change.
 _REMEMBERED: Final = ("__pycache__", ".pytest_cache")
 _PLACES: Final = "core"
+# The new tests may start kernels in there, and the address of a kernel is a path of at most 103
+# bytes. The folder that macOS gives each user has a name of half that length.
+_SHORT: Final = Path("/tmp").resolve()
 _OTHER_MODE: Final = "{} may be started now, or not any more"
 
 type Files = dict[str, File | None]
@@ -68,7 +70,7 @@ class Workplace:
         """The base in a folder of its own. One that a stop has left is not used again."""
         self.close()
         self._kept.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-        root = Path(tempfile.gettempdir()).resolve() / f"hc-{secrets.token_hex(8)}"
+        root = _SHORT / f"hc-{secrets.token_hex(8)}"
         keep(self._kept, str(root))
         root.mkdir(mode=0o700)
         tools = tools_of(self._checkout, programs_of(self._checkout))
@@ -87,7 +89,7 @@ def _kept(app_home: Path, name: str) -> Path:
 def _remove(kept: Path) -> None:
     root = Path(json.loads(kept.read_text(encoding="utf-8")))
     # The name comes out of a file of ours. All the same nothing else is ever removed by it.
-    if root.parent == Path(tempfile.gettempdir()).resolve() and root.name.startswith("hc-"):
+    if root.parent == _SHORT and root.name.startswith("hc-"):
         remove_tree(root)
     kept.unlink()
 

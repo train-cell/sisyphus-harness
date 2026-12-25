@@ -12,7 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.objects import FILE, PROGRAM, Git
-from harness_eval.core.room import File, Stand
+from harness_eval.core.room import File, Stand, tools_of
 from harness_evolve.core.workplace import (
     MOST_BYTES,
     Workplace,
@@ -81,11 +81,35 @@ def test_what_a_stop_has_left_is_not_used_again(place: Workplace, tmp_path: Path
         place.close()
 
 
+STARTS_ONE = """
+from tests.harness_protocol.client_support import kill_kernel, make_home, start_kernel
+
+kernel = start_kernel(make_home())
+print("it answers")
+kill_kernel(kernel)
+"""
+
+
+def test_a_new_test_can_start_a_kernel_behind_the_wall(place: Workplace) -> None:
+    """The address of a kernel is the path of a file, and the system takes only 103 bytes for it. In
+    the usual folder for temporary files the wall alone had used them up, and every new test with a
+    kernel was refused as one that does not pass."""
+    stand = place.open("HEAD")
+    try:
+        said = stand.run(
+            [str(tools_of(REPO_ROOT, kernel_binary().parent).python), "-c", STARTS_ONE], 120
+        )
+        assert said.code == 0, said.text[-2000:]
+        assert said.text == "it answers\n"
+    finally:
+        place.close()
+
+
 def test_never_takes_a_folder_away_that_is_not_one_of_ours(tmp_path: Path) -> None:
     folder = tmp_path / "evolve/core"
     folder.mkdir(parents=True)
     mine = tmp_path / "hc-δικό-μου"
-    beside = Path(tempfile.mkdtemp(prefix="not-hc-"))
+    beside = Path(tempfile.mkdtemp(prefix="not-hc-", dir="/tmp"))
     try:
         for number, root in enumerate((mine, beside)):
             root.mkdir(exist_ok=True)

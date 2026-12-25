@@ -6,7 +6,6 @@ from __future__ import annotations
 import json
 import socket
 import subprocess
-import tempfile
 import time
 from collections.abc import Callable, Iterator
 from hashlib import sha256
@@ -41,7 +40,7 @@ def until(what: str, is_so: Callable[[], bool]) -> None:
 def places(home: Path) -> list[Path]:
     """The folders in which something is judged for the kernel of this home."""
     whose = sha256(str(home.resolve()).encode()).hexdigest()[:6]
-    return list(Path(tempfile.gettempdir()).resolve().glob(f"hk-{whose}-*"))
+    return list(Path("/tmp").resolve().glob(f"hk-{whose}-*"))
 
 
 def programs() -> dict[int, tuple[int, str]]:
