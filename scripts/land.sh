@@ -43,7 +43,10 @@ mkdir "$lock" 2>/dev/null || fail "another landing is running (if you are sure i
 trap 'rmdir "$lock"' EXIT
 # Git takes its hooks from `.githooks` of the folder in which it works (`scripts/setup.sh`). In the next
 # steps that is a folder with the files of a branch, and nothing of a branch starts before it may land.
-export GIT_CONFIG_COUNT=1 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null
+# A branch can also ask for `git-lfs` of the person and say in `.lfsconfig` which address that one calls.
+export GIT_CONFIG_COUNT=3 GIT_CONFIG_KEY_0=core.hooksPath GIT_CONFIG_VALUE_0=/dev/null \
+  GIT_CONFIG_KEY_1=filter.lfs.process GIT_CONFIG_VALUE_1="" \
+  GIT_CONFIG_KEY_2=filter.lfs.required GIT_CONFIG_VALUE_2=false
 
 # Cheap questions first: the check takes minutes.
 [ "$(git -C "$main" symbolic-ref --quiet --short HEAD)" = main ] || fail "the checkout $main is not on main"
@@ -97,7 +100,7 @@ elif [ -e "$stage/policy/RING0.sha256" ] || [ -L "$stage/policy/RING0.sha256" ];
   # The kernel would take it for the word of the owner, and it can even fit.
   fail "a branch brings a seal, and only the owner seals Ring 0, on main"
 fi
-unset GIT_CONFIG_COUNT GIT_CONFIG_KEY_0 GIT_CONFIG_VALUE_0
+unset GIT_CONFIG_{COUNT,KEY_0,VALUE_0,KEY_1,VALUE_1,KEY_2,VALUE_2}
 bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
   tail -20 "$main/.cache/land-setup.log" >&2
   fail "setup failed"

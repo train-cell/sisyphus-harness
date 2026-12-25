@@ -100,6 +100,27 @@ def test_after_the_seal_no_landing_changes_ring0(project: Path, how: str, named:
     assert not (project / ".cache/land-setup.log").exists()
 
 
+def test_a_branch_starts_no_filter_of_the_person_before_it_is_judged(
+    project: Path, tmp_path: Path
+) -> None:
+    """The settings of a person name `git-lfs`, and a branch can say which address it asks."""
+    seal_main(project)
+    git(project, "checkout", "-q", "build/M0.1")
+    git(project, "merge", "-q", "--no-edit", "main")
+    (project / ".gitattributes").write_text("*.bin filter=lfs\n", encoding="utf-8")
+    (project / "one.bin").write_text("one\n", encoding="utf-8")
+    git(project, "add", ".gitattributes", "one.bin")
+    commit(project, "M0.1: change")
+    git(project, "checkout", "-q", "main")
+    ran = tmp_path / "ran"
+    for how in ("smudge", "process"):
+        git(project, "config", f"filter.lfs.{how}", f"touch '{ran}'; cat")
+    done = land(project)
+    said = done.stdout + done.stderr
+    assert done.returncode != 0 and "Ring 0 is sealed" in said, said
+    assert not ran.exists()
+
+
 @pytest.mark.parametrize("name", ["policy/RING0.sha256", "Policy/Ring0.SHA256"])
 def test_no_landing_brings_the_first_seal(project: Path, name: str) -> None:
     """Only the owner says that Ring 0 is right. A seal that a branch has written would say it too,
