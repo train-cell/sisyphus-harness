@@ -95,7 +95,6 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
-| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |

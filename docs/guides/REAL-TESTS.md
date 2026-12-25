@@ -85,7 +85,7 @@ of a limit in the test that is too small. Find out which one, and repair that.
 
 ## Counts
 
-Before is commit `d2bd6f7d`, read with the same scanner. Nothing had a reason then, and "watches" did
+Before is commit `c6ea2608`, read with the same scanner. Nothing had a reason then, and "watches" did
 not exist. What is left of `ours` is a fault, a person who answers at the screen, a model that writes, or
 a helper that begins the real thing in another way than the program does. One place replaces a whole part
 of ours: the desk in the tests of the screen and of the plain lines, which need a clock that the test
