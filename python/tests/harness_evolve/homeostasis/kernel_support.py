@@ -107,7 +107,7 @@ def install_files(
         }
         for ring in RINGS:
             wish: Json = {
-                "command_id": f"stage-{organ_id}-{ring}",
+                "command_id": f"stage-{organ_id}-{ring}-{digest[:12]}",
                 "candidate": name,
                 "manifest": manifest | {"ring": ring},
             }
@@ -169,12 +169,13 @@ def ran(
 
 
 @contextmanager
-def a_run_at_work(lab: Lab, *parts: str) -> Iterator[str]:
-    """A run that has begun with these plugins, and that a person ends when the test has looked."""
+def a_run_at_work(lab: Lab, *parts: str, says: Any = None) -> Iterator[str]:
+    """A run that has begun with these plugins, and that a person ends when the test has looked.
+    `says` stands in the place of the list of its plugins."""
     work = Work(lab)
     run_id = work.begin("Δούλεψε με αυτά")
     with work.worker(run_id) as worker:
-        named = [{"id": part, "sha256": "ab" * 32, "arm": "live"} for part in parts]
+        named = says or [{"id": part, "sha256": "ab" * 32, "arm": "live"} for part in parts]
         setup: Json = {"phase": "setup", "model": "small", "parts": named}
         for state in ("queued", "running"):
             event: Json = {"run_id": run_id, "event_type": "status", "next_state": state}

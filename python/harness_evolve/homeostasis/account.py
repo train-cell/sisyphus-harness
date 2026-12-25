@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import re
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, timedelta
@@ -64,8 +65,22 @@ class Account:
     purpose: str
     # Plugins of the same kind that say nearly the same, by their words.
     overlap: tuple[str, ...] = field(default=())
+    # The store cannot say what it is, so nothing is said about it. Its owner can still put it away.
+    damaged: bool = False
     # Money of the prompt tokens, only with a price from the owner. It is never added to tokens.
     money_usd_30d: float | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class Problem:
+    """What could not be looked at, so that nothing is dropped without a word. The code has its
+    words beside the ones of the reasons."""
+
+    code: str
+    # The run, the file, the plugin or the number that the words are about.
+    about: str
+    # The code of whoever refused, when somebody did.
+    error: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -73,8 +88,7 @@ class Reading:
     """Every part that homeostasis looks after, as the kernel showed it at one moment."""
 
     accounts: list[Account] = field(default_factory=list)
-    # What could not be read, named as it is, so that nothing is dropped without a word.
-    problems: list[str] = field(default_factory=list)
+    problems: list[Problem] = field(default_factory=list)
     # The account that the kernel holds for each plugin, as it was read.
     records: dict[str, Mapping[str, Any]] = field(default_factory=dict)
 
@@ -98,6 +112,9 @@ ORGAN_OF_ARTIFACT: Final[Mapping[str, str]] = {
 }
 # Learned rules cost tokens like a plugin and are none (H3 has eight kinds). They are looked at too.
 LEARNED: Final = "prompt_module"
+# The curator's (§9.3), here and in the archive.
+SKILL: Final = "skill"
+AWAY: Final = frozenset({"archived", "disabled"})
 _CONTRACT: Final = frozenset(get_args(OrganKind))
 assert set(ORGAN_OF_ARTIFACT.values()) <= _CONTRACT, "an organ kind is not in organ.schema.json"
 
@@ -105,6 +122,7 @@ assert set(ORGAN_OF_ARTIFACT.values()) <= _CONTRACT, "an organ kind is not in or
 JUST_BEGUN: Final = timedelta(hours=1)
 OPEN_RUNS: Final = 500
 FIRST_EVENTS: Final = 20
+_DIGEST: Final = re.compile(r"[0-9a-f]{64}")
 
 
 def read(
@@ -115,41 +133,53 @@ def read(
     long_usage = _usage(system, now - SCHEDULED_FOR)
     records = {row["organ_id"]: row for row in pages(system, "ledger.organ_accounts")}
     found = Reading(records=dict(records))
-    at_work = _at_work(system, now)
+    at_work = _at_work(system, now, found.problems)
     artifacts = app_home / "store" / "artifacts"
     seen: set[str] = set()
     for entry in pages(system, "store.list_artifacts"):
         organ_id, sha256 = str(entry["artifact_id"]), entry["current_sha256"]
         if sha256 is None:
             continue
-        seen.add(organ_id)
         ask = {"artifact_id": organ_id, "sha256": sha256}
+        manifest: Mapping[str, Any] | None = None
         try:
             manifest = system.call("store.get_manifest", ask)
         except KernelError as problem:
-            found.problems.append(f"{organ_id}: its manifest cannot be read: {problem.code}")
-            continue
-        artifact_kind = str(manifest["kind"])
-        kind = ORGAN_OF_ARTIFACT.get(artifact_kind)
-        # The skills have their curator (§9.3).
-        if artifact_kind == "skill" or (kind is None and artifact_kind != LEARNED):
-            continue
-        ring = str(manifest["ring"])
-        runs = ring in ("ring_2b", "ring_1")
-        said = _declared(artifacts / organ_id / "versions" / str(sha256), manifest)
+            if problem.code == "ERR_NOT_FOUND":
+                # Somebody has put it away since the list was made.
+                continue
+        seen.add(organ_id)
         record = records.get(organ_id)
-        # The store is believed: what is live there is not put away, whatever the account says.
-        is_away = record is not None and record["state"] in ("archived", "disabled")
+        if manifest is None:
+            kind = None if record is None else str(record["organ_kind"])
+        else:
+            kind = ORGAN_OF_ARTIFACT.get(str(manifest["kind"]))
+            if manifest["kind"] == SKILL or (kind is None and manifest["kind"] != LEARNED):
+                continue
+        ring = None if manifest is None else str(manifest["ring"])
+        said = (
+            _Said()
+            if manifest is None
+            else _declared(artifacts / organ_id / "versions" / str(sha256), manifest)
+        )
+        # The store is believed: what is live there is not put away, whatever the account says. And
+        # another version than the one of the account is a new one: nothing was seen of it yet.
+        is_known = (
+            record is not None
+            and record["state"] not in AWAY
+            and record["installed_sha256"] == sha256
+        )
+        use = usage.get(organ_id, {})
         found.accounts.append(
             Account(
                 organ_id=organ_id,
                 kind=kind,
-                provenance=str(manifest["origin"]["kind"]),
-                executable=runs,
+                provenance="" if manifest is None else str(manifest["origin"]["kind"]),
+                executable=ring != "ring_2a",
                 ring=ring,
-                state=str(record["state"]) if record is not None and not is_away else "active",
+                state=str(record["state"]) if record is not None and is_known else "active",
                 state_since=_moment(record["state_since_utc"])
-                if record is not None and not is_away
+                if record is not None and is_known
                 else now,
                 pinned=record is not None and bool(record["pinned"]),
                 installed_sha256=str(sha256),
@@ -157,41 +187,55 @@ def read(
                 at_work=at_work is None or organ_id in at_work,
                 prompt_cost_tokens=said.cost,
                 # What only is text got into use without anybody, so its own words give it nothing.
-                holds_secret_use=said.asks_for_a_secret and runs,
+                holds_secret_use=said.asks_for_a_secret and ring != "ring_2a",
                 purpose=said.purpose,
-                **_numbers(usage.get(organ_id, {}), long_usage.get(organ_id, {})),
-                money_usd_30d=_money(usage.get(organ_id, {}), said.cost, price_per_mtok),
+                **_numbers(use, long_usage.get(organ_id, {}), record),
+                money_usd_30d=_money(use, said.cost, price_per_mtok),
+                damaged=manifest is None,
             )
         )
     for state, organ_id in _put_away(system):
         if organ_id in seen:
             continue
+        manifest = _archived(app_home / "store" / "archives" / organ_id)
+        if manifest is not None and manifest["kind"] == SKILL:
+            continue
         # One that somebody has put away through the store has no account, and stands here too.
         gone = records.get(organ_id, {})
+        kind = gone.get("organ_kind")
+        if manifest is not None:
+            kind = ORGAN_OF_ARTIFACT.get(str(manifest["kind"]))
         found.accounts.append(
             Account(
                 organ_id=organ_id,
-                kind=gone.get("organ_kind"),
-                provenance=str(gone.get("provenance", "")),
+                kind=kind,
+                provenance=str(gone.get("provenance", ""))
+                if manifest is None
+                else str(manifest["origin"]["kind"]),
                 executable=False,
                 ring=None,
                 state=state,
                 state_since=_moment(gone["state_since_utc"]) if gone.get("state") == state else now,
                 pinned=bool(gone.get("pinned")),
-                installed_sha256=str(gone.get("installed_sha256", "")),
+                installed_sha256=str(gone.get("installed_sha256", ""))
+                if manifest is None
+                else str(manifest["sha256"]),
                 reported=bool(usage),
                 at_work=False,
                 prompt_cost_tokens=None,
                 holds_secret_use=False,
                 purpose="",
-                **_numbers(usage.get(organ_id, {}), long_usage.get(organ_id, {})),
+                **_numbers(usage.get(organ_id, {}), long_usage.get(organ_id, {}), gone),
             )
         )
     return found
 
 
-def _numbers(use: Mapping[str, Any], long_use: Mapping[str, Any]) -> Json:
-    last = use.get("last_used_utc")
+def _numbers(
+    use: Mapping[str, Any], long_use: Mapping[str, Any], record: Mapping[str, Any] | None
+) -> Json:
+    # The last use stays known when it has left the window.
+    last = long_use.get("last_used_utc") or (record or {}).get("last_used_utc")
     return {
         "uses": int(use.get("uses", 0)),
         "errors": int(use.get("errors", 0)),
@@ -229,23 +273,60 @@ def _put_away(system: Caller) -> list[tuple[str, str]]:
             return [(state, organ_id) for organ_id, state in sorted(away.items())]
 
 
-def _at_work(system: Caller, now: datetime) -> frozenset[str] | None:
-    """The parts of the runs that have not ended. None: a run is there that has not said yet what it
+def _archived(folder: Path) -> Mapping[str, Any] | None:
+    """The manifest of the version that was in use when it was put away, which the kernel gives only
+    of what is live. None when it does not read."""
+    try:
+        sha256 = (folder / "current").read_text(encoding="utf-8").strip()
+        if not _DIGEST.fullmatch(sha256):
+            return None
+        found = json.loads((folder / "manifests" / f"{sha256}.json").read_bytes())
+    except (OSError, ValueError):
+        return None
+    is_whole = isinstance(found, dict) and {"kind", "origin", "sha256"} <= found.keys()
+    return found if is_whole and isinstance(found["origin"], dict) else None
+
+
+def _at_work(system: Caller, now: datetime, problems: list[Problem]) -> frozenset[str] | None:
+    """The parts of the runs that have not ended. None: a run is there of which nobody knows what it
     works with, so it may be any of them."""
     runs = system.call("run.list", {"open": True, "limit": OPEN_RUNS})["runs"]
     if len(runs) >= OPEN_RUNS:
+        problems.append(Problem("many_runs", str(OPEN_RUNS)))
         return None
     parts: set[str] = set()
+    is_known = True
     for run in runs:
         ask = {"run_id": run["run_id"], "after_seq": 0, "limit": FIRST_EVENTS}
-        payloads = [event["payload"] for event in system.call("run.events", ask)["events"]]
-        setup = next((one for one in payloads if one.get("phase") == "setup"), None)
-        if setup is not None:
-            parts |= {str(part["id"]) for part in setup.get("parts", ()) if "id" in part}
+        try:
+            events = system.call("run.events", ask)["events"]
+            named = _named_in([event["payload"] for event in events])
+        except (KernelError, ValueError):
+            # A person can end it by its name. Until then nobody takes anything away from it.
+            problems.append(Problem("unreadable_run", str(run["run_id"])))
+            is_known = False
+            continue
+        if named is not None:
+            parts |= named
         elif now - _moment(run["created_at"]) < JUST_BEGUN:
-            return None
+            is_known = False
         # One that never began will take what is live when it does.
-    return frozenset(parts)
+    return frozenset(parts) if is_known else None
+
+
+def _named_in(payloads: Iterable[Any]) -> set[str] | None:
+    """The parts that a run has named at its beginning. None when it has not begun yet."""
+    setup = next(
+        (one for one in payloads if isinstance(one, dict) and one.get("phase") == "setup"), None
+    )
+    if setup is None:
+        return None
+    named = setup.get("parts", [])
+    if not isinstance(named, list) or not all(
+        isinstance(part, dict) and isinstance(part.get("id"), str) for part in named
+    ):
+        raise ValueError("the parts of a run do not read")
+    return {part["id"] for part in named}
 
 
 @dataclass(frozen=True, slots=True)

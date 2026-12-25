@@ -45,6 +45,7 @@ def an_account(
         "last_used": None,
         "used_by_job_within_400d": False,
         "holds_secret_use": False,
+        "damaged": False,
         "purpose": PURPOSE,
     }
     return Account(**(values | more))

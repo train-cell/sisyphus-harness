@@ -49,6 +49,9 @@ class Reason(StrEnum):
     GATE_CLOSED = "gate_closed"
     NEVER_HAD_ROOM = "never_had_room"
     EDITED = "edited"
+    MISSED = "missed"
+    DAMAGED = "damaged"
+    LIST_DAMAGED = "list_damaged"
 
 
 # A new plugin, or one that has just come back, rests this long before anything is said of it.
@@ -83,16 +86,16 @@ def decide(
     now: datetime,
     *,
     automatic: bool,
-    protected: frozenset[str] = frozenset(),
+    protected: frozenset[str] | None = frozenset(),
 ) -> Decision:
     """What to do with one plugin now. `automatic` is True only when the gate allows automatic
-    changes; `protected` is the owner's list."""
+    changes; `protected` is the owner's list, or None when it does not read."""
     action, reason = _said(account, now, automatic=automatic, protected=protected)
     return Decision(account.organ_id, action, reason, numbers_of(account, now))
 
 
 def _said(
-    account: Account, now: datetime, *, automatic: bool, protected: frozenset[str]
+    account: Account, now: datetime, *, automatic: bool, protected: frozenset[str] | None
 ) -> tuple[Action, Reason]:
     if account.state == "archived":
         return "keep", Reason.ARCHIVED
@@ -100,6 +103,11 @@ def _said(
         return "keep", Reason.DISABLED
     if account.pinned:
         return "keep", Reason.PINNED
+    if protected is None:
+        # It protects nobody by name, so nothing is decided about anybody.
+        return "keep", Reason.LIST_DAMAGED
+    if account.damaged:
+        return "keep", Reason.DAMAGED
     if account.kind is None:
         return _of_a_rule(account)
     if _is_often_wrong(account):
@@ -113,11 +121,15 @@ def _said(
     if age < -AHEAD:
         return "keep", Reason.CLOCK_WENT_BACK
     is_weak = account.state in WEAK
+    is_new = not is_weak and age < REST
     if account.uses > 0:
-        if account.kind in DEFERS and _is_rare_and_dear(account):
+        if account.kind in DEFERS and not is_new and _is_rare_and_dear(account):
             return ("keep" if account.state == "lazy" else "defer"), Reason.RARE_AND_DEAR
         return ("activate", Reason.USED_AGAIN) if is_weak else ("keep", Reason.USED)
-    if not is_weak and age < REST:
+    if account.missed > 0:
+        # No run took it, and the person says that one should have. So somebody needs it.
+        return ("activate" if is_weak else "keep"), Reason.MISSED
+    if is_new:
         return "keep", Reason.NEW
     if not account.reported:
         return "keep", Reason.NOT_REPORTED
@@ -164,8 +176,10 @@ def _protected_why(account: Account, owners: frozenset[str]) -> Reason | None:
 
 
 def _prompt_tokens(account: Account) -> int | None:
-    # Prompt tokens are paid by every run that had the plugin at hand, used or not.
-    cost = account.prompt_cost_tokens
+    # Prompt tokens are paid by every run that had the plugin at hand, used or not. What a plugin
+    # says of itself counts only as long as nobody has measured it.
+    measured = account.avg_prompt_tokens
+    cost = account.prompt_cost_tokens if measured is None else measured
     return None if cost is None else account.offered * cost
 
 

@@ -10,7 +10,7 @@ from typing import Any
 
 import pytest
 from harness_evolve.homeostasis import HOMEOSTASIS, Homeostasis, Review
-from harness_evolve.homeostasis.account import read
+from harness_evolve.homeostasis.account import Problem, read
 from harness_memory.curator import Curator, Sources
 from tests.harness_evolve.homeostasis.kernel_support import (
     SKILL,
@@ -204,7 +204,7 @@ def test_a_stopped_evolution_changes_nothing(desk: Desk, damage: str | None) -> 
         # A file that cannot be read means off.
         (lab.home / "config/killswitch.json").write_text(damage)
     done = desk.review()
-    assert (done.automatic, done.steps) == (False, [])
+    assert (done.evolves, done.automatic, done.steps) == (False, False, [])
     # The numbers are kept meanwhile, and the state is as it was.
     record = desk.records()[DECLARED]
     assert (record["state"], _said(done, DECLARED)) == ("active", ("mark_stale", "unused"))
@@ -317,11 +317,49 @@ def test_the_owners_list_keeps_a_plugin(desk: Desk) -> None:
 @pytest.mark.parametrize("written", ["{not json", '{"protected": "all"}', '["a"]', '{"keep": []}'])
 def test_a_damaged_list_decides_nothing(desk: Desk, written: str) -> None:
     install_files(desk.lab, DECLARED, "context_policy", text_only())
+    install_files(desk.lab, "memory-twin", "context_policy", text_only())
     (desk.lab.home / "config" / "homeostasis.json").write_text(written)
     done = desk.review()
-    assert (done.accounts, done.steps, done.proposals, desk.records()) == ([], [], [], {})
-    [problem] = done.problems
-    assert "nothing is decided" in problem
+    assert (done.steps, done.proposals, desk.records()) == ([], [], {})
+    assert done.problems == [Problem("list_damaged", "config/homeostasis.json")]
+    # The person still sees what there is, and still decides.
+    assert _said(done, DECLARED) == ("keep", "list_damaged")
+    assert [row["applied"] for row in done.accounts] == [False, False]
+    desk.homeostasis().approve_archive(DECLARED)
+    assert desk.away() == [DECLARED]
+
+
+def test_a_pin_in_the_archive_stops_no_review(desk: Desk) -> None:
+    """The kernel lets the owner pin what is put away, and then takes no more word about it."""
+    install_files(desk.lab, DECLARED, "context_policy", text_only())
+    install_files(desk.lab, "memory-other", "context_policy", text_only(OTHER_PURPOSE))
+    ran(desk.lab, used={DECLARED: 9})
+    desk.review()
+    desk.homeostasis().approve_archive(DECLARED)
+    desk.lab.owner.call("ledger.pin_organ", {"organ_id": DECLARED, "pinned": True})
+    # Its use has left the thirty days, so its numbers are other ones now.
+    desk.time.days(31)
+    desk.idle("memory-other")
+    done = desk.review()
+    assert _said(done, DECLARED) == ("keep", "archived")
+    assert _steps(done) == [("memory-other", "active", "stale", "unused")]
+
+
+def test_a_weak_plugin_that_was_improved_is_not_put_away_for_its_past(desk: Desk) -> None:
+    lab = desk.lab
+    lab.automatic()
+    install_files(lab, DECLARED, "context_policy", text_only())
+    desk.time.days(-59)
+    desk.review()
+    desk.time.days(30.01)
+    desk.idle(DECLARED)
+    assert _steps(desk.review()) == [(DECLARED, "active", "stale", "unused")]
+    better = text_only() | {"policy.json": b'{"keep": 2}\n'}
+    install_files(lab, DECLARED, "context_policy", better)
+    desk.time.days(30.01)
+    desk.idle(DECLARED)
+    done = desk.review()
+    assert (_said(done, DECLARED), done.steps, desk.away()) == (("keep", "new"), [], [])
 
 
 def test_a_clock_that_jumps_moves_one_step(desk: Desk) -> None:

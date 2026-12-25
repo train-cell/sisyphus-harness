@@ -13,10 +13,12 @@ from harness_evolve.errors import EvolveFailure
 from harness_evolve.homeostasis import Homeostasis
 from harness_protocol.client import KernelError
 from tests.harness_evolve.homeostasis.kernel_support import (
+    SKILL,
     TimeLine,
     a_kernel_on_a_clock,
     a_run_at_work,
     install,
+    install_files,
     live_folder,
 )
 from tests.harness_memory.memory_support import Lab
@@ -115,9 +117,49 @@ def test_what_was_put_away_through_the_store_is_found_too(desk: Desk) -> None:
     before = _tree(desk.live)
     desk.lab.owner.call("store.archive_organ", {"artifact_id": ORGAN})
     [shown] = desk.homeostasis.accounts().accounts
-    assert (shown["organ_id"], shown["kind"], shown["state"]) == (ORGAN, None, "archived")
+    assert (shown["organ_id"], shown["kind"], shown["state"]) == (ORGAN, "tokenizer", "archived")
     desk.homeostasis.restore(ORGAN)
     assert _tree(desk.live) == before
+
+
+def test_what_the_owner_has_turned_off_the_owner_turns_on(desk: Desk) -> None:
+    before = _tree(desk.live)
+    desk.lab.owner.call("store.disable_organ", {"artifact_id": ORGAN})
+    [shown] = desk.homeostasis.accounts().accounts
+    assert (shown["state"], shown["reason"]) == ("disabled", "disabled")
+    with pytest.raises(EvolveFailure, match="ERR_ORGAN_DISABLED"):
+        desk.homeostasis.approve_archive(ORGAN)
+    step = desk.homeostasis.restore(ORGAN)
+    assert (step.before, step.after, _tree(desk.live)) == ("disabled", "active", before)
+
+
+def test_skills_are_not_here_and_a_learned_rule_comes_back(desk: Desk) -> None:
+    """The archive of the store has parts of every kind. The skills have their curator (§9.3)."""
+    rule = {"RULE.md": "Κράτα το μήνυμα μικρό.\n".encode()}
+    install_files(desk.lab, "skill.greek", "skill", SKILL)
+    install_files(desk.lab, "rule.commits", "prompt_module", rule)
+    for part in ("skill.greek", "rule.commits"):
+        desk.lab.owner.call("store.archive_organ", {"artifact_id": part})
+    seen = {row["organ_id"]: row["state"] for row in desk.homeostasis.accounts().accounts}
+    assert seen == {ORGAN: "active", "rule.commits": "archived"}
+    with pytest.raises(EvolveFailure, match="ERR_NOT_FOUND"):
+        desk.homeostasis.restore("skill.greek")
+    away = desk.lab.system.call("store.list_organs", {"limit": 200})["items"]
+    assert away == ["rule.commits", "skill.greek"]
+    step = desk.homeostasis.restore("rule.commits")
+    assert (step.before, step.after) == ("archived", "active")
+    assert live_folder(desk.lab, "rule.commits").is_dir()
+    # The kernel keeps accounts of plugins alone.
+    assert desk.lab.system.call("ledger.organ_accounts", {"limit": 200})["items"] == []
+
+
+def test_a_person_puts_away_what_the_store_cannot_read(desk: Desk) -> None:
+    [manifest] = (desk.live / "manifests").iterdir()
+    manifest.chmod(0o600)
+    manifest.write_text("{")
+    before = _tree(desk.live)
+    assert desk.homeostasis.approve_archive(ORGAN).after == "archived"
+    assert _tree(desk.archive) == before
 
 
 def _in_the_account(desk: Desk) -> None:

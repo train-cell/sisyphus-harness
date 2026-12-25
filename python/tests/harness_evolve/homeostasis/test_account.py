@@ -3,11 +3,14 @@
 from __future__ import annotations
 
 import json
+import sqlite3
 from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 import pytest
-from harness_evolve.homeostasis.account import JUST_BEGUN, Account, Reading, read
+from harness_evolve.clock import utc_text
+from harness_evolve.homeostasis.account import JUST_BEGUN, Account, Problem, Reading, read
 from harness_evolve.homeostasis.rules import decide
 from tests.harness_evolve.homeostasis.kernel_support import (
     SKILL,
@@ -95,7 +98,10 @@ def test_the_window_is_the_thirty_days_before_the_clock(desk: tuple[Lab, Clock])
     ran(lab, ORGAN)
     clock.move_to(now)
     account = _account(lab)
-    assert (account.uses, account.offered, account.last_used) == (0, 1, None)
+    assert (account.uses, account.offered) == (0, 1)
+    # That it was used before is known all the same.
+    assert account.last_used is not None
+    assert (now - account.last_used).days == 30
 
 
 def test_a_job_of_the_calendar_keeps_what_it_used_for_a_year(desk: tuple[Lab, Clock]) -> None:
@@ -139,6 +145,75 @@ def test_only_the_parts_of_runs_that_go_on_are_at_work(desk: tuple[Lab, Clock]) 
     lab.begins()
     assert busy() == [ORGAN, OTHER]
     assert busy(datetime.now(UTC) + JUST_BEGUN + timedelta(minutes=1)) == []
+
+
+@pytest.mark.parametrize("says", ["όλα", [7], [{"id": 7}], {"id": ORGAN}])
+def test_a_run_that_cannot_be_read_may_work_with_everything(
+    desk: tuple[Lab, Clock], says: object
+) -> None:
+    lab, _ = desk
+    with a_run_at_work(lab, says=says) as run:
+        found = _read(lab)
+        assert [one.at_work for one in found.accounts] == [True]
+        assert found.problems == [Problem("unreadable_run", run)]
+        # Two that read say nothing against the third.
+        with a_run_at_work(lab, OTHER), a_run_at_work(lab):
+            assert _read(lab).accounts[0].at_work
+    assert (_read(lab).accounts[0].at_work, _read(lab).problems) == (False, [])
+
+
+def test_a_record_of_a_run_that_is_damaged_holds_up_no_other_number(
+    desk: tuple[Lab, Clock],
+) -> None:
+    lab, _ = desk
+    ran(lab, ORGAN)
+    with a_run_at_work(lab, ORGAN) as run:
+        with sqlite3.connect(lab.home / "state" / "ledger.sqlite", timeout=5) as ledger:
+            ledger.execute(
+                "UPDATE stream_events SET payload_json = '{' WHERE run_id = ? AND run_seq = 1",
+                (run,),
+            )
+        found = _read(lab)
+        assert (found.accounts[0].offered, found.accounts[0].at_work) == (1, True)
+        assert found.problems == [Problem("unreadable_run", run)]
+
+
+def test_more_open_runs_than_one_list_has_may_work_with_everything(
+    desk: tuple[Lab, Clock], monkeypatch: pytest.MonkeyPatch
+) -> None:
+    lab, _ = desk
+    monkeypatch.setattr("harness_evolve.homeostasis.account.OPEN_RUNS", 2)
+    with a_run_at_work(lab), a_run_at_work(lab):
+        found = _read(lab)
+        assert (found.accounts[0].at_work, found.problems) == (True, [Problem("many_runs", "2")])
+    assert not _read(lab).accounts[0].at_work
+
+
+def test_a_new_version_has_its_thirty_days_again(desk: tuple[Lab, Clock]) -> None:
+    """How long the version before was not used says nothing about it."""
+    lab, _ = desk
+    now = datetime.now(UTC)
+    report: dict[str, Any] = {
+        "organ_id": ORGAN, "organ_kind": "tokenizer", "provenance": "human", "state": "stale",
+        "state_since_utc": utc_text(now - timedelta(days=40)), "invocations_30d": 0,
+        "errors_30d": 0, "avg_prompt_tokens": 0, "avg_wall_ms": 0, "last_used_utc": None,
+    }  # fmt: skip
+    live = _account(lab).installed_sha256
+    lab.system.call("ledger.record_organ", report | {"installed_sha256": live})
+    same = _account(lab)
+    assert (same.state, (now - same.state_since).days) == ("stale", 40)
+    lab.system.call("ledger.record_organ", report | {"installed_sha256": "cd" * 32})
+    newer = _account(lab)
+    assert (newer.state, newer.state_since >= now) == ("active", True)
+
+
+def test_a_plugin_whose_files_the_store_cannot_read_is_named(desk: tuple[Lab, Clock]) -> None:
+    lab, _ = desk
+    [manifest] = (lab.home / "store/artifacts" / ORGAN / "manifests").iterdir()
+    manifest.chmod(0o600)
+    manifest.write_text("{")
+    account = _account(lab)
+    assert (account.damaged, account.kind, account.ring) == (True, None, None)
 
 
 def test_a_plugin_without_an_account_is_new(desk: tuple[Lab, Clock]) -> None:

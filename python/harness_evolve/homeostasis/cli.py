@@ -1,7 +1,8 @@
 """`python -m harness_evolve homeostasis {accounts,review}` (plan §10.7, H3).
 
 accounts  shows the 30-day account of each plugin and what the rules would decide. Writes nothing.
-review    applies the rules when the switch `evolve.homeostasis` is on, and lists the proposals.
+review    looks at the work that has ended since the last time, when `evolve.observe` is on. Then it
+          applies the rules, when the switch `evolve.homeostasis` is on, and lists the proposals.
           `--archive ID` and `--restore ID` are the acts of the owner: a person approves an archive
           and undoes one. The command for a person is `plugins`, which asks before it does that.
 
@@ -24,6 +25,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve.clock import SystemClock
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.homeostasis.review import Homeostasis
+from harness_evolve.observe import Observer
 
 REFUSED: Final = 4
 EXIT: Final[Mapping[str, int]] = {
@@ -75,6 +77,8 @@ def _run(given: argparse.Namespace) -> Any:
         if given.command == "accounts":
             return asdict(Homeostasis(system, given.app_home, SystemClock()).accounts())
         if given.archive is None and given.restore is None:
+            # Its own switch says whether it looks. It keeps codes and numbers, and no words.
+            Observer(system, SystemClock()).look()
             return asdict(Homeostasis(system, given.app_home, SystemClock()).review())
         with KernelClient.connect(given.app_home, "owner") as owner:
             decider = Homeostasis(system, given.app_home, SystemClock(), owner=owner)

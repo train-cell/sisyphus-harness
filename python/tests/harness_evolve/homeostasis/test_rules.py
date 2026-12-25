@@ -15,8 +15,11 @@ BACKUP = "automation.backup-nightly"
 WEAK: dict[str, Any] = {"state": "stale", "since_days": 40}
 
 
-def _decide(account: Account, *, automatic: bool = True, owners: tuple[str, ...] = ()) -> Any:
-    made = decide(account, NOW, automatic=automatic, protected=frozenset(owners))
+def _decide(
+    account: Account, *, automatic: bool = True, owners: tuple[str, ...] | None = ()
+) -> Any:
+    protected = None if owners is None else frozenset(owners)
+    made = decide(account, NOW, automatic=automatic, protected=protected)
     return made.action, made.reason
 
 
@@ -64,6 +67,22 @@ def test_the_list_of_the_owner_keeps_a_plugin() -> None:
     weak = an_account(BACKUP, kind="automation", **WEAK)
     assert _decide(weak, owners=(BACKUP,)) == ("keep", "owner_keeps")
     assert _decide(weak) == ("archive", "unused_long")
+    # Nobody knows whom a list protects that cannot be read, so it protects all of them.
+    assert _decide(weak, owners=None) == ("keep", "list_damaged")
+    assert _decide(an_account(kind=None), owners=None) == ("keep", "list_damaged")
+    assert _decide(an_account(uses=10, errors=10), owners=None) == ("keep", "list_damaged")
+    assert _decide(an_account(state="archived"), owners=None) == ("keep", "archived")
+
+
+def test_what_a_person_has_missed_is_needed() -> None:
+    """It was there, no run took it, and the person said that one should have."""
+    assert _decide(an_account(missed=1)) == ("keep", "missed")
+    assert _decide(an_account(missed=1, **WEAK)) == ("activate", "missed")
+
+
+def test_a_plugin_whose_files_do_not_read_is_left_to_a_person() -> None:
+    for state in ("active", "stale"):
+        assert _decide(an_account(state=state, damaged=True, ring=None)) == ("keep", "damaged")
 
 
 def test_only_what_can_be_found_without_the_prompt_is_deferred() -> None:
@@ -97,14 +116,26 @@ def test_a_plugin_that_often_fails_is_shown_to_a_person() -> None:
 
 
 def test_a_tool_pack_that_is_dear_and_seldom_used_leaves_the_prompt() -> None:
-    dear: dict[str, Any] = {"kind": "toolpack", "offered": 100, "prompt_cost_tokens": 501}
+    dear: dict[str, Any] = {"kind": "toolpack", "offered": 100, "avg_prompt_tokens": 501}
     assert _decide(an_account(uses=9, **dear)) == ("defer", "rare_and_dear")
     # It is used there, too. It does not come back only to go again, and nobody puts it away.
     assert _decide(an_account(uses=9, state="lazy", **dear)) == ("keep", "rare_and_dear")
     assert _decide(an_account(uses=10, **dear)) == ("keep", "used")
-    for other in ({"prompt_cost_tokens": 400}, {"kind": "tokenizer"}):
+    for other in ({"avg_prompt_tokens": 400}, {"kind": "tokenizer"}):
         cheap: dict[str, Any] = {**dear, **other}
         assert _decide(an_account(uses=9, **cheap)) == ("keep", "used")
+    # A new one has its thirty days here, too.
+    assert _decide(an_account(uses=9, since_days=29.9, **dear)) == ("keep", "used")
+
+
+def test_what_was_measured_goes_before_what_a_plugin_says_of_itself() -> None:
+    dear: dict[str, Any] = {"kind": "toolpack", "offered": 100, "uses": 9}
+    modest = an_account(prompt_cost_tokens=1, avg_prompt_tokens=501, **dear)
+    assert _decide(modest) == ("defer", "rare_and_dear")
+    numbers = decide(modest, NOW, automatic=True).numbers
+    assert numbers["prompt_tokens_30d"] == 50_100
+    unmeasured = an_account(prompt_cost_tokens=501, avg_prompt_tokens=None, **dear)
+    assert _decide(unmeasured) == ("defer", "rare_and_dear")
 
 
 def test_a_learned_rule_that_never_has_room_is_shown_to_a_person() -> None:

@@ -24,7 +24,7 @@ from harness_protocol.client import KernelClient, KernelError
 from harness_evolve import switches
 from harness_evolve.clock import Clock, utc_text
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.homeostasis.account import Account, Reading, read
+from harness_evolve.homeostasis.account import AWAY, Account, Problem, Reading, read
 from harness_evolve.homeostasis.overlap import twins, with_overlap
 from harness_evolve.homeostasis.rules import AHEAD, Decision, Reason, decide
 
@@ -62,12 +62,14 @@ class Proposal:
 @dataclass(slots=True)
 class Review:
     switched_on: bool
-    # The kill switch lets evolution run, and the gate lets automatic changes through.
+    # The kill switch lets evolution run. Without it nothing moves, whatever the switch above says.
+    evolves: bool
+    # The gate lets automatic changes through, too.
     automatic: bool
     accounts: list[dict[str, Any]] = field(default_factory=list)
     steps: list[Step] = field(default_factory=list)
     proposals: list[Proposal] = field(default_factory=list)
-    problems: list[str] = field(default_factory=list)
+    problems: list[Problem] = field(default_factory=list)
 
 
 class Homeostasis:
@@ -94,8 +96,9 @@ class Homeostasis:
         now = self._clock.now()
         reading = read(self._system, self._app_home, now)
         account = _named(reading, organ_id)
-        if account.state in ("archived", "disabled"):
-            raise EvolveFailure("ERR_ARCHIVED", f"{organ_id} is in the archive already")
+        if account.state in AWAY:
+            code = "ERR_ARCHIVED" if account.state == "archived" else "ERR_ORGAN_DISABLED"
+            raise EvolveFailure(code, f"{organ_id} is {account.state} already")
         if account.pinned:
             raise EvolveFailure("ERR_PINNED", f"{organ_id} is pinned; the owner lets it go first")
         if account.at_work:
@@ -105,14 +108,17 @@ class Homeostasis:
         return Step(organ_id, account.state, "archived", "owner")
 
     def restore(self, organ_id: str) -> Step:
-        """A person brings an archived plugin back, with the same bytes."""
+        """A person brings back what was put away or turned off, with the same bytes."""
         owner = self._need_owner()
         before = _named(read(self._system, self._app_home, self._clock.now()), organ_id)
-        owner.call("store.restore_organ", {"artifact_id": organ_id})
-        # What it is stands in its manifest, which can be read again now.
+        back = "store.enable_organ" if before.state == "disabled" else "store.restore_organ"
+        owner.call(back, {"artifact_id": organ_id})
+        # What it is stands in its manifest, which the kernel gives again now.
         now = self._clock.now()
         reading = read(self._system, self._app_home, now)
-        self._write(_named(reading, organ_id), "active", now, reading)
+        for account in reading.accounts:
+            if account.organ_id == organ_id:
+                self._write(account, "active", now, reading)
         return Step(organ_id, before.state, "active", "owner")
 
     # What the review does
@@ -122,15 +128,15 @@ class Homeostasis:
         switched = switches.is_on(self._system, HOMEOSTASIS)
         apply = apply and switched
         evolves, automatic = self._may()
-        done = Review(switched_on=switched, automatic=automatic)
-        protected, problem = self._protected()
-        if problem is not None:
-            # A list that cannot be read protects nobody by name: nothing is decided at all.
-            done.problems.append(problem)
-            return done
+        done = Review(switched_on=switched, evolves=evolves, automatic=automatic)
+        protected = self._protected()
         reading = read(self._system, self._app_home, now)
         done.problems += reading.problems
-        found = twins(self._system, reading.accounts)
+        if protected is None:
+            # Nothing is decided and nothing is written. The person still sees what there is.
+            done.problems.append(Problem("list_damaged", PROTECTED))
+            apply = False
+        found = [] if protected is None else twins(self._system, reading.accounts)
         for account in with_overlap(reading.accounts, found):
             decision = decide(account, now, automatic=automatic, protected=protected)
             done.accounts.append(_shown(account, decision, applied=apply))
@@ -164,7 +170,7 @@ class Homeostasis:
             done.steps.append(_step(account, after, decision))
         elif decision.action == "archive":
             self._archive(account, decision, now, reading, done)
-        elif account.kind is not None:
+        else:
             self._keep(account, now, reading)
 
     def _archive(
@@ -177,10 +183,9 @@ class Homeostasis:
                 # Somebody has edited it, so somebody wants it. Only that person can say.
                 edited = Proposal(account.organ_id, "archive", Reason.EDITED, decision.numbers)
                 done.proposals.append(edited)
-            else:
-                done.problems.append(
-                    f"{account.organ_id}: the store did not put it away: {problem.code}"
-                )
+            elif problem.code != "ERR_NOT_FOUND":
+                # Without it, another review was faster, and it is in the archive already.
+                done.problems.append(Problem("not_put_away", account.organ_id, problem.code))
             return
         self._write(account, "archived", now, reading)
         done.steps.append(_step(account, "archived", decision))
@@ -188,15 +193,23 @@ class Homeostasis:
     def _keep(self, account: Account, now: datetime, reading: Reading) -> None:
         """Keeps the state. Records a new plugin, starts the count again after a clock that went
         back, and writes the numbers only when they have changed."""
+        if account.pinned and account.state in AWAY:
+            # The owner has pinned it in the archive, and the kernel takes no word about that.
+            return
         record = reading.records.get(account.organ_id)
         if record is None or account.state_since > now + AHEAD:
             self._write(account, account.state, now, reading)
             return
         report = _report(account, account.state, account.state_since, record)
-        if any(record.get(name) != value for name, value in report.items()):
+        if account.kind is not None and any(
+            record.get(name) != value for name, value in report.items()
+        ):
             self._system.call("ledger.record_organ", report)
 
     def _write(self, account: Account, state: str, since: datetime, reading: Reading) -> None:
+        if account.kind is None:
+            # A learned rule, or files that do not read. The kernel keeps accounts of plugins.
+            return
         record = reading.records.get(account.organ_id)
         self._system.call("ledger.record_organ", _report(account, state, since, record))
 
@@ -209,18 +222,18 @@ class Homeostasis:
         evolves = bool(status["evolution_enabled"])
         return evolves, evolves and bool(status["autopromote"]["may_promote"])
 
-    def _protected(self) -> tuple[frozenset[str], str | None]:
-        path = self._app_home / PROTECTED
+    def _protected(self) -> frozenset[str] | None:
+        """The names in the list of the owner. None when it is there and does not read."""
         try:
-            found = json.loads(path.read_text(encoding="utf-8"))
+            found = json.loads((self._app_home / PROTECTED).read_text(encoding="utf-8"))
         except FileNotFoundError:
-            return frozenset(), None
+            return frozenset()
         except (OSError, ValueError):
-            return frozenset(), f"{PROTECTED} cannot be read: nothing is decided"
+            return None
         names = found.get("protected") if isinstance(found, dict) else None
         if not (isinstance(names, list) and all(isinstance(name, str) for name in names)):
-            return frozenset(), f"{PROTECTED} is not a list of plugins: nothing is decided"
-        return frozenset(names), None
+            return None
+        return frozenset(names)
 
     def _need_owner(self) -> Caller:
         if self._owner is None:
@@ -231,7 +244,7 @@ class Homeostasis:
 def _named(reading: Reading, organ_id: str) -> Account:
     for account in reading.accounts:
         if account.organ_id == organ_id:
-            if account.kind is None and account.state == "active":
+            if account.kind is None and account.state == "active" and not account.damaged:
                 raise EvolveFailure("ERR_NO_PLUGIN", f"{organ_id} is a learned rule: undo it")
             return account
     raise EvolveFailure("ERR_NOT_FOUND", f"there is no plugin {organ_id!r}")
@@ -276,6 +289,7 @@ def _shown(account: Account, decision: Decision, *, applied: bool) -> dict[str, 
         "state_since_utc": utc_text(account.state_since),
         "ring": account.ring,
         "pinned": account.pinned,
+        "at_work": account.at_work,
         "action": decision.action,
         "reason": decision.reason,
         "applied": applied,
