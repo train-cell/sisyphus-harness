@@ -158,7 +158,7 @@ fn every_file_that_this_kernel_was_built_from_is_ring_0() {
         said["is_ring0"] != json!(true) || !said["checkout"].is_string()
     };
     let free: Vec<_> = files.iter().filter(is_free).collect();
-    assert_eq!(free, [&PathBuf::new(); 0]);
+    assert!(free.is_empty(), "{free:?}");
 }
 
 #[test]
