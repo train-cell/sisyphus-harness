@@ -146,6 +146,7 @@ export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts
 export { languageMix } from "./trace/attributes.ts";
 export { toolSpanId, turnSpanId } from "./trace/ids.ts";
 export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
+export { type Measured, metricsOf, type SpanRow, type TraceMetrics } from "./trace/metrics.ts";
 export type {
   EndSpan,
   RunTrace,
