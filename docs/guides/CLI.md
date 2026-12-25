@@ -729,6 +729,7 @@ number is a candidate for going away.
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash

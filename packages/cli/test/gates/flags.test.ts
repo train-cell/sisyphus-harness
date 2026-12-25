@@ -23,7 +23,7 @@ import {
   type RuntimeFlag,
   screenMayBeRecorded,
 } from "@harness/runtime";
-import { TOOL_FLAGS, toolSettings } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VoiceFlags } from "../../../voice/src/flags.ts";
 import { SKILLS_FLAG } from "../../src/parts/skill.ts";
@@ -35,6 +35,7 @@ import {
   KNOWN_FLAGS,
   storedFlags,
 } from "../../src/work/flags.ts";
+import { OwnTools } from "../../src/work/own-tools.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -151,6 +152,13 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ),
   ...readersOf(TOOL_FLAGS, (name) =>
     fromRows((rows) => toolSettings(MODEL, rows)[TOOL_FIELDS[name]]),
+  ),
+  ...readersOf(OWN_TOOL_FLAGS, (name) =>
+    fromRows((flags) =>
+      new OwnTools({ appHome: shop.at.home, modelId: MODEL, flags }).tools.some(
+        (tool) => tool.name === name,
+      ),
+    ),
   ),
   ...readersOf(ORCHESTRATION_FLAGS, (name) =>
     fromRows((rows) => wayIsOn(ORCHESTRATION_FLAGS[name], MODEL, rows)),

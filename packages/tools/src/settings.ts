@@ -26,6 +26,16 @@ export const TOOL_FLAGS = {
 
 export type ToolFlag = keyof typeof TOOL_FLAGS;
 
+/** The tools of the harness itself beyond the six (plan §7.2 "Deferred tools"). Each one is there only when its flag is on. */
+export const OWN_TOOL_FLAGS = {
+  recall: {
+    flag_id: "tools.recall",
+    what: "Gives the model the tool `recall`: it searches the notes of the project, and never a private one or one that waits for your yes",
+  },
+} as const;
+
+export type OwnTool = keyof typeof OWN_TOOL_FLAGS;
+
 export interface ToolSettings {
   readonly codeMode: boolean;
   readonly deferral: boolean;

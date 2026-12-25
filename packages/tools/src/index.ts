@@ -33,6 +33,8 @@ export {
   type RunStatus,
   wholeBlob,
 } from "./kernel/access.ts";
+export type { MemoryDesk } from "./own/memory.ts";
+export { recallTool } from "./own/recall.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
 export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";
@@ -49,6 +51,8 @@ export { schemaProblem } from "./schema/admit.ts";
 export { problems, type Schema } from "./schema/check.ts";
 export {
   ALL_OFF,
+  OWN_TOOL_FLAGS,
+  type OwnTool,
   TOOL_FLAGS,
   type ToolSettings,
   toolSettings,

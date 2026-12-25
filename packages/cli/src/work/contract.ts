@@ -93,6 +93,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     "read",
     "search",
     "session",
+    "memory",
     "shell",
     "code",
     ...(changes ? (["edit", "write", "test"] as const) : []),

@@ -76,6 +76,7 @@ import { isOn, storedFlags } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
+import { OwnTools } from "./own-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -213,7 +214,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
-  for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+  const ownTools = opened.add(
+    new OwnTools({ appHome, modelId: model.info.id, flags: rows }),
+    close,
+  );
+  for (const [source, more] of Map.groupBy(
+    [...ownTools.tools, ...(options.tools ?? [])],
+    (tool) => tool.source,
+  ))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);
@@ -413,6 +421,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const fired = () => ({
     ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...ownTools.uses(),
     ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
     ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),

@@ -6,7 +6,7 @@ import { ORCHESTRATION_FLAGS, REVIEW_FLAG } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { RECIPES_FLAG } from "@harness/router";
 import { RUNTIME_FLAGS } from "@harness/runtime";
-import { TOOL_FLAGS } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS } from "@harness/tools";
 import { SKILLS_FLAG } from "../parts/skill.ts";
 
 export type FeatureFlag = ContractTypes["FeatureFlag"];
@@ -61,6 +61,7 @@ export const KNOWN_FLAGS: readonly KnownFlag[] = [
   ...Object.values(RUNTIME_FLAGS),
   ...Object.values(CONTEXT_FLAGS).map(asSwitch),
   ...Object.values(TOOL_FLAGS).map(asSwitch),
+  ...Object.values(OWN_TOOL_FLAGS).map(asSwitch),
   ...Object.values(ORCHESTRATION_FLAGS).map(asSwitch),
   ...Object.values(GATEWAY_FLAGS).map(asSwitch),
   HOOKS,
