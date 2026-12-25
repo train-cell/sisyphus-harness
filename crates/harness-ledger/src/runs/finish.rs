@@ -129,7 +129,7 @@ pub fn finish_with(
             super::insert_event(tx, &record, &draft, None, &now)?;
             record = load(tx, &run_id)?;
             if super::is_real_work(&super::origins_in(tx, &run_id)?) {
-                crate::used::count_in(tx, used, now_ms)?;
+                crate::used::count_in(tx, &run_id, used, now_ms)?;
             }
         }
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;

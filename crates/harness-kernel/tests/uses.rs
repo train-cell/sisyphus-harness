@@ -78,6 +78,9 @@ fn what_a_run_used_is_told_and_counted_once() {
 fn what_cannot_be_true_is_refused_and_the_run_can_still_end() {
     let home = Home::new();
     let _kernel = start(&home);
+    let secret = ["sk", "test", "Zx81QvLm2Rk09pTqWe"].join("-");
+    let wish = json!({"name": "example", "value": secret});
+    work::ok(home.owner().call("trust.secret_set", wish));
     let mut worker = at_work(&home);
     let wrong = [
         ("/flags/0/times", json!(0)),
@@ -89,6 +92,8 @@ fn what_cannot_be_true_is_refused_and_the_run_can_still_end() {
         ("/offered", Value::Null),
         ("/model_id", json!("*")),
         ("/model_id", json!("two\nlines")),
+        // A key of the owner. An ID may have all of its letters.
+        ("/parts/0/part_id", json!(secret)),
     ];
     for (at, (place, value)) in wrong.into_iter().enumerate() {
         let mut said = used();
@@ -96,7 +101,7 @@ fn what_cannot_be_true_is_refused_and_the_run_can_still_end() {
         let answer = finish(&mut worker, &format!("wrong-{at}"), &said);
         assert!(answer.get("error").is_some(), "{place}: {answer}");
         assert!(
-            !answer.to_string().contains("έγραψε"),
+            !answer.to_string().contains("έγραψε") && !answer.to_string().contains("Zx81Qv"),
             "it says the words again"
         );
     }

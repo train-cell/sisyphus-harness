@@ -264,11 +264,17 @@ pub fn finish(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             "the receipt is of another run",
         ));
     }
-    let used: Option<Used> = params
-        .get("used")
-        .filter(|used| !used.is_null())
-        .map(super::decode)
-        .transpose()?;
+    let said = params.get("used").filter(|used| !used.is_null());
+    // An ID may have all letters of a key of the owner, and what is written here the observer hears.
+    if let Some(said) = said
+        && context.app.trust.redactor()?.value(said) != *said
+    {
+        return Err(KernelError::contract_rule(
+            "/used",
+            "a name in it is a secret of the owner",
+        ));
+    }
+    let used: Option<Used> = said.map(super::decode).transpose()?;
     let answer = runs::finish_with(
         &context.app.ledger,
         &FinishRun {

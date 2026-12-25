@@ -241,8 +241,20 @@ pub(crate) fn in_task(connection: &Connection, first_run: &str) -> Result<Option
     }))
 }
 
-/// Adds the flags of a run to the day. The caller has made sure that the run is the work of a person.
-pub(crate) fn count_in(tx: &Transaction<'_>, used: &Used, now_ms: i64) -> Result<()> {
+/// Whether the run has asked this model. The kernel writes down each request before it is sent, with its model. A run of which nothing like
+/// that is written has only the word of its worker.
+fn has_asked(connection: &Connection, run_id: &str, model_id: &str) -> Result<bool> {
+    let mut statement = connection.prepare_cached(
+        "SELECT count(*) = 0 OR total(model_id = ?2) > 0 FROM budget_entries WHERE run_id = ?1 AND model_id IS NOT NULL",
+    )?;
+    Ok(statement.query_row(params![run_id, model_id], |row| row.get(0))?)
+}
+
+/// Adds the flags of a run to the day, for a model that it has asked. The caller has made sure that the run is the work of a person.
+pub(crate) fn count_in(tx: &Transaction<'_>, run_id: &str, used: &Used, now_ms: i64) -> Result<()> {
+    if !has_asked(tx, run_id, &used.model_id)? {
+        return Ok(());
+    }
     let mut add = tx.prepare_cached(
         "INSERT INTO flag_uses (flag_id, model_id, day, times) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(flag_id, model_id, day) DO UPDATE SET times = times + excluded.times",
@@ -256,6 +268,25 @@ pub(crate) fn count_in(tx: &Transaction<'_>, used: &Used, now_ms: i64) -> Result
         ])?;
     }
     Ok(())
+}
+
+/// The days of a figure. An older one is read by nobody.
+const DAYS: i64 = 30;
+
+pub(crate) fn has_old_days(connection: &Connection, now_ms: i64) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM flag_uses WHERE day <= ?1)",
+        [day(now_ms) - DAYS],
+        |row| row.get(0),
+    )?)
+}
+
+/// Takes away the days that no figure reads any more. Returns how many rows went.
+pub(crate) fn forget_in(connection: &Connection, now_ms: i64) -> Result<usize> {
+    Ok(connection.execute(
+        "DELETE FROM flag_uses WHERE day <= ?1",
+        [day(now_ms) - DAYS],
+    )?)
 }
 
 /// The day of a moment, counted from 1970 in UTC.
