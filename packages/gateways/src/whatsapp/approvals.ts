@@ -20,10 +20,17 @@ import { type Language, say } from "./words.ts";
 export interface CardEntry {
   /** The number that the owner reads: `SIS-n`. */
   readonly n: number;
+  /** The question's approval; for a change card `change:<candidate_id>`, which no kernel question has. */
   readonly approval_id: string;
   readonly chat_id: string;
   /** When the card was made, in milliseconds since 1970 on the clock of the program. */
   readonly sent_ms: number;
+  /** For a card of a change that waits: the change in full, as the card showed it (ID, digest and base). */
+  readonly change?: {
+    readonly candidate_id: string;
+    readonly candidate_sha256: string;
+    readonly baseline_sha256: string | null;
+  };
 }
 
 /** The cards that were sent, in the order of their numbers. The file has the mode 0600, and it is written as a whole. */
@@ -58,6 +65,15 @@ export class CardBook {
 
   byApproval(approvalId: string): CardEntry | undefined {
     return this.#entries.find((entry) => entry.approval_id === approvalId);
+  }
+
+  /** The card of a change, as it was made for this digest. */
+  byChange(candidateId: string, candidateSha256: string): CardEntry | undefined {
+    return this.#entries.find(
+      (entry) =>
+        entry.change?.candidate_id === candidateId &&
+        entry.change.candidate_sha256 === candidateSha256,
+    );
   }
 
   /** Counts a wrong code on a question, and gives the count of wrong codes so far. */

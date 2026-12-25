@@ -70,6 +70,14 @@ export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
 export { startWhatsapp, type WhatsAppChannel, type WhatsAppOptions } from "./whatsapp/channel.ts";
 export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
 export {
+  type ChangeFacts,
+  codeOf,
+  type DiffView,
+  MAX_DIFF_LINES,
+  type ReviewPort,
+  type Ring,
+} from "./whatsapp/review.ts";
+export {
   answerWithTask,
   type PhoneTask,
   type TaskDone,

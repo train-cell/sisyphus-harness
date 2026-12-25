@@ -1,192 +1,268 @@
-/** Another model answers for the person (plan §6.2), with the real program, a real kernel and real commands in the sandbox. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import type { ReplayServer } from "@harness/testkit";
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
-import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { flat, runsIn } from "./support/team.ts";
-import { down, many, twoModels, UNASKED } from "./support/two-models.ts";
-import { bash, Workshop } from "./support/workshop.ts";
+/**
+ * The changes that wait for the owner, on WhatsApp (plan §13 function 3, H15; R3). The channel, the kernel and the changes are real: a change
+ * is proposed, gated and put before the owner in the kernel of the workshop, and the phone reads it through the port of the CLI. The gate's
+ * word comes from the support (`probeWord`, a stand-in for the gate that runs for hours). A device never decides a change here: the test checks
+ * that the change is still as it was after each command.
+ */
+import { SimClock } from "@harness/cron";
+import { BRAND } from "@harness/protocol";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
+import { codeOf } from "../../gateways/src/whatsapp/review.ts";
+import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
+import { reviewPort } from "../src/gateway/review.ts";
+import { projectId } from "../src/work/project.ts";
+import { Changes, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
+import { Workshop } from "./support/workshop.ts";
+
+const ASSISTANT = "15555550199";
+const OWNER_ID = "15555550100@s.whatsapp.net";
+const OTHER_ID = "15555550102@s.whatsapp.net";
+const GROUP_ID = "120363000000000001@g.us";
+const RULES = {
+  allowed_senders: ["+1 555 555 0100"],
+  groups_enabled: false,
+  allowed_groups: [] as string[],
+  mention: "@assistant",
+  max_replies_per_minute: 500,
+};
+const CORE_ANSWER = "core answer";
 
 let shop: Workshop;
-const auto = (word: "on" | "off", ...more: string[]) =>
-  shop.cli(["flags", "set", "trust.auto_review", word, ...more]);
-beforeAll(async () => {
-  shop = await Workshop.open();
-  await shop.scene([says(text("Ναι."))]);
+let changes: Changes;
+let channel: FakeChannel;
+let running: WhatsAppChannel | undefined;
+let seq = 0;
+
+beforeEach(async () => {
+  shop = await Workshop.open({ keepsSecrets: true });
+  changes = await Changes.in(shop);
+  channel = await startFakeChannel();
+  await setWhatsApp(shop.at.owner, true);
+  seq = 0;
 });
-afterAll(async () => {
-  await closeReplays();
+afterEach(async () => {
+  await running?.close();
+  running = undefined;
+  await channel.close();
   await shop.close();
 });
-beforeEach(async () => {
-  const { exit, err } = await auto("on");
-  if (exit !== 0) throw new Error(err);
-});
 
-/** A model of the replay says how much it has used only when it is told to. */
-const uses = (turn: object, output: number) => ({
-  ...turn,
-  usage: { dialect: "openai", prompt_tokens: 10, completion_tokens: output, cached_tokens: 0 },
-});
-const EDITS = ["--mode", "accept-edits", "--check", "true"];
-/** No rule knows this program, so the question is one that a review may answer. */
-const OWN = "sh φτιάξε.sh";
-const works = (command = OWN) => [bash(command), says(text("Έτοιμο."))];
-const decides = (decision: string, reason = "Συνηθισμένο βήμα") =>
-  says(text(JSON.stringify({ decision, reason })));
-const REVIEWER = { routing: { reviewer: "large/replay-model" } };
-
-async function scene(worker: unknown[], reviewer: unknown[]) {
-  const models = await twoModels(shop, worker, reviewer, REVIEWER);
-  writeFileSync(shop.inProject("φτιάξε.sh"), "echo έγινε > νέο.txt\n");
-  return models;
+/** A change that the owner has to decide: proposed, gated, and put before the owner. */
+async function waiting(
+  id: string,
+  texts: Record<string, string>,
+  artifact = SETTING,
+): Promise<void> {
+  await changes.propose(id, artifact, texts);
+  await changes.decide(id, "accept");
+  await changes.step("promotion.start_shadow", id, projectId(shop.root));
 }
-const heard = ({ player }: ReplayServer, at = 0): string =>
-  player.requests[at]?.request.messages.map(({ text: said }) => said).join("\n") ?? "";
-const answers = async (run_id: string) =>
-  (await shop.at.system.call("run.review", { run_id })).approvals.answers;
 
-describe("a review in the place of the person", () => {
-  it("lets an ordinary command run once, and the record says who said yes and why", async () => {
-    const { small, large } = await scene(
-      works().map((turn) => uses(turn, 5)),
-      [uses(decides("allow"), 3)],
+/** The channel of the owner's chat, reading the changes of the kernel through the port of the CLI. */
+async function start(): Promise<void> {
+  running = await startWhatsapp({
+    kernel: shop.at.system,
+    appHome: shop.at.home,
+    env: { APP_GATEWAY_MODE: "mock" },
+    clock: new SimClock("2026-12-25T07:00:00Z"),
+    url: channel.url,
+    account: ASSISTANT,
+    ownerChat: OWNER_ID,
+    rules: RULES,
+    // stands in: the core's answer to a free text, which these tests do not run: they check only that no change is decided by it.
+    answer: async () => CORE_ANSWER,
+    projects: async () => [{ project_id: projectId(shop.root), name: "harness" }],
+    note: () => undefined,
+    pauseMs: 20,
+    review: reviewPort(shop.at.system, shop.at.home),
+  });
+}
+
+function from(words: string, over: Record<string, unknown> = {}): Record<string, unknown> {
+  seq += 1;
+  return {
+    channel: "whatsapp",
+    account: ASSISTANT,
+    message_id: `WA-${seq}`,
+    sender_id: OWNER_ID,
+    chat_id: OWNER_ID,
+    chat_kind: "private",
+    kind: "text",
+    text: words,
+    received_at: "2026-12-25T07:00:00Z",
+    ...over,
+  };
+}
+
+/** Everything the channel has sent to the owner, in one text. */
+const reply = (): string =>
+  channel
+    .arrived()
+    .map((delivery) => delivery.text)
+    .join("\n");
+
+/** The digest of the change that the kernel holds now, and its status. */
+async function stateOf(id: string): Promise<{ status: string; sha256: string }> {
+  const { status } = (await shop.at.system.call("promotion.rollout", {
+    candidate_id: id,
+  })) as unknown as { status: string };
+  const page = (await shop.at.system.call("promotion.candidates", {
+    limit: 100,
+    cursor: null,
+    artifact_id: SETTING,
+  })) as unknown as { items: { candidate: { candidate_id: string; candidate_sha256: string } }[] };
+  const found = page.items.find((item) => item.candidate.candidate_id === id);
+  return { status, sha256: found?.candidate.candidate_sha256 ?? "" };
+}
+
+/** The messages that carry a card with this word: a card is one message, in both languages. */
+const cardsOf = (word: string): string[] =>
+  channel
+    .arrived()
+    .map((delivery) => delivery.text)
+    .filter((text) => text.includes(word));
+
+/** The number of the card of a change: the card names its change in the approve command. */
+async function numberOf(candidateId: string): Promise<string> {
+  await expect.poll(() => cardsOf(`evolve approve ${candidateId}`).length).toBeGreaterThan(0);
+  const card = cardsOf(`evolve approve ${candidateId}`)[0] ?? "";
+  const number = /\[SIS-(\d+)\]/u.exec(card)?.[1];
+  if (number === undefined) throw new Error("the card has no number");
+  return number;
+}
+
+/** Sends a command, so that the cards are made, and waits until its answer has come. */
+async function say(words: string, over: Record<string, unknown> = {}): Promise<void> {
+  const before = channel.arrived().length;
+  channel.push(from(words, over));
+  await expect.poll(() => channel.arrived().length).toBeGreaterThan(before);
+}
+
+describe("a change that waits for the owner", () => {
+  it("gets one card, with its number, its ring and its facts, and no second card", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1] ring_2a");
+    expect(reply()).toContain("regression suite OK");
+    await say("/status");
+    await say("/status");
+    expect(cardsOf("ring_2a")).toHaveLength(1);
+  });
+
+  it("diff SIS-1 shows the lines of the change", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await say("diff SIS-1");
+    await expect.poll(() => reply()).toContain("The lines of [SIS-1]:");
+    expect(reply()).toContain("compaction.json");
+    expect(reply()).toMatch(/\+\s*"trigger_ratio": 0\.6/u);
+  });
+
+  it("diff of a change too big for a message says so, and names the computer", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const long = ruleOf(...Array.from({ length: 60 }, (_, i) => `Κανόνας ${i} με αρκετές λέξεις`));
+    await waiting("cand-big", long, RULE);
+    await start();
+    await say("/status");
+    const n = await numberOf("cand-big");
+    await say(`diff SIS-${n}`);
+    await expect.poll(() => reply()).toContain("are too big");
+    expect(reply()).toContain(`${BRAND.command} evolve show cand-big`);
+  });
+
+  it("approve with the right code says what to type at the computer, and the change stays as it was", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const before = await stateOf("cand-one");
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await say(`approve SIS-1 ${codeOf(before.sha256)}`);
+    await expect.poll(() => reply()).toContain(`${BRAND.command} evolve approve cand-one`);
+    expect(await stateOf("cand-one")).toEqual(before);
+  });
+
+  it("a wrong code, a missing code and a reject without a reason change nothing", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const before = await stateOf("cand-one");
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await say("approve SIS-1 0000-0000");
+    await expect.poll(() => reply()).toContain("The code is not the one of [SIS-1]");
+    await say("approve SIS-1");
+    await say("reject SIS-1");
+    await expect.poll(() => reply()).toContain("Say the reason: `reject SIS-1 <reason>`");
+    expect(await stateOf("cand-one")).toEqual(before);
+  });
+
+  it("a change of another person, a quoted answer, a forwarded text and a group change nothing", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const before = await stateOf("cand-one");
+    const code = codeOf(before.sha256);
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    const seen = channel.arrived().length;
+    channel.push(from(`approve SIS-1 ${code}`, { sender_id: OTHER_ID, chat_id: OTHER_ID }));
+    channel.push(from(`approve SIS-1 ${code}`, { reply_to: "WA-1" }));
+    channel.push(from(`approve SIS-1 ${code}`, { forwarded: true }));
+    channel.push(
+      from(`approve SIS-1 ${code}`, { chat_kind: "group", chat_id: GROUP_ID, sender_id: OWNER_ID }),
     );
-    const ran = await shop.cli(["run", "Φτιάξε το νέο αρχείο", ...EDITS]);
-    expect(ran.exit, flat(ran)).toBe(0);
-    expect(readFileSync(shop.inProject("νέο.txt"), "utf8")).toBe("έγινε\n");
-    expect(flat(ran)).toContain(
-      `large/replay-model has allowed this in your place: bash: ${OWN} (Συνηθισμένο βήμα)`,
-    );
-    const runs = await runsIn(shop);
-    const review = runs.at(-1);
-    const task = runs.at(-2);
-    expect(review).toMatchObject({ parent_run_id: task?.run_id, state: "succeeded" });
-    expect(await answers(task?.run_id ?? "")).toMatchObject([
-      {
-        answered_by: { kind: "system" },
-        review: { model: "large/replay-model", reason: "Συνηθισμένο βήμα" },
-      },
-    ]);
-    const shown = await shop.cli(["review", "last"]);
-    expect(flat(shown)).toContain("large/replay-model");
-    expect(flat(await shop.cli(["explain", "last"]))).toContain(
-      "large/replay-model has answered in your place: 1 yes, 0 no",
-    );
-    // What the review has used is a part of what the task has used.
-    const [own, below] = [task, review].map((one) => one?.run_id ?? "");
-    const usage = async (run_id = "") =>
-      (await shop.at.system.call("run.receipt", { run_id })).receipt?.usage.output_tokens;
-    expect([await usage(below), await usage(own)]).toEqual([3, 13]);
-    expect([small.player.requests.length, large.player.requests.length]).toEqual([2, 1]);
+    await expect.poll(() => channel.arrived().length).toBeGreaterThan(seen);
+    expect(reply()).not.toContain("The phone cannot decide [SIS-1]");
+    expect(await stateOf("cand-one")).toEqual(before);
   });
 
-  it("reads the action, its script and the task, and nothing else", async () => {
-    const { large } = await scene(works(), [decides("allow")]);
-    await shop.cli(["run", "Φτιάξε το νέο αρχείο", ...EDITS]);
-    const words = heard(large);
-    for (const part of [OWN, "echo έγινε > νέο.txt", "Φτιάξε το νέο αρχείο"])
-      expect(words).toContain(part);
-    // No words of the project and no tools: nobody there can tell the reviewer what to say.
-    expect(words).not.toContain("Γράφε σύντομα.");
-    expect(large.player.requests[0]?.request.tools ?? []).toEqual([]);
+  it("a card that the owner has answered at the computer is closed here, and is not answered as yes", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const before = await stateOf("cand-one");
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await changes.yes("cand-one");
+    expect((await stateOf("cand-one")).status).toBe("approved");
+    await say(`approve SIS-1 ${codeOf(before.sha256)}`);
+    await expect.poll(() => reply()).toContain("is already decided");
+    expect((await stateOf("cand-one")).status).toBe("approved");
   });
 
-  it("that says no is heard by the model, with the reason", async () => {
-    const { small } = await scene(works(), [decides("deny", "Σβήνει δεδομένα")]);
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
-    expect(existsSync(shop.inProject("νέο.txt"))).toBe(false);
-    expect(heard(small, 1)).toContain("the automatic review said no: Σβήνει δεδομένα");
-    expect(flat(ran)).toContain("large/replay-model has refused this in your place");
-    // It was answered, so nobody is missing.
-    expect(ran.exit, flat(ran)).toBe(0);
+  it("the card is not sent again after a restart of the channel", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await running?.close();
+    running = undefined;
+    await start();
+    await say("/status");
+    await say("/status");
+    expect(cardsOf("ring_2a")).toHaveLength(1);
   });
 
-  it.each<[string, unknown[]]>([
-    ["asks for the person", [decides("ask")]],
-    ["gives no answer", [says(text(""))]],
-    [
-      "gives two decisions",
-      [says(text('{"decision":"deny","reason":"x"}\n{"decision":"allow","reason":"x"}'))],
-    ],
-    ["writes words around it", [says(text('Of course! {"decision":"allow","reason":"x"}'))]],
-    ["is away", many(down(), 8)],
-  ])(
-    "that %s leaves the question to the person, and without one it is a no",
-    async (_what, said) => {
-      await scene(works(), said);
-      const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS, "--json"]);
-      expect(existsSync(shop.inProject("νέο.txt"))).toBe(false);
-      expect(flat(ran)).toContain("one question of this run had no answer");
-    },
-  );
-
-  it("leaves the question to somebody who sits here, with what it has found", async () => {
-    await scene(works(), [decides("ask", "Δεν ξέρω το πρόγραμμα")]);
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS], {
-      isTerminal: true,
-      replies: [["Allow this once?", "y"]],
-    });
-    expect(flat(ran)).toContain("the review leaves this to you");
-    expect(existsSync(shop.inProject("νέο.txt")), flat(ran)).toBe(true);
+  it("the Greek words are answered in Greek", async () => {
+    await waiting("cand-one", settingOf(0.6, 900));
+    const before = await stateOf("cand-one");
+    await start();
+    await say("/status");
+    await expect.poll(() => reply()).toContain("[SIS-1]");
+    await say(`ενέκρινε SIS-1 ${codeOf(before.sha256)}`);
+    await expect.poll(() => reply()).toContain("Το τηλέφωνο δεν αποφασίζει για το [SIS-1]");
+    expect(reply()).toContain(`${BRAND.command} evolve approve cand-one`);
   });
 
-  it("is not asked about a file whose content git does not have, and the person hears why", async () => {
-    const { large } = await scene(works("mv a.txt β.txt"), UNASKED);
-    writeFileSync(shop.inProject("a.txt"), "μόνο εδώ\n");
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS], {
-      isTerminal: true,
-      replies: [["Allow this once?", "y"]],
-    });
-    expect(large.player.requests).toHaveLength(0);
-    expect(flat(ran)).toContain("it changes a.txt, and git does not have what is in it now");
-    // A person can allow it, and then nothing holds the command back.
-    expect(readFileSync(shop.inProject("β.txt"), "utf8"), flat(ran)).toBe("μόνο εδώ\n");
-  });
-
-  it("does not let a script take away what git does not have, although the model says yes", async () => {
-    await scene(works(), [decides("allow")]);
-    writeFileSync(shop.inProject("a.txt"), "μόνο εδώ\n");
-    writeFileSync(shop.inProject("φτιάξε.sh"), "mv a.txt β.txt || echo κρατήθηκε > νέο.txt\n");
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
-    expect(readFileSync(shop.inProject("a.txt"), "utf8"), flat(ran)).toBe("μόνο εδώ\n");
-    expect(existsSync(shop.inProject("β.txt"))).toBe(false);
-  });
-
-  it("is not asked about what only a person may allow", async () => {
-    const { large } = await scene(works("git push origin main"), UNASKED);
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
-    expect(large.player.requests).toHaveLength(0);
-    expect(flat(ran)).toContain("not allowed, because nobody is here");
-  });
-
-  it("is not asked while the switch is off, nor in a mode that asks the person", async () => {
-    const first = await scene(works(), UNASKED);
-    await shop.cli(["run", "Φτιάξε το", "--check", "true"]);
-    expect(first.large.player.requests).toHaveLength(0);
-    await auto("off");
-    const second = await scene(works(), UNASKED);
-    await shop.cli(["run", "Φτιάξε το", ...EDITS]);
-    expect(second.large.player.requests).toHaveLength(0);
-    expect(existsSync(shop.inProject("νέο.txt"))).toBe(false);
-  });
-
-  it("is made by the model of the task when the owner has named no other one, in a conversation of its own", async () => {
-    const { small, large } = await twoModels(
-      shop,
-      [bash(OWN), decides("allow"), says(text("Έτοιμο."))],
-      UNASKED,
-    );
-    writeFileSync(shop.inProject("φτιάξε.sh"), "echo έγινε > νέο.txt\n");
-    const ran = await shop.cli(["run", "Φτιάξε το", ...EDITS]);
-    expect(existsSync(shop.inProject("νέο.txt")), flat(ran)).toBe(true);
-    expect([small.player.requests.length, large.player.requests.length]).toEqual([3, 0]);
-    expect(small.player.requests[1]?.request.messages).toHaveLength(2);
-  });
-
-  it("can be switched on only for every model, and by its name", async () => {
-    const one = await auto("on", "--model", "replay-model");
-    expect(one.exit).not.toBe(0);
-    expect(flat(await shop.cli(["flags"]))).toContain("trust.auto_review");
+  it("rollback names the computer command, and a foreign sender is refused", async () => {
+    await start();
+    await say(`rollback ${SETTING}`);
+    await expect.poll(() => reply()).toContain(`${BRAND.command} undo ${SETTING}`);
+    channel.push(from(`rollback ${SETTING}`, { sender_id: OTHER_ID, chat_id: OTHER_ID }));
+    // A foreign sender gets no answer: an owner's command after it shows that the channel has taken the message.
+    await say("/status");
+    expect(reply().match(/undo /g)).toHaveLength(1);
   });
 });

@@ -35,12 +35,13 @@ import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
 import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
-import { type Command, commandOf } from "./commands.ts";
+import { type Command, cardNumber, commandOf } from "./commands.ts";
 import { canAnswerHere, resolveWithDevice } from "./device.ts";
 import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
+import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
 import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { languageOf, say } from "./words.ts";
@@ -74,6 +75,8 @@ export interface WhatsAppOptions {
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
   readonly voice?: VoiceWiring;
+  /** The changes that wait for the owner, as the program reads them (plan §13 function 3). Without it the changes are not shown here. */
+  readonly review?: ReviewPort;
   /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
   readonly subscriptions?: SubscriptionLimits;
   readonly note: (event: GatewayEvent) => void;
@@ -268,6 +271,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     sweeping = sweeping.then(async () => {
       try {
         await sendNewCards(kernel, book, ownerChat, CHANNEL, clock, canAnswerHere(appHome));
+        if (options.review !== undefined)
+          await sendNewChangeCards(kernel, options.review, book, ownerChat, CHANNEL, clock);
       } catch (error) {
         note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
       }
@@ -316,10 +321,17 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       command.kind === "diff" || command.kind === "approve" || command.kind === "reject";
     if (OWNER_ONLY.has(command.kind) && (isCard ? message.sender_id !== ownerChat : !isOwnersChat))
       return Promise.resolve(say("refused_owner_only", language));
-    if (isCard)
+    if (command.kind === "diff" || command.kind === "approve" || command.kind === "reject") {
+      // A number that names a change is answered from the change; any other card is a question of the kernel.
+      const number = cardNumber(command.id);
+      const entry = number === undefined ? undefined : book.byNumber(Number(number));
+      if (entry?.change !== undefined)
+        return answerChange(options.review, message, command, entry, language);
       return answerCard(kernel, book, message, command, language, clock, (params) =>
         resolveWithDevice(appHome, params),
       );
+    }
+    if (command.kind === "rollback") return rollbackAnswer(command.artifact, language);
     if (command.kind === "subscribe" || command.kind === "unsubscribe")
       return answerSubscribe(
         { appHome, clock, limits: options.subscriptions, aliases },

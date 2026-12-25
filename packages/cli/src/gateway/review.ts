@@ -1,0 +1,107 @@
+/**
+ * The changes that wait for the owner, read from the kernel for the WhatsApp channel (plan §13 function 3, R3). The channel does not import
+ * this program: the port is given to it. Every read is the kernel's; nothing here decides a change.
+ */
+
+import type { ChangeFacts, DiffView, ReviewPort, Ring } from "@harness/gateways";
+import { isPrivateFile } from "@harness/importers";
+import {
+  type KernelClient,
+  KernelError,
+  type Proposal,
+  type ProposalPage,
+} from "@harness/protocol";
+import { filesOfChange } from "../history/lines.ts";
+
+const PAGE = 100;
+
+interface GateDecision {
+  readonly decides: "automatic" | "owner" | "owner_merge";
+  readonly checks: readonly { readonly check: string; readonly state: string }[];
+}
+
+/** Every proposal of the kernel with this status, or of one artifact, page by page. */
+async function everyProposal(
+  system: KernelClient,
+  filter: { readonly status?: "awaiting_approval"; readonly artifact_id?: string },
+): Promise<Proposal[]> {
+  const found: Proposal[] = [];
+  let cursor: string | null = null;
+  do {
+    const page = (await system.call("promotion.candidates", {
+      limit: PAGE,
+      cursor,
+      ...filter,
+    })) as unknown as ProposalPage;
+    found.push(...page.items);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return found;
+}
+
+/** The lines that a person reads, one for each change of a file, with the sign of each line. */
+function linesOf(files: Awaited<ReturnType<typeof filesOfChange>>): DiffView {
+  if (files.some((file) => isPrivateFile(file.path))) return { kind: "not_shown", why: "secret" };
+  if (files.some((file) => file.why !== null && file.lines.length === 0))
+    return { kind: "not_shown", why: "not_text" };
+  const lines = files.flatMap((file) => [
+    `${file.path} (${file.how}, +${file.added} -${file.removed})`,
+    ...file.lines.map((line) => `${line.sign}${line.text}`),
+  ]);
+  return { kind: "lines", lines };
+}
+
+export function reviewPort(system: KernelClient, appHome: string): ReviewPort {
+  const factsOf = async (proposal: Proposal): Promise<ChangeFacts> => {
+    const { candidate } = proposal;
+    const decision = (await system.call("promotion.decision", {
+      candidate_id: candidate.candidate_id,
+    })) as GateDecision | null;
+    const regression = decision?.checks.find((check) => check.check === "regression")?.state;
+    return {
+      candidate_id: candidate.candidate_id,
+      artifact_id: candidate.artifact_id,
+      ring: candidate.trust_ring as Ring,
+      kind: candidate.organ_kind ?? candidate.artifact_type,
+      // The label of the change is its artifact: the summary of the kernel is free text of its own shape.
+      summary: candidate.artifact_id,
+      status: candidate.status,
+      candidate_sha256: candidate.candidate_sha256,
+      baseline_sha256: candidate.baseline_sha256 ?? null,
+      decides: decision?.decides ?? null,
+      regression: (regression as ChangeFacts["regression"]) ?? null,
+      critic: candidate.critic_verdict ?? null,
+      trial_cost_usd: proposal.economics.trial_cost_usd ?? null,
+      saving_30d_usd: proposal.economics.measured_saving_30d_usd ?? null,
+    };
+  };
+  const proposalOf = async (candidate_id: string): Promise<Proposal | null> => {
+    let artifact_id: string;
+    try {
+      const story = (await system.call("promotion.rollout", { candidate_id })) as unknown as {
+        artifact_id: string;
+      };
+      artifact_id = story.artifact_id;
+    } catch (error) {
+      if (error instanceof KernelError && error.code === "ERR_NOT_FOUND") return null;
+      throw error;
+    }
+    const found = await everyProposal(system, { artifact_id });
+    return found.find((proposal) => proposal.candidate.candidate_id === candidate_id) ?? null;
+  };
+  return {
+    async waiting() {
+      const proposals = await everyProposal(system, { status: "awaiting_approval" });
+      return Promise.all(proposals.map(factsOf));
+    },
+    async present(candidate_id) {
+      const proposal = await proposalOf(candidate_id);
+      return proposal === null ? null : factsOf(proposal);
+    },
+    async diff(candidate_id) {
+      const proposal = await proposalOf(candidate_id);
+      if (proposal === null) return { kind: "not_shown", why: "not_text" };
+      return linesOf(await filesOfChange(system, appHome, proposal));
+    },
+  };
+}
