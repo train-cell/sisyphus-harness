@@ -112,7 +112,7 @@ def _the_next_one_is_expected_to_cost_as_much(bench: Bench, seen: float) -> None
     expected = made.worth.costs.trial
     assert expected.tokens == Tokens(round(seen) * whole_trial(FIX))
     assert made.kept["economics"]["trial_cost_tokens"] == number_of(made.worth.costs.all.tokens)
-    assert held_tokens(desk)[0] == 1_000 * whole_trial(FIX)
+    assert held_tokens(desk)[0] == 30_000 * whole_trial(FIX)
 
 
 def _stands_on_the_word(bench: Bench) -> str:

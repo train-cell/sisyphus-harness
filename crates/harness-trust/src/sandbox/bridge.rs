@@ -4,7 +4,7 @@
 //! The relay outside knows one address, and the relay inside knows one file. Neither takes a target from the program.
 
 use crate::error::{Code, Result, TrustError, io_error};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::net::{Ipv4Addr, Shutdown, SocketAddr, SocketAddrV4, TcpListener, TcpStream};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -16,6 +16,9 @@ use std::time::Duration;
 /// More connections than this wait for one to end.
 const MAX_CONNECTIONS: usize = 128;
 const PAUSE: Duration = Duration::from_millis(5);
+/// Who waits for bytes asks again after this time. macOS now and then does not wake the reader of a socket file when the other
+/// side ends its writing (about once in 2,000 connections on a busy computer), and a new question hears of the end at once.
+const ASK_AGAIN: Duration = Duration::from_millis(500);
 const READY: &str = "proxy-ready";
 
 /// Starts the relay in the background, waits until it listens, then becomes the command.
@@ -124,6 +127,7 @@ pub fn inside(port: u16, socket: &Path, ready: &Path) -> Result<()> {
 trait Stream: Read + Write + Send + Sized + 'static {
     fn copy(&self) -> std::io::Result<Self>;
     fn end(&self, how: Shutdown);
+    /// A read waits for bytes, and comes back without any after `ASK_AGAIN`.
     fn wait_for_data(&self) -> std::io::Result<()>;
 }
 
@@ -138,7 +142,10 @@ macro_rules! stream {
                 let _ = self.shutdown(how);
             }
             fn wait_for_data(&self) -> std::io::Result<()> {
-                self.set_nonblocking(false)
+                self.set_nonblocking(false)?;
+                // intentionally ignored: macOS refuses it only when both sides have ended the connection, and then no read waits.
+                let _ = self.set_read_timeout(Some(ASK_AGAIN));
+                Ok(())
             }
         }
     };
@@ -168,6 +175,7 @@ fn serve<A: Stream, B: Stream>(
             // Without a proxy the program sees a closed connection.
             if let Ok(to) = connect()
                 && from.wait_for_data().is_ok()
+                && to.wait_for_data().is_ok()
             {
                 join(from, to);
             }
@@ -188,8 +196,19 @@ fn join<A: Stream, B: Stream>(one: A, other: B) {
 }
 
 fn carry<A: Stream, B: Stream>(mut from: A, mut to: B) {
-    // intentionally ignored: a broken connection ends both ways, and the program sees that itself.
-    let _ = std::io::copy(&mut from, &mut to);
+    let mut room = [0; 8 * 1024];
+    // A broken connection ends both ways, and the program sees that itself.
+    loop {
+        match from.read(&mut room) {
+            Ok(0) => break,
+            Ok(count) if to.write_all(&room[..count]).is_err() => break,
+            Ok(_) => {}
+            Err(error) => match error.kind() {
+                ErrorKind::WouldBlock | ErrorKind::TimedOut | ErrorKind::Interrupted => {}
+                _ => break,
+            },
+        }
+    }
     to.end(Shutdown::Write);
     from.end(Shutdown::Read);
 }

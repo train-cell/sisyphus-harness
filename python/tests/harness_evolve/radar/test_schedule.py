@@ -15,7 +15,6 @@ from tests.harness_evolve.observe.evolve_support import Json, Work
 from tests.harness_evolve.radar.feed_site import FeedSite
 from tests.harness_evolve.radar.radar_support import a_kernel, all_cards, read_from, switched_on
 from tests.harness_memory.memory_support import Lab
-from tests.harness_protocol.client_support import wait_until
 
 START = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
 
@@ -147,14 +146,10 @@ def test_a_clock_that_was_set_back_stops_nothing_for_long() -> None:
 def test_no_reading_while_the_computer_or_a_person_is_busy() -> None:
     with a_kernel() as lab, FeedSite() as site:
         switched_on(lab)
-        load = lab.home.with_name(f"{lab.home.name}-machine") / "proc" / "loadavg"
-        quiet = load.read_text()
-        load.write_text("900.00 900.00 900.00 9/500 12345\n")
-        wait_until(lambda: bool(waits(lab)), 30)
+        lab.is_busy(True)
         busy = a_pass(lab, site, SimClock(START))
         assert (busy.ran, busy.why, busy.waits_for) == (False, "not_idle", ("load",))
-        load.write_text(quiet)
-        wait_until(lambda: not waits(lab), 30)
+        lab.is_busy(False)
         run_id = a_person_waits(lab)
         busy = a_pass(lab, site, SimClock(START))
         assert (busy.ran, busy.why, busy.waits_for) == (False, "not_idle", ("foreground",))
@@ -162,11 +157,6 @@ def test_no_reading_while_the_computer_or_a_person_is_busy() -> None:
         # The passes that did not read have not used up the day.
         assert site.paths() == []
         assert a_pass(lab, site, SimClock(START)).ran is True
-
-
-def waits(lab: Lab) -> list[str]:
-    found: list[str] = lab.system.call("kernel.resource_status")["machine"]["background_waits_for"]
-    return found
 
 
 def a_person_waits(lab: Lab) -> str:

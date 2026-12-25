@@ -85,9 +85,11 @@ describe("a session", () => {
     const [cookie = ""] = [answer.headers["set-cookie"] ?? ""].flat();
     const [pair = "", ...rules] = cookie.split("; ");
     expect(pair).toMatch(new RegExp(`^session_${portOf(server)}=[\\w-]{43}$`));
-    expect(rules).toEqual(
-      expect.arrayContaining(["HttpOnly", "SameSite=Strict", "Path=/api/v1", "Max-Age=43200"]),
-    );
+    expect(rules).toEqual(expect.arrayContaining(["HttpOnly", "SameSite=Strict", "Path=/api/v1"]));
+    // Twelve hours, less the moments between the two. It never lives longer than its session.
+    const age = Number(rules.find((rule) => rule.startsWith("Max-Age="))?.slice("Max-Age=".length));
+    expect(age).toBeLessThanOrEqual(43_200);
+    expect(age).toBeGreaterThan(43_100);
     const key = pair.split("=")[1] ?? "";
     expect(answer.text).not.toContain(key);
     const { csrf_token, ...session } = dataOf<NewSession>(answer);
