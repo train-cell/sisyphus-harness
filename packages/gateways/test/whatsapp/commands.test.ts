@@ -73,4 +73,35 @@ describe("commands", () => {
       code: "ABCD-1234",
     });
   });
+  it("the Greek names of the commands are read with or without accents, and in any letter size", () => {
+    expect(commandOf("/κατάσταση")).toEqual({ kind: "status" });
+    expect(commandOf("/ΚΑΤΑΣΤΑΣΗ")).toEqual({ kind: "status" });
+    expect(commandOf("/κατασταση")).toEqual({ kind: "status" });
+    expect(commandOf("/μοντέλα")).toEqual({ kind: "models" });
+    expect(commandOf("/ΜΟΝΤΕΛΑ")).toEqual({ kind: "models" });
+    expect(commandOf("/λείπω ναι")).toEqual({ kind: "away", on: true });
+    expect(commandOf("/ΛΕΙΠΩ ΝΑΙ")).toEqual({ kind: "away", on: true });
+    expect(commandOf("/λειπω οχι")).toEqual({ kind: "away", on: false });
+    expect(commandOf("/οθόνη")).toEqual({ kind: "screenshot" });
+    expect(commandOf("/ΟΘΟΝΗ")).toEqual({ kind: "screenshot" });
+    expect(commandOf("/βοήθεια")).toEqual({ kind: "help" });
+    expect(commandOf("/ΒΟΗΘΕΙΑ")).toEqual({ kind: "help" });
+    expect(commandOf("/help")).toEqual({ kind: "help" });
+    expect(commandOf("/εγγραφή 15555550101 2")).toEqual({
+      kind: "subscribe",
+      destination: "15555550101",
+      days: "2",
+    });
+    expect(commandOf("/ΕΓΓΡΑΦΗ 15555550101 2")).toEqual({
+      kind: "subscribe",
+      destination: "15555550101",
+      days: "2",
+    });
+    expect(commandOf("/ακύρωση")).toEqual({ kind: "unsubscribe" });
+  });
+
+  it("a Greek name with a word too many is an unknown command, as the English one is", () => {
+    expect(commandOf("/κατάσταση τώρα")).toEqual({ kind: "unknown_slash" });
+    expect(commandOf("/λείπω μάλλον")).toEqual({ kind: "unknown_slash" });
+  });
 });

@@ -519,8 +519,8 @@ describe("the numbers of the owner's file, checked at the start", () => {
 
 /**
  * The six functions of plan §13, each through the process: a played transport, the real kernel, a played model and a played speech program.
- * The cases of a function are one Greek and one English where the owner's message has a Greek form. Slash commands have no Greek form
- * (`/status`, `/models`, `/subscribe`), so functions 4 and 6 have two English cases each: that gap is open, not hidden.
+ * The cases of a function are one Greek and one English where the owner's message has a Greek form. The slash commands of functions 4 and 6
+ * have a Greek name beside the English one (seventh brief point 7), so each of them has two English and two Greek cases.
  */
 interface SixCase {
   readonly name: string;
@@ -604,6 +604,32 @@ const SIX_FUNCTIONS: readonly SixCase[] = [
     name: "6 · computer status, English: /models says which models are set up, or that none is yet",
     input: from("/models"),
     words: "No model is set up yet.",
+  },
+  {
+    name: "4 · alerts, Greek: /εγγραφή subscribes a destination of the owner's file",
+    prepare: async () => {
+      alertsFile(["15555550101"]);
+    },
+    input: from("/εγγραφή 15555550101 2"),
+    words: "Οι ειδοποιήσεις πηγαίνουν στο 15555550101",
+  },
+  {
+    name: "4 · alerts, Greek: a name in capitals without accents is read, and a number the owner does not allow is refused",
+    prepare: async () => {
+      alertsFile(["15555550101"]);
+    },
+    input: from("/ΕΓΓΡΑΦΗ 15555550102 2"),
+    words: "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης",
+  },
+  {
+    name: "6 · computer status, Greek: /κατάσταση gives the connections",
+    input: from("/κατάσταση"),
+    words: "Συνδέσεις",
+  },
+  {
+    name: "6 · computer status, Greek: /ΜΟΝΤΕΛΑ says that no model is set up yet",
+    input: from("/ΜΟΝΤΕΛΑ"),
+    words: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
   },
 ];
 

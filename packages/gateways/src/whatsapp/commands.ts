@@ -18,6 +18,7 @@ export type Command =
   | { readonly kind: "screenshot" }
   | { readonly kind: "subscribe"; readonly destination: string; readonly days: string }
   | { readonly kind: "unsubscribe" }
+  | { readonly kind: "help" }
   | { readonly kind: "unknown_slash" };
 
 /** The card number the owner sees: `SIS-42`. */
@@ -30,7 +31,6 @@ export function cardNumber(word: string): string | undefined {
   return CARD.exec(word)?.[1];
 }
 
-/** The command of a text, or undefined when the text is free text. */
 /** The Greek words of the commands that answer a card. The English words are the same commands. */
 const VERBS: Readonly<Record<string, string>> = {
   ενέκρινε: "approve",
@@ -38,12 +38,51 @@ const VERBS: Readonly<Record<string, string>> = {
   δες: "diff",
 };
 
+/**
+ * The slash commands with a Greek name beside the English one (seventh brief point 7). One table for both languages: `/help` and
+ * `/βοήθεια` show it (`helpText` in answer.ts), and the guide lists the same rows (packages/gateways/test/whatsapp/command-names.test.ts).
+ * `english` and `greek` are the words as they are written; the bar in `/away on|off` is a choice, not a word the owner types.
+ */
+export const COMMAND_NAMES = [
+  { command: "help", english: "/help", greek: "/βοήθεια" },
+  { command: "status", english: "/status", greek: "/κατάσταση" },
+  { command: "models", english: "/models", greek: "/μοντέλα" },
+  { command: "away", english: "/away on|off", greek: "/λείπω ναι|όχι" },
+  { command: "screenshot", english: "/screenshot", greek: "/οθόνη" },
+  {
+    command: "subscribe",
+    english: "/subscribe <number> <days>",
+    greek: "/εγγραφή <αριθμός> <μέρες>",
+  },
+  { command: "unsubscribe", english: "/unsubscribe", greek: "/ακύρωση" },
+] as const;
+
+/**
+ * A word as the owner may type it: no accents, no capitals, and a final sigma read as a sigma. The Greek and the English names are compared
+ * through it, so `/Κατάσταση`, `/κατασταση` and `/ΚΑΤΑΣΤΑΣΗ` are the same command.
+ */
+export function foldWord(word: string): string {
+  return word.normalize("NFD").replace(/\p{M}/gu, "").toLowerCase().replace(/ς/g, "σ");
+}
+
+/** The English-only slash commands: they have no Greek name in the table. */
+const ENGLISH_ONLY = ["recall", "remember", "voice"] as const;
+
+/** The name of a command by the first word of its slash form, English or Greek, folded. */
+const SLASH_BY_WORD = new Map<string, string>();
+for (const row of COMMAND_NAMES) {
+  SLASH_BY_WORD.set(foldWord(row.english.split(" ")[0] ?? ""), row.command);
+  SLASH_BY_WORD.set(foldWord(row.greek.split(" ")[0] ?? ""), row.command);
+}
+for (const name of ENGLISH_ONLY) SLASH_BY_WORD.set(`/${name}`, name);
+
+/** The command of a text, or undefined when the text is free text. */
 export function commandOf(text: string): Command | undefined {
   const value = text.normalize("NFC").trim();
   if (value === "") return undefined;
   const [first = "", ...rest] = value.split(/\s+/);
   const word = first.toLowerCase();
-  if (word.startsWith("/")) return slashCommand(word, rest, value);
+  if (word.startsWith("/")) return slashCommand(first, rest, value);
   const verb = VERBS[word] ?? word;
   if (verb === "diff" && rest.length === 1 && cardNumber(rest[0] ?? "") !== undefined)
     return { kind: "diff", id: rest[0] ?? "" };
@@ -59,30 +98,37 @@ export function commandOf(text: string): Command | undefined {
   return undefined;
 }
 
-function slashCommand(word: string, rest: readonly string[], value: string): Command {
-  const argument = value.slice(word.length).trim();
-  switch (word) {
-    case "/status":
+function slashCommand(first: string, rest: readonly string[], value: string): Command {
+  const name = SLASH_BY_WORD.get(foldWord(first));
+  if (name === undefined) return { kind: "unknown_slash" };
+  // The argument is cut by the length of the word as typed: folding can change the length of a Greek word.
+  const argument = value.slice(first.length).trim();
+  switch (name) {
+    case "help":
+      return rest.length === 0 ? { kind: "help" } : { kind: "unknown_slash" };
+    case "status":
       return rest.length === 0 ? { kind: "status" } : { kind: "unknown_slash" };
-    case "/models":
+    case "models":
       return rest.length === 0 ? { kind: "models" } : { kind: "unknown_slash" };
-    case "/screenshot":
+    case "screenshot":
       return rest.length === 0 ? { kind: "screenshot" } : { kind: "unknown_slash" };
-    case "/recall":
+    case "recall":
       return argument === "" ? { kind: "unknown_slash" } : { kind: "recall", query: argument };
-    case "/remember":
+    case "remember":
       return argument === "" ? { kind: "unknown_slash" } : { kind: "remember", text: argument };
-    case "/away":
+    case "away": {
       if (rest.length !== 1) return { kind: "unknown_slash" };
-      if (rest[0] === "on") return { kind: "away", on: true };
-      return rest[0] === "off" ? { kind: "away", on: false } : { kind: "unknown_slash" };
-    case "/subscribe":
+      const on = foldWord(rest[0] ?? "");
+      if (on === "on" || on === "ναι") return { kind: "away", on: true };
+      return on === "off" || on === "οχι" ? { kind: "away", on: false } : { kind: "unknown_slash" };
+    }
+    case "subscribe":
       return rest.length === 2
         ? { kind: "subscribe", destination: rest[0] ?? "", days: rest[1] ?? "" }
         : { kind: "unknown_slash" };
-    case "/unsubscribe":
+    case "unsubscribe":
       return rest.length === 0 ? { kind: "unsubscribe" } : { kind: "unknown_slash" };
-    case "/voice":
+    case "voice":
       if (rest.length !== 1) return { kind: "unknown_slash" };
       if (rest[0] === "auto" || rest[0] === "text" || rest[0] === "audio")
         return { kind: "voice", mode: rest[0] };

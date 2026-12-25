@@ -12,6 +12,20 @@ Status: built in part. Two transports exist: the played one (`mock`), which test
 - **Owner only.** `approve`, `reject`, `diff` (cards, from the owner's account) and `rollback`, `/away`, `/screenshot` (settings, from the owner's own chat) are for the owner. Another allowed sender hears that this is for the owner.
 - **Not connected in this build.** `/screenshot` is refused (screenshots are off, and this build takes none). `/away` says that away mode comes with the next part of the build. `/recall` and `/remember` are answered by the memory program when it is connected, and say that it is not connected when it is not. `/voice` sets how answers come (text, audio or both). `rollback <artifact>` does not roll back from the phone: it names the command to run at the computer, `undo CHANGE`, and `history --changes` finds the change.
 
+### The commands and their names
+
+Each command has an English and a Greek name, and both work, with or without accents and in any letter size. `/help` and `/βοήθεια` show this table.
+
+| English | Greek | What it does |
+|---|---|---|
+| `/help` | `/βοήθεια` | this list |
+| `/status` | `/κατάσταση` | the computer: connections, memory, disk and waiting questions |
+| `/models` | `/μοντέλα` | the model profiles that are set up |
+| `/away on\|off` | `/λείπω ναι\|όχι` | not connected in this build |
+| `/screenshot` | `/οθόνη` | off in this build |
+| `/subscribe <number> <days>` | `/εγγραφή <αριθμός> <μέρες>` | alerts go to a number that the owner has allowed, for some days |
+| `/unsubscribe` | `/ακύρωση` | alerts stop |
+
 ## What the kernel decides
 
 Approvals are decided only by the kernel. This layer passes the full answer on (approval id, decision, revision, short code, surface `whatsapp`) and never says yes by itself. A short code alone is never an answer.

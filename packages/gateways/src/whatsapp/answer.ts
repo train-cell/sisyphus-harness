@@ -4,7 +4,7 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
-import type { Command } from "./commands.ts";
+import { COMMAND_NAMES, type Command } from "./commands.ts";
 import type { MemoryPort } from "./memory.ts";
 import { type Language, say } from "./words.ts";
 
@@ -107,6 +107,14 @@ async function rememberText(
   return say("memory_waiting", language, { title });
 }
 
+/** The table of the commands in both names, with what each one does, for `/help` and `/βοήθεια`. */
+export function helpText(language: Language): string {
+  const rows = COMMAND_NAMES.map(
+    (row) => `${row.english} · ${row.greek} — ${say(`help_${row.command}` as const, language)}`,
+  );
+  return [say("help_title", language), ...rows, say("help_other", language)].join("\n");
+}
+
 /**
  * The answer to one command. The memory commands need the memory program and the project of the chat; without them they say that the
  * command is not connected. The commands that need a run or a voice are not connected yet, and they say so.
@@ -122,6 +130,8 @@ export async function answerCommand(
       return statusText(kernel, language);
     case "models":
       return modelsText(kernel, language);
+    case "help":
+      return helpText(language);
     case "screenshot":
       return say("screenshot_off", language);
     case "away":

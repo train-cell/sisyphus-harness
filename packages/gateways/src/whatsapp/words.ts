@@ -168,7 +168,16 @@ export const WORDS = {
     subscribe_days: "Write from 1 to {max} days, for example /subscribe 15555550101 2.",
     subscribe_done: "Alerts go to {destination} until {until}.",
     unsubscribe_done: "Alerts are stopped. Nothing more is sent.",
-    help: "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
+    help_title: "Commands. Each one has an English and a Greek name, and both work:",
+    help_help: "this list",
+    help_status: "the computer: connections, memory, disk and waiting questions",
+    help_models: "the model profiles that are set up",
+    help_away: "not connected in this build",
+    help_screenshot: "off in this build",
+    help_subscribe: "alerts go to a number that the owner has allowed, for some days",
+    help_unsubscribe: "alerts stop",
+    help_other:
+      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
   },
   el: {
     notice:
@@ -345,7 +354,17 @@ export const WORDS = {
     subscribe_days: "Γράψε από 1 έως {max} μέρες, για παράδειγμα /subscribe 15555550101 2.",
     subscribe_done: "Οι ειδοποιήσεις πηγαίνουν στο {destination} έως {until}.",
     unsubscribe_done: "Οι ειδοποιήσεις σταμάτησαν. Δεν στέλνεται άλλο τίποτα.",
-    help: "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
+    help_title: "Εντολές. Κάθε μία έχει αγγλικό και ελληνικό όνομα, και δουλεύουν και τα δύο:",
+    help_help: "αυτή η λίστα",
+    help_status: "ο υπολογιστής: συνδέσεις, μνήμη, δίσκος και εκκρεμείς ερωτήσεις",
+    help_models: "τα μοντέλα που έχουν ρυθμιστεί",
+    help_away: "δεν είναι συνδεδεμένο σε αυτή την έκδοση",
+    help_screenshot: "κλειστό σε αυτή την έκδοση",
+    help_subscribe:
+      "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
+    help_unsubscribe: "οι ειδοποιήσεις σταματούν",
+    help_other:
+      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
 
