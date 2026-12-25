@@ -1,0 +1,168 @@
+/**
+ * The alerts of cron on their way to the owner's WhatsApp (plan §13, R4, R40 to R44). The messages are cron's own: cron's `Messages` writes
+ * them to the outbox with the time that its quiet hours give, and the pass here sends them on. Nothing here decides quiet hours or groups
+ * messages; the tests check that the pass honors what cron wrote. Real kernel, real outbox; the clock is the simulated one of cron.
+ */
+import { Messages, SimClock } from "@harness/cron";
+import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REPLY_PREFIX } from "../../src/core/echo.ts";
+import type { GatewayEvent } from "../../src/core/gateway.ts";
+import { waitingRows } from "../../src/core/outbox.ts";
+import { parseOutbound } from "../../src/core/types.ts";
+import { ALERT_TARGET, type AlertsOptions, passAlerts } from "../../src/whatsapp/alerts.ts";
+import {
+  alertsSubscription,
+  subscribeAlerts,
+  unsubscribeAlerts,
+} from "../../src/whatsapp/subscription.ts";
+import { openHome, type TestHome } from "../support/kernel.ts";
+
+const DESTINATION = "15555550100";
+const UNTIL = "2027-01-31T00:00:00Z";
+// 12:00 in Athens, outside the quiet hours below; 01:31 in Athens, inside them.
+const DAY_TIME = "2026-12-25T10:00:00Z";
+const NIGHT_TIME = "2026-12-25T23:31:00Z";
+
+let home: TestHome;
+let clock: SimClock;
+let events: GatewayEvent[];
+
+beforeEach(async () => {
+  home = await openHome();
+  clock = new SimClock(DAY_TIME);
+  events = [];
+});
+afterEach(async () => {
+  await home.close();
+});
+
+const options = (): AlertsOptions => ({
+  kernel: home.system,
+  appHome: home.home,
+  channel: "whatsapp",
+  clock,
+  note: (event) => {
+    events.push(event);
+  },
+});
+
+/** A job of cron that cannot be read: cron writes a message about it, as it does for every job with a problem. */
+const job = (quiet: boolean) => ({
+  job_id: "job-1",
+  name: "χάπια",
+  delivery_channel: ALERT_TARGET,
+  timezone: "Europe/Athens",
+  ...(quiet ? { quiet_hours: { start_local: "23:00", end_local: "07:00" } } : {}),
+  problem: "/trigger: the time is not read",
+});
+
+/** Writes one message of cron into the outbox, at the time of the clock. */
+async function cronWrites(quiet = false): Promise<void> {
+  const messages = new Messages(home.system.call.bind(home.system), clock).unreadable(
+    [job(quiet)],
+    "2026-12-25",
+  );
+  for (const message of messages) await message.send();
+}
+
+const repliesOf = async (): Promise<Array<{ chat_id: string; parts: string[] }>> =>
+  (await waitingRows(home.system, "gateway/whatsapp")).map((row) => row.payload as never);
+
+describe("alerts", () => {
+  it("an alert that cron writes reaches the subscribed destination once, as a reply under a key of its own", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    await cronWrites();
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    const replies = await repliesOf();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.chat_id).toBe(DESTINATION);
+    // The outbox worker takes the row as one of its own replies: it parses, and its key has the own marker.
+    const [row] = await waitingRows(home.system, "gateway/whatsapp");
+    expect(parseOutbound(row?.payload).idempotency_key.startsWith("hx-")).toBe(true);
+    expect(replies[0]?.parts[0]?.startsWith(REPLY_PREFIX)).toBe(true);
+    // The text is cron's own: it names the job that cannot be read.
+    expect(replies[0]?.parts[0]).toContain("χάπια");
+    // The alert is closed: a second pass sends nothing, and nothing is written again.
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 0 });
+    expect(await repliesOf()).toHaveLength(1);
+  });
+
+  it("two passes that run at once write one reply, not two", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    await cronWrites();
+    await Promise.all([passAlerts(options()), passAlerts(options())]);
+    expect(await repliesOf()).toHaveLength(1);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+  });
+
+  it("related events are one message: cron groups them, and the pass sends the group once", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    const second = { ...job(false), job_id: "job-2", name: "ηλεκτρικό" };
+    const messages = new Messages(home.system.call.bind(home.system), clock).unreadable(
+      [job(false), second],
+      "2026-12-25",
+    );
+    expect(messages).toHaveLength(1);
+    for (const message of messages) await message.send();
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    const replies = await repliesOf();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.parts[0]).toContain("χάπια");
+    expect(replies[0]?.parts[0]).toContain("ηλεκτρικό");
+  });
+
+  it("an alert held by cron's quiet hours is neither sent nor closed until the hold ends, and is then sent", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    clock.set(NIGHT_TIME);
+    await cronWrites(true);
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 0 });
+    expect(await repliesOf()).toEqual([]);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toHaveLength(1);
+    // The hold ends at 07:00 in Athens, which is 05:00 UTC on the next day.
+    clock.set("2026-12-26T05:00:01Z");
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    expect(await repliesOf()).toHaveLength(1);
+  });
+
+  it("without a subscription an alert is refused: it is closed, the event says why, and nothing is sent", async () => {
+    await cronWrites();
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 1 });
+    expect(events).toEqual([
+      expect.objectContaining({ what: "message_refused", code: "ERR_NOT_SUBSCRIBED" }),
+    ]);
+    expect(await repliesOf()).toEqual([]);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+  });
+
+  it("after the end of the subscription nothing is sent", async () => {
+    subscribeAlerts(home.home, DESTINATION, "2026-12-25T09:00:00Z");
+    await cronWrites();
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 1 });
+    expect(events).toEqual([
+      expect.objectContaining({ what: "message_refused", code: "ERR_SUBSCRIPTION_ENDED" }),
+    ]);
+    expect(await repliesOf()).toEqual([]);
+  });
+
+  it("taking the subscription back stops the alerts at once", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    unsubscribeAlerts(home.home);
+    await cronWrites();
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 1 });
+    expect(events).toEqual([
+      expect.objectContaining({ what: "message_refused", code: "ERR_NOT_SUBSCRIBED" }),
+    ]);
+    expect(await repliesOf()).toEqual([]);
+  });
+
+  it("the destination has to be a WhatsApp ID, and a refused subscription is not kept", () => {
+    let code = "accepted";
+    try {
+      subscribeAlerts(home.home, "not a number", UNTIL);
+    } catch (error) {
+      code = (error as { code: string }).code;
+    }
+    expect(code).toBe("ERR_SUBSCRIPTION");
+    expect(alertsSubscription(home.home)).toBeUndefined();
+  });
+});
