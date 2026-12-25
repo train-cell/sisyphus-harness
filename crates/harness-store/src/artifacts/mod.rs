@@ -158,6 +158,11 @@ impl ArtifactStore {
         self.archives.join(format!(".inventory-{id}.json"))
     }
 
+    /// The sign that the owner turned this organ off, beside its inventory. It counts only while the organ is in the archive.
+    pub(crate) fn off_path(&self, id: &str) -> PathBuf {
+        self.archives.join(format!(".off-{id}"))
+    }
+
     pub(crate) fn deps(&self) -> &Deps {
         &self.deps
     }
@@ -326,6 +331,13 @@ impl ArtifactStore {
         digest: &str,
     ) -> Result<String, StoreError> {
         let id = manifest.artifact_id.0.as_str();
+        // A new version would make a second folder of the same artifact, and what the owner turned off would come back by another door.
+        if fsx::exists_no_follow(&self.archived_dir(id)) {
+            return Err(StoreError::new(
+                ErrorCode::InvalidTransition,
+                "the artifact is in the archive; bring it back first",
+            ));
+        }
         make_dirs(&self.versions_dir(id))?;
         if fsx::exists_no_follow(&self.version_dir(id, digest)) {
             self.check_version_tree(id, digest, manifest)?;

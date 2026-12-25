@@ -1,6 +1,7 @@
 //! `ledger.*` handlers: thin functions over the ledger's sessions (plan Appendix B). Only the system
 //! principal may call them (table), so a caller of another kind never reaches this code.
 
+use super::records::default_limit;
 use super::{Context, command_key, decode, id_param, ledger_call, only_keys, write, write_with};
 use crate::errors::KernelError;
 use crate::session::HOME_PROJECT;
@@ -197,6 +198,41 @@ struct TraceRequest {
 pub fn query_trace(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     ledger_call(context, params, |ledger, request: TraceRequest| {
         spans::trace(ledger, &request.trace_id)
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct TraceList {
+    #[serde(default)]
+    project_id: Option<String>,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+/// `ledger.list_traces`: the traces of a project or of all, the newest first.
+pub fn list_traces(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: TraceList| {
+        let project = request.project_id.as_deref();
+        spans::traces(ledger, project, request.limit, request.cursor.as_deref())
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct TurnList {
+    session_id: String,
+    #[serde(default = "default_limit")]
+    limit: u32,
+    #[serde(default)]
+    cursor: Option<String>,
+}
+
+/// `ledger.session_turns`: what the context held in each turn of a session, in their order.
+pub fn session_turns(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: TurnList| {
+        let after = request.cursor.as_deref();
+        snapshots::turns(ledger, &request.session_id, request.limit, after)
     })
 }
 

@@ -1,6 +1,17 @@
 /** The `memory.*` methods: the index of the vault of notes (memory.rs, plan §9.1 and H7). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { bool, contract, int, list, nullable, num, object, optional, str } from "../checks.ts";
+import {
+  bool,
+  contract,
+  int,
+  list,
+  nullable,
+  num,
+  object,
+  oneOf,
+  optional,
+  str,
+} from "../checks.ts";
 import { type Page, page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 import type { Listing } from "./store.ts";
@@ -84,12 +95,39 @@ export interface NoteRejection {
   readonly content_sha256: string;
   readonly reason: string;
 }
+/** A note without its text, and two notes that belong together because a file says so, or because both answer one question. */
+export interface GraphNode {
+  readonly note_id: string;
+  readonly rel_path: string;
+  readonly title: string;
+  readonly layer: C["MemoryLayer"];
+  readonly about: string | null;
+  readonly tags: string[];
+  readonly pinned: boolean;
+  readonly ai_visible: boolean;
+  readonly probation: boolean;
+  readonly valid_to: string | null;
+  readonly updated_at: string;
+}
+export interface GraphEdge {
+  readonly from: string;
+  readonly to: string;
+  readonly kind: "made_from" | "corrects" | "same_question";
+}
+/** Pinned notes first and then the newest. What had no room is counted. */
+export interface NoteGraph {
+  readonly nodes: GraphNode[];
+  readonly edges: GraphEdge[];
+  readonly left_out: number;
+  readonly edges_left_out: number;
+}
 export type ProbationList = Listing & { readonly project_id: string };
 
 export interface MemoryMethods {
   "memory.index_sync": { params: SyncRequest; result: IndexSync };
   "memory.fts_search": { params: NoteSearch; result: C["MemoryHit"][] };
   "memory.get_note": { params: NoteRef; result: C["NoteHeader"] };
+  "memory.graph": { params: { project_id: string; limit?: number }; result: NoteGraph };
   "memory.list_probation": { params: ProbationList; result: Page<C["NoteHeader"]> };
   "memory.approve_probation": { params: NoteApproval; result: ApprovedNote };
   "memory.reject_probation": { params: NoteRejection; result: C["NoteHeader"] };
@@ -162,6 +200,42 @@ export const memorySpecs: Specs<MemoryMethods> = {
     types: { params: "NoteRef", result: "NoteHeader" },
     params: object<NoteRef>({ note_id: str }),
     result: contract("NoteHeader"),
+  },
+  "memory.graph": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "GraphRequest", result: "NoteGraph" },
+    params: object<MemoryMethods["memory.graph"]["params"]>({
+      project_id: str,
+      limit: optional(int),
+    }),
+    result: object<NoteGraph>({
+      nodes: list(
+        object<GraphNode>({
+          note_id: str,
+          rel_path: str,
+          title: str,
+          layer: contract("MemoryLayer"),
+          about: nullable(str),
+          tags: list(str),
+          pinned: bool,
+          ai_visible: bool,
+          probation: bool,
+          valid_to: nullable(str),
+          updated_at: str,
+        }),
+      ),
+      edges: list(
+        object<GraphEdge>({
+          from: str,
+          to: str,
+          kind: oneOf("made_from", "corrects", "same_question"),
+        }),
+      ),
+      left_out: int,
+      edges_left_out: int,
+    }),
   },
   "memory.list_probation": {
     principals: OWNER_SYSTEM,

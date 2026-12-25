@@ -3,15 +3,17 @@
 //!
 //! The times of a span count from the start of its trace (contract `TraceSpan`); its age counts from when it was stored.
 
+use crate::clock::utc_text;
 use crate::codec::{canonical, check_contract, enum_of, parse_stored, text_of};
 use crate::credentials;
 use crate::error::{LedgerError, Result};
 use crate::fault;
 use crate::ledger::{Ledger, Space};
-use rusqlite::Transaction;
-use rusqlite::{OptionalExtension, params};
+use crate::lists::check_limit;
+use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
+use std::collections::HashSet;
 
 /// What every span name begins with in the contract `SpanName`.
 const NAME_PREFIX: &str = "harness.";
@@ -228,6 +230,124 @@ pub fn trace(ledger: &Ledger, trace_id: &str) -> Result<Vec<SpanRecord>> {
         }
         Ok(found)
     })
+}
+
+/// So many spans are looked at for one page. A page that finds nothing in them ends there, and its cursor goes on.
+pub const MOST_LOOKED_AT: usize = 20_000;
+
+/// One trace of the list, without its spans.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TraceSummary {
+    pub trace_id: String,
+    pub session_id: Option<String>,
+    pub project_id: Option<String>,
+    pub turn_index: Option<i64>,
+    /// The name of the span that began first.
+    pub name: String,
+    pub spans: i64,
+    pub errors: i64,
+    /// From the first beginning to the last end.
+    pub wall_ms: i64,
+    /// When its last span was stored.
+    pub ended_utc: String,
+}
+
+/// A page can hold fewer traces than were asked for, or none, while there are more.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
+pub struct TracePage {
+    pub items: Vec<TraceSummary>,
+    pub next_cursor: Option<String>,
+}
+
+/// The traces whose last span was stored last, first. Of one project, or of all. The cursor is the place of the last span that was looked at.
+pub fn traces(
+    ledger: &Ledger,
+    project_id: Option<&str>,
+    limit: u32,
+    after: Option<&str>,
+) -> Result<TracePage> {
+    let limit = check_limit(limit)?;
+    let before = after.map_or(Ok(i64::MAX), place_of)?;
+    ledger.read(|connection| {
+        let mut statement = connection.prepare(
+            "SELECT rowid, trace_id FROM otel_spans WHERE rowid < ?1 ORDER BY rowid DESC",
+        )?;
+        let mut rows = statement.query([before])?;
+        let (mut items, mut seen, mut looked_at, mut last) =
+            (Vec::new(), HashSet::new(), 0, before);
+        while let Some(row) = rows.next()? {
+            let (place, trace_id): (i64, String) = (row.get(0)?, row.get(1)?);
+            // A trace with a later span was on a page before this one.
+            let found = if seen.insert(trace_id.clone()) {
+                summary(connection, &trace_id, place)?.filter(|one| {
+                    project_id.is_none_or(|project| one.project_id.as_deref() == Some(project))
+                })
+            } else {
+                None
+            };
+            if looked_at == MOST_LOOKED_AT || (found.is_some() && items.len() == limit) {
+                return Ok(TracePage {
+                    items,
+                    next_cursor: Some(last.to_string()),
+                });
+            }
+            items.extend(found);
+            looked_at += 1;
+            last = place;
+        }
+        Ok(TracePage {
+            items,
+            next_cursor: None,
+        })
+    })
+}
+
+fn place_of(cursor: &str) -> Result<i64> {
+    match cursor.parse() {
+        Ok(place) if place > 0 && cursor.bytes().all(|sign| sign.is_ascii_digit()) => Ok(place),
+        _ => Err(LedgerError::ContractRule {
+            path: "/cursor".into(),
+            message: "this cursor comes from no page of traces".into(),
+        }),
+    }
+}
+
+/// One trace, when the span at this place is its last one.
+fn summary(connection: &Connection, trace_id: &str, place: i64) -> Result<Option<TraceSummary>> {
+    let mut statement = connection.prepare_cached(
+        "SELECT count(*), sum(status_code = 'ERROR'), (max(end_ns) - min(start_ns)) / 1000000, max(stored_at_ms), max(rowid),
+                max(session_id), min(turn_index)
+         FROM otel_spans WHERE trace_id = ?1",
+    )?;
+    let (newest, stored_at_ms, mut found) = statement.query_row([trace_id], |row| {
+        let summary = TraceSummary {
+            trace_id: trace_id.to_owned(),
+            session_id: row.get(5)?,
+            project_id: None,
+            turn_index: row.get(6)?,
+            name: String::new(),
+            spans: row.get(0)?,
+            errors: row.get(1)?,
+            wall_ms: row.get(2)?,
+            ended_utc: String::new(),
+        };
+        Ok((row.get::<_, i64>(4)?, row.get::<_, i64>(3)?, summary))
+    })?;
+    if newest != place {
+        return Ok(None);
+    }
+    found.ended_utc = utc_text(stored_at_ms);
+    found.name = connection
+        .prepare_cached("SELECT name FROM otel_spans WHERE trace_id = ?1 ORDER BY start_ns, end_ns DESC LIMIT 1")?
+        .query_row([trace_id], |row| row.get(0))?;
+    if let Some(session_id) = &found.session_id {
+        found.project_id = connection
+            .prepare_cached("SELECT project_id FROM sessions WHERE session_id = ?1")?
+            .query_row([session_id], |row| row.get(0))
+            .optional()?
+            .flatten();
+    }
+    Ok(Some(found))
 }
 
 /// Reads the events of one span, if it exists.

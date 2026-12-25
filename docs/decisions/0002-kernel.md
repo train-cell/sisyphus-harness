@@ -196,10 +196,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 77 reads, 81 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 82 reads, 83 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (81 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (83 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -218,8 +218,8 @@ A client may send a write again, for example after a lost connection. The method
 - Acts on something outside the ledger that belongs to no artifact (a switch, a secret, an approval, a device) record an intent like the store writes
   (see "Acts of trust and guards"). An act that stops something (`trust.kill_sandbox`, a switch that is turned off, the end of away mode) is done first
   and written down afterwards, so a full disk stops nobody from stopping.
-- Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`) record an
-  intent before the act and the answer after it (see "Store intents"). The steps of a change and the way back to a good state write down what
+- Store writes that act on files (`store.stage_candidate`, `store.rollback`, `store.archive_organ`, `store.restore_organ`, `store.disable_organ`,
+  `store.enable_organ`) record an intent before the act and the answer after it (see "Store intents"). The steps of a change and the way back to a good state write down what
   they want in tables of their own (see "The way of a change into use and back").
 
 The `commands` table is pruned after 30 days by the daily cleanup, which runs when no run is at work and nobody has asked anything for
@@ -1390,3 +1390,33 @@ Gaps, open at this build:
 - The `ledger.*` answers that carry records of sessions, snapshots, handoffs, outbox messages, spans and telemetry have no contract type
   for those records, so they are checked by their shapes only.
 - `store.put_blob` ignores a `command_id`; its key is the content.
+
+## What the pages of the Studio read (M7.1)
+
+The Studio shows what happened and lets the owner turn a part off (plan Appendix C). The methods of Appendix B read one trace, one turn or the counts of
+one experiment, when its name is known. Nobody could ask which ones there are. M7.1 adds the lists, and two acts on a part.
+
+| Method | What it does |
+|---|---|
+| `ledger.list_traces` | The traces of a project or of all, with the number of spans and errors and the time they took. The one whose last span was stored last comes first. For the system alone |
+| `ledger.session_turns` | The turns of a session that have a snapshot, in their order: the model, the branch, what the context held, how many hooks ran, and whether it was compacted. For the system alone |
+| `arena.list_runs`, `arena.get_run` | The runs of the arena, the newest first, with the change that each one was the trial of and how many attempts solved their task. One run also with its report, as whoever made it wrote it: the intervals and the noise are in there |
+| `memory.graph` | The notes of one project without their texts, and what connects them: a note was made from another, corrects another, or answers the same question |
+| `store.disable_organ`, `store.enable_organ` | The owner turns a part off and on. For the owner alone |
+
+**A page of traces may be short.** The kernel looks at 20,000 spans for one page and ends there, so a project with few traces beside a busy one holds up
+nobody. The page has then fewer traces than were asked for, or none, and its cursor leads on. A trace that got one more span between two pages stands on
+the first page again and not on the next one.
+
+**A line between two notes is something that a file says.** Nothing is guessed from words that look alike. An answer that was corrected is not shown as a
+conflict. A hundred answers to one question are a chain and not a knot. There are at most 2,000 notes and 10,000 lines in one answer: pinned notes first,
+then the newest, and what had no room is counted.
+
+**Off is an archived part with a sign beside it** (`archives/.off-<id>`). The sign counts only while the part is in the archive. While it is there nobody but
+the owner brings the part back: `store.restore_organ`, a new version (`store.stage_candidate`) and the way back to the last good state are refused with
+`ERR_INVALID_TRANSITION`, and the way back names the part among what it left. `store.list_organs` says in `disabled` which of the archived parts are off.
+A part that is only put away takes no new version either: it would have two folders, and neither could be moved again. A pinned part is not turned off
+(plan §6.1). A turn-off that a crash cut in two leaves a part that is put away, and the same call ends it.
+
+**`kernel.away_mode_set` takes a `reason`** (Appendix C, `{ enabled, reason }`): one line of up to 200 characters in the words of the owner, which
+`kernel.away_mode_status` shows until the end.
