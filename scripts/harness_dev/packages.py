@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any
 
 from harness_dev.repo import CheckError
+from harness_dev.rust_places import rust_places
 
 OWN_PYTHON = "harness-python"
 PYTHON_CLASSIFIERS = {
@@ -78,12 +79,10 @@ def run_json(command: list[str], root: Path) -> Any:
 
 def cargo_packages(root: Path) -> list[Package]:
     """Cargo knows the packages for all systems, installed or not."""
-    if not (root / "Cargo.toml").is_file():
-        return []
     command = ["cargo", "metadata", "--format-version", "1", "--locked", "--offline"]
     found: set[Package] = set()
-    for manifest in [root / "Cargo.toml", *sorted(root.glob("apps/*/Cargo.toml"))]:
-        data = run_json([*command, "--manifest-path", str(manifest)], root)
+    for place in rust_places(root):
+        data = run_json([*command, "--manifest-path", str(place.manifest)], root)
         members = set(data["workspace_members"])
         found.update(
             Package("cargo", item["name"], item["version"], item.get("license"))
