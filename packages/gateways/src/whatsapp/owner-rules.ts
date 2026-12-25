@@ -3,13 +3,15 @@
  * read again at each start, so a change takes effect at the next start. A missing file is the safe default: no alerts for any other
  * number, and the time zone of this computer. A file that is wrong is refused by its name only, never by its content.
  */
-import { existsSync, readFileSync } from "node:fs";
 import { CronError, Zone } from "@harness/cron";
 import { GatewayError } from "../core/errors.ts";
+import { OwnerFileError, readOwnerOnly } from "./owner-only.ts";
 import { inside } from "./paths.ts";
 import type { SubscriptionLimits } from "./subscribe.ts";
 
 const FILE = "owner.json";
+/** The most bytes that the owner's file may have: it names a few numbers and zones, never a text. */
+const MOST_BYTES = 64 * 1024;
 /** The most days that one alert subscription may last, whatever the owner writes. */
 const MOST_DAYS = 30;
 
@@ -56,10 +58,19 @@ function aliasesOf(value: unknown): ReadonlyMap<string, string> {
   return found;
 }
 
+/** The text of the owner's file, or `{}` when there is none. A file that is not safe to read is refused, and the refusal names the file. */
+function textOf(path: string): string {
+  try {
+    return readOwnerOnly(path, MOST_BYTES) ?? "{}";
+  } catch (error) {
+    if (error instanceof OwnerFileError) throw new GatewayError("ERR_OWNER_RULES", error.message);
+    throw error;
+  }
+}
+
 /** The owner's rules as the file says them now. Nothing here is cached: the next start reads the file again. */
 export function ownerRulesOf(appHome: string): OwnerRules {
-  const path = inside(appHome, FILE);
-  const written = existsSync(path) ? readFileSync(path, "utf8") : "{}";
+  const written = textOf(inside(appHome, FILE));
   let parsed: unknown;
   try {
     parsed = JSON.parse(written);

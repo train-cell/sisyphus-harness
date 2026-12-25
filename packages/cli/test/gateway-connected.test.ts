@@ -3,7 +3,7 @@
  * the program as a process with a played transport on this computer and the real kernel, and gives it nothing else: a port that the
  * command does not connect shows here as nothing happening.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { OPTIONAL_PORTS, VOICE_FLAGS } from "@harness/gateways";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
@@ -70,6 +70,7 @@ describe("the ports of the channel, from the gateway command", () => {
       join(folder, "owner.json"),
       JSON.stringify({ subscriptions: { destinations: ["15555550101"], max_days: 2 } }),
     );
+    chmodSync(join(folder, "owner.json"), 0o600);
     await setWhatsApp(shop.at.owner, true);
     const subscriber = await startFakeChannel();
     try {
@@ -301,6 +302,7 @@ describe("the time zone of the owner, from the gateway command (reminders)", () 
     const folder = join(shop.at.home, "gateways", "whatsapp");
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, "owner.json"), JSON.stringify({ timezone: "Pacific/Auckland" }));
+    chmodSync(join(folder, "owner.json"), 0o600);
     await setWhatsApp(shop.at.owner, true);
     const reminder = await startFakeChannel();
     try {
@@ -347,5 +349,33 @@ describe("the ports of the channel, from the gateway command (cards)", () => {
       })
       .toBe(true);
     await gateway.stop();
+  });
+});
+
+describe("the owner's file, from the gateway command: only the owner may read it", () => {
+  it("a file that others can read or write is refused at the start, and the gateway says which file it is", async () => {
+    const folder = join(shop.at.home, "gateways", "whatsapp");
+    mkdirSync(folder, { recursive: true });
+    const file = join(folder, "owner.json");
+    writeFileSync(file, JSON.stringify({ timezone: "Pacific/Auckland" }));
+    // Mode 0646: the group can read it and the others can write it.
+    chmodSync(file, 0o646);
+    await setWhatsApp(shop.at.owner, true);
+    const channel = await startFakeChannel();
+    try {
+      // The first line of the command's output is its answer: an error, and no start (no `api` in it).
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: channel.url,
+        ...NUMBERS,
+      });
+      expect(gateway.first).toMatchObject({
+        error: { message: expect.stringContaining("owner.json is not right") },
+      });
+      expect(gateway.first).not.toHaveProperty("api");
+      await gateway.stop();
+    } finally {
+      await channel.close();
+    }
   });
 });

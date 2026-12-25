@@ -4,15 +4,18 @@
  * the folder of the plugin, mode 0600. The channel opens a connection of the device only to pass an answer on, and it never uses a connection
  * of the owner.
  */
-import { existsSync, readFileSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KernelClient, KernelError, Token } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
+import { OwnerFileError, readOwnerOnly } from "./owner-only.ts";
 import { ensurePluginFolder, inside } from "./paths.ts";
 
 /** The name of the device in the kernel's list. It has no program prefix, so the kernel gives it the mark only on the owner's word. */
 export const DEVICE_NAME = "WhatsApp account of the owner";
 const FILE = "device.json";
+/** The most bytes of the device's file: it holds an ID and a token, never more. */
+const MOST_BYTES = 16 * 1024;
 
 interface StoredDevice {
   readonly device_id: string;
@@ -116,10 +119,16 @@ export async function resolveWithDevice(
 /** The stored device. A file that other people can read is refused: the token is a secret of this computer's owner only. */
 function readStored(appHome: string): StoredDevice {
   const file = deviceFileOf(appHome);
-  if (!existsSync(file)) throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "no device is paired");
-  if ((statSync(file).mode & 0o077) !== 0)
-    throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "the file of the device has open rights");
-  const parsed = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredDevice>;
+  let text: string | null;
+  try {
+    text = readOwnerOnly(file, MOST_BYTES);
+  } catch (error) {
+    if (error instanceof OwnerFileError)
+      throw new GatewayError("ERR_DEVICE_UNAVAILABLE", error.message);
+    throw error;
+  }
+  if (text === null) throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "no device is paired");
+  const parsed = JSON.parse(text) as Partial<StoredDevice>;
   if (typeof parsed.device_id !== "string" || typeof parsed.token !== "string")
     throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "the file of the device is not readable");
   return { device_id: parsed.device_id, token: parsed.token };
