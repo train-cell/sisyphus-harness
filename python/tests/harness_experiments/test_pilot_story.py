@@ -167,8 +167,8 @@ def test_what_a_person_has_refused_stays_outside(
         assert not is_right("a4", again)
 
 
-# Runs in the program `run` itself, as soon as everything that it loads first is there. Whoever is not
-# stopped gives up at once: a connection that nobody answers holds its program for 75 seconds.
+# Runs in the program `run` itself, as soon as everything that it loads first is there. Whoever is
+# not stopped gives up at once: a connection that nobody answers holds its program for 75 seconds.
 GOES_OUT = """
 if ((process.argv[1] ?? "").endsWith("bin.ts")) setTimeout(() => {
   try {
