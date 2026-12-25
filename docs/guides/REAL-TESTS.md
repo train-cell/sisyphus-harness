@@ -36,7 +36,7 @@ It reads the text of a test and starts nothing. It finds:
 - mocks of vitest, of `node:test` and of `unittest.mock`, also under another name or taken out of `vi`;
 - what is written over: a method of a real object, also of one that a fixture or a helper has made, a name
   in a module, a table of ours, `sys.modules`, a `Proxy`, `Object.defineProperty`, `setattr` with and
-  without `monkeypatch`;
+  without `monkeypatch`, `vars(module).update(…)`, and a helper that writes into whatever its caller gives it;
 - an object, a class or a function with a type of ours, by a cast, a return type, a type of its own that is
   made from ours, a subclass, or a trait of ours in Rust;
 - one that goes by the name of a part (`gate`, `store`, `hooks` …), and one that has the same functions as an
