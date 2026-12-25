@@ -53,7 +53,8 @@ The phone types them at the HTTPS address. The page at `127.0.0.1` does not take
 - A phone reads the rows that [API.md](API.md) marks as mobile, and no others. It never gets the switches of this computer, the keys, the
   persona or the list of the devices.
 - **It answers no question for you unless you say so**, at the invitation or later with `devices allow`. Until then it does not see the
-  questions that are addressed to you.
+  questions that are addressed to you. The stream of a run still tells it that a question waits, what the run asks for and the short code. The
+  code is for the terminal of this computer: the phone cannot answer with it.
 - When you withdraw it, here or in the terminal, its next request is refused, and a stream that is open ends within some seconds.
 
 ## Stored secrets
@@ -63,7 +64,8 @@ errors. It asks the kernel each time. When the kernel does not answer, no text i
 
 A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409), and the file stays as it is: change it at
 your computer, or write that part anew. A secret is found also with escapes, in hexadecimal and in
-base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are.
+base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are. In the changes of a
+run each line is looked at alone, so a secret in base64 or hexadecimal that goes on over several lines is hidden there only in its first line.
 
 ## How it is closed to others
 
