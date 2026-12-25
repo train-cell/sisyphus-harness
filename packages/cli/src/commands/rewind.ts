@@ -63,7 +63,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const owner = await kernel.owner();
   const system = await kernel.system();
   const where = await whereOf(owner, system, typed);
-  const [busy] = await openOthers(owner, where, null);
+  const [busy] = await busyOthers(owner, system, where, null);
   if (busy !== undefined) throw inUse(busy.run_id);
   const target: Target = {
     session: where.session,
@@ -125,7 +125,7 @@ async function applying(
   };
   const grant = await system.call("run.submit", { contract, command_id: runId });
   // Two rewinds that start together both see each other here, and both refuse: a run that sees another open run gives way.
-  const [busy] = await openOthers(owner, where, runId);
+  const [busy] = await busyOthers(owner, system, where, runId);
   if (busy !== undefined) {
     await system.call("run.cancel", {
       command_id: `${runId}.cancel`,
@@ -175,7 +175,7 @@ async function openOthers(
   owner: Owner,
   where: Where,
   own: string | null,
-): Promise<{ run_id: string }[]> {
+): Promise<{ run_id: string; goal: string }[]> {
   const listed = await owner.call("run.list", {
     open: true,
     limit: 5,
@@ -184,6 +184,41 @@ async function openOthers(
       : { project_id: where.project.project_id }),
   });
   return listed.runs.filter((run) => run.run_id !== own);
+}
+
+/** The goal of every rewind is "Rewind of run <id>": the kernel does not say what a run is for. */
+const REWIND_GOAL = /^Rewind of run /;
+
+/**
+ * The open runs that a rewind may not write beside. A rewind whose process was killed is lost: the kernel gives such a run to
+ * `run.take_over` only once it is lost (about five seconds after the kill). It is then ended as cancelled, and the next rewind of its
+ * target finishes what it did. A run that still has its worker, or any other run of the project, stays in the list.
+ */
+async function busyOthers(
+  owner: Owner,
+  system: KernelClient,
+  where: Where,
+  own: string | null,
+): Promise<{ run_id: string; goal: string }[]> {
+  const busy: { run_id: string; goal: string }[] = [];
+  for (const run of await openOthers(owner, where, own)) {
+    if (!REWIND_GOAL.test(run.goal)) {
+      busy.push(run);
+      continue;
+    }
+    try {
+      await system.call("run.take_over", { run_id: run.run_id });
+    } catch {
+      // Its worker is alive: this run is not lost, and it stays busy.
+      busy.push(run);
+      continue;
+    }
+    await system.call("run.cancel", {
+      run_id: run.run_id,
+      reason: "the rewind was cut off, and the next rewind of its target finishes what it did",
+    });
+  }
+  return busy;
 }
 
 function inUse(run_id: string): Refused {
