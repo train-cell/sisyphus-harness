@@ -28,11 +28,13 @@ class FakeSocket {
   readonly ev: { on(event: string, handler: Handler): void };
   ended = false;
   readonly config: { readonly auth: { creds: { registered: boolean } }; readonly logger: unknown };
+  readonly answer: (phone: string) => Promise<string>;
   constructor(
     config: { readonly auth: { creds: { registered: boolean } }; readonly logger: unknown },
-    readonly answer: (phone: string) => Promise<string>,
+    answer: (phone: string) => Promise<string>,
   ) {
     this.config = config;
+    this.answer = answer;
     this.ev = {
       on: (event, handler) => {
         this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
