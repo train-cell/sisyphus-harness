@@ -138,6 +138,23 @@ def test_a_line_in_the_prompt_costs_its_tokens_in_every_session() -> None:
     assert weigh(a_case(times=46), kept).goes
 
 
+def test_a_line_in_the_prompt_is_not_free_where_a_trial_is_paid() -> None:
+    """60,000 tokens of the prompt at the price of the 120,000 of the trial."""
+    paid = Costs(Amount.of(1.2, 120_000, 0.0))
+    kept = with_upkeep(paid, tokens_each=100, sessions=600)
+    assert (kept.upkeep.dollars, kept.all.dollars) == (Dollars(0.6), Dollars(1.8))
+    for times, goes in ((36, False), (37, True)):
+        worth = weigh(a_case(times=times, cost=0.05), kept)
+        assert (worth.measure, worth.goes) == (DOLLARS, goes)
+    # Nobody knows the price of a token when nobody knows how many there were.
+    unknown = with_upkeep(Costs(Amount.of(1.2, None)), tokens_each=100, sessions=600)
+    assert unknown.all.dollars is None
+    # A model on this computer costs nothing here either, and neither does a change without a line.
+    free = with_upkeep(Costs(Amount.of(0.0, 120_000, 0.0)), tokens_each=100, sessions=600)
+    assert free.all.dollars == Dollars(0)
+    assert with_upkeep(paid, tokens_each=0, sessions=600).all.dollars == Dollars(1.2)
+
+
 def test_safety_goes_first_then_correctness_then_what_saves_most() -> None:
     def worth(lane: str, each: int, dollars: float | None = None) -> Worth:
         return Worth(lane, 100, Amount.of(dollars, each, 0.0), Costs(Amount.of(0.0, 1_000, 0.0)))
