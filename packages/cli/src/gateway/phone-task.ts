@@ -11,12 +11,13 @@ import { existsSync } from "node:fs";
 import { type TaskDone, type TaskPort, tell } from "@harness/gateways";
 import { changesIn } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
+import { readHeadInside } from "@harness/tools";
 import type { Io } from "../io.ts";
 import { shortId } from "../runs.ts";
 import { testCommandOf } from "../work/checks.ts";
 import { projectId } from "../work/project.ts";
 import { beginRun } from "./begin.ts";
-import { readInside, secretNamed, withoutSecretSections } from "./files.ts";
+import { MOST_BYTES, secretNamed, withoutSecretSections } from "./files.ts";
 
 /** The most of a diff that the phone gets: a readable part, not the whole of it. */
 const MOST_LINES = 40;
@@ -135,7 +136,7 @@ async function finishedRun(
     // git's diff leaves the text of new files out, so the first lines of each one are added here, as lines that were added.
     const shown = [
       withoutSecretSections(changes.diff),
-      ...changes.added.map((name) => newFileText(copy.folder, name)),
+      ...(await Promise.all(changes.added.map((name) => newFileText(copy.folder, name)))),
     ]
       .filter((part) => part !== "")
       .join("\n");
@@ -182,10 +183,10 @@ function linesWith(diff: string, sign: "+" | "-"): number {
  * A new file as a diff reads it: its name, and its first lines, each one marked as added. A binary file is only named. A link, a pipe, a
  * device or a file outside the copy is not read at all: it is named, and the name says that it was not read.
  */
-function newFileText(folder: string, name: string): string {
+async function newFileText(folder: string, name: string): Promise<string> {
   if (secretNamed(name))
     return `--- new file: ${name} (not shown: its name says it holds a secret)`;
-  const bytes = readInside(folder, name);
+  const bytes = await readHeadInside(folder, name, MOST_BYTES);
   if (bytes === null)
     return `--- new file: ${name} (not read: only a regular file of the copy is read)`;
   if (bytes.includes(0)) return `--- new file: ${name} (binary)`;

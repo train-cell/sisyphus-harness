@@ -217,6 +217,11 @@ describe("the names that say a secret", () => {
       expect(secretNamed(name)).toBe(false);
   });
 
+  it("a file of code that has a token or a password in its name is not a secret name, so the phone reads it", () => {
+    for (const name of ["design-tokens.css", "tokens.css", "password-field.tsx"])
+      expect([name, secretNamed(name)]).toEqual([name, false]);
+  });
+
   it("a diff section of such a file is replaced by its name, and the other sections are kept", () => {
     const diff = [
       "diff --git a/notes.txt b/notes.txt",
