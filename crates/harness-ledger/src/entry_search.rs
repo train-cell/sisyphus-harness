@@ -8,7 +8,7 @@ use crate::entries::SEARCH_ROW;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::question::{Candidate, NO_ORDER, Question, ScoreParts, Step, Word};
-use crate::search_text::passage_at;
+use crate::search_text::passage_shown;
 use harness_protocol::contracts_generated::memory_generated::SessionRole;
 use harness_protocol::contracts_generated::run_generated::{Surface, TerminalState};
 use rusqlite::types::{Type, Value as Sql};
@@ -156,6 +156,18 @@ pub fn search(
     asked: &EntrySearch<'_>,
     text_of_entry: impl Fn(&str, &str) -> Option<String>,
 ) -> Result<EntryPage> {
+    search_shown(ledger, asked, text_of_entry, |text| {
+        text.as_bytes().to_vec()
+    })
+}
+
+/// The same, with passages that show of an entry only what `shown` leaves of its whole text (see `passage_shown`).
+pub fn search_shown(
+    ledger: &Ledger,
+    asked: &EntrySearch<'_>,
+    text_of_entry: impl Fn(&str, &str) -> Option<String>,
+    shown: impl Fn(&str) -> Vec<u8>,
+) -> Result<EntryPage> {
     check(asked)?;
     let question = Question::new(asked.query, asked.words);
     if question.is_empty() {
@@ -193,7 +205,7 @@ pub fn search(
         .into_iter()
         .map(|(step, mut score, found)| {
             let text = text_of_entry(&found.project_id, &found.content_sha256).unwrap_or_default();
-            let passage = passage_at(&text, &wanted);
+            let passage = passage_shown(&text, &shown(&text), &wanted);
             if step == Step::Forms && !text.is_empty() {
                 // The index has folded words only. A person reads the ones that were written.
                 score.reason = question.forms_reason(&[&text]);

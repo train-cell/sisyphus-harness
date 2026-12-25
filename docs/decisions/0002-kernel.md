@@ -423,6 +423,9 @@ Rules of both:
   itself, and an entry of another project gives the same answer as one that never was. What has no project belongs to `home`.
 - A fork takes the turns before it along. The same entry in several conversations is one hit, the oldest one, and `also_in` names the others.
 - Conversations of the surface `eval` are trials of the harness and are not searched.
+- A passage says nothing of a stored secret, here and in `memory.fts_search` (M7.1). The secrets go out of the whole text before the passage is
+  cut, because a passage can begin in the middle of one, and then nobody can tell what the rest is. The place still counts in the text as it was
+  written.
 - The role says who wrote an entry. What a tool or a file wrote has the role `tool` and is never shown as the word of the person. The surface
   says where the conversation was held: in one of a schedule (`cron`) the turn of the "user" is the goal of the job, and nobody typed it there.
 - When the original text is gone, the place stays, without a passage.

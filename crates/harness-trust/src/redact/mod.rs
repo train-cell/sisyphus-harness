@@ -86,6 +86,15 @@ impl Redactor {
         String::from_utf8_lossy(&found).into_owned()
     }
 
+    /// A whole text at once, byte for byte: each byte of a secret is a `*`. So a place in the text is the same place here.
+    #[must_use]
+    pub fn same_length(&self, text: &str) -> Vec<u8> {
+        let mut stream = self.stream_of_same_length();
+        let mut found = stream.push(text.as_bytes());
+        found.extend(stream.finish());
+        found
+    }
+
     /// The pieces of one text, in their order. A secret that lies over a cut is in none of them. What is held at the end of a piece comes
     /// with the next one, or with the piece itself where the caller says that nobody waits for more (`true`). The number says how many
     /// pieces from the first on the text after them does not depend on: whoever goes on later needs only those behind it.
