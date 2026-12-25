@@ -45,7 +45,9 @@ LOST = (
     "os.wait()\nprint('{{\"tokens\": 150000}}', flush=True)\n"
 )
 CLEAN = "for fd in (0, 1, 2): os.dup2(null, fd)"
-RUN = f"os.execve(sys.executable, [sys.executable, '-c', '{SLEEPS}'], {{}})"
+# It has to be there still when somebody looks for it, and a busy computer needs a minute for that.
+STAYS = "import time; time.sleep(600)"
+RUN = f"os.execve(sys.executable, [sys.executable, '-c', '{STAYS}'], {{}})"
 
 
 def lost(*steps: str) -> str:
