@@ -242,3 +242,27 @@ describe("background jobs: reading, time and the words of the tools", () => {
     expect(bash?.description).toContain("86400");
   });
 });
+
+describe("background jobs: a job that is still running", () => {
+  it("a read of a running job gives no letter that is cut, and the next read begins where that letter begins", async () => {
+    const PARTIAL = "$| = 1;\nprint qq(a);\nprint qq(\\xCE);\nsleep 30;\n";
+    const { call: direct, rules } = await world({ files: { "partial.pl": PARTIAL } });
+    rules.command("allow", ["perl", "partial.pl"]);
+    await direct("tool_search", { load: ["job"] });
+    const job = (arguments_: object) =>
+      direct("tool_search", { call: "job", arguments: arguments_ });
+    const started = await direct("bash", { command: "perl partial.pl", background: true });
+    const id = /\[job (\S+) started/.exec(started.text)?.[1] ?? "";
+    await until(async () => /of 2\]/.test((await job({ action: "read", job_id: id })).text));
+    const read = await job({ action: "read", job_id: id });
+    expect(read.text).toMatch(/bytes 0-1 of 2\]/);
+    expect(read.text).not.toContain("\ufffd");
+    await job({ action: "stop", job_id: id });
+  });
+
+  it("the description of the job tool says that a job ends with its run", async () => {
+    const { tools } = await world();
+    const bash = tools.tools.find((tool) => tool.name === "bash");
+    expect(bash?.description).toContain("ends with its run");
+  });
+});
