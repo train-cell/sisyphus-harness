@@ -20,6 +20,7 @@ export class Opened {
 
   constructor(shop: Workshop, given: { readonly folder?: string; readonly model?: string } = {}) {
     this.kernel = new KernelDoor(shop.env);
+    // stands in: the screen of a person. `terminal.test.ts` has the real one, in a real terminal.
     const front: Front = {
       look: () => themeOf({ width: 80, colors: "none" }),
       ask: (shown, signal) => this.#ask(shown, signal),

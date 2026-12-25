@@ -22,10 +22,19 @@ from harness_eval.gate.decision import (
     passed,
     word_for,
 )
-from harness_eval.gate.evidence import NOT_NOW, WAITS, Evidence
+from harness_eval.gate.evidence import NOT_DECLARED, NOT_NOW, WAITS, Evidence
 from harness_eval.gate.facts import PRIVATE_LOOK, SEALED_LOOK
 from harness_eval.gate.policy import Policy, RingRules
-from harness_eval.gate.trial import FIX, PRIVATE, PROTECTED, REGRESSION, REPAIR, SEALED, STEADY
+from harness_eval.gate.trial import (
+    FIX,
+    PRIVATE,
+    PROTECTED,
+    REGRESSION,
+    REPAIR,
+    SEALED,
+    STEADY,
+    more_than_the_part,
+)
 
 AUTOMATIC: Final = "automatic"
 OWNER: Final = "owner"
@@ -179,7 +188,9 @@ def _registration(evidence: Evidence, policy: Policy) -> Check:
     for what, is_right in wanted:
         if not is_right:
             text = f"the trial was registered for {what}"
-            return failed("registration", "REJECT_NOT_DECLARED", text)
+            return failed("registration", NOT_DECLARED, text)
+    if (more := more_than_the_part(trial)) is not None:
+        return failed("registration", NOT_DECLARED, f"it compares more than the part: {more}")
     return passed("registration", "declared and registered before the first run")
 
 

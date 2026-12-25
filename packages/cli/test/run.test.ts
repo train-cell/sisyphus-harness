@@ -1,6 +1,6 @@
 /** `run` from the goal to the receipt: the real kernel, sandbox, runtime and tools, with a scripted model (plan H12, 7.1). */
 
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
 import type { ContractTypes } from "@harness/protocol";
@@ -126,6 +126,30 @@ describe("run", () => {
     await run(["Γράψε", "-m", "accept-edits", "--scope", "μέσα"]);
     expect(existsSync(shop.inProject("b.txt"))).toBe(false);
     expect(existsSync(shop.inProject("μέσα/c.txt"))).toBe(true);
+  });
+});
+
+describe("the tools of a run", () => {
+  it("are only those that --tools names, and it opens nothing that the mode keeps closed", async () => {
+    const given = async (...words: string[]) => {
+      const server = await shop.scene([says(text("Ναι."))]);
+      const { exit, err } = await run(["Κοίτα το", ...words]);
+      expect([exit, err]).toEqual([0, expect.any(String)]);
+      return server.player.requests[0]?.request.tools.map(({ name }) => name).sort();
+    };
+    const all = await given("--mode", "accept-edits");
+    expect(all).toEqual(expect.arrayContaining(["bash", "edit", "read", "write"]));
+    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual(["bash", "read"]);
+    expect(await given("--mode", "plan", "--tools", "read,write")).toEqual(["read"]);
+    const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", {})).runs;
+    const { contract } = (await shop.at.system.call("run.review", { run_id })).run;
+    expect(contract.tool_classes).toEqual(["read"]);
+    expect(await given("--tools", "none")).toEqual([]);
+    const wrong = await run(["Κοίτα το", "--tools", "read,sudo"]);
+    expect([wrong.exit, wrong.err]).toEqual([
+      2,
+      expect.stringContaining("read, edit, write, bash"),
+    ]);
   });
 });
 
@@ -300,6 +324,23 @@ describe("in the background", () => {
     expect(existsSync(shop.inProject("x"))).toBe(true);
     // The log lies in a private folder, and the right to the run is not in it.
     expect(readFileSync(log, "utf8")).not.toMatch(/run_token|hrt_/);
+  });
+
+  it("leaves no run behind that waits for ever, when the program that works on it cannot begin", async () => {
+    await shop.scene([says(text("Κανείς δεν ρωτά."))]);
+    const logs = join(shop.at.home, "logs");
+    mkdirSync(logs, { recursive: true });
+    chmodSync(logs, 0o500);
+    try {
+      const done = await run(["Γράψε a report", "--detach", "--json"]);
+      expect([done.exit, done.json()]).toMatchObject([6, { error: { code: "ERR_NOT_BEGUN" } }]);
+      const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+      expect(runs[0]).toMatchObject({ state: "cancelled" });
+      expect(done.out).toContain("The run is cancelled");
+      expect(done.out).toContain(shortId(runs[0] as { run_id: string }));
+    } finally {
+      chmodSync(logs, 0o700);
+    }
   });
 });
 

@@ -4,7 +4,7 @@
  */
 import type { Question } from "@harness/tools";
 import { describe, expect, it } from "vitest";
-import { contractOf } from "../../runtime/test/support/task.ts";
+import { contractOf } from "../../runtime/test/support/contract.ts";
 import { whyAPerson } from "../src/review/command.ts";
 import { decisionIn } from "../src/review/decision.ts";
 import { reviewText } from "../src/review/words.ts";

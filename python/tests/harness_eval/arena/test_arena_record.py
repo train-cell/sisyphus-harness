@@ -5,7 +5,6 @@ from __future__ import annotations
 
 import json
 import re
-import sys
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
@@ -20,9 +19,17 @@ from harness_eval.arena.record import METRICS, Attempt, Metrics
 from harness_eval.arena.task import load_suite
 from harness_eval.usage import DIALECTS, Price, PriceTable
 from harness_protocol.arena_run_generated import ArenaRun
-from harness_protocol.brand_generated import COMMAND
 from harness_protocol.decode import decode, encode_named
-from tests.harness_eval.arena.arena_kit import CRASH, GOOD, LAZY, READ, Bench, arm, arms_file
+from tests.harness_eval.arena.arena_kit import (
+    CRASH,
+    GOOD,
+    LAZY,
+    READ,
+    Bench,
+    arm,
+    arms_file,
+    our_receipt,
+)
 
 PRICES = PriceTable(
     "https://example.com/prices",
@@ -192,32 +199,17 @@ def test_more_tokens_than_the_task_allows_is_no_success(tmp_path: Path) -> None:
     assert bench.report()["groups"]["over"]["over_budget"] == 1
 
 
-def ours(tmp_path: Path) -> tuple[dict[str, Any], dict[str, str]]:
-    """The arm `ours` with a small script of the test in the place of the product."""
-    receipt: dict[str, Any] = {
-        "run_id": "run-1", "terminal_state": "succeeded", "checks": [], "evidence": [],
-        "base_revision": None, "approvals": [], "outstanding_effects": [],
-        "started_utc": "2026-01-01T00:00:00Z", "finished_utc": "2026-01-01T00:01:00Z",
-        "usage": {"input_uncached_tokens": 800, "input_cached_tokens": 200, "output_tokens": 90,
-                  "cost_usd": None},
-        "corrections": [], "rollback_available": False,
-    }  # fmt: skip
-    program = tmp_path / "bin" / COMMAND
-    program.parent.mkdir()
+def ours(bench: Bench) -> dict[str, Any]:
+    """The arm `ours`, with a stand-in for the product that prints a receipt."""
     work = "if os.path.exists('calc'):\n    " + GOOD.removeprefix(READ)
-    program.write_text(
-        f"#!{sys.executable}\n{READ}{work}print({json.dumps(receipt)!r})\n", encoding="utf-8"
-    )
-    program.chmod(0o755)
-    entry = {"name": "ours", "version": "0.1.0", "adapter": "ours", "model_id": "model-a"}
-    return entry, {"PATH": f"{program.parent}:/usr/bin:/bin"}
+    code = f"{READ}{work}print({our_receipt()!r})\n"
+    return bench.agent("ours", code, name="ours", version="0.1.0", model_id="model-a")
 
 
 def test_our_own_harness_is_read_through_its_receipt(tmp_path: Path) -> None:
-    entry, env = ours(tmp_path)
     bench = Bench(tmp_path)
 
-    bench.run(entry, env=env, prices=PRICES)
+    bench.run(ours(bench), env=bench.env, prices=PRICES)
 
     result = bench.ends()[0]["result"]
     assert result["record"]["outcome"] == "solved"
@@ -230,10 +222,9 @@ def test_an_output_that_has_no_place_for_the_answer_is_not_graded_as_an_empty_an
     tmp_path: Path,
 ) -> None:
     # The receipt has no final text. That is our gap and no wrong answer of the arm.
-    entry, env = ours(tmp_path)
     bench = Bench(tmp_path, "limit-one", question=True)
 
-    summary = bench.run(entry, env=env)
+    summary = bench.run(ours(bench), env=bench.env)
 
     assert not summary.valid
     assert bench.ends()[0]["verdict"] is None

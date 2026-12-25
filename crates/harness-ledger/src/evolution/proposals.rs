@@ -353,9 +353,7 @@ pub fn lapse_in(
     }
     let to = CandidateStatus::Undecided;
     end_anyway(ledger, tx, candidate_id, to, reason)?;
-    if !has_run(tx, candidate_id)? {
-        may_come_again(tx, candidate_id)?;
-    }
+    may_come_again(tx, candidate_id)?;
     Ok(ended(candidate_id, to, reason))
 }
 
@@ -366,8 +364,12 @@ fn has_run(tx: &Transaction<'_>, candidate_id: &str) -> Result<bool> {
     Ok(tx.query_row(sql, [candidate_id], |row| row.get(0))?)
 }
 
-/// Nothing is known against a candidate that has ended, so its reason does not stand in the way of the same change.
+/// The reason of a candidate that has ended does not stand in the way of the same change, as long as nobody can know anything about it.
+/// This is the only way back, whoever has ended it: once its new version has run there is no second try.
 pub(super) fn may_come_again(tx: &Transaction<'_>, candidate_id: &str) -> Result<()> {
+    if has_run(tx, candidate_id)? {
+        return Ok(());
+    }
     tx.execute(
         "UPDATE evolution_candidates SET is_untried = 1 WHERE candidate_id = ?1",
         [candidate_id],

@@ -1,5 +1,5 @@
 /** An answer with a defect: nothing of it runs, the model hears why, and the run goes on (plan 7.1 step 3, H4). */
-import { afterEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
 import {
   anthropicSse,
   closeRawServers,
@@ -18,16 +18,18 @@ import {
   says,
   text,
 } from "../support/replay.ts";
-import { lines, payloads, run } from "../support/task.ts";
+import { closePlaces, closeTasks, lines, OLD_NOTE, payloads, run } from "../support/task.ts";
 
 afterEach(async () => {
   await closeReplays();
   await closeRawServers();
 });
+afterEach(closePlaces);
+afterAll(closeTasks);
 
-const edit = (id: string, value: unknown) => [call(id, "edit"), args(value)];
+const edit = (id: string, value: unknown) => [call(id, "write"), args(value)];
 const use1 = { output_tokens: 1 };
-const good = { path: "note.md", text: "νέο" };
+const good = { ...OLD_NOTE, text: "νέο" };
 
 describe.each(DIALECTS)("through %s", (dialect) => {
   it.each<[string, unknown[], string]>([
@@ -46,15 +48,16 @@ describe.each(DIALECTS)("through %s", (dialect) => {
       calls(...edit("c3", good)),
       says(text("Έτοιμο")),
     ]);
-    const { receipt, store, world } = await run(adapter);
+    const { receipt, events, effects, at } = await run(adapter);
     expect(receipt.terminal_state).toBe("succeeded");
     // Only the call of the second answer ran.
-    expect(world.writes.get("note.md")).toBe(1);
-    const results = payloads(store, "tool_result");
+    expect(effects).toMatchObject([{ kind: "file_write", target: "note.md", state: "confirmed" }]);
+    expect(at.text("note.md")).toBe("νέο");
+    const results = payloads(events, "tool_result");
     expect(results.map((result) => result.ok)).toEqual([false, false, true]);
     expect(results.slice(0, 2).map((result) => result.code)).toContain(code);
-    expect(payloads(store, "tool_start")).toHaveLength(1);
-    expect(payloads(store, "answer")[0]?.refused).toBe(code);
+    expect(payloads(events, "tool_start")).toHaveLength(1);
+    expect(payloads(events, "answer")[0]?.refused).toBe(code);
     const told = server.player.requests[1]?.request.messages.slice(-2) ?? [];
     expect(told).toHaveLength(2);
     for (const message of told) expect(message.text).toContain(code);
@@ -65,11 +68,11 @@ describe.each(DIALECTS)("through %s", (dialect) => {
       { chunks: [text("Μια μεγάλη απάντηση που δεν")], finish: "length" },
       says(text("Μικρή απάντηση")),
     ]);
-    const { receipt, answer, store } = await run(adapter);
+    const { receipt, answer, events } = await run(adapter);
     expect(receipt.terminal_state).toBe("succeeded");
     expect(answer).toBe("Μικρή απάντηση");
     expect(server.player.requests[1]?.request.messages.at(-1)?.text).toContain("ERR_ANSWER_LENGTH");
-    expect(payloads(store, "input").map((input) => input.role)).toEqual([
+    expect(payloads(events, "input").map((input) => input.role)).toEqual([
       "system",
       "user",
       "steer",
@@ -78,17 +81,17 @@ describe.each(DIALECTS)("through %s", (dialect) => {
 
   it("an empty answer is no answer", async () => {
     const { adapter } = await replay(dialect, [says(text(" \n")), says(text("Ναι"))]);
-    const { answer, store } = await run(adapter);
+    const { answer, events } = await run(adapter);
     expect(answer).toBe("Ναι");
-    expect(payloads(store, "answer")[0]?.refused).toBe("ERR_ANSWER_EMPTY");
+    expect(payloads(events, "answer")[0]?.refused).toBe("ERR_ANSWER_EMPTY");
   });
 
   it("an answer that was too large is not kept, and the model hears of it", async () => {
     const turns = [says(text("α".repeat(40_000))), says(text("Μικρή"))];
     const { adapter, server } = await replay(dialect, turns, { maxResponseBytes: 20_000 });
-    const { answer, store } = await run(adapter);
+    const { answer, events } = await run(adapter);
     expect(answer).toBe("Μικρή");
-    expect(payloads(store, "answer")[0]?.refused).toBe("ERR_ANSWER_TOO_LARGE");
+    expect(payloads(events, "answer")[0]?.refused).toBe("ERR_ANSWER_TOO_LARGE");
     const second = JSON.stringify(server.player.requests[1]?.request.messages);
     expect(second).toContain("ERR_ANSWER_TOO_LARGE");
     expect(second).not.toContain("αααααααααα");
@@ -97,13 +100,13 @@ describe.each(DIALECTS)("through %s", (dialect) => {
   it("the same defect three times ends the run, and the second time asks for something else", async () => {
     const broken = calls(...edit("c1", '{"path":"note.md","path":"b"}'));
     const { adapter, server } = await replay(dialect, [broken, broken, broken, says(text("no"))]);
-    const { receipt, world } = await run(adapter);
+    const { receipt, effects } = await run(adapter);
     expect(receipt).toMatchObject({ terminal_state: "failed", state_reason: "repeated_failure" });
     expect(server.player.requests).toHaveLength(3);
     const last = (n: number) => server.player.requests[n]?.request.messages.at(-1)?.text;
     expect(last(1)).not.toContain("Do something different");
     expect(last(2)).toContain("Do something different");
-    expect(world.log).toEqual([]);
+    expect(effects).toEqual([]);
   });
 
   it("the same defect three times ends the run, also when there is no call that could say it", async () => {
@@ -166,8 +169,8 @@ describe("what the vendor adapter would have repaired", () => {
     "an answer that ends with %s and has no call is not the end of the work",
     async (_finish, body, dialect) => {
       const server = await rawServer({ body });
-      const { receipt, store } = await run(adapterFor(dialect, server.url));
-      expect(payloads(store, "answer")[0]?.refused).toBe("ERR_CALL_CUT");
+      const { receipt, events } = await run(adapterFor(dialect, server.url));
+      expect(payloads(events, "answer")[0]?.refused).toBe("ERR_CALL_CUT");
       expect(JSON.stringify(JSON.parse(server.seen[1]?.body ?? "{}").messages.at(-1))).toContain(
         "ERR_CALL_CUT",
       );
@@ -183,8 +186,8 @@ describe("what the vendor adapter would have repaired", () => {
       { content: ` τέλος ${high}` },
     ];
     const odd = [
-      piece(0, `a${high}`, `edit${high}`, `{"path":"${high}"}`),
-      piece(1, "b", "edit", `{"path":"note.md","text":"${high}`),
+      piece(0, `a${high}`, `write${high}`, `{"path":"${high}"}`),
+      piece(1, "b", "write", `{"path":"note.md","text":"${high}`),
       piece(1, undefined, undefined, `${low}"}`),
     ];
     const server = await rawServer(
@@ -192,7 +195,7 @@ describe("what the vendor adapter would have repaired", () => {
       {
         body: openaiSse(
           [
-            piece(0, "c", "edit", `{"path":"note.md","text":"${high}`),
+            piece(0, "c", "write", `{"path":"σωστό.md","text":"${high}`),
             piece(0, undefined, undefined, `${low}"}`),
           ],
           "tool_calls",
@@ -200,13 +203,13 @@ describe("what the vendor adapter would have repaired", () => {
       },
       { body: openaiSse(words, "stop") },
     );
-    const { answer, receipt, store, world } = await run(adapterFor("openai", server.url));
+    const { answer, receipt, events, at } = await run(adapterFor("openai", server.url));
     expect(receipt.terminal_state).toBe("succeeded");
     expect(answer).toBe("Γεια 😀! τέλος \ufffd");
-    const frames = payloads(store, "token_delta").map((frame) => frame.text);
+    const frames = payloads(events, "token_delta").map((frame) => frame.text);
     expect(frames.join("")).toBe(`${answer}${answer}`);
     expect(frames.every((frame) => String(frame).isWellFormed())).toBe(true);
-    expect(world.files.get("note.md")).toBe("😀");
+    expect(at.text("σωστό.md")).toBe("😀");
     expect(server.seen.every(({ body }) => !body.includes("\\ud83d"))).toBe(true);
   });
 
@@ -223,7 +226,7 @@ describe("what the vendor adapter would have repaired", () => {
     const server = await rawServer(answer({ a: 1 }), answer(5), answer("Έτοιμο"));
     const result = await run(adapterFor("anthropic", server.url));
     expect(result.answer).toBe("Έτοιμο");
-    expect(payloads(result.store, "answer").map((event) => event.refused)).toEqual([
+    expect(payloads(result.events, "answer").map((event) => event.refused)).toEqual([
       "ERR_ANSWER_EMPTY",
       "ERR_ANSWER_EMPTY",
       undefined,
@@ -245,47 +248,49 @@ describe("what the vendor adapter would have repaired", () => {
   });
 
   it("OpenAI: arguments that came as an object are not lost", async () => {
-    const whole = { path: "note.md", text: "από αντικείμενο" };
+    const whole = { path: "νέο.md", text: "από αντικείμενο" };
     const asObject = (index: number, name: string, value: unknown) => ({
       tool_calls: [{ index, id: `c${index}`, function: { name, arguments: value } }],
     });
     // The second call waits for the first one, so a first one that got lost would hold the run forever.
-    const both = [asObject(0, "read", { path: "note.md" }), asObject(1, "edit", whole)];
+    const both = [asObject(0, "read", { path: "note.md" }), asObject(1, "write", whole)];
     const server = await rawServer(
-      { body: openaiSse([asObject(0, "edit", [whole])], "tool_calls") },
+      { body: openaiSse([asObject(0, "write", [whole])], "tool_calls") },
       { body: openaiSse(both, "tool_calls") },
       { body: openaiSse([{ content: "Εντάξει" }], "stop") },
     );
-    const { store, world } = await run(adapterFor("openai", server.url));
-    expect(payloads(store, "answer").map((answer) => answer.refused)).toEqual([
+    const { events, at } = await run(adapterFor("openai", server.url));
+    expect(payloads(events, "answer").map((answer) => answer.refused)).toEqual([
       "ERR_ARGUMENTS_NOT_OBJECT",
       undefined,
       undefined,
     ]);
-    expect(world.files.get("note.md")).toBe("από αντικείμενο");
-    expect(payloads(store, "tool_result").map((result) => result.ok)).toEqual([false, true, true]);
+    expect(at.text("νέο.md")).toBe("από αντικείμενο");
+    expect(payloads(events, "tool_result").map((result) => result.ok)).toEqual([false, true, true]);
   });
 
   it("OpenAI: two calls at one position do not run as one", async () => {
     const mixed = openaiSse(
-      [piece(0, "a", "edit", '{"path":"note.md",'), piece(0, "b", "edit", '"text":"x"}')],
+      [piece(0, "a", "write", '{"path":"note.md",'), piece(0, "b", "write", '"text":"x"}')],
       "tool_calls",
     );
     const server = await rawServer(
       { body: mixed },
       { body: openaiSse([{ content: "Εντάξει" }], "stop") },
     );
-    const { receipt, store, world } = await run(adapterFor("openai", server.url));
+    const { receipt, events, effects } = await run(adapterFor("openai", server.url));
     expect(receipt.terminal_state).toBe("succeeded");
-    expect(world.log).toEqual([]);
-    expect(payloads(store, "tool_result").map((result) => result.code)).toEqual(["ERR_CALL_MIXED"]);
+    expect(effects).toEqual([]);
+    expect(payloads(events, "tool_result").map((result) => result.code)).toEqual([
+      "ERR_CALL_MIXED",
+    ]);
   });
 
   it("OpenAI: a call without an ID gets one before it is sent back", async () => {
-    const body = openaiSse([piece(0, undefined, "edit", JSON.stringify(good))], "tool_calls");
+    const body = openaiSse([piece(0, undefined, "write", JSON.stringify(good))], "tool_calls");
     const server = await rawServer({ body }, { body: openaiSse([{ content: "Εντάξει" }], "stop") });
-    const { world } = await run(adapterFor("openai", server.url));
-    expect(world.log).toEqual([]);
+    const { effects } = await run(adapterFor("openai", server.url));
+    expect(effects).toEqual([]);
     const sent = JSON.parse(server.seen[1]?.body ?? "{}");
     expect(sent.messages.at(-1)).toMatchObject({ role: "tool", tool_call_id: "call_1_1" });
     expect(sent.messages.at(-1).content).toContain("ERR_CALL_ID_MISSING");
@@ -298,7 +303,7 @@ describe("what the vendor adapter would have repaired", () => {
       {
         type: "content_block_start",
         index: 0,
-        content_block: { type: "tool_use", id: "a", name: "edit", input: {} },
+        content_block: { type: "tool_use", id: "a", name: "write", input: {} },
       } as never,
       {
         type: "content_block_delta",
@@ -313,27 +318,27 @@ describe("what the vendor adapter would have repaired", () => {
       { type: "message_stop" },
     ]);
     const server = await rawServer({ body });
-    const { receipt, store, world } = await run(adapterFor("anthropic", server.url), {
+    const { receipt, events, effects } = await run(adapterFor("anthropic", server.url), {
       contract: { caps: { max_turns: 1 } },
     });
-    expect(world.log).toEqual([]);
-    expect(payloads(store, "tool_result").map((result) => result.code)).toEqual(["ERR_CALL_CUT"]);
+    expect(effects).toEqual([]);
+    expect(payloads(events, "tool_result").map((result) => result.code)).toEqual(["ERR_CALL_CUT"]);
     expect(receipt.terminal_state).toBe("budget_exhausted");
   });
 
   it("two calls with the same ID are sent back with two IDs, as every provider wants it", async () => {
-    const twice = [piece(0, "a", "edit", "{}"), piece(1, "a", "edit", "{}")];
+    const twice = [piece(0, "a", "write", "{}"), piece(1, "a", "write", "{}")];
     const server = await rawServer(
       { body: openaiSse(twice, "tool_calls") },
       { body: openaiSse([{ content: "Εντάξει" }], "stop") },
     );
-    const { store } = await run(adapterFor("openai", server.url));
+    const { events } = await run(adapterFor("openai", server.url));
     const sent = JSON.parse(server.seen[1]?.body ?? "{}");
     const answers = sent.messages.filter((message: { role: string }) => message.role === "tool");
     expect(answers.map((message: { tool_call_id: string }) => message.tool_call_id)).toEqual([
       "a",
       "a_2",
     ]);
-    expect(lines(store).at(-1)).toBe("done succeeded");
+    expect(lines(events).at(-1)).toBe("done succeeded");
   });
 });

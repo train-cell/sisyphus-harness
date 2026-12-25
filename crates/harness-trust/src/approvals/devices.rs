@@ -18,6 +18,8 @@ const INVITATION_MS: i64 = 5 * 60 * 1000;
 /// So many wrong invitations end the right one too.
 const WRONG_INVITATIONS: u32 = 5;
 const LONGEST_NAME: usize = 100;
+/// The name of a token for a program begins like this. It opens the local API and answers no question.
+pub const PROGRAM: &str = "api:";
 
 /// A paired device. Its number is also the grant that an approval names.
 #[derive(Debug, Clone, PartialEq)]
@@ -127,6 +129,28 @@ fn hash_text(text: &str) -> Sha256 {
     )
 }
 
+/// A device that nobody knows yet, and its token.
+fn new_device(name: &str, now_ms: i64) -> Result<(Device, DeviceToken)> {
+    let is_name = !name.trim().is_empty()
+        && name.chars().count() <= LONGEST_NAME
+        && !name.chars().any(char::is_control);
+    if !is_name {
+        return Err(TrustError::new(
+            Code::InvalidInput,
+            "a device needs a name of one line",
+        ));
+    }
+    let token = DeviceToken::new();
+    let device = Device {
+        device_id: Id(format!("dev_{:032x}", rand::random::<u128>())),
+        name: name.trim().to_owned(),
+        token_sha256: hash_text(&token.0),
+        paired_at: utc(now_ms)?,
+        owner_mark: None,
+    };
+    Ok((device, token))
+}
+
 fn unknown() -> TrustError {
     // Whether it was never here, was removed or is misspelled is nobody's business.
     TrustError::new(Code::NotFound, "this device or invitation is not known")
@@ -169,26 +193,30 @@ impl Devices {
         approvals: impl FnOnce() -> Result<Arc<Approvals>>,
         now_ms: i64,
     ) -> Result<(Device, DeviceToken)> {
-        let is_name = !name.trim().is_empty()
-            && name.chars().count() <= LONGEST_NAME
-            && !name.chars().any(char::is_control);
-        if !is_name {
+        let (mut device, token) = new_device(name, now_ms)?;
+        // The holder of an invitation chooses this name, and it must not choose what the token opens.
+        if device.name.starts_with(PROGRAM) {
             return Err(TrustError::new(
                 Code::InvalidInput,
-                "a device needs a name of one line",
+                "the name of a device does not begin with api:, which is for the programs that the owner lets in",
             ));
         }
-        let for_owner = self.accept(invitation, now_ms)?;
-        let token = DeviceToken::new();
-        let mut device = Device {
-            device_id: Id(format!("dev_{:032x}", rand::random::<u128>())),
-            name: name.trim().to_owned(),
-            token_sha256: hash_text(&token.0),
-            paired_at: utc(now_ms)?,
-            owner_mark: None,
-        };
-        if for_owner {
+        if self.accept(invitation, now_ms)? {
             device.owner_mark = Some(approvals()?.mark(&device)?);
+        }
+        self.store.insert(&device)?;
+        Ok((device, token))
+    }
+
+    /// Makes a token for a program, whose name begins with `PROGRAM`. The caller must be the owner, over a connection of the owner. No
+    /// invitation is needed, and one that is on the screen for a phone stays good.
+    pub fn let_program_in(&self, name: &str, now_ms: i64) -> Result<(Device, DeviceToken)> {
+        let (device, token) = new_device(name, now_ms)?;
+        if !device.name.starts_with(PROGRAM) {
+            return Err(TrustError::new(
+                Code::InvalidInput,
+                "the name of a program begins with api:",
+            ));
         }
         self.store.insert(&device)?;
         Ok((device, token))

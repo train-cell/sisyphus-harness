@@ -1,4 +1,6 @@
 /** Messages that wait for a session, with the real kernel (plan 7.6 "Steer", "Queue"): kept, in order, once, also over a restart. */
+import { mkdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
@@ -14,18 +16,25 @@ import {
 import { type NextTask, runOf, SessionQueue } from "../../src/interaction/queue.ts";
 import { KernelRunStore, type RunGrant } from "../../src/kernel/kernel-store.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
-import { type RunDeps, runTask } from "../../src/loop/run-task.ts";
-import { type KernelHome, kernelHome, submit, takeOver } from "../support/kernel-run.ts";
+import { contractOf } from "../support/contract.ts";
+import { type KernelHome, kernelHome, saidIn, submit, takeOver } from "../support/kernel-run.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
-import { allowAll, contractOf, passes, World } from "../support/task.ts";
+import { closePlaces, Place, type TaskDeps } from "../support/task.ts";
 
 const SLOW = 90_000;
 let at: KernelHome;
+/** The folder in which all of these runs work. */
+let project: TaskContract["project"];
 
 beforeAll(async () => {
   at = await kernelHome();
+  const root = join(dirname(at.home), "work");
+  mkdirSync(root);
+  writeFileSync(join(root, "note.md"), "παλιό κείμενο");
+  project = { project_id: "demo", root, display_name: "Δοκιμή" };
 });
 afterEach(closeReplays);
+afterEach(closePlaces);
 afterAll(async () => {
   at.system.close();
   at.owner.close();
@@ -46,63 +55,45 @@ async function restart(): Promise<void> {
 
 const done = says(text("Έτοιμο"));
 
+const begin = (runId: string) => submit(at.system, runId, { project });
+
+/** The run with the real tools, by a worker that then lets go. */
 async function work(
-  contract: TaskContract,
   grant: RunGrant,
   turns: unknown[],
-  extra: Partial<RunDeps> = {},
+  extra: TaskDeps = {},
+  prepare: (place: Place) => void = () => {},
 ) {
-  const store = await KernelRunStore.connect({ appHome: at.home, grant });
   const { adapter, bodies } = await replay("openai", turns);
-  const result = await runTask(contract, {
-    provider: adapter,
-    modelId: "replay-model",
-    systemPrompt: "Είσαι βοηθός.",
-    host: new World(),
-    gate: allowAll,
-    checks: passes,
-    store,
-    projectExists: async () => true,
-    ...extra,
-  });
-  await store.close();
+  const place = await Place.hold(at, grant);
+  prepare(place);
+  const result = await place.run(adapter, extra);
+  await place.close();
   return { ...result, bodies };
 }
 
 const contractFor = (sessionId: string) => (message: SessionMessage, runId: string) =>
-  contractOf({ run_id: runId, session_id: sessionId, goal: message.text });
+  contractOf({ run_id: runId, session_id: sessionId, goal: message.text, project });
 
 /** The words that a session has from people, in the order in which they came. */
-async function said(sessionId: string, role = "steer"): Promise<string[]> {
-  const page = { session_id: sessionId, after: 0, limit: 1000 };
-  const { nodes } = await at.system.call("ledger.session_entries", page);
-  const texts: string[] = [];
-  for (const { entry } of nodes.filter((node) => node.entry.role === role)) {
-    const blob = { sha256: entry.content_sha256, project_id: "demo" };
-    const { data_hex } = await at.system.call("store.get_blob", blob);
-    texts.push(Buffer.from(data_hex, "hex").toString("utf8"));
-  }
-  return texts;
-}
+const said = (session_id: string, role = "steer") => saidIn(at.system, { session_id }, role);
 
 describe("a steering message", () => {
   it("goes through the kernel to the run that works, and leaves the line with its event", async () => {
-    const { contract, grant } = await submit(at.system, "run-steer");
+    const { contract, grant } = await begin("run-steer");
     const messages = new SessionMessages(at.system, contract.session_id);
-    const world = new World();
-    world.acts.set("read", async (planned) => {
+    const speak = async () => {
       const sent = await messages.steer("run-steer", "πρώτα αυτό", "key-1");
       expect(sent.kind).toBe("steer");
       // The surface was not sure and sends it again.
       expect(await messages.steer("run-steer", "πρώτα αυτό", "key-1")).toEqual(sent);
       await messages.steer("run-steer", "then that", "key-2");
-      return world.act(planned);
-    });
+    };
     const { receipt, bodies } = await work(
-      contract,
       grant,
       [calls(call("r1", "read"), args({ path: "note.md" })), done],
-      { host: world, inbox: messages.inboxOf("run-steer") },
+      { inbox: messages.inboxOf("run-steer") },
+      (place) => void place.before.set("read", speak),
     );
     expect(receipt.terminal_state).toBe("succeeded");
     expect(bodies[1]).toMatch(/πρώτα αυτό.*then that/s);
@@ -111,7 +102,7 @@ describe("a steering message", () => {
   });
 
   it("is only for its own run and session, and has words", async () => {
-    const { contract } = await submit(at.system, "run-own");
+    const { contract } = await begin("run-own");
     const messages = new SessionMessages(at.system, contract.session_id);
     await expect(messages.steer("run-steer", "x")).rejects.toMatchObject({ code: "ERR_NOT_FOUND" });
     await expect(messages.queue(" \n")).rejects.toMatchObject({ code: "ERR_MESSAGE_EMPTY" });
@@ -128,7 +119,7 @@ describe("a steering message for a run that somebody else took over", () => {
   it(
     "comes to the new worker, and the old one cannot take it",
     async () => {
-      const { contract, grant } = await submit(at.system, "run-moved");
+      const { contract, grant } = await begin("run-moved");
       const old = await KernelRunStore.connect({ appHome: at.home, grant });
       const messages = new SessionMessages(at.system, contract.session_id);
       const { id } = await messages.steer("run-moved", "για όποιον δουλεύει");
@@ -145,7 +136,7 @@ describe("a steering message for a run that somebody else took over", () => {
       await late.close();
       expect(await messages.waiting()).toMatchObject([{ id }]);
 
-      const { bodies } = await work(contract, taken, [done], {
+      const { bodies } = await work(taken, [done], {
         inbox: messages.inboxOf("run-moved"),
       });
       expect(bodies[0]).toContain("για όποιον δουλεύει");
@@ -160,7 +151,7 @@ describe("the queue", () => {
   it(
     "waits until the task ends, begins one task for each message, and outlives the kernel",
     async () => {
-      const { contract } = await submit(at.system, "run-first");
+      const { contract } = await begin("run-first");
       const session = contract.session_id;
       const messages = () => new SessionMessages(at.system, session);
       const queue = () => new SessionQueue(at.system, session);
@@ -173,7 +164,7 @@ describe("the queue", () => {
       const grant = await takeOver(at.system, "run-first");
       // Words that come too late for this run, whose worker does not look for them any more.
       await messages().steer("run-first", "άργησα", "late");
-      expect((await work(contract, grant, [done])).receipt.terminal_state).toBe("succeeded");
+      expect((await work(grant, [done])).receipt.terminal_state).toBe("succeeded");
       expect((await queue().waiting()).map(({ text: words }) => words)).toEqual([
         "Μετά γράψε τα tests.",
         "Then update the README.",
@@ -190,16 +181,12 @@ describe("the queue", () => {
       expect(again).toMatchObject({ message: next.message, grant: null });
       expect(again.contract.run_id).toBe(next.contract.run_id);
       const taken = await takeOver(at.system, again.contract.run_id);
-      await work(again.contract, taken, [done], { goalMessage: again.message.id });
+      await work(taken, [done], { goalMessage: again.message.id });
 
       for (const words of ["Then update the README.", "άργησα"]) {
-        const {
-          message,
-          contract: of,
-          grant: own,
-        } = (await queue().startNext(contractFor(session))) as NextTask;
+        const { message, grant: own } = (await queue().startNext(contractFor(session))) as NextTask;
         expect(message.text).toBe(words);
-        const { bodies } = await work(of, own as RunGrant, [done], { goalMessage: message.id });
+        const { bodies } = await work(own as RunGrant, [done], { goalMessage: message.id });
         expect(bodies[0]).toContain(words);
       }
       expect(await queue().startNext(contractFor(session))).toBeNull();
@@ -215,8 +202,8 @@ describe("the queue", () => {
   );
 
   it("turns words for a run that has ended into queued ones", async () => {
-    const { contract, grant } = await submit(at.system, "run-over");
-    await work(contract, grant, [done]);
+    const { contract, grant } = await begin("run-over");
+    await work(grant, [done]);
     const messages = new SessionMessages(at.system, contract.session_id);
     expect(await messages.steer("run-over", "κι άλλο")).toMatchObject({ kind: "queue" });
     const queue = new SessionQueue(at.system, contract.session_id);
@@ -224,7 +211,7 @@ describe("the queue", () => {
   });
 
   it("knows the same words again, also when the run has ended between the two attempts", async () => {
-    const { contract, grant } = await submit(at.system, "run-twice");
+    const { contract, grant } = await begin("run-twice");
     const messages = new SessionMessages(at.system, contract.session_id);
     const queue = new SessionQueue(at.system, contract.session_id);
     const read = await messages.steer("run-twice", "το διάβασε", "key-read");
@@ -232,7 +219,7 @@ describe("the queue", () => {
     const inbox = messages.inboxOf("run-twice");
     const only = async () => (await inbox()).filter(({ id }) => id === read.id);
     const left = await messages.steer("run-twice", "too late", "key-left");
-    await work(contract, grant, [done], { inbox: only });
+    await work(grant, [done], { inbox: only });
     expect(await messages.steer("run-twice", "το διάβασε", "key-read")).toEqual(read);
     const again = await messages.steer("run-twice", "too late", "key-left");
     expect(again).toEqual({ id: left.id, kind: "queue" });
@@ -240,25 +227,22 @@ describe("the queue", () => {
   });
 
   it("gives the next task to one of two surfaces that ask at the same moment", async () => {
-    const { contract, grant } = await submit(at.system, "run-both");
+    const { contract, grant } = await begin("run-both");
     const session = contract.session_id;
-    await work(contract, grant, [done]);
+    await work(grant, [done]);
     await new SessionMessages(at.system, session).queue("μία φορά");
     const other = await KernelClient.connect({ appHome: at.home, as: "system" });
     // Both have seen that nothing works and that nobody has begun it, before one of them begins it.
     let seen = 0;
-    let both = () => {};
-    const together = new Promise<void>((open) => {
-      both = open;
-    });
-    const begin = async (message: SessionMessage, runId: string) => {
+    const both = Promise.withResolvers<void>();
+    const bothSeen = async (message: SessionMessage, runId: string) => {
       seen += 1;
-      if (seen === 2) both();
-      await together;
+      if (seen === 2) both.resolve();
+      await both.promise;
       return contractFor(session)(message, runId);
     };
     const [one, two] = await Promise.all(
-      [at.system, other].map((kernel) => new SessionQueue(kernel, session).startNext(begin)),
+      [at.system, other].map((kernel) => new SessionQueue(kernel, session).startNext(bothSeen)),
     );
     other.close();
     expect([one, two].filter((next) => next?.grant != null)).toHaveLength(1);
@@ -267,9 +251,9 @@ describe("the queue", () => {
   });
 
   it("is not blocked for ever by a message that nobody can read", async () => {
-    const { contract, grant } = await submit(at.system, "run-damaged");
+    const { contract, grant } = await begin("run-damaged");
     const session = contract.session_id;
-    await work(contract, grant, [done]);
+    await work(grant, [done]);
     const { outbox } = await at.system.call("ledger.outbox_enqueue", {
       target: `session/${session}`,
       key: "damaged",
@@ -287,9 +271,9 @@ describe("the queue", () => {
   });
 
   it("does nothing for a message that was taken back, before or after its run began", async () => {
-    const { contract, grant } = await submit(at.system, "run-back");
+    const { contract, grant } = await begin("run-back");
     const session = contract.session_id;
-    await work(contract, grant, [done]);
+    await work(grant, [done]);
     const messages = new SessionMessages(at.system, session);
     const queue = new SessionQueue(at.system, session);
     const { id } = await messages.queue("λάθος");
@@ -300,7 +284,7 @@ describe("the queue", () => {
     await messages.queue("λάθος πάλι");
     const next = (await queue.startNext(contractFor(session))) as NextTask;
     expect(await messages.withdraw(next.message.id)).toBe(true);
-    const { receipt, bodies } = await work(next.contract, next.grant as RunGrant, [done], {
+    const { receipt, bodies } = await work(next.grant as RunGrant, [done], {
       goalMessage: next.message.id,
     });
     expect(bodies).toEqual([]);

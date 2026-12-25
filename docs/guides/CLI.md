@@ -28,6 +28,15 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
+| `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
+| `gateway tokens` | which programs have one |
+| `gateway revoke NAME` | takes it back |
+| `gateway hook NAME` | sets up a sender of webhooks, and the event that its messages stand for |
+| `gateway hooks` | who may send webhooks, and what they start |
+| `gateway unhook NAME` | takes no webhooks of a sender any more |
+| `gateway questions` | messages to you of which nobody knows whether they arrived |
+| `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
 | `approve ID` | allows one action that a run has asked for |
 | `deny ID` | refuses it |
@@ -93,6 +102,9 @@ sisyphus watch last
 **Modes.** `ask` asks before every change, and you get it when you name none. `plan` changes nothing. `accept-edits` changes files of the
 project without a question. `worktree` does the same in a copy of its own, on a branch of its own. In every mode a command that is
 not on the list of known harmless ones is asked about, and key files stay closed.
+
+**Tools.** `--tools read,bash` gives the model only these of `read`, `edit`, `write` and `bash`, and no MCP server. With `--tools none` it
+can only answer. That takes away and never adds: a mode that changes no files does not change them with `--tools edit` either.
 
 Beside a plan stands what it and the work after it may use. It is an estimate: the middle of what the newest runs that succeeded in this
 project have used, with the least and the most. Without such a run there is none. Then it says what is missing: files that the goal
@@ -676,6 +688,8 @@ Everything that a run can do without is off until you switch it on. `sisyphus fl
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
+| `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
+| `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |

@@ -238,6 +238,10 @@ class Prover:
             raise EvolveFailure("ERR_NO_MONEY", "nothing is set aside for this comparison any more")
         return asks, works
 
+    def _before_an_attempt(self, folder: Path, candidate: Json, asks: str) -> str | None:
+        self._told.so_far(folder)
+        return self._stops(candidate, asks)
+
     def _stops(self, candidate: Json, asks: str) -> str | None:
         """Asked before each attempt: why nobody goes on with this trial now."""
         switch = "growth" if candidate["mode"] == "organic_growth" else "evolution"
@@ -280,7 +284,7 @@ class Prover:
         if folder.name.startswith(OPEN):
             ground = self._ground(folder, places, candidate, benefit, asks)
             versions = {
-                arm: (candidate["candidate_sha256"] if arm == CANDIDATE else base or "none")[:12]
+                arm: candidate["candidate_sha256"] if arm == CANDIDATE else base
                 for arm in (BASELINE, "baseline-again", CANDIDATE)
             }
             arms = self._tried.arms(folder, places, versions)
@@ -332,7 +336,7 @@ class Prover:
             host_env=dict(os.environ),
             prices=self._prices,
             is_live=self._tried.is_live,
-            stops=lambda: self._stops(candidate, asks),
+            stops=lambda: self._before_an_attempt(folder, candidate, asks),
         )
 
     # ---------- the steps ----------

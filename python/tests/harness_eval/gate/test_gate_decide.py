@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Iterator
 from dataclasses import replace
 
 import pytest
@@ -32,10 +33,12 @@ EXPERIMENTS = 400
 
 
 @pytest.fixture
-def few_draws(monkeypatch: pytest.MonkeyPatch) -> None:
+def few_draws(monkeypatch: pytest.MonkeyPatch) -> Iterator[None]:
     """A tenth of the random draws behind each bound, which only makes the bounds wider. It is a
     number and no function, and every draw is a real one."""
     monkeypatch.setattr(bounds, "DRAWS", 999)
+    bounds._kept.cache_clear()
+    yield
     bounds._kept.cache_clear()
 
 

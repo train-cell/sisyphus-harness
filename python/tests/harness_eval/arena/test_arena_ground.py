@@ -13,7 +13,6 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import attempt, isolate
 from harness_eval.arena.cleanup import make_way, remove_tree
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.ground import CODE, Ground
@@ -21,7 +20,16 @@ from harness_eval.arena.isolate import RunPlace
 from harness_eval.arena.journal import JOURNAL, LOCK, Journal, locked, write_atomically
 from harness_eval.arena.rights import access_list, stands
 from harness_eval.arena.runner import REPORT
-from tests.harness_eval.arena.arena_kit import GOOD, LAZY, Bench, arm
+from harness_eval.graders.sandbox import SANDBOX_EXEC
+from tests.harness_eval.arena.arena_kit import (
+    GOOD,
+    LAZY,
+    READ,
+    SLOW_TO_REMOVE,
+    Bench,
+    arm,
+    between_attempts,
+)
 
 ON_A_MAC = sys.platform == "darwin"
 needs_a_mac = pytest.mark.skipif(not ON_A_MAC, reason="marks and access lists of macOS")
@@ -149,19 +157,43 @@ def test_the_first_look_counts_and_not_a_later_one(folder: Path) -> None:
     assert stat.S_IMODE(folder.stat().st_mode) == 0o750
 
 
-def test_a_folder_that_cannot_be_put_back_is_said_once(
-    folder: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    def refuse(path: str) -> None:
-        raise PermissionError(1, "Operation not permitted")
+def refused(rule: str, function: str, *places: Path) -> None:
+    """Run a function of this file in a program of its own, to which the system refuses what the
+    rule says. So nobody can put something back or remove it, and the reason is a real one."""
+    code = (
+        "import sys\nfrom pathlib import Path\n"
+        "from tests.harness_eval.arena import test_arena_ground\n"
+        f"test_arena_ground.{function}(*map(Path, sys.argv[1:]))\n"
+    )
+    done = subprocess.run(
+        [str(SANDBOX_EXEC), "-p", f"(version 1)(allow default){rule}", sys.executable, "-c", code]
+        + [str(place) for place in places],
+        cwd=Path(__file__).parents[3],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
 
+
+def put_back_in_vain(folder: Path) -> None:
     ground = Ground()
     ground.stand_on(folder)
-    folder.chmod(0o700)
-    monkeypatch.setattr("harness_eval.arena.ground.unlock", refuse)
+    # The rule holds only for the name of the folder, so it is changed under another one.
+    away = folder.rename(folder.with_name("away"))
+    away.chmod(0o500)
+    away.rename(folder)
 
-    assert "cannot be put back" in ground.mend()[0]
+    (said,) = ground.mend()
+
+    assert said.endswith("they cannot be put back: Operation not permitted")
+    assert stat.S_IMODE(folder.stat().st_mode) == 0o500
     assert ground.mend() == []
+
+
+@needs_a_mac
+def test_a_folder_that_cannot_be_put_back_is_said_once(folder: Path) -> None:
+    refused(f'(deny file-write-mode (literal "{folder}"))', "put_back_in_vain", folder)
 
 
 @needs_a_mac
@@ -251,20 +283,10 @@ def test_a_locked_journal_gets_its_next_line_all_the_same(tmp_path: Path, lock: 
     assert (tmp_path / "other").read_text(encoding="utf-8") == "of the user"
 
 
-def test_a_folder_that_cannot_be_removed_is_shut_and_the_next_name_is_taken(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    place = RunPlace(tmp_path / "base", "a" * 32)
+def remove_in_vain(base: Path) -> None:
+    place = RunPlace(base, "a" * 32)
     first = place.open()
     (first / "answer").write_text("x", encoding="utf-8")
-    real = remove_tree
-
-    def stubborn(root: Path) -> None:
-        if (first / "answer") == root / "answer":
-            raise ArenaError("ERR_CLEANUP_FAILED", "something is mounted there")
-        real(root)
-
-    monkeypatch.setattr(isolate, "remove_tree", stubborn)
 
     second = place.open()
 
@@ -273,10 +295,22 @@ def test_a_folder_that_cannot_be_removed_is_shut_and_the_next_name_is_taken(
     assert stat.S_IMODE(first.stat().st_mode) == 0
     assert place.folders() == [first, second]
     (kept,) = place.close()
-    monkeypatch.undo()
     assert Path(kept).parent.name == f"aside-{first.name}"
     assert place.folders() == []
+    # At its new place the rule does not hold any more.
     remove_tree(Path(kept).parent)
+
+
+@needs_a_mac
+def test_a_folder_that_cannot_be_removed_is_shut_and_the_next_name_is_taken(
+    tmp_path: Path,
+) -> None:
+    base = tmp_path / "base"
+    answer = base / f"run-{'a' * 32}" / "answer"
+
+    refused(f'(deny file-write-unlink (literal "{answer}"))', "remove_in_vain", base)
+
+    assert list(base.iterdir()) == []
 
 
 @pytest.mark.parametrize("kind", ["gone", "a link", "a file"])
@@ -440,19 +474,14 @@ def test_a_base_that_is_a_file_of_the_user_is_refused_and_not_removed(tmp_path: 
     assert bench.tmp.read_text(encoding="utf-8") == "of the user"
 
 
-def test_what_changed_between_two_attempts_is_said_and_costs_nobody(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_what_changed_between_two_attempts_is_said_and_costs_nobody(tmp_path: Path) -> None:
     # A program that hides, or a person, may do it when no arm runs.
-    real, bench = attempt._clean_up, Bench(tmp_path)
+    bench = Bench(tmp_path)
 
-    def then_shut(*args: Any) -> None:
-        real(*args)
-        bench.tmp.chmod(0)
-
-    monkeypatch.setattr(attempt, "_clean_up", then_shut)
-
-    assert bench.run(arm("one", GOOD), arm("two", GOOD)).valid
+    with between_attempts(bench, lambda: bench.suite_dir.chmod(0)):
+        assert bench.run(
+            arm("one", GOOD + SLOW_TO_REMOVE.removeprefix(READ)), arm("two", GOOD)
+        ).valid
 
     first, second = bench.ends()
     assert bench.outcomes() == ["solved", "solved"]

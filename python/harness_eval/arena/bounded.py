@@ -8,6 +8,7 @@ stopped.
 
 from __future__ import annotations
 
+import os
 import shutil
 import signal
 import subprocess
@@ -35,6 +36,7 @@ from harness_eval.arena.processes import (
     process_table,
     signal_group,
     stop,
+    table_for_stopping,
 )
 from harness_eval.arena.streams import Stream, start
 
@@ -48,6 +50,8 @@ MIN_FREE_BYTES = 256 << 20
 # its processes are stopped there is room again.
 TABLE_TRIES, TABLE_WAIT_S = 10, 0.2
 MANY_PROCESSES = 200
+# How often to look for processes that were started while the others were told to stand still.
+FREEZE_ROUNDS = 20
 
 DEADLINE, OUTPUT, DISK, BLIND = "deadline", "output", "disk", "blind"
 
@@ -146,7 +150,7 @@ def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) 
     end = time.monotonic() + grace_s
     while time.monotonic() < end:
         proc.poll()
-        if not family.look(_table()):
+        if not family.look(table_for_stopping()):
             break
         time.sleep(POLL_S)
     signal_group(proc.pid, signal.SIGKILL)
@@ -155,21 +159,29 @@ def _stop_family(proc: subprocess.Popen[bytes], family: Family, grace_s: float) 
     proc.wait()
     left: list[Process] = []
     for _ in range(3):  # a member may start another one while the first ones are stopped
-        members = family.look(_table())
+        members = family.look(table_for_stopping())
         if not members:
             return []
         left = stop(members, 0.0)
     return left
 
 
-def _count(proc: subprocess.Popen[bytes], family: Family) -> None:
-    """See how many there are before they are stopped. While the group stands still, the place of
-    its first program is free for the one that lists the processes."""
+def _freeze(proc: subprocess.Popen[bytes], family: Family) -> None:
+    """Make the whole family stand still, also what left the group, until nobody new comes. So it
+    can be counted, and it starts nothing more while it is stopped."""
     signal_group(proc.pid, signal.SIGSTOP)
-    proc.kill()
-    proc.wait()
-    with suppress(ArenaError):
-        family.look(_table())
+    still: set[int] = set()
+    for _ in range(FREEZE_ROUNDS):
+        with suppress(ArenaError):
+            new = [
+                member for member in family.look(table_for_stopping()) if member.pid not in still
+            ]
+            if not new:
+                return
+            still |= {member.pid for member in new}
+            for member in new:
+                with suppress(ProcessLookupError, PermissionError):
+                    os.kill(member.pid, signal.SIGSTOP)
 
 
 def _settled(family: Family) -> list[Process]:
@@ -198,7 +210,8 @@ def _start(
     except (MemoryError, OSError, ValueError) as error:
         # ValueError: a zero byte in an argument, for example in the prompt.
         if of_the_machine(error) or str(getattr(error, "filename", None)) == str(cwd):
-            raise NotStartedError(f"could not start the program: {error}") from error
+            why = str(error) or type(error).__name__  # a MemoryError has no words of its own
+            raise NotStartedError(f"could not start the program: {why}") from error
         raise ArenaError("ERR_ARM_START", f"could not start the program: {error}") from None
 
 
@@ -269,7 +282,7 @@ def run_bounded(
         leftovers = _settled(family) if reason is None else []
         not_stopped: list[Process] = []
         if reason == BLIND:
-            _count(proc, family)
+            _freeze(proc, family)
         if reason is not None or leftovers:
             not_stopped = _stop_family(proc, family, grace)
         # A child that left the group before anybody looked is found by its mark, or because it

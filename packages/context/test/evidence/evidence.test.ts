@@ -1,6 +1,8 @@
 /** Long outputs: the model gets the lines that matter, the rest is behind a handle of the project (plan 7.1, H4, H6). */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
-import type { PlannedCall, ToolHost, ToolOutcome } from "@harness/runtime";
+import type { TaskContract } from "@harness/runtime";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import {
   killKernel,
@@ -18,7 +20,9 @@ import {
   says,
   text,
 } from "../../../runtime/test/support/replay.ts";
-import { EDIT, READ, run, World } from "../../../runtime/test/support/task.ts";
+import { closeKernelWorlds, kernelWorld } from "../../../tools/test/support/kernel-world.ts";
+import { fill } from "../../../tools/test/support/parts.ts";
+import { realRun } from "../../../tools/test/support/real-run.ts";
 import { withEvidence } from "../../src/evidence/host.ts";
 import { relevantLines } from "../../src/evidence/lines.ts";
 import { type ReadScope, withReadCache } from "../../src/evidence/read-cache.ts";
@@ -30,7 +34,6 @@ import {
   PIECE_BYTES,
 } from "../../src/evidence/store.ts";
 import { ContextFlags } from "../../src/flags.ts";
-import { contractOf } from "../support/contract.ts";
 import { flagRow } from "../support/session.ts";
 
 const on = (...ids: string[]) =>
@@ -50,6 +53,7 @@ afterAll(async () => {
   system?.close();
   if (kernel !== undefined) await killKernel(kernel);
   await closeReplays();
+  await closeKernelWorlds();
   await removeHomes();
 });
 
@@ -180,85 +184,103 @@ describe.each(["memory", "kernel"] as const)("kept content in the %s", (where) =
 });
 
 describe("a tool with a long output", () => {
-  const world = () => {
-    const made = new World();
-    made.files.set("log.txt", LOG);
-    return made;
-  };
+  /** One page of the tool that reads, with the failure in its middle. */
+  const PAGE = LOG.split("\n").slice(2_300, 2_750).join("\n");
 
   it("shows the lines that matter in a run, and all of it is behind the handle", async () => {
     const { adapter, bodies } = await replay("openai", [
       calls(call("c1", "read"), args({ path: "log.txt" })),
       says(text("Βρέθηκε")),
     ]);
-    const evidence = new KernelEvidence(system);
     const flags = on("evidence_lines");
-    const host = withEvidence({ host: world(), evidence, flags, maxBytes: 2_000 });
-    await run(adapter, { world: host as World });
+    const { at, result } = await realRun(adapter, {
+      files: { "log.txt": PAGE, "note.md": "x" },
+      deps: ({ tools, system: own }) => ({
+        host: withEvidence({
+          host: tools,
+          evidence: new KernelEvidence(own),
+          flags,
+          maxBytes: 2_000,
+        }),
+      }),
+    });
+    expect(result.receipt.terminal_state).toBe("succeeded");
     const sent = JSON.parse(bodies[1] ?? "").messages.at(-1).content as string;
     expect(sent).toContain("src/totals.py:42: AssertionError");
     expect(Buffer.byteLength(sent)).toBeLessThanOrEqual(2_000);
     const [handle = ""] = handlesIn(sent);
-    expect(await evidence.read("demo", handle)).toBe(LOG);
+    const whole = await new KernelEvidence(at.system).read("demo", handle);
+    for (const line of PAGE.split("\n")) expect(whole).toContain(line);
     expect(flags.uses()).toEqual({ "context.evidence_lines": 1 });
   });
 
   it("is left to the runtime without the flag", async () => {
-    const host = world();
-    const evidence = new MemoryEvidence();
-    expect(withEvidence({ host, evidence, flags: ContextFlags.allOff(), maxBytes: 10 })).toBe(host);
+    const { tools } = await kernelWorld({});
+    const evidence = new KernelEvidence(system);
+    const flags = ContextFlags.allOff();
+    expect(withEvidence({ host: tools, evidence, flags, maxBytes: 10 })).toBe(tools);
   });
 });
 
 describe("a read that is still true", () => {
   const scope: ReadScope = { snapshot: "s1", policy: "p1", model: "m1", toolVersion: "1" };
-  const planned = (tool = READ, path = "a.md", contract = contractOf()): PlannedCall => ({
-    contract,
-    turn: 1,
-    callId: "c",
-    tool,
-    values: { path },
-    plan: { summary: "", effects: [] },
-  });
 
-  function cached(flags = on("read_cache")) {
-    let [runs, now, live] = [0, 0, scope];
-    let outcome: () => ToolOutcome = () => ({ ok: true, text: `run ${runs}` });
-    const inner: ToolHost = {
-      tools: [READ, EDIT],
-      plan: async () => ({ summary: "", effects: [] }),
-      run: async () => {
-        runs += 1;
-        return outcome();
-      },
-    };
+  /** The real tools behind the cache. What the model reads tells which version of the file somebody has looked at. */
+  async function cached(flags = on("read_cache")) {
+    const at = await kernelWorld({ "a.md": "", "b.md": "" });
+    at.rules.command("allow", ["printf"]);
+    let [version, now, live] = [0, 0, scope];
+    let looked = () => {};
     const host = withReadCache({
-      host: inner,
-      flags,
-      scope: async () => live,
+      ...{ host: at.tools, flags, maxAgeMs: 1_000 },
+      scope: async () => {
+        looked();
+        return live;
+      },
       now: () => now,
-      maxAgeMs: 1_000,
     });
-    const read = async (given = planned()) =>
-      (await host.run(given, new AbortController().signal)).text;
+    /** Somebody else gives both files another content, and says nothing about it. */
+    const change = () => {
+      version += 1;
+      fill(at.root, { "a.md": `version ${version}\n`, "b.md": `other version ${version}\n` });
+    };
+    const ask = async (path = "a.md", extra: Partial<TaskContract> = {}) => {
+      const signal = new AbortController().signal;
+      const tool = at.tools.tools.find(({ name }) => name === "read");
+      if (tool === undefined) throw new Error("there is no tool that reads");
+      const planned = { contract: at.contract, turn: 1, callId: "c", tool, values: { path } };
+      const plan = await host.plan(planned, signal);
+      await at.tools.check({ ...planned, plan }, signal);
+      const contract = { ...at.contract, ...extra };
+      const outcome = await host.run({ ...planned, contract, plan }, signal);
+      return /(?:other )?version \d+/.exec(outcome.text)?.[0] ?? outcome.code;
+    };
+    await at.begin();
     return {
-      host,
-      read,
-      set: (next: { now?: number; scope?: Partial<ReadScope>; outcome?: () => ToolOutcome }) => {
+      ...{ at, host, change, ask },
+      /** One more version of the files, and what the model reads now. */
+      read: (...given: Parameters<typeof ask>) => {
+        change();
+        return ask(...given);
+      },
+      /** Something else happens in the middle of the next reads. */
+      beside: (act: () => void) => {
+        looked = act;
+      },
+      set: (next: { now?: number; scope?: Partial<ReadScope> }) => {
         now = next.now ?? now;
         live = { ...live, ...next.scope };
-        outcome = next.outcome ?? outcome;
       },
     };
   }
 
   it("is not made again, and it counts", async () => {
     const flags = on("read_cache");
-    const { read } = cached(flags);
-    expect([await read(), await read()]).toEqual(["run 1", "run 1"]);
+    const { read } = await cached(flags);
+    expect([await read(), await read()]).toEqual(["version 1", "version 1"]);
     expect(flags.uses()).toEqual({ "context.read_cache": 1 });
-    const off = cached(ContextFlags.allOff());
-    expect([await off.read(), await off.read()]).toEqual(["run 1", "run 2"]);
+    const off = await cached(ContextFlags.allOff());
+    expect([await off.read(), await off.read()]).toEqual(["version 1", "version 2"]);
   });
 
   it.each([
@@ -269,44 +291,57 @@ describe("a read that is still true", () => {
     ["the time", { now: 1_000 }],
     ["a state that nobody knows", { scope: { snapshot: null } }],
   ])("is made again after a change of %s", async (_what, change) => {
-    const { read, set } = cached();
+    const { read, set } = await cached();
     await read();
     set(change);
-    expect(await read()).toBe("run 2");
+    expect(await read()).toBe("version 2");
   });
 
   it("is made again for other arguments, another project and other rights", async () => {
-    const { read } = cached();
-    const other = contractOf();
-    const texts = [
+    const { at, read } = await cached();
+    const { project } = at.contract;
+    expect([
       await read(),
-      await read(planned(READ, "b.md")),
-      await read(
-        planned(READ, "a.md", { ...other, project: { ...other.project, project_id: "proj-b" } }),
-      ),
-      await read(planned(READ, "a.md", { ...other, tool_classes: ["read"] })),
-    ];
-    expect(new Set(texts).size).toBe(4);
+      await read("b.md"),
+      await read("a.md", { project: { ...project, project_id: "proj-b" } }),
+      await read("a.md", { tool_classes: ["read"] }),
+      await read("a.md", { editable_scope: ["src"] }),
+      await read("a.md", { mode: "plan" }),
+      await read(),
+    ]).toEqual([
+      "version 1",
+      "other version 2",
+      ...["version 3", "version 4", "version 5", "version 6"],
+      // What was read first is still kept.
+      "version 1",
+    ]);
   });
 
   it("is made again after a change through the host, and a change is never answered from the cache", async () => {
-    const { read, host } = cached();
+    const { at, read, host } = await cached();
     await read();
-    expect([await read(planned(EDIT)), await read(planned(EDIT))]).toEqual(["run 2", "run 3"]);
-    expect(await read()).toBe("run 4");
+    const adds = () => at.call("bash", { command: "printf x >> log.md" }, undefined, host);
+    expect([(await adds()).ok, (await adds()).ok]).toEqual([true, true]);
+    expect(readFileSync(join(at.root, "log.md"), "utf8")).toBe("xx");
+    expect(await read()).toBe("version 2");
     host.clear();
-    expect(await read()).toBe("run 5");
+    expect(await read()).toBe("version 3");
+    // Nobody knows yet what a change that still runs has done, so what was read before it is of no use.
+    const slow = at.call("bash", { command: "sleep 2" }, undefined, host);
+    await new Promise((done) => setTimeout(done, 500));
+    expect(await read()).toBe("version 4");
+    expect((await slow).ok).toBe(true);
   });
 
   it("does not keep a failure, nor a read that ran beside a change", async () => {
-    const { read, set, host } = cached();
-    set({ outcome: () => ({ ok: false, code: "ERR_X", text: "failed" }) });
-    await read();
-    set({ outcome: () => ({ ok: true, text: "beside" }) });
-    const slow = read();
-    host.clear();
-    await slow;
-    set({ outcome: () => ({ ok: true, text: "after" }) });
-    expect(await read()).toBe("after");
+    const { at, read, ask, beside, host } = await cached();
+    expect(await ask("later.md")).toMatch(/^ERR_/);
+    fill(at.root, { "later.md": "version 0" });
+    expect(await ask("later.md")).toBe("version 0");
+    // Somebody says that a file has changed while the cache already works on this read.
+    beside(host.clear);
+    expect(await read()).toBe("version 1");
+    beside(() => {});
+    expect(await read()).toBe("version 2");
   });
 });

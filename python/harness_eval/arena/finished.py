@@ -60,6 +60,12 @@ def read_finished(out: Path, tasks: Iterable[str]) -> Finished:
 
 def attempts_so_far(out: Path) -> tuple[tuple[Attempt, ...], bool]:
     """Every attempt of a run that may still go on, and whether one has begun and has no end."""
+    _, attempts, is_open = run_so_far(out)
+    return attempts, is_open
+
+
+def run_so_far(out: Path) -> tuple[Mapping[str, Any], tuple[Attempt, ...], bool]:
+    """The same with the header of the journal before it."""
     journal = Journal(out)
     journal.load()
     lines = journal.lines[1:]
@@ -69,4 +75,4 @@ def attempts_so_far(out: Path) -> tuple[tuple[Attempt, ...], bool]:
         if line["event"] == "start"
     }
     state = read_state(lines, cells)
-    return tuple(state.ordered()), state.open is not None
+    return journal.lines[0], tuple(state.ordered()), state.open is not None

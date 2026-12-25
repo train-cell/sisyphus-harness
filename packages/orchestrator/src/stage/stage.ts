@@ -200,6 +200,12 @@ export class Stage {
     return this.#git([...READ_ONLY_DIFF, since, `refs/heads/${this.branch}`]);
   }
 
+  /** The files that a commit has changed since the one from which its worker began. */
+  async filesOf(commit: string, since: string): Promise<readonly string[]> {
+    const words = ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", since, commit];
+    return namesIn(await this.#git(words));
+  }
+
   async changedSince(since: string): Promise<readonly string[]> {
     const words = ["diff", "--name-only", "--no-renames", "--no-ext-diff", "-z", since];
     return namesIn(await this.#git([...words, `refs/heads/${this.branch}`]));

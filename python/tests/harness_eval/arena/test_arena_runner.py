@@ -6,18 +6,19 @@ from __future__ import annotations
 import json
 import os
 import stat
+import subprocess
+import sys
 from dataclasses import replace
 from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena import attempt, cleanup
-from harness_eval.arena import runner as runner_module
 from harness_eval.arena.adapters import load_arms
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.plan import plan_cells
 from harness_eval.arena.runner import RunStoppedError
 from harness_eval.arena.task import load_suite
+from harness_eval.graders.sandbox import SANDBOX_EXEC
 from tests.harness_eval.arena.arena_kit import (
     CODE_FILE,
     CRASH,
@@ -26,10 +27,13 @@ from tests.harness_eval.arena.arena_kit import (
     LAZY,
     READ,
     SETTINGS,
+    SLOW_TO_REMOVE,
     SOLVED,
     Bench,
+    Disk,
     arm,
     arms_file,
+    between_attempts,
 )
 
 # Prints everything that an arm can find out about its place without looking for the suite.
@@ -145,24 +149,25 @@ def test_no_arm_can_stop_the_run_or_lose_its_attempt(tmp_path: Path, name: str) 
     assert list(bench.tmp.iterdir()) == []
 
 
-def test_what_cannot_be_removed_is_moved_aside_and_named(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    real = cleanup.remove_tree
-
-    def stubborn(path: Path) -> None:
-        if (path / "work" / "stay").exists():
-            raise ArenaError("ERR_CLEANUP_FAILED", "cannot be removed")
-        real(path)
-
-    monkeypatch.setattr("harness_eval.arena.attempt.remove_tree", stubborn)
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+def test_what_cannot_be_removed_is_moved_aside_and_named(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
+    # The system refuses to remove this one file. `ps` has to start outside of any sandbox.
+    rules = (
+        '(version 1)(allow default)(deny file-write-unlink (regex #"/work/stay$"))'
+        '(allow process-exec (with no-sandbox) (literal "/bin/ps"))'
+    )
+    entries = [arm("one", READ + "open('stay', 'w').close()\nsys.exit(1)"), arm("two", LAZY)]
 
-    summary = bench.run(
-        arm("one", READ + "open('stay', 'w').close()\nsys.exit(1)"), arm("two", LAZY)
+    done = subprocess.run(
+        [str(SANDBOX_EXEC), "-p", rules, *bench.command(*entries)],
+        capture_output=True,
+        text=True,
+        check=False,
     )
 
-    assert summary.attempts_run == 2
+    assert done.returncode == 0, done.stderr
+    assert len(bench.ends()) == 2
     (kept,) = bench.report()["kept_folders"]
     assert bench.lines("aside")[0]["path"] == kept
     assert stat.S_IMODE(Path(kept).parent.stat().st_mode) == 0
@@ -259,23 +264,15 @@ def test_a_changed_judge_judges_nothing_not_even_in_the_last_attempt(tmp_path: P
     assert bench.ends()[0]["verdict"] is None
 
 
-def test_a_suite_that_changes_between_two_attempts_is_noticed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_a_suite_that_changes_between_two_attempts_is_noticed(tmp_path: Path) -> None:
     bench = Bench(tmp_path)
-    real = attempt.run_attempt
     prompt = bench.suite_dir / "tasks" / "sum-one" / "prompt.md"
 
-    def then_change(*args: Any) -> attempt.Ended:
-        ended = real(*args)
-        prompt.write_text("Something else.\n", encoding="utf-8")
-        return ended
-
-    monkeypatch.setattr(runner_module, "run_attempt", then_change)
-
-    summary = bench.run(arm("one", LAZY), arm("two", LAZY))
+    with between_attempts(bench, lambda: prompt.write_text("Something else.\n", encoding="utf-8")):
+        summary = bench.run(arm("one", SLOW_TO_REMOVE), arm("two", SLOW_TO_REMOVE))
 
     assert (summary.attempts_run, summary.valid) == (1, False)
+    assert "ERR_SUITE_CHANGED" in bench.report()["invalid_reasons"][0]
 
 
 def test_an_arm_that_changes_earlier_evidence_ends_the_run_as_invalid(tmp_path: Path) -> None:
@@ -327,14 +324,16 @@ def test_a_prompt_that_the_arm_refused_is_noted(tmp_path: Path) -> None:
 def test_a_full_disk_stops_the_run_before_the_next_attempt(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    monkeypatch.setattr(runner_module, "disk_is_low", lambda folder: True)
+    full = True
+    Disk(monkeypatch, lambda _: 100 << 20 if full else 1 << 40)
     bench = Bench(tmp_path)
 
     with pytest.raises(RunStoppedError, match="ERR_DISK_LOW"):
         bench.run(arm("one", LAZY))
 
-    assert bench.ends() == []
-    monkeypatch.undo()
+    # Not even the look at the judge began, so nothing says that a tool is missing.
+    assert bench.lines() == []
+    full = False
     assert bench.run(arm("one", LAZY)).valid
 
 

@@ -39,7 +39,7 @@ pub struct OutboxRecord {
     pub payload: Value,
     /// Attempts so far.
     pub attempts: i64,
-    /// When it may be tried again.
+    /// When it may be tried again. Of a message that is done, since when it is: from then on its retention counts.
     pub next_retry_utc: String,
     /// The last error, if any.
     pub last_error: Option<String>,
@@ -95,6 +95,21 @@ pub fn enqueue_in(
     Ok((load(tx, &id)?, false))
 }
 
+/// The message under a key.
+pub fn under_key(ledger: &Ledger, key: &str) -> Result<OutboxRecord> {
+    ledger.read(|connection| {
+        let id: Option<String> = connection
+            .query_row(
+                "SELECT outbox_id FROM durable_outbox WHERE idempotency_key = ?1",
+                [key],
+                |row| row.get(0),
+            )
+            .optional()?;
+        let missing = || LedgerError::NotFound("outbox message under this key".into());
+        load_on(connection, &id.ok_or_else(missing)?)
+    })
+}
+
 /// Pending messages that are due at a UTC time, oldest first.
 pub fn due(ledger: &Ledger, now_utc: &str, limit: u32) -> Result<Vec<OutboxRecord>> {
     let now_utc = utc_input("/now_utc", now_utc)?;
@@ -121,13 +136,35 @@ pub fn session_target(session_id: &str) -> String {
 
 /// What waits for one target, in the order in which it came. The time of the next attempt does not count here.
 pub fn pending(ledger: &Ledger, target: &str, limit: u32) -> Result<Vec<OutboxRecord>> {
+    pending_after(ledger, target, None, limit)
+}
+
+/// The same from the row on that came after a given one, so that rows which wait for long do not hide the ones behind them. The given
+/// row may be done meanwhile. A row that never was is `NotFound`: with an empty answer the caller would believe that nothing waits.
+pub fn pending_after(
+    ledger: &Ledger,
+    target: &str,
+    after: Option<&str>,
+    limit: u32,
+) -> Result<Vec<OutboxRecord>> {
     ledger.read(|connection| {
+        let from: i64 = match after {
+            None => 0,
+            Some(id) => connection
+                .query_row(
+                    "SELECT rowid FROM durable_outbox WHERE outbox_id = ?1",
+                    [id],
+                    |row| row.get(0),
+                )
+                .optional()?
+                .ok_or_else(|| LedgerError::NotFound(format!("outbox message {id}")))?,
+        };
         let mut statement = connection.prepare(
-            "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND target = ?1
-             ORDER BY rowid LIMIT ?2",
+            "SELECT outbox_id FROM durable_outbox WHERE status = 'pending' AND target = ?1 AND rowid > ?2
+             ORDER BY rowid LIMIT ?3",
         )?;
         let ids: Vec<String> = statement
-            .query_map(params![target, i64::from(limit)], |row| row.get(0))?
+            .query_map(params![target, from, i64::from(limit)], |row| row.get(0))?
             .collect::<rusqlite::Result<_>>()?;
         ids.iter().map(|id| load_on(connection, id)).collect()
     })
@@ -135,11 +172,16 @@ pub fn pending(ledger: &Ledger, target: &str, limit: u32) -> Result<Vec<OutboxRe
 
 /// A run of the session takes a message that waits for it. Whoever comes second finds nothing, and neither does a run of
 /// another session: to both it is as if the message had never been there.
-pub(crate) fn deliver_in(tx: &Transaction<'_>, outbox_id: &str, session_id: &str) -> Result<()> {
+pub(crate) fn deliver_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    outbox_id: &str,
+    session_id: &str,
+) -> Result<()> {
     let taken = tx.execute(
-        "UPDATE durable_outbox SET status = 'acked'
+        "UPDATE durable_outbox SET status = 'acked', next_retry_utc = ?3
          WHERE outbox_id = ?1 AND target = ?2 AND status = 'pending'",
-        params![outbox_id, session_target(session_id)],
+        params![outbox_id, session_target(session_id), ledger.now()],
     )?;
     if taken == 1 {
         return Ok(());
@@ -152,19 +194,27 @@ pub(crate) fn deliver_in(tx: &Transaction<'_>, outbox_id: &str, session_id: &str
 /// Marks a message delivered. The outcome of a delivery may use the reserve on low disk, as all four outcomes here: one
 /// that is lost would be delivered again.
 pub fn ack(ledger: &Ledger, outbox_id: &str) -> Result<OutboxRecord> {
-    ledger.write_with(Space::Reserve, |tx| ack_in(tx, outbox_id))
+    ledger.write_with(Space::Reserve, |tx| ack_in(ledger, tx, outbox_id))
 }
 
 /// The change of `ack`, inside a transaction that the caller holds.
-pub fn ack_in(tx: &Transaction<'_>, outbox_id: &str) -> Result<OutboxRecord> {
+pub fn ack_in(ledger: &Ledger, tx: &Transaction<'_>, outbox_id: &str) -> Result<OutboxRecord> {
     transition_in(
         tx,
         outbox_id,
         &[OutboxState::Pending],
         OutboxState::Acked,
         None,
-        |_| Ok(()),
+        |tx| set_time(tx, outbox_id, &ledger.now()),
     )
+}
+
+fn set_time(tx: &Transaction<'_>, outbox_id: &str, utc: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE durable_outbox SET next_retry_utc = ?2 WHERE outbox_id = ?1",
+        params![outbox_id, utc],
+    )?;
+    Ok(())
 }
 
 /// Records a failed attempt. After `max_attempts` the message goes to the dead letter list. The count and the
@@ -185,10 +235,10 @@ pub fn fail(
                 to: "pending".into(),
             });
         }
-        let to = if current.attempts + 1 >= max_attempts {
-            OutboxState::DeadLetter
+        let (to, next_retry_utc) = if current.attempts + 1 >= max_attempts {
+            (OutboxState::DeadLetter, ledger.now())
         } else {
-            OutboxState::Pending
+            (OutboxState::Pending, next_retry_utc)
         };
         tx.execute(
             "UPDATE durable_outbox SET attempts = attempts + 1, next_retry_utc = ?2, last_error = ?3, status = ?4
@@ -220,17 +270,13 @@ pub fn resolve_unknown(
     next_retry_utc: &str,
 ) -> Result<OutboxRecord> {
     let next_retry_utc = utc_input("/next_retry_utc", next_retry_utc)?;
-    let to = if delivered {
-        OutboxState::Acked
+    let (to, utc) = if delivered {
+        (OutboxState::Acked, ledger.now())
     } else {
-        OutboxState::Pending
+        (OutboxState::Pending, next_retry_utc)
     };
     transition(ledger, outbox_id, &[OutboxState::Unknown], to, None, |tx| {
-        tx.execute(
-            "UPDATE durable_outbox SET next_retry_utc = ?2 WHERE outbox_id = ?1",
-            params![outbox_id, next_retry_utc],
-        )?;
-        Ok(())
+        set_time(tx, outbox_id, &utc)
     })
 }
 

@@ -98,6 +98,7 @@ impl FileJournal {
     }
 }
 
+// stands in: the ledger of the kernel, which this crate does not know. The tests of the kernel use the real one.
 impl Journal for FileJournal {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         let mut rows = lock(&self.rows)?;

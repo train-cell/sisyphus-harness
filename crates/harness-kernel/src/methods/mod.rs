@@ -16,6 +16,7 @@ pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
+pub mod outbox;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -263,9 +264,9 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.fork_session" => Some(ledger::fork_session),
         "ledger.append_stream_event" => Some(ledger::append_stream_event),
         "ledger.replay_stream_events" => Some(ledger::replay_stream_events),
-        "ledger.outbox_enqueue" => Some(ledger::outbox_enqueue),
-        "ledger.outbox_pending" => Some(ledger::outbox_pending),
-        "ledger.outbox_ack" => Some(ledger::outbox_ack),
+        "ledger.outbox_enqueue" => Some(outbox::enqueue),
+        "ledger.outbox_pending" => Some(outbox::pending),
+        "ledger.outbox_ack" => Some(outbox::ack),
         "ledger.save_handoff" => Some(ledger::save_handoff),
         "ledger.get_latest_handoff" => Some(ledger::get_latest_handoff),
         "ledger.prune_expired" => Some(ledger::prune_expired),
@@ -319,12 +320,15 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
+        "trust.webhook_verify" => Some(trust::webhook_verify),
+        "trust.redact" => Some(trust::redact),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
         "trust.approval_resolve" => Some(trust_approvals::approval_resolve),
         "trust.device_pair" => Some(trust_approvals::device_pair),
         "trust.device_verify" => Some(trust_approvals::device_verify),
+        "trust.device_list" => Some(trust_approvals::device_list),
         "trust.device_revoke" => Some(trust_approvals::device_revoke),
         "route.record" => Some(route::record),
         "route.list" => Some(route::list),

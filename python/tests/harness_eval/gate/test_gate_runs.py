@@ -3,7 +3,9 @@ changes one thing that a cheat or an accident could change, and the numbers no l
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import shutil
 import subprocess
 import sys
@@ -35,7 +37,7 @@ from harness_eval.gate.evidence import (
 from harness_eval.gate.facts import KnownRun
 from harness_eval.gate.run import declare, run_stage
 from harness_eval.gate.size import Size
-from harness_eval.gate.tasks import BATCHES
+from harness_eval.gate.tasks import BATCHES, OPEN_SUITES, one_as_two
 from harness_eval.gate.trial import (
     AGAIN,
     BASELINE,
@@ -47,6 +49,9 @@ from harness_eval.gate.trial import (
     SEALED,
 )
 from harness_eval.gate.trial import parse as parse_trial
+from harness_eval.graders.authoring import write_task
+from harness_eval.graders.sandbox import SANDBOX_EXEC
+from tests.harness_eval.arena.arena_kit import CODE_FILE, SOLVED, code_draft
 from tests.harness_eval.gate.gate_kit import POLICY
 from tests.harness_eval.gate.runs_kit import (
     SIZE,
@@ -76,6 +81,7 @@ def copy(whole: Bench, tmp_path: Path) -> Iterator[Path]:
     yield tmp_path / "home" / whole.folder.relative_to(whole.root / "home")
 
 
+TOKENS = {BASELINE: 4000, CANDIDATE: 2000}
 PYTHON_ENV = {"PYTHONPATH": str(REPO_ROOT / "python"), "PATH": "/usr/bin:/bin"}
 
 
@@ -171,7 +177,7 @@ def test_a_run_that_nobody_shows(whole: Bench, copy: Path) -> None:
 
 def test_a_second_run_of_the_same_trial(whole: Bench) -> None:
     """Somebody has made the runs twice and shows the better ones."""
-    other = KnownRun("arena-other", whole.registered, whole.registered, "9" * 64)
+    other = KnownRun("arena-other", whole.registered, whole.registered, "9" * 64, 0, "8" * 64)
     facts = whole.facts()
     found = whole.gather(replace(facts, runs=(*facts.runs, other)))
     assert codes(found) == {KEPT_BACK}
@@ -195,6 +201,56 @@ def test_a_journal_that_is_not_the_one_that_was_written_down(whole: Bench) -> No
     first = replace(facts.runs[0], journal_sha256="9" * 64)
     found = whole.gather(replace(facts, runs=(first, *facts.runs[1:])))
     assert codes(found) == {CHANGED}
+
+
+def _cut(run: Path) -> None:
+    """Only the header of the journal stays, with a digest that fits it. What is left looks like a
+    run that has begun and was stopped before its first attempt."""
+    journal = run / "attempts.jsonl"
+    header, *_ = journal.read_bytes().split(b"\n")
+    journal.write_bytes(header + b"\n")
+    head = {"lines": 1, "sha256": hashlib.sha256(header).hexdigest()}
+    (run / "attempts.head").write_text(json.dumps(head, sort_keys=True) + "\n", encoding="utf-8")
+    shutil.rmtree(run / "evidence")
+    for name in ("report.json", "arena-runs.json"):
+        (run / name).unlink()
+
+
+def test_a_run_that_was_cut_off_and_made_again(tmp_path: Path) -> None:
+    """Somebody did not like its numbers, and the same command has made every attempt once more.
+    Nothing in the folder says so, but the kernel was told of the first ones."""
+    bench = Bench(tmp_path, {CANDIDATE: unsteady(tmp_path / "calls", [1, 2])})
+    bench.run(REGRESSION)
+    first = bench.facts()
+    lost = {row.outcome for row in bench.gather(first).rows[REGRESSION] if row.arm == CANDIDATE}
+    _cut(bench.folder / f"{REGRESSION}-0")
+    # Also before the attempts are made again. It does not look like a run that goes on later.
+    [fault] = [one for one in bench.gather(first).faults if one.stage == REGRESSION]
+    assert (fault.code, "has 0 attempts" in fault.text) == (CHANGED, True)
+    bench.run(REGRESSION)
+    second = bench.facts()
+    found = bench.gather(second)
+    assert (lost, {row.outcome for row in found.rows[REGRESSION]}) == (
+        {"solved", "failed"},
+        {"solved"},
+    )
+    assert {fault.stage for fault in found.faults} == {PRIVATE, SEALED}, found.faults
+    told = tuple(
+        replace(now, results=was.results, results_sha256=was.results_sha256)
+        for now, was in zip(second.runs, first.runs, strict=True)
+    )
+    again = bench.gather(replace(second, runs=told))
+    of_run = [fault for fault in again.faults if fault.stage == REGRESSION]
+    assert [fault.code for fault in of_run] == [CHANGED] * 3
+    assert decide(again, POLICY).decision == "reject"
+
+
+@pytest.mark.parametrize("more", [{"results": 5}, {"results_sha256": "9" * 64}])
+def test_a_result_that_the_journal_does_not_show(whole: Bench, more: dict[str, Any]) -> None:
+    facts = whole.facts()
+    runs = (replace(facts.runs[0], **more), *facts.runs[1:])
+    [fault] = whole.gather(replace(facts, runs=runs)).faults
+    assert (fault.code, "the kernel was told of" in fault.text) == (CHANGED, True)
 
 
 HOLDS = """
@@ -390,6 +446,31 @@ def test_the_tasks_are_read_where_they_lie(
     assert [(fault.stage, fault.code) for fault in others] == [(stage, NOT_DECLARED)], found.faults
 
 
+@pytest.mark.parametrize("name", ["private-0", "regression-0"])
+def test_one_task_is_not_two_families(whole: Bench, copy: Path, name: str) -> None:
+    """Whatever is proven counts families. The batch and the declaration say the same, and a task
+    of the batch is another one of it, or one of the open tasks that everybody knows."""
+    [batch] = (copy.parents[1] / "batches").glob("private-*/evals/private")
+    second = batch / "tasks" / "private-1"
+    [first] = [place for place in whole.root.glob(f"**/tasks/{name}") if place.is_dir()]
+    shutil.copy(first / "prompt.md", second / "prompt.md")
+    digest = load_suite(batch).digest
+    found = _redeclared(
+        whole, copy, lambda data: data["stages"][PRIVATE]["suites"][0].update(sha256=digest)
+    )
+    of_tasks = [fault for fault in found.faults if "the tasks of the stage" in fault.text]
+    assert [(fault.stage, fault.code) for fault in of_tasks] == [(PRIVATE, NOT_DECLARED)]
+    assert f"{name} and private-1 are one task" in of_tasks[0].text
+
+
+def test_the_open_suites_have_no_task_twice() -> None:
+    suites = [load_suite(root) for root in OPEN_SUITES]
+    assert sum(len(suite.tasks) for suite in suites) >= 36
+    assert one_as_two(suites) is None
+    # The same task twice in one family is only a task that is done more often.
+    assert one_as_two([suites[0], suites[0]]) is None
+
+
 def test_a_run_that_was_made_for_something_else(tmp_path: Path) -> None:
     """Everything fits: the tasks, the arms, the limits, the order and the name of the trial. Only
     the runner was told that it tries the old version, not a change."""
@@ -465,11 +546,57 @@ def test_another_judge_than_the_one_that_is_here(whole: Bench, copy: Path) -> No
     assert codes(found) >= {SCORER, NOT_DECLARED}
 
 
-def test_an_attempt_that_was_judged_without_a_wall(whole: Bench) -> None:
-    """The rows say it, and a run in which it happened counts for nothing."""
-    found = whole.gather()
-    assert NO_WALL not in codes(found)
-    assert {row.isolation for row in found.rows[REGRESSION]} == {None}, "a question runs no code"
+# The process of a runner, which works in the folder of a trial that is declared already.
+RUNNER = """
+import json, os, sys
+from pathlib import Path
+from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.record import utc_now
+from harness_eval.gate.run import Ground, run_stage
+from harness_eval.gate.trial import FILE, REGRESSION, read
+folder, suite, tmp_base, arms = map(Path, sys.argv[1:])
+ground = Ground(folder, {REGRESSION: (suite,)}, tmp_base, dict(os.environ), grace_s=0.5)
+def began(header):
+    print(json.dumps([header, utc_now()]))
+run_stage(ground, read(folder / FILE), load_arms(arms), REGRESSION, began)
+"""
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
+@pytest.mark.parametrize("has_wall", [True, False])
+def test_code_that_was_judged_without_a_wall_proves_nothing(tmp_path: Path, has_wall: bool) -> None:
+    """The grader is the real one. macOS puts no sandbox into another one, so a runner that is in
+    one itself has a judge without a wall. Such code could have read the right answers."""
+    suite = tmp_path / "code"
+    write_task(suite / "tasks" / "total", code_draft("total"))
+    solves = (
+        f"import pathlib\nplace = pathlib.Path({CODE_FILE!r})\n"
+        f"if place.exists():\n    place.write_text({SOLVED!r}, encoding='utf-8')\n"
+    )
+    scripts = {arm: solves + script(tokens, 5) for arm, tokens in TOKENS.items()}
+    bench = Bench(tmp_path, scripts, (suite,))
+    given = (bench.folder, suite, bench.ground.tmp_base, bench.root / "arms.json")
+    command = [sys.executable, "-c", RUNNER, *map(str, given)]
+    # A sandbox lets nobody start `ps`, and without it no runner begins.
+    profile = (
+        "(version 1)(allow default)(deny network*)"
+        '(allow process-exec (with no-sandbox) (literal "/bin/ps"))'
+    )
+    done = subprocess.run(
+        command if has_wall else [str(SANDBOX_EXEC), "-p", profile, *command],
+        capture_output=True, text=True, env={**os.environ, **PYTHON_ENV}, check=False,
+    )  # fmt: skip
+    assert done.returncode == 0, done.stderr
+    bench.began.append(json.loads(done.stdout.splitlines()[0]))
+    found = bench.gather()
+    assert {row.outcome for row in found.rows[REGRESSION]} == {"solved"}
+    walls = {row.isolation for row in found.rows[REGRESSION]}
+    assert walls == {"macos-sandbox-exec" if has_wall else "none"}
+    assert (NO_WALL in codes(found)) == (not has_wall)
+    said = decide(found, POLICY)
+    assert (said.decision, NO_WALL in said.codes) == (
+        ("defer", False) if has_wall else ("reject", True)
+    )
 
 
 def test_a_trial_goes_on_where_it_stopped(tmp_path: Path) -> None:
@@ -504,7 +631,9 @@ def test_a_computer_that_is_switched_off_in_an_attempt_does_not_end_the_trial(
     found = bench.gather()
     assert codes(found) == {WAITS}
     [cut] = [row for row in found.rows[REGRESSION] if row.incident]
-    assert (cut.arm, cut.outcome, cut.tokens) == (arm, "crashed", None)
+    # Both runs of the old version do the same, and either of them can be the first.
+    assert cut.arm in ({CANDIDATE} if arm == CANDIDATE else {BASELINE, AGAIN})
+    assert (cut.outcome, cut.tokens) == ("crashed", None)
     said = {one.check: one for one in decide(found, POLICY).checks}
     assert said["cost"].state == "passed", said["cost"]
     assert said["cost"].value == pytest.approx(0.5, abs=0.05)

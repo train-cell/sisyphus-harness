@@ -2,55 +2,45 @@
 import { existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import {
-  card,
-  done,
-  failed,
-  git,
-  over,
-  type Play,
-  put,
-  read,
-  Site,
-  stopped,
-} from "./support/site.ts";
+import { bash } from "../../cli/test/support/workshop.ts";
+import { closeReplays } from "../../runtime/test/support/replay.ts";
+import { answers, card, git, held, put, read, Site, STAGE, wrote } from "./support/site.ts";
 
 let site: Site;
 beforeEach(async () => {
   site = await Site.open();
 });
-afterEach(() => site.close());
+afterEach(async () => {
+  await closeReplays();
+  await site.close();
+});
 
-const writes =
-  (name: string, text: string): Play =>
-  ({ folder }) => {
-    put(folder, name, text);
-    return done();
-  };
-const plays = { a: writes("a/1", "a") };
-
-/** Somebody has taken the part and made its copy, and no run of it ever began. */
-async function taken(id: string) {
-  const place = { ...site.stage.placeFor(id, 1), base: site.base };
-  await site.board.write({ change: "take", card: id, run_id: "run-never", ...place });
-  await site.stage.copy(place);
-  return place;
-}
+const plays = { a: [wrote({ "a/1": "a" }), wrote({ "a/1": "a" })] };
+/** The agent has written this file and waits for its model, which says nothing more. */
+const begins = (files: Readonly<Record<string, string>>) => [
+  ...wrote(files).slice(0, 1),
+  held(answers()),
+];
+const forever = () => new Promise<void>(() => undefined);
+const clean = { folders: ["έργο", "whole"], branches: ["main", STAGE] };
 
 describe("a copy that git was still making when it was killed", () => {
   it.each([true, false])(
     "does not stop whoever goes on (its folder is there: %s)",
     async (isThere) => {
       await site.cards(card("a", ["a"]));
-      const { folder } = await taken("a");
-      // Git holds a copy with this lock until it is complete.
-      git(site.project, "worktree", "lock", "--reason", "initializing", folder);
-      if (!isThere) rmSync(folder, { recursive: true });
-      site.again();
-      await site.crew(plays).work();
+      const place = { ...site.stage.placeFor("a", 1), base: site.base };
+      // The part is taken, and its program is gone before there was a copy or a run.
+      await site.killed({ change: "take", card: "a", isWritten: true });
+      await site.again();
+      // Git holds a copy with this lock until it is complete. Its own end by a signal is too short a moment to be met by a test.
+      await site.stage.copy(place);
+      git(site.project, "worktree", "lock", "--reason", "initializing", place.folder);
+      if (!isThere) rmSync(place.folder, { recursive: true });
+      await (await site.crew(plays)).work();
       expect(site.state("a")).toMatchObject({ state: "accepted", failures: 0, why: null });
       expect(site.accepted("a/1")).toBe("a");
-      expect(site.left()).toEqual({ folders: ["έργο", "whole"], branches: ["b/whole", "main"] });
+      expect(site.left()).toEqual(clean);
     },
   );
 });
@@ -59,20 +49,21 @@ describe("a lock that a killed git has left", () => {
   it("in the stage does not stop whoever goes on", async () => {
     await site.cards(card("a", ["a"]));
     writeFileSync(join(site.project, ".git/worktrees/whole/index.lock"), "");
-    await site.crew(plays).work();
+    await (await site.crew(plays)).work();
     expect(site.accepted("a/1")).toBe("a");
   });
 
   it("in the copy of a worker does not cost its work", async () => {
     await site.cards(card("a", ["a"]));
-    const { folder } = await taken("a");
-    put(folder, "a/half", "μισό");
+    const { folder } = site.stage.placeFor("a", 1);
+    site.hold = forever;
+    await site.says({ a: [begins({ "a/half": "μισό" })] });
+    await site.killed(null, () => existsSync(join(folder, "a/half")) && site.requests.length === 2);
     writeFileSync(join(site.project, ".git/worktrees/whole-a-1/index.lock"), "");
-    site.leave("run-never");
-    site.again();
-    await site.crew(plays).work();
+    await site.again();
+    await (await site.crew(plays)).work();
     expect(site.state("a")).toMatchObject({ state: "accepted", failures: 0 });
-    expect(site.accepted("a/half")).toBe("μισό");
+    expect([site.accepted("a/half"), site.accepted("a/1")]).toEqual(["μισό", "a"]);
   });
 });
 
@@ -80,56 +71,51 @@ it("what a killed check has left in the stage is gone before anything is judged 
   await site.cards(card("a", ["a"]));
   put(site.stage.folder, "α.txt", "changed by a check");
   put(site.stage.folder, "report.xml", "of a check");
-  await site.crew({}).work();
+  await (await site.crew({ a: [[answers()]] })).work();
   expect(site.look("α.txt")).toBe("ένα\nδύο\nτρία\n");
   expect(site.has("report.xml")).toBe(false);
 });
 
 describe("a worker that was stopped with the whole task", () => {
   it("has not failed, and the next one gets what it has done", async () => {
-    await site.cards(card("b", ["b"]), card("a", ["a"]));
-    const waits: Play = async ({ folder }, _at, { signal, answered }) => {
-      put(folder, "b/half", "μισή ώρα δουλειά");
-      answered();
-      await new Promise((next) => signal.addEventListener("abort", next, { once: true }));
-      return over("lead_stopped");
-    };
-    const breaks: Play = () => {
-      throw new Error("the kernel is gone");
-    };
-    await expect(site.crew({ a: breaks, b: waits }).work()).rejects.toThrow("the kernel is gone");
+    await site.cards(card("b", ["b"]));
+    const { folder } = site.stage.placeFor("b", 1);
+    site.hold = forever;
+    const crew = await site.crew({ b: [begins({ "b/half": "μισή ώρα δουλειά" })] });
+    const broken = expect(crew.work()).rejects.toThrow("the program is broken");
+    while (!existsSync(join(folder, "b/half")) || site.requests.length < 2)
+      await new Promise((next) => setTimeout(next, 20));
+    site.stop.abort(new Error("the program is broken"));
+    await broken;
     // The kernel says of its run only that the task was stopped.
-    site.leave(site.state("b").owner?.run_id ?? "", stopped());
-    site.leave(site.state("a").owner?.run_id ?? "", stopped());
-    site.again();
-    let found = "";
-    const goesOn: Play = ({ folder }) => {
-      found = read(folder, "b/half");
-      put(folder, "b/rest", "κι άλλη μισή");
-      return done();
-    };
-    await site.crew({ ...plays, b: goesOn }).work();
-    expect(found).toBe("μισή ώρα δουλειά");
+    const [stopped] = await site.runs();
+    expect(stopped).toMatchObject({ state: "cancelled", state_reason: "lead_stopped" });
+    await site.again();
+    const rest = [bash("cat b/half"), ...wrote({ "b/rest": "κι άλλη μισή" })];
+    await (await site.crew({ b: [[], rest] })).work();
+    const heard = site.requests.flatMap(({ request }) => request.messages);
+    expect(heard.some(({ role, text }) => role === "tool" && text.includes("μισή ώρα"))).toBe(true);
     expect(site.state("b")).toMatchObject({ state: "accepted", failures: 0 });
     expect([site.accepted("b/half"), site.accepted("b/rest")]).toEqual([
       "μισή ώρα δουλειά",
       "κι άλλη μισή",
     ]);
-    expect(site.left()).toEqual({ folders: ["έργο", "whole"], branches: ["b/whole", "main"] });
+    expect(site.left()).toEqual(clean);
   });
 });
 
 describe("a worker that never began", () => {
   it("leaves the reason of the one before it for the next one", async () => {
-    await site.cards(card("a", ["a"]));
-    site.isDead = ({ payload }) => payload.change === "take" && site.state("a").failures === 1;
-    await expect(site.crew({ a: () => failed("λείπει το τεστ") }).work()).rejects.toThrow("gone");
-    site.again();
-    const place = { ...site.stage.placeFor("a", 2), base: site.base };
-    await site.board.write({ change: "take", card: "a", run_id: "run-never", ...place });
-    site.again();
-    await site.crew(plays).work();
-    expect(site.errands.at(-1)?.goal).toContain("> λείπει το τεστ");
+    await site.cards(card("a", ["a"], { done: ["test -f a/τεστ"] }));
+    await site.says({ a: [[answers()]] });
+    // The second worker was taken, and its program is gone before the kernel had the run.
+    await site.killed({ change: "take", card: "a", isWritten: true, after: 1 });
+    await site.again();
+    expect(site.state("a")).toMatchObject({ state: "working", failures: 1, takes: 2 });
+    await (await site.crew({ a: [[], [], wrote({ "a/τεστ": "a" })] })).work();
+    const goals = await site.goals();
+    expect(goals).toHaveLength(2);
+    expect(goals[1]).toContain("> a check has failed");
     expect(site.state("a")).toMatchObject({ state: "accepted", failures: 1 });
   });
 });
@@ -147,14 +133,8 @@ describe("files that git ignores", () => {
     ["one file among others", ["a"], "a/κλειδιά.local"],
   ])("are not thrown away with the copy: %s", async (_what, scope, name) => {
     await site.cards(card("a", scope));
-    await site
-      .crew({
-        a: (errand, at, around) => {
-          if (scope[0] === "a") put(errand.folder, "a/1", "a");
-          return writes(name, "δουλειά")(errand, at, around);
-        },
-      })
-      .work();
+    const more: Readonly<Record<string, string>> = scope[0] === "a" ? { "a/1": "a" } : {};
+    await (await site.crew({ a: [wrote({ ...more, [name]: "δουλειά" })] })).work();
     const folder = site.state("a").owner?.folder ?? "";
     expect(read(folder, name)).toBe("δουλειά");
     expect(site.notes.join("\n")).toContain("git ignores");
@@ -162,38 +142,46 @@ describe("files that git ignores", () => {
     expect(site.accepted("a/1")).toBe(scope[0] === "a" ? "a" : null);
   });
 
+  it("and that an earlier try has left stop nobody who does the part after it", async () => {
+    await site.cards(card("a", ["a"], { done: ["test -f a/2"] }));
+    const first = wrote({ "a/1": "a", "a/κλειδιά.local": "δουλειά" });
+    await (await site.crew({ a: [first, wrote({ "a/2": "a" })] })).work();
+    expect(site.state("a")).toMatchObject({ state: "accepted", failures: 1 });
+    expect([site.accepted("a/1"), site.accepted("a/2")]).toEqual(["a", "a"]);
+    // The file is in no commit, so the copy of the first try stays, and its branch with it. The one of the second try is gone.
+    const { folder, branch } = site.placeFor("a", 1);
+    expect(read(folder, "a/κλειδιά.local")).toBe("δουλειά");
+    expect(site.left()).toEqual({
+      ...{ folders: ["έργο", "whole", "whole-a-1"], branches: ["main", STAGE, branch] },
+    });
+  });
+
   it("that a program has built go with the copy, and the person hears of them", async () => {
     await site.cards(card("a", ["a"]));
-    await site
-      .crew({
-        a: (errand, at, around) => {
-          put(errand.folder, "a/__pycache__/x.pyc", "machine");
-          return writes("a/1", "a")(errand, at, around);
-        },
-      })
-      .work();
+    await (
+      await site.crew({ a: [wrote({ "a/__pycache__/x.pyc": "machine", "a/1": "a" })] })
+    ).work();
+    expect(site.accepted("a/1")).toBe("a");
     expect(existsSync(site.state("a").owner?.folder ?? "")).toBe(false);
     expect(site.notes).toEqual(["a: git ignores a/__pycache__/, so nothing of it was taken"]);
   });
 });
 
 it("work that nobody took is on a branch, and the person hears which one", async () => {
-  await site.cards(card("a", ["a"], { done: ["never"] }));
-  await site.crew(plays, async () => "δεν πέρασε").work();
-  expect(site.notes).toEqual(["what was done of a is on the branch b/whole-a-2"]);
+  await site.cards(card("a", ["a"], { done: ["test -f never"] }));
+  await (await site.crew(plays)).work();
+  expect(site.notes).toEqual([`what was done of a is on the branch ${STAGE}-a-2`]);
+  expect(git(site.project, "show", `${STAGE}-a-2:a/1`)).toBe("a");
 });
 
 it("a worker that has gone to another branch in its copy does not move that branch", async () => {
   git(site.project, "branch", "της-Μαρίας");
   await site.cards(card("a", ["a"]));
-  await site
-    .crew({
-      a: (errand, at, around) => {
-        git(errand.folder, "checkout", "--quiet", "της-Μαρίας");
-        return writes("a/1", "a")(errand, at, around);
-      },
-    })
-    .work();
+  // The agent may not do that by itself. The person can do it, in a terminal in the same folder.
+  site.hold = async () => {
+    git(site.stage.placeFor("a", 1).folder, "checkout", "--quiet", "της-Μαρίας");
+  };
+  await (await site.crew({ a: [begins({ "a/1": "a" })] })).work();
   expect(git(site.project, "rev-parse", "της-Μαρίας").trim()).toBe(site.base);
   expect(site.accepted("a/1")).toBe("a");
 });

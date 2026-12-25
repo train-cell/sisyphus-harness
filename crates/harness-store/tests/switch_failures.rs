@@ -41,6 +41,7 @@ struct Meddled {
     event: Mutex<Option<Event>>,
 }
 
+// stands in: a full disk, or a person who saves a file, at one exact step of the switch
 impl Journal for Meddled {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         self.journal.prepare(row)?;

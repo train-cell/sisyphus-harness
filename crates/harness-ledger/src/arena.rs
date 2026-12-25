@@ -3,7 +3,9 @@
 
 use crate::blobs;
 use crate::clock::{utc_input, utc_millis};
-use crate::codec::{canonical, check_contract, check_word, enum_of, fitting, text_of, to_json};
+use crate::codec::{
+    canonical, check_contract, check_word, digest, enum_of, fitting, text_of, to_json,
+};
 use crate::error::{LedgerError, Result};
 use crate::evolution;
 use crate::ledger::Ledger;
@@ -358,6 +360,10 @@ pub struct KnownRun {
     pub told_utc: Option<String>,
     pub finished_utc: Option<String>,
     pub journal_sha256: Option<String>,
+    /// How many attempts the ledger was told of, and the digest of all of them in their order (`ArenaAttempt` of the contract). It hears
+    /// of each one before the next one begins, so a journal that somebody has cut off shows other ones.
+    pub results: i64,
+    pub results_sha256: String,
 }
 
 /// Every run that has begun for an experiment.
@@ -372,6 +378,47 @@ pub(crate) fn runs_on(connection: &Connection, experiment_id: &str) -> Result<Ve
             told_utc: row.get(1)?,
             finished_utc: row.get(2)?,
             journal_sha256: row.get(3)?,
+            results: 0,
+            results_sha256: String::new(),
+        })
+    })?;
+    let mut runs = rows.collect::<rusqlite::Result<Vec<_>>>()?;
+    for run in &mut runs {
+        let told = results_on(connection, &run.arena_run_id)?;
+        run.results = i64::try_from(told.len())
+            .map_err(|_| LedgerError::Internal("too many results".into()))?;
+        run.results_sha256 = digest(&to_json(&told)?);
+    }
+    Ok(runs)
+}
+
+/// Every attempt that a run was told of, by its number.
+fn results_on(connection: &Connection, arena_run_id: &str) -> Result<Vec<NewResult>> {
+    let mut statement = connection.prepare(
+        "SELECT task_id, repetition, attempt, outcome, isolation, turns, tool_errors, wall_ms, evidence_sha256,
+             input_uncached_tokens, input_cached_tokens, cache_write_tokens, output_tokens, reasoning_tokens, cost_usd, cost_source
+         FROM arena_results WHERE arena_run_id = ?1 ORDER BY attempt",
+    )?;
+    let rows = statement.query_map([arena_run_id], |row| {
+        Ok(NewResult {
+            task_id: row.get(0)?,
+            repetition: row.get(1)?,
+            attempt: row.get(2)?,
+            outcome: row.get(3)?,
+            isolation: row.get(4)?,
+            turns: row.get(5)?,
+            tool_errors: row.get(6)?,
+            wall_ms: row.get(7)?,
+            evidence_sha256: row.get(8)?,
+            usage: Usage {
+                input_uncached_tokens: row.get(9)?,
+                input_cached_tokens: row.get(10)?,
+                cache_write_tokens: row.get(11)?,
+                output_tokens: row.get(12)?,
+                reasoning_tokens: row.get(13)?,
+                cost_usd: row.get(14)?,
+                cost_source: row.get(15)?,
+            },
         })
     })?;
     Ok(rows.collect::<rusqlite::Result<_>>()?)
