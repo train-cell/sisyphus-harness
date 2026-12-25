@@ -91,33 +91,44 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 12:50. Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`), 35 of 61 chunks are on main, M4.3 and M4.4 are
-the last ones. Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is
-M4.7, M4.5, M4.6 and M4.8 together, then M5.1 and what stands on it, and M7.1 as soon as it is ready. The briefs of all reviews stand in
-`.cache/briefs/review-*.md`.
+State of 2026-12-25, 18:40. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
+test, no landing, no agent. Every worktree with open work is clean, and what is not finished stands in a commit that begins with `wip:`
+(six old worktrees of reviews that have ended still hold a few probe files). The goal and all rules are unchanged, and nothing of the plan
+was dropped.
 
-- `.worktrees/join2` (`build/next-2`) holds everything of M4 and M6.2 joined, with main as it is now. New chunks begin from it.
-- M4.7: both reviews are done, it is inside `build/next-2`, whose full check is red only by the test that waits for the last run of the pilot.
-- M4.5 (`build/M4.5-review`) and M4.6 (`build/M4.6-review`): the reviews run. `build/used` (decision D48) is inside M4.5. `build/after-M2`
-  waits for its second look.
-- M4.8 (pilot): lives in `build/next-2`. The final run comes after M4.7 and M4.5 have their last repairs; the results of single stories lie in
-  `.cache/scratch/keep/pilot-results`.
-- M5.1 (`build/grown`, plugins that a run really uses, D51, D55), M5.4 (`build/M5.4`) and `build/connect` are reviewed and may land after their
-  full check. `build/parts-in-use`, which lets a run load a grown part, is being built. M5.2 waits for its reviewer. M5.3 (`build/M5.3`, by the
-  orchestrator) has its pipeline, judge and bundle; suite B is missing. Its design stands in `.cache/briefs/M5.3-design.md`.
-- Gate M3 (`build/gate-M3`): built, waits for its review; the first findings stand in `review-gate-M3.md`.
-- M6.4 (`build/M6.4`, WhatsApp): six steps are built, the QR code and a few rows of its trace are still open. No real account is ever paired here.
-- M7.1 (`build/M7.1`, the whole local API): the first review and the repairs after the second one (security) are in; its reviewer looks at them again.
-- M7.2 (`build/M7.2`, the Studio: split sessions, previews, comments): written by the orchestrator, goes to its reviewer next. The browser tests
-  run on a snapshot in `.worktrees/M7.2-run`. M7.3 to M7.6 begin from it, with `.cache/briefs/studio-now.md`.
-- The spans of a turn (§15, `build/spans`): built and read once; the findings stand in `review-spans.md`.
-- M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
-- M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). The owner has allowed the three steps that the permission
-  system had refused (2026-12-25): the jobs in the kernel with the stop of one command and the renewal of a token, the rewind, and the
-  snapshots with their tests. They are being built now (`.cache/briefs/M1.8-now.md`). Afterwards two reviews, then gate M1.
+35 of 61 chunks are on main (M4.3 and M4.4 are the last ones). Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`). Decision D27:
+a reviewed chunk may land before one that its card names, when it holds nothing of it. Decision D54: finished chunks land as one batch.
+
+The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
+computer). In short:
+
+1. M4.8 (`build/M4.8-review`, 84523009, in `.worktrees/M4.7-A`): both reviews are done. The whole run of the pilot has to be done once on
+   exactly this commit, with a new `--out` folder. Until its results are stored, `test_the_stored_run_ended_as_the_plan_wants_it` is red.
+2. `build/next-3` (45ecc280, `.worktrees/join3`) holds M4.5, M4.6, M4.7, M4.8, M5.1, M5.4, M7.1 and M7.2, all reviewed. Its last full check,
+   on 856c3797, had 19 steps green and 3 red: the stored run of the pilot, one test of the terminal that is repaired since then and not run
+   again, and `python/tests/harness_evolve/flaglab/test_lab.py`, which needs more than the 30 minutes that one test file may take. That file
+   has to become faster or be split. Then the results of the pilot come in, the full check runs again, and the eight chunks land together.
+3. Gate M3 (`build/gate-M3`, dd5b79f2) holds the own tools of the harness (`build/own-tools`). One Python test is red and its name is not
+   known yet; the full check has not run. The own tools still miss one review.
+
+| Branch | What | State |
+|---|---|---|
+| `build/M1.8` 2823e389 | jobs, snapshots, rewind | rounds 1 to 4, 9 and 10 done; helpers, `fork --files`, two tests with a real job (red) and the line of the terminal are open; then two reviews and gate M1 |
+| `build/M5.3` b43798c2 | the harness changes its own program | written; quick runs of B1 and B3 passed, B2 was stopped in the middle, B4 has not run; then two reviews and the whole runs |
+| `build/M5.5` b4043e9f | overlay of a person, updates, export | written in the engine; tests of the export not green yet, its terminal command, guide and trace are missing; then two reviews |
+| `build/own-tools-look` d288b04f | second look at Ring 0 for D61 and at the own tools | D61 and D62 had faults, repaired in four commits that nobody has reviewed yet; then the last review of the own tools, and into `build/gate-M3` |
+| `build/M6.4` 452b21be | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
+| `build/parts-in-use` 403da975 | a run uses the grown parts | finished by its builder, needs two reviews |
+| `build/after-M2` ba8587a4 | repairs after gate M2 | needs its second look |
+| `build/M5.2`, `build/spans`, `build/M8.4` | flag lab of plugins, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
+| `build/desktop-ready` caa5327a | a second Cargo workspace for the check | goes into M7.7 |
+
+Not begun: M5.6, M6.5, M7.3 to M7.7, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`.
+
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
 - `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
-  empties it. The work that is committed is safe; what runs at that moment has to be started again.
+  empties it. The work that is committed is safe, and this is a good moment for a restart. Only the scratchpad below `/private/tmp` can be
+  gone afterwards; it holds the half run of B2, which can be done again.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
