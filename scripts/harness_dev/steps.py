@@ -45,6 +45,8 @@ class Outcome:
     # The test files with a failed test, when nothing else was wrong with the step. Each of them may
     # run once more, alone (docs/DECISIONS.md, D53).
     failed_files: list[str] = field(default_factory=list)
+    # What the program of the step ended with, when it has one program.
+    exit_code: int | None = None
 
 
 @dataclass(frozen=True)
@@ -55,11 +57,8 @@ class FileRun:
     tests: dict[str, str]
     # Why it did not pass. None: it did.
     problem: str | None = None
-
-    @property
-    def only_failed(self) -> bool:
-        """A test of it failed. It did not crash or hang, and it did not lose a result."""
-        return self.problem == self.name and collect.FAILED in self.tests.values()
+    # A test of it failed. It did not crash or hang, and it did not lose a result.
+    only_failed: bool = False
 
 
 @dataclass
@@ -97,7 +96,8 @@ def command(context: Context, name: str, args: list[str]) -> Outcome:
         )
     if process.returncode == 0:
         return Outcome(PASSED)
-    return Outcome(FAILED, f"exit code {process.returncode}, see {log}")
+    note = f"exit code {process.returncode}, see {log}"
+    return Outcome(FAILED, note, exit_code=process.returncode)
 
 
 def in_order(context: Context, name: str, *commands: list[str]) -> Outcome:
@@ -273,22 +273,23 @@ def step_test_rust(context: Context) -> Outcome:
     log = context.log_dir / "test-rust.log"
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(lambda item: rust_file(log, item), programs))
-    if any(run.problem for run in runs):
-        return failed_runs(runs)
     ran = {source for _program, source, _folder in programs}
-    left_out = forgotten(RUST, tracked_and_new_files(context.root), ran)
-    return judged(Outcome(PASSED, tests=tests_of(runs)), left_out)
+    return judge_runs(runs, forgotten(RUST, tracked_and_new_files(context.root), ran))
 
 
-def tests_of(runs: list[FileRun]) -> dict[str, str]:
-    return {name: state for run in runs for name, state in run.tests.items()}
-
-
-def failed_runs(runs: list[FileRun]) -> Outcome:
+def judge_runs(runs: list[FileRun], left_out: list[str]) -> Outcome:
+    """The result of a step whose test files have a program of their own each. A file that did not
+    run is told beside one that failed too, or a second look at that one would hide it."""
+    tests = {name: state for run in runs for name, state in run.tests.items()}
     broken = [run for run in runs if run.problem]
-    note = f"failed: {', '.join(sorted(run.problem or '' for run in broken))}"
-    files = sorted(run.name for run in broken) if all(run.only_failed for run in broken) else []
-    return Outcome(FAILED, note, tests_of(runs), files)
+    if not broken:
+        return judged(Outcome(PASSED, tests=tests), left_out)
+    names = {run.name for run in broken}
+    problems = [run.problem or "" for run in broken]
+    problems += [f"{name} (did not run)" for name in left_out if name not in names]
+    may_run_again = all(run.only_failed for run in broken) and len(problems) == len(broken)
+    files = sorted(run.name for run in broken) if may_run_again else []
+    return Outcome(FAILED, f"failed: {', '.join(sorted(problems))}", tests, files)
 
 
 # Several files run at once and write into one log.
@@ -310,7 +311,9 @@ def rust_file(log: Path, item: RustProgram) -> FileRun:
         problem = source
     with LOG_GUARD, log.open("a", encoding="utf-8") as handle:
         handle.write(f"== {source}\n{output}\n{done.stderr.decode(errors='replace')}\n")
-    return FileRun(source, found, problem)
+    # 101 is the word of the test program itself. Another number means that it died afterwards.
+    only_failed = problem == source and done.returncode == 101 and collect.FAILED in found.values()
+    return FileRun(source, found, problem, only_failed)
 
 
 def step_build_kernel(context: Context) -> Outcome:
@@ -332,7 +335,9 @@ def step_test_typescript(context: Context) -> Outcome:
     outcome = command(context, "test-typescript", [*args, f"--outputFile.json={report}"])
     if report.is_file():
         outcome.tests = collect.vitest_results(context.root, report)
-    if outcome.status == FAILED and not has_loose_error(context.log_dir / "test-typescript.log"):
+    log = context.log_dir / "test-typescript.log"
+    # 1 is the word of vitest itself. Another number means that it died after its report.
+    if outcome.exit_code == 1 and not has_loose_error(log):
         ran = {name.split("::", 1)[0] for name in outcome.tests}
         if not forgotten(SCRIPT, tracked_and_new_files(context.root), ran):
             outcome.failed_files = files_with_a_failure(outcome.tests)
@@ -343,9 +348,13 @@ def files_with_a_failure(tests: dict[str, str]) -> list[str]:
     return sorted({name.split("::")[0] for name, state in tests.items() if state == collect.FAILED})
 
 
+# The words of vitest for an error outside of every test file. Its report does not have them.
+LOOSE_ERROR = re.compile(r"Unhandled (?:Source )?Error|Unhandled Rejection|error during close")
+
+
 def has_loose_error(log: Path) -> bool:
     """An error outside of every test, which vitest cannot lay to a file."""
-    return "Unhandled Error" in log.read_text(encoding="utf-8", errors="replace")
+    return bool(LOOSE_ERROR.search(log.read_text(encoding="utf-8", errors="replace")))
 
 
 def typescript_file(context: Context, name: str, log: str) -> FileRun:
@@ -375,9 +384,8 @@ def step_test_python(context: Context) -> Outcome:
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(run_one, names))
-    if any(run.problem for run in runs):
-        return failed_runs(runs)
-    return judge_files(context, PYTHON, Outcome(PASSED, tests=tests_of(runs)))
+    ran = {run.name for run in runs if run.tests}
+    return judge_runs(runs, forgotten(PYTHON, tracked_and_new_files(context.root), ran))
 
 
 def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun:
@@ -405,7 +413,15 @@ def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun
         problem = name
     with LOG_GUARD, log.open("ab") as handle:
         handle.write(f"== {name}\n".encode() + output.read_bytes() + places + b"\n")
-    return FileRun(name, found, problem)
+    states = set(found.values())
+    # 1 is the word of pytest itself. Another number means that it was stopped or died afterwards.
+    only_failed = (
+        problem == name
+        and done.returncode == 1
+        and collect.FAILED in states
+        and states <= {collect.PASSED, collect.SKIPPED, collect.FAILED}
+    )
+    return FileRun(name, found, problem, only_failed)
 
 
 def run_alone(context: Context, step: str, name: str) -> FileRun:

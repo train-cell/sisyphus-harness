@@ -44,7 +44,29 @@ if not seen.exists():
 def test_good():
     pass
 """
+# One of its two tests fails each time, and never the same one twice.
+BY_TURNS = SLOW_ONCE.replace(
+    "def test_steady():\n    pass",
+    "def test_steady():\n    seen = Path(__file__).with_suffix('.seen')\n"
+    "    assert seen.read_text() != 'xx'",
+).replace("seen.touch()", "seen.write_text('x' if is_first else 'xx')")
+# The second time somebody stops pytest after the first test.
+STOPS = SLOW_ONCE.replace("import Path\n", "import Path\n\nimport pytest\n").replace(
+    "assert not is_first", "assert not is_first\n    pytest.exit('enough', returncode=0)"
+)
 CRASHES = "import os\n\n\ndef test_ends():\n    os._exit(1)\n"
+# Its program ends well before any result is written, so only the missing results show it.
+ENDS_EARLY = "import os\n\n\ndef test_ends():\n    os._exit(0)\n"
+# A test of it fails once, and its results are written. Then the program dies, once.
+DIES_AFTERWARDS = (
+    "import atexit\nimport os\n"
+    + SLOW_ONCE
+    + """
+
+if not Path(__file__).with_suffix(".seen").exists():
+    atexit.register(os.abort)
+"""
+)
 
 type Look = Callable[..., tuple[subprocess.CompletedProcess[str], dict[str, Any]]]
 
@@ -108,13 +130,35 @@ def test_a_test_that_does_not_pass_the_second_time_fails_the_check(looked: Look,
 
 @pytest.mark.usefixtures("local_tools")
 @pytest.mark.parametrize(
+    ("text", "steady"), [(BY_TURNS, "failed"), (STOPS, "passed")], ids=["by turns", "is stopped"]
+)
+def test_the_report_tells_what_failed_only_the_second_time(
+    looked: Look, text: str, steady: str
+) -> None:
+    done, report = looked(odd=text)
+    assert done.returncode == 1 and "failed: test-python" in done.stdout, done.stderr
+    assert [look["passed"] for look in report["second_look"]] == [False]
+    tests = {name.split("::")[1]: state for name, state in report["tests"].items()}
+    assert tests == {"test_quick": "failed", "test_steady": steady}
+
+
+@pytest.mark.usefixtures("local_tools")
+@pytest.mark.parametrize(
     "files",
     [
         {f"slow_{number}": SLOW_ONCE for number in range(4)},
         {"slow": SLOW_ONCE, "crash": CRASHES},
         {"slow": SLOW_ONCE, "broken": "import not_there\n" + GOOD},
+        {"slow": SLOW_ONCE, "early": ENDS_EARLY},
+        {"dies": DIES_AFTERWARDS},
     ],
-    ids=["four files", "one that crashed", "one that cannot be imported"],
+    ids=[
+        "four files",
+        "one that crashed",
+        "one that cannot be imported",
+        "one without results",
+        "one that crashed after its tests",
+    ],
 )
 def test_nobody_looks_again_when_it_is_no_accident(looked: Look, files: dict[str, str]) -> None:
     done, report = looked(good=GOOD, **files)
@@ -131,19 +175,57 @@ def finished(
     }
 
 
-def test_a_rust_test_gets_its_second_look_too(rust_project: steps.Context) -> None:
-    runs = rust_project.root / "crates" / "prog" / "tests" / "runs.rs"
-    runs.write_text(
-        """#[test]
+RUST_SLOW_ONCE = """#[test]
 fn quick() {
     let seen = std::path::Path::new("seen");
     let is_first = !seen.exists();
     std::fs::write(seen, "").unwrap();
     assert!(!is_first);
 }
-""",
-        encoding="utf-8",
+"""
+# The program dies after its last word, once.
+RUST_DIES_AFTERWARDS = (
+    RUST_SLOW_ONCE.replace(
+        "    assert!", "    if is_first {\n        unsafe { atexit(die) };\n    }\n    assert!"
     )
+    + """
+unsafe extern "C" {
+    fn atexit(last: extern "C" fn()) -> i32;
+}
+
+extern "C" fn die() {
+    std::process::abort();
+}
+"""
+)
+
+
+@pytest.mark.parametrize("problem", ["a file that cargo does not run", "a crash after the tests"])
+def test_a_rust_test_gets_no_second_look_when_more_is_wrong(
+    rust_project: steps.Context, problem: str
+) -> None:
+    folder = rust_project.root / "crates" / "prog"
+    dies = problem == "a crash after the tests"
+    text = RUST_DIES_AFTERWARDS if dies else RUST_SLOW_ONCE
+    (folder / "tests" / "runs.rs").write_text(text, encoding="utf-8")
+    if not dies:
+        (folder / "tests" / "lost.rs").write_text("#[test]\nfn lost() {}\n", encoding="utf-8")
+        manifest = (folder / "Cargo.toml").read_text(encoding="utf-8")
+        named = '\nautotests = false\n\n[[test]]\nname = "runs"\n\n[dependencies]'
+        (folder / "Cargo.toml").write_text(
+            manifest.replace("\n\n[dependencies]", named, 1), encoding="utf-8"
+        )
+    first = steps.step_test_rust(rust_project)
+    assert first.tests == {"crates/prog/tests/runs.rs::quick": "failed"}
+    assert dies or "crates/prog/tests/lost.rs" in first.note
+    done = finished(first)
+    assert look_again(rust_project, done) == []
+    assert done["test-rust"][0].status == steps.FAILED
+
+
+def test_a_rust_test_gets_its_second_look_too(rust_project: steps.Context) -> None:
+    runs = rust_project.root / "crates" / "prog" / "tests" / "runs.rs"
+    runs.write_text(RUST_SLOW_ONCE, encoding="utf-8")
     first = steps.step_test_rust(rust_project)
     name = "crates/prog/tests/runs.rs::quick"
     assert first.status == steps.FAILED and first.tests == {name: "failed"}
@@ -156,28 +238,43 @@ fn quick() {
     assert done["test-rust"][0].tests == {name: "passed"}
 
 
-def test_a_typescript_test_gets_its_second_look_too(tmp_path: Path) -> None:
-    root = tmp_path / "typescript"
-    folder = root / "packages" / "x"
-    folder.mkdir(parents=True)
-    (root / "node_modules").symlink_to(REPO / "node_modules")
-    (root / "vitest.config.ts").write_text("export default {};\n", encoding="utf-8")
-    head = """import { existsSync, writeFileSync } from "node:fs";
-import { expect, it } from "vitest";
+TYPESCRIPT_HEAD = """import { existsSync, writeFileSync } from "node:fs";
+import { afterAll, beforeAll, describe, expect, it } from "vitest";
 const seen = new URL("./NAME.seen", import.meta.url);
 const isFirst = !existsSync(seen);
 writeFileSync(seen, "");
 """
-    slow = "it('is quick', () => expect(isFirst).toBe(false));\nit('is steady', () => {});\n"
-    start = "if (isFirst) throw new Error('no kernel in time');\nit('is there', () => {});\n"
-    for name, text in {"slow": slow, "start": start}.items():
-        path = folder / f"{name}.test.ts"
-        path.write_text(head.replace("NAME", name) + text, encoding="utf-8")
-    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-    (root / ".git" / "info" / "exclude").write_text("node_modules\n", encoding="utf-8")
-    log_dir = tmp_path / "log"
-    log_dir.mkdir()
-    context = steps.Context(root, "full", {"typescript"}, [], log_dir)
+TS_SLOW = "it('is quick', () => expect(isFirst).toBe(false));\nit('is steady', () => {});\n"
+TS_NOT_LOADED = "if (isFirst) throw new Error('no kernel in time');\nit('is there', () => {});\n"
+OUTSIDE = "::(something outside of its tests failed)"
+
+
+@pytest.fixture
+def typescript_project(tmp_path: Path) -> Callable[..., steps.Context]:
+    """A small project for the real vitest, with these test files."""
+
+    def make(config: str = "export default {};\n", **files: str) -> steps.Context:
+        root = tmp_path / "typescript"
+        folder = root / "packages" / "x"
+        folder.mkdir(parents=True)
+        (root / "node_modules").symlink_to(REPO / "node_modules")
+        (root / "vitest.config.ts").write_text(config, encoding="utf-8")
+        for name, text in files.items():
+            head = TYPESCRIPT_HEAD.replace("NAME", name)
+            (folder / f"{name}.test.ts").write_text(head + text, encoding="utf-8")
+        subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
+        (root / ".git" / "info" / "exclude").write_text("node_modules\n", encoding="utf-8")
+        log_dir = tmp_path / "log"
+        log_dir.mkdir()
+        return steps.Context(root, "full", {"typescript"}, [], log_dir)
+
+    return make
+
+
+def test_a_typescript_test_gets_its_second_look_too(
+    typescript_project: Callable[..., steps.Context],
+) -> None:
+    context = typescript_project(slow=TS_SLOW, start=TS_NOT_LOADED)
     first = steps.step_test_typescript(context)
     assert first.status == steps.FAILED
     assert first.failed_files == ["packages/x/slow.test.ts", "packages/x/start.test.ts"]
@@ -193,3 +290,102 @@ writeFileSync(seen, "");
         "packages/x/slow.test.ts::is steady": "passed",
         "packages/x/start.test.ts::is there": "passed",
     }
+
+
+HOOKS = {
+    "after": "afterAll(() => { if (BAD) throw new Error('left behind'); });\n"
+    "it('is there', () => {});\n",
+    "before": "beforeAll(() => { if (BAD) throw new Error('too slow'); });\n"
+    "it('is there', () => {});\n",
+    "inside": "describe('a part', () => {\n  beforeAll(() => { if (BAD) throw new Error('x'); });\n"
+    "  it('is there', () => {});\n});\n",
+}
+
+
+@pytest.mark.parametrize("hook", sorted(HOOKS))
+@pytest.mark.parametrize("always", [True, False], ids=["always", "once"])
+def test_a_hook_that_fails_is_a_failure_of_its_file(
+    typescript_project: Callable[..., steps.Context], hook: str, always: bool
+) -> None:
+    """vitest names no failed test then, so the slow file beside it must not speak for the step."""
+    text = HOOKS[hook].replace("BAD", "true" if always else "isFirst")
+    context = typescript_project(slow=TS_SLOW, hook=text)
+    first = steps.step_test_typescript(context)
+    assert first.tests[f"packages/x/hook.test.ts{OUTSIDE}"] == "failed"
+    done = {"test-typescript": (first, 1.0)}
+    looks = look_again(context, done)
+    assert [(look["file"], look["passed"]) for look in looks] == [
+        ("packages/x/hook.test.ts", not always),
+        ("packages/x/slow.test.ts", True),
+    ]
+    last = done["test-typescript"][0]
+    assert last.status == (steps.FAILED if always else steps.PASSED)
+    assert (f"packages/x/hook.test.ts{OUTSIDE}" in last.tests) is always
+
+
+SKIPS = {
+    "that failed": "it.skipIf(!isFirst)('is there', () => expect(1).toBe(2));\n",
+    "that had passed": TS_SLOW + "it.skipIf(!isFirst)('is there', () => {});\n",
+    "that nobody knew": TS_SLOW + "if (!isFirst) it.skip('is new', () => {});\n",
+    "of a file that was not loaded": "if (isFirst) throw new Error('x');\n"
+    "it.skip('is there', () => {});\n",
+}
+
+
+@pytest.mark.parametrize("which", sorted(SKIPS))
+def test_a_test_that_is_skipped_the_second_time_has_not_passed(
+    typescript_project: Callable[..., steps.Context], which: str
+) -> None:
+    context = typescript_project(odd=SKIPS[which])
+    done = {"test-typescript": (steps.step_test_typescript(context), 1.0)}
+    assert [look["passed"] for look in look_again(context, done)] == [False]
+    assert done["test-typescript"][0].status == steps.FAILED
+
+
+# vitest starts this file before all tests. What it gives back runs when they have ended.
+ENDS_BADLY = """import { existsSync, writeFileSync } from "node:fs";
+const seen = new URL("./ends.seen", import.meta.url);
+export default () => () => {
+  if (existsSync(seen)) return;
+  writeFileSync(seen, "");
+  END
+};
+"""
+
+
+@pytest.mark.parametrize(
+    "end",
+    ["throw new Error('left behind');", "process.kill(process.pid, 'SIGKILL');"],
+    ids=["an error during the close", "a crash after the tests"],
+)
+def test_nobody_looks_again_when_vitest_itself_ended_badly(
+    typescript_project: Callable[..., steps.Context], end: str
+) -> None:
+    config = 'export default { test: { globalSetup: ["./ends.ts"] } };\n'
+    context = typescript_project(config, slow=TS_SLOW)
+    (context.root / "ends.ts").write_text(ENDS_BADLY.replace("END", end), encoding="utf-8")
+    first = steps.step_test_typescript(context)
+    assert first.status == steps.FAILED
+    assert first.tests["packages/x/slow.test.ts::is quick"] == "failed", "the report was written"
+    done = {"test-typescript": (first, 1.0)}
+    assert look_again(context, done) == []
+    assert done["test-typescript"][0].status == steps.FAILED
+
+
+def test_a_file_with_a_similar_name_does_not_speak_for_the_failed_one(
+    typescript_project: Callable[..., steps.Context],
+) -> None:
+    """The name is only a filter for vitest, and it fits this longer one too."""
+    context = typescript_project(slow=TS_SLOW)
+    failed = context.root / "packages" / "x" / "slow.test.ts"
+    other = context.root / "packages" / "y" / "packages" / "x" / "slow.test.ts"
+    other.parent.mkdir(parents=True)
+    other.write_text(failed.read_text(encoding="utf-8").replace("slow.seen", "../slow.seen"))
+    (other.parent.parent / "slow.seen").touch()
+    first = steps.step_test_typescript(context)
+    assert first.failed_files == ["packages/x/slow.test.ts"]
+    # The failed file is gone now, and only the other one is left.
+    failed.unlink()
+    done = {"test-typescript": (first, 1.0)}
+    assert [look["passed"] for look in look_again(context, done)] == [False]
+    assert "passed" in (context.log_dir / "test-typescript.again.log").read_text(encoding="utf-8")

@@ -16,6 +16,8 @@ NO_NETWORK = "no-network"
 NETWORK_CLOSED = "network-closed"
 # The name of a file that failed before any of its tests.
 NOT_LOADED = "::(file could not be loaded)"
+# The name of a file that failed although each of its tests is good: a hook of it failed.
+OUTSIDE = "::(something outside of its tests failed)"
 NO_NETWORK_FILE = f".cache/check/last-{NO_NETWORK}.json"
 RUST_LINE = re.compile(
     r"^test (?P<name>\S.*?)(?: - should panic)? \.\.\. (?P<result>ok|FAILED|ignored)"
@@ -58,8 +60,9 @@ def vitest_results(root: Path, report: Path) -> dict[str, str]:
             title = " > ".join([*case["ancestorTitles"], case["title"]])
             outcome = {"passed": PASSED, "failed": FAILED}.get(case["status"], SKIPPED)
             keep_worst(found, f"{path}::{title}", outcome)
-        if file["status"] == "failed" and not file["assertionResults"]:
-            found[f"{path}{NOT_LOADED}"] = FAILED
+        states = {case["status"] for case in file["assertionResults"]}
+        if file["status"] == "failed" and "failed" not in states:
+            found[f"{path}{OUTSIDE if states else NOT_LOADED}"] = FAILED
     return found
 
 

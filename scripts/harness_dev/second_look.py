@@ -13,7 +13,7 @@ from typing import TypedDict
 
 from harness_dev.repo import CheckError
 from harness_dev.results import FAILED as FAILED_TEST
-from harness_dev.results import NOT_LOADED
+from harness_dev.results import NOT_LOADED, OUTSIDE, SKIPPED
 from harness_dev.results import PASSED as PASSED_TEST
 from harness_dev.steps import FAILED, PASSED, Context, Outcome, run_alone
 
@@ -35,8 +35,6 @@ def look_again(context: Context, finished: dict[str, tuple[Outcome, float]]) -> 
     files = [(step, file) for step, out in failed.items() for file in out.failed_files]
     if len(files) > MOST_FILES or not all(out.failed_files for out in failed.values()):
         return []
-    for step in failed:
-        (context.log_dir / f"{step}.again.log").unlink(missing_ok=True)
     looks = [look_at(context, step, file, failed[step].tests) for step, file in files]
     for step, outcome in failed.items():
         mine = [look for look in looks if look["step"] == step]
@@ -51,22 +49,36 @@ def look_at(context: Context, step: str, file: str, tests: dict[str, str]) -> Se
     """Runs one file alone. When it is good now, its results take the place of the first ones."""
     first = {name: state for name, state in tests.items() if name.startswith(f"{file}::")}
     lost = sorted(name for name, state in first.items() if state == FAILED_TEST)
+    second: dict[str, str] = {}
     is_good = False
     try:
         again = run_alone(context, step, file)
-        # What was there has to be there again, so a test cannot get away. What failed has to pass.
-        wanted = {
-            name: PASSED_TEST if state == FAILED_TEST else state
-            for name, state in first.items()
-            if not name.endswith(NOT_LOADED)
-        }
-        is_good = (
-            again.problem is None and bool(again.tests) and wanted.items() <= again.tests.items()
-        )
+        second = again.tests
+        is_good = again.problem is None and makes_up_for(first, second)
     except (CheckError, OSError, ValueError, KeyError) as error:
         print(f"the second look at {file} could not run: {type(error).__name__}: {error}")
     if is_good:
         for name in first:
             del tests[name]
-        tests.update(again.tests)
+        tests.update(second)
+    else:
+        # A test may have failed only now. Then the report does not call it good.
+        tests.update({name: state for name, state in second.items() if state == FAILED_TEST})
     return {"step": step, "file": file, "tests": lost, "passed": is_good}
+
+
+def makes_up_for(first: dict[str, str], second: dict[str, str]) -> bool:
+    """What was there has to be there again, so that a test cannot get away, and it has to pass.
+    Only a test that was skipped at first may be skipped again. When the file could not be loaded or
+    a hook of it failed, nobody knows which one that was, and then none may be skipped."""
+    before = {name for name in first if not name.endswith((NOT_LOADED, OUTSIDE))}
+    is_known = len(before) == len(first)
+    may_skip = {name for name in before if is_known and first[name] == SKIPPED}
+    return (
+        bool(second)
+        and before <= second.keys()
+        and all(
+            state == PASSED_TEST or (state == SKIPPED and name in may_skip)
+            for name, state in second.items()
+        )
+    )

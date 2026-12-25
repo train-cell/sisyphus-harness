@@ -109,7 +109,8 @@ def run_steps(steps: list[Step], context: Context) -> dict[str, tuple[Outcome, f
 
     def execute(step: Step) -> tuple[Outcome, float]:
         started = time.monotonic()
-        (context.log_dir / f"{step.name}.log").unlink(missing_ok=True)
+        for log in (f"{step.name}.log", f"{step.name}.again.log"):
+            (context.log_dir / log).unlink(missing_ok=True)
         try:
             reason = why_skipped(step, context)
             outcome = Outcome(NOT_APPLICABLE, reason) if reason else step.run(context)
