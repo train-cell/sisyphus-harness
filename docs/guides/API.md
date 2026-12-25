@@ -91,9 +91,9 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/evolve/queue` | a signed-in session | no | `artifact_id`, `cluster_id`, `status`, `limit`, `cursor` | none | no | no | ProposalPage | `promotion.candidates`, `store.check_drift` | built |
+| `GET /api/v1/evolve/queue` | a signed-in session | no | `artifact_id`, `cluster_id`, `status`, `limit`, `cursor` | none | no | no | ChangeQueue; status=awaiting_approval is everything that waits for the person: the changes that the gate has accepted, and the corrections that the person has taught, whose own status is staged or evaluating. That list has no cursor; has_more says that there are others | `promotion.candidates`, `store.check_drift` | built |
 | `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | none | no | no | GateDecision | `promotion.decision` | built |
-| `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory | `promotion.approve` | built |
+| `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory; a correction that the person has taught is in use at once | `promotion.candidates`, `promotion.approve`, `store.approve_and_promote` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | none | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
 | `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | none | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
 | `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |

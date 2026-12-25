@@ -2,7 +2,14 @@
  * What the server and the page say to each other (plan Appendix C). The page imports this file, so nothing of Node may stand here. The
  * types of the kernel are the ones of `@harness/protocol`.
  */
-import type { ContractTypes, EffectRecord, MethodResults } from "@harness/protocol";
+import type {
+  ContractTypes,
+  EffectRecord,
+  MethodResults,
+  Proposal,
+  ProposalPage,
+  UnreadableProposal,
+} from "@harness/protocol";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -230,3 +237,31 @@ export type SocketMessage =
 export type SocketRequest =
   | { readonly type: "follow"; readonly run_id: string; readonly after: number }
   | { readonly type: "leave"; readonly run_id: string };
+
+export type ChangeStatus = ContractTypes["CandidateStatus"];
+/** A change of the harness itself. Of a damaged one only the names and the state read; it goes on nowhere, and a person can end it. */
+export type AnyChange = Proposal | UnreadableProposal;
+
+/** The changes of one question. With `has_more` there are others, which the cursor gives when there is one. */
+export interface ChangeQueue extends ProposalPage {
+  readonly has_more: boolean;
+  /** For a question about one part: whether its files were edited by hand, and the digest of those edits. */
+  readonly drift: { readonly drifted: boolean; readonly live_sha256: string | null } | null;
+}
+
+export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
+
+/** A correction that the person has taught. They read its lines and decide, and no gate looks at it. The kernel has the same rule. */
+export const isLesson = (one: AnyChange): boolean =>
+  !isDamaged(one) &&
+  one.candidate.cluster_id.startsWith("lesson-") &&
+  one.candidate.artifact_type === "prompt_module" &&
+  one.candidate.trust_ring === "ring_2a";
+
+/** Where a change stands for a person. A correction waits for the yes from the beginning, whatever the kernel calls that. */
+export const standingOf = (one: AnyChange): ChangeStatus => {
+  if (isDamaged(one)) return one.status as ChangeStatus;
+  const { status } = one.candidate;
+  const isWaiting = isLesson(one) && (status === "staged" || status === "evaluating");
+  return isWaiting ? "awaiting_approval" : status;
+};

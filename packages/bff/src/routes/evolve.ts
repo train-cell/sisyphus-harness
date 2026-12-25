@@ -9,6 +9,8 @@ import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
+import { type Asked, waitingChanges, yesTo } from "../waiting.ts";
+import type { ChangeQueue } from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
 import { type App, answer, type Input, route, type Server } from "./web.ts";
@@ -223,25 +225,22 @@ export function evolveRoutes(app: App, server: Server): void {
     const artifact_id = queryText(c, "artifact_id");
     const cluster_id = queryText(c, "cluster_id");
     const status = oneOf(c, "status", CANDIDATE_STATUSES);
-    const paging = pageOf(c, DEFAULT_LIMIT);
-    const page = await read(session.kernel, (kernel) =>
-      kernel.call("promotion.candidates", {
-        limit: paging.limit ?? DEFAULT_LIMIT,
-        ...(paging.cursor === undefined ? {} : { cursor: paging.cursor }),
-        ...(artifact_id === undefined ? {} : { artifact_id }),
-        ...(cluster_id === undefined ? {} : { cluster_id }),
-        ...(status === undefined ? {} : { status }),
-      }),
-    );
+    const { limit = DEFAULT_LIMIT, cursor } = pageOf(c);
+    const about = {
+      ...optional("artifact_id", artifact_id),
+      ...optional("cluster_id", cluster_id),
+    };
+    const page = await queueOf(session, { ...about, ...optional("status", status) }, limit, cursor);
     // Asked about one part, the page also sees whether its files were edited by hand: the digest of those edits is what a rollback names.
     const drift =
       artifact_id === undefined
         ? null
         : await read(session.kernel, (kernel) => kernel.call("store.check_drift", { artifact_id }));
-    return answer(c, {
+    const queue: ChangeQueue = {
       ...page,
       drift: drift === null ? null : { drifted: drift.drifted, live_sha256: drift.live },
-    });
+    };
+    return answer(c, queue);
   });
 
   route(app, server, "GET", "/api/v1/evolve/candidates/:id", async (c, session) => {
@@ -256,17 +255,8 @@ export function evolveRoutes(app: App, server: Server): void {
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {
     const candidate_id = idOf(idIn(c));
     const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
-    return answer(
-      c,
-      await changeOnce(
-        server,
-        session,
-        input,
-        "promotion.approve",
-        { candidate_id, candidate_sha256 },
-        "approve",
-      ),
-    );
+    const { method, params } = await yesTo(session, candidate_id, candidate_sha256);
+    return answer(c, await changeOnce(server, session, input, method, params, "approve"));
   });
 
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/reject", async (c, session, input) => {
@@ -383,6 +373,23 @@ async function switches(session: Session) {
 }
 
 /** The states of a candidate, as the kernel names them. A query with another one is refused. */
+/** `awaiting_approval` is the question of a person for what waits for them. Every other state is asked of the kernel as it stands. */
+async function queueOf(
+  session: Session,
+  asked: Asked,
+  limit: number,
+  cursor: string | undefined,
+): Promise<Omit<ChangeQueue, "drift">> {
+  if (asked.status === "awaiting_approval") {
+    if (cursor !== undefined) throw badRequest("the list of what waits for a person has no cursor");
+    return waitingChanges(session, asked, limit);
+  }
+  const page = await read(session.kernel, (kernel) =>
+    kernel.call("promotion.candidates", { ...asked, limit, ...optional("cursor", cursor) }),
+  );
+  return { ...page, has_more: page.next_cursor !== null };
+}
+
 const CANDIDATE_STATUSES = [
   "approved",
   "awaiting_approval",

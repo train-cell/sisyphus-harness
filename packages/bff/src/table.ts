@@ -423,7 +423,8 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/evolve/queue", "evolution", "session", {
     query: ["artifact_id", "cluster_id", "status", ...PAGE],
     scope: "person",
-    answer: "ProposalPage",
+    answer:
+      "ChangeQueue; status=awaiting_approval is everything that waits for the person: the changes that the gate has accepted, and the corrections that the person has taught, whose own status is staged or evaluating. That list has no cursor; has_more says that there are others",
     via: ["promotion.candidates", "store.check_drift"],
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
@@ -435,8 +436,8 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     body: ["command_id", "candidate_sha256"],
     command: true,
-    answer: "RolloutStory",
-    via: ["promotion.approve"],
+    answer: "RolloutStory; a correction that the person has taught is in use at once",
+    via: ["promotion.candidates", "promotion.approve", "store.approve_and_promote"],
   }),
   row("POST", "/api/v1/evolve/candidates/:id/reject", "evolution", "local", {
     scope: "person",
