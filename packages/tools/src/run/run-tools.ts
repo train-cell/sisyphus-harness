@@ -84,7 +84,7 @@ export class RunTools implements ToolHost, ToolGate {
       writeTool(options.watch),
       { ...bashTool(kernel, settings.outputBytes, options.shorten), changes },
       runStatusTool(kernel),
-      jobTool(kernel),
+      jobTool(kernel, settings.outputBytes),
     ]);
     this.shelf = new Shelf(registry, contract, settings);
     const { tool_classes } = contract;

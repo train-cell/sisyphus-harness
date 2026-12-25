@@ -4,13 +4,21 @@
  */
 import { stripVTControlCharacters } from "node:util";
 import type { Values } from "@harness/runtime";
+import { ToolError } from "../errors.ts";
 import { type CommandEnd, type KernelAccess, wholeBlob } from "../kernel/access.ts";
 import { firstBytes, lastBytes, visible } from "../text.ts";
 import type { ActionRequest, Outcome, Tool } from "../tool.ts";
 import { BASH, CORE } from "./names.ts";
 
+/** The time of a command in the foreground: the default and the most. */
 const DEFAULT_SECONDS = 120;
 const MAX_SECONDS = 600;
+/**
+ * The time of a job (`background` true): the default, and the most, which is the longest job of the kernel (a day). The deadline of the
+ * run ends a job sooner, when the run has one that is nearer.
+ */
+const BACKGROUND_SECONDS = 30 * 60;
+const BACKGROUND_MOST_SECONDS = 24 * 60 * 60;
 /**
  * Makes a short text of a stored output, with the handle of all of it, within so many bytes. Null: there is none, and the middle
  * is cut out here.
@@ -33,13 +41,13 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
     source: CORE,
     toolClass: "shell",
     changes: true,
-    description: `Runs a shell command in a sandbox: no network, no home folder, writing only where this run may. For search use rg, for a list ls. Ends after ${DEFAULT_SECONDS} seconds unless seconds says more.`,
+    description: `Runs a shell command in a sandbox: no network, no home folder, writing only where this run may. For search use rg, for a list ls. Ends after ${DEFAULT_SECONDS} seconds unless seconds says more (${MAX_SECONDS} at most). With background set to true it starts a job that goes on after this turn (${BACKGROUND_SECONDS / 60} minutes unless seconds says more, ${BACKGROUND_MOST_SECONDS} at most); the job tool lists, reads and stops it.`,
     parameters: {
       type: "object",
       properties: {
         command: { type: "string", minLength: 1 },
         folder: { type: "string", minLength: 1 },
-        seconds: { type: "integer", minimum: 1, maximum: MAX_SECONDS },
+        seconds: { type: "integer", minimum: 1, maximum: BACKGROUND_MOST_SECONDS },
         background: { type: "boolean" },
       },
       required: ["command"],
@@ -48,9 +56,17 @@ export function bashTool(kernel: KernelAccess, outputBytes: number, shorten?: Sh
     limits: { timeoutMs: MAX_SECONDS * 1_000 + AROUND_MS, maxOutputBytes: 4 * SCRIPT_BYTES },
     asks: async (values) => [requestOf(values)],
     async prepare(values, { reader }) {
-      const seconds = typeof values.seconds === "number" ? values.seconds : DEFAULT_SECONDS;
-      const wallMs = seconds * 1_000;
       const background = values.background === true;
+      const usual = background ? BACKGROUND_SECONDS : DEFAULT_SECONDS;
+      const seconds = typeof values.seconds === "number" ? values.seconds : usual;
+      if (!background && seconds > MAX_SECONDS) {
+        throw new ToolError(
+          "ERR_TOOL_ARGUMENTS",
+          `without background, seconds is at most ${MAX_SECONDS}`,
+          "none",
+        );
+      }
+      const wallMs = seconds * 1_000;
       return {
         summary: `${background ? "bash in the background" : "bash"}: ${String(values.command)}`,
         // The kernel writes down the effect of a command itself, together with the approval that it uses.

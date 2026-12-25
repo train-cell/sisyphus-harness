@@ -132,6 +132,7 @@ export class KernelTools implements KernelAccess {
       throw new ToolError("ERR_TOOL_STOPPED", "it was stopped before the job began", "none");
     }
     const { run_id, lease_epoch } = this.#run;
+    const wallMs = this.#untilDeadline(ask.wallMs);
     const before = await this.#openCommands();
     try {
       return await this.#commands.call(
@@ -140,10 +141,10 @@ export class KernelTools implements KernelAccess {
           run_id,
           lease_epoch,
           request: ask.request,
-          wall_ms: ask.wallMs,
+          wall_ms: wallMs,
           ...(ask.approvalId === undefined ? {} : { approval_id: ask.approvalId }),
         },
-        { deadlineMs: ask.wallMs + AFTER_WALL_MS },
+        { deadlineMs: wallMs + AFTER_WALL_MS },
       );
     } catch (error) {
       const effect = await this.#fate(error, before);
@@ -163,11 +164,24 @@ export class KernelTools implements KernelAccess {
   }
 
   async jobStop(jobId: string): Promise<boolean> {
-    // Looked at first: a job of another session is not this run's to stop.
-    this.#ofThisSession(
-      (await this.#questions.call("jobs.read", { job_id: jobId, offset: 0, limit: 1 })).job,
-    );
+    // Looked at first: a job of another session is not this run's to stop, and a plan stops no job that another run has started.
+    const { job } = await this.#questions.call("jobs.read", { job_id: jobId, offset: 0, limit: 1 });
+    this.#ofThisSession(job);
+    if (this.#run.contract.mode === "plan" && job.run_id !== this.#run.run_id) {
+      throw new ToolError(
+        "ERR_TOOL_PLAN",
+        "in a plan a job that another run has started is not stopped",
+        "none",
+      );
+    }
     return (await this.#questions.call("jobs.stop", { job_id: jobId })).stopped;
+  }
+
+  /** A job ends with its run: it has no more time than the run has until its deadline, when the run has one that is nearer. */
+  #untilDeadline(wallMs: number): number {
+    const deadline = this.#run.deadline_utc;
+    if (deadline === undefined) return wallMs;
+    return Math.max(1, Math.min(wallMs, Math.floor(Date.parse(deadline) - Date.now())));
   }
 
   #ofThisSession(job: JobRecord): void {

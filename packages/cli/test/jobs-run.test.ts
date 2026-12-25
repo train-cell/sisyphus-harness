@@ -48,7 +48,9 @@ describe("jobs from the command line, while a run is open", () => {
     await until(async () => (await jobId()) !== "");
     const id = await jobId();
     await until(async () =>
-      (await shop.cli(["jobs", "read", id, "--json"])).json().text.includes("began"),
+      ((await shop.cli(["jobs", "read", id, "--json"])).json() as { text: string }).text.includes(
+        "began",
+      ),
     );
 
     const listed = await shop.cli(["jobs"]);

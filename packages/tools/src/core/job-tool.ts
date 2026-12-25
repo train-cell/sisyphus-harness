@@ -5,29 +5,29 @@
 
 import { ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
+import { visible, wholePiece } from "../text.ts";
 import type { Outcome, Tool } from "../tool.ts";
 import { CORE, JOB } from "./names.ts";
 
 const ACTIONS = ["list", "read", "stop"] as const;
-/** The most output that one read gives back. */
-const MOST_READ = 64 * 1024;
-const DEFAULT_READ = 16 * 1024;
+/** A letter has at most four bytes, so a read can always give one whole letter. */
+const LEAST_READ = 4;
 
-export function jobTool(kernel: KernelAccess): Tool {
+/** `outputBytes` is what one result of a tool may carry, as bash has it: a read gives no more than that. */
+export function jobTool(kernel: KernelAccess, outputBytes: number): Tool {
   return {
     name: JOB,
     source: CORE,
     toolClass: "shell",
     changes: false,
-    description:
-      "Lists the background jobs of this session, reads a part of the output of one (from offset, at most limit bytes), or stops one. Start a job with bash and background set to true.",
+    description: `Lists the background jobs of this session, reads a part of the output of one (from offset, at most limit bytes and at most ${outputBytes}; the reply says where the next read begins), or stops one. Start a job with bash and background set to true.`,
     parameters: {
       type: "object",
       properties: {
         action: { enum: [...ACTIONS] },
         job_id: { type: "string", minLength: 1 },
         offset: { type: "integer", minimum: 0 },
-        limit: { type: "integer", minimum: 1, maximum: MOST_READ },
+        limit: { type: "integer", minimum: LEAST_READ, maximum: outputBytes },
       },
       required: ["action"],
       additionalProperties: false,
@@ -37,9 +37,13 @@ export function jobTool(kernel: KernelAccess): Tool {
       const action = String(values.action);
       const jobId = typeof values.job_id === "string" ? values.job_id : null;
       if (action !== "list" && jobId === null) {
+        throw new ToolError("ERR_TOOL_ARGUMENTS", `${action} needs the job_id of the job`, "none");
+      }
+      const limit = typeof values.limit === "number" ? values.limit : outputBytes;
+      if (action === "read" && limit > outputBytes) {
         throw new ToolError(
-          "ERR_ARGUMENT_MISSING",
-          `${action} needs the job_id of the job`,
+          "ERR_TOOL_ARGUMENTS",
+          `a read gives at most ${outputBytes} bytes`,
           "none",
         );
       }
@@ -51,7 +55,7 @@ export function jobTool(kernel: KernelAccess): Tool {
             const jobs = await kernel.jobs();
             const lines = jobs.map(
               (job) =>
-                `${job.job_id} ${job.state} ${job.title}${job.end === null ? "" : ` (${job.end.end})`}`,
+                `${job.job_id} ${job.state} ${visible(job.title)}${job.end === null ? "" : ` (${job.end.end})`}`,
             );
             const value = jobs.map((job) => ({
               job_id: job.job_id,
@@ -67,18 +71,20 @@ export function jobTool(kernel: KernelAccess): Tool {
           }
           if (action === "read") {
             const offset = typeof values.offset === "number" ? values.offset : 0;
-            const limit = typeof values.limit === "number" ? values.limit : DEFAULT_READ;
             const output = await kernel.jobRead(String(jobId), offset, limit);
-            const data = Buffer.from(output.data_hex, "hex").toString("utf8");
-            const head = `[job ${output.job.job_id} ${output.job.state}, bytes ${output.offset}-${output.offset + Buffer.byteLength(data)} of ${output.total}]`;
+            const piece = wholePiece(Buffer.from(output.data_hex, "hex"), limit);
+            const from = output.offset + piece.from;
+            const next = output.offset + piece.to;
+            const head = `[job ${output.job.job_id} ${output.job.state}, bytes ${from}-${next} of ${output.total}]`;
             const value = {
               job_id: output.job.job_id,
               state: output.job.state,
-              offset: output.offset,
+              offset: from,
+              next_offset: next,
               total: output.total,
-              data,
+              data: piece.text,
             };
-            return { ok: true, text: `${head}\n${data}`, value };
+            return { ok: true, text: `${head}\n${visible(piece.text)}`, value };
           }
           const stopped = await kernel.jobStop(String(jobId));
           return {

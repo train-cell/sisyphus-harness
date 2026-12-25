@@ -208,9 +208,11 @@ describe("background jobs: reading, time and the words of the tools", () => {
     } finally {
       kernel.close();
     }
-    expect((await direct("job", { action: "stop", job_id: id })).text).toContain(
-      "is being stopped",
-    );
+    await direct("tool_search", { load: ["job"] });
+    expect(
+      (await direct("tool_search", { call: "job", arguments: { action: "stop", job_id: id } }))
+        .text,
+    ).toContain("is being stopped");
   });
 
   it("what the model reads has no control sign of a terminal, in the output", async () => {

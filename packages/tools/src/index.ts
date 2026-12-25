@@ -53,7 +53,7 @@ export {
   type ToolSettings,
   toolSettings,
 } from "./settings.ts";
-export { firstSentence, folded, oneLine, visible } from "./text.ts";
+export { firstSentence, folded, oneLine, visible, wholePiece } from "./text.ts";
 export {
   type ActContext,
   type Action,
