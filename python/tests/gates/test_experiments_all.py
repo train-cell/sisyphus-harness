@@ -56,3 +56,8 @@ def test_all_five_experiments_run_end_to_end_from_one_command(tmp_path: Path) ->
         assert one["arms"], one["id"]
         for arm in one["arms"]:
             assert arm["attempts"] > 0, (one["id"], arm["arm"])
+        # An attempt that fails is an attempt too. Some arms fail a task on purpose, so this is
+        # asked of each experiment and not of each arm. When nothing at all was solved, the machine
+        # is broken, and its verdict says nothing about two ways of working.
+        solved = {arm["arm"]: arm["solved"] for arm in one["arms"]}
+        assert sum(solved.values()) > 0, (one["id"], solved)
