@@ -1,9 +1,16 @@
-/** Snapshots and rewind over the real files of a project in a temporary folder (plan §7.6). Nothing here stands in for our own code. */
+/**
+ * Snapshots and rewind over the real files of a project in a temporary folder (plan §7.6). The records of the runs are memory run
+ * stores. The tool host stands in for the tools of a model: a real call needs a model and a kernel. What it does is a real change of
+ * the files, and the snapshot layer, the rewind and the file log are the code under test.
+ */
+
+import { execFile } from "node:child_process";
 import {
   chmod,
   lstat,
   mkdir,
   mkdtemp,
+  readdir,
   readFile,
   readlink,
   rename,
@@ -15,15 +22,21 @@ import {
 } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+import { promisify } from "node:util";
 import { afterEach, describe, expect, it } from "vitest";
-import { applyRewind, planRewind } from "../../src/interaction/rewind.ts";
-import {
-  bracketed,
-  capture,
-  MOST_KEPT_BYTES,
-  type Store,
-  storeFor,
-} from "../../src/interaction/work-tree.ts";
+import { MAX_KEPT_BYTES, putBack, sha256Of } from "../../src/interaction/files.ts";
+import { applyRewind, type Done, type Plan, planRewind } from "../../src/interaction/rewind.ts";
+import { withSnapshots } from "../../src/interaction/snapshots.ts";
+import { WorkTree } from "../../src/interaction/work-tree.ts";
+import { MemoryRunStore } from "../../src/kernel/memory-store.ts";
+import type {
+  PlannedCall,
+  TaskContract,
+  ToolHost,
+  ToolOutcome,
+  ToolPlan,
+  ToolSpec,
+} from "../../src/loop/ports.ts";
 
 const folders: string[] = [];
 
@@ -33,19 +46,148 @@ afterEach(async () => {
   );
 });
 
-/** A home with a project folder whose name is Greek, and the store of the project beside it. */
-async function setup(most?: number): Promise<{ home: string; root: string; store: Store }> {
+const SESSION = "session-1";
+const RUN = "run-1";
+const EDIT: ToolSpec = {
+  name: "edit",
+  description: "a test change",
+  parameters: {},
+  toolClass: "write",
+  changes: true,
+};
+
+interface Harness {
+  readonly root: string;
+  readonly scratch: string;
+  readonly maxFiles: number | undefined;
+  /** The record of each run, the first one is the run that changes the files. */
+  readonly stores: Map<string, MemoryRunStore>;
+}
+
+/** A home with a project folder whose name is Greek. The copies of a call are kept in a folder of the home, that must be empty after. */
+async function setup(maxFiles?: number): Promise<Harness> {
   const home = await mkdtemp(join(tmpdir(), "snapshots-home-"));
   folders.push(home);
   const root = join(home, "έργο");
   await mkdir(root);
-  const store = storeFor(home, root, most);
-  return { home, root, store };
+  return {
+    root,
+    scratch: join(home, "scratch"),
+    maxFiles,
+    stores: new Map([[RUN, await recordOf(RUN, root)]]),
+  };
 }
 
-const SESSION = "session-1";
-const RUN = "run-1";
-const call = (turn: number, callId: string) => ({ session: SESSION, run: RUN, turn, callId });
+async function recordOf(runId: string, root: string): Promise<MemoryRunStore> {
+  const store = new MemoryRunStore(contractOf(runId, root));
+  await store.open();
+  return store;
+}
+
+function contractOf(runId: string, root: string): TaskContract {
+  return {
+    run_id: runId,
+    session_id: SESSION,
+    project: { project_id: "project-1", root, display_name: "Test" },
+    base_revision: null,
+    contract_revision: 1,
+    goal: "a test of the snapshots",
+    acceptance_checks: [],
+    mode: "ask",
+    editable_scope: ["."],
+    tool_classes: ["read", "shell"],
+    privacy: { local_only: true, allowed_providers: [] },
+    caps: {},
+  };
+}
+
+/** The tool host of the test: the work of a call, with nothing else. */
+function standIn(work: () => Promise<void>): ToolHost {
+  return {
+    tools: [],
+    plan: () => Promise.reject(new Error("the test plans nothing")),
+    run: async (): Promise<ToolOutcome> => {
+      await work();
+      return { ok: true, text: "done", effect: "done" };
+    },
+  };
+}
+
+/** A call of the run, as the loop plans it. */
+function callOf(
+  h: Harness,
+  turn: number,
+  callId: string,
+  effects: ToolPlan["effects"],
+): PlannedCall {
+  return {
+    contract: contractOf(RUN, h.root),
+    turn,
+    callId,
+    tool: EDIT,
+    values: {},
+    plan: { summary: `turn ${turn}`, effects },
+  };
+}
+
+/** One change of the harness, as a tool call makes it: a command when it names no file, else the files that it names. It must run. */
+async function change(
+  h: Harness,
+  turn: number,
+  callId: string,
+  work: () => Promise<void>,
+  effects: ToolPlan["effects"] = [],
+): Promise<void> {
+  const host = withSnapshots({
+    host: standIn(work),
+    store: h.stores.get(RUN) ?? (await recordOf(RUN, h.root)),
+    scratch: h.scratch,
+    ...(h.maxFiles === undefined ? {} : { maxFiles: h.maxFiles }),
+  });
+  try {
+    const outcome = await host.run(callOf(h, turn, callId, effects), new AbortController().signal);
+    expect(outcome).toMatchObject({ ok: true });
+  } finally {
+    await host.close();
+  }
+}
+
+/** What the records say the files were, for the rewind: each run from the one that changed the files on. */
+function runsOf(h: Harness) {
+  return [...h.stores].map(([runId, store]) => ({ runId, events: store.events }));
+}
+
+async function planOf(h: Harness, target: { run?: string; turn?: number } = {}): Promise<Plan> {
+  return planRewind(h.root, runsOf(h), {
+    session: SESSION,
+    run: target.run ?? RUN,
+    ...(target.turn === undefined ? {} : { turn: target.turn }),
+  });
+}
+
+/** Brings the files back. The rewind is a run of its own, and its record is kept with the others. */
+async function applyOf(h: Harness, plan: Plan): Promise<Done> {
+  const rewindId = `rewind-${h.stores.size + 1}`;
+  const record = await recordOf(rewindId, h.root);
+  h.stores.set(rewindId, record);
+  return applyRewind(h.root, plan, { record, read: (handles) => readKept(h, handles) }, rewindId);
+}
+
+const back = async (h: Harness, target: { run?: string; turn?: number } = {}) =>
+  applyOf(h, await planOf(h, target));
+
+/** The content kept under these handles, by whichever run kept it. */
+async function readKept(h: Harness, handles: readonly string[]): Promise<Buffer> {
+  for (const store of h.stores.values()) {
+    try {
+      return await store.bytes(handles);
+    } catch {
+      // intentionally ignored: this run does not keep these handles, so the next one is asked
+    }
+  }
+  throw new Error("no run keeps this content");
+}
+
 const exists = (file: string) =>
   lstat(file).then(
     () => true,
@@ -53,26 +195,18 @@ const exists = (file: string) =>
   );
 const textOf = (file: string) => readFile(file, "utf8");
 
-/** One change of the harness, as a tool call makes it. */
-const change = (
-  root: string,
-  store: Store,
-  turn: number,
-  callId: string,
-  work: () => Promise<void>,
-) => bracketed(root, store, call(turn, callId), work);
-
 describe("a rewind", () => {
   it("brings back what the harness changed, and takes away a file that it made", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", async () => {
+    await change(h, 1, "c1", async () => {
       await writeFile(join(root, "a.txt"), "two");
       await writeFile(join(root, "new.txt"), "x");
     });
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    const plan = await planOf(h);
     expect(plan.actions.map((action) => action.path)).toEqual(["a.txt", "new.txt"]);
-    const done = await applyRewind(root, store, plan);
+    const done = await applyOf(h, plan);
     expect({ restored: done.restored, removed: done.removed, failed: done.failed }).toEqual({
       restored: ["a.txt"],
       removed: ["new.txt"],
@@ -83,155 +217,176 @@ describe("a rewind", () => {
   });
 
   it("keeps a file that a person changed after the harness, and names it", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
     await writeFile(join(root, "a.txt"), "mine");
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    const plan = await planOf(h);
     expect(plan.kept).toEqual([
       { path: "a.txt", why: "changed by a person after the harness, so it stays" },
     ]);
-    await applyRewind(root, store, plan);
+    await applyOf(h, plan);
     expect(await textOf(join(root, "a.txt"))).toBe("mine");
   });
 
+  it("keeps a change of a person between two changes of the harness, and names it", async () => {
+    const h = await setup();
+    const { root } = h;
+    await writeFile(join(root, "x.txt"), "b0");
+    await change(h, 1, "c1", () => writeFile(join(root, "x.txt"), "a1"));
+    await writeFile(join(root, "x.txt"), "p");
+    await change(h, 2, "c2", () => writeFile(join(root, "x.txt"), "a2"));
+    const plan = await planOf(h);
+    expect(plan.kept.map((note) => note.path)).toEqual(["x.txt"]);
+    expect(plan.actions).toEqual([]);
+    await applyOf(h, plan);
+    expect(await textOf(join(root, "x.txt"))).toBe("a2");
+  });
+
+  it("keeps the state that a person left before the first change of the harness", async () => {
+    const h = await setup();
+    const { root } = h;
+    await writeFile(join(root, "y.txt"), "p0");
+    await change(h, 1, "c1", () => writeFile(join(root, "y.txt"), "a1"));
+    await back(h);
+    expect(await textOf(join(root, "y.txt"))).toBe("p0");
+  });
+
   it("goes back to the state before a turn, and the changes of several turns add up to the oldest state", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
-    await change(root, store, 2, "c2", () => writeFile(join(root, "a.txt"), "three"));
-    await applyRewind(
-      root,
-      store,
-      await planRewind(root, store, { session: SESSION, run: RUN, turn: 2 }),
-    );
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    await change(h, 2, "c2", () => writeFile(join(root, "a.txt"), "three"));
+    await back(h, { turn: 2 });
     expect(await textOf(join(root, "a.txt"))).toBe("two");
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await back(h);
     expect(await textOf(join(root, "a.txt"))).toBe("one");
   });
 
   it("brings back the mode of a file", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "run.sh"), "echo\n");
     await chmod(join(root, "run.sh"), 0o644);
-    await change(root, store, 1, "c1", () => chmod(join(root, "run.sh"), 0o600));
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await change(h, 1, "c1", () => chmod(join(root, "run.sh"), 0o600));
+    await back(h);
     expect((await stat(join(root, "run.sh"))).mode & 0o777).toBe(0o644);
   });
 
   it("takes away a link that the harness made, and never touches what the link points to", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => symlink("a.txt", join(root, "link")));
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await change(h, 1, "c1", () => symlink("a.txt", join(root, "link")));
+    await back(h);
     expect(await exists(join(root, "link"))).toBe(false);
     expect(await textOf(join(root, "a.txt"))).toBe("one");
   });
 
   it("brings back a link that the harness removed, as the link it was", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
     await symlink("a.txt", join(root, "link"));
-    await change(root, store, 1, "c1", () => unlink(join(root, "link")));
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await change(h, 1, "c1", () => unlink(join(root, "link")));
+    await back(h);
     expect(await readlink(join(root, "link"))).toBe("a.txt");
   });
 
   it("puts back the name that a file had before a rename, and takes away the new name", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => rename(join(root, "a.txt"), join(root, "b.txt")));
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await change(h, 1, "c1", () => rename(join(root, "a.txt"), join(root, "b.txt")));
+    await back(h);
     expect(await textOf(join(root, "a.txt"))).toBe("one");
     expect(await exists(join(root, "b.txt"))).toBe(false);
   });
 
   it("brings back a file that the harness removed", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => unlink(join(root, "a.txt")));
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
+    await change(h, 1, "c1", () => unlink(join(root, "a.txt")));
+    await back(h);
     expect(await textOf(join(root, "a.txt"))).toBe("one");
   });
 
   it("brings back binary content byte for byte, and names in Greek", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     const bytes = Buffer.from(Array.from({ length: 256 }, (_, index) => index));
-    await change(root, store, 1, "c1", async () => {
-      await writeFile(join(root, "δυαδικό.bin"), bytes);
-    });
-    await applyRewind(root, store, await planRewind(root, store, { session: SESSION, run: RUN }));
-    expect(await exists(join(root, "δυαδικό.bin"))).toBe(false);
     await writeFile(join(root, "δυαδικό.bin"), bytes);
-    await change(root, store, 2, "c2", () => writeFile(join(root, "δυαδικό.bin"), "changed"));
-    await applyRewind(
-      root,
-      store,
-      await planRewind(root, store, { session: SESSION, run: RUN, turn: 2 }),
-    );
+    await change(h, 1, "c1", () => writeFile(join(root, "δυαδικό.bin"), "changed"));
+    await back(h, { turn: 1 });
     expect(Buffer.compare(await readFile(join(root, "δυαδικό.bin")), bytes)).toBe(0);
   });
 
   it("names a folder that stands where a file must go, and writes nothing through it", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", async () => {
+    await change(h, 1, "c1", async () => {
       await unlink(join(root, "a.txt"));
       await mkdir(join(root, "a.txt"));
       await writeFile(join(root, "a.txt", "inside.txt"), "x");
     });
-    const done = await applyRewind(
-      root,
-      store,
-      await planRewind(root, store, { session: SESSION, run: RUN }),
-    );
+    const done = await back(h);
     expect(done.failed.map((note) => note.path)).toEqual(["a.txt"]);
     expect((await lstat(join(root, "a.txt"))).isDirectory()).toBe(true);
     expect(await exists(join(root, "a.txt", "inside.txt"))).toBe(false);
   });
 
   it("does not touch a file whose content was not kept, and says so", async () => {
-    const { root, store } = await setup();
-    await change(root, store, 1, "c1", () =>
-      writeFile(join(root, "big.bin"), Buffer.alloc(MOST_KEPT_BYTES + 1, 7)),
-    );
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    const h = await setup();
+    const { root } = h;
+    await writeFile(join(root, "big.bin"), Buffer.alloc(MAX_KEPT_BYTES + 1, 7));
+    await change(h, 1, "c1", () => writeFile(join(root, "big.bin"), "small"));
+    const plan = await planOf(h);
     expect(plan.unknown).toEqual([
-      { path: "big.bin", why: "its content was not kept, so it cannot be brought back" },
+      { path: "big.bin", why: "its content was not kept, so it is not touched" },
     ]);
-    await applyRewind(root, store, plan);
-    expect((await stat(join(root, "big.bin"))).size).toBe(MOST_KEPT_BYTES + 1);
+    await applyOf(h, plan);
+    expect(await textOf(join(root, "big.bin"))).toBe("small");
   });
 
   it("touches nothing that it does not know for sure, when a change was cut off", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
     // What a program leaves behind when it stops in the middle of a change: the begin of the call, and no end.
-    const begun = await capture(root, store);
-    await store.append({
-      at: new Date().toISOString(),
-      session: SESSION,
-      run: RUN,
-      turn: 1,
-      call: "c1",
-      phase: "begin",
-      manifest: begun.id,
+    await h.stores.get(RUN)?.append({
+      type: "status",
+      payload: {
+        phase: "files_begin",
+        turn: 1,
+        call_id: "c1",
+        summary: "cut off",
+        files: null,
+        covered: true,
+      },
     });
     await writeFile(join(root, "a.txt"), "changed");
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    const plan = await planOf(h);
     expect(plan.unknown).toEqual([
-      { path: "a.txt", why: "a change of the harness was cut off, so nobody knows" },
+      {
+        path: ".",
+        why: "a change of the harness was cut off, so nobody knows what it did (cut off)",
+      },
     ]);
     expect(plan.actions).toEqual([]);
-    await applyRewind(root, store, plan);
+    await applyOf(h, plan);
     expect(await textOf(join(root, "a.txt"))).toBe("changed");
   });
 
   it("says that the rest is not known in a project with more files than the snapshots keep", async () => {
-    const { root, store } = await setup(3);
+    const h = await setup(3);
+    const { root } = h;
     for (let index = 0; index < 6; index += 1) await writeFile(join(root, `f${index}.txt`), "x");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "f0.txt"), "changed"));
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    await change(h, 1, "c1", () => writeFile(join(root, "f0.txt"), "changed"));
+    const plan = await planOf(h);
     expect(plan.unknown).toEqual([
       {
         path: ".",
@@ -240,59 +395,44 @@ describe("a rewind", () => {
     ]);
   });
 
-  it("keeps a save that a person makes in the same moment as the rewind", async () => {
-    const { root, store } = await setup();
+  it("names a save that a person makes after the plan, and leaves that file as it is", async () => {
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    const plan = await planOf(h);
     await writeFile(join(root, "a.txt"), "saved now");
-    const done = await applyRewind(root, store, plan);
-    expect(done.kept.map((note) => note.path)).toEqual(["a.txt"]);
+    const done = await applyOf(h, plan);
+    expect(done.failed.map((note) => note.path)).toEqual(["a.txt"]);
     expect(await textOf(join(root, "a.txt"))).toBe("saved now");
   });
 
-  it("refuses to run while another change of the project is under way", async () => {
-    const { root, store } = await setup();
-    await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
-    const plan = await planRewind(root, store, { session: SESSION, run: RUN });
-    await store.locked(async () => {
-      await expect(applyRewind(root, store, plan)).rejects.toMatchObject({
-        code: "ERR_SNAPSHOT_BUSY",
-      });
-    });
-    expect(await textOf(join(root, "a.txt"))).toBe("two");
-  });
-
   it("is itself a change, and a rewind of it brings back the state before it", async () => {
-    const { root, store } = await setup();
+    const h = await setup();
+    const { root } = h;
     await writeFile(join(root, "a.txt"), "one");
-    await change(root, store, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
-    const done = await applyRewind(
-      root,
-      store,
-      await planRewind(root, store, { session: SESSION, run: RUN }),
-    );
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    const done = await back(h);
     expect(await textOf(join(root, "a.txt"))).toBe("one");
-    await applyRewind(
-      root,
-      store,
-      await planRewind(root, store, { session: SESSION, run: done.rewind }),
-    );
+    await back(h, { run: done.rewind });
     expect(await textOf(join(root, "a.txt"))).toBe("two");
   });
 
-  it("keeps the snapshots outside the project, and the project's own .git is never read into them", async () => {
-    const { root, store } = await setup();
-    expect(store.dir.startsWith(root)).toBe(false);
+  it("keeps its copies in a folder of its own that is empty when a call ends, and never reads the project's .git", async () => {
+    const h = await setup();
+    const { root } = h;
     await mkdir(join(root, ".git"));
     await writeFile(join(root, ".git", "HEAD"), "ref: refs/heads/main\n");
-    const manifest = await capture(root, store);
-    expect(Object.keys(manifest.entries)).toEqual([]);
+    await writeFile(join(root, "a.txt"), "one");
+    await change(h, 1, "c1", () => writeFile(join(root, "a.txt"), "two"));
+    const plan = await planOf(h);
+    expect(plan.actions.map((action) => action.path)).toEqual(["a.txt"]);
+    expect(await readdir(h.scratch).catch(() => [])).toEqual([]);
   });
 
-  it("takes a snapshot of a project with 5,000 files, and says how long it takes", async () => {
-    const { root, store } = await setup();
+  it("takes a look at a project with 5,000 files, and says how long it takes", async () => {
+    const h = await setup();
+    const { root } = h;
     for (let folder = 0; folder < 50; folder += 1) {
       await mkdir(join(root, `pkg${folder}`));
       for (let file = 0; file < 100; file += 1) {
@@ -302,15 +442,128 @@ describe("a rewind", () => {
         );
       }
     }
+    const work = new WorkTree(root, h.scratch);
     const began = performance.now();
-    const first = await capture(root, store);
+    const first = await work.look();
     const firstMs = Math.round(performance.now() - began);
     const again = performance.now();
-    const second = await capture(root, store);
+    const second = await work.look();
     const againMs = Math.round(performance.now() - again);
-    console.log(`snapshot of 5,000 files: first ${firstMs} ms, next ${againMs} ms`);
-    expect(Object.keys(first.entries)).toHaveLength(5050);
-    expect(second.partial).toBe(false);
+    await work.close();
+    console.log(`look at 5,000 files: first ${firstMs} ms, next ${againMs} ms`);
+    expect(first?.size).toBe(5000);
+    expect(second?.size).toBe(5000);
     expect(firstMs).toBeLessThan(120_000);
   }, 180_000);
+});
+
+describe("a look that fails, and a file that a person makes in the moment of a rewind", () => {
+  it("before a change: the call is not run, and the answer says why", async () => {
+    const h = await setup();
+    await mkdir(join(h.root, "locked"));
+    await writeFile(join(h.root, "locked", "x.txt"), "one");
+    await chmod(join(h.root, "locked"), 0o000); // nobody may look into the folder: the look before the change fails
+    let ran = false;
+    const host = withSnapshots({
+      host: standIn(async () => {
+        ran = true;
+      }),
+      store: h.stores.get(RUN) ?? (await recordOf(RUN, h.root)),
+      scratch: h.scratch,
+    });
+    try {
+      const outcome = await host.run(
+        callOf(h, 1, "c1", [{ kind: "file_write", target: "locked/x.txt", after_sha256: null }]),
+        new AbortController().signal,
+      );
+      expect(outcome).toMatchObject({ ok: false, effect: "none" });
+      expect(outcome.text).toContain("It was not run");
+      expect(ran).toBe(false);
+    } finally {
+      await host.close();
+      await chmod(join(h.root, "locked"), 0o755);
+    }
+  });
+
+  it("after a change: the answer of the call stays, and the change stays open in the record", async () => {
+    const h = await setup();
+    await mkdir(join(h.root, "d"));
+    await writeFile(join(h.root, "d", "x.txt"), "one");
+    const host = withSnapshots({
+      host: standIn(async () => {
+        // the folder can no longer be read: the look after the change fails, and the change is not closed in the record
+        await chmod(join(h.root, "d"), 0o000);
+      }),
+      store: h.stores.get(RUN) ?? (await recordOf(RUN, h.root)),
+      scratch: h.scratch,
+    });
+    try {
+      const outcome = await host.run(
+        callOf(h, 1, "c1", [{ kind: "file_write", target: "d/x.txt", after_sha256: null }]),
+        new AbortController().signal,
+      );
+      expect(outcome).toMatchObject({ ok: true, text: "done" });
+      await host.close();
+      const plan = await planOf(h);
+      expect(plan.unknown.map((note) => note.path)).toEqual(["d/x.txt"]);
+      expect(plan.actions).toEqual([]);
+      await applyOf(h, plan);
+    } finally {
+      await chmod(join(h.root, "d"), 0o755);
+    }
+    expect(await textOf(join(h.root, "d", "x.txt"))).toBe("one");
+  });
+
+  it("a file that a person makes where a rewind puts one is not written over", async () => {
+    const h = await setup();
+    await writeFile(join(h.root, "a.txt"), "person");
+    const content = Buffer.from("old");
+    const next = {
+      state: {
+        kind: "file" as const,
+        sha256: sha256Of(content),
+        mode: 0o644,
+        bytes: content.length,
+      },
+      content,
+    };
+    await expect(putBack(h.root, "a.txt", null, next)).rejects.toMatchObject({
+      code: "ERR_FILE_CHANGED",
+    });
+    expect(await textOf(join(h.root, "a.txt"))).toBe("person");
+  });
+});
+
+describe("what is read of a project", () => {
+  it("a project without git: node_modules is not read into the look", async () => {
+    const h = await setup();
+    const { root } = h;
+    await mkdir(join(root, "node_modules"));
+    await writeFile(join(root, "node_modules", "dep.js"), "x");
+    await writeFile(join(root, "src.ts"), "y");
+    const work = new WorkTree(root, h.scratch);
+    try {
+      const tree = await work.look();
+      expect([...(tree?.keys() ?? [])]).toEqual(["src.ts"]);
+    } finally {
+      await work.close();
+    }
+  });
+
+  it("a project with git: what git ignores is not read into the look", async () => {
+    const h = await setup();
+    const { root } = h;
+    await promisify(execFile)("git", ["init", "-q"], { cwd: root });
+    await writeFile(join(root, ".gitignore"), "target/\n");
+    await mkdir(join(root, "target"));
+    await writeFile(join(root, "target", "out.bin"), "out");
+    await writeFile(join(root, "a.txt"), "one");
+    const work = new WorkTree(root, h.scratch);
+    try {
+      const tree = await work.look();
+      expect([...(tree?.keys() ?? [])].sort()).toEqual([".gitignore", "a.txt"]);
+    } finally {
+      await work.close();
+    }
+  });
 });

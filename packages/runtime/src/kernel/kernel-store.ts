@@ -80,6 +80,28 @@ const CONNECTION_LOST: ReadonlySet<string> = new Set([
   "ERR_DEADLINE",
 ]);
 
+/** The content that was kept under these handles, in order. Any run of the project can read it through a system connection. */
+export async function keptBytes(
+  system: Pick<KernelClient, "call">,
+  project_id: string,
+  handles: readonly string[],
+  patience: CallOptions = {},
+): Promise<Buffer> {
+  const pieces: Buffer[] = [];
+  for (const handle of handles) {
+    const blob = await system.call(
+      "store.get_blob",
+      { sha256: digestIn(handle), project_id, offset: 0, length: PIECE_BYTES },
+      patience,
+    );
+    if (blob.length !== blob.total) {
+      throw new RuntimeError("ERR_CONTENT_CUT", "kept content is longer than one piece");
+    }
+    pieces.push(Buffer.from(blob.data_hex, "hex"));
+  }
+  return Buffer.concat(pieces);
+}
+
 export class KernelRunStore implements RunStore {
   readonly runId: string;
   readonly #run: Run;
@@ -319,7 +341,7 @@ export class KernelRunStore implements RunStore {
     };
   }
 
-  async keep(content: string): Promise<readonly string[]> {
+  async keep(content: string | Uint8Array): Promise<readonly string[]> {
     const handles: string[] = [];
     for (const piece of piecesOf(content)) {
       const stored = await this.#system.call(
@@ -337,24 +359,11 @@ export class KernelRunStore implements RunStore {
   }
 
   async read(handles: readonly string[]): Promise<string> {
-    const pieces: Buffer[] = [];
-    for (const handle of handles) {
-      const blob = await this.#system.call(
-        "store.get_blob",
-        {
-          sha256: digestIn(handle),
-          project_id: this.#projectId(),
-          offset: 0,
-          length: PIECE_BYTES,
-        },
-        this.#patience,
-      );
-      if (blob.length !== blob.total) {
-        throw new RuntimeError("ERR_CONTENT_CUT", "kept content is longer than one piece");
-      }
-      pieces.push(Buffer.from(blob.data_hex, "hex"));
-    }
-    return Buffer.concat(pieces).toString("utf8");
+    return (await this.bytes(handles)).toString("utf8");
+  }
+
+  async bytes(handles: readonly string[]): Promise<Buffer> {
+    return keptBytes(this.#system, this.#projectId(), handles, this.#patience);
   }
 
   async receipt(): Promise<ResultReceipt | null> {

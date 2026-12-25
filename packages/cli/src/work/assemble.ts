@@ -40,7 +40,6 @@ import {
   SessionMessages,
   type Steering,
   settingsOf,
-  storeFor,
   type TaskContract,
   type ToolHost,
   type Values,
@@ -315,7 +314,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const recorded: ToolHost =
     options.snapshots === false
       ? tools
-      : withSnapshots(tools, { root, store: storeFor(appHome, root) });
+      : opened.add(
+          withSnapshots({ host: tools, store, scratch: join(appHome, "scratch", run.run_id) }),
+          close,
+        );
   const cached = withReadCache({
     host: withEvidence({
       host:

@@ -1,39 +1,45 @@
 /**
- * `rewind`: brings back the files that the harness changed after an entry of a run (plan §7.6). For each file that the calls of the
- * harness touched, three states are compared: what it was before the first of those calls (B), what the last of those calls left
- * (L), and what it is now (C). A file that is still as the harness left it (C = L) goes back to B. A file that a person has changed
- * (C is neither B nor L) stays, and the answer names it. A file that cannot be known (a call that was cut off, a project with
- * too many files, a file whose content was not kept) is not touched, and the answer says so.
+ * `rewind`: brings back the files that the harness changed, from a turn of a run on (plan §7.6). The changes are read from the
+ * records of the runs, in the order in which they worked (`FileLog`). For each file, the log says what it was before the first of
+ * those changes and whether the harness still has the last word on it. A file that a person has changed after the harness stays,
+ * and the answer names it. A file that nobody can know about is not touched, and the answer says so.
  *
- * A rewind is a change of its own: its manifests and its log records are kept under `rewind:ID`, so it can be undone the same way.
+ * A rewind is a run of its own: its changes are written as the same events, so `rewind` of its ID undoes it.
  */
-import { randomBytes } from "node:crypto";
+import { codeOf, messageOf } from "../errors.ts";
+import type { RunEvent, RunStore } from "../kernel/run-store.ts";
 import {
-  capture,
-  type Entry,
-  entryNow,
-  type LogRecord,
-  type Manifest,
-  putEntry,
-  removeEntry,
-  type Store,
-  sameEntry,
-} from "./work-tree.ts";
+  type Announced,
+  BEGIN,
+  type Begin,
+  END,
+  type End,
+  type FileChange,
+  FileLog,
+} from "./file-log.ts";
+import { isSame, look, type MaybeFile, putBack, takeAway } from "./files.ts";
+import { keptOf } from "./snapshots.ts";
 
 export interface Target {
   readonly session: string;
-  /** A run of the session, or the name of a rewind (`rewind:ID`). */
+  /** The run where the rewind starts. A rewind of a rewind is the ID of that rewind. */
   readonly run: string;
   /** Turn N and the turns after it are undone. Without it, every change of the run is. */
   readonly turn?: number;
 }
 
+/** The record of one run, in the order in which it worked. */
+export interface RunRecord {
+  readonly runId: string;
+  readonly events: readonly RunEvent[];
+}
+
 export interface Action {
   readonly path: string;
-  /** The state to bring back: what the files were before the calls. Null: the file is taken away. */
-  readonly to: Entry | null;
-  /** What the harness left the file as. Only while the file is still so, it is brought back. */
-  readonly left: Entry | null;
+  /** The state to bring back: what the file was before the calls. Null: it is taken away. */
+  readonly to: MaybeFile;
+  /** What the file is now: it must still be so when it is changed. Null: there is no file. */
+  readonly now: MaybeFile;
 }
 
 export interface Note {
@@ -46,10 +52,8 @@ export interface Plan {
   readonly actions: readonly Action[];
   /** Files that a person changed after the harness: they stay. */
   readonly kept: readonly Note[];
-  /** Files whose state nobody knows: they are not touched. */
+  /** Files whose state nobody knows, or whose content was not kept: they are not touched. */
   readonly unknown: readonly Note[];
-  /** Calls of the target that the plan read. */
-  readonly calls: number;
 }
 
 export interface Done {
@@ -61,173 +65,145 @@ export interface Done {
   readonly failed: readonly Note[];
 }
 
-interface Call {
-  readonly id: string;
-  readonly turn: number;
-  begin: string | null;
-  end: string | null;
+/** What applying needs: the record of the rewind itself, and the content that was kept by the runs before it. */
+export interface Applying {
+  readonly record: Pick<RunStore, "append" | "keep">;
+  readonly read: (handles: readonly string[]) => Promise<Buffer>;
 }
 
-/** The newest run of a session that has a change in the record, so that `rewind SESSION` has a run to go back in. */
-export async function latestRunOf(store: Store, session: string): Promise<string | null> {
-  let run: string | null = null;
-  for (const record of await store.log()) {
-    if (record.session === session) run = record.run;
+const turnOf = (event: RunEvent): number | undefined => {
+  const { turn } = event.payload as { turn?: unknown };
+  return typeof turn === "number" ? turn : undefined;
+};
+
+/** The changes of the runs of a session from the target on. The events of the target before its turn are left out. */
+export function logOf(runs: readonly RunRecord[], target: Target): FileLog {
+  const from = runs.findIndex((run) => run.runId === target.run);
+  if (from < 0) throw new RangeError(`the run ${target.run} is not in the session`);
+  const log = new FileLog();
+  for (const [index, run] of runs.slice(from).entries()) {
+    const events =
+      index === 0 && target.turn !== undefined
+        ? run.events.filter(
+            (event) => (turnOf(event) ?? Number.MAX_SAFE_INTEGER) >= (target.turn ?? 0),
+          )
+        : run.events;
+    log.add(run.runId, events);
   }
-  return run;
+  return log;
 }
 
-/** What a rewind would do, and what it would leave. Nothing is written, except the manifest of the present state. */
-export async function planRewind(root: string, store: Store, target: Target): Promise<Plan> {
-  const calls = callsOf(await store.log(), target.run, target.turn ?? 0);
-  const kept: Note[] = [];
-  const unknown: Note[] = [];
-  if (calls.length === 0) return { target, actions: [], kept, unknown, calls: 0 };
-
-  // B: the state before the first call that changed a file. L: the state the last such call left (null: taken away).
-  const before = new Map<string, Entry | null>();
-  const left = new Map<string, Entry | null>();
-  let partial = false;
-  const manifests = new Map<string, Manifest>();
-  const manifestOf = async (id: string): Promise<Manifest> => {
-    const known = manifests.get(id) ?? (await store.manifest(id));
-    manifests.set(id, known);
-    if (known.partial) partial = true;
-    return known;
-  };
-
-  for (const call of calls) {
-    if (call.end === null || call.begin === null) continue;
-    const start = await manifestOf(call.begin);
-    const end = await manifestOf(call.end);
-    for (const name of new Set([...Object.keys(start.entries), ...Object.keys(end.entries)])) {
-      const b = start.entries[name];
-      const a = end.entries[name];
-      if (sameEntry(b, a)) continue;
-      if (!before.has(name)) before.set(name, b ?? null);
-      left.set(name, a ?? null);
-    }
-  }
-
-  const current = await capture(root, store);
-  if (current.partial) partial = true;
+/** What a rewind of the target would do, read without changing anything. */
+export async function planRewind(
+  root: string,
+  runs: readonly RunRecord[],
+  target: Target,
+): Promise<Plan> {
+  const log = logOf(runs, target);
   const actions: Action[] = [];
-  for (const name of [...left.keys()].sort()) {
-    const b = before.get(name) ?? null;
-    const l = left.get(name) ?? null;
-    const now = current.entries[name] ?? null;
-    const path = (b ?? l ?? now)?.path ?? name;
-    if (sameEntry(b ?? undefined, l ?? undefined)) continue;
-    if (sameEntry(now ?? undefined, b ?? undefined)) continue;
-    if (!sameEntry(now ?? undefined, l ?? undefined)) {
+  const kept: Note[] = [];
+  const unknown: Note[] = log.unknown.map(({ reason, summary }) => ({
+    path: ".",
+    why:
+      reason === "large"
+        ? "the project has more files than the snapshots keep: the rest is not known"
+        : `a change of the harness was cut off, so nobody knows what it did (${summary})`,
+  }));
+  for (const path of log.paths) {
+    let now: MaybeFile;
+    try {
+      now = (await look(root, path))?.state ?? null;
+    } catch (error) {
+      unknown.push({
+        path,
+        why: `it cannot be looked at now (${codeOf(error, "ERR_REWIND")}), so nobody knows what it is`,
+      });
+      continue;
+    }
+    const way = log.wayBack(path, now);
+    if (way === "nothing") continue;
+    if (way === "foreign") {
       kept.push({ path, why: "changed by a person after the harness, so it stays" });
       continue;
     }
-    if (unkept(b) || unkept(l)) {
-      unknown.push({ path, why: "its content was not kept, so it cannot be brought back" });
+    if (way.to !== null && way.to.content === undefined) {
+      unknown.push({ path, why: "its content was not kept, so it is not touched" });
       continue;
     }
-    actions.push({ path, to: b, left: l });
+    if (now === null && way.to === null) continue;
+    actions.push({ path, to: way.to, now });
   }
+  return { target, actions, kept, unknown };
+}
 
-  // A call that was cut off may have changed anything. What differs from its own start is not known, and is not touched.
-  for (const call of calls) {
-    if (call.end !== null || call.begin === null) continue;
-    const start = await manifestOf(call.begin);
-    for (const name of new Set([...Object.keys(start.entries), ...Object.keys(current.entries)])) {
-      if (left.has(name) || sameEntry(start.entries[name], current.entries[name])) continue;
-      const path = (start.entries[name] ?? current.entries[name])?.path ?? name;
-      unknown.push({ path, why: "a change of the harness was cut off, so nobody knows" });
+/**
+ * Does it. Each file is looked at again just before it changes, and is left as it is when it changed since the plan. The rewind writes
+ * its own record first: the state before each change, and the state after it.
+ */
+export async function applyRewind(
+  root: string,
+  plan: Plan,
+  applying: Applying,
+  rewindId: string,
+): Promise<Done> {
+  const { record } = applying;
+  const restored: string[] = [];
+  const removed: string[] = [];
+  const failed: Note[] = [];
+  const changes: FileChange[] = [];
+  const files: Announced[] = [];
+  const before = new Map<string, MaybeFile>();
+  const ready: Action[] = [];
+  for (const action of plan.actions) {
+    let seen: Awaited<ReturnType<typeof look>>;
+    try {
+      seen = await look(root, action.path);
+    } catch (error) {
+      failed.push({
+        path: action.path,
+        why: `${codeOf(error, "ERR_REWIND")}: it cannot be looked at, so it was left as it is`,
+      });
+      continue;
     }
+    if (!isSame(seen?.state ?? null, action.now)) {
+      failed.push({ path: action.path, why: "somebody changed the file, so it was left as it is" });
+      continue;
+    }
+    const was = await keptOf(record, seen);
+    before.set(action.path, was);
+    files.push({ path: action.path, before: was, after_sha256: action.to?.sha256 ?? null });
+    ready.push(action);
   }
-  if (partial) {
-    unknown.push({
-      path: ".",
-      why: "the project has more files than the snapshots keep: the rest is not known",
-    });
-  }
-  return {
-    target,
-    actions: actions.sort((x, y) => x.path.localeCompare(y.path)),
-    kept: kept.sort((x, y) => x.path.localeCompare(y.path)),
-    unknown,
-    calls: calls.length,
+  const begin: Begin = {
+    phase: BEGIN,
+    turn: 1,
+    call_id: rewindId,
+    summary: `rewind of ${plan.target.run}`,
+    files,
+    covered: true,
   };
-}
-
-/**
- * Makes the plan so. Under the lock of the store, each file is checked again just before it is written, so that a person who saved
- * in the same moment keeps the save. The change is logged as a change of its own, under `rewind:ID`.
- */
-export async function applyRewind(root: string, store: Store, plan: Plan): Promise<Done> {
-  const rewind = `rewind:${randomBytes(6).toString("hex")}`;
-  return store.locked(async () => {
-    const restored: string[] = [];
-    const removed: string[] = [];
-    const kept: Note[] = [...plan.kept];
-    const failed: Note[] = [];
-    await record(store, plan.target.session, rewind, "begin", await capture(root, store));
-    for (const action of plan.actions) {
-      const path = action.path;
-      try {
-        const now = await entryNow(root, path, store);
-        if (!sameEntry(now ?? undefined, action.left ?? undefined)) {
-          kept.push({ path, why: "changed by a person after the plan was made, so it stays" });
-          continue;
-        }
-        if (action.to === null) {
-          await removeEntry(root, path);
-          removed.push(path);
-        } else {
-          await putEntry(root, action.to, store);
-          restored.push(path);
-        }
-      } catch (error) {
-        failed.push({ path, why: error instanceof Error ? error.message : String(error) });
+  await record.append({ type: "status", payload: begin });
+  for (const action of ready) {
+    const was = before.get(action.path) ?? null;
+    try {
+      if (action.to === null) {
+        if (action.now !== null) await takeAway(root, action.path, action.now);
+        removed.push(action.path);
+      } else {
+        const content = await applying.read(action.to.content ?? []);
+        await putBack(root, action.path, action.now, { state: action.to, content });
+        restored.push(action.path);
       }
+      const after = await keptOf(record, await look(root, action.path));
+      if (!isSame(was, after)) changes.push({ path: action.path, before: was, after });
+    } catch (error) {
+      failed.push({
+        path: action.path,
+        why: `${codeOf(error, "ERR_REWIND")}: ${messageOf(error)}`,
+      });
     }
-    await record(store, plan.target.session, rewind, "end", await capture(root, store));
-    return { rewind, restored, removed, kept, unknown: [...plan.unknown], failed };
-  });
-}
-
-/**
- * The calls from the first record of the target on, in the order of the log, whichever run or rewind made them: changes over
- * several runs and turns add up to the oldest state, and a rewind that came after is one of them. A call is one begin and one end.
- */
-function callsOf(records: readonly LogRecord[], run: string, from: number): Call[] {
-  const start = records.findIndex((record) => record.run === run && record.turn >= from);
-  if (start < 0) return [];
-  const calls = new Map<string, Call>();
-  for (const record of records.slice(start)) {
-    const id = `${record.run}\u0000${record.call}`;
-    const call = calls.get(id) ?? { id, turn: record.turn, begin: null, end: null };
-    if (record.phase === "begin") call.begin = record.manifest;
-    else call.end = record.manifest;
-    calls.set(id, call);
   }
-  return [...calls.values()];
-}
-
-/** A file whose content was not kept: it can be recognised, but not written back. */
-function unkept(entry: Entry | null): boolean {
-  return entry !== null && entry.kind === "file" && entry.sha256 === null;
-}
-
-async function record(
-  store: Store,
-  session: string,
-  rewind: string,
-  phase: "begin" | "end",
-  manifest: Manifest,
-): Promise<void> {
-  await store.append({
-    at: new Date().toISOString(),
-    session,
-    run: rewind,
-    turn: 0,
-    call: rewind,
-    phase,
-    manifest: manifest.id,
-  });
+  const end: End = { phase: END, turn: 1, call_id: rewindId, changes, more: false };
+  await record.append({ type: "status", payload: end });
+  return { rewind: rewindId, restored, removed, kept: plan.kept, unknown: plan.unknown, failed };
 }

@@ -1,0 +1,116 @@
+/**
+ * What the harness did to files, as events of its runs (plan 7.6 "File snapshots"). The content is in the blob store, and the events
+ * name its handles themselves, so it stays as long as the run does.
+ *
+ * `files_begin` is written before a change and `files_end` after it. A begin without an end is a change that was cut off.
+ */
+import type { JsonRecord, RunEvent } from "../kernel/run-store.ts";
+import { type FileState, isSame, type MaybeFile } from "./files.ts";
+
+export const BEGIN = "files_begin";
+export const END = "files_end";
+
+/** A file that is about to change, by a call that says which files it changes. */
+export interface Announced {
+  readonly path: string;
+  readonly before: MaybeFile;
+  /** The digest that it will have, or null when it goes away. */
+  readonly after_sha256: string | null;
+}
+
+export interface FileChange {
+  readonly path: string;
+  readonly before: MaybeFile;
+  readonly after: MaybeFile;
+}
+
+export interface Begin extends JsonRecord {
+  readonly phase: typeof BEGIN;
+  readonly turn: number;
+  readonly call_id: string;
+  readonly summary: string;
+  /** Null for a command, which does not say what it will change. */
+  readonly files: readonly Announced[] | null;
+  /** False when the project has too many files to look at. Then nobody knows what the command changed. */
+  readonly covered: boolean;
+}
+
+export interface End extends JsonRecord {
+  readonly phase: typeof END;
+  readonly turn: number;
+  readonly call_id: string;
+  readonly changes: readonly FileChange[];
+  /** More of the same call follow in the next event. */
+  readonly more: boolean;
+}
+
+/** A call whose changes are not known: it was cut off, or the project was too large to look at. */
+export interface Unknown {
+  readonly run_id: string;
+  readonly call_id: string;
+  readonly summary: string;
+  readonly reason: "cut" | "large";
+}
+
+/** A change in the order of time. One that was cut off has no `after`, only what it was going to be. */
+type Step = { readonly path: string; readonly before: MaybeFile } & (
+  | { readonly after: MaybeFile }
+  | { readonly expected: string | null }
+);
+
+export class FileLog {
+  readonly #steps: Step[] = [];
+  readonly unknown: Unknown[] = [];
+
+  /** Adds the events of one run, or of its end. Runs are added in the order in which they worked. */
+  add(runId: string, events: readonly RunEvent[]): void {
+    const open = new Map<string, Begin>();
+    for (const event of events) {
+      const payload = event.payload as unknown as Begin | End;
+      if (payload.phase === BEGIN) open.set(payload.call_id, payload);
+      if (payload.phase !== END) continue;
+      this.#steps.push(...payload.changes);
+      if (!payload.more) open.delete(payload.call_id);
+    }
+    for (const { call_id, summary, files, covered } of open.values()) {
+      if (files === null) {
+        this.unknown.push({ run_id: runId, call_id, summary, reason: covered ? "cut" : "large" });
+      }
+      for (const { path, before, after_sha256: expected } of files ?? []) {
+        this.#steps.push({ path, before, expected });
+      }
+    }
+  }
+
+  get paths(): readonly string[] {
+    return [...new Set(this.#steps.map(({ path }) => path))];
+  }
+
+  /**
+   * What has to become of a file so that it is as it was before the first of these changes. `now` is what it is. Somebody else changed
+   * it when it is not what the harness left, now or before one of the later changes.
+   */
+  wayBack(path: string, now: MaybeFile): { readonly to: MaybeFile } | "nothing" | "foreign" {
+    const steps = this.#steps.filter((step) => step.path === path);
+    const [first] = steps;
+    if (first === undefined || isSame(now, first.before)) return "nothing";
+    let known = first.before;
+    for (const [index, step] of steps.entries()) {
+      if (!isSame(step.before, known)) return "foreign";
+      if ("after" in step) known = step.after;
+      else {
+        const next = steps[index + 1]?.before;
+        const seen = next === undefined ? now : next;
+        // It was cut off, so what came next says whether it happened.
+        if ((seen?.sha256 ?? null) === step.expected) known = seen;
+      }
+    }
+    return isSame(now, known) ? { to: first.before } : "foreign";
+  }
+}
+
+/** A state without the handles, for a comparison by eye and for the preview of a person. */
+export const nameOf = (state: MaybeFile): string =>
+  state === null ? "no file" : `${state.kind} ${state.sha256.slice(0, 12)}`;
+
+export type { FileState };

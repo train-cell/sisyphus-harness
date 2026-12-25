@@ -1,0 +1,192 @@
+/**
+ * The state of one file of a project, and the two ways to bring it back: put a state in its place, or take the file away. Both do
+ * so only when the file still is what the caller believes it is. Paths are relative to the project, with `/`.
+ */
+import { createHash, randomBytes } from "node:crypto";
+import { createReadStream, constants as fs } from "node:fs";
+import {
+  link,
+  lstat,
+  mkdir,
+  open,
+  readFile,
+  readlink,
+  rename,
+  rmdir,
+  symlink,
+  unlink,
+} from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
+import { RuntimeError } from "../errors.ts";
+
+/** The content of a longer file is not kept. Its digest is known, so a change of it is still seen. */
+export const MAX_KEPT_BYTES = 16 << 20;
+/** The digest of a file that this user may not read. No content has it. */
+const UNREADABLE = "0".repeat(64);
+
+export interface FileState {
+  /** The content of a link is the path that it leads to. Links are never followed. */
+  readonly kind: "file" | "link";
+  readonly sha256: string;
+  readonly mode: number;
+  readonly bytes: number;
+  /** The handles of the content, when it was kept. */
+  readonly content?: readonly string[];
+}
+
+/** Null: there is no file. A folder under this name counts as none. */
+export type MaybeFile = FileState | null;
+
+export interface Seen {
+  readonly state: FileState;
+  /** Null when the content is too long to keep, or may not be read. */
+  readonly content: Buffer | null;
+}
+
+export function isSame(one: MaybeFile, other: MaybeFile): boolean {
+  if (one === null || other === null) return one === other;
+  const sameMode = one.kind === "link" || one.mode === other.mode;
+  return one.kind === other.kind && one.sha256 === other.sha256 && sameMode;
+}
+
+export const sha256Of = (content: Uint8Array): string =>
+  createHash("sha256").update(content).digest("hex");
+
+/** Where the file is. What git keeps for itself is no file of the project, and no path leads out of the project. */
+export function placeIn(root: string, path: string): string {
+  const parts = path.split("/");
+  const isPlain = parts.every((part) => !["", ".", ".."].includes(part) && !part.includes("\0"));
+  if (!isPlain || parts.some((part) => part.toLowerCase() === ".git")) {
+    throw new RuntimeError("ERR_PATH_INVALID", "this is no path of a file in the project");
+  }
+  return join(root, ...parts);
+}
+
+export async function look(root: string, path: string): Promise<Seen | null> {
+  return lookAt(placeIn(root, path));
+}
+
+export async function lookAt(absolute: string): Promise<Seen | null> {
+  const found = await lstatOrNull(absolute);
+  if (found === null) return null;
+  const mode = found.mode & 0o7777;
+  if (found.isSymbolicLink()) {
+    const content = Buffer.from(await readlink(absolute), "utf8");
+    return {
+      state: { kind: "link", sha256: sha256Of(content), mode, bytes: content.length },
+      content,
+    };
+  }
+  if (!found.isFile()) return null;
+  const state = { kind: "file", mode, bytes: found.size } as const;
+  try {
+    if (found.size > MAX_KEPT_BYTES) {
+      return { state: { ...state, sha256: await digestOfLong(absolute) }, content: null };
+    }
+    const content = await readFile(absolute, { flag: fs.O_RDONLY | fs.O_NOFOLLOW });
+    return { state: { ...state, sha256: sha256Of(content), bytes: content.length }, content };
+  } catch (error) {
+    const code = systemCode(error);
+    if (code === "ENOENT") return null;
+    if (code === "EACCES" || code === "EPERM") {
+      return { state: { ...state, sha256: UNREADABLE }, content: null };
+    }
+    throw error;
+  }
+}
+
+async function digestOfLong(absolute: string): Promise<string> {
+  const hash = createHash("sha256");
+  for await (const part of createReadStream(absolute)) hash.update(part as Buffer);
+  return hash.digest("hex");
+}
+
+/** Puts `next` in the place of `now`, in one step: whoever reads sees the old state or the new one. */
+export async function putBack(
+  root: string,
+  path: string,
+  now: MaybeFile,
+  next: Seen & { readonly content: Buffer },
+): Promise<void> {
+  const absolute = placeIn(root, path);
+  await mustBeStraight(root, path);
+  await removeEmptyFolder(absolute);
+  await mkdir(dirname(absolute), { recursive: true });
+  const part = join(dirname(absolute), `.${randomBytes(8).toString("hex")}.part`);
+  try {
+    if (next.state.kind === "link") await symlink(next.content.toString("utf8"), part);
+    else await writeNew(part, next.content, next.state.mode);
+    await mustStillBe(absolute, now);
+    // `link` refuses a name that is taken, so a file that somebody made in this moment stays. It would follow a symbolic link.
+    if (now === null && next.state.kind === "file") await link(part, absolute);
+    else await rename(part, absolute);
+  } catch (error) {
+    throw systemCode(error) === "EEXIST" ? changed() : error;
+  } finally {
+    await unlink(part).catch(() => undefined); // intentionally ignored: after `rename` it is not there any more
+  }
+}
+
+export async function takeAway(root: string, path: string, now: FileState): Promise<void> {
+  const absolute = placeIn(root, path);
+  await mustBeStraight(root, path);
+  await mustStillBe(absolute, now);
+  await unlink(absolute);
+}
+
+async function writeNew(part: string, content: Buffer, mode: number): Promise<void> {
+  const flags = fs.O_WRONLY | fs.O_CREAT | fs.O_EXCL | fs.O_NOFOLLOW;
+  const handle = await open(part, flags, 0o600);
+  try {
+    await handle.writeFile(content);
+    await handle.chmod(mode);
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Another program can still write between this look and the new name. No call of the system closes that moment. */
+async function mustStillBe(absolute: string, now: MaybeFile): Promise<void> {
+  const seen = await lookAt(absolute);
+  if (!isSame(seen?.state ?? null, now)) throw changed();
+}
+
+/** Every folder on the way is a real folder or is missing. Through a link the file would be somewhere else. */
+async function mustBeStraight(root: string, path: string): Promise<void> {
+  let folder = root;
+  for (const part of path.split("/").slice(0, -1)) {
+    folder = join(folder, part);
+    const found = await lstatOrNull(folder);
+    if (found === null) return;
+    if (!found.isDirectory()) {
+      throw new RuntimeError(
+        "ERR_PATH_KIND",
+        `${basename(folder)} on the way to the file is no folder`,
+      );
+    }
+  }
+}
+
+/** A folder can have taken the name of the file. Only an empty one is removed; the system refuses every other. */
+async function removeEmptyFolder(absolute: string): Promise<void> {
+  if ((await lstatOrNull(absolute))?.isDirectory()) await rmdir(absolute);
+}
+
+async function lstatOrNull(absolute: string) {
+  try {
+    return await lstat(absolute);
+  } catch (error) {
+    const code = systemCode(error);
+    if (code === "ENOENT" || code === "ENOTDIR") return null;
+    throw error;
+  }
+}
+
+export function systemCode(error: unknown): string {
+  const code = (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" ? code : "";
+}
+
+const changed = () =>
+  new RuntimeError("ERR_FILE_CHANGED", "somebody changed the file, so it was left as it is");

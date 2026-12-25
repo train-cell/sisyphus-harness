@@ -1,16 +1,23 @@
 /**
  * `rewind TARGET [--turn N]`: brings back the files that the harness changed, from turn N of a run (or of the session's last run that
  * changed anything) on, as they were before the first of those changes (plan H12, §7.6). A change that a person made after the harness
- * stays, and it is named. What nobody knows is not touched. A rewind is a change of its own: `rewind rewind:ID` undoes it.
+ * stays, and it is named. What nobody knows is not touched. A rewind is a run of its own: `rewind RUN` undoes it.
  */
+import type { KernelClient } from "@harness/protocol";
 import {
   applyRewind,
+  BEGIN,
   type Done,
-  latestRunOf,
+  END,
+  KernelRunStore,
+  keptBytes,
+  NO_USE,
   type Plan,
   planRewind,
-  storeFor,
+  type RunRecord,
+  receiptOf,
   type Target,
+  type TaskContract,
 } from "@harness/runtime";
 import { numberOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
@@ -20,16 +27,18 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
 import { findRun, shortId } from "../runs.ts";
 import { count, type Look, wrapped } from "../show/look.ts";
-import { projectAt } from "../work/project.ts";
+import { newRunId } from "../work/begin.ts";
 
 const UNCHANGED = "nothing was changed";
 
-/** Where the files of a target are: the folder of its project, the session, and the run (null: the last one that changed something). */
+type Owner = Awaited<ReturnType<Invocation["kernel"]["owner"]>>;
+
+/** Where a rewind starts: the folder of its project, the session, the run, and the project as the kernel has it. */
 interface Where {
   readonly root: string;
   readonly session: string;
-  readonly run: string | null;
-  readonly project_id: string | null;
+  readonly run: string;
+  readonly project: TaskContract["project"];
 }
 
 export const rewind: Command = {
@@ -37,7 +46,7 @@ export const rewind: Command = {
   places: ["TARGET"],
   options: { turn: { type: "string" }, yes: { type: "boolean", short: "y" } },
   summary: "bring back the files that the harness changed, from a turn of a run",
-  help: `TARGET is a session, or a run: its ID, the beginning of one, or "last". rewind:ID undoes the rewind with that ID.
+  help: `TARGET is a session, or a run: its ID, the beginning of one, or "last". A rewind is a run too: rewind RUN undoes the rewind with that ID.
   --turn N        undo from turn N on (the whole run without it)
   -y, --yes       do not ask again. Needed where there is no terminal
 A change of a person after the harness stays, and is named. A file that nobody can know about is not touched.`,
@@ -51,25 +60,28 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (turn !== undefined && (!Number.isInteger(turn) || turn < 1)) {
     throw new UsageError("--turn is a number from 1");
   }
-  const where = await whereOf(invocation, typed);
   const owner = await kernel.owner();
+  const system = await kernel.system();
+  const where = await whereOf(owner, system, typed);
   const open = await owner.call("run.list", {
     open: true,
     limit: 5,
-    ...(where.project_id === null
+    ...(where.project.project_id === undefined
       ? { session_id: where.session }
-      : { project_id: where.project_id }),
+      : { project_id: where.project.project_id }),
   });
   if (open.runs.length > 0) {
     throw new UsageError(
       `a run of this project is open (${shortId(open.runs[0] ?? { run_id: "" })}): rewind it after that run has ended`,
     );
   }
-  const store = storeFor(kernel.appHome, where.root);
-  const run = where.run ?? (await latestRunOf(store, where.session));
-  if (run === null) throw new UsageError("nothing of this session was changed by the harness");
-  const target: Target = { session: where.session, run, ...(turn === undefined ? {} : { turn }) };
-  const plan = await planRewind(where.root, store, target);
+  const target: Target = {
+    session: where.session,
+    run: where.run,
+    ...(turn === undefined ? {} : { turn }),
+  };
+  const records = await recordsFrom(owner, system, where.session, where.run);
+  const plan = await planRewind(where.root, records, target);
   if (plan.actions.length === 0) {
     output.result(emptyOf(plan), () => look.quiet(`nothing to bring back: ${summaryOf(plan)}`));
     return EXIT.success;
@@ -77,38 +89,87 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (given.options.yes !== true) {
     if (!hasPerson(io))
       throw new PersonNeeded("nobody can be asked here. Look at the line above and add --yes");
-    output.note(wrapped(`${run}: ${summaryOf(plan)}`, look.width));
+    output.note(wrapped(`${where.run}: ${summaryOf(plan)}`, look.width));
     if (!(await askYes(io, "Bring these files back?", UNCHANGED)))
       throw new PersonNeeded(UNCHANGED);
   }
-  const done = await applyRewind(where.root, store, plan);
+  const done = await applying(where, system, kernel.appHome, plan);
   output.result(done, () => doneText(done, look));
   return done.failed.length > 0 ? EXIT.failedCheck : EXIT.success;
 }
 
-/** The folder, session and run of a target. `rewind:ID` is looked for in the folder where the person is. */
-async function whereOf({ io, kernel }: Invocation, typed: string): Promise<Where> {
-  if (typed.startsWith("rewind:")) {
-    const found = await projectAt(io.cwd, io.env);
-    const store = storeFor(kernel.appHome, found.ref.root);
-    const record = (await store.log()).find((one) => one.run === typed);
-    if (record === undefined) throw new UsageError(`${typed} is not a rewind of this folder`);
-    return { root: found.ref.root, session: record.session, run: typed, project_id: null };
+/** The run of the rewind: a run of its own in the session, whose record holds the changes of the rewind. */
+async function applying(
+  where: Where,
+  system: KernelClient,
+  appHome: string,
+  plan: Plan,
+): Promise<Done> {
+  const runId = newRunId();
+  const contract: TaskContract = {
+    run_id: runId,
+    session_id: where.session,
+    project: where.project,
+    base_revision: null,
+    contract_revision: 1,
+    goal: `rewind of ${where.run}`,
+    // The kernel asks for one check. It is never run: the record of the rewind has no model and no tool.
+    acceptance_checks: [
+      { check_id: "none", kind: "command", description: "none", target: "true", required: false },
+    ],
+    mode: "ask",
+    editable_scope: ["."],
+    tool_classes: ["read", "shell"],
+    privacy: { local_only: true, allowed_providers: [] },
+    caps: {},
+  };
+  const grant = await system.call("run.submit", { contract, command_id: runId });
+  const store = await KernelRunStore.connect({ appHome, grant });
+  try {
+    await store.open();
+    // The first move of a run takes it from accepted to running, as the loop does. The file log ignores this event.
+    await store.append({
+      type: "status",
+      payload: { phase: "rewind", of: where.run },
+      nextState: "running",
+    });
+    const projectId = where.project.project_id ?? "";
+    const done = await applyRewind(
+      where.root,
+      plan,
+      { record: store, read: (handles) => keptBytes(system, projectId, handles) },
+      runId,
+    );
+    const receipt = receiptOf(contract, {
+      stop: null,
+      results: [],
+      answer: [],
+      ...(await store.account()),
+      usage: NO_USE,
+      startedUtc: grant.run.created_at,
+      nowMs: Date.now(),
+    });
+    // The ledger's way to the end is running, verifying, succeeded.
+    await store.append({ type: "status", payload: { phase: "verify" }, nextState: "verifying" });
+    await store.finish(receipt);
+    return done;
+  } finally {
+    await store.close();
   }
-  const owner = await kernel.owner();
-  const system = await kernel.system();
+}
+
+/** The folder, session and run where a rewind starts: the newest run of a session that changed a file, or the run named. */
+async function whereOf(owner: Owner, system: KernelClient, typed: string): Promise<Where> {
   const sessionRuns = (await owner.call("run.list", { session_id: typed, limit: 500 })).runs;
-  const latest = sessionRuns.reduce<(typeof sessionRuns)[number] | null>(
-    (best, one) => (best === null || one.created_at > best.created_at ? one : best),
-    null,
-  );
-  if (latest !== null) {
-    const run = await system.call("run.get", { run_id: latest.run_id });
+  if (sessionRuns.length > 0) {
+    const latest = await lastChanged(system, byCreation(sessionRuns));
+    if (latest === null) throw new UsageError("nothing of this session was changed by the harness");
+    const run = await system.call("run.get", { run_id: latest });
     return {
       root: run.contract.project.root,
       session: typed,
-      run: null,
-      project_id: run.project_id ?? null,
+      run: latest,
+      project: run.contract.project,
     };
   }
   const run_id = await findRun(system, typed);
@@ -117,8 +178,62 @@ async function whereOf({ io, kernel }: Invocation, typed: string): Promise<Where
     root: run.contract.project.root,
     session: run.session_id,
     run: run_id,
-    project_id: run.project_id ?? null,
+    project: run.contract.project,
   };
+}
+
+/** The runs of a session, oldest first. */
+function byCreation<T extends { created_at: string }>(runs: readonly T[]): T[] {
+  return [...runs].sort((one, other) => one.created_at.localeCompare(other.created_at));
+}
+
+/** The newest run of the session with a change of a file in its record, or null. */
+async function lastChanged(
+  system: KernelClient,
+  ordered: readonly { run_id: string }[],
+): Promise<string | null> {
+  for (const { run_id } of [...ordered].reverse()) {
+    if ((await eventsOf(system, run_id)).some(isFileEvent)) return run_id;
+  }
+  return null;
+}
+
+/** The runs of a session from the run where a rewind starts on, each with its events, oldest first. */
+async function recordsFrom(
+  owner: Owner,
+  system: KernelClient,
+  session: string,
+  from: string,
+): Promise<RunRecord[]> {
+  const listed = byCreation(
+    (await owner.call("run.list", { session_id: session, limit: 500 })).runs,
+  );
+  const start = listed.findIndex((run) => run.run_id === from);
+  if (start < 0) throw new UsageError(`${from} is not a run of ${session}`);
+  const records: RunRecord[] = [];
+  for (const { run_id } of listed.slice(start)) {
+    records.push({ runId: run_id, events: await eventsOf(system, run_id) });
+  }
+  return records;
+}
+
+const isFileEvent = (event: { payload: unknown }): boolean => {
+  const { phase } = event.payload as { phase?: unknown };
+  return phase === BEGIN || phase === END;
+};
+
+async function eventsOf(system: KernelClient, run_id: string) {
+  const all = [];
+  for (let after_seq = 0; ; ) {
+    const { events, last_seq, head_seq } = await system.call("run.events", {
+      run_id,
+      after_seq,
+      limit: 500,
+    });
+    all.push(...events);
+    if (last_seq >= head_seq || events.length === 0) return all;
+    after_seq = last_seq;
+  }
 }
 
 const emptyOf = (plan: Plan): Done => ({
@@ -144,7 +259,7 @@ function summaryOf(plan: Plan): string {
 function doneText(done: Done, look: Look): string {
   const lines = [
     look.good(
-      `✓ brought back ${count(done.restored.length, "file")}, took away ${count(done.removed.length, "file")}. This rewind is ${done.rewind}: \`rewind ${done.rewind}\` brings those changes back`,
+      `✓ brought back ${count(done.restored.length, "file")}, took away ${count(done.removed.length, "file")}. This rewind is ${done.rewind}: \`rewind ${done.rewind}\` brings those changes back.`,
     ),
     ...done.kept.map((note) => look.warn(wrapped(`! kept ${note.path}: ${note.why}`, look.width))),
     ...done.unknown.map((note) =>

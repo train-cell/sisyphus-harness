@@ -172,6 +172,7 @@ class HookedRun {
       account: () => store.account(),
       keep: (content) => store.keep(content),
       read: (handles) => store.read(handles),
+      bytes: (handles) => store.bytes(handles),
       receipt: () => store.receipt(),
       finish: (receipt) => this.#finish(receipt),
       close: () => store.close(),
