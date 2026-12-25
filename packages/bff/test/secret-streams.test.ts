@@ -1,5 +1,5 @@
 /**
- * No stream shows a stored secret (plan §6.4, Appendix B "Redaction"), also when it was cut between two events, when a reader comes back in
+ * No stream shows a stored secret (plan Appendix B "Redaction"), also when it was cut between two events, when a reader comes back in
  * the middle of it, and when the model stops in the middle. The kernel, its redactor and the server are the real ones. The words of the
  * model are written by the test, a piece for each event, as the runtime writes them.
  */

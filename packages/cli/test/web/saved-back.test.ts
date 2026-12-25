@@ -1,5 +1,5 @@
 /**
- * What the page shows with a hidden secret is never saved over the real text (plan §6.4). The page reads the persona, the providers and the
+ * What the page shows with a hidden secret is never saved over the real text (plan Appendix B). The page reads the persona, the providers and the
  * servers of tools, changes a word and sends the whole back, as a person does it. The program is the real `web` command, the files are the
  * ones that the terminal reads.
  */

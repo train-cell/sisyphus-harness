@@ -83,7 +83,7 @@ export function asWritten(response: Response): Response {
 }
 
 /**
- * The one writer of the answers: the success envelope, without the stored secrets (plan §6.4). `revision` is the number that a change of the
+ * The one writer of the answers: the success envelope, without the stored secrets (plan Appendix B). `revision` is the number that a change of the
  * answer is compared with, or null.
  */
 export async function answer<T>(

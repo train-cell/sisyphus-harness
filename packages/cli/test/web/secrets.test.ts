@@ -1,5 +1,5 @@
 /**
- * No row of the table shows a stored secret (plan §6.4, Appendix B "Redaction"). One word is put into everything that can hold text, and
+ * No row of the table shows a stored secret (plan Appendix B "Redaction"). One word is put into everything that can hold text, and
  * every row that reads is asked twice: once before the word is stored as a secret and once after it. So it is seen that the word was in the
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.

@@ -1,5 +1,5 @@
 /**
- * The writer of the streams (plan §6.4, Appendix B "Redaction"): the messages of a run as a reader may see them. The words of a model come in
+ * The writer of the streams (plan Appendix B "Redaction"): the messages of a run as a reader may see them. The words of a model come in
  * pieces, an event for each, and a secret can be cut between two of them. So the pieces are one text for the redactor of the kernel. The end
  * of a piece that could begin a secret waits for the next one. The reader still gets every event once and in its order: an event waits as a
  * whole, and what was held at its end comes with the event after it.

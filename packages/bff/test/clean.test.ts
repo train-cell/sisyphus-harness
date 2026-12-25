@@ -1,5 +1,5 @@
 /**
- * The one writer of the answers (plan §6.4): it asks the redactor of the kernel for every text of an answer and shows nothing when it
+ * The one writer of the answers (plan Appendix B): it asks the redactor of the kernel for every text of an answer and shows nothing when it
  * cannot. What each row of the table shows is in `packages/cli/test/web/secrets.test.ts`, and the streams are in `secret-streams.test.ts`.
  */
 

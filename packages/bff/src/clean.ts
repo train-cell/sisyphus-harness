@@ -1,5 +1,5 @@
 /**
- * No answer and no stream of this server shows a stored secret (plan §6.4, Appendix B "Redaction"). Every text goes through the redactor of
+ * No answer and no stream of this server shows a stored secret (plan Appendix B "Redaction"). Every text goes through the redactor of
  * the kernel, which alone knows the secrets, on its way into the one writer of the answers (`routes/web.ts`) and the one of the streams
  * (`stream/clean.ts`). So a new route has it without doing anything. The kernel is asked once for an answer, with all its texts. When it
  * cannot be asked, nothing is shown: an answer that nobody has looked at is no answer.
