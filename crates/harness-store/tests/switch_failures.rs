@@ -17,7 +17,8 @@ use harness_protocol::contracts_generated::artifact_generated::{
 use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256};
 use harness_store::artifacts::RecoveryAction;
 use harness_store::{
-    Deps, ErrorCode, FixedClock, Journal, MemoryBlobIndex, RandomIds, Store, StoreError,
+    Deps, ErrorCode, FixedClock, Journal, MemoryBlobIndex, MemoryJournal, RandomIds, Store,
+    StoreError,
 };
 
 /// What happens at one step of the journal, between two steps of the switch.
@@ -38,17 +39,11 @@ enum Event {
 struct Meddled {
     journal: FileJournal,
     event: Mutex<Option<Event>>,
-    /// The rows of the switches that are under way.
-    under_way: Mutex<Vec<String>>,
 }
 
 impl Journal for Meddled {
     fn prepare(&self, row: &PromotionJournal) -> Result<(), StoreError> {
         self.journal.prepare(row)?;
-        self.under_way
-            .lock()
-            .unwrap()
-            .push(row.journal_id.0.clone());
         let mut event = self.event.lock().unwrap();
         match &*event {
             Some(Event::Edit(path, text)) => fs::write(path, text).expect("the person saves"),
@@ -83,7 +78,7 @@ impl Journal for Meddled {
     }
 
     fn let_go(&self, id: &str) {
-        self.under_way.lock().unwrap().retain(|one| one != id);
+        self.journal.let_go(id);
     }
 }
 
@@ -102,7 +97,6 @@ impl Bench {
         let journal = Arc::new(Meddled {
             journal: FileJournal::open(root.join("journal.jsonl")).unwrap(),
             event: Mutex::new(None),
-            under_way: Mutex::default(),
         });
         let deps = Deps {
             clock: Arc::new(FixedClock::new(1_767_225_600)),
@@ -214,7 +208,7 @@ fn a_switch_is_under_way_only_as_long_as_somebody_works_on_it() {
     artifacts.rollback("tool-left", &first).unwrap();
     fs::write(bench.live_file("tool-left"), "μια αλλαγή").unwrap();
     artifacts.force_overwrite_drift("tool-left").unwrap();
-    let under_way = || bench.journal.under_way.lock().unwrap().clone();
+    let under_way = || bench.journal.journal.under_way();
     assert_eq!(under_way(), Vec::<String>::new());
     bench.happens(Event::Lock);
     let refused = artifacts.promote("tool-left", &second);
@@ -224,6 +218,18 @@ fn a_switch_is_under_way_only_as_long_as_somebody_works_on_it() {
     );
     assert_eq!(bench.journal.list_open().unwrap().len(), 1);
     assert_eq!(under_way(), Vec::<String>::new());
+    // The journal in memory keeps the same two apart: a row that is open, and one on which somebody works.
+    let journal = MemoryJournal::default();
+    let row = bench.journal.list_open().unwrap().remove(0);
+    let row = PromotionJournal {
+        state: PromotionState::Prepared,
+        ..row
+    };
+    journal.prepare(&row).unwrap();
+    assert!(journal.is_under_way(&row.journal_id.0));
+    journal.let_go(&row.journal_id.0);
+    assert!(!journal.is_under_way(&row.journal_id.0));
+    assert_eq!(journal.list_open().unwrap(), [row]);
 }
 
 /// A crash after the live folder was moved aside and before it was compared. The folder holds the edit.
