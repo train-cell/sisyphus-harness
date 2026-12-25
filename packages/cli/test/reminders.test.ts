@@ -135,11 +135,13 @@ const exactCount = (text: string): number =>
  * job would need are refused here; a reminder that needed them would fail the test.
  */
 function scheduler(): Scheduler {
+  // stands in: a reminder starts no worker, so a start here is a failure of the test.
   const noWorker: Worker = {
     start: () => {
       throw new Error("a reminder starts no worker");
     },
   };
+  // stands in: a reminder needs no project copy, so an open here is a failure of the test.
   const noCopy: Worktrees = {
     open: () => Promise.reject(new Error("a reminder needs no project copy")),
     close: () => Promise.resolve(null),
@@ -150,6 +152,7 @@ function scheduler(): Scheduler {
     clock,
     worker: noWorker,
     worktrees: noCopy,
+    // stands in: a reminder holds no room for a task, so the list of running tasks is empty.
     room: async () => [],
     onNotice: () => undefined,
   });
