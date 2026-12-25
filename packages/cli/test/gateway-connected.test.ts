@@ -23,6 +23,7 @@ beforeAll(async () => {
   shop = await Workshop.open({ keepsSecrets: true });
   // A project folder of its own: the gateway starts in one.
   await shop.scene([says(text("Γεια σου."))]);
+  // stands in: the WhatsApp side of the channel, which only the owner may connect; it speaks the channel's own protocol on this computer.
   channel = await startFakeChannel();
 });
 afterAll(async () => {
