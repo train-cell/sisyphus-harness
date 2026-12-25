@@ -88,6 +88,7 @@ def _story(name: str, saving: Json | None) -> Json:
         "reason": None,
         "ok": True,
         "by_itself": True if story.status == "rolled_back" else None,
+        "left_out": [],
         "weakness": "Βγήκε από το project.",
         "change": "Μία γραμμή.",
         "checks": [check],
@@ -258,10 +259,12 @@ def test_a_result_that_did_not_end_as_it_has_to_is_shown_as_it_is(tmp_path: Path
     shelf = Shelf.below(tmp_path / "docs")
     bad = _story("worse", None)
     bad |= {"ok": False, "got": {"decision": "accept", "code": None, "status": "promoted"}}
+    bad |= {"left_out": ["private", "sealed"]}
     store(_played(tmp_path / "run", worse=bad), shelf)
     text = write_page(shelf).read_text(encoding="utf-8")
     assert f"| E6: {bad['title']} | **no** |" in text
     assert "| rejected (`REJECT_REGRESSION`) | promoted |" in text
+    assert "- **the gate said yes without**: private, sealed" in text
     assert _not_right(shelf) == ["worse"]
     # It is back, but the engine was asked for it first.
     late = _story("taken-back", None) | {"ok": False, "by_itself": False}

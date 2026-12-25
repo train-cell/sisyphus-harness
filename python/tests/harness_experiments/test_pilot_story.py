@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 from dataclasses import replace
 from pathlib import Path
@@ -62,6 +63,17 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
     assert told["by_itself"] is True
     late = of_story(story, {**end, UNASKED: "canary"}, played)
     assert (late["got"], late["ok"], late["by_itself"]) == (late["wanted"], False, False)
+    # A gate that says yes without the sealed tasks has not done its work, whatever comes of it.
+    assert told["left_out"] == []
+    word = copy.deepcopy(end)
+    [sealed] = [one for one in word["shown"]["decision"]["checks"] if one["check"] == "sealed"]
+    sealed["state"] = "not_needed"
+    hollow = of_story(story, word, played)
+    assert (hollow["got"], hollow["ok"], hollow["left_out"]) == (
+        hollow["wanted"],
+        False,
+        ["sealed"],
+    )
 
 
 def test_what_a_person_has_refused_stays_outside(

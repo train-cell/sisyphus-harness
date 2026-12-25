@@ -317,6 +317,8 @@ def _story(one: Json) -> str:
         "has to say it again",
         _payback(one),
     ]
+    if one["left_out"]:
+        lines.append(f"**the gate said yes without**: {', '.join(one['left_out'])}")
     if one["by_itself"] is not None:
         lines.append(
             "the way back: the kernel took it when a conversation began, and nobody had asked for "

@@ -26,6 +26,11 @@ STAGED: Final = "staged"
 TAKEN_BACK: Final = "rolled_back"
 # How the change stood before the engine was asked for the last time.
 UNASKED: Final = "unasked"
+# What a yes of the gate stands on. Without one of them the change was not tried as a whole.
+WHOLE: Final = (
+    *("registration", "runs", "regression", "benefit"),
+    *("cost", "private", "sealed", "critic"),
+)
 
 
 def of_story(story: Story, end: Json, folder: Path) -> Json:
@@ -42,6 +47,8 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
     # The engine would take a bad change back as well, when somebody asks it. The plan wants that
     # nobody has to.
     by_itself = end.get(UNASKED) == TAKEN_BACK if told["status"] == TAKEN_BACK else None
+    left_out = _left_out(decision) if got["decision"] == "accept" else []
+    is_as_wanted = got == wanted and by_itself is not False and not left_out
     talks = [json.loads(one.read_text("utf-8")) for one in sorted(folder.glob("steps/talk-*.json"))]
     [account] = [
         one for one in end["costs"]["accounts"] if one["candidate_id"] == told["candidate_id"]
@@ -53,8 +60,9 @@ def of_story(story: Story, end: Json, folder: Path) -> Json:
         "wanted": wanted,
         "got": got,
         "reason": told["reason"],
-        "ok": got == wanted and by_itself is not False if is_told else told["status"] == STAGED,
+        "ok": is_as_wanted if is_told else told["status"] == STAGED,
         "by_itself": by_itself,
+        "left_out": left_out,
         "weakness": proposal["contract"]["weakness"],
         "change": proposal["contract"]["change"],
         "checks": list(decision["checks"]) if is_told else [],
@@ -81,6 +89,12 @@ def _first_code(decision: Mapping[str, Any]) -> str | None:
     """The reason of a no: the first check that does not hold. A yes has none."""
     found = (one["code"] for one in decision["checks"] if one["state"] == "failed")
     return next(found, None)
+
+
+def _left_out(decision: Mapping[str, Any]) -> list[str]:
+    """The checks that a yes needs and that have not passed."""
+    passed = {one["check"] for one in decision["checks"] if one["state"] == "passed"}
+    return [name for name in WHOLE if name not in passed]
 
 
 def _talks(talks: Sequence[Json]) -> Json:
