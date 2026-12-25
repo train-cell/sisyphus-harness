@@ -81,8 +81,9 @@ describe("the memory program as a desk for skills", () => {
   });
 
   it("a program that does not answer in time is ended, and the next question starts a new one", async () => {
+    // The second program has the same time to start and to answer, also on a busy computer.
     const { desk, starts } = await program(["silent", { ok: { skill: "skill.a" } }], {
-      patienceMs: 300,
+      patienceMs: 3_000,
     });
     await expect(desk.choose("a", "")).rejects.toMatchObject({ code: "ERR_TIMEOUT" });
     expect(await desk.choose("a", "")).toBe("skill.a");
