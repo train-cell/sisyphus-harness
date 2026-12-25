@@ -52,8 +52,10 @@ import { languageOf, say } from "./words.ts";
 /** The name of this channel in the outbox, the lock and the rules. */
 export const CHANNEL = "whatsapp";
 
-/** The key of the sound of a part: its own ID, so that the text of the part keeps its ID (a real account keeps one message for one ID). */
-/** The key of the sound of a part that is sent as sound only: the lookup of the text finds it, so no memory is needed after a restart. */
+/**
+ * The key of the sound of a part that is sent as sound only: its own ID, so that the text of the part keeps its ID (a real account keeps one
+ * message for one ID). The lookup of the text finds this sound when the text is absent, so no memory is needed after a restart.
+ */
 const soundKeyOf = (textKey: string): string => `${textKey}/sound`;
 /** The key of the sound that comes beside a text part (`both`): another key, so that the lookup of the text never takes it for the text. */
 const bothKeyOf = (textKey: string): string => `${textKey}/both`;
@@ -256,10 +258,6 @@ const codeOf = (error: unknown): string =>
 const detailOf = (error: unknown): string =>
   error instanceof Error ? error.message : String(error);
 
-/**
- * Starts the channel. Throws when it is off, when the mode is neither of the two, when the caller gives no transport, or when a played
- * transport is not on this computer.
- */
 /** A transport that can send a sound: the played one can, and the library's cannot (its sound is sent as text). */
 function canSound(
   value: ChannelTransport,
@@ -267,6 +265,10 @@ function canSound(
   return typeof (value as { sendSound?: unknown }).sendSound === "function";
 }
 
+/**
+ * Starts the channel. Throws when it is off, when the mode is neither of the two, when the caller gives no transport, or when a played
+ * transport is not on this computer.
+ */
 export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppChannel> {
   const { kernel, appHome, clock, note } = options;
   // An unknown mode is refused here. Which transport runs is the caller's choice, so the mode is not kept.

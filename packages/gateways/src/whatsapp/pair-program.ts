@@ -19,8 +19,13 @@ import { qrDrawingOf, replacementOf } from "./qr.ts";
 import { say } from "./words.ts";
 
 /** How the pairing ended. Only `paired` leaves a session behind. */
-/** `narrow`: the code could not be shown, because the terminal is narrower than the code; nothing is paired. */
-export type PairingOutcome = "paired" | "refused" | "timeout" | "interrupted" | "narrow";
+export type PairingOutcome =
+  | "paired"
+  | "refused"
+  | "timeout"
+  | "interrupted"
+  /** The code could not be shown: the terminal is narrower than the code, and nothing is paired. */
+  | "narrow";
 
 export interface PairingOptions {
   /** The session folder: `$APP_HOME/gateways/whatsapp/session`, and no other place. */
