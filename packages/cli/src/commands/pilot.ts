@@ -80,7 +80,7 @@ async function pilot({ given, io, output, look }: Invocation): Promise<ExitCode>
   const onLine = (line: string) => {
     if (!line.includes(": ERR_")) output.note(line.replace(/^pilot: /, ""));
   };
-  const said = await askPython({ args, io, onLine });
+  const said = await askPython({ args, io, isTied: true, onLine });
   if (io.interrupted.aborted)
     throw new Interrupted("stopped. The same command with --out and the same folder goes on");
   // One that did not end as it has to is a result, too.

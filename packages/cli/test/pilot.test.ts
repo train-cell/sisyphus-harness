@@ -80,7 +80,7 @@ describe("eval pilot", () => {
     const text = said.out.replace(/\s+/g, " ");
     for (const line of [
       "✓ A4",
-      "✓ a change that the gate has refused gets into use by no call",
+      "✓ a change that was refused gets into use by no call",
       "✓ after a change is taken back, every byte is the one of before",
       "✓ what a person has edited by hand is not written over",
       "✓ a run that belongs to a trial gets no trial of its own",
