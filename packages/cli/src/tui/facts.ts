@@ -19,7 +19,6 @@ import { readModels } from "../models/settings.ts";
 import type { Receipt } from "../show/receipt.ts";
 import type { Caps } from "../work/budget.ts";
 import type { Mode } from "../work/contract.ts";
-import { hookFolders } from "../work/hook-places.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { type ChosenModel, chooseModel, mustBeUsable } from "../work/provider.ts";
 
@@ -63,10 +62,21 @@ export interface Facts {
 
 export type FileFacts = Omit<Facts, "mode" | "scope" | "caps" | "isBackground" | "kernel">;
 
+/** How many hooks of these folders the owner has approved, and how many there are. */
+export async function hookCount(
+  appHome: string,
+  folders: readonly string[],
+): Promise<Facts["hooks"]> {
+  const hooks = await listHooks({ appHome, folders: [...folders] });
+  return { approved: hooks.filter(({ state }) => state === "ready").length, all: hooks.length };
+}
+
 export async function fileFacts(
   { env, cwd }: Pick<Io, "env" | "cwd">,
   appHome: string,
   wanted: { readonly folder: string | undefined; readonly model: string | undefined },
+  /** The folders of hooks to count: the owner's, and the live ones when the kernel has written them (see hookFoldersLive). */
+  folders: readonly string[],
 ): Promise<FileFacts> {
   const [project, model, own, hooks, persona] = await Promise.all([
     orWhy(() => projectAt(wanted.folder ?? cwd, env)),
@@ -77,7 +87,7 @@ export async function fileFacts(
       return found;
     }),
     readOwn(appHome),
-    listHooks({ appHome, folders: [...hookFolders(appHome)] }),
+    hookCount(appHome, folders),
     readPersona(appHome),
   ]);
   // What is wrong with the file is said beside the model.
@@ -92,7 +102,7 @@ export async function fileFacts(
     preference: settings.value?.routing?.prefer ?? "balanced",
     skills: found.reduce((sum, { skills }) => sum + skills.length, 0),
     commands: found.reduce((sum, { commands }) => sum + commands.length, 0),
-    hooks: { approved: hooks.filter(({ state }) => state === "ready").length, all: hooks.length },
+    hooks,
     persona,
     demo: COMMANDS.some(({ name }) => name === "demo") ? `${BRAND.command} demo --offline` : null,
   };

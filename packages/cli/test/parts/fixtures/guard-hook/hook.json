@@ -3,6 +3,6 @@
   "event": "PreToolUse",
   "priority": 10,
   "security": true,
-  "timeout_ms": 2000,
+  "timeout_ms": 20000,
   "command": ["node", "guard.mjs"]
 }

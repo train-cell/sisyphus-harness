@@ -4,8 +4,10 @@ import { BRAND } from "@harness/protocol";
 import type { Command, Invocation } from "../command.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { yesOfLive } from "../parts/live-hooks.ts";
 import { tryFolder } from "../plugins/try.ts";
 import { tryWords } from "../plugins/try-words.ts";
+import { hookFolders } from "../work/hook-places.ts";
 
 export const pluginTry: Command = {
   name: "plugin try",
@@ -46,10 +48,20 @@ async function switchTo(
   const { given, io, output, kernel } = invocation;
   const words = tryWords(languageOf(io.env));
   const artifact_id = given.places[0] ?? "";
+  // A hook that is put away loses its yes too, so when it comes back the owner says yes to it again. Only the yes of that hook is taken
+  // back: read before the part goes, and never a yes that belongs to a hook of the program or of the owner with the same name.
+  const yes =
+    state === "off"
+      ? await yesOfLive(
+          await kernel.system(),
+          kernel.appHome,
+          artifact_id,
+          hookFolders(kernel.appHome),
+        )
+      : null;
   const owner = await kernel.owner();
   await owner.call(method, { artifact_id });
-  // A hook that is put away loses its yes too, so when it comes back the owner says yes to it again.
-  if (state === "off") await withdrawHook(kernel.appHome, artifact_id);
+  if (yes !== null) await withdrawHook(kernel.appHome, yes);
   output.result({ artifact_id, state }, () =>
     state === "off" ? words.off(artifact_id) : words.on(artifact_id),
   );

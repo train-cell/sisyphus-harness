@@ -4,7 +4,9 @@ process.stdin.setEncoding("utf8");
 process.stdin.on("data", (piece) => {
   input += piece;
 });
-process.stdin.on("end", () => {
+process.stdin.on("end", async () => {
+  // A write of αργά.txt answers after four seconds, so that a test can put the hook away while the call is in flight.
+  if (input.includes("αργά")) await new Promise((done) => setTimeout(done, 4_000));
   const isGamma = input.includes("γ.txt");
   process.stdout.write(
     JSON.stringify(

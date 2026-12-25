@@ -20,5 +20,6 @@ export async function hookFoldersLive(
   appHome: string,
 ): Promise<readonly string[]> {
   if (!kernel.hasHome) return hookFolders(appHome);
-  return [...hookFolders(appHome), await writeLiveHooks(await kernel.system(), appHome)];
+  const live = await writeLiveHooks(await kernel.system(), appHome, hookFolders(appHome));
+  return [...hookFolders(appHome), ...live];
 }

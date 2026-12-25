@@ -134,7 +134,8 @@ export async function liveFiles(
   return { files, isEdited };
 }
 
-async function filesBelow(folder: string): Promise<Files> {
+/** Every file below a folder, by its path inside it. */
+export async function filesBelow(folder: string): Promise<Files> {
   const entries = await readdir(folder, { withFileTypes: true, recursive: true });
   const files = new Map<string, Buffer>();
   for (const entry of entries) {

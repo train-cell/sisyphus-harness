@@ -1,8 +1,9 @@
 /** What is around the conversation: the files say it at once, the kernel a little later, and what works elsewhere is looked at again. */
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
+import { hookFolders, hookFoldersLive } from "../work/hook-places.ts";
 import type { Choices } from "./choices.ts";
-import { type Facts, type FileFacts, fileFacts, kernelFacts } from "./facts.ts";
+import { type Facts, type FileFacts, fileFacts, hookCount, kernelFacts } from "./facts.ts";
 import { onceMore } from "./once-more.ts";
 
 const LOOK_AGAIN_MS = 3_000;
@@ -31,7 +32,12 @@ export class Outlook {
   async look(): Promise<void> {
     const { io, kernel, choices } = this.#options;
     const { folder, model } = choices;
-    this.#set(await onceMore(() => fileFacts(io, kernel.appHome, { folder, model })));
+    // The owner's hook folders are read at once; the live ones are counted when the kernel is asked (see askKernel).
+    this.#set(
+      await onceMore(() =>
+        fileFacts(io, kernel.appHome, { folder, model }, hookFolders(kernel.appHome)),
+      ),
+    );
   }
 
   #set(files: FileFacts): void {
@@ -59,6 +65,11 @@ export class Outlook {
       if (!this.#options.isBusy()) await door.close();
     }
     if (this.facts !== null) this.facts = { ...this.facts, kernel };
+    // The hooks that the store has live are counted too, now that the kernel has written them.
+    if (this.facts !== null && !(kernel instanceof Error)) {
+      const folders = await hookFoldersLive(door, door.appHome);
+      this.facts = { ...this.facts, hooks: await hookCount(door.appHome, folders) };
+    }
     this.#options.onChange();
     this.#askAgain(kernel);
   }

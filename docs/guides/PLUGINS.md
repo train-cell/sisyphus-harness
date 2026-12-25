@@ -118,7 +118,8 @@ It ends with its answer: a timer that it leaves behind ends too. A program that 
 answer, whatever it had printed before. The input and the list of the files can have about 60 KiB together, and an answer 64 KiB.
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
-the hook, when its first argument is `hook`.
+the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the
+system; a command that names another file of the hook (`["./guard.sh"]`) is refused at approval, because a run could change that file.
 
 ## A hook that the store has live
 
@@ -128,7 +129,9 @@ as a hook in `hooks/` does. A new version is blocked until that yes: a blocked h
 them. A rollback (or an undo that brings back an earlier version) blocks the hook in the same way. `plugin off ID` puts the plugin away
 and takes the yes back, so `plugin on ID` brings the hook back as "off", and the owner says yes again before it runs.
 
-Not tested: a run that is open while its hook is put away, and the terminal's own list of hooks, which does not show the live ones yet.
+A yes that the owner has taken back is taken back for that hook only: a hook in `hooks/` with the name of a tool pack keeps its yes, and a hook
+part is put away by the `hook_id` in its `hook.json`. A run that is open keeps the version it began with, but the next hook call finds its yes
+gone, so the hook does not run for that call. The terminal counts the live hooks as the `hooks` command does.
 
 ## The tools of a tool pack
 

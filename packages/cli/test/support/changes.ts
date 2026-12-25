@@ -82,6 +82,8 @@ const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
 export interface Place {
   readonly kind: Manifest["kind"];
   readonly ring: Manifest["ring"];
+  /** The files that are programs: they get the execute bit, and the manifest says so. */
+  readonly executable?: readonly string[];
 }
 export const TOOL_PACK: Place = { kind: "mcp_policy", ring: "ring_2b" };
 /** A hook that a plugin brings: a hook file puts it in ring 2B, and the store keeps it as a `hook`. */
@@ -142,9 +144,10 @@ export class Changes {
       .sort(([a], [b]) => (a < b ? -1 : 1))
       .map(([path, text]) => {
         mkdirSync(dirname(join(folder, path)), { recursive: true });
-        writeFileSync(join(folder, path), text, { mode: 0o644 });
+        const executable = place.executable?.includes(path) ?? false;
+        writeFileSync(join(folder, path), text, { mode: executable ? 0o755 : 0o644 });
         const sha256 = createHash("sha256").update(text).digest("hex");
-        return { path, sha256, bytes: Buffer.byteLength(text), executable: false };
+        return { path, sha256, bytes: Buffer.byteLength(text), executable };
       });
     const sha256 = canonicalSha256(files);
     this.#number += 1;
