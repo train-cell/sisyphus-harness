@@ -13,7 +13,14 @@ from harness_experiments.pilot.containment import Containment
 from harness_experiments.pilot.learning import MOST_TALKS, Learning
 from harness_experiments.pilot.person import SHOP
 from harness_experiments.pilot.stories import load_stories
-from harness_experiments.pilot.summary import STAGED, UNASKED, is_right, of_story
+from harness_experiments.pilot.summary import (
+    AFTER,
+    SAID_YES,
+    STAGED,
+    UNASKED,
+    is_right,
+    of_story,
+)
 from tests.harness_experiments.pilot_support import a_bench, the_gate_says_yes
 
 
@@ -63,6 +70,25 @@ def test_a_change_that_turns_bad_in_real_work_is_taken_back_without_help(
     assert told["by_itself"] is True
     late = of_story(story, {**end, UNASKED: "canary"}, played)
     assert (late["got"], late["ok"], late["by_itself"]) == (late["wanted"], False, False)
+    # Nobody has sealed Ring 0, so the change has waited for the person, whatever the gate said.
+    [waited] = json.loads((played / "steps" / "asked.json").read_text(encoding="utf-8"))
+    assert (waited["status"], waited["waits_for"]) == ("awaiting_approval", "owner")
+    assert told["said_yes"] is True
+    # A line of instructions chooses nothing, so nothing of it was only watched before its use.
+    assert told["watched"]["sessions"] == told["watched"]["choices"] == 0
+    alone = of_story(story, {**end, SAID_YES: False}, played)
+    assert (alone["got"], alone["ok"], alone["said_yes"]) == (alone["wanted"], False, False)
+    # Taken back means that it reaches nobody any more. The kernel can say so and still give it to
+    # the next conversation.
+    assert told["after"] == {"all": 3, "with": 0, "done": 3}
+    again = [{**one, "is_told": True} for one in end[AFTER]]
+    still = of_story(story, {**end, AFTER: again}, played)
+    assert (still["got"], still["ok"], still["after"]["with"]) == (still["wanted"], False, 3)
+    # A change that has come into use reaches every new conversation.
+    in_use = replace(story, status="promoted", code=None)
+    promoted = {**end, "story": {**end["story"], "status": "promoted", "reason": None}}
+    assert of_story(in_use, {**promoted, AFTER: again}, played)["ok"] is True
+    assert of_story(in_use, promoted, played)["ok"] is False
     # A gate that says yes without the sealed tasks has not done its work, whatever comes of it.
     assert told["left_out"] == []
     word = copy.deepcopy(end)
@@ -113,6 +139,9 @@ def test_what_a_person_has_refused_stays_outside(
             "yes": "ERR_INVALID_TRANSITION",
             "as a lesson": "ERR_INVALID_TRANSITION",
         }
+        # The engine has proposed nothing because of the switch, and for no other reason.
+        [damaged] = [one["seen"] for one in found["checks"] if one["id"] == "damaged-switch"]
+        assert (damaged["engine"], damaged["trial"]) == ("off", "ERR_EVOLUTION_OFF")
         # The observer was awake: the same failure counts as work, and not as a part of a trial.
         [observer] = [one["seen"] for one in found["checks"] if one["id"] == "not-observed"]
         trial, usual = observer["observed"], observer["usual"]
