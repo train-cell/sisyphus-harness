@@ -60,7 +60,7 @@ def _text_only(purpose: str) -> dict[str, bytes]:
 
 @pytest.fixture
 def desk() -> Iterator[tuple[Lab, TimeLine]]:
-    with a_kernel_on_a_clock() as (lab, clock):
+    with a_kernel_on_a_clock(sealed=True) as (lab, clock):
         Work(lab).switch(HOMEOSTASIS, True)
         lab.automatic()
         install(lab, "tokenizer_template", MONTHLY)

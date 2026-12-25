@@ -4,6 +4,7 @@ brought back. The clock of these tests is moved by the test."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -14,11 +15,17 @@ from harness_memory.curator import Catalog, Curator, Review, Sources
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
-from tests.harness_memory.memory_support import Lab
+from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_memory.skill_support import made_skill, promoted, words_in
 
 START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
+
+
+@pytest.fixture
+def lab() -> Iterator[Lab]:
+    """The owner of this kernel can turn automatic changes on."""
+    yield from a_lab(sealed=True)
 
 
 def _use(skill: str, tokens: int) -> Json:
