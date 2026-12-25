@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { systemClock } from "@harness/runtime";
 import { afterAll, describe, expect, it } from "vitest";
-import { type Conformance, checkPlugin, loadSource } from "../src/index.ts";
+import { type Conformance, checkPlugin, loadSource, type Report } from "../src/index.ts";
 import { goodSkill } from "./support/fixtures.ts";
 import { removeFolders, shortScratch } from "./support/folder.ts";
 import { projectFolder } from "./support/kernel.ts";
@@ -91,11 +91,11 @@ describe("conformance kit", () => {
       expect(run.stderr).toBe("");
       expect(run.status).toBe(0);
       const report = JSON.parse(readFileSync(out, "utf8")) as {
-        receipt: { passed: boolean };
+        passed: boolean;
         negative_total: number;
         negative_refused: number;
       };
-      expect(report.receipt.passed).toBe(true);
+      expect(report.passed).toBe(true);
       expect(report.negative_total).toBe(10);
       expect(report.negative_refused).toBe(10);
       expect(JSON.parse(run.stdout)).toEqual(JSON.parse(readFileSync(out, "utf8")));
@@ -110,7 +110,21 @@ describe("conformance kit", () => {
     expect(run.stderr).not.toContain("APP_HOME");
   });
 
-  it("a folder that does not load exits 2 with the refusal's code, and makes nothing", () => {
+  it("a folder that nobody can read as a plugin has the one check that says why, and exits 1", () => {
+    const root = projectFolder();
+    writeFileSync(join(root, "SKILL.md"), "# Οδηγία\n");
+    const run = spawnSync(process.execPath, [CLI, "check", root], {
+      encoding: "utf8",
+      timeout: 60_000,
+    });
+    expect(run.status).toBe(1);
+    const report = JSON.parse(run.stdout) as Report;
+    expect(report.passed).toBe(false);
+    expect(report.checks).toHaveLength(1);
+    expect(report.checks[0]).toMatchObject({ id: "manifest", ok: false, code: "ERR_MANIFEST" });
+  });
+
+  it("a folder that is not there exits 2 and makes nothing", () => {
     const missing = join(projectFolder(), "missing");
     const run = spawnSync(process.execPath, [CLI, "check", missing], {
       encoding: "utf8",

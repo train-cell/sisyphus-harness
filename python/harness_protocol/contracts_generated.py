@@ -127,6 +127,7 @@ TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
     "Mac": _pd.TypeAdapter(eval_generated.Mac),
     "EvalReceipt": _pd.TypeAdapter(eval_generated.EvalReceipt),
     "GraderSelfTest": _pd.TypeAdapter(eval_generated.GraderSelfTest),
+    "ConformanceFailure": _pd.TypeAdapter(eval_generated.ConformanceFailure),
     "ConformanceReceipt": _pd.TypeAdapter(eval_generated.ConformanceReceipt),
     "CriticReceipt": _pd.TypeAdapter(eval_generated.CriticReceipt),
     "GateCheck": _pd.TypeAdapter(eval_generated.GateCheck),

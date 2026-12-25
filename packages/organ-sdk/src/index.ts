@@ -10,8 +10,9 @@ export {
 export { type Check, type CheckEnv, type Conformance, checkPlugin, MIN_NEGATIVE } from "./check.ts";
 export { OrganError, type OrganErrorCode } from "./errors.ts";
 export { type PluginFile, readFolder, sha256Of } from "./files.ts";
-export { type KernelClientLike, kernelRingOf } from "./kernel-ring.ts";
+export { type KernelClientLike, kernelKindOf, kernelRingOf } from "./kernel-ring.ts";
 export {
+  type ArtifactKind,
   KERNEL_KIND,
   KIND_FLOOR,
   ORGAN_KINDS,
@@ -39,12 +40,13 @@ export {
   scopeProblem,
   WHOLE_SCOPE,
 } from "./policy.ts";
-export { type ConformanceReceipt, receiptOf } from "./receipt.ts";
+export { type Report, reportOn, type Unreadable } from "./report.ts";
 export {
   checkDeclaredRing,
   contentRing,
   DATA_EXTENSIONS,
   effectiveRing,
+  HOOK_FILE,
   HOST_EXTENSIONS,
   isText,
   type RingFile,

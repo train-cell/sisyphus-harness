@@ -7,10 +7,10 @@
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { checkPlugin } from "./check.ts";
-import { OrganError } from "./errors.ts";
-import { loadSource, type Plugin } from "./plugin.ts";
-import { receiptOf } from "./receipt.ts";
+import { stopKernels } from "./kernel-home.ts";
+import { reportOn } from "./report.ts";
+
+const INTERRUPTED = 130;
 
 function flag(args: readonly string[], name: string): string | undefined {
   const at = args.indexOf(name);
@@ -23,40 +23,23 @@ async function main(args: readonly string[]): Promise<number> {
     process.stderr.write("usage: organ-sdk check <folder> [--out <file>]\n");
     return 2;
   }
-  let plugin: Plugin;
-  try {
-    plugin = loadSource(realpathSync(folder));
-  } catch (error) {
-    if (error instanceof OrganError) {
-      process.stderr.write(`organ-sdk: ${error.code}: ${error.message}\n`);
-      return 2;
-    }
-    throw error;
-  }
   const scratch = realpathSync(mkdtempSync(join(tmpdir(), "oc-")));
+  const remove = () => rmSync(scratch, { recursive: true, force: true });
+  process.once("SIGINT", () => {
+    void stopKernels().finally(() => {
+      remove();
+      process.exit(INTERRUPTED);
+    });
+  });
   try {
-    const conformance = await checkPlugin(plugin, { scratch });
-    const report = JSON.stringify(
-      {
-        receipt: receiptOf(conformance),
-        negative_declared: conformance.negative_declared,
-        negative_duplicates: conformance.negative_duplicates,
-        negative_trivial: conformance.negative_trivial,
-        negative_total: conformance.negative_total,
-        negative_refused: conformance.negative_refused,
-        positive_accepted: conformance.positive_accepted,
-        prompt_tokens: conformance.prompt_tokens,
-        checks: conformance.checks,
-      },
-      null,
-      2,
-    );
+    const report = await reportOn(realpathSync(folder), scratch);
+    const text = JSON.stringify(report, null, 2);
     const out = flag(args, "--out");
-    if (out !== undefined) writeFileSync(out, `${report}\n`, { mode: 0o600 });
-    process.stdout.write(`${report}\n`);
-    return conformance.passed ? 0 : 1;
+    if (out !== undefined) writeFileSync(out, `${text}\n`, { mode: 0o600 });
+    process.stdout.write(`${text}\n`);
+    return report.passed ? 0 : 1;
   } finally {
-    rmSync(scratch, { recursive: true, force: true });
+    remove();
   }
 }
 

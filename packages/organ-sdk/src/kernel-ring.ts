@@ -7,12 +7,21 @@ import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
-import { KERNEL_KIND, type OrganRing } from "./kinds.ts";
+import { type ArtifactKind, KERNEL_KIND, type OrganRing } from "./kinds.ts";
 import type { Plugin } from "./plugin.ts";
 import { toArtifactFile } from "./plugin.ts";
+import { HOOK_FILE } from "./ring.ts";
 
 /** Rings from the least strict to the most strict that a manifest may declare. */
 const DECLARABLE: readonly OrganRing[] = ["ring_2a", "ring_2b", "ring_1"];
+
+/** The kind under which the kernel stores a plugin. One that brings a hook is a hook, so that its command counts. */
+export function kernelKindOf(plugin: Plugin): ArtifactKind {
+  const bringsHook = plugin.files.some((file) => file.path.split("/").at(-1) === HOOK_FILE);
+  return bringsHook && plugin.manifest.kind === "skill_hook"
+    ? "hook"
+    : KERNEL_KIND[plugin.manifest.kind];
+}
 
 export type KernelClientLike = Pick<KernelClient, "call">;
 
@@ -38,7 +47,7 @@ export async function kernelRingOf(
     for (const [index, declared] of DECLARABLE.entries()) {
       const manifest: ContractTypes["ArtifactManifest"] = {
         artifact_id: `${name}-${index}`,
-        kind: KERNEL_KIND[plugin.manifest.kind],
+        kind: kernelKindOf(plugin),
         ring: declared,
         version: plugin.manifest.version,
         sha256: plugin.digest,

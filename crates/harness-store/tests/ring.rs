@@ -3,101 +3,76 @@
 
 mod common;
 
-use common::{Env, exec_part, manifest_for, part, write_candidate};
-use harness_protocol::contracts_generated::artifact_generated::{
-    ArtifactKind, ArtifactManifest, TrustRing,
-};
-use harness_store::{ErrorCode, effective_ring};
+use common::{Env, exec_part, part, write_candidate};
+use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
+use harness_store::ErrorCode;
+use serde_json::Value;
 
-fn with_files(kind: ArtifactKind, files: &[(&str, bool)]) -> ArtifactManifest {
-    let parts: Vec<common::Part<'_>> = files
-        .iter()
-        .map(|(path, executable)| {
-            if *executable {
-                exec_part(path, b"x")
-            } else {
-                part(path, b"x")
-            }
-        })
+/// The table that the kit for plugins has to pass too (`packages/organ-sdk/test/ring-table.test.ts`).
+const TABLE: &str = include_str!("../../../evals/contracts/rings.json");
+
+/// From the one that needs the least approval to the one that needs the most.
+const RINGS: [TrustRing; 3] = [TrustRing::Ring2a, TrustRing::Ring2b, TrustRing::Ring1];
+
+fn bytes_of(file: &Value) -> Vec<u8> {
+    if let Some(text) = file["text"].as_str() {
+        return text.as_bytes().to_vec();
+    }
+    let hex = file["hex"].as_str().unwrap();
+    let digits: Vec<u8> = hex
+        .bytes()
+        .map(|digit| u8::try_from((digit as char).to_digit(16).unwrap()).unwrap())
         .collect();
-    let files: Vec<_> = parts
-        .iter()
-        .map(
-            |p| harness_protocol::contracts_generated::artifact_generated::ArtifactFile {
-                path: harness_protocol::contracts_generated::rpc_generated::RelPath(
-                    p.path.to_string(),
-                ),
-                sha256: harness_protocol::contracts_generated::rpc_generated::Sha256(
-                    common::sha256_hex(p.bytes),
-                ),
-                bytes: 1,
-                executable: p.executable,
-            },
-        )
-        .collect();
-    manifest_for("ring-test", kind, TrustRing::Ring2a, None, &files)
+    digits.chunks(2).map(|two| two[0] * 16 + two[1]).collect()
 }
 
+/// The store takes a part with its ring and with every stricter one, and with no lower one.
 #[test]
-fn effective_ring_follows_what_the_files_can_do() {
-    let text_skill = with_files(ArtifactKind::Skill, &[("SKILL.md", false)]);
-    assert_eq!(
-        effective_ring(&text_skill, &[]),
-        TrustRing::Ring2a,
-        "text is 2A"
-    );
-
-    let executable = with_files(ArtifactKind::Skill, &[("SKILL.md", false), ("tool", true)]);
-    assert_eq!(
-        effective_ring(&executable, &[]),
-        TrustRing::Ring2b,
-        "an executable file is 2B"
-    );
-
-    let script = with_files(ArtifactKind::Skill, &[("setup.sh", false)]);
-    assert_eq!(
-        effective_ring(&script, &[]),
-        TrustRing::Ring2b,
-        "a script by its extension is 2B"
-    );
-
-    let renamed = with_files(ArtifactKind::Skill, &[("notes.txt", false)]);
-    assert_eq!(
-        effective_ring(&renamed, &[]),
-        TrustRing::Ring2a,
-        "without a shebang it is text"
-    );
-    assert_eq!(
-        effective_ring(&renamed, &["notes.txt".to_string()]),
-        TrustRing::Ring2b,
-        "a renamed script with a shebang keeps its ring"
-    );
-
-    let hook = with_files(ArtifactKind::Hook, &[("hook.md", false)]);
-    assert_eq!(
-        effective_ring(&hook, &[]),
-        TrustRing::Ring2b,
-        "a hook is a command: 2B"
-    );
-    let policy = with_files(ArtifactKind::McpPolicy, &[("policy.json", false)]);
-    assert_eq!(
-        effective_ring(&policy, &[]),
-        TrustRing::Ring2b,
-        "a permission is 2B"
-    );
-
-    let host = with_files(ArtifactKind::CoreCode, &[("lib.rs", false)]);
-    assert_eq!(
-        effective_ring(&host, &[]),
-        TrustRing::Ring1,
-        "host code is Ring 1"
-    );
-    let rust_in_skill = with_files(ArtifactKind::Skill, &[("helper.rs", false)]);
-    assert_eq!(
-        effective_ring(&rust_in_skill, &[]),
-        TrustRing::Ring1,
-        "new host code is Ring 1 wherever it sits"
-    );
+fn the_least_ring_of_every_part_of_the_table_is_the_one_that_stands_there() {
+    let env = Env::new();
+    let table: Value = serde_json::from_str(TABLE).unwrap();
+    let cases = table["cases"].as_array().unwrap();
+    assert!(cases.len() >= 37, "{} cases", cases.len());
+    for (number, case) in cases.iter().enumerate() {
+        let name = case["name"].as_str().unwrap();
+        let kind: ArtifactKind = serde_json::from_value(case["artifact_kind"].clone()).unwrap();
+        let least: TrustRing = serde_json::from_value(case["ring"].clone()).unwrap();
+        let files: Vec<(&str, Vec<u8>, bool)> = case["files"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|file| {
+                (
+                    file["path"].as_str().unwrap(),
+                    bytes_of(file),
+                    file["executable"] == true,
+                )
+            })
+            .collect();
+        let parts: Vec<_> = files
+            .iter()
+            .map(|(path, bytes, executable)| {
+                if *executable {
+                    exec_part(path, bytes)
+                } else {
+                    part(path, bytes)
+                }
+            })
+            .collect();
+        let first = RINGS.iter().position(|ring| *ring == least).unwrap();
+        for (at, ring) in RINGS.into_iter().enumerate() {
+            let id = format!("part-{number}-{at}");
+            let folder = env.scratch(&id);
+            let manifest = write_candidate(&folder, &id, kind, ring, None, &parts);
+            let staged = env.store().artifacts.stage(&folder, &manifest);
+            if at >= first {
+                assert_eq!(staged.expect(name), manifest.sha256.0, "{name} as {ring:?}");
+            } else {
+                let refused = staged.expect_err(name).code();
+                assert_eq!(refused, ErrorCode::RingTooLow, "{name} as {ring:?}");
+            }
+        }
+    }
 }
 
 #[test]
