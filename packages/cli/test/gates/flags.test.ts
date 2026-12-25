@@ -58,14 +58,6 @@ type Rows = readonly FeatureFlag[];
  */
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
-    "learning.corrections": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("corrections", MODEL, rows),
-    },
-    "learning.experience": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("experience", MODEL, rows),
-    },
     "record.screen": { sign: /\bRecordings\b/, read: screenMayBeRecorded },
     "voice.hear": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("hear") },
     "voice.speak": { sign: /@harness\/voice/, read: (rows) => new VoiceFlags(rows).isOn("speak") },
@@ -179,6 +171,8 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
+  ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
   [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
