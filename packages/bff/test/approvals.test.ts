@@ -44,6 +44,23 @@ const forge = (at: Lab, { approval_id }: Question) =>
   );
 
 describe("a question", () => {
+  it("stands after every one that was asked before it", async () => {
+    await lab.run("run-rows");
+    // The kernel leaves the last zeros of a time out, so as a text .12 comes after .127. It asks until that has happened.
+    const asked: Question[] = [];
+    const isTold = ([one, two]: Question[]) =>
+      one !== undefined && two !== undefined && one.expires_at_utc > two.expires_at_utc;
+    while (!isTold(asked.slice(-2)))
+      asked.push(await lab.question("run-rows", `git push origin ${asked.length}`));
+    const { questions } = await browser.read<OpenApprovals>("/approvals");
+    expect(questions.map(({ summary }) => summary)).toEqual(asked.map(({ summary }) => summary));
+    // They go away with their run, so that the tests after this one find only their own.
+    const { run } = await browser.read<RunView>("/runs/run-rows");
+    const body = { command_id: command(), expected_revision: run.lease_epoch, reason: "over" };
+    expect((await browser.post("/runs/run-rows/cancel", body)).status).toBe(200);
+    expect((await browser.read<OpenApprovals>("/approvals")).questions).toEqual([]);
+  });
+
   it("is shown with the exact action and without what only the kernel needs", async () => {
     await lab.run("run-asks");
     const asked = await lab.question("run-asks", "printf 'καλημέρα' > note.txt");
