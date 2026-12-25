@@ -41,7 +41,10 @@ const DEFAULT_GRACE_MS = 4_000;
 /** Tools that ask the kernel for nothing, because they can do nothing but call other tools through this same way. */
 const RIGHTLESS = new WeakSet<Tool>();
 
-/** Only for the two tools of this package that call others. It is not exported from the package. */
+/**
+ * For a tool that asks nothing of its own: the two tools of this package that call others, and a tool of a grown tool pack, whose every
+ * call the kernel judges itself (`trust.run_part`, D51). Such a tool may give no ask; any other tool that gives none is refused.
+ */
 export function withoutRights(tool: Tool): Tool {
   RIGHTLESS.add(tool);
   return tool;

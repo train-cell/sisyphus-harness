@@ -8,7 +8,7 @@ import { createHash } from "node:crypto";
 import { type PackTool, readTools } from "@harness/organ-sdk";
 import type { KernelClient, MethodResults } from "@harness/protocol";
 import type { Files, Values } from "@harness/runtime";
-import type { ActContext, Outcome, Tool } from "@harness/tools";
+import { type ActContext, type Outcome, type Tool, withoutRights } from "@harness/tools";
 import { codeOf, messageOf } from "../cause.ts";
 import type { Arm } from "./in-use.ts";
 
@@ -82,7 +82,7 @@ export function grownTools(given: GrownToolsGiven): Tool[] {
 
 function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
   const { system, run, used } = given;
-  return {
+  return withoutRights({
     name: nameOf(pack.artifact_id, tool.name),
     source: sourceOf(pack.artifact_id),
     toolClass: "shell",
@@ -90,14 +90,9 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
     description: tool.description,
     parameters: tool.input_schema,
     limits: { timeoutMs: WALL_MS + AROUND_MS },
-    // The kernel judges the request like one of a shell command. Its answer decides, and nothing here says yes.
-    asks: async () => [
-      {
-        permission: "process_exec",
-        tool_class: "shell",
-        command: { argv: [pack.artifact_id, tool.name] },
-      },
-    ],
+    // Nobody is asked for each call (D51): the kernel judges the call itself, in trust.run_part, by the run, its lease, the version,
+    // whether the part was put away, and its rights. A tool that gives no ask is only allowed here, by withoutRights.
+    asks: async () => [],
     prepare: async (values: Values) => ({
       summary: `${pack.artifact_id}: ${tool.name} ${JSON.stringify(values)}`,
       effects: [],
@@ -131,7 +126,7 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
         return { ok: true, text, value: answer.answer, effect: "none" };
       },
     }),
-  };
+  });
 }
 
 /** A source for the registry: `organ:` and the ID of the pack, with what a name may hold. */

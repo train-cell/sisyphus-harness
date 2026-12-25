@@ -106,6 +106,23 @@ describe("a grown tool asks the real kernel", () => {
     expect(notes).toEqual([]);
   });
 
+  it("asks nobody for each call: the tool has no question of its own, and the kernel judges the call (D51)", async () => {
+    const [sum] = grownTools({
+      system: shop.at.system,
+      run,
+      packs,
+      used: async () => {},
+      note: (t) => notes.push(t),
+    });
+    if (sum === undefined) throw new Error("the template has no sum");
+    const context = {
+      contract: contractOf(),
+      reader: "model" as const,
+      signal: new AbortController().signal,
+    };
+    expect(await sum.asks({ numbers: [1, 2, 3] }, context)).toEqual([]);
+  });
+
   it("is refused by the kernel while the pack is not live, and the refusal reaches the model as a failed call", async () => {
     const [sum] = grownTools({
       system: shop.at.system,

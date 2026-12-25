@@ -44,6 +44,7 @@ export type { Answer, Approver, PermissionAnswer, Question } from "./run/approve
 export { type Decision, type Judges, mayHappen, mayStartOutside } from "./run/ask.ts";
 export type { HookDecision, HookInput, ToolHooks } from "./run/hooks.ts";
 export type { InsideLimits, RunRecord } from "./run/inside.ts";
+export { withoutRights } from "./run/pipeline.ts";
 export { byForm, type Redact } from "./run/redact.ts";
 export { RunTools, type RunToolsOptions } from "./run/run-tools.ts";
 export {
