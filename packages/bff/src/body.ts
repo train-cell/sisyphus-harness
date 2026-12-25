@@ -81,6 +81,7 @@ function nextPiece(
 ): Promise<Piece> {
   return new Promise((done, fail) => {
     const stop = () => {
+      // intentionally ignored: the body is refused already, and a reader that cannot be cancelled is closed by its stream
       reader.cancel().catch(() => undefined);
       fail(new ApiError(429, "ERR_TOO_SLOW", "the body came too slowly. Send it again", "safe"));
     };

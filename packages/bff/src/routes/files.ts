@@ -63,6 +63,7 @@ async function placeIn(root: string, given: string): Promise<Place | null> {
 
 /** The bytes of a file of the project, or null when there is none. A folder, or a file too large, is refused. */
 async function bytesOf(absolute: string): Promise<Buffer | null> {
+  // intentionally ignored: a file that cannot be looked at is not found, and no reason of the disk is said
   const status = await stat(absolute).catch(() => null);
   if (status === null) return null;
   if (!status.isFile()) throw new ApiError(400, "ERR_PATH_KIND", "the path is not a file");
