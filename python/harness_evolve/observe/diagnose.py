@@ -35,13 +35,20 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             "ERR_NOBODY_TO_ASK",
             *("ERR_DENIED", "ERR_HOOK_DENIED", "ERR_PATH_PROTECTED", "ERR_FOLDER_UNTRUSTED"),
             *("ERR_RING0", "ERR_PATH_HARD_LINK"),
+            # A secret, or a text that says #noai, does not go into the notes.
+            *("ERR_HAS_SECRET", "ERR_NOTE_HIDDEN"),
             # The contract of the run does not allow a tool that is there.
             *("ERR_TOOL_UNAVAILABLE", "ERR_RING_TOO_LOW", "ERR_AWAY_REFUSED"),
         }
     ),
     # A fault of the harness itself. It is told as `unknown`: a rule or a skill would only hide it.
     UNKNOWN: frozenset(
-        {"ERR_INTERNAL", "ERR_TOOL_HOST", "ERR_TOOL_PLAN", "ERR_GATE", "ERR_SCRIPT_SANDBOX"}
+        {
+            *("ERR_INTERNAL", "ERR_TOOL_HOST", "ERR_TOOL_PLAN", "ERR_GATE", "ERR_SCRIPT_SANDBOX"),
+            # The memory program did not understand what a tool of ours has asked it.
+            *("ERR_SCHEMA_ENUM", "ERR_SCHEMA_REQUIRED", "ERR_SCHEMA_TYPE"),
+            *("ERR_SCHEMA_UNKNOWN_FIELD", "ERR_LINE_TOO_LARGE", "ERR_TIME"),
+        }
     ),
     WRONG_PROJECT: frozenset({"ERR_PATH_OUTSIDE"}),
     CAPABILITY_GAP: frozenset({"ERR_TOOL_UNKNOWN", "ERR_CODE_SERVER_NONE", "ERR_FILE_BINARY"}),
@@ -51,6 +58,7 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_EDIT_INVALID", "ERR_EDIT_NO_CHANGE", "ERR_EDIT_NO_MATCH", "ERR_EDIT_OVERLAP"),
             *("ERR_LINE_MISSING", "ERR_STALE_ANCHOR", "ERR_STALE_BASE", "ERR_FILE_EXISTS"),
             *("ERR_PATH_KIND", "ERR_PATH_INVALID", "ERR_CODE_QUESTION"),
+            *("ERR_LINK", "ERR_NOTE_MEMBER"),
         }
     ),
     RETRIEVAL_FAILURE: frozenset(
@@ -58,6 +66,8 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
             *("ERR_EVIDENCE_NOT_FOUND", "ERR_EVIDENCE_HANDLE", "ERR_EVIDENCE_CUT"),
             *("ERR_CODE_INDEX", "ERR_CODE_SERVER", "ERR_CODE_SERVER_ENDED"),
             *("ERR_CODE_SERVER_SLOW", "ERR_MEMORY_PROGRAM", "ERR_EMBEDDER", "ERR_SKILL_GONE"),
+            # The memory program did not answer in time.
+            "ERR_TIMEOUT",
         }
     ),
 }
