@@ -122,6 +122,34 @@ describe("plugins in a kernel that runs", () => {
   );
 
   it(
+    "a right that is withdrawn does not come back with a new version, but only when it is given back",
+    async () => {
+      const plugins = shelf();
+      plugins.load(loadSource(plugin("0.1.0", [EXEC, WRITE])));
+      await plugins.withdraw(ID, "fs_write");
+      plugins.load(loadSource(plugin("0.2.0", [EXEC, WRITE])));
+      const without = plugins.session();
+      expect(said(await without.call(ID, {}, LONG))).toBe("0.2.0");
+      expect(said(await without.call(ID, { stay: "pid.txt" }, LONG))).toBe("ERR_ACCESS_DENIED");
+      // Taking it off the shelf and putting it there again is no way around it either.
+      plugins.unload(ID);
+      plugins.load(loadSource(plugin("0.3.0", [EXEC, WRITE])));
+      const later = plugins.session();
+      expect(said(await later.call(ID, { stay: "pid.txt" }, LONG))).toBe("ERR_ACCESS_DENIED");
+
+      plugins.giveBack(ID, "fs_write");
+      const again = plugins.session();
+      const going = codeOf(again.call(ID, { stay: "pid.txt" }, FOREVER));
+      expect(await pidIn(join(again.folderOf(ID), "pid.txt"))).toBeGreaterThan(0);
+      // A session that began without the right goes on without it.
+      expect(said(await later.call(ID, { stay: "pid.txt" }, LONG))).toBe("ERR_ACCESS_DENIED");
+      for (const one of [without, later, again]) await one.close();
+      expect(await going).toBe("ERR_SESSION_CLOSED");
+    },
+    WAIT,
+  );
+
+  it(
     "a session that closes ends what it runs, and takes nothing from another one",
     async () => {
       const plugins = shelf();

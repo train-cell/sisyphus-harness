@@ -21,6 +21,8 @@ export interface ShelfOptions {
 export class PluginShelf {
   readonly #options: ShelfOptions;
   readonly #loaded = new Map<string, Plugin>();
+  /** The rights that were withdrawn, by plugin. A new version does not bring them back. */
+  readonly #withdrawn = new Map<string, ReadonlySet<PermissionName>>();
   readonly #sessions = new Set<PluginSession>();
 
   constructor(options: ShelfOptions) {
@@ -38,23 +40,32 @@ export class PluginShelf {
   }
 
   session(): PluginSession {
-    const session = new PluginSession(this.#options, this.#loaded, () =>
-      this.#sessions.delete(session),
+    const loaded = [...this.#loaded].map(([id, plugin]) =>
+      without(plugin, this.#withdrawn.get(id) ?? new Set()),
     );
+    const session = new PluginSession(this.#options, loaded, () => this.#sessions.delete(session));
     this.#sessions.add(session);
     return session;
   }
 
-  /** Takes a right away from a plugin, on the shelf and in every session. Waits until the programs that had it have ended. */
+  /**
+   * Takes a right away from a plugin in every session, and in every version of it that is loaded later. Waits until the programs that
+   * had it have ended.
+   */
   async withdraw(organId: string, right: PermissionName): Promise<void> {
-    const plugin = this.#loaded.get(organId);
-    if (plugin !== undefined) this.#loaded.set(organId, without(plugin, right));
+    this.#withdrawn.set(organId, new Set([...(this.#withdrawn.get(organId) ?? []), right]));
     await Promise.all([...this.#sessions].map((session) => session.withdraw(organId, right)));
+  }
+
+  /** Ends a withdrawal. Sessions that begin from now on have the right again, when the plugin declares it. */
+  giveBack(organId: string, right: PermissionName): void {
+    const left = [...(this.#withdrawn.get(organId) ?? [])].filter((one) => one !== right);
+    this.#withdrawn.set(organId, new Set(left));
   }
 }
 
-function without(plugin: Plugin, right: PermissionName): Plugin {
-  const permissions = plugin.manifest.permissions.filter((one) => one.permission !== right);
+function without(plugin: Plugin, rights: ReadonlySet<PermissionName>): Plugin {
+  const permissions = plugin.manifest.permissions.filter((one) => !rights.has(one.permission));
   return { ...plugin, manifest: { ...plugin.manifest, permissions } };
 }
 
@@ -69,11 +80,12 @@ export class PluginSession {
   readonly #onClose: () => void;
   readonly #going = new Set<Promise<unknown>>();
 
-  constructor(options: ShelfOptions, loaded: ReadonlyMap<string, Plugin>, onClose: () => void) {
+  constructor(options: ShelfOptions, loaded: readonly Plugin[], onClose: () => void) {
     this.#options = options;
     this.#onClose = onClose;
     count += 1;
-    for (const [id, plugin] of loaded) {
+    for (const plugin of loaded) {
+      const id = plugin.manifest.organ_id;
       // The bytes that were read are the ones that run, whatever has happened to the folder since.
       const folder = join(options.place, `${process.pid}-${count}`, id);
       layOut(plugin, folder);
@@ -128,8 +140,10 @@ export class PluginSession {
   async withdraw(organId: string, right: PermissionName): Promise<void> {
     const plugin = this.#plugins.get(organId);
     if (plugin === undefined) return;
-    this.#plugins.set(organId, without(plugin, right));
-    await (await this.#runs.get(organId))?.withdraw(right);
+    this.#plugins.set(organId, without(plugin, new Set([right])));
+    // intentionally ignored: a run that could not be opened has started nothing, and the call that wanted it has heard why.
+    const run = await this.#runs.get(organId)?.catch(() => undefined);
+    await run?.withdraw(right);
   }
 
   /** Ends what this session runs, and waits for it. */
