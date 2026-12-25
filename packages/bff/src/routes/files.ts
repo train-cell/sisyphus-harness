@@ -7,6 +7,7 @@ import { ApiError, badRequest, notFound } from "../errors.ts";
 import { read, runFor } from "../kernel.ts";
 import { allows, type Session } from "../sessions.ts";
 import type { BlobPart, DiffView, Run } from "../wire.ts";
+import { systemOf } from "./sessions.ts";
 import { type App, answer, type Request, route, type Server } from "./web.ts";
 
 /** The most that the kernel gives at once. */
@@ -126,11 +127,15 @@ export function fileRoutes(app: App, server: Server): void {
         return refuseBinary();
       }
     } else return refuseBinary();
+    // Every text that leaves the server has the stored secret values replaced by the kernel's redactor, as the other rows do. The digest
+    // stays the one of the real bytes, so the page can check the file it has.
+    const clean = await read(systemOf(server), (kernel) => kernel.call("trust.redact", { text }));
     return answer(c, {
       path: place.relative,
-      text,
+      text: clean.text,
       sha256: createHash("sha256").update(bytes).digest("hex"),
       line_end: text.includes("\r\n") ? "\r\n" : text.includes("\n") ? "\n" : null,
+      redacted: clean.text !== text,
     });
   });
 
