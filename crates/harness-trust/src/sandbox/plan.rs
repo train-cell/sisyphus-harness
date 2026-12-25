@@ -329,6 +329,7 @@ impl Plan {
             areas.cloned().collect(),
             plan.results.clone(),
             &plan.unwritable,
+            &brought(&plan.ring0),
         )?;
         plan.pins = kept.pins()?;
         plan.protected.extend(kept.git());
@@ -401,6 +402,18 @@ impl Plan {
     pub(super) fn opened(&self) -> impl Iterator<Item = &PathBuf> {
         self.project.iter().chain(&self.tools).chain(&self.writable)
     }
+}
+
+/// The patterns of Ring 0 that name one file in a folder that need not be there: `bin/harness-kernel`. In another folder that file is free,
+/// and with this one it gets its place. A name that is closed at any depth, or a folder that is closed as a whole, comes nowhere.
+fn brought(ring0: &[String]) -> Vec<Pattern> {
+    let is_one_file = |pattern: &&String| {
+        pattern.contains('/') && !pattern.starts_with("**/") && !pattern.ends_with("/**")
+    };
+    let files = ring0.iter().filter(is_one_file);
+    files
+        .map(|pattern| (anywhere(pattern), Vec::new()))
+        .collect()
 }
 
 /// A pattern of Ring 0 in a form that finds it at any depth: the top of a checkout can lie deeper than the project.

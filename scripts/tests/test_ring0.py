@@ -1,6 +1,7 @@
 """Sealing needs a person; the seal notices every change; the hook protects sealed files."""
 
 import os
+import re
 import shutil
 import subprocess
 from pathlib import Path
@@ -94,6 +95,9 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         (".venv/lib/python3.12/site-packages/zz.pth", True),
         (".cache/target/debug/harness-kernel", True),
         (".cache/target/release/Harness-Kernel", True),
+        ("bin/harness-kernel", True),
+        ("target/release/harness-kernel", True),
+        (".cache/own-target/debug/harness-kernel", False),
         (".cache/target/debug/harness-code", False),
         (".cache/target/debug/deps/a.o", False),
         # The kit that the kernel starts, with what it loads.
@@ -115,6 +119,13 @@ def test_every_ring0_folder_of_the_plan_is_listed() -> None:
         assert ring0.is_ring0(f"crates/harness-{folder}/src/lib.rs", rules)
     for name in ("schemas/a.json", "python/harness_eval/a.py", ".githooks/pre-commit"):
         assert ring0.is_ring0(name, rules)
+
+
+def test_each_place_where_the_program_finds_a_kernel_is_protected() -> None:
+    text = (REPO / "packages/cli/src/kernel.ts").read_text(encoding="utf-8")
+    places = re.findall(r'"([^"]*harness-kernel)"', text)
+    assert len(places) >= 4
+    assert [name for name in places if not ring0.is_ring0(name, ring0.patterns(REPO))] == []
 
 
 def test_a_link_inside_ring0_is_refused(sandbox_repo: Path) -> None:

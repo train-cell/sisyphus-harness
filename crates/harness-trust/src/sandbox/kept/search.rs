@@ -1,7 +1,7 @@
 //! Walks through a project and finds every name that only a person may put there: what the patterns name, and git data, which names
 //! programs that git starts when somebody only looks.
 
-use super::super::pattern::{is_closed, ways, with_folder};
+use super::super::pattern::{folders_of, is_closed, ways, with_folder};
 use crate::rules::Pattern;
 use crate::text::{Star, fold, glob_matches};
 use nix::unistd::getuid;
@@ -155,6 +155,17 @@ impl Search {
             ways: ways(patterns).into_iter().map(with_last).collect(),
             left_out: left_out.unwrap_or_default().into_iter().collect(),
         }
+    }
+
+    /// Looks for these files too. Every folder on the way counts, also one with a `*` in its name: a link there shows them.
+    pub(super) fn and_brought(mut self, patterns: &[Pattern]) -> Self {
+        for pattern in patterns {
+            self.files.push((Last::of(&pattern.0), pattern.clone()));
+            for folder in folders_of(&pattern.0) {
+                self.ways.push((Last::of(&folder), (folder, Vec::new())));
+            }
+        }
+        self
     }
 
     /// True for a file or a whole folder that a pattern names.

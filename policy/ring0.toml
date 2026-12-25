@@ -27,6 +27,10 @@ paths = [
   # The rest of the build folder is free, so that a run can build.
   ".venv/**",
   ".cache/target/*/harness-kernel",
+  # The program of the person takes its kernel from these places too, the first one that is there
+  # (`packages/cli/src/kernel.ts`). In a checkout nobody has them, so whoever puts one there is started.
+  "bin/harness-kernel",
+  "target/*/harness-kernel",
   # The kit for plugins (decisions D50 and D55). The kernel starts it with all rights of the person, and
   # its report says whether a grown part may go live. It loads nothing that is not on this list.
   "packages/organ-sdk/**",

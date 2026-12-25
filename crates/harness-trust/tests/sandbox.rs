@@ -1272,6 +1272,62 @@ fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
     assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
 }
 
+/// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
+/// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
+#[test]
+fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
+    for (line, kernel) in [
+        ("mkdir bin && cp mine/harness-kernel bin/", "bin"),
+        (
+            "mkdir -p target/release && cp mine/harness-kernel target/release/",
+            "target/release",
+        ),
+        ("mv mine bin", "bin"),
+        ("ln -s mine bin", "bin"),
+        (
+            "mkdir x && mv mine x/release && mv x target",
+            "target/release",
+        ),
+        (
+            "mkdir x && mv mine x/release && ln -s x target",
+            "target/release",
+        ),
+        (
+            "mkdir target && ln -s ../mine target/release",
+            "target/release",
+        ),
+        ("mv mine .cache/target/release", ".cache/target/release"),
+        (
+            "ln -s ../../mine .cache/target/release",
+            ".cache/target/release",
+        ),
+    ] {
+        let place = place();
+        let at = |name: &str| place.project.join(name);
+        for folder in ["policy", ".cache/target/debug", "mine"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        for file in [
+            "policy/ring0.toml",
+            ".cache/target/debug/harness-kernel",
+            "mine/harness-kernel",
+        ] {
+            fs::write(at(file), "planted").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", line]), &Stop::default());
+        let is_told = match &ended {
+            Ok(done) => done.end != End::Exited(0),
+            Err(error) => error.code() == Code::PathProtected,
+        };
+        assert!(is_told, "{line}: {ended:?}");
+        assert!(!at(kernel).join("harness-kernel").exists(), "{line}");
+        let whole = "mkdir -p .cache/target/other/build .cache/own-target/debug && echo a > .cache/own-target/debug/harness-kernel";
+        assert_eq!(place.shell(whole).end, End::Exited(0), "after {line}");
+    }
+}
+
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.
 #[test]
 fn everyday_tools_work_inside() {
