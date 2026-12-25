@@ -4,6 +4,7 @@
  * the owner says yes in the same chat, once, to that answer. An unclear time is a question, never a guess. A saved reminder is a cron job whose
  * blueprint is a text that is sent as it is (no model runs); its messages go through the outbox like every cron message (`ALERT_TARGET`).
  */
+import { createHash } from "node:crypto";
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import {
   BLUEPRINT_FORMAT,
@@ -144,10 +145,22 @@ export class ReminderBook {
     return found;
   }
 
+  /** A saved job is written once: a yes that is said again after a crash finds its job here, and gives it back without a second line. */
   remember(entry: SavedReminder): void {
+    if (this.#book.saved.some((item) => item.job_id === entry.job_id)) return;
     this.#write({ ...this.#book, saved: [...this.#book.saved, entry] });
   }
 }
+
+/**
+ * The command ID of the save of one offer: the chat, the moment of the offer and what was offered. The same yes, said again, has the same ID,
+ * so the kernel gives back the job that the first yes saved; two offers with other content never share an ID.
+ */
+export const saveCommandOf = (chatId: string, waiting: PendingReminder): string =>
+  `reminder-${createHash("sha256")
+    .update(`${chatId} ${waiting.offered_ms} ${JSON.stringify(waiting.proposal)}`)
+    .digest("hex")
+    .slice(0, 32)}`;
 
 /** What the owner asked, read from a message: a reminder, a list, a stop, or a yes. Undefined for any other text. */
 export type ReminderAsk =
@@ -217,7 +230,7 @@ export async function reminderAnswer(
         return say("reminder_expired", language);
       }
       try {
-        const job = await service.save(waiting.proposal);
+        const job = await service.save(waiting.proposal, saveCommandOf(chatId, waiting));
         book.remember({
           job_id: job.job_id,
           name: job.name,

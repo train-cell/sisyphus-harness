@@ -137,8 +137,11 @@ export class CronService {
     };
   }
 
-  /** The yes of a person to what `propose` showed. When its first moment is not the next one any more, it has to be shown again. */
-  async save(proposal: Proposal): Promise<Job> {
+  /**
+   * The yes of a person to what `propose` showed. When its first moment is not the next one any more, it has to be shown again.
+   * `commandId` makes a second save of the same yes give back the job of the first one: the kernel repeats a command that has its ID.
+   */
+  async save(proposal: Proposal, commandId?: string): Promise<Job> {
     this.#refuseJobs();
     let again: Proposal | undefined;
     try {
@@ -159,6 +162,7 @@ export class CronService {
       project_id: CRON_PROJECT,
       retention_class: "permanent",
       data_hex: Buffer.from(blueprintText(does)).toString("hex"),
+      ...(commandId === undefined ? {} : { command_id: `${commandId}-blueprint` }),
     });
     const job = await this.#call("cron.register", {
       ...rest,
@@ -167,6 +171,7 @@ export class CronService {
       origin_kind: "human",
       blueprint_sha256: blueprint.sha256,
       next_run_utc: this.#nextOf(trigger, timezone),
+      ...(commandId === undefined ? {} : { command_id: commandId }),
     });
     this.#onChange();
     return job;

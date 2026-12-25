@@ -4,6 +4,8 @@
  * message that a fired reminder sends goes through the real alerts pass of the channel. The clock is simulated and shared by the channel and
  * the scheduler of cron, so a test can sleep and restart the channel.
  */
+import { readFileSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
@@ -123,6 +125,15 @@ async function jobs(): Promise<JobRow[]> {
   return page.items;
 }
 
+/** True when the book of reminders has no waiting answer, and holds the answer of the given message key. */
+function settledAfter(file: string, key: string): boolean {
+  const book = JSON.parse(readFileSync(file, "utf8")) as {
+    pending: unknown[];
+    answered: Array<{ key: string }>;
+  };
+  return book.pending.length === 0 && book.answered.some((item) => item.key === key);
+}
+
 /** How many times a phrase is in the replies the channel sent. */
 const mentions = (word: string): number => reply().split(word).length - 1;
 
@@ -194,6 +205,25 @@ describe("a reminder asked in the owner's chat", () => {
     });
     await say("ναι", CORE_ANSWER);
     expect(await jobs()).toHaveLength(1);
+  });
+
+  it("a yes that comes again after a crash keeps one job, and the owner reads no error", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    const file = join(shop.at.home, "gateways", "whatsapp", "reminders.json");
+    // The file as it is while the answer waits for the yes.
+    const waiting = readFileSync(file, "utf8");
+    await say("ναι", "Κρατήθηκε");
+    expect(await jobs()).toHaveLength(1);
+    // The crash: the job is saved, but the file still holds the waiting answer, and the channel had not yet taken it away.
+    await stop();
+    writeFileSync(file, waiting);
+    await start();
+    // The channel gets the same yes again. It takes the waiting answer away, and records the answer of that message.
+    await expect.poll(() => settledAfter(file, "15555550100|WA-2"), { timeout: 8_000 }).toBe(true);
+    expect(notes).toEqual([]);
+    expect(await jobs()).toHaveLength(1);
+    expect(reply()).not.toContain("δεν κρατήθηκε");
   });
 
   it("a yes of another person does not keep the reminder of the owner", async () => {
