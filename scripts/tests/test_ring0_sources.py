@@ -1,23 +1,23 @@
 """Ring 0 is also what its programs are built from (plan §6.1: "everything these need to build").
 These tests follow the build itself, so a new crate or a new text inside of the kernel cannot be
-forgotten in `policy/ring0.toml`."""
+forgotten in `policy/ring0.toml`. The kernel tells the same about itself: the list that cargo writes
+beside it is held by `crates/harness-kernel/tests/trust_judge.rs`."""
 
 import ast
 import json
-import re
+import os
 import subprocess
+import sys
 from pathlib import Path
 
+import pytest
 from harness_dev import ring0
+from harness_dev.repo import tracked_and_new_files
+from harness_eval.gate.tasks import OPEN_SUITES
+from tests.ring0_walk import module_files, python_names, rust_names, rust_reads
 
 REPO = Path(__file__).resolve().parents[2]
 CRATES = ("protocol", "ledger", "store", "trust", "guards", "kernel")
-# `include_str!("x")`, `include_bytes!("x")`, `include!("x")` and `#[path = "x"]`.
-TAKES_IN = re.compile(r'\binclude(?:_str|_bytes)?!\(\s*"([^"]+)"|#\[path\s*=\s*"([^"]+)"\s*\]')
-# The same without a fixed name. Nobody could follow it.
-TAKES_ANY = re.compile(r"\binclude(?:_str|_bytes)?!\s*[({\[]|#\[path\b")
-# What a test reads while it runs: a path that begins at the folder of its crate.
-READS = re.compile(r'"/?(\.\./\.\./[^"]+)"')
 # Only tests take these in, and no change of them makes a test say yes to something that is wrong.
 # A new line here says that somebody has looked at it.
 ONLY_TESTS = {
@@ -39,12 +39,45 @@ ONLY_TESTS = {
         )
     ),
 }
+# These tests of the crates go on from a folder that holds more than Ring 0, or with a name that no
+# text can tell. What each of them reads there:
+LOOKED_AT = {
+    # The folder of the checkout, to compare it with its seal. That reads the files of Ring 0.
+    "crates/harness-guards/tests/autopromote.rs",
+    # `defaults/skills` and `defaults/policies`, which come with the program. They are Ring 2A.
+    "crates/harness-kernel/src/built_in.rs",
+    # The judges, the schemas and the Python that belongs to them.
+    "crates/harness-kernel/tests/ability_exam.rs",
+    # The kit for plugins and its packages.
+    "crates/harness-kernel/tests/common/installed.rs",
+    # Its own list of places where a kernel is killed: each one names a test of a crate.
+    "crates/harness-kernel/tests/kill.rs",
+    # The two templates above.
+    "crates/harness-kernel/tests/run_part.rs",
+    # It asks for the ring of a path and reads nothing there.
+    "crates/harness-kernel/tests/trust_judge.rs",
+}
+# The judges take these in, and none of them brings code that is not Ring 0.
+KNOWN_LOADERS = {
+    # It starts the judges so that nothing beside them is found. That is what it is for.
+    "python/harness_eval/alone.py: runpy.run_module",
+    "python/harness_eval/alone.py: sys.meta_path",
+    "python/harness_eval/alone.py: sys.path",
+    # It only reads where the libraries are, to say which ones an arm had.
+    "python/harness_eval/arena/installation.py: sys.path",
+    # The check of a task, in the sandbox of the grader.
+    "python/harness_eval/graders/cases.py: exec",
+}
 
 
 def free(names: set[str]) -> list[str]:
     """What a run may write."""
     rules = ring0.patterns(REPO)
     return sorted(name for name in names if not ring0.is_ring0(name, rules))
+
+
+def below(place: Path) -> str:
+    return place.relative_to(REPO).as_posix()
 
 
 def crates_of_the_kernel() -> dict[str, Path]:
@@ -73,62 +106,241 @@ def crates_of_the_kernel() -> dict[str, Path]:
 
 
 def test_every_crate_that_the_kernel_is_built_from_is_ring0() -> None:
+    """Each file of it: the manifest names other sources, and a table is read without a word in the
+    code. The program of the build does not have to be there today."""
     crates = crates_of_the_kernel()
     assert "harness-tokenizer" in crates
-    places = {f"{folder.relative_to(REPO)}/src/lib.rs" for folder in crates.values()}
-    places |= {f"{folder.relative_to(REPO)}/build.rs" for folder in crates.values()}
-    assert free(places) == []
+    folders = [f"{below(folder)}/" for folder in crates.values()]
+    files = {name for name in tracked_and_new_files(REPO) if name.startswith(tuple(folders))}
+    assert {f"{folder}Cargo.toml" for folder in folders} <= files
+    assert free(files | {f"{folder}build.rs" for folder in folders}) == []
 
 
 def test_every_file_that_is_compiled_into_the_kernel_or_judges_it_is_ring0() -> None:
     taken: set[str] = set()
+    unknown: list[str] = []
+    looks: set[str] = set()
     for folder in crates_of_the_kernel().values():
         for source in sorted(folder.rglob("*.rs")):
+            # A link would be read here and in the build, and its real file could be free.
+            assert not source.is_symlink(), source
             text = source.read_text(encoding="utf-8")
-            names = [one or other for one, other in TAKES_IN.findall(text)]
-            assert len(names) == len(TAKES_ANY.findall(text)), f"{source}: a name that is not fixed"
+            names, open_ones = rust_names(text)
+            unknown += [f"{below(source)}: {one}" for one in open_ones]
             for name in names:
                 place = (source.parent / name).resolve()
                 assert place.is_file(), f"{source}: {name}"
-                taken.add(place.relative_to(REPO).as_posix())
-            for name in READS.findall(text):
+                taken.add(below(place))
+            names, open_ones = rust_reads(text)
+            looks |= {below(source) for _ in open_ones}
+            for name in names:
                 place = (folder / name).resolve()
-                if place.exists() and place.is_relative_to(REPO):
-                    taken.add(place.relative_to(REPO).as_posix())
+                if place in {REPO, REPO / "crates"}:
+                    looks.add(below(source))
+                elif place.exists() and place.is_relative_to(REPO):
+                    taken.add(below(place))
+    assert unknown == []
+    assert looks == LOOKED_AT
     assert "defaults/permissions/default.toml" in taken
     assert free(taken - ONLY_TESTS) == []
     # An exception that nobody needs any more goes.
     assert free(taken & ONLY_TESTS) == sorted(ONLY_TESTS)
 
 
+@pytest.mark.parametrize(
+    ("line", "names", "unknown"),
+    [
+        ('const A: &str = include_str!("../a.txt");', ["../a.txt"], 0),
+        ('include_bytes!(\n    "../a.txt",\n)', ["../a.txt"], 0),
+        ('std::include!("a.in");', ["a.in"], 0),
+        ('#[path = "b.rs"]\nmod a;', ["b.rs"], 0),
+        ('include_str!(concat!("../", "a.txt"))', [], 1),
+        ('include_str!(concat!(env!("CARGO_MANIFEST_DIR"), "/a"))', [], 1),
+        ('include_str!(env!("PLACE"))', [], 1),
+        ('include_str! { "a.txt" }', [], 1),
+        ('include_str!(r"a.txt")', [], 1),
+        (r'include_str!("\x61.txt")', [], 1),
+        ("macro_rules! take { ($at:expr) => { include_str!($at) }; }", [], 1),
+        ("use std::include_str as text;", [], 1),
+        ("macro_rules! part { ($at:literal) => { #[path = $at] mod a; }; }", [], 1),
+        ('#[cfg_attr(unix, path = "b.rs")]\nmod a;', [], 1),
+        ('#[ path="b.rs" ]\nmod a;', [], 1),
+        ('fn include(path: &str) {}\nlet path = "b.rs";', [], 0),
+    ],
+)
+def test_the_walk_finds_what_a_rust_source_takes_in_or_says_that_it_cannot(
+    line: str, names: list[str], unknown: int
+) -> None:
+    found, open_ones = rust_names(line)
+    assert (found, len(open_ones)) == (names, unknown)
+
+
+@pytest.mark.parametrize(
+    ("line", "names", "unknown"),
+    [
+        ('Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/a.md")', "../../docs/a.md", 0),
+        ('concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/a.md")', "../../docs/a.md", 0),
+        ('format!("{}/../../docs/{name}.md", here())', "../../docs/", 0),
+        ('Path::new(env!("CARGO_MANIFEST_DIR"))\n    .join("../..")', "../..", 0),
+        ('Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(file)', "..", 0),
+        ('let own = Path::new(env!("CARGO_MANIFEST_DIR"));', ".", 0),
+        ('Path::new(env!("CARGO_MANIFEST_DIR")).ancestors().nth(2)', None, 1),
+        ('Path::new(env!("CARGO_MANIFEST_DIR")).join(folder)', None, 1),
+    ],
+)
+def test_the_walk_finds_what_a_rust_test_reads_or_says_that_it_cannot(
+    line: str, names: str | None, unknown: int
+) -> None:
+    found, open_ones = rust_reads(line)
+    assert (set(found), len(open_ones)) == ({names} - {None}, unknown)
+
+
 def test_the_judge_and_the_maker_of_unseen_tasks_load_nothing_else_of_ours() -> None:
     """The program that judges, the one that makes the private and the sealed tasks, and the
     scripts of the seal and the landing."""
-    ours = {path.name for path in (REPO / "python").iterdir() if path.name.startswith("harness_")}
     loaded: set[str] = set()
+    unknown: set[str] = set()
     for root in ("python/harness_eval", "python/harness_protocol", "evals/generator", "scripts"):
         for source in sorted((REPO / root).rglob("*.py")):
-            for node in ast.walk(ast.parse(source.read_text(encoding="utf-8"))):
-                names: list[str] = []
-                if isinstance(node, ast.Import):
-                    names = [one.name for one in node.names]
-                elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                    names = [node.module]
-                loaded |= {f"python/{top}/x.py" for n in names if (top := n.split(".")[0]) in ours}
-    assert {"python/harness_eval/x.py", "python/harness_protocol/x.py"} <= loaded
+            names, open_ones = python_names(ast.parse(source.read_text(encoding="utf-8")))
+            # Each script puts its own folder there, and `find_doubles.py` the one of the packages.
+            is_script = root == "scripts"
+            unknown |= {
+                f"{below(source)}: {one}"
+                for one in open_ones
+                if not (is_script and one == "sys.path")
+            }
+            for dots, name in names:
+                files = module_files(REPO, source, dots, name)
+                if files is None:
+                    unknown.add(f"{below(source)}: {name}")
+                loaded |= {below(place) for place in files or ()}
+    assert {"python/harness_eval/drafts.py", "python/harness_protocol/canonical.py"} <= loaded
     assert free(loaded) == []
+    assert unknown == KNOWN_LOADERS
+
+
+@pytest.mark.parametrize(
+    ("line", "found"),
+    [
+        ("import harness_other.deep", "python/harness_other/deep.py"),
+        ("from harness_other.deep import a", "python/harness_other/deep.py"),
+        ("from harness_other import deep", "python/harness_other/deep.py"),
+        ("def f():\n    import harness_other", "python/harness_other/__init__.py"),
+        # A package with another kind of name, and a file without a package.
+        ("import shared", "python/shared.py"),
+        ("from .near import a", "python/harness_judge/part/near.py"),
+        ("from . import near", "python/harness_judge/part/near.py"),
+        ("from ..up import a", "python/harness_judge/up.py"),
+        ('import_module("shared")', "python/shared.py"),
+        ('run([sys.executable, "-m", "harness_other.deep"])', "python/harness_other/deep.py"),
+        ("import json, pydantic", None),
+    ],
+)
+def test_the_walk_finds_each_form_of_a_python_import(
+    tmp_path: Path, line: str, found: str | None
+) -> None:
+    root = tmp_path.resolve()
+    for name in (
+        "harness_judge/part/main.py",
+        "harness_judge/part/near.py",
+        "harness_judge/up.py",
+        "harness_other/__init__.py",
+        "harness_other/deep.py",
+        "shared.py",
+    ):
+        (root / "python" / name).parent.mkdir(parents=True, exist_ok=True)
+        (root / "python" / name).touch()
+    (root / ".venv").symlink_to(REPO / ".venv")
+    names, unknown = python_names(ast.parse(line))
+    source = root / "python/harness_judge/part/main.py"
+    files = [module_files(root, source, dots, name) for dots, name in names]
+    assert None not in files and unknown == []
+    places = {place.relative_to(root).as_posix() for some in files for place in some or ()}
+    assert found in places if found else not places
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "import_module(name)",
+        'import_module(".deep", "harness_other")',
+        "from importlib import import_module as load",
+        "load = importlib.import_module",
+        "__import__(name)",
+        'runpy.run_path("x.py")',
+        'spec_from_file_location("a", place)',
+        "sys.path.append(place)",
+        "exec(text)",
+        "import nobody_has_installed_this",
+    ],
+)
+def test_the_walk_says_what_it_cannot_follow_in_python(line: str) -> None:
+    names, unknown = python_names(ast.parse(line))
+    source = REPO / "python/harness_eval/drafts.py"
+    assert unknown or None in [module_files(REPO, source, *one) for one in names]
+
+
+# It begins a program as the kernel does, and tells at the end which files were opened meanwhile.
+TELL = """
+import atexit, json, os, runpy, sys
+seen, (_, target, script, *sys.argv) = set(), sys.argv
+def look(event, args):
+    if event == "open" and isinstance(args[0], (str, bytes)):
+        seen.add(os.path.abspath(os.fsdecode(args[0])))
+def tell():
+    with open(target, "w") as file:
+        json.dump(sorted(seen), file)
+atexit.register(tell)
+sys.addaudithook(look)
+sys.argv.insert(0, script)
+if not sys.flags.isolated:
+    sys.path[0] = os.path.dirname(script)
+runpy.run_path(script, run_name="__main__")
+"""
+
+
+@pytest.mark.parametrize(
+    ("script", "words", "opens"),
+    [
+        ("python/harness_eval/alone.py", ["harness_eval.gate"], "policy/promotion.json"),
+        ("python/harness_eval/alone.py", ["harness_eval.ability"], "python/harness_eval/drafts.py"),
+        (
+            "evals/generator/generate.py",
+            ["--split", "sealed", "--count", "1", "--seed-file", "SEED"],
+            "evals/generator/families_sealed.py",
+        ),
+    ],
+)
+def test_what_the_judges_and_the_maker_of_unseen_tasks_really_open_is_ring0(
+    tmp_path: Path, script: str, words: list[str], opens: str
+) -> None:
+    seed, told = tmp_path / "seed", tmp_path / "told.json"
+    seed.write_text("ab" * 32, encoding="utf-8")
+    seed.chmod(0o600)
+    words = [str(seed) if word == "SEED" else word for word in words]
+    # The maker is started with the Python of the checkout, the judges without its list of folders.
+    alone = [] if "generator" in script else ["-I", "-S"]
+    done = subprocess.run(
+        [sys.executable, *alone, "-B", "-c", TELL, str(told), str(REPO / script), *words],
+        input="{}",
+        capture_output=True,
+        text=True,
+        check=False,
+        cwd="/",
+        env={"PATH": os.environ["PATH"], "APP_HOME": str(tmp_path / "home")},
+    )
+    # The judges say what is wrong with an empty question. By then they have loaded all their parts.
+    assert done.returncode == 0, done.stderr
+    names = [Path(name) for name in json.loads(told.read_text(encoding="utf-8"))]
+    ours = {below(name) for name in names if name.is_relative_to(REPO)}
+    assert opens in ours
+    assert free(ours) == []
 
 
 def test_the_tasks_that_the_gate_counts_are_ring0() -> None:
     """The gate asks whether a change loses one of the open tasks. Their writer decides that."""
-    text = (REPO / "python/harness_eval/gate/tasks.py").read_text(encoding="utf-8")
-    line = next(line for line in text.splitlines() if line.startswith("OPEN_SUITES"))
-    suites = re.findall(r'ROOT / "evals" / "([a-z]+)"', line)
-    assert suites == ["dev", "frozen"]
-    tasks = {
-        path.relative_to(REPO).as_posix()
-        for suite in suites
-        for path in (REPO / "evals" / suite / "tasks").rglob("*")
-    }
+    assert [below(suite) for suite in OPEN_SUITES] == ["evals/dev", "evals/frozen"]
+    tasks = {below(path) for suite in OPEN_SUITES for path in (suite / "tasks").rglob("*")}
     assert len(tasks) > 100
-    assert free({*tasks, "evals/generator/families_sealed.py"}) == []
+    assert free(tasks) == []
