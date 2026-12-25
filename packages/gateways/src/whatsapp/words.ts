@@ -47,7 +47,8 @@ export const WORDS = {
     unknown_project: "There is no project named {name} here.",
     paused_job: "The job {name} paused after five failures in a row. To start it again: {command}",
     digest_title: "Held back by quiet hours",
-    status_line: "Connections {clients} of {max}, free disk {disk}, approvals waiting {approvals}.",
+    status_line:
+      "Connections {clients} of {max}, memory free {memory}, load {load} per core, free disk {disk}, sessions {sessions}, models set up {models}, approvals waiting {approvals}.",
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
@@ -135,7 +136,7 @@ export const WORDS = {
       "Η εργασία {name} σταμάτησε μετά από πέντε αποτυχίες στη σειρά. Για να ξαναρχίσει: {command}",
     digest_title: "Κρατήθηκαν λόγω σιωπηλών ωρών",
     status_line:
-      "Συνδέσεις {clients} από {max}, ελεύθερος δίσκος {disk}, εγκρίσεις που περιμένουν {approvals}.",
+      "Συνδέσεις {clients} από {max}, ελεύθερη μνήμη {memory}, φόρτος {load} ανά πυρήνα, ελεύθερος δίσκος {disk}, συνεδρίες {sessions}, μοντέλα που έχουν στηθεί {models}, εγκρίσεις που περιμένουν {approvals}.",
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",

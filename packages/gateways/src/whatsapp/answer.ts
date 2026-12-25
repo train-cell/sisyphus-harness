@@ -8,29 +8,39 @@ import type { Command } from "./commands.ts";
 import type { MemoryPort } from "./memory.ts";
 import { type Language, say } from "./words.ts";
 
-interface ResourceStatus {
-  readonly clients: number;
-  readonly max_clients: number;
-  readonly free_bytes: number | null;
-}
-
 /** The number of questions that wait for a person, as the kernel lists them. */
 async function waitingApprovals(kernel: KernelClient): Promise<number> {
   const { questions } = await kernel.call("trust.approval_list", {});
   return questions.length;
 }
 
-/** `/status`: what the kernel says about its connections, its disk and the questions that wait. */
+/** `/status`: the connections, the memory and the load of the machine, the disk, the sessions, the models and the questions that wait. */
 export async function statusText(kernel: KernelClient, language: Language): Promise<string> {
-  const resources = (await kernel.call("kernel.resource_status", {})) as unknown as ResourceStatus;
+  const resources = await kernel.call("kernel.resource_status", {});
+  const { machine } = resources;
   const disk =
     resources.free_bytes === null
       ? say("disk_unknown", language)
       : `${Math.floor(resources.free_bytes / 1_000_000_000)} GB`;
+  const memory =
+    machine.memory_free_percent === null
+      ? say("disk_unknown", language)
+      : `${machine.memory_free_percent}%`;
+  const load =
+    machine.load_per_core === null
+      ? say("disk_unknown", language)
+      : machine.load_per_core.toFixed(2);
+  // The sessions are the kernel's own list, up to 500; the models are the profiles that are set up.
+  const { sessions } = await kernel.call("ledger.session_list", { limit: 500 });
+  const { items } = await kernel.call("profiles.list", {});
   return say("status_line", language, {
     clients: String(resources.clients),
     max: String(resources.max_clients),
+    memory,
+    load,
     disk,
+    sessions: String(sessions.length),
+    models: String(items.length),
     approvals: String(await waitingApprovals(kernel)),
   });
 }
