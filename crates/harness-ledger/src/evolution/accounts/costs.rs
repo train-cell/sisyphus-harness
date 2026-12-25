@@ -4,7 +4,7 @@
 //!
 //! Every run is read once and counts once, also when two trials share it.
 
-use super::Spent;
+use super::{Spent, Window};
 use crate::clock::utc_millis;
 use crate::error::Result;
 use crate::evolution::gate;
@@ -24,6 +24,8 @@ enum Kind {
 
 struct Request {
     kind: Kind,
+    /// Among all requests. A later one has a higher number, whatever the clock said.
+    place: i64,
     at_ms: Option<i64>,
     used: Spent,
 }
@@ -133,24 +135,24 @@ impl Costs {
             .fold(Bill::NOTHING, Bill::plus)
     }
 
-    /// Everything that counts in the month and was used since this moment. A request without a date that reads was made at some time, so it
-    /// counts in each month, and so does one whose date is still to come.
-    pub(super) fn since(&self, from_ms: i64) -> Spent {
-        self.counted()
-            .filter(|one| one.at_ms.is_none_or(|at| at >= from_ms))
+    /// Everything that counts in this month. A request without a date that reads was made at some time, so it counts in each month, and so
+    /// does one whose date is still to come.
+    pub(super) fn since(&self, window: Window) -> Spent {
+        self.counted(window.after_entry)
+            .filter(|one| one.at_ms.is_none_or(|at| at >= window.from_ms))
             .fold(Spent::NOTHING, |sum, one| sum.plus(one.used))
     }
 
-    /// The moments at which something was used that counts.
-    pub(super) fn moments(&self) -> impl Iterator<Item = Option<i64>> + '_ {
-        self.counted().map(|one| one.at_ms)
+    /// The moments at which something was used that counts, after this request.
+    pub(super) fn moments(&self, after: i64) -> impl Iterator<Item = Option<i64>> + '_ {
+        self.counted(after).map(|one| one.at_ms)
     }
 
     /// What is only put aside is not spent.
-    fn counted(&self) -> impl Iterator<Item = &Request> {
+    fn counted(&self, after: i64) -> impl Iterator<Item = &Request> {
         let runs = self.runs.iter().filter(|run| run.counts);
         let requests = runs.flat_map(|run| &run.requests);
-        requests.filter(|one| one.kind != Kind::Aside)
+        requests.filter(move |one| one.kind != Kind::Aside && one.place > after)
     }
 
     fn sum_of(&mut self, top: usize) -> Bill {
@@ -230,7 +232,7 @@ impl Costs {
         let mut statement = connection.prepare_cached(
             "WITH RECURSIVE tree(run_id) AS (
                SELECT value FROM json_each(?1) UNION SELECT r.run_id FROM tree t JOIN runs r ON r.parent_run_id = t.run_id)
-             SELECT r.run_id, r.parent_run_id, b.kind, b.tokens, b.cost_usd, b.created_at
+             SELECT r.run_id, r.parent_run_id, b.kind, b.tokens, b.cost_usd, b.created_at, b.rowid
              FROM tree t CROSS JOIN runs r USING (run_id) LEFT JOIN budget_entries b USING (run_id)",
         )?;
         let mut rows = statement.query([serde_json::json!(tops).to_string()])?;
@@ -279,6 +281,7 @@ fn request(row: &rusqlite::Row<'_>) -> Result<Option<Request>> {
     let cost_usd = cost_usd.filter(|cost| cost.is_finite() && *cost >= 0.0);
     Ok(Some(Request {
         kind,
+        place: row.get(6)?,
         at_ms: stored::text(row, 5).as_deref().and_then(utc_millis),
         used: Spent {
             // A count that does not read is no count. The owner hears of it (`damage`).

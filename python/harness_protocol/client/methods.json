@@ -8024,54 +8024,60 @@
               "t": "object",
               "fields": {
                 "began_at": {
-                  "t": "str"
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
                 },
                 "month": {
-                  "t": "object",
-                  "fields": {
-                    "from_utc": {
-                      "t": "str"
-                    },
-                    "to_utc": {
-                      "t": "str"
-                    },
-                    "spent": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
-                      }
-                    },
-                    "saved": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
                       }
-                    },
-                    "measure": {
-                      "t": "enum",
-                      "v": [
-                        "usd",
-                        "tokens"
-                      ]
-                    },
-                    "result": {
-                      "t": "num"
                     }
                   }
                 }
@@ -8842,54 +8848,60 @@
               "t": "object",
               "fields": {
                 "began_at": {
-                  "t": "str"
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
                 },
                 "month": {
-                  "t": "object",
-                  "fields": {
-                    "from_utc": {
-                      "t": "str"
-                    },
-                    "to_utc": {
-                      "t": "str"
-                    },
-                    "spent": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
-                      }
-                    },
-                    "saved": {
-                      "t": "object",
-                      "fields": {
-                        "tokens": {
-                          "t": "int"
-                        },
-                        "cost_usd": {
-                          "t": "num"
-                        },
-                        "is_cost_known": {
-                          "t": "bool"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
                         }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
                       }
-                    },
-                    "measure": {
-                      "t": "enum",
-                      "v": [
-                        "usd",
-                        "tokens"
-                      ]
-                    },
-                    "result": {
-                      "t": "num"
                     }
                   }
                 }

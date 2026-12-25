@@ -8,16 +8,21 @@
 //! A change that repairs something wrong or unsafe does not have to pay for itself. It is shown, and the month does not count it.
 
 mod costs;
+mod damage;
 mod savings;
 
 use self::costs::{Bill, Costs, asked_by};
+pub use self::damage::{Damage, damage};
 use self::savings::Savings;
 pub use self::savings::surely_less;
+use crate::budget;
 use crate::clock::{utc_millis, utc_text};
 use crate::codec::{canonical, check_id, enum_of, from_stored, to_json};
 use crate::error::Result;
 use crate::evolution::candidates::CandidateStatus;
+use crate::evolution::look;
 use crate::ledger::Ledger;
+use crate::observe::stored;
 use rusqlite::{Connection, OptionalExtension, Transaction, params};
 use serde::{Deserialize, Serialize};
 use time::OffsetDateTime;
@@ -113,11 +118,18 @@ pub struct Month {
     pub result: f64,
 }
 
-/// The harness begins no trial by itself.
+/// The harness begins no trial by itself. A pause whose record does not read is a pause, too, and what does not read is `None`.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Pause {
-    pub began_at: String,
-    pub month: Month,
+    pub began_at: Option<String>,
+    pub month: Option<Month>,
+}
+
+impl Pause {
+    #[must_use]
+    pub const fn is_damaged(&self) -> bool {
+        self.began_at.is_none() || self.month.is_none()
+    }
 }
 
 /// The whole picture for a person.
@@ -134,23 +146,59 @@ pub struct Accounts {
     pub pause: Option<Pause>,
 }
 
-/// From this moment on, and before that one.
+/// From this moment on, and before that one. And only what is newer than these places in the lists of the ledger, whatever the clock said.
 #[derive(Clone, Copy)]
 struct Window {
     from_ms: i64,
     to_ms: i64,
+    after_entry: i64,
+    after_event: i64,
 }
 
 impl Window {
     const ALL: Self = Self {
         from_ms: i64::MIN,
         to_ms: i64::MAX,
+        after_entry: 0,
+        after_event: 0,
     };
 
-    /// Whether a saving of this moment counts. A moment that does not read is in no month.
-    fn has(self, at_ms: Option<i64>) -> bool {
+    /// Whether a saving of this moment counts, with its last event. A moment that does not read is in no month.
+    fn has(self, at_ms: Option<i64>, last_event: i64) -> bool {
         let at_ms = at_ms.unwrap_or(i64::MIN);
-        self.from_ms <= at_ms && at_ms < self.to_ms
+        self.from_ms <= at_ms && at_ms < self.to_ms && last_event > self.after_event
+    }
+}
+
+/// The last word of the owner. What was before it does not count.
+struct Word {
+    /// For people only.
+    at_ms: i64,
+    entry: i64,
+    event: i64,
+}
+
+impl Word {
+    /// A place that does not read excludes nothing: then the owner hears of a loss once more.
+    fn last(connection: &Connection) -> Result<Self> {
+        let sql = "SELECT ended_at, entries_through, events_through FROM economy_pauses
+                   WHERE ended_by = 'owner' ORDER BY pause_number DESC LIMIT 1";
+        let last = connection.query_row(sql, [], |row| {
+            Ok(Self {
+                at_ms: stored::text(row, 0)
+                    .as_deref()
+                    .and_then(utc_millis)
+                    .unwrap_or(0),
+                entry: stored::number(row, 1).unwrap_or(0),
+                event: stored::number(row, 2).unwrap_or(0),
+            })
+        });
+        let never = Self {
+            at_ms: 0,
+            entry: 0,
+            event: 0,
+        };
+        Ok(last.optional()?.unwrap_or(never))
     }
 }
 
@@ -159,7 +207,7 @@ struct Books {
     costs: Costs,
     savings: Savings,
     now_ms: i64,
-    since_ms: i64,
+    word: Word,
 }
 
 impl Books {
@@ -170,7 +218,7 @@ impl Books {
             costs,
             savings: Savings::default(),
             now_ms,
-            since_ms: counted_since(connection)?,
+            word: Word::last(connection)?,
         };
         let calendar = books.calendar().map_or(now_ms, |window| window.from_ms);
         let from_ms = if is_whole {
@@ -184,8 +232,10 @@ impl Books {
 
     fn until_now(&self, from_ms: i64) -> Window {
         Window {
-            from_ms: from_ms.max(self.since_ms),
+            from_ms,
             to_ms: self.now_ms.saturating_add(1),
+            after_entry: self.word.entry,
+            after_event: self.word.event,
         }
     }
 
@@ -196,10 +246,8 @@ impl Books {
     /// From the beginning of the last month of the calendar in which something was used, and which is over.
     fn calendar(&self) -> Option<Window> {
         let begin_ms = month_begin(self.now_ms);
-        let before = self.costs.moments().flatten();
-        let last_ms = before
-            .filter(|at| (self.since_ms..begin_ms).contains(at))
-            .max()?;
+        let before = self.costs.moments(self.word.entry).flatten();
+        let last_ms = before.filter(|at| *at < begin_ms).max()?;
         Some(self.until_now(month_begin(last_ms)))
     }
 
@@ -209,21 +257,22 @@ impl Books {
 
     /// The first moment at which a month is judged: a month after the first cost that counts. `None` when nothing was spent.
     fn judged_from(&self) -> Option<i64> {
-        let moments = self.costs.moments().flatten();
-        let first = moments.filter(|at| *at >= self.since_ms).min();
+        let first = self.costs.moments(self.word.entry).flatten().min();
         // Whoever has made one while the clock was ahead has made it by now.
         let first = first.map(|first| first.min(self.now_ms).saturating_add(A_MONTH_MS));
         // When no date of them reads, nobody can say that it is too early.
-        let is_undated = self.costs.moments().any(|at| at.is_none());
+        let is_undated = self.costs.moments(self.word.entry).any(|at| at.is_none());
         first.or(is_undated.then_some(self.now_ms))
     }
 
     fn month(&self, window: Window) -> Month {
-        let spent = self.costs.since(window.from_ms);
+        let spent = self.costs.since(window);
         let saved = self.savings.since(window);
         let (measure, result) = outcome(spent, saved);
+        // A word that the clock puts into the future was said at some time before now.
+        let said_ms = Some(self.word.at_ms).filter(|at| *at <= self.now_ms);
         Month {
-            from_utc: utc_text(window.from_ms),
+            from_utc: utc_text(window.from_ms.max(said_ms.unwrap_or(window.from_ms))),
             to_utc: utc_text(window.to_ms),
             spent,
             saved,
@@ -267,7 +316,7 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
         if recent.result <= 0.0 || calendar.as_ref().is_some_and(is_red) {
             return Ok(Some(pause));
         }
-        end_in(ledger, tx, "paid")?;
+        end_in(ledger, tx, "paid", None)?;
         return Ok(None);
     }
     let is_time = books.judged_from().is_some_and(|from| now_ms >= from);
@@ -279,8 +328,8 @@ pub fn judge_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> 
         return Ok(None);
     }
     let pause = Pause {
-        began_at: utc_text(now_ms),
-        month: bad,
+        began_at: Some(utc_text(now_ms)),
+        month: Some(bad),
     };
     tx.execute(
         "INSERT INTO economy_pauses (began_at, month_json) VALUES (?1, ?2)",
@@ -304,6 +353,7 @@ fn record(tx: &Transaction<'_>, books: &mut Books) -> Result<()> {
     let month = Window {
         from_ms: books.now_ms - A_MONTH_MS,
         to_ms: books.now_ms.saturating_add(1),
+        ..Window::ALL
     };
     for candidate_id in all {
         if let Some(run_id) = asked_by(tx, &candidate_id)? {
@@ -352,19 +402,28 @@ fn keep_cost(tx: &Transaction<'_>, candidate_id: &str, bill: Bill) -> Result<()>
     Ok(())
 }
 
-/// The owner lets the harness go on. What was spent up to now does not count again. The answer is the pause that this has ended.
+/// The owner lets the harness go on, also when the record of the pause does not read. What was spent up to now does not count again. The answer
+/// is the pause that this has ended.
 pub fn go_on_in(ledger: &Ledger, tx: &Transaction<'_>) -> Result<Option<Pause>> {
     let pause = open_pause(tx)?;
     if pause.is_some() {
-        end_in(ledger, tx, "owner")?;
+        let places = (budget::place_on(tx)?, look::newest_event(tx)?);
+        end_in(ledger, tx, "owner", Some(places))?;
     }
     Ok(pause)
 }
 
-fn end_in(ledger: &Ledger, tx: &Transaction<'_>, by: &str) -> Result<()> {
+/// `through`: the newest request and the newest event that do not count again.
+fn end_in(
+    ledger: &Ledger,
+    tx: &Transaction<'_>,
+    by: &str,
+    through: Option<(i64, i64)>,
+) -> Result<()> {
+    let (entry, event) = through.unzip();
     tx.execute(
-        "UPDATE economy_pauses SET ended_at = ?1, ended_by = ?2 WHERE ended_at IS NULL",
-        params![ledger.now(), by],
+        "UPDATE economy_pauses SET ended_at = ?1, ended_by = ?2, entries_through = ?3, events_through = ?4 WHERE ended_at IS NULL",
+        params![ledger.now(), by, entry, event],
     )?;
     Ok(())
 }
@@ -391,22 +450,14 @@ pub fn take_wish_in(tx: &Transaction<'_>, cluster_id: &str) -> Result<bool> {
 /// The pause that has no end yet.
 pub fn open_pause(connection: &Connection) -> Result<Option<Pause>> {
     let sql = "SELECT began_at, month_json FROM economy_pauses WHERE ended_at IS NULL";
-    let found: Option<(String, String)> = connection
-        .query_row(sql, [], |row| Ok((row.get(0)?, row.get(1)?)))
-        .optional()?;
-    found
-        .map(|(began_at, month)| {
-            let month = from_stored(&month)?;
-            Ok(Pause { began_at, month })
+    let found = connection.query_row(sql, [], |row| {
+        let month = stored::text(row, 1);
+        Ok(Pause {
+            began_at: stored::text(row, 0).filter(|text| utc_millis(text).is_some()),
+            month: month.and_then(|text| from_stored(&text).ok()),
         })
-        .transpose()
-}
-
-/// The last word of the owner. What was spent before it does not count.
-fn counted_since(connection: &Connection) -> Result<i64> {
-    let sql = "SELECT max(ended_at) FROM economy_pauses WHERE ended_by = 'owner'";
-    let last: Option<String> = connection.query_row(sql, [], |row| row.get(0))?;
-    Ok(last.as_deref().and_then(utc_millis).unwrap_or(0))
+    });
+    Ok(found.optional()?)
 }
 
 /// The first moment of the month of the calendar, in UTC.

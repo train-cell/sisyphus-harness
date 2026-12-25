@@ -3,7 +3,7 @@
 -- The newest event of all when a change went out of use, or its canary ended. What came later owes it nothing.
 ALTER TABLE rollouts ADD COLUMN ended_through INTEGER;
 
--- While one of these has no end, the harness begins no trial by itself. The owner ends it, or a month that has saved more than it cost.
+-- While one of these has no end, the harness begins no trial by itself. The owner ends it, or two months that have paid for themselves.
 CREATE TABLE economy_pauses (
   pause_number INTEGER PRIMARY KEY AUTOINCREMENT,
   began_at TEXT NOT NULL,
@@ -11,7 +11,12 @@ CREATE TABLE economy_pauses (
   month_json TEXT NOT NULL,
   ended_at TEXT,
   ended_by TEXT CHECK (ended_by IN ('owner', 'paid')),
-  CHECK ((ended_at IS NULL) = (ended_by IS NULL))
+  -- The newest request and the newest event at the word of the owner. What was up to there does not count again. A time would not do: when the
+  -- clock was years ahead, nothing would count for years.
+  entries_through INTEGER,
+  events_through INTEGER,
+  CHECK ((ended_at IS NULL) = (ended_by IS NULL)),
+  CHECK ((ended_by IS 'owner') = (entries_through IS NOT NULL AND events_through IS NOT NULL))
 );
 CREATE UNIQUE INDEX idx_economy_pauses_open ON economy_pauses((ended_at IS NULL)) WHERE ended_at IS NULL;
 

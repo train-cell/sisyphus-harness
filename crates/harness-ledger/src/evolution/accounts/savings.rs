@@ -81,7 +81,8 @@ impl Savings {
         let each = change.each?;
         let mine = self.tasks.get(&change.part).into_iter().flatten();
         let mine = mine.map(|place| &self.all[*place]);
-        let count = mine.filter(|task| change.was_in(task) && window.has(task.at_ms));
+        let count =
+            mine.filter(|task| change.was_in(task) && window.has(task.at_ms, task.last_event));
         let tasks = i64::try_from(count.count()).unwrap_or(i64::MAX);
         #[allow(clippy::cast_precision_loss)] // A number of tasks.
         let many = tasks as f64;

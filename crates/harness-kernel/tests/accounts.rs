@@ -129,6 +129,40 @@ fn what_a_person_wants_goes_on_and_only_their_word_ends_the_pause() {
 }
 
 #[test]
+fn a_pause_that_nobody_can_read_is_named_and_the_owner_gets_out_of_it() {
+    let mut lab = after_a_bad_month();
+    assert_eq!(code_of(&lab.trial("case-third", "rule.third")), NEGATIVE);
+    let troubles = |lab: &mut Lab| {
+        let health = ok(&mut lab.system, "kernel.health", json!({}));
+        health["troubles"].as_array().unwrap().clone()
+    };
+    assert_eq!(troubles(&mut lab), [] as [Value; 0]);
+    lab.raw("UPDATE economy_pauses SET month_json = '{\"from_utc\": 3}'");
+    // The kernel does not take it for a yes, and it says how to get out.
+    assert_eq!(code_of(&lab.trial("case-third", "rule.third")), NEGATIVE);
+    let told = troubles(&mut lab);
+    assert_eq!(told.len(), 1, "{told:?}");
+    assert_eq!(told[0]["code"], "ERR_LEDGER_CORRUPT");
+    assert!(told[0]["detail"].as_str().unwrap().contains("evolve go-on"));
+    let pause = accounts(&mut lab)["pause"].clone();
+    assert_eq!(
+        (pause["month"].is_null(), pause["began_at"].is_string()),
+        (true, true)
+    );
+    // It is the same after a restart.
+    lab.again(&[]);
+    assert_eq!(troubles(&mut lab), told);
+    let ended = ok(&mut lab.owner, "promotion.go_on", json!({}));
+    assert_eq!(ended["ended"], pause);
+    assert!(
+        lab.trial("case-third", "rule.third")
+            .get("result")
+            .is_some()
+    );
+    assert_eq!(troubles(&mut lab), [] as [Value; 0]);
+}
+
+#[test]
 fn a_change_that_saves_more_than_it_cost_ends_the_pause() {
     let mut lab = Lab::new();
     lab.uses = Some(|arms| {

@@ -118,4 +118,22 @@ describe("what the harness spends on itself", () => {
     expect(await costs()).toMatchObject({ pause: null, last_30_days: { spent: { tokens: 0 } } });
     expect((await shop.cli(["evolve"])).out).not.toContain("No new trial");
   });
+
+  it("goes on with their word also when nobody can read any more why it waits", async () => {
+    await compares("run-again", 90);
+    pass(62);
+    const four = () => changes.propose("cand-four", "rule.four", ruleOf("Τέσσερα"));
+    await expect(four()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    changes.damage("owner", "UPDATE economy_pauses SET month_json = '{' WHERE ended_by IS NOT ?");
+    await expect(four()).rejects.toMatchObject({ code: "ERR_MONTH_NEGATIVE" });
+    expect(await costs()).toMatchObject({ pause: { month: null } });
+    for (const command of [["evolve"], ["evolve", "costs"]])
+      expect((await shop.cli(command)).out).toContain("! No new trial begins by itself");
+    const doctor = (await shop.cli(["doctor", "--no-servers"])).out.replace(/\s+/g, " ");
+    expect(doctor).toMatch(/! Its own parts the harness: the record of the pause .* `evolve go-on`/);
+    const all = await shop.cli(["evolve", "go-on"]);
+    expect([all.exit, all.out]).toEqual([0, expect.stringContaining("may try again")]);
+    await four();
+    expect((await shop.cli(["doctor", "--no-servers"])).out).toMatch(/Its own parts +in order/);
+  });
 });

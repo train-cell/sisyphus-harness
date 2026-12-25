@@ -1485,7 +1485,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "EconomyPause",
-        fields: &[("began_at", "string"), ("month", "MonthResult")],
+        fields: &[("began_at", "string|null"), ("month", "MonthResult|null")],
     },
     Shape {
         name: "EvolutionAccounts",

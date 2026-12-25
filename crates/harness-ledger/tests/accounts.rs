@@ -210,7 +210,7 @@ fn a_month_is_judged_after_a_month_and_the_pause_outlives_a_restart() {
     books.days(1);
     assert!(books.is_paused());
     let pause = books.read().pause.unwrap();
-    assert_eq!(pause.month.result, -50_000.0);
+    assert_eq!(pause.month.as_ref().unwrap().result, -50_000.0);
     // It stays when the spending has left both windows: a month in which nothing was tried has saved nothing.
     books.days(75);
     assert!(books.is_paused());
@@ -244,7 +244,7 @@ fn the_word_of_the_owner_ends_a_pause_and_what_was_before_does_not_count_again()
     assert!(!books.is_paused());
     books.days(1);
     assert!(books.is_paused());
-    assert_eq!(books.read().pause.unwrap().month.result, -10.0);
+    assert_eq!(books.read().pause.unwrap().month.unwrap().result, -10.0);
 }
 
 #[test]
@@ -287,7 +287,7 @@ fn a_month_of_the_calendar_has_the_days_that_it_has() {
         assert_eq!(month.from_utc, format!("{from}T00:00:00.000Z"));
         assert_eq!(month.result, -50_000.0);
         assert!(books.is_paused(), "{spent}");
-        assert_eq!(books.read().pause.unwrap().month, month);
+        assert_eq!(books.read().pause.unwrap().month, Some(month));
     }
 }
 
@@ -378,19 +378,6 @@ fn a_wish_of_the_owner_is_good_for_one_trial() {
     assert!(!takes("case-1"), "two wishes for one case are one");
     let code = world.refused(|tx| accounts::wish_in(&world.ledger, tx, "μια υπόθεση"));
     assert_eq!(code, "ERR_SCHEMA_PATTERN");
-}
-
-#[test]
-fn a_pause_that_nobody_can_read_is_no_yes() {
-    let books = Books::new();
-    books.spends("trial", 50_000, None);
-    books.days(30);
-    assert!(books.is_paused());
-    books
-        .0
-        .raw("UPDATE economy_pauses SET month_json = '{\"from_utc\": 3}'");
-    assert!(accounts::judge(&books.0.ledger).is_err());
-    assert!(accounts::read(&books.0.ledger, 5).is_err());
 }
 
 #[test]

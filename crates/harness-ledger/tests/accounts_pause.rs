@@ -18,7 +18,7 @@ fn a_loss_in_every_month_begins_a_pause_also_when_the_last_thirty_days_look_good
             assert!(told.last_30_days.result > 0.0, "{told:?}");
             let calendar = told.since_last_costs.unwrap();
             assert!(calendar.result < 0.0);
-            assert_eq!(told.pause.unwrap().month, calendar);
+            assert_eq!(told.pause.unwrap().month, Some(calendar));
             return;
         }
         books.tries(&format!("m{month}"), 1_000_000, None);
