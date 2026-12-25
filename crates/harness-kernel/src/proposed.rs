@@ -80,7 +80,9 @@ pub fn compare(app: &App, wish: &Wish<'_>) -> Result<Proposed, KernelError> {
         );
         return Err(KernelError::new(-32004, "ERR_CHANGE_TOO_LARGE", message));
     }
-    check_rights(wish.mode, &summary["asks_for"])?;
+    if !core_base::is_core(&new) {
+        check_rights(wish.mode, &summary["asks_for"])?;
+    }
     check_prune(wish.mode, &change)?;
     Ok(Proposed {
         kind: new.kind,
@@ -212,6 +214,9 @@ fn is_ring0(what: &str) -> KernelError {
 }
 
 /// A repair stays inside the rights that the artifact has. What a new part asks for stands in its summary, for the person who decides.
+///
+/// The code of the core is not asked: all of it runs with the rights that the program has, and what limits those is Ring 0, which no change of it
+/// touches. There a new file is only a new file. What it brings stands in the summary too, for the person who merges it.
 fn check_rights(mode: Mode, asks_for: &Value) -> Result<(), KernelError> {
     let asked: Vec<&str> = asks_for
         .as_array()

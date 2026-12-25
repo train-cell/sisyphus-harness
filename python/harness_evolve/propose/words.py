@@ -59,6 +59,14 @@ REASONS: Final[dict[str, Say]] = {
         "The text of the model was not taken: {more}",
         "Το κείμενο του μοντέλου δεν έγινε δεκτό: {more}",
     ),
+    "ring0": (
+        "The change wanted something that only a person changes, so nothing of it was kept: {more}",
+        "Η αλλαγή ήθελε κάτι που αλλάζει μόνο ο άνθρωπος, οπότε δεν κρατήθηκε τίποτα: {more}",
+    ),
+    "covered": (
+        "The program itself stays as it is. Something smaller comes first: {more}",
+        "Το ίδιο το πρόγραμμα μένει όπως είναι. Πρώτα δοκιμάζεται κάτι μικρότερο: {more}",
+    ),
     "held": ("The part is left alone: {more}", "Το κομμάτι μένει όπως είναι: {more}"),
     "refused": ("The kernel refused it: {more}", "Ο πυρήνας το αρνήθηκε: {more}"),
 }

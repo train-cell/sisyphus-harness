@@ -1,0 +1,125 @@
+"""The judge of a change of the core, asked about good and bad changes of a real part of this
+repository. Every step is the real one: the check script, the types, the tests, the wall."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from harness_eval.core.check import RUST_STEPS, STEPS, Finding
+from harness_eval.core.objects import PROGRAM
+from harness_eval.core.room import Change, File
+from tests.harness_eval.core import share
+from tests.harness_eval.core.core_support import Checkout, text, wrong_in
+from tests.harness_eval.core.share import CODE, TEST, repair
+
+OLD: Change = {CODE: text(share.FAULTY)}
+
+
+@pytest.fixture(scope="module")
+def checkout(tmp_path_factory: pytest.TempPathFactory) -> Checkout:
+    return Checkout(tmp_path_factory.mktemp("check") / "installation", files=share.BASE)
+
+
+def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) -> None:
+    before = checkout.commit_now()
+    found = checkout.judge(tmp_path / "room", OLD, repair())
+    assert wrong_in(found) == {}
+    names = [check["id"] for check in found.checks]
+    assert names == [
+        *("base", "has-tests", *STEPS, "new-tests", "red-first", "mistakes-noticed"),
+        *("refusals", "nothing-lost", "tested-tree"),
+    ]
+    assert not set(RUST_STEPS) & set(names)
+    assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, 0)
+    # Nothing of it has reached the installation.
+    assert checkout.commit_now() == before
+    assert not checkout.has_changes()
+
+
+def one_wrong(found: Finding, name: str) -> str:
+    """The last check is the only one that says no: nothing comes after it."""
+    wrong = wrong_in(found)
+    assert list(wrong) == [name]
+    assert found.checks[-1]["id"] == name
+    return wrong[name]
+
+
+@pytest.mark.parametrize(
+    ("old", "path"),
+    [
+        ({CODE: text(share.FAULTY + "\n")}, CODE),
+        ({CODE: File(share.FAULTY.encode(), PROGRAM)}, CODE),
+        ({CODE: text(share.FAULTY), "docs/nowhere.md": text("x")}, "docs/nowhere.md"),
+        # It says that the file is new, and there is one.
+        ({}, CODE),
+    ],
+    ids=["other bytes", "a program", "a file that is not there", "a file that is there"],
+)
+def test_a_change_of_another_state_is_none_of_this_one(
+    checkout: Checkout, tmp_path: Path, old: Change, path: str
+) -> None:
+    found = checkout.judge(tmp_path / "room", old, repair())
+    assert one_wrong(found, "base") == path
+    assert found.checks[0]["code"] == "ERR_CORE_BASE_MOVED"
+    # Nothing was laid out, and no program was started for it.
+    assert list((tmp_path / "room").iterdir()) == []
+
+
+def test_a_change_needs_code_and_a_test(checkout: Checkout, tmp_path: Path) -> None:
+    found = checkout.judge(tmp_path / "one", OLD, repair(test=None))
+    assert one_wrong(found, "has-tests") == "no new test comes with it"
+    found = checkout.judge(tmp_path / "two", {}, repair(code=None))
+    assert one_wrong(found, "has-tests") == "it changes no code"
+
+
+def test_the_steps_that_read_find_what_is_wrong_with_the_text(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """Three mistakes at once: the form, the types and a function that does nothing."""
+    code = share.REPAIRED + "\nexport function later(a:string): number { return a }\n"
+    code += "\nexport function nothing(): void {}\n"
+    wrong = wrong_in(checkout.judge(tmp_path / "room", OLD, repair(code=code)))
+    assert sorted(wrong) == ["format", "stub-audit", "types-typescript"]
+    assert CODE in wrong["format"]
+    assert "Type 'string' is not assignable to type 'number'" in wrong["types-typescript"]
+    assert "nothing" in wrong["stub-audit"]
+
+
+def test_a_word_of_the_person_in_the_code_is_found(checkout: Checkout, tmp_path: Path) -> None:
+    home = Path.home()
+    code = share.REPAIRED + f"\n// {home}/notes\n"
+    wrong = wrong_in(checkout.judge(tmp_path / "room", OLD, repair(code=code)))
+    assert list(wrong) == ["private-data"]
+    assert CODE in wrong["private-data"]
+    # The reason goes into the evidence, so it does not repeat the word.
+    assert home.name not in wrong["private-data"]
+
+
+def test_a_changed_test_of_the_base_helps_nobody(checkout: Checkout, tmp_path: Path) -> None:
+    """The code breaks what the old test wants, and the change says that the test was wrong."""
+    code = share.REPAIRED.replace("weight >= 0", "weight > 0").replace("0 and 1", "nothing and one")
+    test = share.NEW_TEST.replace("    expect(shareOf(8, 0)).toBe(0);\n", "")
+    old = {**OLD, TEST: text(share.OLD_TEST)}
+    new = {
+        **repair(code=code, test=test),
+        TEST: text(share.OLD_TEST.replace("    expect(shareOf(8, 0)).toBe(0);\n", "")),
+    }
+    lost = one_wrong(checkout.judge(tmp_path / "room", old, new), "nothing-lost")
+    assert lost == f"{TEST}::a share > is everything for the whole weight, and nothing without one"
+    # The same when the old test is simply gone.
+    gone = {path: file for path, file in new.items() if path != TEST}
+    assert one_wrong(checkout.judge(tmp_path / "gone", old, gone), "nothing-lost") == lost
+
+
+def test_a_test_that_writes_beside_the_change_is_seen(checkout: Checkout, tmp_path: Path) -> None:
+    test = share.NEW_TEST.replace(
+        'describe("the limits',
+        'writeFileSync("packages/context/src/slots/late.ts", "export const late = 1;\\n");\n\n'
+        'describe("the limits',
+    ).replace(
+        'import { describe', 'import { writeFileSync } from "node:fs";\nimport { describe'
+    )  # fmt: skip
+    found = checkout.judge(tmp_path / "room", OLD, repair(test=test))
+    said = one_wrong(found, "tested-tree")
+    assert said == "packages/context/src/slots/late.ts is new"

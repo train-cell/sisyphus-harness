@@ -287,11 +287,19 @@ fn a_change_of_the_core_starts_from_the_checkout_of_the_kernel() {
     assert_eq!(desk.refusal(ask), "ERR_STALE_BASE");
 
     let old = core(&mut desk, &[(path, &text)]);
+    // Tests come with a repair, and a new file of the core is no right. The person who merges it sees them in the summary.
+    let test = "packages/runtime/test/clock-of-a-repair.test.ts";
+    let new = core(
+        &mut desk,
+        &[(path, &better), (test, "// δες https://example.com\n")],
+    );
     let ask = desk.wish("cand-1", "core.clock", &old, &new);
     let made = call(&mut desk.system, "promotion.propose", ask);
     let candidate = &made["candidate"];
     assert_eq!(candidate["trust_ring"], "ring_1");
-    assert_eq!(candidate["summary"]["files"], json!([path]));
+    assert_eq!(candidate["summary"]["files"], json!([path, test]));
+    let asked = json!(["address: example.com", format!("runs: {test}")]);
+    assert_eq!(candidate["summary"]["asks_for"], asked);
 
     let files = [(
         "packages/runtime/src/nothing-of-this-name.ts",

@@ -169,6 +169,45 @@ def find_marked(
     )
 
 
+def programs_in(folder: Path, known: Table) -> tuple[Process, ...]:
+    """The processes of this user that began after `known` was written and whose own program file
+    lies in this folder. Only for a folder that the caller has made under a random name and has
+    filled itself: then nobody else starts a program from there, and this proves that it is ours."""
+    me, table = os.getuid(), process_table()
+    new = {
+        pid: process
+        for pid, process in table.items()
+        if process.user == me and pid != os.getpid()
+        if pid not in known or not same_start(known[pid].started, process.started)
+    }
+    inside = f"{folder.resolve()}{os.sep}"
+    programs = _program_files(new)
+    return tuple(new[pid] for pid, name in programs.items() if name.startswith(inside))
+
+
+def _program_files(pids: Collection[int]) -> dict[int, str]:
+    if processes.PROC.is_dir():
+        found: dict[int, str] = {}
+        for pid in pids:
+            try:
+                found[pid] = (processes.PROC / str(pid) / "exe").readlink().as_posix()
+            except OSError:
+                # intentionally ignored: it ended or belongs to another user, so nothing is proven
+                continue
+        return found
+    if not pids:
+        return {}
+    listing = ask(["lsof", "-nPw", "-a", "-d", "txt", "-p", ",".join(map(str, pids)), "-Fpn"])
+    pid, first = 0, dict[int, str]()
+    for line in listing.split("\n"):
+        if line[:1] == "p" and line[1:].isdigit():
+            pid = int(line[1:])
+        elif line[:1] == "n":
+            # The program comes first, and after it the libraries that it has loaded.
+            first.setdefault(pid, line[1:])
+    return first
+
+
 def _sort(groups: list[Identity], mark: str) -> tuple[list[Process], list[Process]]:
     """What is alive now of the recorded groups and of the mark: proven ours, and not proven."""
     boot = boot_id()

@@ -7,6 +7,7 @@ import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from
 import { UsageError } from "../errors.ts";
 import { limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
+import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
@@ -83,7 +84,8 @@ export async function submit(
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  const grant = await system.call("run.submit", { contract, command_id: run_id, ...above });
+  const asked = { contract, command_id: run_id, ...above, ...originIn(process.env) };
+  const grant = await system.call("run.submit", asked);
   await system.call("route.record", decision);
   return grant;
 }

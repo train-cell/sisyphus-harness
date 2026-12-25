@@ -281,6 +281,7 @@ class Prover:
         )
         places = Places.of(folder)
         places.open(old, new)
+        self._tried.prepare(folder, places, old, new)
         if folder.name.startswith(OPEN):
             ground = self._ground(folder, places, candidate, benefit, asks)
             versions = {
@@ -427,7 +428,7 @@ class Prover:
 
     def _run(self, work: _Work, stage: str) -> None:
         self._told.run(work.ground, work.trial, work.arms, stage)
-        work.places.check(work.old, work.new)
+        self._tried.check(work.places, work.old, work.new)
 
 
 def _open_in(said: Json) -> dict[str, str]:

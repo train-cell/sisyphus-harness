@@ -1,0 +1,214 @@
+"""How each test of a file went, in the three languages. The files here are real tests that the real
+test programs run behind the wall."""
+
+from __future__ import annotations
+
+from collections.abc import Iterator
+
+import pytest
+from harness_eval.arena.cleanup import remove_tree
+from harness_eval.core.errors import CoreError
+from harness_eval.core.room import Stand
+from harness_eval.core.tests import (
+    BROKEN,
+    LEFT_OUT,
+    NOT_LOADED,
+    PASSED,
+    SAYS_NO,
+    language_of,
+    run_tests,
+)
+from tests.harness_eval.core.core_support import Checkout, text
+
+SCRIPT = "packages/context/test/kinds.test.ts"
+NO_SCRIPT = "packages/context/test/nothing.test.ts"
+PYTHON = "python/tests/test_kinds.py"
+NO_PYTHON = "python/tests/test_nothing.py"
+RUST = "crates/harness-tokenizer/tests/kinds.rs"
+NO_RUST = "crates/harness-tokenizer/tests/nothing.rs"
+
+FILES = {
+    SCRIPT: text("""import { describe, expect, it } from "vitest";
+
+describe("α", () => {
+  it("λέει όχι", () => expect(1).toBe(2));
+  it("says no after a while", async () => expect(Promise.resolve(1)).resolves.toBe(2));
+  it("throws", () => {
+    throw new Error("expected 1 to be 2");
+  });
+  it("refuses in vain", () => expect(() => 1).toThrow("no"));
+  it("refuses with other words", async () => {
+    await expect(Promise.reject(new RangeError("yes"))).rejects.toThrow("no");
+  });
+  it("asks for a function that is not there", () => {
+    const missing = undefined as unknown as () => void;
+    expect(() => missing()).toThrow("too long");
+  });
+  it("waits for one that is not there", async () => {
+    const missing = undefined as unknown as () => void;
+    await expect((async () => missing())()).resolves.toBe(1);
+  });
+  it("passes", () => expect(1).toBe(1));
+  it.skip("is left out", () => {});
+  it.each(["α", "b > c"])("has an input: %s", () => {});
+});
+"""),
+    NO_SCRIPT: text('import "./not-there.ts";\n'),
+    PYTHON: text("""import pytest
+
+
+def test_says_no():
+    assert 1 == 2, "γιατί"
+
+
+def test_nothing_is_raised():
+    with pytest.raises(ValueError):
+        pass
+
+
+def test_raises():
+    raise TypeError("assert is only a word of this message")
+
+
+@pytest.mark.parametrize("name", ["ά", "b::c"])
+def test_passes(name):
+    pass
+
+
+@pytest.fixture
+def broken():
+    raise AssertionError("in a fixture")
+
+
+def test_with_a_broken_fixture(broken):
+    pass
+
+
+@pytest.mark.skip(reason="x")
+def test_left_out():
+    pass
+
+
+@pytest.mark.skip(reason="x")
+def test_left_out_too():
+    assert False
+"""),
+    NO_PYTHON: text("import nothing_of_this_name\n"),
+    RUST: text("""#[test]
+fn says_no() {
+    assert_eq!(1 + 1, 3, "γιατί");
+}
+
+#[test]
+fn says_no_without_a_value() {
+    assert!(matches!(1, 2));
+}
+
+#[test]
+fn has_other_words() {
+    panic!("assertion is only a word here");
+}
+
+#[test]
+fn panics() {
+    let nothing: Option<u8> = None;
+    nothing.unwrap();
+}
+
+#[test]
+#[should_panic(expected = "never")]
+fn does_not_panic() {}
+
+#[test]
+fn passes() {}
+
+#[test]
+#[ignore]
+fn left_out() {}
+"""),
+    NO_RUST: text("fn main( {}\n"),
+}
+
+
+@pytest.fixture(scope="module")
+def stand(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Stand]:
+    place = tmp_path_factory.mktemp("tests")
+    room = Checkout(place / "installation").room(place / "room")
+    yield room.stand("one", FILES)
+    remove_tree(place / "room")
+
+
+def test_a_test_of_typescript(stand: Stand) -> None:
+    assert run_tests(stand.wall, stand.tree, [SCRIPT, NO_SCRIPT], 300) == {
+        f"{SCRIPT}::α > λέει όχι": SAYS_NO,
+        f"{SCRIPT}::α > says no after a while": SAYS_NO,
+        f"{SCRIPT}::α > throws": BROKEN,
+        f"{SCRIPT}::α > refuses in vain": SAYS_NO,
+        f"{SCRIPT}::α > refuses with other words": SAYS_NO,
+        f"{SCRIPT}::α > asks for a function that is not there": BROKEN,
+        f"{SCRIPT}::α > waits for one that is not there": BROKEN,
+        f"{SCRIPT}::α > passes": PASSED,
+        f"{SCRIPT}::α > is left out": LEFT_OUT,
+        f"{SCRIPT}::α > has an input: α": PASSED,
+        f"{SCRIPT}::α > has an input: b > c": PASSED,
+        f"{NO_SCRIPT}::{NOT_LOADED}": BROKEN,
+    }
+
+
+def test_a_test_of_python(stand: Stand) -> None:
+    assert run_tests(stand.wall, stand.tree, [PYTHON, NO_PYTHON], 300) == {
+        f"{PYTHON}::test_says_no": SAYS_NO,
+        f"{PYTHON}::test_nothing_is_raised": SAYS_NO,
+        f"{PYTHON}::test_raises": BROKEN,
+        f"{PYTHON}::test_passes[\\u03ac]": PASSED,
+        f"{PYTHON}::test_passes[b::c]": PASSED,
+        f"{PYTHON}::test_with_a_broken_fixture": BROKEN,
+        f"{PYTHON}::test_left_out": LEFT_OUT,
+        f"{PYTHON}::test_left_out_too": LEFT_OUT,
+        f"{NO_PYTHON}::{NOT_LOADED}": BROKEN,
+    }
+
+
+def test_a_test_of_rust(stand: Stand) -> None:
+    assert run_tests(stand.wall, stand.tree, [RUST, NO_RUST], 900) == {
+        f"{RUST}::says_no": SAYS_NO,
+        f"{RUST}::says_no_without_a_value": SAYS_NO,
+        f"{RUST}::has_other_words": BROKEN,
+        f"{RUST}::panics": BROKEN,
+        f"{RUST}::does_not_panic": SAYS_NO,
+        f"{RUST}::passes": PASSED,
+        f"{RUST}::left_out": LEFT_OUT,
+        f"{NO_RUST}::{NOT_LOADED}": BROKEN,
+    }
+
+
+def test_a_run_without_an_end_is_no_result(stand: Stand) -> None:
+    slow = "packages/context/test/slow.test.ts"
+    words = 'import { it } from "vitest";\nit("waits", () => new Promise(() => {}), 1e9);\n'
+    stand.write({slow: text(words)})
+    with pytest.raises(CoreError) as caught:
+        run_tests(stand.wall, stand.tree, [slow], 5)
+    assert caught.value.code == "ERR_TESTS"
+    assert "longer than 5 s" in caught.value.message
+    stand.write({slow: None})
+
+
+@pytest.mark.parametrize(
+    ("path", "language"),
+    [
+        ("packages/a/test/b/c.test.ts", "typescript"),
+        ("packages/a/test/support/c.ts", None),
+        ("packages/a/src/c.test.ts", None),
+        ("python/tests/a/test_b.py", "python"),
+        ("python/tests/a/b_support.py", None),
+        ("python/a/test_b.py", None),
+        ("scripts/tests/test_b.py", "python"),
+        ("crates/a/tests/b.rs", "rust"),
+        ("crates/a/tests/common/b.rs", None),
+        ("crates/a/src/lib.rs", "rust"),
+        ("crates/a/src/b.rs", None),
+        ("apps/web/e2e/a.spec.ts", None),
+    ],
+)
+def test_only_what_a_test_program_takes_is_a_test_file(path: str, language: str | None) -> None:
+    assert language_of(path) == language
