@@ -80,9 +80,9 @@ fn what_nobody_knows_is_not_zero() {
     books.spends("local", 2_000, None);
     let month = books.read().last_30_days;
     assert_eq!((month.spent.tokens, month.spent.cost_usd), (3_000, 0.25));
-    // The dollars are "at least", so the month is judged by its tokens.
+    // The dollars are "at least", and nothing was saved: so much is lost for certain.
     assert!(!month.spent.is_cost_known);
-    assert_eq!((month.measure, month.result), (Measure::Tokens, -3_000.0));
+    assert_eq!((month.measure, month.result), (Measure::Usd, -0.25));
 }
 
 #[test]

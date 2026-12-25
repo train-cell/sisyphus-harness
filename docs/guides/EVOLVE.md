@@ -165,8 +165,9 @@ you can refuse it, so that its part is free again.
 - **Saved** compares the conversations with the new version and with the old one while both were in use by lot. Only the part of the
   difference that is no chance counts, for each task that the new version has done since. At least four conversations of each are needed.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
-- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known, and
-  otherwise in tokens. Work of a model on this computer is shown in tokens.
+- **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
+  When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
+  computer is shown in tokens.
 
 When the last 30 days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
 itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. By itself it ends

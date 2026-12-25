@@ -96,7 +96,7 @@ pub struct Account {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum Measure {
-    /// Every price is known, and something was paid.
+    /// The known costs are above the known savings, or something was paid and every price is known.
     Usd,
     Tokens,
 }
@@ -394,16 +394,7 @@ fn month_on(connection: &Connection, window: Window) -> Result<Month> {
     );
     let cost = connection.query_row(&sql, [&from_utc, &to_utc], spent)?;
     let saved = saved_in(connection, window)?;
-    let in_dollars = cost.is_cost_known && cost.cost_usd > 0.0 && saved.is_cost_known;
-    #[allow(clippy::cast_precision_loss)] // Only the sign and the size matter.
-    let (measure, result) = if in_dollars {
-        (Measure::Usd, saved.cost_usd - cost.cost_usd)
-    } else {
-        (
-            Measure::Tokens,
-            saved.tokens.saturating_sub(cost.tokens) as f64,
-        )
-    };
+    let (measure, result) = outcome(cost, saved);
     Ok(Month {
         from_utc,
         to_utc,
@@ -412,6 +403,19 @@ fn month_on(connection: &Connection, window: Window) -> Result<Month> {
         measure,
         result,
     })
+}
+
+/// What a month comes to, and in which measure. Dollars that are gone for certain and that no known saving brings back are a loss, whatever
+/// the tokens say: one request without a price must not hide it. Otherwise dollars decide when something was paid and every price is known.
+fn outcome(cost: Spent, saved: Spent) -> (Measure, f64) {
+    let dollars = saved.cost_usd - cost.cost_usd;
+    let is_known = cost.is_cost_known && saved.is_cost_known;
+    if dollars < 0.0 || (is_known && cost.cost_usd > 0.0) {
+        return (Measure::Usd, dollars);
+    }
+    #[allow(clippy::cast_precision_loss)] // Only the sign and the size matter.
+    let tokens = saved.tokens.saturating_sub(cost.tokens) as f64;
+    (Measure::Tokens, tokens)
 }
 
 /// What all changes in use have saved in this time. Two changes for one case claim the same saving, so the larger one counts alone. A case
@@ -455,7 +459,8 @@ fn saving_on(
         saved: Spent {
             tokens: whole(each.tokens * many),
             cost_usd: each.cost_usd.unwrap_or(0.0) * many,
-            is_cost_known: each.cost_usd.is_some(),
+            // Without a task nothing was saved, and that is known.
+            is_cost_known: each.cost_usd.is_some() || tasks == 0,
         },
     }))
 }
@@ -471,6 +476,8 @@ fn each_task(connection: &Connection, candidate_id: &str) -> Result<Option<EachT
     let mut heard = Heard::with(&mut steps);
     let mut newest = |arm: &str| -> Result<Vec<Session>> {
         let mut found = look::sessions(connection, candidate_id, arm, &mut heard)?;
+        // Nobody knows yet what the task of an open one will need.
+        found.retain(|one| !one.is_open);
         Ok(found.split_off(found.len().saturating_sub(MOST_SESSIONS)))
     };
     let (old, new) = (newest("old")?, newest("new")?);
