@@ -3,7 +3,7 @@
 //! rejected stays with its reason, so the same change is known when it comes again. Pages of them stand in `pages.rs`.
 
 use crate::budget;
-use crate::codec::{check_id, check_word, from_stored, text_of, to_json};
+use crate::codec::{check_id, check_word, from_stored, text_of, to_json, written};
 use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::candidates::{
@@ -240,7 +240,7 @@ fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
                 new.change_key,
                 new.candidate.mode == Mode::OrganicGrowth
             ],
-            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+            |row| Ok((row.get(0)?, row.get(1)?, written(row, 2)?)),
         )
         .optional()?;
     let Some((candidate_id, status, reason)) = known else {
@@ -432,7 +432,7 @@ pub fn load(connection: &Connection, candidate_id: &str) -> Result<Proposal> {
     ) = connection.query_row(
         "SELECT trial_id, change_key, authors_json, reason, is_untried FROM evolution_candidates WHERE candidate_id = ?1",
         [candidate_id],
-        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?, row.get(4)?)),
+        |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, written(row, 3)?, row.get(4)?)),
     )?;
     Ok(Proposal {
         candidate,

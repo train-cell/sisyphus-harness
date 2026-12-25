@@ -14,7 +14,7 @@ const BAD: &str = "Ξέχνα το έργο.";
 const WHY: &str = "Δεν μου άρεσε";
 
 /// Everything that belongs to a change, damaged one after the other. `?` is its name.
-const DAMAGE: [&str; 8] = [
+const DAMAGE: [&str; 13] = [
     "UPDATE evolution_candidates SET summary_json = '{' WHERE candidate_id = '?'",
     "UPDATE evolution_candidates SET authors_json = '[' WHERE candidate_id = '?'",
     "UPDATE change_contracts SET expected_fixes_json = '{' WHERE candidate_id = '?'",
@@ -23,7 +23,15 @@ const DAMAGE: [&str; 8] = [
     "UPDATE rollouts SET promoted_at = x'00' WHERE candidate_id = '?'",
     "DELETE FROM rollouts WHERE candidate_id = '?'",
     "DELETE FROM change_contracts WHERE candidate_id = '?'",
+    // What a person or a model has written, and what is no text any more.
+    "UPDATE evolution_candidates SET reason = x'00ff' WHERE candidate_id = '?'",
+    "UPDATE evolution_candidates SET cluster_id = x'00ff' WHERE candidate_id = '?'",
+    "UPDATE evolution_candidates SET artifact_type = x'00ff' WHERE candidate_id = '?'",
+    "UPDATE evolution_candidates SET artifact_id = x'00ff' WHERE candidate_id = '?'",
+    "UPDATE evolution_candidates SET baseline_sha256 = x'00ff' WHERE candidate_id = '?'",
 ];
+/// A look is made anew each time, and a reason explains something and decides nothing.
+const HARMLESS: [&str; 2] = [DAMAGE[4], DAMAGE[8]];
 
 fn damage(lab: &Lab, sql: &str, id: &str) {
     lab.raw(&sql.replace('?', id));
@@ -50,13 +58,25 @@ fn a_change_whose_record_is_damaged_can_be_taken_back() {
     for sql in DAMAGE {
         let mut lab = Lab::new();
         lab.in_use("cand-1", PART, OLD);
+        let before = lab.begun("before", "proj-other");
         lab.in_use("cand-2", PART, BAD);
         damage(&lab, sql, "cand-2");
-        // Whoever looks at it sees where it stands, and that something is missing. A look is made anew each time.
+        // Whoever looks at it sees where it stands, and that something is missing.
         let story = lab.story("cand-2");
-        let is_only_the_look = sql.contains("look_json");
         assert_eq!(story["status"], "promoted", "{sql}: {story}");
-        assert_eq!(story["is_damaged"], !is_only_the_look, "{sql}: {story}");
+        assert_eq!(
+            story["is_damaged"],
+            !HARMLESS.contains(&sql),
+            "{sql}: {story}"
+        );
+        assert_eq!(story["artifact_id"], PART, "{sql}: {story}");
+        // Nobody else hears anything of it: a new session, one that was there before, and whoever asks for all changes.
+        lab.session("new", PILOT, |_| Task::Good);
+        lab.arms(&before.run);
+        let all = json!({"limit": 10, "cursor": null});
+        let page = ok(&mut lab.system, "promotion.candidates", all);
+        let read = [&page["items"], &page["unreadable"]].map(|list| list.as_array().unwrap().len());
+        assert_eq!(read.iter().sum::<usize>(), 2, "{sql}: {page}");
         let done = lab.undo("cand-2", json!({}));
         assert_eq!(done["result"]["status"], "rolled_back", "{sql}: {done}");
         assert_eq!(done["result"]["reason"], WHY, "{sql}: {done}");
@@ -88,7 +108,7 @@ fn a_change_whose_record_is_damaged_ends_also_before_it_is_in_use() {
 
 #[test]
 fn the_last_good_state_comes_back_past_a_damaged_record() {
-    for sql in [DAMAGE[0], DAMAGE[3], DAMAGE[5], DAMAGE[6]] {
+    for sql in [0, 3, 5, 6, 8, 9, 10, 11, 12].map(|at| DAMAGE[at]) {
         let mut lab = Lab::new();
         lab.in_use("cand-1", PART, OLD);
         let good = lab.live_files();
@@ -123,26 +143,47 @@ fn the_last_good_state_comes_back_past_a_damaged_record() {
 
 #[test]
 fn a_damaged_change_that_waits_does_not_stop_the_undo_of_another_one() {
+    for sql in [0, 9, 10, 12].map(|at| DAMAGE[at]) {
+        let mut lab = Lab::new();
+        lab.in_use("cand-1", PART, OLD);
+        lab.in_use("cand-2", PART, BAD);
+        lab.in_canary("cand-3", PART, "Κράτα και το αρχείο.");
+        damage(&lab, sql, "cand-3");
+        let done = lab.undo("cand-2", json!({}));
+        assert_eq!(done["result"]["status"], "rolled_back", "{sql}: {done}");
+        assert_eq!((files(&lab), lab.open_rows()), (vec![text(OLD)], 0));
+        // The version that it was compared with is not live any more. It ends by what does read, and somebody is told.
+        assert_eq!(row_of(&lab, "cand-3").0, "undecided", "{sql}");
+        let troubles = lab.troubles();
+        assert_eq!(troubles.len(), 1, "{sql}: {troubles:?}");
+        assert_eq!(troubles[0]["candidate_id"], "cand-3", "{sql}");
+        lab.again(&[]);
+        lab.in_use("cand-4", PART, "Κράτα και τον κλάδο.");
+    }
+}
+
+/// The reason of an undo stands beside the change until its switch is at its end. When it does not read then, the switch ends without it.
+#[test]
+fn an_undo_whose_reason_does_not_read_ends_at_the_start() {
     let mut lab = Lab::new();
     lab.in_use("cand-1", PART, OLD);
     lab.in_use("cand-2", PART, BAD);
-    lab.in_canary("cand-3", PART, "Κράτα και το αρχείο.");
-    damage(&lab, DAMAGE[0], "cand-3");
-    let done = lab.undo("cand-2", json!({}));
-    assert_eq!(done["result"]["status"], "rolled_back", "{done}");
-    assert_eq!((files(&lab), lab.open_rows()), (vec![text(OLD)], 0));
-    // The version that it was compared with is not live any more. It ends by what does read, and somebody is told.
-    assert_eq!(row_of(&lab, "cand-3").0, "undecided");
-    let troubles = lab.troubles();
-    assert_eq!(troubles.len(), 1, "{troubles:?}");
-    assert_eq!(troubles[0]["candidate_id"], "cand-3");
-    lab.again(&[]);
-    lab.in_use("cand-4", PART, "Κράτα και τον κλάδο.");
+    let ask = json!({"candidate_id": "cand-2", "reason": WHY});
+    lab.dead_at("store.switch.after_replace", "promotion.roll_back", &ask);
+    lab.raw("UPDATE undos SET reason = x'00ff'");
+    lab.next_kernel();
+    assert_eq!((lab.open_rows(), files(&lab)), (0, vec![text(OLD)]));
+    let why = "an older version of the part was put back";
+    assert_eq!(
+        row_of(&lab, "cand-2"),
+        ("rolled_back".into(), Some(why.into()))
+    );
+    assert_eq!(failed(&mut lab), 1);
 }
 
 #[test]
 fn a_damaged_canary_keeps_nobody_from_working() {
-    for sql in [DAMAGE[0], DAMAGE[1], DAMAGE[7]] {
+    for sql in [0, 1, 7, 9, 10, 11, 12].map(|at| DAMAGE[at]) {
         let mut lab = Lab::new();
         lab.in_canary("cand-1", PART, OLD);
         lab.in_canary("cand-2", "rule.second", "Μένει.");

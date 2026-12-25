@@ -8,7 +8,7 @@
 //! The kernel looks at what the ledger cannot know: the switches, the seal, the live files, the levels of the models of this moment.
 
 use crate::clock::{contract_millis, utc_text};
-use crate::codec::{canonical, digest, from_stored, to_json};
+use crate::codec::{canonical, digest, from_stored, to_json, written};
 use crate::error::{LedgerError, Result, is_unreadable};
 use crate::evolution::brake::{self, Outcome};
 use crate::evolution::canary::Verdict;
@@ -490,9 +490,9 @@ fn open_in(ledger: &Ledger, tx: &Transaction<'_>, place: &Place) -> Result<Open>
     let mut statement = tx.prepare_cached(
         "SELECT candidate_id FROM evolution_candidates WHERE status IN ('shadow', 'canary') ORDER BY candidate_id",
     )?;
-    let open = statement.query_map([], |row| row.get(0))?;
-    let open: Vec<String> = open.collect::<rusqlite::Result<_>>()?;
-    for candidate_id in open {
+    let open = statement.query_map([], |row| written(row, 0))?;
+    let open: Vec<Option<String>> = open.collect::<rusqlite::Result<_>>()?;
+    for candidate_id in open.into_iter().flatten() {
         let read = unless_damaged(tried_on(tx, &candidate_id).and_then(|tried| {
             let is_here = place.is_in(tried.pilot.as_deref());
             let proposal = is_here.then(|| proposals::load(tx, &candidate_id));
@@ -632,16 +632,21 @@ fn kept_in(tx: &Transaction<'_>, place: &Place) -> Result<Vec<Served>> {
          ORDER BY (SELECT max(end_number) FROM change_ends e WHERE e.candidate_id = c.candidate_id AND e.outcome IN ('promoted', 'taught'))",
     )?;
     let rows = statement.query_map(params![place.session_number, place.session_id], |row| {
-        Ok(Served {
-            candidate_id: row.get(0)?,
-            artifact_id: row.get(1)?,
-            sha256: row.get(2)?,
+        let (candidate_id, artifact_id) = (written(row, 0)?, written(row, 1)?);
+        // Without its names nobody can say which part it is about.
+        let Some((candidate_id, artifact_id)) = candidate_id.zip(artifact_id) else {
+            return Ok(None);
+        };
+        Ok(Some(Served {
+            candidate_id,
+            artifact_id,
+            sha256: written(row, 2)?,
             arm: "kept".to_owned(),
-        })
+        }))
     })?;
+    let rows: Vec<Option<Served>> = rows.collect::<rusqlite::Result<_>>()?;
     let mut kept: Vec<Served> = Vec::new();
-    for row in rows {
-        let row = row?;
+    for row in rows.into_iter().flatten() {
         // The first change after the beginning of the session says what was live then.
         if kept.iter().all(|one| one.artifact_id != row.artifact_id) {
             kept.push(row);
@@ -843,11 +848,13 @@ fn take_away_in(ledger: &Ledger, tx: &Transaction<'_>, id: &str, now_live: &str)
     }
     candidates::settle_in(ledger, tx, &candidate, Status::RolledBack)?;
     let sql = "SELECT reason, goes_with IS NOT NULL FROM undos WHERE candidate_id = ?1 AND to_sha256 = ?2";
-    let intended: Option<(String, bool)> = tx
-        .query_row(sql, [id, now_live], |row| Ok((row.get(0)?, row.get(1)?)))
+    let intended: Option<(Option<String>, bool)> = tx
+        .query_row(sql, [id, now_live], |row| {
+            Ok((written(row, 0)?, row.get(1)?))
+        })
         .optional()?;
-    let (reason, goes_with) =
-        intended.unwrap_or_else(|| ("an older version of the part was put back".into(), false));
+    let (reason, goes_with) = intended.unwrap_or_default();
+    let reason = reason.unwrap_or_else(|| "an older version of the part was put back".into());
     proposals::keep_reason(tx, id, &reason)?;
     let outcome = if goes_with {
         Outcome::Undone
@@ -1034,7 +1041,7 @@ fn read(row: &Row<'_>, candidate_id: &str) -> Result<Rollout> {
         shadow_at: row.get(5)?,
         canary_at: row.get(6)?,
         promoted_at: row.get(7)?,
-        undo_reason: row.get(8)?,
+        undo_reason: written(row, 8)?,
         // A look that does not read counts as none. No step forward goes without one, and the next look writes it anew.
         look: look.and_then(|text| from_stored(&text).ok()),
     })
