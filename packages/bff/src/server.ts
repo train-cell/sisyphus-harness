@@ -21,6 +21,7 @@ import { cronRoutes } from "./routes/cron.ts";
 import { deviceRoutes } from "./routes/devices.ts";
 import { evolveRoutes } from "./routes/evolve.ts";
 import { fileRoutes } from "./routes/files.ts";
+import { providerRoutes } from "./routes/providers.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { sessionRoutes } from "./routes/sessions.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
@@ -250,6 +251,7 @@ function appOf(server: Server, page: Page): App {
   fileRoutes(app, server);
   systemRoutes(app, server);
   cronRoutes(app, server);
+  providerRoutes(app, server);
   // Every other row of the table answers with its reason, and never with an empty success.
   // A static path has to come before a path with a name in it, because the first route that fits answers.
   for (const entry of [...TABLE].sort((a, b) => paramsOf(a.path) - paramsOf(b.path))) {

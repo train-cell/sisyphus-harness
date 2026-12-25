@@ -85,7 +85,10 @@ describe("Appendix C", () => {
             entry.path === `${PREFIX}/capabilities` ||
             entry.path === `${PREFIX}/health` ||
             // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
-            entry.path === "/metrics",
+            entry.path === "/metrics" ||
+            // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
+            // `site` port: no kernel method answers it, and the row says so by needing the port.
+            entry.needs.includes("site"),
           key,
         ).toBe(true);
       for (const method of entry.via)

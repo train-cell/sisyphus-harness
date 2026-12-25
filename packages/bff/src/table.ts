@@ -47,7 +47,7 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "device" | "project";
+export type Need = "system" | "continue" | "device" | "project" | "site";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -99,6 +99,7 @@ export const NEEDS: Readonly<Record<Need, string>> = {
     "this server has no way to reach the kernel as a paired device; the command that starts it gives one",
   project:
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
+  site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
 };
 
 /**
@@ -113,6 +114,7 @@ export function missingOf(
     readonly openDevice?: unknown;
     readonly project?: unknown;
     readonly root?: unknown;
+    readonly site?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -121,6 +123,7 @@ export function missingOf(
     if (need === "continue" && ports.continueRun === undefined) return NEEDS.continue;
     if (need === "device" && ports.openDevice === undefined) return NEEDS.device;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
+    if (need === "site" && ports.site === undefined) return NEEDS.site;
   }
   return null;
 }
@@ -514,17 +517,19 @@ export const TABLE: readonly Entry[] = [
     answer: "none",
     missing: KERNEL_NO("the context policies"),
   }),
+  // The persona file: the page reads and writes it whole. The context does not read it yet (nothing in packages/context takes the persona),
+  // so a change here does not reach a run until the context has a slot for it.
   row("GET", "/api/v1/soul", "organs", "local", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the persona file SOUL.md"),
+    answer: "SoulText",
+    needs: ["site"],
   }),
   row("PUT", "/api/v1/soul", "organs", "local", {
     scope: "person",
-    body: ["command_id", "text"],
+    body: ["command_id", "expected_revision", "text"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the persona file SOUL.md"),
+    answer: "SoulText",
+    needs: ["site"],
   }),
   row("GET", "/api/v1/tokenizer/status", "tokenizer", "session", {
     scope: "person",
@@ -543,20 +548,22 @@ export const TABLE: readonly Entry[] = [
   // Providers, secrets, MCP and webhooks
   row("GET", "/api/v1/providers", "providers", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the provider configuration"),
+    answer: "ModelsView",
+    needs: ["site"],
+    // The key is named in the file; the kernel says only whether it is set.
+    via: ["trust.secret_status"],
   }),
   row("PUT", "/api/v1/providers", "providers", "local", {
     scope: "person",
-    body: ["command_id"],
+    body: ["command_id", "expected_revision", "default", "providers"],
     command: true,
-    answer: "none",
-    missing: KERNEL_NO("the provider configuration"),
+    answer: "ModelsView",
+    needs: ["site"],
   }),
   row("GET", "/api/v1/providers/models", "providers", "session", {
     scope: "person",
-    answer: "none",
-    missing: KERNEL_NO("the list of provider models"),
+    answer: "{ items: ProviderModel[] }",
+    needs: ["site"],
   }),
   row("POST", "/api/v1/secrets", "secrets", "local", {
     scope: "person",

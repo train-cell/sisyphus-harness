@@ -15,8 +15,9 @@ import type { Command, Invocation } from "../command.ts";
 import { NotAvailable, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
-import { KernelDoor } from "../kernel.ts";
+import { appHomeOf, KernelDoor } from "../kernel.ts";
 import { findRun } from "../runs.ts";
+import { siteOf } from "../web/site.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, ManyProjects, projectAt } from "../work/project.ts";
 import { runsText } from "./history.ts";
@@ -223,6 +224,8 @@ function portsOf(io: Io, found: FoundProject | null): Ports {
         ? null
         : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
     root: found === null ? null : found.ref.root,
+    // The setup of the person (models, providers, persona), read and written with the command's own rules.
+    site: siteOf(appHomeOf(io.env)),
     branch: ({ session_id }) => branchOf(io, session_id),
     needsTerminal: ({ contract }) => isForOutside(contract.privacy),
     // The system connection is the runtime of this person. The page reads and writes the ledger through it.

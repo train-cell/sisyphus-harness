@@ -11,6 +11,80 @@ export interface Project {
   readonly branch: string | null;
 }
 
+/** One model of a provider, as the page reads it. No price value: only whether one is set. */
+export interface SiteModelView {
+  readonly id: string;
+  readonly context_window: number | null;
+  readonly max_output_tokens: number | null;
+  readonly priced: boolean;
+}
+
+/** One provider, as the page reads it. `secret` is the NAME of its key, never the value. */
+export interface SiteProviderView {
+  readonly id: string;
+  readonly dialect: "openai" | "anthropic";
+  readonly base_url: string;
+  readonly secret: string | null;
+  readonly models: readonly SiteModelView[];
+}
+
+export interface SiteModels {
+  /** The digest of the file as it is on the disk; null when there is no file yet. The next change has to name it. */
+  readonly revision: string | null;
+  readonly default: string | null;
+  readonly providers: readonly SiteProviderView[];
+  readonly routing: unknown;
+  readonly ask_ports: readonly number[];
+}
+
+export interface SiteProviderWrite {
+  readonly id: string;
+  readonly dialect: "openai" | "anthropic";
+  readonly base_url: string;
+  readonly secret: string | null;
+  readonly models: readonly {
+    readonly id: string;
+    readonly context_window: number | null;
+    readonly max_output_tokens: number | null;
+  }[];
+}
+
+export interface SiteModelsWrite {
+  readonly default: string | null;
+  readonly providers: readonly SiteProviderWrite[];
+}
+
+/** What a write of the models file came to: written, not written because the file changed, or refused with the reason. */
+export type SiteModelsChange =
+  | { readonly kind: "written"; readonly models: SiteModels }
+  | { readonly kind: "stale"; readonly revision: string | null }
+  | { readonly kind: "refused"; readonly reason: string };
+
+export interface SiteSoul {
+  /** The whole persona file, as it is; empty when there is none. */
+  readonly text: string;
+  readonly revision: string | null;
+}
+
+export type SiteSoulChange =
+  | { readonly kind: "written"; readonly revision: string }
+  | { readonly kind: "stale"; readonly revision: string | null };
+
+/**
+ * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
+ * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
+ */
+export interface Site {
+  readonly models: () => Promise<SiteModels>;
+  /** Writes the models file only when `expected` is still its digest, and only a file that the reader would accept. */
+  readonly changeModels: (
+    expected: string | null,
+    next: SiteModelsWrite,
+  ) => Promise<SiteModelsChange>;
+  readonly soul: () => Promise<SiteSoul>;
+  readonly writeSoul: (expected: string | null, text: string) => Promise<SiteSoulChange>;
+}
+
 export interface Ports {
   /** A new connection that speaks for the person. It finds the kernel of this computer, or starts it. */
   readonly openKernel: () => Promise<KernelClient>;
@@ -49,4 +123,6 @@ export interface Ports {
     readonly session_id: string;
     readonly goal: string;
   }) => Promise<Begun>;
+  /** The reading and the writing of the setup of the person (models, providers, persona). Without it those routes answer unavailable. */
+  readonly site?: Site;
 }

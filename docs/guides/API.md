@@ -117,8 +117,8 @@ in its message, and it never answers with an empty success.
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | yes | no | none | none | unavailable: the kernel has no method for restoring a skill (the curator keeps skills) |
 | `GET /api/v1/hooks` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the list of hooks |
 | `GET /api/v1/context-policies` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the context policies |
-| `GET /api/v1/soul` | a session started at this computer | no | none | no | no | none | none | unavailable: the kernel has no method for the persona file SOUL.md |
-| `PUT /api/v1/soul` | a session started at this computer | no | `command_id`, `text` | yes | no | none | none | unavailable: the kernel has no method for the persona file SOUL.md |
+| `GET /api/v1/soul` | a session started at this computer | no | none | no | no | SoulText | none | built |
+| `PUT /api/v1/soul` | a session started at this computer | no | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
 
 ## Tokenizer
 
@@ -131,9 +131,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/providers` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the provider configuration |
-| `PUT /api/v1/providers` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the provider configuration |
-| `GET /api/v1/providers/models` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the list of provider models |
+| `GET /api/v1/providers` | a signed-in session | no | none | no | no | ModelsView | `trust.secret_status` | built |
+| `PUT /api/v1/providers` | a session started at this computer | no | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
+| `GET /api/v1/providers/models` | a signed-in session | no | none | no | no | { items: ProviderModel[] } | none | built |
 | `GET /api/v1/mcp` | a signed-in session | no | none | no | no | none | none | unavailable: the kernel has no method for the MCP servers |
 | `POST /api/v1/mcp` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the MCP servers |
 | `DELETE /api/v1/mcp` | a session started at this computer | no | `command_id` | yes | no | none | none | unavailable: the kernel has no method for the MCP servers |
