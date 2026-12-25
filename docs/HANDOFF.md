@@ -51,7 +51,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | done | 1dc342cf93fd |
-| M6.2 | Channel interface | §13, C, H9 | not started | - |
+| M6.2 | Channel interface | §13, C, H9 | done | 908285454a2e |
 | M6.3 | Voice | §13, H9 | done | 7fd53ff1fd22 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
@@ -90,26 +90,29 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-24, 20:20. Build gate M0 has passed (tag `m0-build`), 32 of 61 chunks are on main, M4.2 is the last one. All chunks of
-M2 and M3 are on main, so their build gates can be built. Decision D27: a reviewed chunk may land before one that its card names, when it
-holds nothing of it. The order of landing is M4.3, M4.4, M4.7, then M4.5, M4.6 and M4.8. Before each landing the branch gets main merged in.
+State of 2026-12-25, 02:00. Build gate M0 has passed (tag `m0-build`), 33 of 61 chunks are on main, M6.2 is the last one. Decision D27: a
+reviewed chunk may land before one that its card names, when it holds nothing of it. The order of landing is gate M2, M4.3, M4.4, M4.7,
+then M4.5, M4.6 and M4.8, then M5.1 and what stands on it. The briefs of all reviews stand in `.cache/briefs/review-*.md`.
 
-- Real tests (`build/real-tests`): the owner wants no test that replaces a function of ours. The first review is done and the full check was
-  green. Next: main has to be merged in (12 files of tests), then a second reviewer reads it. It lands inside the next chunk.
-- A repair of the sandbox (`build/sandbox-leftovers`, Ring 0): folders of runs whose kernel was killed while it removed them are taken away by
-  the next kernel. Under its first review; it needs a second one, and lands inside the next chunk too.
-- Gate M2 (`build/gate-M2`): being built. Then gate M3.
-- M4.3 (`build/M4.3`): the first review found that the gate believed times that it was told, that a change could get a second trial, and that a
-  single unlucky task ended a good change. A fixer repairs these (`.cache/briefs/M4.3-fix.md`, decisions D45 and D46). Then the second
-  review, one comparison of full size by hand, and the landing.
-- M4.4 (`build/M4.4`, already joined with M4.3 in the worktree `join2`): the first of its two reviews runs in `M4.4-B`.
-- M4.7 (`build/M4.7`, joined with both in `join3`): built, waits for its two reviews.
-- M4.5 (`build/M4.5`, flag lab), M4.6 (`build/M4.6`, radar) and M5.1 (`build/M5.1`, plugins): the first builder has finished. Each waits for a
-  reviewer who also completes it (`.cache/briefs/review-M4.5.md`, `review-M4.6.md`, `review-M5.1.md`).
-- M4.8 (`build/M4.8`, pilot): the orchestrator builds it. The five stories of E6 run with the real program and played models.
-- M6.2 (`build/M6.2`, channels): the first reviewer completes it. M8.4 (`build/M8.4`, final report): being built.
+- `.worktrees/next` (detached) holds everything of M4 and M6.2 joined, without the last repairs of M4.3 and M4.4. New chunks begin from it.
+- M4.3 (`build/M4.3`): the fixer works on the findings of the second review. Then a look of the orchestrator, and the landing.
+- M4.4 (`build/M4.4`, joined with the repaired M4.3): a second look found eight more points in the way back and at damaged records. They
+  are being repaired now. Then a look of the orchestrator, and the landing.
+- M4.5, M4.6, M4.7: built, wait for their reviews. `build/used` (decision D48) is inside M4.5.
+- M4.8 (pilot): lives in `next` from now on. All rows have their code. The final run comes after M4.3 and M4.4 have their last repairs;
+  the results of single stories lie in `.cache/scratch/keep/pilot-results`.
+- Gate M2 (`build/gate-M2`): built, waits for its review and a new full check, because the slow tests of the model bench were divided.
+- Gate M3 (`build/gate-M3`): the learner is being completed, the full check had 13 red tests.
+- Real tests (`build/real-tests`) and a repair of the sandbox (`build/sandbox-leftovers`, Ring 0): the second reviewer reads both.
+- M5.1 (`build/M5.1`, plugins): built. The orchestrator writes the part of the kernel that runs the kit and keeps the receipt (decision
+  D50), an Opus reviewer completes the kit. M5.2 and M5.4 are built and wait for reviewers who complete them.
+- M6.4 (`build/M6.4`, WhatsApp): two of eight steps are done, the builder goes on. No real account is ever paired here.
+- M8.4 (`build/M8.4`, final report): built, waits for its review, lands after M4.8.
 - M1.8 (`build/M1.8`, interaction): the finished part is on main with M1.9 (D30). Jobs, rewind and the renewal of a token are not built, see
   "Waits for the owner".
+- Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
+- `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
+  empties it. The work that is committed is safe; what runs at that moment has to be started again.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).

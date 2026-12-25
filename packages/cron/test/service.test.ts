@@ -221,6 +221,11 @@ describe("an event", () => {
     });
     expect(await service.emit("project_opened")).toEqual([first.job_id]);
     expect(await service.emit("nobody_waits")).toEqual([]);
+    // The same happening told twice is one, and the next one is another. A paused job stays asleep for both.
+    expect(await service.emit("project_opened", "row-1")).toEqual([first.job_id]);
+    const times = async () =>
+      (await service.list()).flatMap(({ job }) => (job?.next_run_utc ? [job.job_id] : []));
+    expect(await times()).toEqual([first.job_id]);
     expect(await refusal(() => service.emit("Not a name"))).toBe("ERR_CRON_EVENT");
   });
 });

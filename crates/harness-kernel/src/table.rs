@@ -321,6 +321,14 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("SecretDrop"))
     .answers(Answer::Shape("SecretDropped"))
     .repeats(Repeat::CommandId),
+    // Added to Appendix B by M6.2: whoever receives webhooks learns whether one is signed, and never with what.
+    row("trust.webhook_verify", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("SignedWebhook"))
+        .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
+    row("trust.redact", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("PlainText"))
+        .answers(Answer::Shape("PlainText")),
     row("trust.approval_create", SYSTEM, Run, true, Registered)
         .takes(Params::Shape("ApprovalAsk"))
         .answers(Answer::Shape("ApprovalQuestion"))
@@ -352,6 +360,10 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("DeviceProof"))
     .answers(Answer::Shape("PairedDevice")),
+    // Added to Appendix B by M6.2: nobody can take a device back whose number is nowhere to be seen.
+    row("trust.device_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("PairedDevices")),
     row(
         "trust.device_revoke",
         OWNER_SYSTEM,
@@ -1978,7 +1990,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "LockReply",
-        fields: &[("locks", "[LockName]"), ("trial", "Trial|null")],
+        fields: &[
+            ("locks", "[LockName]"),
+            ("is_new", "boolean"),
+            ("trial", "Trial|null"),
+        ],
     },
     Shape {
         name: "LockRequest",
@@ -2344,7 +2360,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "OutboxPending",
-        fields: &[("target", "string"), ("limit", "integer")],
+        fields: &[
+            ("target", "string"),
+            ("limit", "integer"),
+            ("after", "?string"),
+        ],
     },
     Shape {
         name: "OutboxRecord",
@@ -2384,6 +2404,10 @@ pub const SHAPES: &[Shape] = &[
             ("paired_at", "string"),
             ("acts_for_owner", "boolean"),
         ],
+    },
+    Shape {
+        name: "PairedDevices",
+        fields: &[("devices", "[PairedDevice]")],
     },
     Shape {
         name: "ParitySample",
@@ -2440,6 +2464,10 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("files", "?boolean"),
         ],
+    },
+    Shape {
+        name: "PlainText",
+        fields: &[("text", "string")],
     },
     Shape {
         name: "Pong",
@@ -2941,6 +2969,16 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("since_utc", "string")],
     },
     Shape {
+        name: "SignedWebhook",
+        fields: &[
+            ("name", "string"),
+            ("id", "string"),
+            ("timestamp", "string"),
+            ("body_base64", "string"),
+            ("signatures", "string"),
+        ],
+    },
+    Shape {
         name: "SkippedModel",
         fields: &[("path", "string"), ("reason", "string")],
     },
@@ -3134,6 +3172,10 @@ pub const SHAPES: &[Shape] = &[
             ("tampered", "[string]"),
             ("fault", "string|null"),
         ],
+    },
+    Shape {
+        name: "WebhookAnswer",
+        fields: &[("is_valid", "boolean")],
     },
     Shape {
         name: "WorkerEvent",

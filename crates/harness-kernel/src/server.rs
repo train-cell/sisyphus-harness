@@ -10,6 +10,7 @@ use crate::envelope::{failure, notification};
 use crate::errors::KernelError;
 use crate::line::{LineReader, Next};
 use crate::logs;
+use crate::maintenance::{Rhythm, Schedule, reclaim};
 use crate::peer::{has_left, peer_uid};
 use crate::session::{MAX_LINE, Session};
 use harness_protocol::canonical_json;
@@ -51,6 +52,11 @@ fn file_at(path: &Path) -> Option<(u64, u64)> {
 
 /// Runs the kernel until it is stopped. The instance lock must be held by the caller.
 pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
+    serve_with(app, idle, Rhythm::DAILY)
+}
+
+/// The same with another rhythm of the cleanup, for a test that cannot wait for a day.
+pub fn serve_with(app: &Arc<App>, idle: Option<Duration>, rhythm: Rhythm) -> io::Result<()> {
     signal_hook::flag::register(signal_hook::consts::SIGTERM, Arc::clone(&stop_flag(app)))?;
     signal_hook::flag::register(signal_hook::consts::SIGINT, Arc::clone(&stop_flag(app)))?;
     let socket = app.home.socket();
@@ -70,7 +76,7 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
         std::fs::remove_file(&socket)?;
     }
     // The cleanup of unreferenced content runs before the socket exists, so a start that dies in it serves nothing.
-    crate::maintenance::reclaim(app);
+    reclaim(app);
     expire_approvals(app);
     let listener = UnixListener::bind(&socket)?;
     std::fs::set_permissions(&socket, std::fs::Permissions::from_mode(0o600))?;
@@ -80,10 +86,9 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
     let is_ours = |socket: &Path| own_socket.is_some() && file_at(socket) == own_socket;
     let mut socket_checked = Instant::now();
     let own_app = Arc::clone(app);
-    let writer = std::thread::Builder::new().spawn(move || write_beside(&own_app))?;
+    let writer = std::thread::Builder::new().spawn(move || write_beside(&own_app, rhythm))?;
     logs::line(&app.home, "listening");
     let mut last_activity = Instant::now();
-    let mut cleanup = crate::maintenance::Schedule::new(Instant::now());
     while !app.stopping() {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -97,10 +102,6 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
             }
         }
         let now = Instant::now();
-        if cleanup.due(app.clients.load(Ordering::SeqCst), now) {
-            crate::maintenance::reclaim(app);
-            cleanup.ran(now);
-        }
         if app.clients.load(Ordering::SeqCst) > 0 {
             last_activity = now;
         }
@@ -147,9 +148,11 @@ pub fn serve(app: &Arc<App>, idle: Option<Duration>) -> io::Result<()> {
 }
 
 /// What has to be written down again and again although nobody asks for it. Each of these waits up to five seconds for a busy ledger, and in
-/// that time a new caller has to get in. So they have a thread of their own, one after the other, and it ends with the kernel.
-fn write_beside(app: &App) {
+/// that time a new caller has to get in. So they have a thread of their own, one after the other, and it ends with the kernel. The cleanup is
+/// one of them: while it works, the kernel goes on to look after the commands in the sandbox.
+fn write_beside(app: &App, rhythm: Rhythm) {
     let mut expired = Instant::now();
+    let mut cleanup = Schedule::new(rhythm, Instant::now());
     while !app.stopping() {
         if expired.elapsed() >= EXPIRE_EVERY {
             expire_approvals(app);
@@ -161,6 +164,12 @@ fn write_beside(app: &App) {
         }
         if !app.stopping() {
             app.guards.write_ends(&app.ledger);
+        }
+        let now = Instant::now();
+        let has_run = || !app.workers.live(now).is_empty();
+        if !app.stopping() && cleanup.due(&app.calls, has_run, now) {
+            reclaim(app);
+            cleanup.ran(now);
         }
         std::thread::sleep(TICK);
     }
@@ -276,7 +285,10 @@ fn run_connection(app: &Arc<App>, stream: UnixStream) {
         match reader.next_line(MAX_LINE) {
             Ok(Next::Line(bytes)) => {
                 last_line = Instant::now();
-                let reply = session.handle(&bytes);
+                let reply = {
+                    let _at_work = app.calls.begin();
+                    session.handle(&bytes)
+                };
                 crate::fault::point("kernel.reply.before_send");
                 if write_line(&writer, &reply.message).is_err() || reply.close {
                     break;
