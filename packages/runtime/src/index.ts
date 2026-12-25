@@ -26,6 +26,7 @@ export {
   type Action,
   type Applying,
   applyRewind,
+  copyFiles,
   type Done,
   logOf,
   type Note,

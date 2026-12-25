@@ -31,10 +31,10 @@ import { newRunId } from "../work/begin.ts";
 
 const UNCHANGED = "nothing was changed";
 
-type Owner = Awaited<ReturnType<Invocation["kernel"]["owner"]>>;
+export type Owner = Awaited<ReturnType<Invocation["kernel"]["owner"]>>;
 
 /** Where a rewind starts: the folder of its project, the session, the run, and the project as the kernel has it. */
-interface Where {
+export interface Where {
   readonly root: string;
   readonly session: string;
   readonly run: string;
@@ -99,7 +99,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 }
 
 /** The run of the rewind: a run of its own in the session, whose record holds the changes of the rewind. */
-async function applying(
+export async function applying(
   where: Where,
   owner: Owner,
   system: KernelClient,
@@ -201,7 +201,7 @@ const REWIND_GOAL = /^Rewind of run /;
  * `run.take_over` only once it is lost (about five seconds after the kill). It is then ended as cancelled, and the next rewind of its
  * target finishes what it did. A run that still has its worker, or any other run of the project, stays in the list.
  */
-async function busyOthers(
+export async function busyOthers(
   owner: Owner,
   system: KernelClient,
   where: Where,
@@ -228,7 +228,7 @@ async function busyOthers(
   return busy;
 }
 
-function inUse(run_id: string): Refused {
+export function inUse(run_id: string): Refused {
   return new Refused(
     "ERR_IN_USE",
     `a run of this project is open (${shortId({ run_id })}): rewind it after that run has ended`,
@@ -300,7 +300,7 @@ async function sessionRunsOf(
 }
 
 /** The runs of a session from the run where a rewind starts on, each with its events, oldest first. */
-async function recordsFrom(
+export async function recordsFrom(
   owner: Owner,
   system: KernelClient,
   session: string,

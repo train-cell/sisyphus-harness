@@ -6,7 +6,7 @@
  *
  * A rewind is a run of its own: its changes are written as the same events, so `rewind` of its ID undoes it.
  */
-import { codeOf, messageOf } from "../errors.ts";
+import { codeOf, messageOf, RuntimeError } from "../errors.ts";
 import type { RunEvent, RunStore } from "../kernel/run-store.ts";
 import {
   type Announced,
@@ -221,4 +221,31 @@ export async function applyRewind(
     await record.append({ type: "status", payload: end });
   }
   return { rewind: rewindId, restored, removed, kept: plan.kept, unknown: plan.unknown, failed };
+}
+
+/**
+ * Makes the named paths of `into` match `from` as far as the files go: a file that `from` does not have is taken away in `into`. The copy
+ * of a project lacks the files of its changes that are in no commit, so a fork with files brings the ones that the runs changed in this
+ * way, and then plans its rewind there. Only `into` is written. A file too long to read from `from` is an error, not a guess.
+ */
+export async function copyFiles(
+  from: string,
+  into: string,
+  paths: readonly string[],
+): Promise<void> {
+  for (const path of paths) {
+    const now = await look(from, path);
+    const there = await look(into, path);
+    if (now === null) {
+      if (there !== null) await takeAway(into, path, there.state);
+      continue;
+    }
+    if (now.content === null) {
+      throw new RuntimeError(
+        "ERR_REWIND",
+        `${path} is too long to copy, so the copy cannot have its state`,
+      );
+    }
+    await putBack(into, path, there?.state ?? null, { state: now.state, content: now.content });
+  }
 }
