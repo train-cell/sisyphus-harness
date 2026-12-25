@@ -233,7 +233,8 @@ def back(overlay: Overlay, onto: str | None = None) -> Json:
             "notes": overlay.notes.all,
         }
         if onto is None:
-            return told
+            # The name is made when it is needed, so nobody may note one down that never comes.
+            return {**told, "left": left and f"{LEFT}…"}
         refs = (
             Ref(TIP, seen.commit, tip),
             Ref(BASE, base, under),

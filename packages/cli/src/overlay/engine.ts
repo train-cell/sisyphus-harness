@@ -107,7 +107,7 @@ export interface GoingBack extends Shown {
   readonly from: string | null;
   /** What the person has done since the update. */
   readonly lost: readonly OwnCommit[];
-  /** The name of git below which that stays. Null: there is nothing to keep. */
+  /** The name of git that leads to it. Before the yes it ends with `…`. Null: there is nothing to keep. */
   readonly left: string | null;
   readonly paths: readonly string[];
 }

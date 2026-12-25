@@ -97,7 +97,7 @@ const EN = {
     demo: "3 of 3: a whole task with it",
   } as Readonly<Record<string, string>>,
   hasUpdated: (release: string) => `Your overlay stands on ${release} now.`,
-  newKernel: `The kernel that runs is still the old one. Build the new one with "scripts/setup.sh" and "cargo build --release -p harness-kernel", and close every window of the harness. The old kernel ends by itself half an hour later, and the next command starts the new one: ${run} doctor`,
+  newKernel: `The kernel that runs is still the one from before. Build the one that belongs to the files of now with "scripts/setup.sh" and "cargo build --release -p harness-kernel", and close every window of the harness. The one that runs ends by itself half an hour later, and the next command starts the other one: ${run} doctor`,
   wayBackFrom: `To go back: ${run} overlay back`,
   inMerge: "changed in a merge",
   solveIt: (report: string, to: string) =>
@@ -187,7 +187,7 @@ const EL: typeof EN = {
     demo: "3 από 3: μια ολόκληρη εργασία με αυτήν",
   },
   hasUpdated: (release: string) => `Το overlay σου πατάει τώρα στην έκδοση ${release}.`,
-  newKernel: `Ο πυρήνας που τρέχει είναι ακόμη ο παλιός. Χτίσε τον νέο με «scripts/setup.sh» και «cargo build --release -p harness-kernel», και κλείσε όλα τα παράθυρα του harness. Ο παλιός σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον νέο: ${run} doctor`,
+  newKernel: `Ο πυρήνας που τρέχει είναι ακόμη αυτός που έτρεχε πριν. Χτίσε εκείνον που ταιριάζει στα τωρινά αρχεία με «scripts/setup.sh» και «cargo build --release -p harness-kernel», και κλείσε όλα τα παράθυρα του harness. Αυτός που τρέχει σταματά μόνος του μισή ώρα μετά, και η επόμενη εντολή ξεκινά τον άλλον: ${run} doctor`,
   wayBackFrom: `Για να γυρίσεις πίσω: ${run} overlay back`,
   inMerge: "άλλαξε σε μια ένωση (merge)",
   solveIt: (report: string, to: string) =>

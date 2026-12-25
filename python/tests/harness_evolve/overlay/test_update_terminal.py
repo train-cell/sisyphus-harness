@@ -86,6 +86,7 @@ def test_a_person_changes_to_a_release_and_back(place: Place) -> None:
     later = repo.commit({"docs/μετά.md": "μετά\n"}, "Κάτι μετά")
     code, said = typed(bench, "overlay", "back")
     assert (code, "στην έκδοση v1" in said, "Κάτι μετά" in said) == (3, True, True), said
+    assert f"{LEFT}… " in said, "no name that is not there after the yes"
     assert repo.git.commit() == later
     code, said = typed(bench, "overlay", "back", "--yes")
     assert (code, "πατάει πάλι στην έκδοση v1" in said) == (0, True), said

@@ -47,6 +47,9 @@ def test_the_own_commits_are_no_release(public: Repo, tmp_path: Path) -> None:
     project has taken in is one: a tag leads to it, or a branch that was fetched."""
     own = cloned(public, tmp_path / "own")
     own.git.ask("switch", "-q", "-c", BRANCH)
+    # Nothing is on it yet, and still the person has to say which release they mean.
+    with pytest.raises(Refused, match="ERR_INVALID_SOURCE_OWN"):
+        Source.at(own.root, ".", own.root).fetch(None, UNDER)
     first = own.commit({"b.txt": "δικό μου\n"}, "Δικό μου")
     last = own.commit({"b.txt": "δικό μου 2\n"}, "Κι άλλο")
     # A branch that the person has moved to them, and their own fork.

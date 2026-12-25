@@ -146,3 +146,13 @@ def test_an_overlay_that_begins_anew_does_not_go_back_to_the_old_one(place: Plac
     place.overlay().begin(onto=release)
     place.refuses("ERR_NOT_FOUND_KEPT", lambda: back(place.overlay()))
     assert old in repo.git.line("for-each-ref", "--format=%(objectname)", LEFT).split()
+
+
+def test_a_release_that_moves_after_it_was_shown_is_shown_again(place: Place) -> None:
+    """A branch of the project can get another commit while the person thinks about it."""
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")})
+    told = place.shows(release="main")
+    place.releases("v3", {TEXT: text(_1="άλλη πρώτη")})
+    yes = partial(place.shows, release="main", onto=told["onto"], to=told["to"])
+    assert place.refuses("ERR_STALE_RELEASE", yes).about == ("main",)
+    assert place.folders == []

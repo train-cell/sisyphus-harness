@@ -251,6 +251,14 @@ def test_an_accepted_change_comes_on_it_and_goes_again(bench: CoreBench) -> None
     mine = repo.git.commit()
     repo.commit({share.CODE: share.REPAIRED.replace("no number of tokens", "wrong")}, "Στις ίδιες")
     assert share.CODE in refused("ERR_RECONCILE_CONFLICT", lambda: overlay(bench).drop(name))
+    # The files are the ones from before it, as after `overlay back`, and the record does not know.
+    repo.git.ask("reset", "-q", "--hard", base)
+    code, words = typed(bench, "overlay")
+    assert (code, "έχει γράψει ότι είναι σε χρήση" in words, f"undo {name}" in words) == (
+        0,
+        True,
+        True,
+    )
     repo.git.ask("reset", "-q", "--hard", mine)
 
     shown = overlay(bench).drop(name)
@@ -264,6 +272,7 @@ def test_an_accepted_change_comes_on_it_and_goes_again(bench: CoreBench) -> None
     assert (root / share.CODE).read_text(encoding="utf-8") == share.FAULTY
     assert not (root / share.MORE).exists()
     assert (root / "docs/δικό-μου.md").exists()
-    own = overlay(bench).stands()["own"]
-    assert [one["is_out"] for one in own] == [False, False, True]
+    said = overlay(bench).stands()
+    assert [one["is_out"] for one in said["own"]] == [False, False, True]
+    assert said["waits"] == [], "nobody wants it any more"
     refused("ERR_NOT_FOUND_IN_OVERLAY", lambda: overlay(bench).drop(name))

@@ -48,6 +48,7 @@ is never taken for a release.
 3. **Tried in a folder of its own**, `$APP_HOME/updates/…`: `scripts/setup.sh`, then `scripts/check.sh --full`, then a whole task with the `demo`.
    This fetches the libraries of the release, needs some gigabytes and can take hours. When a check fails, nothing here changes, the exit code is 1,
    and you read which tests it was. What it said stays in that folder until you say yes to an update again.
+   Ctrl-C ends what was started. When the command itself was killed, a check can go on alone until the next `overlay update` ends it.
    **These programs of the release run as you, and nothing holds them back.** Your keys are not in their environment, and the harness inside of the trial
    has a home of its own. But they can read and write every file that you can, also `$APP_HOME`, and they can use the network. So say yes only to a
    release from a place that you trust. The question says that too.
@@ -55,7 +56,7 @@ is never taken for a release.
    that moment, the next `overlay` command finishes the change or takes it back, and says so. A file that you save in the middle is never written over:
    it stays as you have written it, and everything else goes back. Something that git does not hold and that stands where a new file would come is
    named before the checks begin.
-5. **The kernel that runs is still the old one.** The command says how you build and start the new one.
+5. **The kernel that runs is still the one from before.** The command says how you build and start the one that belongs to the files of now.
 
 `back` brings the state before the last update. The last three are kept. What you have done since then is not lost: it stays below a name of git that the
 command says (`refs/harness/left/…`), until you delete that name yourself. It also works when the new version does not start.
