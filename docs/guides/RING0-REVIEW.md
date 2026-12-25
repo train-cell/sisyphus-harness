@@ -5,7 +5,7 @@ For the owner, to read before `scripts/seal_ring0.sh` (`docs/PLAN.md` §6.3). Yo
 Numbers and names are from commit `ff3d107a` of 2026-12-25. **Ring 0 is not sealed, and today is too early to seal it** (part 1). When you come back
 later, count again: the commands stand beside the numbers. The size of the whole list, of 3.1 and of 3.9 was counted again after D65. No checkout of
 this project has been sealed so far. What is said here about the hook, `--verify` and `scripts/land.sh` was tried on small copies
-(`scripts/tests/test_ring0.py`, `scripts/tests/test_land.py`). The rest about a sealed checkout was read in the code.
+(`scripts/tests/test_ring0.py`, `scripts/tests/test_land_sealed.py`). The rest about a sealed checkout was read in the code.
 
 ## 1. What sealing means, and why not yet
 
