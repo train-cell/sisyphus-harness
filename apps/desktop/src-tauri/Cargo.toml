@@ -1,0 +1,19 @@
+[package]
+name = "desktop-shell"
+description = "The window, the tray and the notifications of the desktop app. Everything else is in desktop-core"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+authors.workspace = true
+
+[build-dependencies]
+tauri-build.workspace = true
+
+[dependencies]
+desktop-core = { path = "../core" }
+tauri.workspace = true
+
+[lints]
+workspace = true
