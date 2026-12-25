@@ -9,7 +9,7 @@ use crate::evolution::ideas::{self, IdeaCard};
 use crate::ledger::Ledger;
 use crate::memory::{self, NoteRecord};
 use crate::profiles::{self, ProfileRecord};
-use crate::used::{TIMES, since};
+use crate::used::{TIMES, day};
 use rusqlite::{Connection, named_params, params};
 use serde::Serialize;
 use serde_json::Value;
@@ -175,7 +175,7 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
              WHERE flag_id > :flag OR (flag_id = :flag AND model_id > :model)
              ORDER BY flag_id, model_id LIMIT :most",
         ))?;
-        let asked = named_params! {":flag": flag_after, ":model": model_after, ":most": fetch, ":since": since(ledger.now_ms())};
+        let asked = named_params! {":flag": flag_after, ":model": model_after, ":most": fetch, ":today": day(ledger.now_ms())};
         let rows = statement
             .query_map(asked, |row| {
                 Ok((
