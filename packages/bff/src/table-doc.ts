@@ -43,7 +43,7 @@ function lineOf(entry: Entry): string {
   const status = entry.missing === null ? "built" : `unavailable: ${entry.missing}`;
   const fields = [
     `\`${entry.method} ${entry.path}\``,
-    WHO[entry.who],
+    entry.homeOnly ? `${WHO[entry.who]}, over the home network alone` : WHO[entry.who],
     yes(entry.mobile),
     list(entry.query),
     list(entry.body),

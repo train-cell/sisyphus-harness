@@ -38,8 +38,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/devices` | a session started at this computer | no | none | none | no | no | PairedDevices | `trust.device_list` | built |
-| `POST /api/v1/devices/pair` | a session started at this computer | no | none | none | no | no | PairingCode | `trust.device_pair` | built |
-| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair` | a session started at this computer | no | none | `acts_for_owner` | no | no | PairingCode | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `DELETE /api/v1/devices/:id` | a session started at this computer | no | none | `command_id` | yes | no | DeviceDropped | `trust.device_revoke` | built |
 
 ## Runs
@@ -220,6 +220,6 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
-| `POST /api/v1/devices/pair/redeem` | nobody (no session) | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair` | built |
+| `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

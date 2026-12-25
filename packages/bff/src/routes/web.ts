@@ -12,6 +12,7 @@ import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf, badRequest } from "../errors.ts";
 import { BODY_MS, LIMITS, type Limits } from "../limits.ts";
 import type { Metrics } from "../metrics.ts";
+import { reasonOf, stillPaired } from "../paired.ts";
 import type { Pairings } from "../pairing.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type KernelLine, type Session, type Sessions } from "../sessions.ts";
@@ -21,7 +22,8 @@ import { type Entry, keyOf, type Method, missingOf, TABLE } from "../table.ts";
 import { API_VERSION, CSRF_HEADER, type Envelope } from "../wire.ts";
 
 export interface Server {
-  readonly ports: Ports;
+  /** What the command gave, and whether this server has an address on the home network. */
+  readonly ports: Ports & { readonly hasHome: boolean };
   /** The connection of the system principal, or null when the command gave none. The routes that need it are unavailable then. */
   readonly system: KernelLine | null;
   readonly sessions: Sessions;
@@ -77,8 +79,8 @@ interface Shown {
   readonly isPage: boolean;
 }
 
-export function shownBy(c: Request, { sessions, cookie }: Server): Shown {
-  const session = sessions.find(getCookie(c, cookie()));
+export function shownBy(c: Request, { sessions, cookie, home }: Server): Shown {
+  const session = sessions.find(getCookie(c, cookie()), home ? "device" : "local");
   const token = c.req.header(CSRF_HEADER) ?? "";
   return { session, isPage: session !== null && isSame(token, session.csrf) };
 }
@@ -93,10 +95,11 @@ export function entryOf(method: Method, path: string): Entry {
 }
 
 /**
- * Whether a listener serves a row. The home-network listener serves the mobile rows only, and any other path of it answers not found, so
- * it does not even say that a route exists.
+ * Whether a listener serves a row. The home-network listener serves the mobile rows only, and the local one everything but the way in for
+ * a device. Any other path answers not found, so a listener does not even say that a route exists.
  */
-export const servedHere = (server: Server, entry: Entry): boolean => !server.home || entry.mobile;
+export const servedHere = (server: Server, entry: Entry): boolean =>
+  server.home ? entry.mobile : !entry.homeOnly;
 
 /** The words behind the question mark: each at most once, and none that the row does not name. */
 function wordsAreKnown(c: Request, entry: Entry): void {
@@ -168,8 +171,14 @@ export function route(
   app.on(method, path, async (c) => {
     const session = admit(c, server, entry);
     server.limits.ask(session);
+    await stillPaired(server.sessions, session);
     wordsAreKnown(c, entry);
-    return handle(c, session, await inputOf(c, entry, limitsOf(server, session)));
+    const input = await inputOf(c, entry, limitsOf(server, session));
+    try {
+      return await handle(c, session, input);
+    } catch (error) {
+      throw await reasonOf(server.sessions, session, error);
+    }
   });
 }
 
@@ -190,6 +199,11 @@ export function openRoute(
   const entry = entryOf(method, path);
   if (entry.who !== "public") throw new Error(`${keyOf(entry)} is not public`);
   if (!servedHere(server, entry)) return;
+  const because = missingOf(entry, server.ports);
+  if (because !== null) {
+    unavailable(app, server, entry, because);
+    return;
+  }
   server.registered.add(keyOf(entry));
   // No session has sent it, so it gets the smallest body that a device may send.
   app.on(method, path, async (c) => {

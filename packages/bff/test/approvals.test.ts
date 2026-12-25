@@ -400,7 +400,9 @@ describe("a WebSocket", () => {
   it("is one of only so many", async () => {
     const own = await lab.serve();
     const who = await Browser.signIn(own);
-    const open = await Promise.all(Array.from({ length: 32 }, () => openSocket(who, own)));
+    // A session has only so many tickets at once, so the windows open in two groups.
+    const some = () => Promise.all(Array.from({ length: 16 }, () => openSocket(who, own)));
+    const open = [...(await some()), ...(await some())];
     await expect(openSocket(who, own)).rejects.toThrow("429");
     open[0]?.socket.close();
     await expect

@@ -5,7 +5,7 @@
  */
 import { createHash, randomInt, timingSafeEqual } from "node:crypto";
 import { ApiError } from "./errors.ts";
-import type { Grant } from "./sessions.ts";
+import type { Session } from "./sessions.ts";
 
 /** Sixty-four short words that people read and type alike: six bits each, so four words are twenty-four bits. */
 export const WORDS: readonly string[] = [
@@ -84,8 +84,8 @@ interface Offer {
   readonly words: Buffer;
   /** The invitation of the kernel. It is kept only here, for the two minutes. */
   readonly invitation: string;
-  /** What the device may see: the grant of the owner who asked for the code. */
-  readonly grant: Grant;
+  /** The session of the owner who asked for the code. The device may see what it sees, and the code ends with it. */
+  readonly owner: Pick<Session, "grant" | "ended">;
   readonly until: number;
   wrong: number;
 }
@@ -110,17 +110,21 @@ export class Pairings {
   }
 
   /** The words for the kernel's invitation. The one before it is worth nothing from now on. */
-  offer(invitation: string, grant: Grant): { readonly words: string; readonly until: number } {
+  offer(
+    invitation: string,
+    owner: Offer["owner"],
+  ): { readonly words: string; readonly until: number } {
     const words = Array.from({ length: WORD_COUNT }, () => WORDS[randomInt(WORDS.length)] ?? "");
     const until = this.#now() + OFFER_MS;
-    this.#offer = { words: digest(words), invitation, grant, until, wrong: 0 };
+    this.#offer = { words: digest(words), invitation, owner, until, wrong: 0 };
     return { words: words.join(" "), until };
   }
 
-  /** The invitation of the kernel for these words, and the grant it was asked with. Both are worth nothing afterwards. */
-  redeem(typed: string): { readonly invitation: string; readonly grant: Grant } {
+  /** The invitation of the kernel for these words, and the owner who asked for them. The words are worth nothing afterwards. */
+  redeem(typed: string): Pick<Offer, "invitation" | "owner"> {
     const offer = this.#offer;
-    if (offer === null || offer.until <= this.#now()) {
+    // Whoever has signed out is not there to let a device in.
+    if (offer === null || offer.until <= this.#now() || offer.owner.ended.aborted) {
       this.#offer = null;
       throw new ApiError(
         401,
@@ -132,7 +136,7 @@ export class Pairings {
     const right = words.length === WORD_COUNT && timingSafeEqual(offer.words, digest(words));
     if (right) {
       this.#offer = null;
-      return { invitation: offer.invitation, grant: offer.grant };
+      return { invitation: offer.invitation, owner: offer.owner };
     }
     offer.wrong += 1;
     if (offer.wrong >= MOST_WRONG) {
@@ -142,7 +146,7 @@ export class Pairings {
     throw new ApiError(401, "ERR_PAIRING", "this is not the code of the owner", "safe");
   }
 
-  /** Forgets the code, for example when the owner's session ends. */
+  /** Forgets the code. The server calls it at its end. */
   close(): void {
     this.#offer = null;
   }

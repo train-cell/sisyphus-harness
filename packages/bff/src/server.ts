@@ -13,6 +13,7 @@ import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
 import { Limits } from "./limits.ts";
 import { Metrics } from "./metrics.ts";
 import { fileFor, HEADERS, type Page } from "./page.ts";
+import { lookingAtDevices } from "./paired.ts";
 import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
 import { approvalRoutes } from "./routes/approvals.ts";
@@ -98,7 +99,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   const limits = new Limits(now);
   const metrics = new Metrics();
   const shared = {
-    ports,
+    ports: { ...ports, hasHome: home !== undefined },
     system,
     sessions,
     commands: new Commands(),
@@ -136,6 +137,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
   server.maxConnections = MOST_CONNECTIONS;
   const sockets = serveSockets(server, {
     sessions,
+    kind: "local",
     places,
     address: () => address,
     ...(follow === undefined ? {} : { follow }),
@@ -168,13 +170,18 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
     homeServer.maxConnections = MOST_CONNECTIONS;
     homeSockets = serveSockets(homeServer, {
       sessions,
+      kind: "device",
       places,
       address: () => homeAddress,
       ...(follow === undefined ? {} : { follow }),
       ...(aliveMs === undefined ? {} : { aliveMs }),
     });
   }
-  const sweeping = setInterval(() => sessions.sweep(), SWEEP_MS);
+  const look = lookingAtDevices(sessions);
+  const sweeping = setInterval(() => {
+    sessions.sweep();
+    void look();
+  }, SWEEP_MS);
   sweeping.unref();
   const close = async () => {
     clearInterval(sweeping);
