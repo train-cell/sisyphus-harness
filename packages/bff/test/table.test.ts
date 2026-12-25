@@ -186,6 +186,7 @@ describe("the routes", () => {
     // Without the system connection and the port for a message, the rows that need them are not in this list
     // (the stop of a session needs the system connection, and is refused without it in the list of routes above).
     expect(changes.map((entry) => `${entry.method} ${entry.path}`)).toEqual([
+      "DELETE /api/v1/devices/:id",
       "PUT /api/v1/killswitch",
       "POST /api/v1/runs",
       "POST /api/v1/runs/:id/cancel",

@@ -76,9 +76,6 @@ const row = (
   ...(options.inPlan === undefined ? {} : { inPlan: options.inPlan }),
 });
 
-/** The routes that this build does not have yet. Each of them is named where it is built, and it is removed from here then. */
-const LATER = (step: number): string => `not built yet (M7.1 step ${step})`;
-
 const KERNEL_NO = (what: string): string => `the kernel has no method for ${what}`;
 
 /** Why a port that a route needs is not there. The command that starts the server gives it. */
@@ -136,20 +133,20 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/devices", "devices", "local", {
     answer: "PairedDevices",
     via: ["trust.device_list"],
-    missing: LATER(7),
   }),
   row("POST", "/api/v1/devices/pair", "devices", "local", {
-    body: ["name", "acts_for_owner"],
+    missing:
+      "the kernel takes an invitation that the device brings with its name, and the owner marks it with the device ID; this server makes no invitation yet",
+    body: ["command_id", "name", "acts_for_owner"],
     command: true,
     answer: "DeviceInvitation",
     via: ["trust.device_pair"],
-    missing: LATER(7),
   }),
   row("DELETE", "/api/v1/devices/:id", "devices", "local", {
+    body: ["command_id"],
     command: true,
     answer: "DeviceDropped",
     via: ["trust.device_revoke"],
-    missing: LATER(7),
   }),
   row("GET", "/api/v1/away", "system", "session", {
     answer: "AwayMode",

@@ -36,9 +36,9 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/devices` | a session started at this computer | no | none | no | no | PairedDevices | `trust.device_list` | unavailable: not built yet (M7.1 step 7) |
-| `POST /api/v1/devices/pair` | a session started at this computer | no | `name`, `acts_for_owner` | yes | no | DeviceInvitation | `trust.device_pair` | unavailable: not built yet (M7.1 step 7) |
-| `DELETE /api/v1/devices/:id` | a session started at this computer | no | none | yes | no | DeviceDropped | `trust.device_revoke` | unavailable: not built yet (M7.1 step 7) |
+| `GET /api/v1/devices` | a session started at this computer | no | none | no | no | PairedDevices | `trust.device_list` | built |
+| `POST /api/v1/devices/pair` | a session started at this computer | no | `command_id`, `name`, `acts_for_owner` | yes | no | DeviceInvitation | `trust.device_pair` | unavailable: the kernel takes an invitation that the device brings with its name, and the owner marks it with the device ID; this server makes no invitation yet |
+| `DELETE /api/v1/devices/:id` | a session started at this computer | no | `command_id` | yes | no | DeviceDropped | `trust.device_revoke` | built |
 
 ## Runs
 
