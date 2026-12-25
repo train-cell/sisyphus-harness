@@ -1,6 +1,6 @@
 //! The effective ring of an artifact: what its files can do decides it (plan H3, §6.1). Ring 2A is a list of what is allowed and not of
 //! what is forbidden (decision D44): text in one of a few forms that the harness reads as data. Of everything else nobody can say what it
-//! does. The kit for plugins has the same rule, and `tests/rings.json` is the table of cases that both have to pass.
+//! does. The kit for plugins has the same rule, and `evals/contracts/rings.json` is the table of cases that both have to pass.
 
 use harness_protocol::contracts_generated::artifact_generated::{
     ArtifactKind, ArtifactManifest, TrustRing,
@@ -11,6 +11,9 @@ use std::io::{self, Read};
 const DATA_EXTENSIONS: &[&str] = &["md", "json", "toml", "yaml", "yml", "txt"];
 /// Files without an ending that every imported part has to bring along. Nobody starts them, and they are text.
 const LEGAL_NAMES: &[&str] = &["LICENSE", "NOTICE"];
+/// The manifest of a hook names a command that the harness starts at an event. So it counts as a program in every kind of part, and also
+/// in capital letters, because the disk of a Mac does not tell them apart.
+const HOOK_FILE: &str = "hook.json";
 
 /// Extensions of files that run as scripts. A script is at least Ring 2B.
 const SCRIPT_EXTENSIONS: &[&str] = &[
@@ -109,7 +112,9 @@ pub(super) fn is_program(path: &str, executable: bool, has_shebang: bool) -> boo
 fn file_floor(path: &str, executable: bool, is_plain: bool) -> TrustRing {
     let extension = extension_of(path);
     let extension = extension.as_deref().unwrap_or_default();
-    let is_data = DATA_EXTENSIONS.contains(&extension) || LEGAL_NAMES.contains(&name_of(path));
+    let is_data = (DATA_EXTENSIONS.contains(&extension)
+        && !name_of(path).eq_ignore_ascii_case(HOOK_FILE))
+        || LEGAL_NAMES.contains(&name_of(path));
     if HOST_EXTENSIONS.contains(&extension) {
         TrustRing::Ring1
     } else if is_data && is_plain && !executable {

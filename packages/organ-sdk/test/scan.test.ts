@@ -19,6 +19,79 @@ describe("scanner", () => {
     expect(codes(`token: ${"z".repeat(20)}\n`)).toEqual(["ERR_SECRET@1"]);
   });
 
+  it("finds a secret under a name in quotes, in capitals and with a word before it, and the keys of other services", () => {
+    const value = "q7".repeat(12);
+    for (const line of [
+      JSON.stringify({ password: value }),
+      JSON.stringify({ "api-key": value }),
+      `SERVICE_API_KEY=${value}`,
+      `export ACCESS_TOKEN='${value}'`,
+      `κωδικός: "${value}"`,
+      `glpat-${value}`,
+      `github_pat_${value.repeat(2)}`,
+      `hf_${value.repeat(2)}`,
+      `ASIA${"Q7".repeat(8)}`,
+      `Authorization: Bearer ${value}`,
+    ])
+      expect(codes(`${line}\n`), line.slice(0, 12)).toEqual(["ERR_SECRET@1"]);
+  });
+
+  it("takes words about secrets for what they are", () => {
+    for (const line of [
+      "The token is stored in the keychain, never in a file.",
+      '"prompt_cost_tokens": 1000000000000000000',
+      "const token = process.env.SERVICE_TOKEN_NAME;",
+      "Ο κωδικός δεν γράφεται ποτέ σε αρχείο.",
+      "tokenizer: harness-tokenizer-profile-2",
+    ])
+      expect(codes(`${line}\n`), line).toEqual([]);
+  });
+
+  it("reads the longest line that a stranger can write without holding up the kit", () => {
+    const most = 4 << 20;
+    const began = performance.now();
+    for (const part of [
+      "a",
+      "a@",
+      "a.",
+      "token=",
+      "eyJaaaaaaaa.",
+      "eyJ-",
+      "+1 ",
+      "Basic ",
+      "/home/",
+      "-----BEGIN A ",
+      " ",
+      "ω",
+    ])
+      findingsOf([file(part.repeat(Math.floor(most / Buffer.byteLength(part))))]);
+    // Twelve lines of four megabytes. A pattern that goes over its line again and again needs hours for one.
+    expect(performance.now() - began).toBeLessThan(120_000);
+  }, 180_000);
+
+  it("finds every sign that nobody sees", () => {
+    for (const sign of [
+      "\u00ad",
+      "\u061c",
+      "\u0085",
+      "\u115f",
+      "\u180e",
+      "\u2028",
+      "\u206a",
+      "\u3164",
+      "\ufff9",
+      "\u{e0100}",
+    ])
+      expect(codes(`a${sign}b\n`), sign.codePointAt(0)?.toString(16)).toEqual([
+        "ERR_HIDDEN_CHARACTER@1",
+      ]);
+    // An emoji with its variant is seen, and so is one that is joined from several. The same joiner between letters is not.
+    const family = ["👩🏽", "👧", "❤️", "🔥"].join("\u200d");
+    expect(codes(`❤️ καρδιά ${family}\n`)).toEqual([]);
+    expect(codes("πα\u200dρα\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
+    expect(codes("👧\u200d\u200d👧\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
+  });
+
   it("finds a zero-width space, a bidi control and a control character, and not the tab or line feed", () => {
     expect(codes("a\u200Bb\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);
     expect(codes("a\u202Eb\n")).toEqual(["ERR_HIDDEN_CHARACTER@1"]);

@@ -1,8 +1,8 @@
 /** Reads the answer of one hook. Only its standard output counts, only as one JSON object, and only in the form of the contract. */
-import { type ContractTypes, decode, parseStrict } from "@harness/protocol";
+import { type ContractTypes, decode, MAX_OUTPUT_BYTES, parseStrict } from "@harness/protocol";
 import { codeOf, messageOf } from "./errors.ts";
 import { canChange, canRefuse, type HookEvent } from "./events.ts";
-import { type HookEnd, MAX_OUTPUT_BYTES } from "./runner.ts";
+import type { HookEnd } from "./runner.ts";
 
 export type HookDecision = ContractTypes["HookDecision"];
 export type HookStatus = ContractTypes["HookStatus"];

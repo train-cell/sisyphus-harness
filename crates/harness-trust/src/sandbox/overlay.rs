@@ -1,7 +1,7 @@
 //! A disposable copy of a project: a run can change everything in it, and the project stays as it is.
 
 use super::folder::remove_tree;
-use super::pattern::is_closed;
+use super::pattern::Folded;
 use super::plan::{closed_places, real_folder, refuse};
 use crate::error::Result;
 use crate::text::fold;
@@ -119,6 +119,7 @@ impl Overlay {
             root,
             left_out: Vec::new(),
         };
+        let unreadable = Folded::of(unreadable);
         let top = File::open(&source).map_err(|error| failed(&error))?;
         let mut waiting = vec![PathBuf::new()];
         let mut links = Vec::new();
@@ -139,7 +140,7 @@ impl Overlay {
                     .ok_or_else(|| refuse("a name in the project cannot be read"))?;
                 let is_left_out = fold(&name.to_string_lossy()) == ".git"
                     || hidden.iter().any(|path| *path == source.join(&relative))
-                    || is_closed(unreadable, text);
+                    || unreadable.fits(text);
                 if is_left_out {
                     overlay.left_out.push(relative);
                 } else if kind == SFlag::S_IFDIR {

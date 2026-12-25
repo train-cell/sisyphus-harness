@@ -18,6 +18,7 @@ pub mod ledger;
 pub mod memory;
 pub mod organs;
 pub mod outbox;
+mod part_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -331,6 +332,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),
+        "trust.run_part" => Some(part_run::run_part),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
