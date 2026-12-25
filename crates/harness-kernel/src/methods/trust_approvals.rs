@@ -28,11 +28,15 @@ use std::time::Duration;
 const LIFE_MS: u64 = 15 * 60 * 1000;
 const LONGEST_LIFE_MS: u64 = 7 * 24 * 3600 * 1000;
 
-fn question(question: &Question) -> Result<Value, KernelError> {
+/// A question, with the devices that may answer it now instead of the owner: they were in the list when it was asked, and they still act for
+/// the owner (`acting`). A server shows a phone the questions that name it, so one whose right was taken back is named no more.
+fn question(question: &Question, acting: &[Id]) -> Result<Value, KernelError> {
+    let named = question.record.owner_devices().iter();
+    let able: Vec<&Id> = named.filter(|device| acting.contains(device)).collect();
     Ok(json!({
         "approval": value_of(&question.record.record)?,
         "short_code": question.short_code,
-        "owner_devices": question.record.owner_devices(),
+        "owner_devices": able,
     }))
 }
 
@@ -106,19 +110,21 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             let is_same = |record: &ApprovalRecord| {
                 record.run_id == action.run_id && record.payload == action.payload
             };
+            let acting = call(|| approvals.owner_devices())?;
             let waiting = call(|| approvals.pending(now_ms))?;
             if let Some(open) = waiting.questions.iter().find(|open| is_same(&open.record)) {
                 return if Addressee::of(&open.record) == to {
-                    question(open)
+                    question(open, &acting)
                 } else {
                     Err(taken("this question waits for somebody else already"))
                 };
             }
             let answered = call(|| approvals.before_asking(&action, now_ms))?;
-            question(&match answered {
+            let asked = match answered {
                 Some(answered) => answered,
                 None => call(|| approvals.create(&action, now_ms, life))?,
-            })
+            };
+            question(&asked, &acting)
         },
     )
 }
@@ -421,12 +427,13 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
         Err(error) => return Ok(nothing(Some(error.code().as_str()))),
     };
     let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let acting = call(|| approvals.owner_devices())?;
     let answers = call(|| approvals.answers(&Id(run_id.to_owned())))?;
     let questions: Vec<Value> = waiting
         .questions
         .iter()
         .filter(|open| is_of_run(&open.record) && still_waits(&app.ledger, &open.record))
-        .map(question)
+        .map(|open| question(open, &acting))
         .collect::<Result<_, _>>()?;
     let given: Vec<Value> = answers.given.iter().map(given).collect::<Result<_, _>>()?;
     // A changed row can also say that it belongs to another run, so each open one is named here.
@@ -455,6 +462,7 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         }
     };
     let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let acting = call(|| approvals.owner_devices())?;
     let questions: Vec<Value> = waiting
         .questions
         .iter()
@@ -462,7 +470,7 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             let project = &open.record.record.project_id.0;
             context.check_project_claim(project).is_ok() && still_waits(&app.ledger, &open.record)
         })
-        .map(question)
+        .map(|open| question(open, &acting))
         .collect::<Result<_, _>>()?;
     Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))
 }

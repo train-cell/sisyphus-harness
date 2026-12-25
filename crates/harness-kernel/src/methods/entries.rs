@@ -54,7 +54,10 @@ pub fn session_search(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         let bytes = blobs.get(digest, project).ok()?;
         String::from_utf8(bytes).ok()
     };
-    let page = entry_search::search(&context.app.ledger, &asked, text)?;
+    let redactor = context.app.trust.redactor()?;
+    let page = entry_search::search_shown(&context.app.ledger, &asked, text, |text| {
+        redactor.same_length(text)
+    })?;
     serde_json::to_value(&page).map_err(|_| KernelError::internal())
 }
 

@@ -30,7 +30,7 @@ impl Project {
         let patterns =
             ["**/CLAUDE.md", "**/.claude/**"].map(|one| (one.to_owned(), packages.clone()));
         let top = vec![self.top.clone()];
-        Kept::within(top.clone(), top, None, &patterns, entries)
+        Kept::within(top.clone(), Search::of(top, None, &patterns), entries)
     }
 
     fn kept(&self) -> Kept {

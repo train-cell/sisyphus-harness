@@ -74,6 +74,17 @@ class Catalog:
         found: Json | str | int | None = self._accounts.get(skill.id, {}).get(member)
         return found
 
+    def standing(self, skill: Skill) -> Json:
+        """What its account says about it. A skill that no review has seen yet is new."""
+        return {
+            "state": self._account(skill, "state") or "new",
+            "is_pinned": self._account(skill, "pinned") is True,
+        }
+
+    def away(self) -> list[str]:
+        """What somebody has put away, by its ID."""
+        return sorted(self._put_away)
+
     def named(self) -> list[Skill]:
         """The skills whose name leads to exactly one of them."""
         alone = {twins[0].id for twins in self._by_name.values() if len(twins) == 1}

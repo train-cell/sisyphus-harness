@@ -32,17 +32,3 @@ export function learningIsOn(
   }
   return row.value.value;
 }
-
-/** The flags as rows of the contract, for a surface that lists flags and for the first start. */
-export function learningFlagRows(nowUtc: string): FeatureFlag[] {
-  const off = { kind: "switch", value: false } as const;
-  return Object.values(LEARNING_FLAGS).map(({ flag_id }) => ({
-    flag_id,
-    model_id: "*",
-    value: off,
-    default_value: off,
-    proven_benefit: false,
-    times_fired_30d: 0,
-    updated_at: nowUtc,
-  }));
-}

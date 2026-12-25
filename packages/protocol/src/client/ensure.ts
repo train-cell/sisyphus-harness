@@ -16,7 +16,10 @@ export interface EnsureOptions {
   readonly appHome: string;
   /** The kernel binary. Defaults to the value of HARNESS_KERNEL_BIN. */
   readonly binary?: string;
-  /** How long to wait for the socket after a start. Default 10 seconds. */
+  /**
+   * How long to wait for the socket after a start. Default one minute, or ten seconds after the started program has
+   * ended: it could not start, or another kernel holds the lock and comes up in these seconds.
+   */
   readonly deadlineMs?: number;
   /**
    * A kernel that this call starts stops after this many seconds without a client. Default 30 minutes; 0 keeps it
@@ -38,7 +41,9 @@ export interface KernelInfo {
 }
 
 export const DEFAULT_IDLE_EXIT_SECONDS = 1_800;
-const DEFAULT_START_DEADLINE_MS = 10_000;
+/** macOS looks at a new program before its first start, and that takes long on a busy computer. */
+const DEFAULT_START_DEADLINE_MS = 60_000;
+const ENDED_DEADLINE_MS = 10_000;
 const PROBE_DEADLINE_MS = 1_000;
 const POLL_MS = 50;
 
@@ -81,19 +86,25 @@ async function bringUp(options: EnsureOptions): Promise<KernelInfo> {
   }
   const start = options.spawn ?? detachedSpawn;
   const idleExit = options.idleExitSeconds ?? DEFAULT_IDLE_EXIT_SECONDS;
-  start(binary, ["--app-home", appHome, "--idle-exit", String(idleExit)]);
+  const child = start(binary, ["--app-home", appHome, "--idle-exit", String(idleExit)]);
+  const begun = Date.now();
+  let until = begun + (options.deadlineMs ?? DEFAULT_START_DEADLINE_MS);
+  const ended = () => {
+    until = Math.min(until, Date.now() + ENDED_DEADLINE_MS);
+  };
+  child.once("exit", ended);
+  child.once("error", ended);
 
-  const waitMs = options.deadlineMs ?? DEFAULT_START_DEADLINE_MS;
-  const until = Date.now() + waitMs;
   for (;;) {
     const up = await probe(appHome);
     if (up !== null) return { ...up, started: true };
     if (Date.now() >= until) {
+      const waitedMs = Date.now() - begun;
       throw new KernelError({
         code: "ERR_KERNEL_START",
-        message: `no kernel answered on its socket within ${waitMs} ms`,
+        message: `no kernel answered on its socket within ${waitedMs} ms`,
         outcome: "not_sent",
-        details: { waited_ms: waitMs },
+        details: { waited_ms: waitedMs },
       });
     }
     await new Promise((done) => setTimeout(done, POLL_MS));

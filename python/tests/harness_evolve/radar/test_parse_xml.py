@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import pytest
 from harness_evolve.errors import EvolveFailure
+from harness_evolve.radar.html_text import html_to_text
 from harness_evolve.radar.limits import MAX_ITEMS
 from harness_evolve.radar.parse_xml import parse_xml
 from tests.harness_evolve.radar.saved import sample
@@ -129,3 +130,17 @@ def test_a_document_with_very_many_levels_is_refused() -> None:
     with pytest.raises(EvolveFailure) as refused:
         parse_xml(deep, BASE)
     assert refused.value.code == "ERR_FEED_SHAPE"
+
+
+@pytest.mark.parametrize(
+    ("markup", "text"),
+    [
+        ("<h2>New</h2>Hooks<ul><li>one</li><li>two</li></ul>end", "New\nHooks\none\ntwo\nend"),
+        ("<table><tr><th>Part</th><th>News</th></tr><tr><td>Tools</td><td>fast", None),
+        ("<h5>New</h5><blockquote>Hooks</blockquote><pre>run</pre>x", "New\nHooks\nrun\nx"),
+        ("<dl><dt>Hooks</dt><dd>run</dd></dl>", "Hooks\nrun"),
+        ("one<hr>two <b>th</b>ree", "one\ntwo three"),
+    ],
+)
+def test_words_of_two_blocks_are_not_one_word(markup: str, text: str | None) -> None:
+    assert html_to_text(markup) == (text or "Part\nNews\nTools\nfast")

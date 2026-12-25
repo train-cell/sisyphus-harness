@@ -1,10 +1,13 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, standingOf } from "@harness/bff/wire";
 import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
+  HOMEOSTASIS,
   isOn,
   OBSERVE,
   PROPOSE,
@@ -12,7 +15,7 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import { allChanges, changesText } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
@@ -20,7 +23,11 @@ import { type Words, wordsIn } from "./words.ts";
 export interface EvolveStatus {
   readonly switches: MethodResults["guards.killswitch_status"];
   /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
-  readonly features: { readonly observe: boolean; readonly propose: boolean };
+  readonly features: {
+    readonly observe: boolean;
+    readonly propose: boolean;
+    readonly homeostasis: boolean;
+  };
   readonly brake: MethodResults["ability.brake"];
   /** Since when no trial begins by itself, because a month has cost more than it saved. */
   readonly pause: EconomyPause | null;
@@ -45,6 +52,7 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
   const features = {
     observe: isOn(OBSERVE, EVERY_MODEL, rows),
     propose: isOn(PROPOSE, EVERY_MODEL, rows),
+    homeostasis: isOn(HOMEOSTASIS, EVERY_MODEL, rows),
   };
   const open: AnyChange[] = [];
   for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
@@ -98,6 +106,7 @@ export function statusText(
         [words.looks, said(features.observe)],
         [words.engine, isBroken ? words.broken : said(features.propose && evolution_enabled)],
         [words.growth, isBroken ? words.broken : said(features.propose && growth_enabled)],
+        [words.idle, isBroken ? words.broken : said(features.homeostasis && evolution_enabled)],
         [words.alone, aloneText(autopromote, words)],
       ],
       look.width,

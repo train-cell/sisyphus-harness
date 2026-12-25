@@ -297,8 +297,8 @@ describe("a copy that was killed in the middle", () => {
     await exited;
     expect(existsSync(join(root, staging))).toBe(true);
 
-    // stands in: a store with no live part, so that a later copy can finish when nothing waits for it.
     const empty = {
+      // stands in: a store with no live part, so that a later copy can finish when nothing waits for it.
       call: async (method: string) => {
         if (method === "store.list_artifacts") return { items: [], next_cursor: null };
         throw new Error(`no ${method} here`);

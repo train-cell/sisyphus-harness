@@ -96,10 +96,18 @@ fn decode_hex(params: &Value) -> Result<Vec<u8>, KernelError> {
 /// The largest range that `store.get_blob` returns in one answer.
 pub const MAX_RANGE: u64 = 1 << 20;
 
+/// So far around a range a secret is looked for that lies over its edge: the longest one that can be stored, with each letter written as an
+/// escape of six.
+const REACH: u64 = 6 * 64 * 1024;
+
 /// `store.get_blob`: a range of content that the caller's project may read. The content is checked against its
-/// digest and size before any byte is returned. Content of an earlier start is read like any other.
+/// digest and size before any byte is returned. Content of an earlier start is read like any other. With `redacted` each byte of a stored
+/// secret is a `*`, also of one that lies over the edge of the range. Every other byte stays at its place, so the ranges still fit together.
 pub fn get_blob(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["sha256", "project_id", "offset", "length"])?;
+    only_keys(
+        params,
+        &["sha256", "project_id", "offset", "length", "redacted"],
+    )?;
     let digest = sha256_param(params)?;
     let project = id_param(params, "project_id")?;
     context.check_project_claim(project)?;
@@ -112,24 +120,48 @@ pub fn get_blob(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             "a range is at most one mebibyte",
         )));
     }
-    let range = context
-        .app
-        .store
-        .blobs
-        .read_range(&digest, project, offset, length)?;
-    let data: String = range
-        .bytes
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    Ok(json!({
+    let is_redacted = match params.get("redacted") {
+        None => false,
+        Some(value) => value.as_bool().ok_or_else(|| {
+            KernelError::params(&ContractError::new(
+                Code::SchemaType,
+                "/redacted",
+                "redacted is true or false",
+            ))
+        })?,
+    };
+    let read = |offset, length| {
+        let blobs = &context.app.store.blobs;
+        blobs.read_range(&digest, project, offset, length)
+    };
+    let range = read(offset, length)?;
+    let mut answer = json!({
         "sha256": digest,
         "project_id": project,
         "total": range.total,
         "offset": offset,
         "length": range.bytes.len(),
-        "data_hex": data,
-    }))
+    });
+    let bytes = if is_redacted {
+        let redactor = context.app.trust.redactor()?;
+        let mut stream = redactor.stream_of_same_length();
+        let before = offset.min(REACH);
+        let mut shown = stream.push(&read(offset - before, before)?.bytes);
+        shown.extend(stream.push(&range.bytes));
+        let after = (offset + length).min(range.total);
+        shown.extend(stream.push(&read(after, REACH)?.bytes));
+        shown.extend(stream.finish());
+        let from = usize::try_from(before).unwrap_or(usize::MAX);
+        let shown = shown.split_off(from.min(shown.len()));
+        let shown = shown[..range.bytes.len()].to_vec();
+        answer["redacted"] = json!(shown != range.bytes);
+        shown
+    } else {
+        range.bytes
+    };
+    let data: String = bytes.iter().map(|byte| format!("{byte:02x}")).collect();
+    answer["data_hex"] = Value::String(data);
+    Ok(answer)
 }
 
 /// The digest named by a parameter: 64 lower-case hexadecimal characters.

@@ -383,6 +383,16 @@ fn what_a_program_said_before_it_went_away_still_reaches_the_proxy() {
         let got = at_the_proxy.recv_timeout(Duration::from_secs(20)).unwrap();
         assert_eq!(got, text);
     }
+    // One that is silent for longer than the relay waits before it asks again is not cut, and nothing comes twice.
+    let mut slow = UnixStream::connect(&socket).unwrap();
+    for part in ["αργά", " και ", "slowly"] {
+        std::thread::sleep(Duration::from_millis(1_200));
+        slow.write_all(part.as_bytes()).unwrap();
+    }
+    std::thread::sleep(Duration::from_millis(1_200));
+    drop(slow);
+    let got = at_the_proxy.recv_timeout(Duration::from_secs(20)).unwrap();
+    assert_eq!(got, "αργά και slowly");
 }
 
 #[test]

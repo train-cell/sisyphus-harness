@@ -1,0 +1,79 @@
+/* The look of a preview. A page of HTML brings its own, so for it these are only what stands where nothing else is said. */
+:where(body) {
+  margin: 0;
+  padding: 1rem;
+  overflow-wrap: anywhere;
+  font:
+    1rem / 1.6 "Inter",
+    -apple-system,
+    BlinkMacSystemFont,
+    sans-serif;
+}
+:where(:root:not([data-kind="html"])) {
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+:root[data-kind="html"] {
+  color-scheme: light;
+}
+:where(:root[data-kind="html"]) {
+  background: #fff;
+  color: #000;
+}
+:root[data-kind="markdown"] #content {
+  max-width: 75ch;
+  margin-inline: auto;
+}
+:root[data-kind="svg"] #content {
+  display: grid;
+  justify-items: center;
+}
+:where(img, svg) {
+  max-width: 100%;
+  height: auto;
+}
+figure {
+  margin: 1rem 0;
+}
+:where(pre, code) {
+  font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 0.9em;
+}
+:where(:root:not([data-kind="html"])) pre {
+  overflow: auto;
+  padding: 0.75rem;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--bg-surface);
+}
+.note + pre {
+  white-space: pre-wrap;
+}
+:root[data-kind="markdown"] table {
+  display: block;
+  overflow: auto;
+  border-collapse: collapse;
+}
+:root[data-kind="markdown"] :is(td, th) {
+  padding: 0.3rem 0.6rem;
+  border: 1px solid var(--border-strong);
+  text-align: start;
+}
+:root[data-kind="markdown"] blockquote {
+  margin-inline: 0;
+  padding-inline-start: 1rem;
+  border-inline-start: 3px solid var(--border-strong);
+}
+.way {
+  text-decoration: underline;
+}
+.address,
+.missing {
+  font-size: 0.9em;
+  overflow-wrap: anywhere;
+}
+.missing {
+  display: inline-block;
+  padding: 0.25rem 0.5rem;
+  border: 1px dashed currentcolor;
+}

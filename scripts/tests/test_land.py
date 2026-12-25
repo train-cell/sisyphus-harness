@@ -32,10 +32,15 @@ if alone and os.environ.get("HARNESS_NO_NETWORK") != "1":
     sys.exit("this run needs the wall")
 if mode == "litter":
     (root / "docs/left-over.md").write_text("x")
+if mode == "counts":
+    with (root.parents[1] / ".cache/counted").open("a") as counted:
+        counted.write("x")
 if mode == "no-report":
     sys.exit(0)
 if mode == "main-moves":
     git(root.parents[1], "commit", "-q", "--allow-empty", "-m", "somebody else")
+if mode == "main-is-left":
+    git(root.parents[1], "switch", "-q", "-c", "elsewhere")
 if mode == "hangs":
     (root.parents[1] / ".cache/started").touch()
     time.sleep(120)
@@ -47,6 +52,9 @@ report = {
     | {"demo": {"status": "not-applicable"}},
     "tests": {"a.py::x": "passed", "a.py::y": "passed"},
 }
+if mode == "twice":
+    look = {"step": "fake", "file": "a.py", "tests": ["a.py::x"], "passed": True}
+    report["second_look"] = [look]
 target = root / f".cache/check/last-{report['mode']}.json"
 target.parent.mkdir(parents=True, exist_ok=True)
 target.write_text(json.dumps(report))
@@ -134,6 +142,13 @@ def test_a_reviewed_chunk_lands_with_real_numbers(project: Path) -> None:
     assert not (project / ".cache/land.lock").exists()
 
 
+def test_the_evidence_names_a_test_that_needed_a_second_look(project: Path) -> None:
+    done = land(project, FAKE_CHECK="twice")
+    assert done.returncode == 0, done.stdout + done.stderr
+    ledger = (project / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    assert "2 tests passed; passed at a second look: a.py::x |" in ledger
+
+
 @pytest.mark.parametrize(
     ("env", "message"),
     [
@@ -163,7 +178,81 @@ def test_a_chunk_without_reviews_is_refused_before_the_long_check(project: Path,
     git(project, "checkout", "-q", "main")
     done = land(project)
     assert done.returncode != 0 and f"{key}:" in done.stderr
-    assert not (project / ".worktrees/_merge").exists()
+    assert not (project / ".cache/land-setup.log").exists()
+
+
+def second_branch(root: Path, base: str = "build/M0.1", **header: str) -> None:
+    """The finished branch build/M0.2, which goes on from another one."""
+    git(root, "checkout", "-q", "-b", "build/M0.2", base)
+    anchors = load_plan(root / "docs/PLAN.md").anchors_of_chunk("M0.2")
+    write_rows(root, "M0.2", list(anchors), **header)
+    (root / "more.txt").write_text("more\n", encoding="utf-8")
+    commit(root, "M0.2: work")
+    git(root, "checkout", "-q", "main")
+
+
+@pytest.mark.parametrize("base", ["build/M0.1", "main"])
+def test_a_batch_lands_with_a_merge_of_its_own_for_each_and_one_check(
+    project: Path, base: str
+) -> None:
+    second_branch(project, base)
+    done = land(project, "M0.1", "first", "M0.2", "second", FAKE_CHECK="counts")
+    assert done.returncode == 0, done.stdout + done.stderr
+    assert (project / ".cache/counted").read_text(encoding="utf-8") == "x"
+    said = git(project, "log", "--first-parent", "--format=%h %s", "--abbrev=12", "main").split(
+        "\n"
+    )
+    assert [line[13:] for line in said[:3]] == [
+        "M0.1 M0.2 §19.3: record evidence, trace and handoff",
+        "M0.2: merge reviewed work (second)",
+        "M0.1: merge reviewed work (first)",
+    ]
+    ledger = (project / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    for name, claim, line in (("M0.1", "first", said[2]), ("M0.2", "second", said[1])):
+        trace = (project / f"docs/trace/{name}.md").read_text(encoding="utf-8")
+        assert "Status: done" in trace and f"Merge: {line[:12]}" in trace
+        row = next(row for row in ledger.splitlines() if row.startswith(f"| {name} |"))
+        assert f"| {claim} |" in row and row.endswith(f"{line[:12]} |")
+    assert (project / "more.txt").is_file() and (project / "work.txt").is_file()
+    assert git(project, "status", "--porcelain") == ""
+
+
+def test_a_batch_lands_whole_or_not_at_all(project: Path) -> None:
+    second_branch(project, Reviews="")
+    before = git(project, "rev-parse", "main")
+    refused = land(project, "M0.1", "a", "M0.2", "b")
+    assert refused.returncode != 0 and "docs/trace/M0.2.md has no line 'Reviews" in refused.stderr
+    # The one that holds the other must come after it, and nobody lands twice.
+    assert "brings nothing" in land(project, "M0.2", "b", "M0.1", "a").stderr
+    assert "twice" in land(project, "M0.1", "a", "M0.1", "a").stderr
+    assert "must be the last one" in land(project, "gate-M0", "g", "M0.1", "a").stderr
+    # Somebody forgot a claim, and one of the two would not land and nobody would hear of it.
+    forgotten = land(project, "M0.1", "M0.2")
+    assert forgotten.returncode != 0 and "M0.2 stands in the place of a claim" in forgotten.stderr
+    assert git(project, "rev-parse", "main") == before
+    assert git(project, "status", "--porcelain") == ""
+    assert land(project).returncode == 0
+    again = land(project)
+    assert again.returncode != 0 and "brings nothing" in again.stderr
+
+
+def test_a_later_branch_of_the_batch_may_have_the_last_words_about_an_earlier_one(
+    project: Path,
+) -> None:
+    git(project, "checkout", "-q", "build/M0.1")
+    write_trace(project, Reviews="")
+    commit(project, "M0.1: change")
+    git(project, "checkout", "-q", "main")
+    second_branch(project)
+    git(project, "checkout", "-q", "build/M0.2")
+    write_trace(project, Reviews="two readers of the joined work")
+    commit(project, "M0.1: who has read it")
+    git(project, "checkout", "-q", "main")
+    assert land(project).returncode != 0
+    done = land(project, "M0.1", "a", "M0.2", "b")
+    assert done.returncode == 0, done.stdout + done.stderr
+    trace = (project / "docs/trace/M0.1.md").read_text(encoding="utf-8")
+    assert "Reviews: two readers of the joined work" in trace
 
 
 def test_an_unfinished_trace_stops_the_landing_and_the_repair_lands(project: Path) -> None:
@@ -194,6 +283,16 @@ def test_main_that_moves_during_the_check_stops_the_landing(project: Path) -> No
     assert git(project, "log", "-1", "--format=%s", "main") == "somebody else"
     assert git(project, "status", "--porcelain") == ""
     assert not (project / "work.txt").exists()
+
+
+def test_another_branch_in_the_checkout_does_not_move_in_the_place_of_main(project: Path) -> None:
+    """The check takes an hour, and somebody may go on with other work in the checkout meanwhile."""
+    before = git(project, "rev-parse", "main")
+    done = land(project, FAKE_CHECK="main-is-left")
+    assert done.returncode != 0 and "is not on main any more" in done.stderr, done.stdout
+    assert "is on main as" not in done.stdout
+    assert git(project, "rev-parse", "main") == git(project, "rev-parse", "elsewhere") == before
+    assert git(project, "status", "--porcelain") == ""
 
 
 @pytest.mark.parametrize("name", ["SIGTERM", "SIGKILL"])
@@ -289,10 +388,42 @@ def test_a_gate_lands_with_its_tests_run_without_a_network(last_gate: Path) -> N
     refused = land(last_gate, "gate-M0", FAKE_CHECK="network-fail")
     assert refused.returncode != 0 and "without a network failed" in refused.stderr
     assert git(last_gate, "rev-parse", "main") == before
-    done = land(last_gate, "gate-M0")
+    done = land(last_gate, "gate-M0", FAKE_CHECK="twice")
     assert done.returncode == 0, done.stdout + done.stderr
     assert "Status: done" in (last_gate / "docs/trace/gate-M0.md").read_text(encoding="utf-8")
     # The gate still passes on main, where the evidence was committed after the check.
+    lines, still_open = gate.gate_report(last_gate, "M0")
+    assert still_open == []
+    # The gate says in which of the two runs it was, and so does the evidence.
+    assert lines.count("passed at a second look: a.py::x") == 1
+    assert lines.count("passed at a second look without a network: a.py::x") == 1
+    ledger = (last_gate / "docs/EVIDENCE-LEDGER.md").read_text(encoding="utf-8")
+    row = next(row for row in ledger.splitlines() if row.startswith("| gate-M0 |"))
+    assert "; passed at a second look: a.py::x;" in row
+    assert "; passed at a second look without a network: a.py::x |" in row
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="only macOS has the wall without a network")
+def test_a_gate_lands_as_the_last_one_of_its_batch(last_gate: Path) -> None:
+    second = load_plan(last_gate / "docs/PLAN.md").anchors_of_chunk("M1.1")
+    git(last_gate, "checkout", "-q", "-b", "build/M1.1", "main")
+    write_rows(last_gate, "M1.1", list(second))
+    (last_gate / "more.txt").write_text("more\n", encoding="utf-8")
+    commit(last_gate, "M1.1: work")
+    git(last_gate, "checkout", "-q", "main")
+    done = land(last_gate, "M1.1", "a chunk", "gate-M0", "the gate")
+    assert done.returncode == 0, done.stdout + done.stderr
+    for name in ("M1.1", "gate-M0"):
+        text = (last_gate / f"docs/trace/{name}.md").read_text(encoding="utf-8")
+        assert "Status: done" in text
+    said = git(last_gate, "log", "--first-parent", "--format=%s", "-4", "main").split("\n")
+    assert said == [
+        "gate-M0 §19.3: record evidence, trace and handoff",
+        "M1.1 §19.3: record evidence, trace and handoff",
+        "gate-M0: merge reviewed work (the gate)",
+        "M1.1: merge reviewed work (a chunk)",
+    ]
+    assert git(last_gate, "status", "--porcelain") == ""
     assert gate.gate_report(last_gate, "M0")[1] == []
 
 

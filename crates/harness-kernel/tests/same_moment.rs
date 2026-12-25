@@ -14,7 +14,11 @@ const CLIENTS: usize = 6;
 
 /// Sends one request from several connections at the same moment, and returns every answer.
 fn together(home: &Home, method: &str, params: &Value) -> Vec<Value> {
-    let clients: Vec<Client> = (0..CLIENTS).map(|_| system(home)).collect();
+    together_as(home, system, method, params)
+}
+
+fn together_as(home: &Home, who: fn(&Home) -> Client, method: &str, params: &Value) -> Vec<Value> {
+    let clients: Vec<Client> = (0..CLIENTS).map(|_| who(home)).collect();
     let barrier = Barrier::new(CLIENTS);
     std::thread::scope(|scope| {
         let calls: Vec<_> = clients
@@ -82,8 +86,9 @@ fn one_store_command_at_the_same_moment_is_one_act_with_one_answer() {
             ("store.archive_organ", "archive"),
             ("store.restore_organ", "restore"),
         ] {
-            let done = together(
+            let done = together_as(
                 &home,
+                Home::owner,
                 method,
                 &json!({"artifact_id": name, "command_id": format!("{command}-{round}")}),
             );

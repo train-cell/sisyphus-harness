@@ -3,6 +3,9 @@
 The memory is a folder of Markdown files that you can read, edit and delete with any editor. Everything
 else is made from these files and can be made again.
 
+A run does not hand notes to a model yet, and `sisyphus` has no command for them. What is described here works through the memory program
+(see [For programs](#for-programs)); a run asks it only for the skill that fits a task (`skills.fitting`).
+
 ```text
 $APP_HOME/memory/
   00_working/     for the work of these days; a note ends after seven days unless it is pinned

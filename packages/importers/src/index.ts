@@ -5,12 +5,14 @@ export {
   type Copied,
   type CopyOptions,
   copyItems,
+  dropOwnServer,
   type HomePreview,
   type Item,
   type ItemKind,
   type ItemState,
   OWN,
   previewHome,
+  setOwnServer,
 } from "./home.ts";
 export {
   type Instruction,

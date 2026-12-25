@@ -401,7 +401,8 @@ fn files(plan: &Plan, folder: &PrivateFolder) -> Vec<Line> {
             &mut ring0_folders.iter(),
             &in_project,
             Star::Everything,
-            Reach::Wide,
+            // Each folder on the way has a line of its own, and what else lies in it is no part of Ring 0.
+            Reach::Folder,
         ),
     ));
     lines.push(deny(

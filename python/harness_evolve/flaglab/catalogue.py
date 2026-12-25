@@ -49,6 +49,12 @@ def without(on: frozenset[str], flag: str) -> frozenset[str]:
     return frozenset(one for one in on if one != flag and flag not in TRIED[one])
 
 
+def still_working(flags: Collection[str], beside: Collection[str]) -> frozenset[str]:
+    """Those of them that do something together with the ones `beside` them."""
+    there = {*flags, *beside}
+    return frozenset(flag for flag in flags if TRIED[flag] <= there)
+
+
 def file_of(model_id: str, on: Collection[str]) -> bytes:
     """Every switch is named, also the ones that are off, so nothing beside the file decides."""
     switches = [{"flag_id": flag, "is_on": flag in on} for flag in sorted(TRIED)]

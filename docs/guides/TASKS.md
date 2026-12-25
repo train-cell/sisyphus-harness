@@ -452,8 +452,8 @@ many gigabytes of memory. Let a case take at most some values from anything that
 - **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
   output (8 MiB) and the size of one file (64 MiB). It has none for its memory, because macOS refuses
   a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
-  takes all the memory slows the machine until its time is over. The product sandbox of M1.2 has to close
-  this.
+  takes all the memory slows the machine until its time is over. The sandbox of the kernel
+  (M1.2) has no limit for memory either, so this stays open.
 - **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
   more fails `no-stub` or `structure` with that reason. The start states have under 200 lines. The
   rules need a time that grows with the size and not with its square: the slowest text that was found
@@ -468,4 +468,5 @@ The blank-return check exists only for Python. For TypeScript and Rust the share
 and it flags a function only when it ignores its input.
 
 The contract cases (`evals/contracts/`) are checked here for their form and for their own logic. The
-product runs against them in later chunks.
+tests of the product use some of them: `packages/context` the follow-ups, the literals, the stable prefix and
+the pinned state, `packages/cli` and `crates/harness-trust` the review set. No test runs the others against the product yet.

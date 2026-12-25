@@ -23,7 +23,7 @@ import type { ContextMessage } from "../src/messages.ts";
 import { type Moment, Notices, withNotices } from "../src/prefix/notices.ts";
 import { buildPrefix, type PrefixSource, type StablePrefix } from "../src/prefix/prefix.ts";
 import { testKernel } from "./support/kernel.ts";
-import { model, usage } from "./support/session.ts";
+import { model, usage, work } from "./support/session.ts";
 
 afterEach(closeReplays);
 // It removes every home, so it comes last: this hook is the first one here, and the last one that runs.
@@ -149,10 +149,16 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
         { path: "AGENTS.md", text: "Τα ποσά μένουν σε ακέραια λεπτά. Χωρίς νέες εξαρτήσεις." },
       ],
     });
+    // The session has gone on for a while. Without new messages a second compaction would gain nothing.
+    const longer = new Conversation({
+      ...{ sessionId: session.id, model, effort: null, prefix: kept.conversation.prefix },
+      epoch: kept.conversation.epoch,
+      messages: [...kept.conversation.messages, ...work()],
+    });
     const next = await compact(
       {
         ...input,
-        conversation: kept.conversation,
+        conversation: longer,
         turnIndex: TURNS + 1,
         keepTokens: 0,
         prefix: changed,

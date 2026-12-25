@@ -62,6 +62,8 @@ The kind says what a plugin is for. The ring says how much trust its content nee
 | `gateway`, `backend`, `surface` | 1 |
 | `memory_context` | 2A, 1 |
 
+How a page gets into the Studio stands in [STUDIO.md](STUDIO.md#add-a-page).
+
 Ring 2A is a short list of what is allowed: text with the ending `md`, `json`, `toml`, `yaml`, `yml` or `txt`, or a file named `LICENSE` or
 `NOTICE`, that is not executable and does not begin with `#!`. Everything else is 2B at least: a script, an HTML page, an archive, a CSV table. A
 `hook.json` is 2B too, because the harness starts its command. Host code (`rs`, `go`, `swift` and so on) is Ring 1. A right that acts
@@ -255,6 +257,19 @@ of this folder, and nothing that it does counts as use in the record of any part
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
 it goes off ends at once with the words "this part is put away".
+
+## A plugin that nobody uses
+
+The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
+tokens in every prompt, and what it costs. From these numbers and fixed rules follows whether it stays. The rules stand in
+`python/harness_evolve/homeostasis/rules.py`, and `docs/guides/CLI.md` ("Plugins that nobody needs") tells what the owner sees and does. What
+that means for you who write one:
+
+- Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
+- What a plugin says about itself gives it no advantage. Only the kernel's ring says whether it runs code, and only its granted right
+  (`secret_use`) that it may use a secret. The tokens that `organ.json` states for the prompt count until a run has measured them.
+- A new version has 30 days again, like a new plugin.
+- When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
 
 ## What does not work yet
 

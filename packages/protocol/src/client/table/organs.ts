@@ -37,6 +37,8 @@ export interface OrganUse {
   readonly wrong: number;
   /** It should have been used, says the person. */
   readonly missed: number;
+  /** Runs that had it at hand, whether they used it or not. */
+  readonly offered: number;
   readonly avg_prompt_tokens: number | null;
   readonly avg_wall_ms: number | null;
   readonly last_used_utc: string | null;
@@ -113,6 +115,7 @@ export const organSpecs: Specs<OrganMethods> = {
         errors: int,
         wrong: int,
         missed: int,
+        offered: int,
         avg_prompt_tokens: nullable(int),
         avg_wall_ms: nullable(int),
         last_used_utc: nullable(str),

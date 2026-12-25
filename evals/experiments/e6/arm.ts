@@ -3,6 +3,7 @@
  * starts it, with the task as JSON. The Arena reads what it prints: one line for each answer of the model with its counts, and the final text.
  */
 import { existsSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { ExperimentError } from "../lib/errors.ts";
 import { openHome } from "../lib/home.ts";
 import { runProduct } from "../lib/product.ts";
@@ -17,6 +18,8 @@ interface Attempt {
   readonly parts: string;
   /** Where the home gets its short name. */
   readonly names: string;
+  /** The checkout with one version of the program, when the change is about the program itself. */
+  readonly checkout: string | null;
 }
 
 interface Files {
@@ -38,12 +41,16 @@ interface Heeding {
   readonly is_brief: boolean;
 }
 
+/** The kernel of a checkout. */
+const KERNEL = ".cache/target/debug/harness-kernel";
+
 await toItsEnd("arm", async (opened, signal) => {
-  const { env } = process;
-  if (env.APP_HOME === undefined)
+  if (process.env.APP_HOME === undefined)
     throw new ExperimentError("ERR_ARM_USAGE", "an arm works only in an attempt of the Arena");
-  const { prompt, family, ways, model, parts, names } = await asked<Attempt>();
-  const home = await openHome(env.APP_HOME, env, names);
+  const { prompt, family, ways, model, parts, names, checkout } = await asked<Attempt>();
+  const its = checkout === null ? {} : { HARNESS_KERNEL_BIN: join(checkout, KERNEL) };
+  const env = { ...process.env, ...its };
+  const home = await openHome(process.env.APP_HOME, env, names);
   opened.push(() => home.close());
   const { id, heeds, weak, is_cured, spoiled, is_brief } = model;
   const isWeak = weak.includes(family);
@@ -55,6 +62,7 @@ await toItsEnd("arm", async (opened, signal) => {
   const words = ["run", "-", "--json", "--mode", "accept-edits", "--no-servers", "--parts", parts];
   const { exit, result, notes } = await runProduct(words, {
     ...{ goal: prompt, env: { ...env, APP_HOME: home.path }, cwd: process.cwd(), signal },
+    ...(checkout === null ? {} : { checkout }),
   });
   if (result === null)
     throw new ExperimentError("ERR_PRODUCT", `no receipt (exit ${exit}): ${notes.trim()}`);
