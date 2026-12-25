@@ -69,6 +69,8 @@ if Path(__file__).with_suffix(".seen").exists():
     os._exit(0)
 """
 )
+# The other way round: all its tests pass the second time, and then the program dies.
+DIES_THEN = DIES_AFTERWARDS.replace("if not Path", "if Path")
 # The first time the second test is not started at all.
 TAKES_AWAY = SLOW_ONCE.replace("test_quick()", "test_quick(request)").replace(
     "    assert not", "    if is_first:\n        del request.session.items[1:]\n    assert not"
@@ -149,7 +151,9 @@ def test_a_test_that_does_not_pass_the_second_time_fails_the_check(looked: Look,
 
 @pytest.mark.usefixtures("local_tools")
 @pytest.mark.parametrize(
-    ("text", "steady"), [(BY_TURNS, "failed"), (STOPS, "passed")], ids=["by turns", "is stopped"]
+    ("text", "steady"),
+    [(BY_TURNS, "failed"), (STOPS, "passed"), (DIES_THEN, "passed")],
+    ids=["by turns", "is stopped", "dies"],
 )
 def test_the_report_tells_what_failed_only_the_second_time(
     looked: Look, text: str, steady: str
@@ -511,7 +515,7 @@ def test_a_file_with_a_similar_name_does_not_speak_for_the_failed_one(
     typescript_project: Callable[..., steps.Context],
 ) -> None:
     """The name is only a filter for vitest, and it fits this longer one too."""
-    context = typescript_project(slow=TS_SLOW)
+    context = typescript_project(slow=TS_NOT_LOADED)
     failed = context.root / "packages" / "x" / "slow.test.ts"
     other = context.root / "packages" / "y" / "packages" / "x" / "slow.test.ts"
     other.parent.mkdir(parents=True)
