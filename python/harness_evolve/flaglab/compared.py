@@ -8,6 +8,11 @@ out again many times, and that shows how often chance alone does as much.
 
 A lost task is believed sooner than anything else: it counts by itself. A difference in tokens has
 to hold for all sets of a comparison together, because the best of many always looks good.
+
+The tokens of some attempts nobody could count, for example of one that has crashed. For a saving
+they count against the set: as much as they may be there, and as usual on the other side. To call a
+set dearer they count as much as they may be on both sides, because with two measures chance alone
+would do it: with one attempt in twenty uncounted that was every third set that changes nothing.
 """
 
 from __future__ import annotations
@@ -63,12 +68,13 @@ def compared(
     """`sets` are the arms with something else. All other rows are runs of `against`. `usual` is
     what a task needs, and no attempt counts for more than `limit` times as much."""
     random = Random(seed)
-    base = _by_task([row for row in rows if row.arm not in sets], usual, limit, unknown=1.0)
+    others = [row for row in rows if row.arm not in sets]
+    base = _by_task(others, usual, limit, unknown=1.0)
+    fair = _by_task(others, usual, limit, unknown=limit)
     found = []
     for arm, on in sets.items():
-        # What nobody could count is taken for as much as it may be, so it cannot look good.
         mine = _by_task([row for row in rows if row.arm == arm], usual, limit, unknown=limit)
-        found.append(_one(mine, base, on, against, len(sets), random))
+        found.append(_one(mine, base, fair, on, against, len(sets), random))
     return found
 
 
@@ -85,6 +91,7 @@ def _by_task(
 def _one(
     mine: Tries,
     base: Tries,
+    fair: Tries,
     on: frozenset[str],
     against: frozenset[str],
     sets: int,
@@ -95,6 +102,8 @@ def _one(
     ratio = _ratio(here, there)
     lower, upper = _bounds(mine, base, tasks, random)
     fewer, more, cheaper, dearer = _chances(mine, base, tasks, random)
+    if fair != base:
+        *_, dearer = _chances(mine, fair, tasks, random)
 
     is_cheaper, is_more, is_dearer = (one * sets < CHANCE for one in (cheaper, more, dearer))
     if there.solved == 0 and here.solved == 0:
@@ -107,7 +116,14 @@ def _one(
         word = SOLVES_MORE
     else:
         word = HARMS if is_dearer else SAME
-    return Seen(on, against, word, here.solved, here.tries, ratio, lower, upper)
+    better = tuple(task for task in tasks if _is_better(_sum(mine[task]), _sum(base[task])))
+    return Seen(on, against, word, here.solved, here.tries, ratio, lower, upper, better)
+
+
+def _is_better(here: _Sum, there: _Sum) -> bool:
+    solved, before = here.solved / here.tries, there.solved / there.tries
+    is_cheaper = here.work / here.tries < there.work / there.tries
+    return solved > before or (solved == before > 0 and is_cheaper)
 
 
 def _chances(
@@ -144,7 +160,8 @@ def _bounds(
     mine: Tries, base: Tries, tasks: Sequence[str], random: Random
 ) -> tuple[float | None, float | None]:
     """How far the saving depends on which tasks these are: whole tasks are drawn again, because
-    the attempts of one task belong together."""
+    the attempts of one task belong together. A draw in which nothing is solved says nothing about a
+    saving, so it stands at the bad end of both bounds. None when a bound would be such a draw."""
     sums = [(_sum(mine[task]), _sum(base[task])) for task in tasks]
     ratios = []
     for _ in range(DEALS):
@@ -152,11 +169,10 @@ def _bounds(
         ratios.append(
             _ratio(_plus([here for here, _ in drawn]), _plus([base for _, base in drawn]))
         )
-    known = sorted(one for one in ratios if one is not None)
-    if len(known) < len(ratios):
-        return None, None
     edge = round(DEALS * CHANCE)
-    return known[edge], known[-edge - 1]
+    lower = sorted(-math.inf if one is None else one for one in ratios)[edge]
+    upper = sorted(math.inf if one is None else one for one in ratios)[-edge - 1]
+    return (lower if math.isfinite(lower) else None), (upper if math.isfinite(upper) else None)
 
 
 def _ratio(here: _Sum, there: _Sum) -> float | None:

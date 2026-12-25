@@ -30,6 +30,7 @@ from dataclasses import asdict
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.errors import ArenaError
 from harness_eval.usage import PriceTable, load_prices
 from harness_memory.long_command import begin
 from harness_protocol.client import KernelClient, KernelError
@@ -132,7 +133,7 @@ def main(arguments: list[str] | None = None) -> int:
     try:
         with KernelClient.connect(given.app_home, "system") as system:
             found = _found(system, given)
-    except (EvolveFailure, KernelError) as failure:
+    except (ArenaError, EvolveFailure, KernelError) as failure:
         print(f"evolve: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
     except (OSError, ValueError) as problem:

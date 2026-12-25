@@ -4,13 +4,15 @@ process whose answer depends on the switches that it is given (`played_switches.
 from __future__ import annotations
 
 import json
+import shutil
 import signal
 import sqlite3
 import subprocess
 import sys
 import time
+from collections import Counter
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -29,6 +31,7 @@ PLAYED = Path(__file__).with_name("played_switches.py")
 MODEL = "small"
 FILTERS, CACHE, RECIPES = "context.output_filters", "context.read_cache", "router.recipes"
 EVIDENCE = "context.evidence_lines"
+DEFERRAL, SHORTLIST = "tools.deferral", "tools.shortlist"
 TASKS = 5
 A_SET = TASKS * 3
 
@@ -37,10 +40,21 @@ A_SET = TASKS * 3
 class Room:
     desk: Desk
     folder: Path
+    started: list[subprocess.Popen[str]] = field(default_factory=list)
 
     @property
     def suite(self) -> Path:
         return self.folder / "suite"
+
+    def write_tasks(self, **more: Any) -> None:
+        for number in range(TASKS):
+            name = f"open-{number}"
+            draft = question_draft(name) | {"family": name} | more
+            draft["prompt"] = f"{draft['prompt']}\nThis is question {number}.\n"
+            place = self.suite / "tasks" / name
+            if place.is_dir():
+                shutil.rmtree(place)
+            write_task(place, draft)
 
     def does(self, **what: Any) -> None:
         """What the arm does from now on."""
@@ -79,6 +93,24 @@ class Room:
             cwd=PYTHON_FOLDER, capture_output=True, text=True, check=False, timeout=3600,
         )  # fmt: skip
 
+    def begun(self, *more: str, arm: Json | None = None) -> subprocess.Popen[str]:
+        going = subprocess.Popen(
+            self.command(*more, arm=arm),
+            cwd=PYTHON_FOLDER, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+        )  # fmt: skip
+        self.started.append(going)
+        return going
+
+    def wait_for(self, ends: int, *, and_one_more: bool = False) -> None:
+        """Until so many attempts are over. `and_one_more`: another one has begun."""
+        end = time.monotonic() + PATIENCE_S
+        while True:
+            events = Counter(line["event"] for line in self.lines())
+            if events["end"] >= ends and events["start"] - events["end"] >= and_one_more:
+                return
+            assert time.monotonic() < end
+            time.sleep(0.02)
+
     def found(self, *more: str) -> Json:
         done = self.lab(*more)
         assert done.returncode == 0, done.stderr
@@ -86,10 +118,16 @@ class Room:
         return said
 
     def ends(self) -> list[Json]:
-        """The ends of all attempts, in all runs of all searches."""
+        """The ends of all attempts, in all runs of all searches, each with the name of its run."""
+        return [one for one in self.lines() if one["event"] == "end"]
+
+    def lines(self) -> list[Json]:
         places = sorted((self.desk.home / "evals" / "trials").glob("search-*/*/attempts.jsonl"))
-        lines = [one for place in places for one in place.read_text(encoding="utf-8").split("\n")]
-        return [one for one in map(json.loads, filter(None, lines)) if one["event"] == "end"]
+        return [
+            json.loads(line) | {"run": place.parent.name}
+            for place in places
+            for line in place.read_text(encoding="utf-8").split("\n")[:-1]
+        ]
 
 
 @pytest.fixture
@@ -101,16 +139,16 @@ def room(tmp_path: Path) -> Iterator[Room]:
         desk = Desk(work)
         desk.switches(True, True)
         made = Room(desk, tmp_path)
-        for number in range(TASKS):
-            name = f"open-{number}"
-            draft = question_draft(name) | {"family": name}
-            draft["prompt"] = f"{draft['prompt']}\nThis is question {number}.\n"
-            write_task(made.suite / "tasks" / name, draft)
+        made.write_tasks()
         made.does()
         for number in range(4):
             work.run(f"Εργασία {number}", Task(model=MODEL, tokens=60_000_000))
         work.look()
         yield made
+        for one in made.started:
+            if one.poll() is None:
+                one.kill()
+                one.communicate(timeout=PATIENCE_S)
 
 
 def word_of(said: Json) -> dict[str, str]:
@@ -161,14 +199,8 @@ def test_one_that_helps_is_proposed_and_what_is_dead_or_breaks_a_task_is_named(r
 def test_a_stopped_search_goes_on_where_it_was(room: Room) -> None:
     room.does(tokens=[[[FILTERS], 0.5]], slow_s=0.2)
     words = ("--only", FILTERS, "--report-only", "--text", "--language", "el")
-    first = subprocess.Popen(
-        room.command(*words),
-        cwd=PYTHON_FOLDER, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
-    )  # fmt: skip
-    end = time.monotonic() + PATIENCE_S
-    while len(room.ends()) < A_SET + 4:
-        assert time.monotonic() < end and first.poll() is None
-        time.sleep(0.1)
+    first = room.begun(*words)
+    room.wait_for(A_SET + 4)
     first.send_signal(signal.SIGINT)
     _, problem = first.communicate(timeout=PATIENCE_S)
     assert (first.returncode, "goes on where it was" in problem) == (130, True), problem
@@ -180,6 +212,15 @@ def test_a_stopped_search_goes_on_where_it_was(room: Room) -> None:
     off = room.lab(*words)
     assert len(room.ends()) == before
     assert off.returncode == 1 or "κλειστό" in off.stdout, (off.stdout, off.stderr)
+    room.desk.switches(True, True)
+
+    # Switched off in the middle, it says so before the next attempt, and nothing is lost.
+    second = room.begun(*words)
+    room.wait_for(before + 2)
+    room.desk.switches(False, False)
+    _, problem = second.communicate(timeout=PATIENCE_S)
+    said = "the owner has switched changes off" in problem
+    assert (second.returncode, said, "Traceback" in problem) == (1, True, False), problem
     room.desk.switches(True, True)
 
     done = room.lab(*words)
@@ -202,7 +243,7 @@ def test_a_stopped_search_goes_on_where_it_was(room: Room) -> None:
 def test_the_budget_ends_a_search_and_what_was_not_tried_is_named(room: Room) -> None:
     """Room for the usual values and for a few sets, and never more than was allowed."""
     room.does(tokens=[[[FILTERS], 0.5]])
-    most = 4_100 * A_SET * 8
+    most = 4_100 * A_SET * 11
     said = room.found("--tokens", str(most), "--only", ",".join((FILTERS, CACHE, EVIDENCE)))
     assert said["used"]["tokens"] <= most
     assert "not_tried" in word_of(said).values()
@@ -212,7 +253,7 @@ def test_the_budget_ends_a_search_and_what_was_not_tried_is_named(room: Room) ->
 
 def test_when_not_even_one_set_fits_only_the_usual_values_are_known(room: Room) -> None:
     room.does(tokens=[[[FILTERS], 0.5]])
-    small = room.found("--tokens", str(4_100 * A_SET * 3), "--only", FILTERS)
+    small = room.found("--tokens", str(4_100 * A_SET * 5), "--only", FILTERS)
     assert small["attempts"] == A_SET
     assert (small["ended_early"] is not None, small["kept"]) == (True, None)
     assert small["code"] == "nothing_found"
@@ -221,7 +262,7 @@ def test_when_not_even_one_set_fits_only_the_usual_values_are_known(room: Room) 
 
 def test_an_arm_that_does_not_say_what_it_used_makes_no_switch_dead(room: Room) -> None:
     room.does(says="nothing", never_fires=[RECIPES])
-    said = room.found("--only", RECIPES, "--report-only", "--tokens", str(4_100 * A_SET * 8))
+    said = room.found("--only", RECIPES, "--report-only", "--tokens", str(4_100 * A_SET * 11))
     assert said["never_fired"] == []
     assert word_of(said) == {RECIPES: "no_difference"}
     assert said["attempts_without_account"] == said["attempts"] > 0
@@ -265,6 +306,7 @@ def test_what_cannot_be_searched_is_refused_before_the_first_run(room: Room) -> 
         (("--only", "trust.auto_review"), {}, "ERR_FLAG: trust.auto_review is not tried: only you"),
         (("--only", "context.nothing"), {}, "ERR_FLAG: context.nothing is not tried: no switch"),
         ((), {"local": False}, "ERR_BUDGET: this model costs money"),
+        (("--dollars", "0"), {"local": False}, "ERR_BUDGET: this model costs money"),
         ((), {"command": ["true"]}, "ERR_ARM: the command of the arm has no {part}"),
         (("--tokens", "0"), {}, "ERR_BUDGET"),
     ):
@@ -274,3 +316,93 @@ def test_what_cannot_be_searched_is_refused_before_the_first_run(room: Room) -> 
     done = room.lab("--only", FILTERS)
     assert (done.returncode, "ERR_EVOLVE_OFF" in done.stderr) == (1, True), done.stderr
     assert (room.ends(), runs_of(room.desk)) == ([], {})
+
+
+def test_what_is_proposed_is_the_set_that_was_measured(room: Room) -> None:
+    """One switch does nothing without another one, which nobody has asked for by name. And one
+    task is never solved, so nobody can promise that it gets better."""
+    room.does(tokens=[[[DEFERRAL, SHORTLIST], 0.5]], loses=[[[], ["open-4"]]])
+    said = room.found("--only", SHORTLIST)
+    assert (said["kept"], said["against_now"]) == ([DEFERRAL, SHORTLIST], "helps")
+    [candidate] = room.desk.candidates()
+    sha256 = candidate["candidate"]["candidate_sha256"]
+    stored = room.desk.home / "store" / "artifacts" / switches_id(MODEL) / "versions" / sha256
+    measured = measured_in({FILE: (stored / FILE).read_bytes()}, MODEL)
+    assert [flag for flag, is_on in measured.items() if is_on] == [DEFERRAL, SHORTLIST]
+    fixes = json.dumps(candidate["contract"]["expected_fixes"])
+    assert [f"open-{number}" in fixes for number in range(TASKS)] == [True] * 4 + [False]
+
+
+def test_a_search_that_is_killed_again_and_again_makes_no_attempt_and_no_change_twice(
+    room: Room,
+) -> None:
+    """The budget has room for these three switches and not for one more, and what a killed attempt
+    has cost does not change what is tried."""
+    room.write_tasks(token_limit=20_000)
+    room.does(tokens=[[[FILTERS], 0.5]], slow_s=0.1)
+    only = (FILTERS, CACHE, EVIDENCE)
+    words = ("--tokens", str(4_100 * A_SET * 25 // 2), "--only", ",".join(only))
+    # The usual values, all of them alone, the one that helps against nothing, and the last one.
+    whole = A_SET * (1 + 5 + 3 + 3)
+    for ends in (0, A_SET, A_SET + 7, whole):
+        going = room.begun(*words)
+        while not runs_of(room.desk):
+            time.sleep(0.01)
+        room.wait_for(ends)
+        going.send_signal(signal.SIGKILL)
+        going.communicate(timeout=PATIENCE_S)
+    said = room.found(*words)
+    done = [
+        (one["run"], one["result"]["arm"], record["task_id"], record["repetition"])
+        for one in room.ends()
+        if not one["result"]["interrupted"]
+        for record in [one["result"]["record"]]
+    ]
+    assert (len(done), len(set(done))) == (whole, whole)
+    assert (said["kept"], said["against_now"]) == ([FILTERS], "helps")
+    [candidate] = room.desk.candidates()
+    assert candidate["candidate"]["candidate_id"] == said["candidate_id"]
+    assert len(runs_of(room.desk)) == 3
+    assert used_tokens(room.desk) == said["used"]["tokens"] <= int(words[1])
+
+
+def test_a_search_with_a_paid_model_never_uses_more_than_its_money(room: Room) -> None:
+    trials = {"cooldown_hours": 0, "max_per_cluster": 20, "max_per_day": 20}
+    room.desk.budget(day={"max_cost_usd": 1_000}, trials=trials)
+    each: Json = {"input_per_mtok": 100, "cached_per_mtok": 100, "output_per_mtok": 100}
+    each["writes_billed_as_input"] = True
+    table = {"source": "an example", "as_of": "2026-12-25", "prices": {MODEL: each}}
+    known = ("--prices", str(room.folder / "prices.json"))
+    Path(known[1]).write_text(json.dumps(table), encoding="utf-8")
+    words, paid = ("--only", FILTERS, "--report-only", "--allow-live"), {"local": False}
+    # An attempt costs 40 cents, and none begins for which there may be too little.
+    room.does(slow_s=0.1)
+    done = room.lab(*words, *known, "--dollars", "3", arm=paid)
+    assert done.returncode == 0, done.stderr
+    said = json.loads(done.stdout)
+    assert (said["attempts"], said["ended_early"] is not None) == (0, True)
+    assert len(room.ends()) == 7
+    assert 2.5 < said["used"]["cost_usd"] <= 3
+
+    # When nobody knows what it costs, that is no reason to go on for nothing.
+    done = room.lab(*words, "--dollars", "90", arm=paid)
+    assert (done.returncode, "ERR_PRICE: nobody knows" in done.stderr) == (1, True), done.stderr
+    assert len(room.ends()) == 7 + 3
+    # The price is known now. One of which nobody knows it may have cost 20 dollars. With the one
+    # that is killed there are four of them, and for a fifth there would be too little.
+    for number in (1, 2):
+        going = room.begun(*words, *known, "--dollars", "90", arm=paid)
+        room.wait_for(7 + 3 + 3 * number, and_one_more=True)
+        going.send_signal(signal.SIGKILL)
+        going.communicate(timeout=PATIENCE_S)
+    before = len(room.ends())
+    said = json.loads(room.lab(*words, *known, "--dollars", "90", arm=paid).stdout)
+    assert "money" in said["ended_early"]
+    assert len(room.ends()) <= before + 1
+
+
+def test_an_arm_that_says_that_it_needs_no_tokens_is_refused(room: Room) -> None:
+    room.does(says="no_tokens")
+    done = room.lab("--only", FILTERS, "--report-only")
+    is_said = "ERR_ARM: the arm says that open-" in done.stderr
+    assert (done.returncode, is_said) == (1, True), done.stderr
