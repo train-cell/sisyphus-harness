@@ -154,7 +154,7 @@ describe("a try gets no right", () => {
     await shop.scene([...WITHOUT]);
     expect((await runWithYes(shop, ["run", INSTALL])).exit).toBe(0);
     const forbidden = bash(`pnpm install > '${shop.root}/ξένο.txt'`);
-    const withLesson = [{ ...forbidden, when: { contains: "`pnpm`" } }, DONE];
+    const withLesson = [{ ...forbidden, when: { system_contains: "`pnpm`" } }, DONE];
     await shop.modelSays([YES, ...WITHOUT, ...withLesson]);
     const said = await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"]);
     const [second] = await triesOf(shop);

@@ -65,7 +65,7 @@ export const WITHOUT = [bash("npm install"), says(text("Έγινε."))];
 export const THINKS = says(text("Σκέφτομαι.", 60_000));
 /** And in the second one, when the lesson stands in its prompt. */
 export const withIt = (lesson: string, tool = lesson) => [
-  { ...bash(`${tool} install`), when: { contains: lesson } },
+  { ...bash(`${tool} install`), when: { system_contains: lesson } },
   says(text("Έγινε.")),
 ];
 

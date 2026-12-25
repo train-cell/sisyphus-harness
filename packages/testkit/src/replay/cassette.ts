@@ -49,8 +49,10 @@ export interface When {
   /** Request number in this run, counted from 1. */
   turn: number | null;
   lastRole: (typeof LAST_ROLES)[number] | null;
-  /** Text that the last message holds, that any tool result holds, or the system prompt. Both Unicode forms fit. */
+  /** Text that the last message holds, or that any tool result holds. Both Unicode forms fit. */
   contains: string | null;
+  /** Text that the system prompt holds, where a run writes what it has learned. Both Unicode forms fit. */
+  systemContains: string | null;
 }
 
 export interface UsageSpec {
@@ -145,7 +147,8 @@ function chunkOf(value: unknown, path: string): Chunk {
 }
 
 function whenOf(value: unknown, path: string): When {
-  const item = asObject(value, path, "ERR_CASSETTE_WHEN", ["turn", "last_role", "contains"]);
+  const fields = ["turn", "last_role", "contains", "system_contains"];
+  const item = asObject(value, path, "ERR_CASSETTE_WHEN", fields);
   const turn =
     item.turn === undefined
       ? null
@@ -157,11 +160,16 @@ function whenOf(value: unknown, path: string): When {
     }
     lastRole = item.last_role as When["lastRole"];
   }
-  const contains =
-    item.contains === undefined
+  const textOf = (name: "contains" | "system_contains") =>
+    item[name] === undefined
       ? null
-      : asText(item.contains, `${path}/contains`, "ERR_CASSETTE_WHEN", MAX_TEXT);
-  return { turn, lastRole, contains };
+      : asText(item[name], `${path}/${name}`, "ERR_CASSETTE_WHEN", MAX_TEXT);
+  return {
+    turn,
+    lastRole,
+    contains: textOf("contains"),
+    systemContains: textOf("system_contains"),
+  };
 }
 
 function finishOf(value: unknown, path: string): Finish {

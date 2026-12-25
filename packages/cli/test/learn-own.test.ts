@@ -77,18 +77,16 @@ describe("a skill of the harness", () => {
     fileURLToPath(import.meta.url),
     "../../../../defaults/skills/slow-command/SKILL.md",
   );
-  const measured = async ({
-    request,
-    said,
-  }: {
-    readonly request: string;
-    readonly said: string;
-  }) => {
+  /** A skill stands beside the request, and a rule in the system prompt. */
+  const measured = async (
+    { request, said }: { readonly request: string; readonly said: string },
+    where: "contains" | "system_contains",
+  ) => {
     await shop.modelSays([bash("time make"), says(text("Έγινε."))]);
     expect((await runWithYes(shop, ["run", request])).exit).toBe(0);
     const model = await shop.modelSays([
       ...[YES, bash("time make"), says(text("Έγινε."))],
-      { ...bash("hyperfine make"), when: { contains: "`hyperfine`" } },
+      { ...bash("hyperfine make"), when: { [where]: "`hyperfine`" } },
       says(text("Έγινε.")),
     ]);
     return { model, answer: await runWithYes(shop, ["run", said, "--continue"]) };
@@ -99,7 +97,7 @@ describe("a skill of the harness", () => {
     async (words) => {
       expect((await shop.cli(["flags", "set", "skills.fitting", "on"])).exit).toBe(0);
       const before = readFileSync(builtIn, "utf8");
-      const { model, answer } = await measured(words);
+      const { model, answer } = await measured(words, "contains");
       const [artifact, digest] = yesIn(answer);
       expect(artifact, flat(answer)).toBe("skill.slow-command");
       expect(flat(answer)).toContain(`${words.goesTo} ${words.line}`);
@@ -126,7 +124,7 @@ describe("a skill of the harness", () => {
   );
 
   it("that no task gets is left alone: the correction becomes a rule, which every task reads", async () => {
-    const { answer } = await measured(GREEK);
+    const { answer } = await measured(GREEK, "system_contains");
     const [artifact] = yesIn(answer);
     expect(artifact, flat(answer)).toMatch(/^rule\.learned-/);
     expect(flat(answer)).toContain(`Νέος κανόνας: ${GREEK.line}`);
