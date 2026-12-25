@@ -89,11 +89,11 @@ in its message, and it never answers with an empty success.
 
 | Route | Who may call | Mobile | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/evolve/queue` | a signed-in session | no | none | no | no | ProposalPage | `promotion.candidates` | built |
+| `GET /api/v1/evolve/queue` | a signed-in session | no | none | no | no | ProposalPage | `promotion.candidates`, `store.check_drift` | built |
 | `GET /api/v1/evolve/candidates/:id` | a signed-in session | no | none | no | no | GateDecision | `promotion.decision` | built |
 | `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | `command_id`, `candidate_sha256` | yes | no | RolloutStory | `promotion.approve` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
-| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift` | yes | no | RolloutStory | `promotion.candidates`, `promotion.roll_back` | built |
+| `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
 | `POST /api/v1/evolve/grow` | a session started at this computer | no | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
 | `GET /api/v1/evolve/gaps` | a signed-in session | no | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
 | `GET /api/v1/evolve/economics` | a signed-in session | no | none | no | no | EvolutionAccounts | `promotion.accounts` | built |

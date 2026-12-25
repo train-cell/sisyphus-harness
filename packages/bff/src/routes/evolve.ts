@@ -140,56 +140,63 @@ export function evolveRoutes(app: App, server: Server): void {
   // version that was promoted meanwhile is not taken back. The look is inside the command, so the same command gives the same answer.
   route(app, server, "POST", "/api/v1/evolve/rollback/:artifactId", async (c, session, input) => {
     const artifact_id = idOf(c.req.param("artifactId") ?? "");
-    if (input.fields.force_overwrite_drift === true)
-      throw new ApiError(
-        501,
-        "ERR_UNAVAILABLE",
-        "rolling back over changed files (force_overwrite_drift) has no kernel method: promotion.roll_back takes a reason and with_later only",
-      );
     if (
       input.fields.force_overwrite_drift !== undefined &&
-      input.fields.force_overwrite_drift !== false
+      typeof input.fields.force_overwrite_drift !== "boolean"
     )
       throw badRequest("force_overwrite_drift has to be true or false");
+    const force = input.fields.force_overwrite_drift === true;
     const reason = textIn(input.fields, "reason", 200);
     const candidate_sha256 = textIn(input.fields, "candidate_sha256", 64);
     if (!/^[0-9a-f]{64}$/.test(candidate_sha256))
       throw badRequest(
         "candidate_sha256 has to be the digest of the promoted version, 64 hex letters",
       );
+    // Over changed files the page sends the digest of the edit it has seen, and nothing else is taken back.
+    const seen = force ? textIn(input.fields, "edited_sha256", 64) : null;
+    if (seen !== null && !/^[0-9a-f]{64}$/.test(seen))
+      throw badRequest("edited_sha256 has to be the digest of the edited file, 64 hex letters");
     const with_later = boolOptionalIn(input.fields, "with_later") ?? false;
     return answer(
       c,
       await server.commands.once(
         session,
         input.commandId,
-        { act: "rollback", artifact_id, candidate_sha256, reason, with_later },
+        { act: "rollback", artifact_id, candidate_sha256, reason, with_later, seen },
         "asks",
         async () => {
-          const page = await read(session.kernel, (kernel) =>
-            kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
-          );
-          const [promoted] = page.items;
-          if (promoted === undefined)
-            throw new ApiError(
-              409,
-              "ERR_INVALID_TRANSITION",
-              "no version of this part is promoted, so there is nothing to roll back",
-            );
-          if (promoted.candidate.candidate_sha256 !== candidate_sha256)
+          const { candidate } = await promotedOf(session, artifact_id);
+          if (candidate.candidate_sha256 !== candidate_sha256)
             throw new ApiError(
               409,
               "ERR_STALE_BASE",
               "another version was promoted meanwhile. Look at the page again",
             );
-          return change(session.kernel, (kernel) =>
+          // Only the edit that the person has seen is overwritten: a file edited once more is refused, and nothing is written.
+          const drift = await read(session.kernel, (kernel) =>
+            kernel.call("store.check_drift", { artifact_id }),
+          );
+          const edited = force && drift.drifted ? seen : null;
+          if (edited !== null && drift.live !== edited)
+            throw new ApiError(
+              409,
+              "ERR_STALE_BASE",
+              "the file was edited again since you looked. Look at the page again",
+            );
+          const story = await change(session.kernel, (kernel) =>
             kernel.call("promotion.roll_back", {
               command_id: input.commandId,
-              candidate_id: promoted.candidate.candidate_id,
+              candidate_id: candidate.candidate_id,
               reason,
               with_later,
+              ...(edited === null ? {} : { edited_sha256: edited }),
             }),
           );
+          // The kernel keeps the copy of the edits under the digest of the edit, in the store of the app home.
+          return {
+            ...story,
+            drift_copy: edited === null ? null : `store/artifacts/${artifact_id}/drift/${edited}`,
+          };
         },
       ),
     );
@@ -226,7 +233,15 @@ export function evolveRoutes(app: App, server: Server): void {
         ...(status === undefined ? {} : { status }),
       }),
     );
-    return answer(c, page);
+    // Asked about one part, the page also sees whether its files were edited by hand: the digest of those edits is what a rollback names.
+    const drift =
+      artifact_id === undefined
+        ? null
+        : await read(session.kernel, (kernel) => kernel.call("store.check_drift", { artifact_id }));
+    return answer(c, {
+      ...page,
+      drift: drift === null ? null : { drifted: drift.drifted, live_sha256: drift.live },
+    });
   });
 
   route(app, server, "GET", "/api/v1/evolve/candidates/:id", async (c, session) => {
@@ -358,6 +373,21 @@ export async function changeOnce<T>(
         kernel.call(method, sendCommand ? { command_id: input.commandId, ...params } : params),
       ) as Promise<T>,
   );
+}
+
+/** The promoted version of one part: the one that a rollback takes back. A part with none has nothing to take back. */
+async function promotedOf(session: Session, artifact_id: string) {
+  const page = await read(session.kernel, (kernel) =>
+    kernel.call("promotion.candidates", { artifact_id, status: "promoted", limit: 1 }),
+  );
+  const [promoted] = page.items;
+  if (promoted === undefined)
+    throw new ApiError(
+      409,
+      "ERR_INVALID_TRANSITION",
+      "no version of this part is promoted, so there is nothing to roll back",
+    );
+  return promoted;
 }
 
 async function switches(session: Session) {

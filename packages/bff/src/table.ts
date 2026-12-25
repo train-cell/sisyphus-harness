@@ -402,7 +402,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/evolve/queue", "evolution", "session", {
     scope: "person",
     answer: "ProposalPage",
-    via: ["promotion.candidates"],
+    via: ["promotion.candidates", "store.check_drift"],
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
     scope: "person",
@@ -425,10 +425,17 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/evolve/rollback/:artifactId", "evolution", "local", {
     scope: "person",
-    body: ["command_id", "reason", "with_later", "candidate_sha256", "force_overwrite_drift"],
+    body: [
+      "command_id",
+      "reason",
+      "with_later",
+      "candidate_sha256",
+      "force_overwrite_drift",
+      "edited_sha256",
+    ],
     command: true,
     answer: "RolloutStory",
-    via: ["promotion.candidates", "promotion.roll_back"],
+    via: ["promotion.candidates", "store.check_drift", "promotion.roll_back"],
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     scope: "person",
