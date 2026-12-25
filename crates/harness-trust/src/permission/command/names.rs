@@ -64,7 +64,9 @@ impl Judge<'_> {
             if word.home {
                 all.push(self.outside("it names a place outside the project"));
             }
-            if !word.fixed || word.home {
+            // What a pattern says of its place is judged like a name: `/etc/*.conf` is outside, and `a/*.pem` is a key.
+            let is_said = word.fixed || !text.contains(['$', '`']);
+            if !is_said || word.home {
                 continue;
             }
             all.extend(self.named(part, text, touch));
