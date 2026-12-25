@@ -398,7 +398,8 @@ impl ArtifactStore {
             ));
         }
         let current = self.read_pointer(id)?;
-        if current.is_none() && !matches!(to, Target::Promote(..)) {
+        // A part that is not there needs no switch to go away (`withdraw`).
+        if current.is_none() && matches!(to, Target::Rollback(_)) {
             return Err(nothing_to_roll_back());
         }
         let live = self.live_state(id)?;

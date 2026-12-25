@@ -860,7 +860,7 @@ fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
         }
     };
     damage("new_sha256 = x'00', old_sha256 = 'zz'");
-    let mended = journal::mend_open(ledger).unwrap();
+    let mended = journal::mend_open(ledger, Vec::new).unwrap();
     let told: Vec<_> = mended
         .iter()
         .map(|one| {
@@ -884,7 +884,11 @@ fn an_open_switch_that_does_not_read_is_written_anew_or_closed() {
     let again = (&open[0].old_sha256, &open[0].new_sha256, open[0].state);
     assert_eq!(again, (&Some(old), &new, State::Prepared));
     assert_eq!(open[1], whole);
-    assert_eq!(journal::mend_open(ledger).unwrap(), [], "once is enough");
+    assert_eq!(
+        journal::mend_open(ledger, Vec::new).unwrap(),
+        [],
+        "once is enough"
+    );
 }
 
 /// Another program can have written the no. Then the switch does not end well, and the store puts the old version back.

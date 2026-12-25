@@ -13,8 +13,9 @@ use crate::tokens::{RunSecret, Tokens};
 use crate::troubles::{Trouble, Troubles};
 use crate::trust::Trust;
 use crate::workers::Workers;
+use harness_ledger::journal::{self, OnDisk};
 use harness_ledger::sealed_approvals::{self, Mark};
-use harness_ledger::{Clock, Ledger, RandomIds, journal};
+use harness_ledger::{Clock, Ledger, RandomIds};
 use harness_protocol::version::PROTOCOL_VERSION;
 use harness_store::{Deps, RecoveryAction, RecoveryReport, Store};
 use harness_tokenizer::count::Book;
@@ -109,15 +110,15 @@ impl App {
             },
         )
         .map_err(|error| io::Error::other(error.message().to_owned()))?;
-        for row in
-            journal::mend_open(&ledger).map_err(|error| io::Error::other(error.to_string()))?
-        {
+        let mended = journal::mend_open(&ledger, || on_disk(&store))
+            .map_err(|error| io::Error::other(error.to_string()))?;
+        for row in mended {
             troubles.tell(Trouble {
                 code: "ERR_LEDGER_CORRUPT",
                 artifact_id: row.artifact_id,
                 candidate_id: row.candidate_id,
                 detail: if row.is_whole_again {
-                    "the record of a switch did not read and was written anew from its change"
+                    "the record of a switch did not read and was written anew from its change and from what is live"
                 } else {
                     "the record of a switch does not read; what is live now stays live"
                 },
@@ -192,6 +193,20 @@ impl App {
     pub fn request_stop(&self) {
         self.stop.store(true, Ordering::SeqCst);
     }
+}
+
+/// What is live now. A part that does not even say this is left where it is, and is told by the recovery.
+fn on_disk(store: &Store) -> Vec<OnDisk> {
+    let ids = store.artifacts.list().unwrap_or_default().into_iter();
+    ids.filter_map(|artifact_id| {
+        let (pointer, files) = store.artifacts.pointer_and_files(&artifact_id).ok()?;
+        Some(OnDisk {
+            artifact_id,
+            pointer,
+            files,
+        })
+    })
+    .collect()
 }
 
 /// One artifact that cannot be put in order keeps nobody from the others, so the kernel starts and says which one it is.

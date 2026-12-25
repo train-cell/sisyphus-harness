@@ -532,7 +532,7 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         return roll_back(app, id, reason, with_later);
     }
     // A file that a person has edited stays, and nothing is written down.
-    app.store.artifacts.check_change(part, before)?;
+    let live = app.store.artifacts.check_change(part, before)?;
     ledger.write_with(Space::Reserve, |tx| {
         for later in &story.later {
             let why = format!("taken back together with {id}");
@@ -541,6 +541,9 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         rollout::intend_undo_in(tx, id, reason, before, None)
     })?;
     crate::fault::point("kernel.roll_back.before_switch");
+    if live.as_deref() == before {
+        return Ok(journal::follow(ledger, part, before)?);
+    }
     match before {
         Some(version) => app.store.artifacts.rollback(part, version).map(drop)?,
         None => app.store.artifacts.withdraw(part).map(drop)?,
