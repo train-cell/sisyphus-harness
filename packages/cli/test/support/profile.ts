@@ -11,7 +11,8 @@ export async function measured(shop: Workshop, settings: Partial<Settings>): Pro
   const [last] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
   if (last === undefined) throw new Error("no run has named its model yet");
   const { events } = await shop.at.system.call("run.events", { run_id: last.run_id, limit: 1 });
-  const { model_version } = events[0]?.payload as { model_version: string };
+  const { model_version } = (events[0]?.payload ?? {}) as { model_version?: string };
+  if (model_version === undefined) throw new Error("the run has not begun with a model");
   const profile = {
     ...{ profile_id: "mine", model_id: "replay-model", model_version },
     ...{ settings: { ...CAREFUL, ...settings }, status: "verified" },
