@@ -82,7 +82,7 @@ it("a kernel that stops does not hold the end of the run, and the turn still say
   expect(trace.lost).toBe(4);
 });
 
-it("a second worker of the same run writes its own spans, and a turn it begins again is one turn in the trace", async () => {
+it("a second worker of the same run writes its own rows, and a turn it begins again is a row of its own", async () => {
   // The first worker writes two turns, each with one attempt. Then a second worker takes the run over, and begins the same turns again.
   const first = new KernelTrace({
     client: at.system,
