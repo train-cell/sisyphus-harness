@@ -37,6 +37,7 @@ from harness_evolve.propose.runs import (
     purse_for,
     purse_of,
     run_of,
+    search_folder,
     set_aside,
     submit,
     works_of,
@@ -175,6 +176,9 @@ class Trial:
         why there is not enough of it."""
         if (writing := self._writing) is None:
             return None, ""
+        if writing.model_id is None:
+            # Before its money, because without this folder nobody can tell what a search has used.
+            search_folder(self._home, self.asks).mkdir(mode=0o700, parents=True, exist_ok=True)
         run_id = writes_of(self.asks)
         purse = purse_for(self._system, run_id, writing.provider_id, writing.model_id)
         need = Need(int(number_of(writing.most.tokens) or 0), number_of(writing.most.dollars))
