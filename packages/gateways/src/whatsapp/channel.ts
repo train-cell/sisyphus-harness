@@ -414,7 +414,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (message.chat_kind !== "private" || isOwnEcho(message)) return spelled;
     // A forwarded text is another person's words: it is never a command, and never an answer to a card.
     if (message.forwarded === true) return spelled;
-    if (!allow.decide(message).answer) return spelled;
+    const decision = allow.decide(message);
+    if (!decision.answer) {
+      // Counted, and nothing more: no name and no word of the sender are noted.
+      note({ what: "message_refused", code: decision.reason, detail: message.kind });
+      return spelled;
+    }
     if (message.kind === "voice") return answerVoice(message);
     return (await answerCommandOf(message)) ? undefined : spelled;
   };

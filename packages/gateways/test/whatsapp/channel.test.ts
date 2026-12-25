@@ -10,6 +10,7 @@ import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { GatewayEvent } from "../../src/core/gateway.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
+import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { pluginFolder, setWhatsApp } from "./support.ts";
@@ -52,6 +53,8 @@ async function start(
     env: Record<string, string>;
     url: string;
     note: (event: GatewayEvent) => void;
+    answer: () => Promise<string>;
+    projects: () => Promise<{ project_id: string; name: string }[]>;
   }> = {},
 ) {
   running = await startWhatsapp({
@@ -63,7 +66,8 @@ async function start(
     account: ASSISTANT,
     ownerChat: CHAT,
     rules: over.rules ?? RULES,
-    answer: async () => "unused",
+    answer: over.answer ?? (async () => "unused"),
+    ...(over.projects === undefined ? {} : { projects: over.projects }),
     note: over.note ?? (() => undefined),
     pauseMs: 20,
   });
@@ -95,6 +99,14 @@ const arrivedTexts = (): string[] => channel.arrived().map((item) => item.text);
 const arrivals = (count: number) =>
   expect.poll(() => channel.arrived().length, { interval: 20, timeout: 30_000 }).toBe(count);
 const pending = () => waitingRows(home.system, "gateway/whatsapp");
+/** Waits for the answer to the last command. The answers come in order, so an answer to an earlier message would not end the wait. */
+const markerAnswered = () =>
+  expect
+    .poll(() => arrivedTexts().some((text) => text.includes(say("no_models", "en"))), {
+      interval: 20,
+      timeout: 30_000,
+    })
+    .toBe(true);
 
 describe("channel", () => {
   it("off in a fresh home, the start is refused and no folder of the plugin is made", async () => {
@@ -129,7 +141,7 @@ describe("channel", () => {
     await start();
     channel.push(owner("/status", { sender_id: "15555550200@s.whatsapp.net" }));
     channel.push(owner(MARKER));
-    await arrivals(1);
+    await markerAnswered();
     expect(arrivedKeys()).toEqual([expect.stringMatching(/^hx-/)]);
   });
 
@@ -139,8 +151,60 @@ describe("channel", () => {
     channel.push(owner("/status", { message_id: "hx-r-1" }));
     channel.push(owner(`${REPLY_PREFIX}/status`));
     channel.push(owner(MARKER));
-    await arrivals(1);
+    await markerAnswered();
     expect(channel.arrived()).toHaveLength(1);
+  });
+
+  it("an unknown sender is counted as one refusal, with no name and no word of the sender", async () => {
+    const events: GatewayEvent[] = [];
+    await setWhatsApp(home.owner, true);
+    await start({ note: (event) => events.push(event) });
+    const stranger = "15555550200@s.whatsapp.net";
+    channel.push(owner("/status", { sender_id: stranger, chat_id: stranger }));
+    channel.push(owner(MARKER));
+    await arrivals(1);
+    await expect
+      .poll(() => events.filter((event) => event.what === "message_refused").length, {
+        interval: 20,
+        timeout: 30_000,
+      })
+      .toBe(1);
+    const noted = JSON.stringify(events);
+    expect(noted).not.toContain("15555550200");
+    expect(noted).not.toContain("/status");
+  });
+
+  it("a voice note with an ID of the harness is not answered, and the sound is not heard", async () => {
+    await setWhatsApp(home.owner, true);
+    await start();
+    channel.push(owner("", { kind: "voice", message_id: "hx-r-1", media_ref: "audio-1" }));
+    channel.push(owner(MARKER));
+    await markerAnswered();
+    expect(channel.arrived()).toHaveLength(1);
+  });
+
+  it("a long answer goes out in parts that WhatsApp takes, and no word of it is lost", async () => {
+    const long = "Ο καιρός είναι ωραίος σήμερα και η δουλειά προχωρά καλά. ".repeat(120);
+    const words = (text: string): string[] =>
+      text
+        .replace(REPLY_PREFIX, "")
+        .split(/\s+/u)
+        .filter((word) => word.length > 0);
+    await setWhatsApp(home.owner, true);
+    await start({
+      answer: async () => long,
+      projects: async () => [{ project_id: "harness", name: "harness" }],
+    });
+    channel.push(owner("#harness γράψε κάτι μεγάλο"));
+    await expect
+      .poll(() => channel.arrived().flatMap((item) => words(item.text)).length, {
+        interval: 20,
+        timeout: 30_000,
+      })
+      .toBe(words(long).length);
+    expect(channel.arrived().length).toBeGreaterThan(1);
+    for (const item of channel.arrived()) expect(item.text.length).toBeLessThanOrEqual(4000);
+    expect(channel.arrived().flatMap((item) => words(item.text))).toEqual(words(long));
   });
 
   it("a message that comes twice is answered once", async () => {
@@ -162,7 +226,7 @@ describe("channel", () => {
       owner("@assistant /status", { chat_kind: "group", chat_id: "120363000000000000@g.us" }),
     );
     channel.push(owner(MARKER));
-    await arrivals(1);
+    await markerAnswered();
     expect(channel.arrived()).toHaveLength(1);
   });
 

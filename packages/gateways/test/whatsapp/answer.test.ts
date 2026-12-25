@@ -23,16 +23,27 @@ async function expectedStatus(language: Language): Promise<string> {
     clients: number;
     max_clients: number;
     free_bytes: number | null;
+    machine: { memory_free_percent: number | null; load_per_core: number | null };
   };
+  const { machine } = resources;
   const approvals = (await home.system.call("trust.approval_list", {})).questions.length;
+  const { sessions } = await home.system.call("ledger.session_list", { limit: 500 });
+  const { items } = await home.system.call("profiles.list", {});
+  const unknown = say("disk_unknown", language);
   const disk =
     resources.free_bytes === null
-      ? say("disk_unknown", language)
+      ? unknown
       : `${Math.floor(resources.free_bytes / 1_000_000_000)} GB`;
+  const memory = machine.memory_free_percent === null ? unknown : `${machine.memory_free_percent}%`;
+  const load = machine.load_per_core === null ? unknown : machine.load_per_core.toFixed(2);
   return say("status_line", language, {
     clients: String(resources.clients),
     max: String(resources.max_clients),
+    memory,
+    load,
     disk,
+    sessions: String(sessions.length),
+    models: String(items.length),
     approvals: String(approvals),
   });
 }
