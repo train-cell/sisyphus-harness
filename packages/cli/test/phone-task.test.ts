@@ -4,7 +4,8 @@
  * local reference for the review. Each case runs against the real kernel, the real channel and the real run, with a played model (the replay
  * of the runtime's test support). Nothing of ours is mocked. stands in: the fake channel is the messenger's server, which a test cannot reach.
  */
-import { existsSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import { existsSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
 import {
@@ -20,6 +21,7 @@ import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { phoneTasks } from "../src/gateway/phone-task.ts";
+import { projectId } from "../src/work/project.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 const ASSISTANT = "15555550199";
@@ -50,8 +52,47 @@ afterEach(async () => {
   await shop.close();
 });
 
+/** What a test changes in the port of the phone: the channel closes, or an answer is refused once after its run has begun. */
+interface StartOptions {
+  readonly closing?: AbortSignal;
+  /** The answers in the order they ended: `answered`, or `failed` with the message of the error. The answers are the real ones. */
+  readonly ended?: string[];
+  /** stands in: the kernel refuses the enqueue of the first answer once, after its run has begun; the test orders it, as no run can. */
+  readonly refuseOnce?: boolean;
+}
+
 /** The channel for the projects that the phone may name. Each one is the project of the scene. */
-async function start(projects: readonly string[], words: readonly string[] = []): Promise<void> {
+async function start(
+  projects: readonly string[],
+  words: readonly string[] = [],
+  over: StartOptions = {},
+): Promise<void> {
+  const real = answerWithTask(
+    phoneTasks({
+      io: { env: shop.env, interrupted: new AbortController().signal },
+      system: shop.at.system,
+      projects: projects.map(() => ({ project_id: projectId(shop.root), root: shop.root })),
+      words,
+      localOnly: false,
+      closing: over.closing ?? new AbortController().signal,
+    }),
+  );
+  let refused = false;
+  // watches: each answer is recorded as it ends; the answer that comes out is the real one.
+  const answer = async (request: Parameters<typeof real>[0]) => {
+    try {
+      const text = await real(request);
+      if (over.refuseOnce === true && !refused) {
+        refused = true;
+        throw new Error("the enqueue is refused once");
+      }
+      over.ended?.push("answered");
+      return text;
+    } catch (error) {
+      over.ended?.push(`failed: ${error instanceof Error ? error.message : String(error)}`);
+      throw error;
+    }
+  };
   running = await startWhatsapp({
     kernel: shop.at.system,
     appHome: shop.at.home,
@@ -61,22 +102,14 @@ async function start(projects: readonly string[], words: readonly string[] = [])
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,
-    answer: answerWithTask(
-      phoneTasks({
-        io: { env: shop.env, interrupted: new AbortController().signal },
-        system: shop.at.system,
-        projects: projects.map((project_id) => ({ project_id, root: shop.root })),
-        words,
-        localOnly: false,
-      }),
-    ),
-    projects: async () => projects.map((project_id) => ({ project_id, name: project_id })),
+    answer,
+    projects: async () => projects.map((name) => ({ project_id: projectId(shop.root), name })),
     note: () => undefined,
     pauseMs: 20,
   });
 }
 
-function from(words: string): Record<string, unknown> {
+function from(words: string, over: Record<string, unknown> = {}): Record<string, unknown> {
   seq += 1;
   return {
     channel: "whatsapp",
@@ -88,6 +121,7 @@ function from(words: string): Record<string, unknown> {
     kind: "text",
     text: words,
     received_at: "2026-12-25T07:00:00Z",
+    ...over,
   };
 }
 
@@ -144,5 +178,106 @@ describe("a task from the phone", () => {
     expect(reply()).not.toContain("Κλάδος");
     const found = (await shop.cli(["history", "--json"])).json() as { runs: unknown[] };
     expect(found.runs).toEqual([]);
+  });
+  it("a forwarded text begins no run: the chat asks in one sentence what should be done with it, in Greek and in English", async () => {
+    await shop.scene([says(text("unused"))]);
+    await start(["harness"]);
+    channel.push(from("Γράψε το b.txt", { forwarded: true }));
+    await expect.poll(() => reply()).toContain(say("task_forwarded", "el"));
+    channel.push(from("write b.txt", { forwarded: true }));
+    await expect.poll(() => reply()).toContain(say("task_forwarded", "en"));
+    const { runs } = await shop.at.system.call("run.list", { limit: 10 });
+    expect(runs).toHaveLength(0);
+  });
+
+  it("a second message in the same chat goes on with the same conversation, and its run knows the first", async () => {
+    const model = await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
+    await start(["harness"], ["--check", "test -f b.txt"]);
+    channel.push(from("Γράψε το b.txt"));
+    await expect.poll(() => reply()).toContain("Έγραψα το b.txt.");
+    const [first] = (await shop.at.system.call("run.list", { limit: 10 })).runs;
+    if (first === undefined) throw new Error("the first run is not there");
+    const later = await shop.modelSays([says(text("Πρόσθεσα και δοκιμές."))]);
+    channel.push(from("τώρα πρόσθεσε και δοκιμές"));
+    await expect.poll(() => reply()).toContain("Πρόσθεσα και δοκιμές.");
+    const runs = (await shop.at.system.call("run.list", { limit: 10 })).runs;
+    expect(runs).toHaveLength(2);
+    expect(runs.map((run) => run.session_id)).toEqual([first.session_id, first.session_id]);
+    // The model of the second run was given the first message of the conversation.
+    expect(JSON.stringify(later.player.requests)).toContain("Γράψε το b.txt");
+    expect(model).toBeDefined();
+  });
+
+  it("an answer that fails after its run has begun is asked again, and the run is found, not begun again", async () => {
+    await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
+    const ended: string[] = [];
+    await start(["harness"], ["--check", "test -f b.txt"], { refuseOnce: true, ended });
+    channel.push(from("Γράψε το b.txt"));
+    await expect.poll(() => reply()).toContain("Έγραψα το b.txt.");
+    expect(ended).toEqual(["failed: the enqueue is refused once", "answered"]);
+    expect(channel.arrived().filter((item) => item.text.includes("Έγραψα"))).toHaveLength(1);
+    const { runs } = await shop.at.system.call("run.list", { limit: 10 });
+    expect(runs).toHaveLength(1);
+  });
+
+  it("a link in the copy is never read: the word that it leads to is nowhere in the answer, and the link is named", async () => {
+    // The secret is outside the copy, in the temporary place of the test, and it is there before the link is made.
+    const secret = join(shop.at.home, "..", "secret-word.txt");
+    writeFileSync(secret, "SECRET-WORD-7731\n");
+    await shop.scene([says(text("Έκανα τη δουλειά.", 6_000))]);
+    await start(["harness"]);
+    channel.push(from("Φτιάξε ό,τι χρειάζεται"));
+    const copies = `${shop.root}-${BRAND.command}`;
+    await expect.poll(() => existsSync(copies) && readdirSync(copies).length > 0).toBe(true);
+    expect(existsSync(secret)).toBe(true);
+    symlinkSync(secret, join(copies, readdirSync(copies)[0] ?? "", "leak.txt"));
+    await expect.poll(() => reply()).toContain("Έκανα τη δουλειά.");
+    expect(reply()).not.toContain("SECRET-WORD-7731");
+    expect(reply()).toContain("leak.txt");
+  });
+
+  it("a link to a pipe is never opened: the answer comes, and the link is named by its name only", async () => {
+    // The pipe is outside the copy, in the temporary place of the test, and it is there before the link is made.
+    const pipe = join(shop.at.home, "..", "pipe-outside");
+    execFileSync("mkfifo", [pipe]);
+    await shop.scene([says(text("Έκανα τη δουλειά.", 6_000))]);
+    await start(["harness"]);
+    channel.push(from("Φτιάξε ό,τι χρειάζεται"));
+    const copies = `${shop.root}-${BRAND.command}`;
+    await expect.poll(() => existsSync(copies) && readdirSync(copies).length > 0).toBe(true);
+    expect(existsSync(pipe)).toBe(true);
+    symlinkSync(pipe, join(copies, readdirSync(copies)[0] ?? "", "pipe-link.txt"));
+    // A pipe that were opened for reading would hold the answer back for ever: the wait is bounded.
+    await expect.poll(() => reply(), { timeout: 30_000 }).toContain("Έκανα τη δουλειά.");
+    expect(reply()).toContain("pipe-link.txt");
+    expect(reply()).toContain("not read");
+  });
+
+  it("closing the channel ends the following of a run, and the run goes on", async () => {
+    await shop.scene([says(text("Έγραψα το b.txt.", 9_000))]);
+    const closing = new AbortController();
+    const ended: string[] = [];
+    await start(["harness"], [], { closing: closing.signal, ended });
+    channel.push(from("Γράψε το b.txt"));
+    await expect
+      .poll(async () => (await shop.at.system.call("run.list", { limit: 10 })).runs.length)
+      .toBe(1);
+    const [run] = (await shop.at.system.call("run.list", { limit: 10 })).runs;
+    if (run === undefined) throw new Error("the run is not there");
+    closing.abort();
+    // The following ends at once with the reason, while the run still works.
+    await expect.poll(() => ended.length, { timeout: 4_000 }).toBeGreaterThan(0);
+    expect(ended[0]).toContain("stopped with the channel");
+    expect((await shop.at.system.call("run.get", { run_id: run.run_id })).state).not.toBe(
+      "succeeded",
+    );
+    await running?.close();
+    running = undefined;
+    // The run itself goes on to its end, without the channel.
+    await expect
+      .poll(async () => (await shop.at.system.call("run.get", { run_id: run.run_id })).state, {
+        timeout: 60_000,
+      })
+      .toBe("succeeded");
   });
 });

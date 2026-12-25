@@ -82,6 +82,8 @@ export const WORDS = {
     task_no_branch: "No copy of the project was made, so nothing is changed.",
     task_diff: "Part of the change:",
     task_review: "Review it here, on this computer: {reference}",
+    task_forwarded:
+      "This is a forwarded message, the words of someone else: say in your own words what should be done with it.",
     alerts_briefing: "The quiet hours are over. These {count} messages were held:",
     subscribe_off: "The owner has not set up alerts for other numbers, so nothing is subscribed.",
     subscribe_destination: "This number is not one that the owner has allowed for alerts.",
@@ -173,6 +175,8 @@ export const WORDS = {
     task_no_branch: "Δεν έγινε αντίγραφο του έργου, άρα τίποτα δεν άλλαξε.",
     task_diff: "Μέρος της αλλαγής:",
     task_review: "Δες το εδώ, σε αυτόν τον υπολογιστή: {reference}",
+    task_forwarded:
+      "Αυτό είναι προωθημένο μήνυμα, λόγια άλλου: γράψε με δικά σου λόγια τι να γίνει με αυτό.",
     alerts_briefing: "Τέλος οι ήσυχες ώρες. Αυτά τα {count} μηνύματα κρατήθηκαν:",
     subscribe_off:
       "Ο ιδιοκτήτης δεν έχει ρυθμίσει ειδοποιήσεις για άλλους αριθμούς, άρα δεν γίνεται καμία συνδρομή.",

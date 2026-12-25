@@ -42,7 +42,7 @@ const options = () => ({
   appHome: home.home,
   channel: "whatsapp",
   clock,
-  note: (event) => {
+  note: (event: GatewayEvent) => {
     events.push(event);
   },
 });

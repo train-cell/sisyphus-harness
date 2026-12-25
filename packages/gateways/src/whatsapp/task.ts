@@ -10,6 +10,10 @@ export interface PhoneTask {
   readonly project_id: string;
   /** The words of the person, as they wrote them or as they were heard. */
   readonly goal: string;
+  /** The key of the message: the same for each attempt at it, so that the run which it began is found again and not begun twice. */
+  readonly key: string;
+  /** The conversation of this chat about this project: the next task goes on with it. */
+  readonly session_id: string;
 }
 
 export interface TaskDone {
@@ -44,8 +48,16 @@ export interface TaskPort {
 /** The answer of the core to a request that names a project: the task runs, and the answer is what came of it. */
 export function answerWithTask(port: TaskPort): (request: AnswerRequest) => Promise<string> {
   return async (request) => {
-    const done = await port.run({ project_id: request.project_id, goal: request.text });
-    return taskText(done, languageOf(request.text));
+    const language = languageOf(request.text);
+    // A forwarded text is another person's words: it is data, and never an order. It begins no run; the chat asks what to do with it.
+    if (request.forwarded) return say("task_forwarded", language);
+    const done = await port.run({
+      project_id: request.project_id,
+      goal: request.text,
+      key: request.key,
+      session_id: request.session_id,
+    });
+    return taskText(done, language);
   };
 }
 
