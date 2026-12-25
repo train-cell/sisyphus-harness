@@ -2,7 +2,7 @@
 
 use super::kept::Kept;
 use super::names::{Reach, second_names};
-use super::pattern::is_closed;
+use super::pattern::Folded;
 use super::{Limits, SandboxSpec};
 use crate::error::{Code, Result, TrustError};
 use crate::paths::ring0_patterns;
@@ -335,7 +335,11 @@ impl Plan {
         plan.protected.extend(kept.git());
         plan.protected.extend(kept.behind_links());
         plan.kept = kept;
-        let names = second_names(&roots, |path| plan.reach(path, &roots))?;
+        let of_ring0 = |pattern: &String| (anywhere(pattern), Vec::new());
+        let ring0: Vec<Pattern> = plan.ring0.iter().map(of_ring0).collect();
+        let read_only = plan.unwritable.iter().chain(&plan.frozen).chain(&ring0);
+        let (closed, kept) = (Folded::of(&plan.unreadable), Folded::of(read_only));
+        let names = second_names(&roots, |path| plan.reach(path, &roots, &closed, &kept))?;
         plan.hidden.extend(names.hidden);
         plan.protected.extend(names.protected);
         Ok(plan)
@@ -351,20 +355,16 @@ impl Plan {
     }
 
     /// What the run may do with a file under this name, before its other names are looked at.
-    fn reach(&self, path: &Path, roots: &[PathBuf]) -> Reach {
+    fn reach(&self, path: &Path, roots: &[PathBuf], closed: &Folded, kept: &Folded) -> Reach {
         let is_below = |places: &[PathBuf]| places.iter().any(|place| path.starts_with(place));
-        let fits = |patterns: &[(String, Vec<String>)]| {
+        let fits = |patterns: &Folded| {
             roots
                 .iter()
                 .filter_map(|root| path.strip_prefix(root).ok())
-                .any(|relative| {
-                    // A name that cannot be read as text cannot be compared.
-                    relative
-                        .to_str()
-                        .is_none_or(|name| is_closed(patterns, name))
-                })
+                // A name that cannot be read as text cannot be compared.
+                .any(|relative| relative.to_str().is_none_or(|name| patterns.fits(name)))
         };
-        if is_below(&self.hidden) || is_below(&self.keys) || fits(&self.unreadable) {
+        if is_below(&self.hidden) || is_below(&self.keys) || fits(closed) {
             return Reach::Closed;
         }
         let is_git = path.components().any(|part| {
@@ -372,16 +372,7 @@ impl Plan {
                 .to_str()
                 .is_some_and(|name| fold(name) == ".git")
         });
-        let ring0: Vec<(String, Vec<String>)> = self
-            .ring0
-            .iter()
-            .map(|pattern| (anywhere(pattern), Vec::new()))
-            .collect();
-        let is_kept = is_below(&self.protected)
-            || fits(&self.unwritable)
-            || fits(&self.frozen)
-            || fits(&ring0);
-        if is_git || !is_below(&self.writable) || is_kept {
+        if is_git || !is_below(&self.writable) || is_below(&self.protected) || fits(kept) {
             return Reach::Read;
         }
         Reach::Write

@@ -2,7 +2,7 @@
 //! a walk through a folder.
 
 use crate::rules::Pattern;
-use crate::text::{Star, fold, glob_matches};
+use crate::text::{Star, fold, glob_matches, may_fit};
 use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use unicode_normalization::UnicodeNormalization;
@@ -144,24 +144,38 @@ pub(super) fn ways(patterns: &[Pattern]) -> Vec<Pattern> {
     found
 }
 
-/// True when a path of a project is one of the files that nobody reads.
-pub(super) fn is_closed(patterns: &[(String, Vec<String>)], relative: &str) -> bool {
-    let (folded, composed) = (fold(relative), relative.nfc().collect::<String>());
-    patterns.iter().any(|(pattern, unless)| {
-        glob_matches(&fold(pattern), &folded, Star::OneName)
-            && !unless.iter().any(|exception| {
-                glob_matches(
-                    &exception.nfc().collect::<String>(),
-                    &composed,
-                    Star::OneName,
-                )
-            })
-    })
+/// Patterns in the spelling in which names are compared. A project can have a hundred thousand files, so this is made once for all of them.
+pub(super) struct Folded(Vec<Pattern>);
+
+impl Folded {
+    pub(super) fn of<'a>(patterns: impl IntoIterator<Item = &'a Pattern>) -> Self {
+        let composed = |exception: &String| exception.nfc().collect();
+        let all = patterns
+            .into_iter()
+            .map(|(pattern, unless)| (fold(pattern), unless.iter().map(composed).collect()));
+        Self(all.collect())
+    }
+
+    /// True when a path of a project is one of these files.
+    pub(super) fn fits(&self, relative: &str) -> bool {
+        let folded = fold(relative);
+        let is_open = |unless: &[String]| {
+            let composed: String = relative.nfc().collect();
+            let fits = |exception: &String| glob_matches(exception, &composed, Star::OneName);
+            unless.iter().any(fits)
+        };
+        self.0.iter().any(|(pattern, unless)| {
+            may_fit(pattern, &folded)
+                && glob_matches(pattern, &folded, Star::OneName)
+                && !is_open(unless)
+        })
+    }
 }
 
 /// The files and folders below `root` that fit, found by walking through it. Links are not followed. The answer is nothing
 /// when the folder is too large or cannot be read, because then a file could be missed.
-pub(super) fn closed_in(root: &Path, patterns: &[(String, Vec<String>)]) -> Option<Vec<PathBuf>> {
+pub(super) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf>> {
+    let patterns = Folded::of(patterns);
     let mut found = Vec::new();
     let mut waiting = vec![root.to_path_buf()];
     let mut seen = 0;
@@ -174,7 +188,7 @@ pub(super) fn closed_in(root: &Path, patterns: &[(String, Vec<String>)]) -> Opti
             }
             let path = entry.path();
             let relative = path.strip_prefix(root).ok()?.to_str()?;
-            if is_closed(patterns, relative) {
+            if patterns.fits(relative) {
                 found.push(path);
             } else if entry.file_type().ok()?.is_dir() {
                 waiting.push(path);

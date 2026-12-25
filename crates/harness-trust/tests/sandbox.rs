@@ -1328,6 +1328,34 @@ fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
     }
 }
 
+/// Cargo gives each result a second name, so a checkout of this repository has some 45,000 files with two. Each is compared with every
+/// closed place before a command starts. That took more than three minutes there, and whoever had asked was gone by then.
+#[test]
+fn a_build_with_many_linked_files_does_not_hold_a_command() {
+    let place = place();
+    fs::create_dir_all(place.project.join("policy")).unwrap();
+    fs::write(place.project.join("policy/ring0.toml"), "planted").unwrap();
+    for part in 0..200 {
+        let folder = place
+            .project
+            .join(format!("out/debug/build/part-{part}/deps"));
+        fs::create_dir_all(&folder).unwrap();
+        for file in 0..100 {
+            let first = folder.join(format!("libharness_part-{file:016x}.rcgu.o"));
+            fs::write(&first, "").unwrap();
+            fs::hard_link(&first, folder.join(format!("part-{file:016x}.o"))).unwrap();
+        }
+    }
+    let begun = Instant::now();
+    assert_eq!(place.shell("true").end, End::Exited(0));
+    // It takes a few seconds, and it took more than a minute.
+    assert!(
+        begun.elapsed() < Duration::from_secs(40),
+        "{:?}",
+        begun.elapsed()
+    );
+}
+
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.
 #[test]
 fn everyday_tools_work_inside() {
