@@ -3,12 +3,18 @@
  * hours and groups it by key: that is cron's `Messages` queue, and nothing here does it again. A job whose `delivery_channel` is `ALERT_TARGET`
  * writes its messages to that target. This pass moves each message that the kernel releases into a reply to the one subscribed destination.
  */
-import type { Clock } from "@harness/cron";
+import { createHash } from "node:crypto";
+import { type Clock, HELD_BY_QUIET_HOURS } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";
 import type { GatewayEvent } from "../core/gateway.ts";
-import { closeRow, enqueueReply, replyKey, waitingRows } from "../core/outbox.ts";
-import { alertsSubscription, isSubscribedAt } from "./subscription.ts";
+import { closeRow, enqueueReply, type Row, replyKey, waitingRows } from "../core/outbox.ts";
+import { splitAnswer } from "../core/split.ts";
+import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
+import { languageOf, say } from "./words.ts";
+
+/** What WhatsApp takes in one message, in characters, less the marker of our own reply. */
+const MOST_CHARS = 4_000 - REPLY_PREFIX.length;
 
 /** The outbox target of cron messages that go to the owner's WhatsApp, when the job names it as its delivery channel. */
 export const ALERT_TARGET = "alert/whatsapp";
@@ -35,8 +41,15 @@ function textOf(payload: unknown): string | undefined {
   return undefined;
 }
 
+/** A message that the quiet hours held, as cron tagged it. Such messages wait for the morning briefing. */
+const isHeld = (payload: unknown): boolean =>
+  typeof payload === "object" &&
+  payload !== null &&
+  (payload as { readonly held?: unknown }).held === HELD_BY_QUIET_HOURS;
+
 /**
- * Sends the alerts that the kernel releases to the subscribed destination. The reply is written under a key of its own, derived from the key of
+ * Sends the alerts that the kernel releases to the subscribed destination. The urgent ones (cron writes them to be sent at once, as
+ * `cron_paused`) go as they come. The ones that the quiet hours held go together, as one morning briefing, once the hold has ended. The reply is written under a key of its own, derived from the key of
  * the message, before the message is closed: a pass that stops in between writes no second reply. Without a subscription, or after its end,
  * the message is closed and told as not wanted, and nothing is sent.
  */
@@ -46,6 +59,7 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   let sent = 0;
   let dropped = 0;
   const now = clock.now().getTime();
+  const held: Array<{ row: Row; text: string }> = [];
   for (const row of await waitingRows(kernel, ALERT_TARGET)) {
     // cron holds a message through its quiet hours by writing the end of the hold as `next_retry_utc`. The read of pending rows does not look at
     // that time, so this pass does: a held message stays where it is, neither sent nor closed, until its time has come.
@@ -64,6 +78,10 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
       dropped += 1;
       continue;
     }
+    if (isHeld(row.payload)) {
+      held.push({ row, text });
+      continue;
+    }
     // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
     const { text: clean } = await kernel.call("trust.redact", { text });
     // `created` is false when an earlier pass wrote this reply and then stopped before closing the alert: the reply is not written twice.
@@ -80,5 +98,42 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     await closeRow(kernel, row.outbox_id);
     sent += 1;
   }
+  if (held.length > 0 && subscription !== undefined && isSubscribedAt(subscription, now)) {
+    await sendBriefing(kernel, channel, subscription, held, clock);
+    sent += held.length;
+  }
   return { sent, dropped };
+}
+
+/**
+ * One message with the held ones, in the order the outbox has them. Its key is made from the keys of the held messages, so that a second
+ * pass that finds the same messages writes no second briefing; the messages are closed only after the briefing is written.
+ */
+async function sendBriefing(
+  kernel: KernelClient,
+  channel: string,
+  subscription: Subscription,
+  held: readonly { readonly row: Row; readonly text: string }[],
+  clock: Clock,
+): Promise<void> {
+  const language = languageOf(held.map(({ text }) => text).join(" "));
+  const head = say("alerts_briefing", language, { count: String(held.length) });
+  const { text: clean } = await kernel.call("trust.redact", {
+    text: [head, ...held.map(({ text }) => text)].join("\n\n"),
+  });
+  const key = createHash("sha256")
+    .update(held.map(({ row }) => row.idempotency_key).join("\n"))
+    .digest("hex")
+    .slice(0, 32);
+  await enqueueReply(
+    kernel,
+    {
+      channel,
+      chat_id: subscription.destination,
+      parts: splitAnswer(clean, MOST_CHARS, "characters").map((part) => `${REPLY_PREFIX}${part}`),
+      idempotency_key: replyKey(`briefing-${key}`),
+    },
+    clock,
+  );
+  for (const { row } of held) await closeRow(kernel, row.outbox_id);
 }

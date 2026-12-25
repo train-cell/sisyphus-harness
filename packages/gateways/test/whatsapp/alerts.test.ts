@@ -15,6 +15,7 @@ import {
   subscribeAlerts,
   unsubscribeAlerts,
 } from "../../src/whatsapp/subscription.ts";
+import { say } from "../../src/whatsapp/words.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 
 const DESTINATION = "15555550100";
@@ -60,6 +61,15 @@ const job = (quiet: boolean) => ({
 async function cronWrites(quiet = false): Promise<void> {
   const messages = new Messages(home.system.call.bind(home.system), clock).unreadable(
     [job(quiet)],
+    "2026-12-25",
+  );
+  for (const message of messages) await message.send();
+}
+
+/** One digest of cron about a job that cannot be read, as its own message. */
+async function digest(jobId: string, name: string, quiet: boolean): Promise<void> {
+  const messages = new Messages(home.system.call.bind(home.system), clock).unreadable(
+    [{ ...job(quiet), job_id: jobId, name }],
     "2026-12-25",
   );
   for (const message of messages) await message.send();
@@ -164,5 +174,40 @@ describe("alerts", () => {
     }
     expect(code).toBe("ERR_SUBSCRIPTION");
     expect(alertsSubscription(home.home)).toBeUndefined();
+  });
+
+  it("an urgent alert is sent at once, even in the quiet hours: a paused job says how to go on", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    clock.set(NIGHT_TIME);
+    // cron writes the message of a job that it has paused after five failures in a row (its scheduler's own test shows the pause).
+    const paused = { ...job(true), consecutive_failures: 5 } as unknown as Parameters<
+      Messages["paused"]
+    >[0];
+    await new Messages(home.system.call.bind(home.system), clock).paused(paused, {
+      exec_id: "exec-1",
+    } as Parameters<Messages["paused"]>[1]);
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    const [reply] = await repliesOf();
+    expect(reply?.parts.join("\n")).toContain("πάτα «Συνέχεια»");
+  });
+
+  it("the digests that the quiet hours held are one morning briefing, sent after the hold ends, and only once", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    clock.set(NIGHT_TIME);
+    await digest("job-1", "χάπια", true);
+    await digest("job-2", "νερό", true);
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 0 });
+    expect(await repliesOf()).toEqual([]);
+    clock.set("2026-12-26T05:00:01Z");
+    expect(await passAlerts(options())).toEqual({ sent: 2, dropped: 0 });
+    const replies = await repliesOf();
+    expect(replies).toHaveLength(1);
+    const text = replies[0]?.parts.join("\n") ?? "";
+    expect(text).toContain(say("alerts_briefing", "el", { count: "2" }));
+    expect(text).toContain("χάπια");
+    expect(text).toContain("νερό");
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 0 });
+    expect(await repliesOf()).toHaveLength(1);
   });
 });

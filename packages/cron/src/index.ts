@@ -31,7 +31,7 @@ export {
   type Proposal,
   type ServiceOptions,
 } from "./service.ts";
-export { Messages } from "./tell.ts";
+export { HELD_BY_QUIET_HOURS, Messages } from "./tell.ts";
 export type { UnreadableJob } from "./unreadable.ts";
 export {
   cleanEnvironment,

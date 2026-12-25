@@ -16,6 +16,8 @@ export type Command =
   | { readonly kind: "models" }
   | { readonly kind: "away"; readonly on: boolean }
   | { readonly kind: "screenshot" }
+  | { readonly kind: "subscribe"; readonly destination: string; readonly days: string }
+  | { readonly kind: "unsubscribe" }
   | { readonly kind: "unknown_slash" };
 
 /** The card number the owner sees: `SIS-42`. */
@@ -74,6 +76,12 @@ function slashCommand(word: string, rest: readonly string[], value: string): Com
       if (rest.length !== 1) return { kind: "unknown_slash" };
       if (rest[0] === "on") return { kind: "away", on: true };
       return rest[0] === "off" ? { kind: "away", on: false } : { kind: "unknown_slash" };
+    case "/subscribe":
+      return rest.length === 2
+        ? { kind: "subscribe", destination: rest[0] ?? "", days: rest[1] ?? "" }
+        : { kind: "unknown_slash" };
+    case "/unsubscribe":
+      return rest.length === 0 ? { kind: "unsubscribe" } : { kind: "unknown_slash" };
     case "/voice":
       if (rest.length !== 1) return { kind: "unknown_slash" };
       if (rest[0] === "auto" || rest[0] === "text" || rest[0] === "audio")

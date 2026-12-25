@@ -31,6 +31,7 @@ import {
   parseInbound,
 } from "../core/types.ts";
 import { OutboxWorker } from "../core/worker.ts";
+import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
 import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
 import { type Command, commandOf } from "./commands.ts";
@@ -39,6 +40,7 @@ import { canonicalId } from "./identity.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { ensurePluginFolder } from "./paths.ts";
+import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
 import { SoundCache, type VoiceWiring } from "./voice.ts";
 import { languageOf, say } from "./words.ts";
 
@@ -71,6 +73,8 @@ export interface WhatsAppOptions {
   readonly memory?: MemoryPort;
   /** Voice notes (R2, R37): without it a voice note gets one sentence: voice is off. */
   readonly voice?: VoiceWiring;
+  /** The alerts that the owner may subscribe to from the chat (R44). Without them `/subscribe` says that nothing is set up. */
+  readonly subscriptions?: SubscriptionLimits;
   readonly note: (event: GatewayEvent) => void;
   /** The pause between two looks at what waits. A test makes it short. */
   readonly pauseMs?: number;
@@ -86,6 +90,8 @@ const OWNER_ONLY: ReadonlySet<Command["kind"]> = new Set([
   "rollback",
   "away",
   "screenshot",
+  "subscribe",
+  "unsubscribe",
 ]);
 
 /** A bare short code, as on a card: the owner typed the code and nothing else. It is never an answer on its own. */
@@ -242,6 +248,19 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return sweeping;
   };
 
+  // The alerts that cron wrote go to the subscribed destination. One pass runs at a time, as the sweep of the cards does.
+  let alerting: Promise<void> = Promise.resolve();
+  const alertsPass = (): Promise<void> => {
+    alerting = alerting.then(async () => {
+      try {
+        await passAlerts({ kernel, appHome, channel: CHANNEL, clock, note });
+      } catch (error) {
+        note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+      }
+    });
+    return alerting;
+  };
+
   /** `/voice auto|text|audio`: the answer for the choice, and the note that the sound is not sent in this version. */
   const voiceModeAnswer = (
     chat: string,
@@ -270,6 +289,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (isCard)
       return answerCard(kernel, book, message, command, language, clock, (params) =>
         resolveWithDevice(appHome, params),
+      );
+    if (command.kind === "subscribe" || command.kind === "unsubscribe")
+      return answerSubscribe(
+        { appHome, clock, limits: options.subscriptions, aliases },
+        command,
+        language,
       );
     if (command.kind === "voice")
       return voiceModeAnswer(message.chat_id, message.text ?? "", language);
@@ -405,12 +430,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   });
   const timer = setInterval(() => {
     void sweep();
+    void alertsPass();
   }, 1_000);
   timer.unref();
   return {
     close: async () => {
       clearInterval(timer);
       await sweeping;
+      await alerting;
       await running.close();
       await options.voice?.program.close();
     },

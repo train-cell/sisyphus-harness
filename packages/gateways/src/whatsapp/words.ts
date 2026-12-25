@@ -79,6 +79,12 @@ export const WORDS = {
     task_no_branch: "No copy of the project was made, so nothing is changed.",
     task_diff: "Part of the change:",
     task_review: "Review it here, on this computer: {reference}",
+    alerts_briefing: "The quiet hours are over. These {count} messages were held:",
+    subscribe_off: "The owner has not set up alerts for other numbers, so nothing is subscribed.",
+    subscribe_destination: "This number is not one that the owner has allowed for alerts.",
+    subscribe_days: "Write from 1 to {max} days, for example /subscribe 15555550101 2.",
+    subscribe_done: "Alerts go to {destination} until {until}.",
+    unsubscribe_done: "Alerts are stopped. Nothing more is sent.",
     help: "Commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Anything else is a task.",
   },
   el: {
@@ -162,6 +168,14 @@ export const WORDS = {
     task_no_branch: "Δεν έγινε αντίγραφο του έργου, άρα τίποτα δεν άλλαξε.",
     task_diff: "Μέρος της αλλαγής:",
     task_review: "Δες το εδώ, σε αυτόν τον υπολογιστή: {reference}",
+    alerts_briefing: "Τέλος οι ήσυχες ώρες. Αυτά τα {count} μηνύματα κρατήθηκαν:",
+    subscribe_off:
+      "Ο ιδιοκτήτης δεν έχει ρυθμίσει ειδοποιήσεις για άλλους αριθμούς, άρα δεν γίνεται καμία συνδρομή.",
+    subscribe_destination:
+      "Αυτός ο αριθμός δεν είναι από αυτούς που έχει επιτρέψει ο ιδιοκτήτης για ειδοποιήσεις.",
+    subscribe_days: "Γράψε από 1 έως {max} μέρες, για παράδειγμα /subscribe 15555550101 2.",
+    subscribe_done: "Οι ειδοποιήσεις πηγαίνουν στο {destination} έως {until}.",
+    unsubscribe_done: "Οι ειδοποιήσεις σταμάτησαν. Δεν στέλνεται άλλο τίποτα.",
     help: "Εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio, /status, /models, /away on|off, /screenshot. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
