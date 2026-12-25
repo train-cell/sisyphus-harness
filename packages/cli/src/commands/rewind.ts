@@ -171,10 +171,16 @@ async function applying(
 
 /** The folder, session and run where a rewind starts: the newest run of a session that changed a file, or the run named. */
 async function whereOf(owner: Owner, system: KernelClient, typed: string): Promise<Where> {
-  const sessionRuns = (await owner.call("run.list", { session_id: typed, limit: 500 })).runs;
-  if (sessionRuns.length > 0) {
-    const latest = await lastChanged(system, byCreation(sessionRuns));
-    if (latest === null) throw new UsageError("nothing of this session was changed by the harness");
+  const listed = await sessionRunsOf(owner, typed);
+  if (listed.runs.length > 0) {
+    const latest = await lastChanged(system, listed.runs);
+    if (latest === null) {
+      throw new UsageError(
+        listed.full
+          ? `the newest ${SESSION_RUNS} runs of this session were not changed by the harness, and the older ones are not read`
+          : "nothing of this session was changed by the harness",
+      );
+    }
     const run = await system.call("run.get", { run_id: latest });
     return {
       root: run.contract.project.root,
@@ -193,20 +199,33 @@ async function whereOf(owner: Owner, system: KernelClient, typed: string): Promi
   };
 }
 
-/** The runs of a session, oldest first. */
-function byCreation<T extends { created_at: string }>(runs: readonly T[]): T[] {
-  return [...runs].sort((one, other) => one.created_at.localeCompare(other.created_at));
+/** The runs of a session as the kernel lists them (the newest first, by its own time and tie-break), turned round: the oldest first.
+ * Nothing is sorted here: the text of a time drops its zeros, so the text of two times is no order of them. */
+export function byCreation<T>(runs: readonly T[]): T[] {
+  return [...runs].reverse();
 }
 
-/** The newest run of the session with a change of a file in its record, or null. */
+/** How many runs of a session a rewind reads. The list has no page after them. */
+const SESSION_RUNS = 500;
+
+/** The newest run with a change of a file in its record, or null. `newest` is the list as the kernel gives it: the newest first. */
 async function lastChanged(
   system: KernelClient,
-  ordered: readonly { run_id: string }[],
+  newest: readonly { run_id: string }[],
 ): Promise<string | null> {
-  for (const { run_id } of [...ordered].reverse()) {
+  for (const { run_id } of newest) {
     if ((await eventsOf(system, run_id)).some(isFileEvent)) return run_id;
   }
   return null;
+}
+
+/** The runs of a session, as the kernel lists them, and whether the list is full: then older runs are not in it. */
+async function sessionRunsOf(
+  owner: Owner,
+  session: string,
+): Promise<{ runs: { run_id: string }[]; full: boolean }> {
+  const runs = (await owner.call("run.list", { session_id: session, limit: SESSION_RUNS })).runs;
+  return { runs, full: runs.length >= SESSION_RUNS };
 }
 
 /** The runs of a session from the run where a rewind starts on, each with its events, oldest first. */
@@ -216,11 +235,16 @@ async function recordsFrom(
   session: string,
   from: string,
 ): Promise<RunRecord[]> {
-  const listed = byCreation(
-    (await owner.call("run.list", { session_id: session, limit: 500 })).runs,
-  );
+  const { runs, full } = await sessionRunsOf(owner, session);
+  const listed = byCreation(runs);
   const start = listed.findIndex((run) => run.run_id === from);
-  if (start < 0) throw new UsageError(`${from} is not a run of ${session}`);
+  if (start < 0) {
+    throw new UsageError(
+      full && !runs.some((run) => run.run_id === from)
+        ? `${from} is older than the newest ${SESSION_RUNS} runs of this session, and a rewind does not read older ones`
+        : `${from} is not a run of ${session}`,
+    );
+  }
   const records: RunRecord[] = [];
   for (const { run_id } of listed.slice(start)) {
     records.push({ runId: run_id, events: await eventsOf(system, run_id) });

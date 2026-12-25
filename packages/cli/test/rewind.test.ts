@@ -94,3 +94,30 @@ describe("rewind", () => {
     expect(record.receipt?.terminal_state).toBe("succeeded");
   });
 });
+
+describe("rewind of a session", () => {
+  it("rewinds the newest run that changed the file, not the oldest one of the session", async () => {
+    await shop.scene([bash("printf orig > f.txt", "c1"), says(text("Έγινε."))]);
+    const first = await shop.cli(["run", "Γράψε το f", "-m", "accept-edits", "--json"]);
+    expect(first.exit).toBe(0);
+    const { run_id: firstRun } = first.json() as { run_id: string };
+    const { contract } = await shop.at.system.call("run.get", { run_id: firstRun });
+    const session_id: string = contract.session_id;
+    await shop.modelSays([bash("printf A > f.txt", "c2"), says(text("Έγινε πάλι."))]);
+    const second = await shop.cli([
+      "run",
+      "Άλλαξε το f",
+      "--continue",
+      "-m",
+      "accept-edits",
+      "--json",
+    ]);
+    expect(second.exit).toBe(0);
+    expect(readFileSync(shop.inProject("f.txt"), "utf8")).toBe("A");
+
+    const back = await shop.cli(["rewind", session_id, "--yes", "--json"]);
+    expect(back.exit).toBe(0);
+    // The newest run changed f from "orig" to "A": that change comes back, and the file says "orig".
+    expect(readFileSync(shop.inProject("f.txt"), "utf8")).toBe("orig");
+  });
+});
