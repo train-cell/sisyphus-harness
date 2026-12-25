@@ -16,7 +16,6 @@ from pathlib import Path
 from typing import Final
 
 from harness_eval.arena.cleanup import remove_tree
-from harness_eval.arena.task import load_suite
 from harness_eval.gate.policy import load as load_policy
 from harness_eval.usage import PriceTable
 from harness_memory.distill.place import keep
@@ -78,7 +77,7 @@ class Lab:
         model_id = self.tried.arm.get("model_id")
         if not isinstance(model_id, str) or not model_id:
             raise EvolveFailure("ERR_ARM", "the arm does not say which model it works with")
-        if self.tried.is_paid and self.budget.dollars is None:
+        if self.tried.is_paid and not self.budget.dollars:
             text = "this model costs money, so say how many dollars the search may use"
             raise EvolveFailure("ERR_BUDGET", text)
         for flag in self.only:
@@ -91,7 +90,8 @@ class Lab:
         standing = standing_of(rows_of(self.system), part.files, model_id)
         free = [flag for flag in standing.free if not self.only or flag in self.only]
         if not free:
-            raise EvolveFailure("ERR_FLAG", "you have decided about all of these for this model")
+            text = "you have decided for this model about all of these, or about what they need"
+            raise EvolveFailure("ERR_FLAG", text)
         report = Report(model_id=model_id, standing=standing, asked=tuple(free))
         case = self._case(model_id, free, standing)
         made = Proposer(self.system, self.app_home, self.clock).search(
@@ -170,20 +170,16 @@ class Lab:
 
     def _searched(self, case: Case, part: Part, found: Found, report: Report) -> Searched:
         last = found.last
-        if last is None or last.word != HELPS or last.upper is None:
+        if last is None or last.word != HELPS or last.upper is None or not last.better:
             return Searched(None, why_none(report, self.language), NOTHING)
-        # A switch that nobody has tried stays as it is, because this set was not measured with it.
-        now = report.standing.now
-        tried = set(found.tried)
-        on = frozenset(flag for flag in TRIED if flag in (last.on if flag in tried else now))
+        now, on = report.standing.now, last.on
         files = {FILE: file_of(report.model_id, on)}
         what = change_text(on, now, self.language)
         usual = saving_of(case)
         # What the bound of the measurement leaves, and not its best guess.
         saved = None if usual.tokens is None else int(usual.tokens.number * (1 - last.upper))
         dollars = None if usual.dollars is None else usual.dollars.number * (1 - last.upper)
-        better = tuple(sorted(task.spec.id for task in load_suite(self.suite).tasks))
-        return Searched(Draft(part, files, what), "", Amount.of(dollars, saved, 0.0), better)
+        return Searched(Draft(part, files, what), "", Amount.of(dollars, saved, 0.0), last.better)
 
     def _stops(self, asks: str, part: Part) -> str | None:
         """Asked before each attempt: why nobody goes on now."""
