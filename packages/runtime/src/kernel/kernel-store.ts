@@ -147,9 +147,10 @@ export class KernelRunStore implements RunStore {
 
   async append(event: NewEvent): Promise<WrittenEvent> {
     const { message } = event;
+    const { content } = message ?? {};
     // A longer message is kept before the event, which then names it itself.
-    const long = message !== undefined && Buffer.byteLength(message.content) > MAX_JOINED_BYTES;
-    const pieces = long ? { message: await this.keep(message.content) } : {};
+    const long = content !== undefined && Buffer.byteLength(content) > MAX_JOINED_BYTES;
+    const pieces = long ? { message: await this.keep(content) } : {};
     const written = await this.#held((options) =>
       this.#worker.call(
         "run.append_event",
@@ -168,7 +169,7 @@ export class KernelRunStore implements RunStore {
             ? {}
             : {
                 message: {
-                  ...(long ? {} : { content: message.content }),
+                  ...(long || content === undefined ? {} : { content }),
                   ...(message.entry === undefined ? {} : { entry: this.#entry(message.entry) }),
                   ...(message.delivers === undefined ? {} : { delivers: message.delivers }),
                 },

@@ -51,7 +51,9 @@ const sha256 = (text: string) => createHash("sha256").update(text, "utf8").diges
 function roleOf(message: ContextMessage): MessageRef["role"] {
   if (readStateMessage(message) !== null) return "summary";
   if (message.role === "toolResult") return "tool";
-  return message.role === "assistant" ? "assistant" : "user";
+  if (message.role === "assistant") return "assistant";
+  // Only the mark counts and not the frame of a note: a turn from before the mark can be saved again, and has to be the same then.
+  return message.by ?? "user";
 }
 
 export class KernelSnapshots implements SnapshotStore {

@@ -149,8 +149,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
     fromRows((flags) =>
       new OwnTools({
         appHome: shop.at.home,
-        modelId: MODEL,
-        flags,
+        ...{ modelId: MODEL, isLocal: true, flags },
         system: shop.at.system,
         // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
         helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },

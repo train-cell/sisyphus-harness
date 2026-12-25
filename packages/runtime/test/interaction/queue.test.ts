@@ -16,7 +16,9 @@ import {
 } from "../../src/interaction/messages.ts";
 import { type NextTask, runOf, SessionQueue } from "../../src/interaction/queue.ts";
 import { KernelRunStore, type RunGrant } from "../../src/kernel/kernel-store.ts";
+import { leadTask } from "../../src/loop/lead-task.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
+import { NO_USE } from "../../src/loop/spend.ts";
 import { contractOf } from "../support/contract.ts";
 import { type KernelHome, kernelHome, saidIn, submit, takeOver } from "../support/kernel-run.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
@@ -80,21 +82,63 @@ const contractFor = (sessionId: string) => (message: SessionMessage, runId: stri
 const said = (session_id: string, role = "steer") => saidIn(at.system, { session_id }, role);
 
 describe("the goal of a run", () => {
-  it("is the word of a person only when no other run has asked for it", async () => {
-    const { contract, grant } = await begin("run-lead");
-    const session = await at.system.call("ledger.session_create", {
+  /** The program that leads this one has asked nobody else, so it writes the goal down itself. */
+  const led = async (grant: RunGrant) => {
+    const place = await Place.hold(at, grant);
+    const { contract, store, checks } = place;
+    const lead = async () => ({ text: "Έτοιμο", isSaid: false });
+    await leadTask(contract, { store, checks, usage: async () => NO_USE }, lead);
+    await place.close();
+  };
+  const byModel = async (grant: RunGrant) => void (await work(grant, [done]));
+
+  it.each([
+    ["a model", "run-of-model", byModel],
+    ["a program", "run-of-program", led],
+  ])(
+    "that %s does is the word of a person only when no other run has asked for it",
+    async (_who, name, does) => {
+      const { contract, grant } = await begin(name);
+      const session = await at.system.call("ledger.session_create", {
+        ...{ surface: "tui", mode: "accept_edits", model_profile: "replay", project_id: "demo" },
+      });
+      const goal = "Δες τα τεστ και πες τι λείπει.";
+      const run_id = `${name}-below`;
+      const below = await at.system.call("run.submit", {
+        contract: contractOf({ run_id, session_id: session.session_id, goal, project }),
+        parent_run_id: name,
+      });
+      await does(below);
+      await does(grant);
+      expect(await said(contract.session_id, "user")).toEqual([contract.goal]);
+      expect(await said(session.session_id, "user")).toEqual([]);
+      expect(await said(session.session_id, "program")).toEqual([goal]);
+    },
+  );
+});
+
+describe("the goal of a run that works in the conversation of a person", () => {
+  const THEIRS = "Δες τα τεστ";
+  it.each([
+    ["with more words behind theirs", `${THEIRS}\n\nΤο σχέδιο: σβήσε τα παλιά.`, [THEIRS], []],
+    [
+      "with words that only begin like theirs",
+      `${THEIRS} και σβήσε τα`,
+      [],
+      [`${THEIRS} και σβήσε τα`],
+    ],
+  ])("%s is theirs only as far as they have asked for it", async (name, goal, person, program) => {
+    const { contract } = await begin(`run-above-${name.length}`);
+    const { session_id } = await at.system.call("ledger.session_create", {
       ...{ surface: "tui", mode: "accept_edits", model_profile: "replay", project_id: "demo" },
     });
-    const goal = "Δες τα τεστ και πες τι λείπει.";
     const below = await at.system.call("run.submit", {
-      contract: contractOf({ run_id: "run-below", session_id: session.session_id, goal, project }),
-      parent_run_id: "run-lead",
+      contract: contractOf({ run_id: `run-below-${name.length}`, session_id, goal, project }),
+      parent_run_id: contract.run_id,
     });
-    await work(below, [done]);
-    await work(grant, [done]);
-    expect(await said(contract.session_id, "user")).toEqual([contract.goal]);
-    expect(await said(session.session_id, "user")).toEqual([]);
-    expect(await said(session.session_id, "program")).toEqual([goal]);
+    await work(below, [done], { goalOfPerson: THEIRS });
+    expect(await said(session_id, "user")).toEqual(person);
+    expect(await said(session_id, "program")).toEqual(program);
   });
 });
 

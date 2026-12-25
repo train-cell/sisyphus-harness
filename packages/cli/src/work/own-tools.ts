@@ -19,6 +19,8 @@ import { type FeatureFlag, isOn } from "./flags.ts";
 export interface OwnToolsGiven {
   readonly appHome: string;
   readonly modelId: string;
+  /** Whether that model works on this computer. */
+  readonly isLocal: boolean;
   readonly flags: readonly FeatureFlag[];
   readonly system: Pick<KernelClient, "call">;
   /** Null for a run that is a helper itself. */
@@ -30,7 +32,7 @@ export class OwnTools {
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
 
-  constructor({ appHome, modelId, flags, system, helpers }: OwnToolsGiven) {
+  constructor({ appHome, modelId, isLocal, flags, system, helpers }: OwnToolsGiven) {
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
@@ -38,7 +40,7 @@ export class OwnTools {
       past: () => pastTool(this.#memory),
       note: () =>
         noteTool({
-          memory: this.#memory,
+          ...{ memory: this.#memory, worksHere: isLocal },
           // The kernel knows the stored secrets, and nobody here does.
           hasSecret: async (texts) =>
             (await system.call("trust.redact_many", { texts: [...texts], pieces: [] })).changed

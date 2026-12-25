@@ -1,8 +1,9 @@
+import { existsSync, readFileSync } from "node:fs";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { MemoryProgram } from "../../src/learning/skill-desk.ts";
 
 const STAND_IN = fileURLToPath(new URL("./stand-in-memory.ts", import.meta.url));
@@ -10,14 +11,12 @@ const programs: MemoryProgram[] = [];
 const folders: string[] = [];
 
 afterEach(async () => {
+  vi.useRealTimers();
   for (const program of programs.splice(0)) await program.close();
   for (const folder of folders.splice(0)) await rm(folder, { recursive: true, force: true });
 });
 
-async function program(
-  answers: unknown[],
-  options: { patienceMs?: number; stopMs?: number; stubborn?: boolean } = {},
-) {
+async function program(answers: unknown[], options: { stopMs?: number; stubborn?: boolean } = {}) {
   const folder = await mkdtemp(join(tmpdir(), "desk-"));
   folders.push(folder);
   const file = join(folder, "answers.json");
@@ -26,13 +25,21 @@ async function program(
   const made = new MemoryProgram({
     command: process.execPath,
     args: [STAND_IN, file],
-    ...(options.patienceMs === undefined ? {} : { patienceMs: options.patienceMs }),
     ...(options.stopMs === undefined ? {} : { stopMs: options.stopMs }),
   });
   programs.push(made);
   return {
     desk: made,
     starts: async () => (await readFile(`${file}.starts`, "utf8")).split("\n").length - 1,
+    /**
+     * Until the program has written down its first question, however long the computer takes to start it. The file is there a moment before
+     * its line, and a program that is killed in between leaves the next one to count from the beginning.
+     */
+    hasAsked: async () => {
+      const asked = () =>
+        existsSync(`${file}.asked`) ? readFileSync(`${file}.asked`, "utf8") : "";
+      while (!asked().endsWith("\n")) await new Promise(setImmediate);
+    },
   };
 }
 
@@ -81,11 +88,13 @@ describe("the memory program as a desk for skills", () => {
   });
 
   it("a program that does not answer in time is ended, and the next question starts a new one", async () => {
-    // The second program has the same time to start and to answer, also on a busy computer.
-    const { desk, starts } = await program(["silent", { ok: { skill: "skill.a" } }], {
-      patienceMs: 3_000,
-    });
-    await expect(desk.choose("a", "")).rejects.toMatchObject({ code: "ERR_TIMEOUT" });
+    const { desk, starts, hasAsked } = await program(["silent", { ok: { skill: "skill.a" } }]);
+    // Only the clock is another one. It stands still until the program has the question, so nobody has to be quick.
+    vi.useFakeTimers({ toFake: ["setTimeout", "clearTimeout"] });
+    const isLate = expect(desk.choose("a", "")).rejects.toMatchObject({ code: "ERR_TIMEOUT" });
+    await hasAsked();
+    vi.advanceTimersByTime(60_000);
+    await isLate;
     expect(await desk.choose("a", "")).toBe("skill.a");
     expect(await starts()).toBe(2);
   });

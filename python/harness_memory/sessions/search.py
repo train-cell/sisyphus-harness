@@ -154,7 +154,23 @@ class Sessions:
         return Page([_found(hit) for hit in page["items"]], page["next_cursor"])
 
     def _text(self, place: Json) -> str:
+        """The words of an entry without the secrets that are stored now, as a search shows them.
+        Each letter stays at its place, because a link counts the letters as they were written."""
+        shown, has_secret = self._read(place, redacted=True)
+        if not has_secret:
+            return shown.decode()
+        letters: list[str] = []
+        at = 0
+        for letter in self._read(place, redacted=False)[0].decode():
+            end = at + len(letter.encode())
+            letters.append(letter if shown[at:end] == letter.encode() else "*")
+            at = end
+        return "".join(letters)
+
+    def _read(self, place: Json, *, redacted: bool) -> tuple[bytes, bool]:
+        """The bytes of an entry, and whether a stored secret was taken out of them."""
         read = bytearray()
+        has_secret = False
         while True:
             part = self._system.call(
                 "store.get_blob",
@@ -163,11 +179,13 @@ class Sessions:
                     "project_id": place["project_id"],
                     "offset": len(read),
                     "length": RANGE_BYTES,
+                    "redacted": redacted,
                 },
             )
             read += bytes.fromhex(part["data_hex"])
+            has_secret = has_secret or part.get("redacted", False)
             if len(read) >= part["total"]:
-                return read.decode()
+                return bytes(read), has_secret
 
 
 def _is_of_the_person(place: Json) -> bool:

@@ -427,7 +427,9 @@ Rules of both:
 - A fork takes the turns before it along. The same entry in several conversations is one hit, the oldest one, and `also_in` names the others.
 - Conversations of the surface `eval` are trials of the harness and are not searched.
 - With `may_leave` a caller says that the words are to go to a model on another computer. Then only conversations count of which every run was
-  free to leave and worked with a model somewhere else. What was said to a model on this computer, and everything of which nobody can tell it
+  free to leave and worked with a model somewhere else, and the same must be true of each conversation that they were forked from: a fork takes
+  its words along. A run that goes on with another model says so again, so every event of a run is looked at. What was said to a model on this
+  computer, and everything of which nobody can tell it
   any more, is left out before the best places are looked for, and its entries are as unknown as ones that never were. So neither the hits
   nor their number tell that something was left out. `except_session_id` leaves out one conversation in the same way, usually the one that asks.
 - A passage says nothing of a stored secret, here and in `memory.fts_search` (M7.1). The secrets go out of the whole text before the passage is

@@ -23,7 +23,7 @@ import { estimateTokens, type Weight } from "../providers/weight.ts";
 import { mayHaveWorked, SharedRetries } from "../retry/policy.ts";
 import { admit, isFolder, offeredTools } from "./admission.ts";
 import { RunControl } from "./control.ts";
-import { mustBeWhole } from "./conversation.ts";
+import { mustBeWhole, saidByProgram } from "./conversation.ts";
 import { allKnown, fateLines, lookAtOpenEffects } from "./effects.ts";
 import { Journal, type Observer, saidIn } from "./journal.ts";
 import { type Attempted, streamAnswer } from "./model-call.ts";
@@ -72,6 +72,8 @@ export interface RunDeps {
   readonly inbox?: Inbox;
   /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
   readonly goalMessage?: string;
+  /** For a run below another one that works in the conversation of a person: what that person has asked for. The goal can begin with it. */
+  readonly goalOfPerson?: string;
   /**
    * The conversation that this run goes on with. Give it again to a worker that takes the run over: until the run has written it
    * down, nobody else knows it.
@@ -170,7 +172,7 @@ class TaskRun {
   #results: CheckResult[] = [];
   /** Gives back the place in the line. */
   #leaveLine: () => void = () => undefined;
-  /** Another run has asked for this one, so its goal is no word of a person. */
+  /** Another run has asked for this one, so its goal is no word of a person, unless it has it from one (`goalOfPerson`). */
   #isBelow = false;
   #answer = "";
   #answerHandles: readonly string[] = [];
@@ -610,6 +612,7 @@ class TaskRun {
       await this.#journal.input(message, turn, message.role === "system" ? "system" : "user", {
         delivers: asked,
         below: this.#isBelow,
+        person: this.#deps.goalOfPerson,
       });
     } catch (error) {
       if (asked === undefined || codeOf(error) !== "ERR_NOT_FOUND") throw error;
@@ -665,7 +668,8 @@ class TaskRun {
 
   /** Writes the message down before the loop takes it, so the record has all of them in the order in which the model reads them. */
   async #say(content: string, role: "steer" | "program", delivers?: string): Promise<Message> {
-    const message: Message = { role: "user", content, timestamp: this.#clock.now() };
+    const words: Message = { role: "user", content, timestamp: this.#clock.now() };
+    const message = role === "program" ? saidByProgram(words) : words;
     await this.#journal.input(message, this.#spent().turns, role, { delivers });
     this.#recorded.add(message);
     return message;

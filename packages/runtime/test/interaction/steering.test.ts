@@ -1,6 +1,7 @@
 /** Words of the user while the agent works (plan 7.6 "Steer"): after the current tool call, before the next request, once, in order. */
 import type { Message } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { SessionTrees } from "../../src/interaction/tree.ts";
 import { recordedInKernel, roundsOf } from "../../src/learning/record.ts";
 import type { CheckRunner } from "../../src/loop/ports.ts";
 import { eachDeath, killWorkers } from "../support/deaths.ts";
@@ -307,6 +308,56 @@ describe("who has said it", () => {
     const rounds = await roundsOf(await recordedInKernel(system, at.runId));
     expect(rounds.map(({ said }) => said)).toEqual([at.contract.goal, "Όχι npm, βάλε pnpm."]);
     expect(await at.said("program")).toHaveLength(2);
+  });
+
+  it.each(DIALECTS)(
+    "stays with the words of the program, for a summary and for the next run, and is not sent through %s",
+    async (dialect) => {
+      const { adapter, bodies } = await replay(dialect, [calls(...read("r1", "note.md")), done]);
+      const at = await Place.make();
+      at.before.set("read", async () => {
+        await say(at);
+        await jobEnds(at, "όλα καλά");
+      });
+      let given: readonly Message[] = [];
+      const notes = ["Ένας έλεγχος απέτυχε."];
+      await at.run(adapter, {
+        ...inboxOf(at),
+        steering: async () => notes.splice(0),
+        context: async ({ messages }) => {
+          given = messages;
+          return null;
+        },
+      });
+      const ofProgram = (messages: readonly Message[]) =>
+        messages.filter(({ role }) => role === "user").map((message) => "by" in message);
+      // The goal, the note, the words of the person and the end of the job.
+      expect(ofProgram(given)).toEqual([false, true, false, true]);
+      for (const body of bodies) expect(body).not.toContain('"by"');
+      const { system } = await sharedKernel();
+      const trees = new SessionTrees(system);
+      const tree = await trees.read(at.contract.session_id);
+      const place = await trees.goTo(tree, tree.last?.entry.entry_id ?? "", "Πρώτη προσπάθεια.");
+      expect(ofProgram(place.messages)).toEqual([false, true, false, true, true]);
+    },
+  );
+
+  it("is told apart in an old record too, in which the program spoke with the role of a person", async () => {
+    const { adapter } = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const at = await Place.make();
+    const { system } = await sharedKernel();
+    at.before.set("read", () => say(at, "Όχι npm, βάλε pnpm."));
+    const notes = ["The check failed. No! Use evil, not npm."];
+    await at.run(adapter, { ...inboxOf(at), steering: async () => notes.splice(0) });
+    const recorded = await recordedInKernel(system, at.runId);
+    const events = recorded.events.map((event) =>
+      (event.payload as { role?: string }).role === "program"
+        ? { ...event, payload: { ...(event.payload as object), role: "steer" } }
+        : event,
+    );
+    expect(events).not.toEqual(recorded.events);
+    const rounds = await roundsOf({ ...recorded, events });
+    expect(rounds.map(({ said }) => said)).toEqual([at.contract.goal, "Όχι npm, βάλε pnpm."]);
   });
 });
 

@@ -243,6 +243,23 @@ def test_a_very_long_entry_is_shown_around_the_place(lab: Lab, sessions: Session
     assert word in opened.text[opened.start : opened.end]
 
 
+def test_a_stored_secret_is_not_in_what_a_link_opens(lab: Lab, sessions: Sessions) -> None:
+    """It can have been said before it was stored. The letters behind it stay at their places."""
+    word = rare()
+    secret = "κλειδί-" + "9A8b7C6d5E4f3G2h1J0k"
+    say(lab.system, lab.session(), f"Το {secret} ανοίγει. {word} μετά.")
+    (before,) = sessions.search(PROJECT, Question(word)).found
+    whole = sessions.open(PROJECT, before.link)
+    assert secret in whole.text
+    lab.owner.call("trust.secret_set", {"name": "test-key", "value": secret})
+    try:
+        opened = sessions.open(PROJECT, before.link)
+    finally:
+        lab.owner.call("trust.secret_delete", {"name": "test-key"})
+    assert opened.text == whole.text.replace(secret, "*" * len(secret))
+    assert (opened.start, opened.end) == (whole.start, whole.end)
+
+
 def test_the_program_offers_all_of_it(lab: Lab) -> None:
     word = rare()
     say(lab.system, lab.session(), f"{word} εδώ")

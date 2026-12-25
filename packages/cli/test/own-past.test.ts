@@ -5,9 +5,10 @@
  */
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { heardOf } from "./support/heard.ts";
-import { FAR, TwoPlaces } from "./support/two-places.ts";
-import { Workshop } from "./support/workshop.ts";
+import { FAR, MODEL, TwoPlaces } from "./support/two-places.ts";
+import { bash, Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
 let places: TwoPlaces;
@@ -84,6 +85,21 @@ describe("a run that asks what was said earlier", () => {
     );
   });
 
+  it("does not call the task of a scheduled job the word of the person", async () => {
+    const { system } = shop.at;
+    const { run_id } = await talked("Πού μένει η φάλαινα;", "Στη θάλασσα.");
+    const { project_id } = (await system.call("run.get", { run_id })).contract.project;
+    const { session_id } = await system.call("ledger.session_create", {
+      ...{ surface: "cron", mode: "accept_edits", model_profile: MODEL, project_id },
+    });
+    const entry = { turn_index: 1, role: "user", body: "Μέτρα κάθε φάλαινα.", project_id };
+    await system.call("ledger.append_entry", { session_id, ...entry });
+    const { told } = await answersTo([past({ query: "φάλαινα" })]);
+    const who = placesIn(told[0]).map((place) => [place.text, place.who]);
+    expect(who).toContainEqual(["Μέτρα κάθε φάλαινα.", "a job of the harness"]);
+    expect(who).toContainEqual(["Πού μένει η φάλαινα;", "user"]);
+  });
+
   it("opens one place whole, and goes on where it was cut", async () => {
     const long = `${"Αρχή. ".repeat(3_000)}Το σύνθημα είναι ανεμώνη. ${"Τέλος. ".repeat(3_000)}`;
     await talked("Πες μου πολλά.", long);
@@ -147,6 +163,24 @@ describe("a run that asks what was said earlier", () => {
   });
 });
 
+it("shows no stored secret, neither among the places nor in one that is opened", async () => {
+  const secret = ["probe", "9A8b7C6d5E4f3G2h1J0k"].join("-");
+  await talked("Ποιο είναι;", `Το κλειδί είναι ${secret} και το ζώο ασβός.`);
+  const name = "test-key";
+  await shop.at.owner.call("trust.secret_set", { name, value: secret });
+  try {
+    const seen = await answersTo([past({ query: "ασβός" })]);
+    const { link } = placesIn(seen.told[0])[0] as Place;
+    const { told } = await answersTo([past({ open: link })]);
+    for (const answer of [seen.told[0], told[0]]) {
+      expect(answer).toContain("ασβός");
+      expect(answer).not.toContain(secret);
+    }
+  } finally {
+    await shop.at.owner.call("trust.secret_delete", { name });
+  }
+});
+
 describe("what was said to a model on this computer", () => {
   const SECRET = "Ο κωδικός της πόρτας είναι βάτραχος.";
 
@@ -174,6 +208,50 @@ describe("what was said to a model on this computer", () => {
     // Whoever asks cannot find out by asking what was said there.
     expect(far.told[1]).toBe(far.told[0]);
     expect(far.told[2]).toContain("ERR_NOT_FOUND");
+  });
+
+  it("stays here also when the run had begun with a model on another computer", async () => {
+    // Many events lie between the two models.
+    const work = Array.from({ length: 8 }, (_, n) => writes(`f${n}.txt`, "x\n", `w${n}`));
+    await places.model([...work, bash("touch x")], FAR);
+    const run_id = await cutOff(shop, "Φτιάξε τα αρχεία.", undefined, ["-m", "accept-edits"]);
+    await places.model([says(text("Εδώ λέω: κάστορας."))]);
+    const done = await shop.cli(["resume", run_id]);
+    expect(done.exit, done.err).toBe(0);
+    const near = await answersTo([past({ query: "κάστορας" })]);
+    expect(placesIn(near.told[0])[0]?.text).toContain("κάστορας");
+    const { told } = await answersTo([past({ query: "κάστορας" })], FAR, "Ποιος;");
+    expect(placesIn(told[0])).toEqual([]);
+  });
+
+  it("stays here also in a fork that goes on with a model on another computer", async () => {
+    const { run_id } = await talked("Πες κάτι.", "Εδώ λέω: πελαργός.");
+    const fork = await shop.cli(["fork", run_id, "--json"]);
+    const { session_id } = fork.json() as { session_id: string };
+    await places.model([says(text("Εντάξει."))], FAR);
+    await places.ran(["--session", session_id, "--model", MODEL, "Πάμε."]);
+    const { told } = await answersTo([past({ query: "πελαργός" })], FAR, "Ποιος;");
+    expect(placesIn(told[0])).toEqual([]);
+  });
+
+  it("does not tell that it is there when a link names this conversation and an entry of that one", async () => {
+    await talked("Πες κάτι.", "Εδώ λέω: φώκια.");
+    const seen = await answersTo([past({ query: "φώκια" })]);
+    const entry = /[^/#]+(?=#)/u.exec(placesIn(seen.told[0])[0]?.link ?? "")?.[0] ?? "";
+    expect(entry).toMatch(/^entry-/);
+    const { session_id } = await talked("Κάτι άλλο.", "Ναι.", FAR);
+    const open = (name: string, id: string) =>
+      past({ open: `session://${session_id}/1/${name}` }, id);
+    const server = await places.model(
+      [open(entry, "c1"), open("entry-none", "c2"), says(text("Εντάξει."))],
+      FAR,
+    );
+    await places.ran(["--session", session_id, "Άνοιξέ το."]);
+    const [there, none] = server.player.requests
+      .slice(1)
+      .map(({ request }) => request.messages.at(-1)?.text);
+    expect(there).toContain("ERR_NOT_FOUND");
+    expect(there).toBe(none);
   });
 
   it("does not hide what was said to a model on another computer before", async () => {

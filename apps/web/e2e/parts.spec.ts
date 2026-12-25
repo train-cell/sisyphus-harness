@@ -183,6 +183,25 @@ test.describe("the reducer", () => {
   });
 });
 
+test.describe("what a hook has refused", () => {
+  test("is told to the person, with the reason", () => {
+    const { items } = read(
+      status("prompt_refused", { reason: "όχι κωδικοί\u001b[2K", delivers: "m-1" }),
+      // A note of the harness, which nobody has written and nobody misses.
+      status("prompt_refused", { reason: "όχι σημειώσεις" }),
+      status("run_refused", { reason: "όχι σήμερα" }),
+    );
+    expect(items).toMatchObject([
+      { kind: "remark", remark: "message_refused", detail: "όχι κωδικοί" },
+      { kind: "remark", remark: "run_refused", detail: "όχι σήμερα" },
+    ]);
+    for (const { remarks } of [el, en]) {
+      expect(remarks.message_refused).toContain("hook");
+      expect(remarks.run_refused).toContain("hook");
+    }
+  });
+});
+
 test.describe("text of others", () => {
   test("loses what a terminal would obey and what nobody would see", () => {
     const text =

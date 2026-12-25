@@ -166,7 +166,10 @@ class Memory:
         return operation(**given)
 
     def search(self, project: str, query: str, mode: str = "auto", limit: int = 8) -> Json:
-        return asdict(self._retriever.search(project, query, mode=mode, limit=limit))
+        answer = self._retriever.search(project, query, mode=mode, limit=limit)
+        # A hit does not say who has written it, and a model has to know whether a person did.
+        origins = self._vault.origins([hit["note_id"] for hit in answer.hits])
+        return asdict(answer) | {"origins": origins}
 
     def still_there(self, project: str, notes: list[str]) -> list[str]:
         return self._retriever.still_there(project, notes)

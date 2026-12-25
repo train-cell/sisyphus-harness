@@ -86,6 +86,25 @@ it("a run that is stopped does not wait for the answer", async () => {
   expect(Date.now() - begun).toBeLessThan(20_000);
 });
 
+it.each([
+  ["the run may only work here", true, false, "ERR_APPROVAL_REQUIRED"],
+  ["the model works here", false, true, "ERR_APPROVAL_REQUIRED"],
+  // Then nothing is in the way but the program, which is not there.
+  ["the words leave this computer", false, false, "ERR_UNAVAILABLE"],
+])("a note of the day when %s", async (_when, local_only, worksHere, code) => {
+  const day = args({ kind: "day", title: "Έκδοση", text: "Σήμερα βγήκε η έκδοση." });
+  const { adapter } = await replay("openai", [calls(call("c1", "note"), day), says(text("Ναι."))]);
+  const at = await Place.make({
+    more: [noteTool({ memory: null, worksHere, hasSecret: async () => false })],
+    contract: {
+      tool_classes: ["read", "memory"],
+      privacy: { local_only, allowed_providers: ["local-replay"] },
+    },
+  });
+  const { events } = await at.run(adapter);
+  expect(payloads(events, "tool_result")[0]).toMatchObject({ ok: false, code });
+});
+
 /**
  * The answer that says that a note is kept can get lost. The real memory program works here.
  */
@@ -111,7 +130,9 @@ it.each([
         throw Object.assign(new Error("the program is gone"), { code: "ERR_MEMORY_PROGRAM" });
       },
     };
-    const at = await Place.hold(home, grant, [noteTool({ memory, hasSecret: async () => false })]);
+    const at = await Place.hold(home, grant, [
+      noteTool({ memory, worksHere: false, hasSecret: async () => false }),
+    ]);
     const { effects } = await at.run(adapter);
     expect(effects.map(({ kind, state }) => [kind, state])).toEqual([
       ["memory_note", "reconciled"],

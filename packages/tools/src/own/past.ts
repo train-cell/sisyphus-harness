@@ -23,7 +23,7 @@ const HEAD =
 const NOTHING = "Nothing in the earlier conversations of this project fits these words.";
 const NOTHING_HERE = "Nothing in this conversation fits these words.";
 const STAYED =
-  "Conversations that stay on this computer were not looked at, because the model of this run is somewhere else.";
+  "Conversations that stay on this computer were not looked at, because this run may send words to a model somewhere else.";
 const NO_SUCH =
   "there is no such place for this run. It can be gone, belong to another project, or be in a conversation that stays on this computer";
 
@@ -94,7 +94,7 @@ async function searched(
   signal: AbortSignal,
 ): Promise<Outcome> {
   const { project, session_id: own, privacy } = contract;
-  // What this conversation holds, its model has read already.
+  // Whoever goes on with a conversation somewhere else sends it there whole, also what was shortened away.
   const where = isHere ? { session: own } : { except_session: own, ...leaving(contract) };
   const wish = { project: project.project_id, query, limit: MOST_PLACES, ...where };
   const places = foundIn(await askMemory(desk, "search_sessions", wish, signal));
@@ -120,7 +120,11 @@ async function opened(
   const isOwn = sessionOf(link) === own;
   const wish = { project: project.project_id, link, ...(isOwn ? {} : leaving(contract)) };
   const answer = await askMemory(desk, "open_turn", wish, signal).catch((error: unknown) => {
-    throw error instanceof ToolError && error.code === "ERR_NOT_FOUND" ? noSuch() : error;
+    // A link with this conversation and an entry of another one would otherwise tell that the entry is there.
+    const isNone =
+      error instanceof ToolError &&
+      (error.code === "ERR_NOT_FOUND" || (isOwn && error.code === "ERR_LINK"));
+    throw isNone ? noSuch() : error;
   });
   if (!isOpened(answer)) throw strange("open_turn");
   const place = { ...aboutOf(answer), ...windowOf(answer) };

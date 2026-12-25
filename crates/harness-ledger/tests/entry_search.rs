@@ -656,11 +656,16 @@ fn work(ledger: &Ledger, run: &str, session: &str, local_only: bool, setup: Opti
         .into_iter()
         .flatten()
     {
-        let mut event = common::runs::event(0, None, None, vec![]);
-        event.run_id = run.into();
-        event.draft.payload = payload;
-        runs::append_event(ledger, &event).unwrap();
+        tell(ledger, run, payload);
     }
+}
+
+/// One more event of a run.
+fn tell(ledger: &Ledger, run: &str, payload: Value) {
+    let mut event = common::runs::event(0, None, None, vec![]);
+    event.run_id = run.into();
+    event.draft.payload = payload;
+    runs::append_event(ledger, &event).unwrap();
 }
 
 fn set_up(is_local: bool) -> Option<Value> {
@@ -675,11 +680,22 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
     let told_nobody = talk(&ledger, "waits", false, None);
     let stays = [
         talk(&ledger, "local", true, set_up(true)),
+        // Its contract is all that says it: it ended before it had asked a model.
+        talk(&ledger, "promised", true, None),
+        talk(&ledger, "torn", false, set_up(false)),
         // A program of somebody else was allowed, and the model of the task still worked here.
         talk(&ledger, "mixed", false, set_up(true)),
         talk(&ledger, "unsaid", false, Some(json!({"phase": "setup"}))),
+        // It has asked a model, and no event says where that one is.
+        talk(
+            &ledger,
+            "asked",
+            false,
+            Some(json!({"phase": "request", "turn": 1})),
+        ),
         talk(&ledger, "forgotten", false, set_up(false)),
         talk(&ledger, "damaged", false, set_up(false)),
+        talk(&ledger, "gap", false, set_up(false)),
         // It has left once. One run in it did not.
         talk(&ledger, "both", false, set_up(false)),
         {
@@ -688,16 +704,22 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         },
     ];
     work(&ledger, "run-later", "session-both", true, set_up(true));
+    tell(&ledger, "run-gap", json!({"phase": "answer"}));
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     for damage in [
         "DELETE FROM stream_events WHERE run_id = 'run-forgotten' AND run_seq = 1",
+        "DELETE FROM stream_events WHERE run_id = 'run-gap' AND run_seq = 2",
         "UPDATE stream_events SET payload_json = '{' WHERE run_id = 'run-damaged' AND run_seq = 2",
+        "UPDATE runs SET contract_json = '{' WHERE run_id = 'run-torn'",
     ] {
         assert_eq!(raw.execute(damage, []).unwrap(), 1);
     }
     let query = "κωδικός";
     let words = words(query);
-    let base = question(ONE, query, &words);
+    let base = EntrySearch {
+        limit: 50,
+        ..question(ONE, query, &words)
+    };
     let found = |asked: EntrySearch<'_>| {
         let mut ids = ids(&search(&ledger, &asked, no_text).unwrap());
         ids.sort();
@@ -712,7 +734,7 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         }),
         expected
     );
-    assert_eq!(found(base).len(), 9, "without the wish nothing is hidden");
+    assert_eq!(found(base).len(), 13, "without the wish nothing is hidden");
     for entry in [&away, &told_nobody] {
         assert!(entry_search::place(&ledger, ONE, entry, true).is_ok());
     }
@@ -725,6 +747,58 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
             missing.to_string().replace("entry-none", "X")
         );
     }
+}
+
+/// Whoever goes on with a run can do it with a model on this computer, long after its beginning. A program says at each beginning where its
+/// model is.
+#[test]
+fn a_run_that_goes_on_with_a_model_on_this_computer_stays_here() {
+    let (_home, ledger) = fresh();
+    let away = talk(&ledger, "away", false, set_up(false));
+    let taken = talk(&ledger, "taken", false, set_up(false));
+    for run in ["run-away", "run-taken"] {
+        for _ in 0..30 {
+            tell(&ledger, run, json!({"phase": "input"}));
+        }
+    }
+    tell(&ledger, "run-away", set_up(false).unwrap());
+    tell(&ledger, "run-taken", set_up(true).unwrap());
+    let found = leaving(&ledger, "κωδικός");
+    assert_eq!(found, [away], "{taken} was said by a model here");
+    assert!(entry_search::place(&ledger, ONE, &taken, true).is_err());
+}
+
+/// A fork takes along what was said before it. The model of the fork is somewhere else, and the words are still those of this computer.
+#[test]
+fn a_fork_of_a_conversation_that_stays_here_stays_here_too() {
+    let (_home, ledger) = fresh();
+    talk(&ledger, "local", true, set_up(true));
+    talk(&ledger, "away", false, set_up(false));
+    let mut copies = Vec::new();
+    for (from, to) in [("local", "one"), ("one", "two"), ("away", "three")] {
+        let (from, to) = (format!("session-{from}"), format!("session-{to}"));
+        sessions::fork(&ledger, &from, 1, Some(to.clone())).unwrap();
+        work(&ledger, &format!("run-of-{to}"), &to, false, set_up(false));
+        copies.extend(common::talks::find(&ledger, &to, "κωδικός"));
+    }
+    assert_eq!(copies.len(), 3);
+    let seen = |entry: &String| entry_search::place(&ledger, ONE, entry, true).is_ok();
+    assert_eq!(
+        copies.iter().map(seen).collect::<Vec<_>>(),
+        [false, false, true]
+    );
+    assert!(leaving(&ledger, "local").is_empty());
+    assert_eq!(leaving(&ledger, "away").len(), 1);
+}
+
+/// What may go to a model on another computer.
+fn leaving(ledger: &Ledger, query: &str) -> Vec<String> {
+    let words = words(query);
+    let asked = EntrySearch {
+        may_leave: true,
+        ..question(ONE, query, &words)
+    };
+    ids(&search(ledger, &asked, no_text).unwrap())
 }
 
 /// The search goes on to fewer words only when it has found nothing. A place that is left out must not stop it, or the answer would tell
