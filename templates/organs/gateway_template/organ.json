@@ -1,0 +1,37 @@
+{
+  "organ_id": "gateway-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο πύλης που ελέγχει ένα μήνυμα και το κόβει όσο αντέχει το κανάλι (template: the checked part of a gateway)",
+  "kind": "gateway",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 507,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Αποσύνδεση της πύλης από τα κανάλια", "Διαγραφή του φακέλου της πύλης"],
+  "files": []
+}

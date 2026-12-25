@@ -1,0 +1,256 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "question": "  ",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "refuse": "ERR_EMPTY"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "most": 2
+      },
+      "refuse": "ERR_NOTES"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "notes": [],
+        "most": 2
+      },
+      "refuse": "ERR_NOTES"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "notes": [
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α",
+          "α"
+        ],
+        "most": 2
+      },
+      "refuse": "ERR_TOO_MANY"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "question": "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "refuse": "ERR_LONG"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "notes": ["Goal\u200b"],
+        "most": 2
+      },
+      "refuse": "ERR_HIDDEN_CHARACTER"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "question": "Goal\b",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2,
+        "ttl": 3
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-10",
+      "input": "βάση",
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "question": "Πού είναι η βάση;",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 0
+      },
+      "refuse": "ERR_MOST"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "question": "ΠΟΤΕ ΓΙΝΕΤΑΙ ΤΟ ΑΝΤΙΓΡΑΦΟ ΤΗΣ ΒΑΣΗΣ;",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "answer": {
+        "found": [2]
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "question": "Which database is PostgreSQL?",
+        "notes": [
+          "Ο χρήστης θέλει σύντομες απαντήσεις.",
+          "Η βάση δεδομένων είναι στο PostgreSQL.",
+          "Το αντίγραφο της βάσης γίνεται κάθε νύχτα."
+        ],
+        "most": 2
+      },
+      "answer": {
+        "found": [1]
+      }
+    }
+  ]
+}

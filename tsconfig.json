@@ -6,7 +6,7 @@
     "evals/experiments/arm.ts",
     "evals/experiments/prepare.ts",
     "evals/experiments/lib",
-    "vitest.config.ts"
+    "vitest.config.cts"
   ],
   "exclude": ["**/node_modules", "**/dist", ".cache", ".worktrees"]
 }

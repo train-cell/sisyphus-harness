@@ -1,8 +1,11 @@
-//! The pointer switch: promote and rollback, with the journal steps of decision 0002.
+//! The pointer switch: promote, rollback and withdraw, with the journal steps of decision 0002.
 //!
 //! Order of one switch: the journal row is prepared; the live folder is rebuilt from the immutable
 //! target version; the pointer file is replaced atomically; the row is switched and then finalized.
 //! Each step leaves a state that `recover()` can decide from the pointer and the live folder.
+//!
+//! A part that was not there before its first promotion goes away again with `withdraw`: the same switch, to no version. Its row names the
+//! digest of an empty list of files. No version can have it, because a manifest names at least one file.
 
 use std::collections::BTreeSet;
 use std::fs;
@@ -18,12 +21,13 @@ use harness_protocol::contracts_generated::rpc_generated::{Id, Sha256 as DigestT
 
 use super::drift::{LiveState, folder_state};
 use super::recover::RecoveryAction;
-use super::tree::{canonical_mode, copy_verified, make_dirs, resolve_inside};
-use super::{ArtifactStore, check_digest, check_id};
+use super::tree::{canonical_mode, copy_verified, make_dirs, resolve_inside, version_digest};
+use super::{ArtifactStore, StagedState, check_digest, check_id};
 use crate::clock::utc_text;
 use crate::error::{ErrorCode, StoreError};
 use crate::fault;
 use crate::fsx;
+use crate::ports::Journal;
 
 /// The IDs and the time of a rollback receipt, chosen before the switch (see `ArtifactStore::plan_rollback`).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -41,11 +45,54 @@ pub struct PromotionReceipt {
     pub journal_id: Option<String>,
 }
 
+/// Where a switch goes.
+#[derive(Clone, Copy)]
+enum Target<'a> {
+    /// A version becomes the active one, for the change that brought it when one did.
+    Promote(&'a str, Option<&'a str>),
+    Rollback(&'a str),
+    /// The part is no longer there.
+    Withdraw,
+}
+
+impl<'a> Target<'a> {
+    const fn digest(self) -> Option<&'a str> {
+        match self {
+            Self::Promote(digest, _) | Self::Rollback(digest) => Some(digest),
+            Self::Withdraw => None,
+        }
+    }
+}
+
+/// The digest in the row of a switch to no version.
+#[must_use]
+pub fn nothing_digest() -> String {
+    version_digest(&[])
+}
+
+/// The version that a row switches to, `None` for no version.
+pub(super) fn target_of(row: &PromotionJournal) -> Option<&str> {
+    let digest = row.new_sha256.0.as_str();
+    (digest != nothing_digest()).then_some(digest)
+}
+
 /// What a switch found and did.
 pub(super) struct Switch {
     pub(super) previous: Option<String>,
     pub(super) live: Option<String>,
     pub(super) journal_id: Option<String>,
+}
+
+/// A switch that this process works on. However the work ends, also with a panic, nobody goes on with it then.
+pub(super) struct UnderWay<'a> {
+    journal: &'a dyn Journal,
+    journal_id: String,
+}
+
+impl Drop for UnderWay<'_> {
+    fn drop(&mut self) {
+        self.journal.let_go(&self.journal_id);
+    }
 }
 
 /// Directories that hold the files of `files`, deepest first, for an fsync of each.
@@ -173,9 +220,19 @@ impl ArtifactStore {
 
     /// Promotes `target` to be the active version. Refused while a human change is in the live folder.
     pub fn promote(&self, artifact_id: &str, target: &str) -> Result<PromotionReceipt, StoreError> {
+        self.promote_for(artifact_id, target, None)
+    }
+
+    /// The promotion that a change brings. The journal row names the candidate, so whoever finishes the switch knows whose it is.
+    pub fn promote_for(
+        &self,
+        artifact_id: &str,
+        target: &str,
+        candidate_id: Option<&str>,
+    ) -> Result<PromotionReceipt, StoreError> {
         check_id(artifact_id)?;
         check_digest(target)?;
-        let done = self.switch_to(artifact_id, target, false)?;
+        let done = self.switch_to(artifact_id, Target::Promote(target, candidate_id))?;
         Ok(PromotionReceipt {
             artifact_id: artifact_id.to_string(),
             previous: done.previous,
@@ -231,7 +288,7 @@ impl ArtifactStore {
     ) -> Result<RollbackReceipt, StoreError> {
         check_id(artifact_id)?;
         check_digest(target)?;
-        let done = self.switch_to(artifact_id, target, true)?;
+        let done = self.switch_to(artifact_id, Target::Rollback(target))?;
         // `switch_to` refuses a rollback with nothing promoted, so the version it moved from is known here.
         let promoted = done.previous.ok_or_else(nothing_to_roll_back)?;
         let live = done.live.unwrap_or_else(|| promoted.clone());
@@ -244,20 +301,44 @@ impl ArtifactStore {
         check_id(artifact_id)?;
         check_digest(target)?;
         self.with_artifact(artifact_id, || {
-            let (current, _) = self.check_switch(artifact_id, target, true)?;
+            let (current, _) = self.check_switch(artifact_id, Target::Rollback(target))?;
             current.ok_or_else(nothing_to_roll_back)
         })
     }
 
+    /// Takes a part away that has an active version, and gives that version. All its versions stay in the store. Refused while a human
+    /// change is in the live folder.
+    pub fn withdraw(&self, artifact_id: &str) -> Result<String, StoreError> {
+        check_id(artifact_id)?;
+        let done = self.switch_to(artifact_id, Target::Withdraw)?;
+        done.previous.ok_or_else(nothing_to_roll_back)
+    }
+
+    /// Whether a switch to this version, or to none, would be accepted now. It gives the active version, and nothing changes.
+    pub fn check_change(
+        &self,
+        artifact_id: &str,
+        target: Option<&str>,
+    ) -> Result<Option<String>, StoreError> {
+        check_id(artifact_id)?;
+        target.map_or(Ok(()), check_digest)?;
+        let to = target.map_or(Target::Withdraw, |digest| Target::Promote(digest, None));
+        self.with_artifact(artifact_id, || {
+            self.check_switch(artifact_id, to)
+                .map(|(current, _)| current)
+        })
+    }
+
     /// A switch of the live pointer. A rollback refuses when nothing is promoted: a switch from nothing is a promotion.
-    fn switch_to(&self, id: &str, target: &str, rollback: bool) -> Result<Switch, StoreError> {
+    fn switch_to(&self, id: &str, to: Target<'_>) -> Result<Switch, StoreError> {
+        let target = to.digest();
         self.with_artifact(id, || {
-            let (current, live) = self.check_switch(id, target, rollback)?;
+            let (current, live) = self.check_switch(id, to)?;
             let live_digest = match &live {
                 LiveState::Digest(digest) => Some(digest.clone()),
                 LiveState::Absent | LiveState::Unsafe(_) => None,
             };
-            if current.as_deref() == Some(target) {
+            if current.as_deref() == target {
                 return Ok(Switch {
                     previous: current,
                     live: live_digest,
@@ -268,13 +349,16 @@ impl ArtifactStore {
             let row = PromotionJournal {
                 journal_id: Id(journal_id.clone()),
                 artifact_id: Id(id.to_string()),
-                candidate_id: None,
+                candidate_id: match to {
+                    Target::Promote(_, candidate_id) => candidate_id.map(|id| Id(id.to_string())),
+                    Target::Rollback(_) | Target::Withdraw => None,
+                },
                 old_sha256: current.clone().map(DigestText),
-                new_sha256: DigestText(target.to_string()),
+                new_sha256: DigestText(target.map_or_else(nothing_digest, str::to_string)),
                 state: PromotionState::Prepared,
                 updated_at: UtcTime(self.now()),
             };
-            self.deps().journal.prepare(&row)?;
+            let _under_way = self.begin(&row)?;
             if let Err(failure) = self.switch_steps(id, target, &journal_id, &live) {
                 self.settle_failure(&row, &live, failure)?;
             }
@@ -286,16 +370,27 @@ impl ArtifactStore {
         })
     }
 
+    /// Writes the intent of a switch down.
+    pub(super) fn begin(&self, row: &PromotionJournal) -> Result<UnderWay<'_>, StoreError> {
+        let journal = self.deps().journal.as_ref();
+        journal.prepare(row)?;
+        Ok(UnderWay {
+            journal,
+            journal_id: row.journal_id.0.clone(),
+        })
+    }
+
     /// The checks of a switch that come before any effect, so that a refused switch changes nothing. Returns the
     /// promoted version (none when nothing is promoted yet) and the live folder.
     fn check_switch(
         &self,
         id: &str,
-        target: &str,
-        rollback: bool,
+        to: Target<'_>,
     ) -> Result<(Option<String>, LiveState), StoreError> {
-        let manifest = self.get_manifest(id, target)?;
-        self.check_version_tree(id, target, &manifest)?;
+        if let Some(target) = to.digest() {
+            let manifest = self.get_manifest(id, target)?;
+            self.check_version_tree(id, target, &manifest)?;
+        }
         if !self.open_rows(id)?.is_empty() {
             return Err(StoreError::new(
                 ErrorCode::ReconcileRequired,
@@ -303,27 +398,50 @@ impl ArtifactStore {
             ));
         }
         let current = self.read_pointer(id)?;
-        if rollback && current.is_none() {
+        // A part that is not there needs no switch to go away (`withdraw`).
+        if current.is_none() && matches!(to, Target::Rollback(_)) {
             return Err(nothing_to_roll_back());
         }
         let live = self.live_state(id)?;
-        if !live.matches(current.as_deref()) {
+        if !live.matches(current.as_deref()) && !self.is_left_out(id, current.as_deref(), &live)? {
             return Err(live_differs());
         }
         Ok((current, live))
+    }
+
+    /// Whether a part has no live files because its active version is damaged (`give_up_switches`). Then no work of a person is lost.
+    fn is_left_out(
+        &self,
+        id: &str,
+        current: Option<&str>,
+        live: &LiveState,
+    ) -> Result<bool, StoreError> {
+        match (current, live) {
+            (Some(digest), LiveState::Absent) => Ok(!self.is_whole(id, digest)?),
+            _ => Ok(false),
+        }
+    }
+
+    /// Whether a stored version is there with exactly the bytes of its digest.
+    pub fn is_whole(&self, artifact_id: &str, digest: &str) -> Result<bool, StoreError> {
+        Ok(self.staged_state(artifact_id, digest)? == StagedState::Complete)
     }
 
     /// The steps of a switch after its row is prepared.
     fn switch_steps(
         &self,
         id: &str,
-        target: &str,
+        target: Option<&str>,
         journal_id: &str,
         live: &LiveState,
     ) -> Result<(), StoreError> {
         fault::point("store.switch.after_prepare");
-        self.install_live(id, Some(target), journal_id, live)?;
-        self.write_pointer(id, target)?;
+        self.install_live(id, target, journal_id, live)?;
+        fault::point("store.switch.after_live");
+        match target {
+            Some(digest) => self.write_pointer(id, digest)?,
+            None => self.remove_pointer(id)?,
+        }
         fault::point("store.switch.after_replace");
         self.deps().journal.mark_switched(journal_id, &self.now())?;
         fault::point("store.switch.after_switched");

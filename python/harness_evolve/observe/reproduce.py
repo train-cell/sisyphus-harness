@@ -19,7 +19,7 @@ import sys
 import tempfile
 from collections import Counter
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
@@ -38,16 +38,16 @@ from harness_protocol.client import KernelClient
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHANGE, CHECK_INPUT, Case
-from harness_evolve.observe.examples import drafts_for, tasks_for
+from harness_evolve.observe.examples import About, drafts_for, tasks_for
 from harness_evolve.observe.record import Json
+from harness_evolve.suites import OPEN_SUITE
 from harness_evolve.switches import PROPOSE, is_on
 
 REPEAT: Final = 3
+ABOUT: Final = "case.json"
 CASE_ID: Final = re.compile(r"case-[0-9a-f]{32}")
 # The arena goes on only with the same arm, judge and computer. Otherwise a try begins anew.
 OTHER_RUN: Final = ("ERR_RUN_MISMATCH", "ERR_RUN_INVALID")
-# The examples of the open suite, in a checkout of this project.
-OPEN_SUITE: Final = Path(__file__).resolve().parents[3] / "evals" / "dev"
 
 
 @dataclass(frozen=True, slots=True)
@@ -62,7 +62,7 @@ class Tries:
 
     @property
     def goes_wrong(self) -> bool:
-        return self.failed * 2 > REPEAT
+        return self.failed * 2 > self.solved + self.failed + self.crashed
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,8 +99,11 @@ def reproduce(
         raise EvolveFailure("ERR_CASE", "this is no ID of a case")
     folder = app_home / "evals" / "cases" / case.case_id
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
+    about = About(case.case_id, case.cause, case.language, case.project_type)
     try:
         with locked(folder):
+            # The case can be gone when its change is tried.
+            keep(folder / ABOUT, asdict(about))
             suite = _examples(case, folder, open_suite)
     except ArenaError as problem:
         why = f"the examples cannot be read ({open_suite}): {problem.message}"
@@ -138,6 +141,17 @@ def reproduce(
         if not has_begun or not any(line.startswith(OTHER_RUN) for line in done.splitlines()):
             raise EvolveFailure("ERR_ARENA", f"the arena did not finish: {done.strip()[-600:]}")
         number += 1
+
+
+def about_in(app_home: Path, case_id: str) -> About:
+    """What was kept of a case when it was shown again."""
+    if CASE_ID.fullmatch(case_id) is None:
+        raise EvolveFailure("ERR_CASE", "nobody has shown this case again")
+    place = app_home / "evals" / "cases" / case_id / ABOUT
+    try:
+        return About(**json.loads(place.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        raise EvolveFailure("ERR_CASE", "nobody has shown this case again") from None
 
 
 def _examples(case: Case, folder: Path, open_suite: Path) -> Suite | None:

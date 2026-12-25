@@ -4,6 +4,7 @@
  */
 import type { Steering } from "@harness/runtime";
 import type { GitState } from "../git.ts";
+import { noticeOf } from "../messages.ts";
 
 export interface Moment {
   /** The day, for example `2026-12-23`. */
@@ -36,8 +37,7 @@ export class Notices {
     if (files.length > 0) {
       news.push(`Changed on disk since you read them, read again before you edit: ${names(files)}`);
     }
-    // A branch or a file may have any name, also one that would end the frame.
-    return news.map((text) => `<notice>\n${text.replace(/</g, "\\u003c")}\n</notice>`);
+    return news.map(noticeOf);
   }
 }
 

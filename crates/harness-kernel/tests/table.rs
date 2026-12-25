@@ -13,31 +13,36 @@ use std::collections::BTreeSet;
 use std::path::Path;
 
 /// Methods of Appendix B that this build does not register, with the chunk that brings each one.
-const MISSING_UNTIL: &[(&str, &str)] = &[
-    ("tokenizer.calibrate_drift", "M5.6"),
-    ("profiles.verify", "M4.3"),
-    ("promotion.start_shadow", "M4.4"),
-    ("promotion.start_canary", "M4.4"),
-    ("promotion.evaluate", "M4.3"),
-    ("promotion.promote", "M4.4"),
-    ("promotion.roll_back", "M4.4"),
-    ("promotion.drift_check", "M4.4"),
-];
+const MISSING_UNTIL: &[(&str, &str)] = &[("tokenizer.calibrate_drift", "M5.6")];
 
 /// Methods that Appendix B does not have, with the chunk that added each one. Decision 0002 says what they do and why the
 /// plan's own methods do not suffice. A method in neither list is an invention, and the test below refuses it.
 const ADDED: &[(&str, &str)] = &[
+    ("ability.begin_exam", "M4.2"),
+    ("ability.brake", "M4.4"),
+    ("ability.end_exam", "M4.2"),
+    ("ability.exam_plan", "M4.2"),
     ("ability.hardware", "M1.9"),
+    ("ability.judge", "M4.2"),
     ("ability.level", "M2.1"),
     ("ability.lower", "M2.1"),
-    ("ability.record_model", "M2.1"),
+    ("ability.next_exercise", "M4.2"),
     ("ability.record_hardware", "M1.9"),
+    ("ability.release_brake", "M4.4"),
     ("codeidx.changes", "M1.6"),
     ("codeidx.open_server", "M1.6"),
     ("codeidx.read", "M1.6"),
     ("codeidx.talk_server", "M1.6"),
     ("ledger.outbox_pending", "M1.8"),
+    ("trust.device_list", "M6.2"),
+    ("trust.webhook_verify", "M6.2"),
+    ("trust.redact", "M6.2"),
+    ("trust.redact_many", "M7.1"),
+    ("trust.run_part", "M5.1"),
+    ("ledger.list_traces", "M7.1"),
     ("ledger.session_entries", "M1.8"),
+    ("ledger.session_turns", "M7.1"),
+    ("memory.graph", "M7.1"),
     ("ledger.get_entry", "M3.2"),
     ("ledger.keep_findings", "M4.1"),
     ("ledger.observe", "M4.1"),
@@ -45,12 +50,35 @@ const ADDED: &[(&str, &str)] = &[
     ("ledger.organ_accounts", "M3.4"),
     ("ledger.pin_organ", "M3.4"),
     ("ledger.organ_usage", "M3.4"),
+    ("arena.finish_run", "M4.3"),
+    ("arena.get_run", "M7.1"),
+    ("arena.list_runs", "M7.1"),
+    ("arena.look", "M4.3"),
+    ("promotion.check_part", "M5.1"),
+    ("promotion.accounts", "M4.7"),
+    ("promotion.approve", "M4.4"),
+    ("promotion.ask_critic", "M4.3"),
+    ("promotion.candidates", "M4.2"),
+    ("promotion.decision", "M4.3"),
+    ("promotion.go_on", "M4.7"),
+    ("promotion.note_shadow", "M4.4"),
+    ("promotion.propose", "M4.2"),
+    ("promotion.reject", "M4.2"),
+    ("promotion.rollout", "M4.4"),
+    ("promotion.settle_drift", "M4.4"),
+    ("promotion.versions", "M4.4"),
     ("provider.open_request", "M2.1"),
     ("provider.read_answer", "M2.1"),
     ("guards.owner_budget", "M2.2"),
+    ("guards.set_autopromote", "M4.4"),
     ("route.list", "M2.2"),
     ("route.outcomes", "M2.2"),
     ("route.record", "M2.2"),
+    ("store.disable_organ", "M7.1"),
+    ("store.enable_organ", "M7.1"),
+    ("store.keep_good", "M4.4"),
+    ("store.last_good", "M4.4"),
+    ("store.restore_good", "M4.4"),
     ("run.append_event", "M1.3"),
     ("run.list", "M1.9"),
     ("trust.approval_list", "M1.9"),
@@ -198,10 +226,14 @@ fn every_registered_method_has_a_handler_and_every_missing_one_has_none() {
 fn a_namespace_is_offered_only_when_one_of_its_methods_is_registered() {
     let offered = offered_namespaces();
     assert!(offered.contains(&"kernel"));
-    assert!(
-        !offered.contains(&"promotion"),
-        "nobody has built one of its methods yet"
-    );
+    assert!(!offered.contains(&"nobody"));
+    let is_built = |name: &str| {
+        let own = METHODS
+            .iter()
+            .filter(|spec| spec.name.split('.').next() == Some(name));
+        own.clone().any(|spec| spec.state == State::Registered)
+    };
+    assert!(offered.iter().all(|name| is_built(name)), "{offered:?}");
     assert!(find("kernel.ping").is_some());
 }
 
@@ -226,13 +258,6 @@ fn every_method_names_its_types_and_every_named_type_exists() {
         );
         if let Answer::Shape(name) = spec.answer {
             assert!(known_type(name, types), "{}: no type {name}", spec.name);
-        }
-        if let Answer::Refused(reason) = spec.answer {
-            assert!(
-                !reason.trim().is_empty(),
-                "{} is refused without a reason",
-                spec.name
-            );
         }
         if let Params::Shape(name) = spec.params {
             assert!(
@@ -286,7 +311,8 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
     // A write says what a repeat does; a read is a plain read. Every write takes a command ID, except the one
     // whose key is its content (`store.put_blob`), the one that ends the kernel, the two that carry a secret, because the log of
     // commands keeps a digest of each request and the whole answer, the two that talk with a program which remembers what was said,
-    // and the two that talk with a provider, which would bill the same question again.
+    // the two that talk with a provider, which would bill the same question again, and the three of a measurement, which lives in the
+    // memory of its connection.
     let not_safe: Vec<&str> = METHODS
         .iter()
         .filter(|spec| matches!(spec.repeat, Repeat::NotSafe(_)))
@@ -296,6 +322,9 @@ fn a_repeat_rule_is_given_by_every_write_and_by_no_read() {
         not_safe,
         vec![
             "kernel.shutdown",
+            "ability.begin_exam",
+            "ability.judge",
+            "ability.end_exam",
             "trust.secret_set",
             "trust.device_pair",
             "codeidx.open_server",

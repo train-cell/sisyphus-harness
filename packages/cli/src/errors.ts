@@ -15,9 +15,24 @@ export class BudgetGone extends Error {
   readonly code = "ERR_BUDGET_EXHAUSTED";
 }
 
+/** A run was made, and the program that should work on it could not begin. The message says how the run stands now. */
+export class NotBegun extends Error {
+  readonly code = "ERR_NOT_BEGUN";
+}
+
 /** The person has pressed Ctrl-C. The message says how things stand now. */
 export class Interrupted extends Error {
   readonly code = "ERR_INTERRUPTED";
+}
+
+/** A program of the harness itself has refused, with a code that the exit codes know. */
+export class Refused extends Error {
+  readonly code: string;
+
+  constructor(code: string, message: string) {
+    super(message);
+    this.code = code;
+  }
 }
 
 /** A part that this command needs is not there. The message names the next step. */

@@ -308,6 +308,7 @@ describe("an answer without a person", () => {
       let waiting = false;
       const { approver } = asking.answerers({ ask });
       let come = 0;
+      // watches: how many questions have come to the real one.
       const counted: Approver = {
         ask(question, signal) {
           come += 1;

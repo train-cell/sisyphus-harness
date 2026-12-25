@@ -5,7 +5,7 @@ import { readdir, readFile } from "node:fs/promises";
 import { dirname, join, resolve } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { fileURLToPath } from "node:url";
-import type { KernelClient } from "@harness/protocol";
+import type { ContractTypes, KernelClient } from "@harness/protocol";
 import {
   kernelBinary,
   killKernel,
@@ -14,7 +14,7 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
-import { learningFlagRows } from "../../src/learning/flags.ts";
+import { LEARNING_FLAGS } from "../../src/learning/flags.ts";
 import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
@@ -23,9 +23,10 @@ import { MemoryProgram } from "../../src/learning/skill-desk.ts";
 import { replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { runTask } from "../../src/loop/run-task.ts";
+import { switchRow } from "../support/flag-row.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
+import { allowAll, contractOf, passes, TestClock } from "../support/made-up.ts";
 import { replay } from "../support/replay.ts";
-import { allowAll, contractOf, passes, TestClock } from "../support/task.ts";
 import { answers, bash, CONTRACT, type Habit, rooms, Shop } from "./support.ts";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "../../../..");
@@ -43,6 +44,19 @@ export function originIn(home: string): OriginOf {
     }
   };
 }
+
+const ROUTE = "local-replay";
+/** The only model of these conversations. It is on this computer and has no price. */
+const routeOf = (run_id: string): ContractTypes["RouteDecision"] => ({
+  ...{ run_id, step: 0, task_class: "bug_fix", language: "el", project_type: "typescript" },
+  ...{ selected: ROUTE, reason: "το μόνο μοντέλο" },
+  eligible: [
+    {
+      ...{ route_id: ROUTE, provider_id: MODEL.provider_id, model_id: MODEL.model_id },
+      ...{ model_revision: "rev-1", local: true },
+    },
+  ],
+});
 
 let numbers = 0;
 
@@ -67,6 +81,8 @@ export class Talk {
     more: {
       readonly shop?: Shop;
       readonly origin_id?: string;
+      /** What the command line writes down about the exact model before the work begins. */
+      readonly setup?: { readonly [name: string]: string | null };
       /** What the harness lets a helper look at: the goal, and the run whose work it is. */
       readonly below?: string;
     } = {},
@@ -99,8 +115,13 @@ export class Talk {
       ...(below === undefined ? {} : { parent_run_id: below }),
       ...(origin_id === undefined ? {} : { origin_id }),
     });
+    // As the command line does it: who does the work is in the record before anything is asked.
+    await system.call("route.record", routeOf(run_id));
     const store = await KernelRunStore.connect({ appHome: home, grant });
     try {
+      if (more.setup !== undefined) {
+        await store.append({ type: "status", payload: { ...more.setup, phase: "setup" } });
+      }
       const { adapter } = await replay("openai", turns);
       await runTask(contract, {
         provider: adapter,
@@ -124,10 +145,7 @@ export class Talk {
 
 export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
-export const ON = learningFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
-  ...row,
-  value: { kind: "switch", value: true } as const,
-}));
+export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
 export const memoryProgram = (home: string) =>
   new MemoryProgram({
@@ -265,3 +283,30 @@ export async function rulesIn(at: KernelHome, project: string) {
   }
   return found;
 }
+
+/** A task that works only after two failures. */
+export const HARD = [
+  bash("make all"),
+  bash("make all"),
+  bash("make gen"),
+  bash("make all"),
+  answers("Έτοιμο."),
+];
+/** `make all` fails until `make gen` has run. */
+export function hardShop(): Shop {
+  const shop = new Shop();
+  let isMade = false;
+  shop.acts.set("bash", (call) => {
+    const command = String(call.values.command);
+    if (command === "make gen") isMade = true;
+    const ok = command !== "make all" || isMade;
+    return ok ? { ok, text: "ok" } : { ok, code: "ERR_COMMAND", text: "no rule for gen.h" };
+  });
+  return shop;
+}
+export const HARD_HABIT: Habit = {
+  knows: ["`make gen`"],
+  taught: () => [bash("make gen"), bash("make all"), answers("Έτοιμο.")],
+  otherwise: () => [bash("make all"), bash("make gen"), bash("make all"), answers("Έτοιμο.")],
+  broken: [],
+};

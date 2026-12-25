@@ -721,3 +721,67 @@ proptest! {
         prop_assert_eq!(redactor.text(&text), text);
     }
 }
+
+/// Whoever shows a text while it is still written shows each piece as an event of its own. A reader puts the pieces together again.
+#[test]
+fn pieces_together_show_what_the_whole_text_shows() {
+    let (key, word) = (key(), "κωδικός-ασφαλείας");
+    let redactor = Redactor::new([&secret(&key), &secret(word)]);
+    let text = format!("α {key}. s {word}, sk sk- τέλος {}", &key[..5]);
+    let whole = redactor.text(&text);
+    assert!(whole.contains("***"), "{whole}");
+    let letters: Vec<String> = text.chars().map(String::from).collect();
+    for size in [1, 2, 3, 7, 64] {
+        let cut: Vec<String> = letters.chunks(size).map(<[String]>::concat).collect();
+        let last = cut.len() - 1;
+        let all = cut
+            .iter()
+            .enumerate()
+            .map(|(at, piece)| (piece.as_str(), at == last));
+        let (shown, _) = redactor.pieces(all);
+        let together: String = shown.iter().map(|piece| piece.text.as_str()).collect();
+        assert_eq!(together, whole, "pieces of {size}");
+        assert!(!shown[last].is_holding);
+    }
+}
+
+/// Between two pieces something else can come, or nothing for a long time. Then the reader gets what is held, which is never more than the end
+/// of a text would show, and the rest of the secret is hidden all the same.
+#[test]
+fn a_piece_that_nobody_waits_for_does_not_open_the_next_one() {
+    let key = key();
+    let redactor = Redactor::new([&secret(&key)]);
+    for cut in 1..key.len() {
+        let (head, tail) = (format!("α {}", &key[..cut]), format!("{} β", &key[cut..]));
+        let (shown, settled) = redactor.pieces([(head.as_str(), true), (tail.as_str(), true)]);
+        assert_eq!(shown[0].text, redactor.text(&head), "cut at {cut}");
+        assert_eq!(
+            shown[1].text,
+            if cut < 8 { "*** β" } else { " β" },
+            "cut at {cut}"
+        );
+        assert_eq!(settled, 2);
+    }
+}
+
+/// The number of settled pieces says what a caller has to send again. Without those before it, the rest is shown the same.
+#[test]
+fn what_is_settled_is_not_needed_again() {
+    let key = key();
+    let redactor = Redactor::new([&secret(&key)]);
+    let text = format!("ένα δύο {key} τρία s τέσσερα {key} πέντε");
+    let letters: Vec<String> = text.chars().map(String::from).collect();
+    let cut: Vec<String> = letters.chunks(3).map(<[String]>::concat).collect();
+    let asked: Vec<(&str, bool)> = cut.iter().map(|piece| (piece.as_str(), false)).collect();
+    let (whole, _) = redactor.pieces(asked.iter().copied());
+    let mut from = 0;
+    for end in 1..=asked.len() {
+        let (shown, settled) = redactor.pieces(asked[from..end].iter().copied());
+        assert_eq!(shown.last(), whole.get(end - 1), "after {end} pieces");
+        from += settled;
+    }
+    assert!(from > 0, "nothing was ever settled");
+    let (none, settled) = Redactor::new(&[]).pieces([("s", false), ("κ", false)]);
+    assert!(none.iter().all(|piece| !piece.is_holding));
+    assert_eq!(settled, 2);
+}

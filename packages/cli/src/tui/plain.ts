@@ -133,9 +133,9 @@ export class Plain implements Front {
     });
   }
 
-  #sayQuestion({ rows, change, text }: Shown, isClose: boolean): void {
+  #sayQuestion({ rows, change, text, title }: Shown, isClose: boolean): void {
     this.#line("");
-    this.#line("Question: may this happen once?");
+    this.#line(`Question: ${title ?? "may this happen once?"}`);
     for (const row of rows(Date.now(), isClose))
       this.#line(`${row.name}: ${row.text.replaceAll("\n", "\n  ")}`);
     const lines =

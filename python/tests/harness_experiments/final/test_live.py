@@ -24,6 +24,7 @@ ROUTE = {
 }
 
 
+# stands in: a program of somebody else, which the page only names here and nobody may start.
 def _stand_in(
     name: str, marker: Path, model: str = "scripted", route: bool = False
 ) -> dict[str, object]:

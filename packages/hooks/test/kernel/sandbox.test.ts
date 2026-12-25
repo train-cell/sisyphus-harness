@@ -3,12 +3,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:net";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import { canonicalSha256, decode } from "@harness/protocol";
+import { canonicalSha256, commandText, decode } from "@harness/protocol";
 import type { RunGrant } from "@harness/runtime";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
-import { readApprovals, withdrawHook } from "../../src/approvals.ts";
 import { connectHooks } from "../../src/connect.ts";
-import { commandText } from "../../src/program.ts";
 import type { HookInput } from "../../src/rights.ts";
 import { HookSet } from "../../src/set.ts";
 import { never } from "../support/world.ts";
@@ -20,6 +18,7 @@ import {
   closeHooks,
   endScene,
   flags,
+  forgetHooks,
   hooksFor,
   mark,
   processesOf,
@@ -36,12 +35,7 @@ beforeAll(async () => {
   process.env[OURS] = "1";
   at = await scene();
 });
-afterEach(async () => {
-  closeHooks();
-  // The next test begins without hooks.
-  for (const id of (await readApprovals(at.home)).keys()) await withdrawHook(at.home, id);
-  at.problems.splice(0);
-});
+afterEach(() => forgetHooks(at));
 afterAll(() => endScene(at), 60_000);
 
 const SLOW = 120_000;

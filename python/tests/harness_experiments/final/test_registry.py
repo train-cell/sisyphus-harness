@@ -46,6 +46,7 @@ def _row(page: str, label: str) -> str:
     return rows[0]
 
 
+# stands in: the recorded result of E6, so that the page is tested before and after that run.
 def _standin_e6(root: Path) -> None:
     """Stands in for E6 (nobody has run it yet): an E1 result, its id changed, saved again."""
     e1 = load(root / "evals/experiments/recorded/e1.json")

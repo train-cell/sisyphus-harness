@@ -157,11 +157,18 @@ pub fn roundtrip_named(
         "Mac" => roundtrip::<eval_generated::Mac>(value),
         "EvalReceipt" => roundtrip::<eval_generated::EvalReceipt>(value),
         "GraderSelfTest" => roundtrip::<eval_generated::GraderSelfTest>(value),
+        "ConformanceFailure" => roundtrip::<eval_generated::ConformanceFailure>(value),
         "ConformanceReceipt" => roundtrip::<eval_generated::ConformanceReceipt>(value),
         "CriticReceipt" => roundtrip::<eval_generated::CriticReceipt>(value),
+        "GateCheck" => roundtrip::<eval_generated::GateCheck>(value),
+        "GateDecision" => roundtrip::<eval_generated::GateDecision>(value),
         "ApprovalRecord" => roundtrip::<eval_generated::ApprovalRecord>(value),
         "ApprovalDecision" => roundtrip::<eval_generated::ApprovalDecision>(value),
         "RollbackReceipt" => roundtrip::<eval_generated::RollbackReceipt>(value),
+        "GateCheckState" => roundtrip::<eval_generated::GateCheckState>(value),
+        "GateDecisionFormat" => roundtrip::<eval_generated::GateDecisionFormat>(value),
+        "GateDecisionDecision" => roundtrip::<eval_generated::GateDecisionDecision>(value),
+        "GateDecisionDecides" => roundtrip::<eval_generated::GateDecisionDecides>(value),
         "ApprovalRecordResolvedBySurface" => {
             roundtrip::<Option<eval_generated::ApprovalRecordResolvedBySurface>>(value)
         }

@@ -17,7 +17,7 @@ use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
 use harness_protocol::error::Code;
 use harness_protocol::validate;
 use harness_trust::TrustError;
-use harness_trust::approvals::{Decider, DeviceToken, Question, Review, Sealed};
+use harness_trust::approvals::{Decider, DeviceToken, PROGRAM, Question, Review, Sealed};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
@@ -28,11 +28,15 @@ use std::time::Duration;
 const LIFE_MS: u64 = 15 * 60 * 1000;
 const LONGEST_LIFE_MS: u64 = 7 * 24 * 3600 * 1000;
 
-fn question(question: &Question) -> Result<Value, KernelError> {
+/// A question, with the devices that may answer it now instead of the owner: they were in the list when it was asked, and they still act for
+/// the owner (`acting`). A server shows a phone the questions that name it, so one whose right was taken back is named no more.
+fn question(question: &Question, acting: &[Id]) -> Result<Value, KernelError> {
+    let named = question.record.owner_devices().iter();
+    let able: Vec<&Id> = named.filter(|device| acting.contains(device)).collect();
     Ok(json!({
         "approval": value_of(&question.record.record)?,
         "short_code": question.short_code,
-        "owner_devices": question.record.owner_devices(),
+        "owner_devices": able,
     }))
 }
 
@@ -106,19 +110,21 @@ pub fn approval_create(context: &Context<'_>, params: &Value) -> Result<Value, K
             let is_same = |record: &ApprovalRecord| {
                 record.run_id == action.run_id && record.payload == action.payload
             };
+            let acting = call(|| approvals.owner_devices())?;
             let waiting = call(|| approvals.pending(now_ms))?;
             if let Some(open) = waiting.questions.iter().find(|open| is_same(&open.record)) {
                 return if Addressee::of(&open.record) == to {
-                    question(open)
+                    question(open, &acting)
                 } else {
                     Err(taken("this question waits for somebody else already"))
                 };
             }
             let answered = call(|| approvals.before_asking(&action, now_ms))?;
-            question(&match answered {
+            let asked = match answered {
                 Some(answered) => answered,
                 None => call(|| approvals.create(&action, now_ms, life))?,
-            })
+            };
+            question(&asked, &acting)
         },
     )
 }
@@ -421,12 +427,13 @@ pub(super) fn questions(context: &Context<'_>, run_id: &str) -> Result<Value, Ke
         Err(error) => return Ok(nothing(Some(error.code().as_str()))),
     };
     let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let acting = call(|| approvals.owner_devices())?;
     let answers = call(|| approvals.answers(&Id(run_id.to_owned())))?;
     let questions: Vec<Value> = waiting
         .questions
         .iter()
         .filter(|open| is_of_run(&open.record) && still_waits(&app.ledger, &open.record))
-        .map(question)
+        .map(|open| question(open, &acting))
         .collect::<Result<_, _>>()?;
     let given: Vec<Value> = answers.given.iter().map(given).collect::<Result<_, _>>()?;
     // A changed row can also say that it belongs to another run, so each open one is named here.
@@ -455,6 +462,7 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         }
     };
     let waiting = call(|| approvals.pending(app.ledger.now_ms()))?;
+    let acting = call(|| approvals.owner_devices())?;
     let questions: Vec<Value> = waiting
         .questions
         .iter()
@@ -462,7 +470,7 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             let project = &open.record.record.project_id.0;
             context.check_project_claim(project).is_ok() && still_waits(&app.ledger, &open.record)
         })
-        .map(question)
+        .map(|open| question(open, &acting))
         .collect::<Result<_, _>>()?;
     Ok(json!({"questions": questions, "tampered": waiting.tampered, "fault": null}))
 }
@@ -470,19 +478,46 @@ pub fn approval_list(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 /// A device as the ledger has it, so that everybody is told the same time.
 fn device_value(context: &Context<'_>, device_id: &Id) -> Result<Value, KernelError> {
     let stored = devices::get(&context.app.ledger, &device_id.0)?;
-    // Without the key nobody can say whether a mark is one, and nobody can answer a question either.
-    let acts = stored.owner_mark.is_some()
-        && context.app.trust.approvals().is_ok_and(|approvals| {
-            approvals
-                .owner_devices()
-                .is_ok_and(|devices| devices.contains(device_id))
-        });
-    Ok(json!({
+    let acting = if stored.owner_mark.is_some() {
+        acting_devices(context)
+    } else {
+        Vec::new()
+    };
+    Ok(shown_device(&stored, &acting))
+}
+
+/// The devices whose mark is a seal of this kernel. Without the key nobody can say whether a mark is one, and nobody can answer a
+/// question either, so then there is none.
+fn acting_devices(context: &Context<'_>) -> Vec<Id> {
+    let approvals = context.app.trust.approvals();
+    approvals
+        .and_then(|approvals| approvals.owner_devices())
+        .unwrap_or_default()
+}
+
+fn shown_device(stored: &devices::DeviceRecord, acting: &[Id]) -> Value {
+    json!({
         "device_id": stored.device_id,
         "name": stored.device_name,
         "paired_at": stored.paired_at_utc,
-        "acts_for_owner": acts,
-    }))
+        "acts_for_owner": acting.iter().any(|device| device.0 == stored.device_id),
+    })
+}
+
+/// `trust.device_list`: the devices that are paired now. Without it nobody could take one back whose ID was not written down.
+pub fn device_list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    only_keys(params, &[])?;
+    let paired = devices::paired(&context.app.ledger)?;
+    let acting = if paired.iter().any(|device| device.owner_mark.is_some()) {
+        acting_devices(context)
+    } else {
+        Vec::new()
+    };
+    let shown: Vec<Value> = paired
+        .iter()
+        .map(|device| shown_device(device, &acting))
+        .collect();
+    Ok(json!({"devices": shown}))
 }
 
 fn once_shown(token: DeviceToken) -> Value {
@@ -501,9 +536,9 @@ struct PairAsk {
     acts_for_owner: Option<bool>,
 }
 
-/// `trust.device_pair`, in three forms. The owner gets an invitation, which may be for a device that acts for the owner. With it a device gets its
-/// token. And the owner says of a device that is paired already whether it acts for the owner. An invitation and a token are shown once and kept
-/// nowhere, so a repeat cannot give them again.
+/// `trust.device_pair`, in four forms. The owner gets an invitation, which may be for a device that acts for the owner. With it a device gets its
+/// token. The owner says of a device that is paired already whether it acts for the owner. And the owner makes a token for a program, with a name
+/// that no invitation accepts. An invitation and a token are shown once and kept nowhere, so a repeat cannot give them again.
 pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: PairAsk = decode(params)?;
     let trust = &context.app.trust;
@@ -529,6 +564,15 @@ pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
         (Some(invitation), Some(name), None, None) => {
             let key = || trust.approvals();
             let (device, token) = call(|| trust.devices.pair(&invitation, &name, key, now_ms))?;
+            Ok(
+                json!({"invitation": null, "device": device_value(context, &device.device_id)?, "device_token": once_shown(token)}),
+            )
+        }
+        (None, Some(name), None, None) if name.starts_with(PROGRAM) => {
+            if !is_owner {
+                return Err(KernelError::denied());
+            }
+            let (device, token) = trust.devices.let_program_in(&name, now_ms)?;
             Ok(
                 json!({"invitation": null, "device": device_value(context, &device.device_id)?, "device_token": once_shown(token)}),
             )

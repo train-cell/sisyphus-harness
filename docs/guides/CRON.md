@@ -3,6 +3,9 @@
 A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
 what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
 
+No command of the program makes a job or runs the scheduler yet, so nothing starts by itself until a program of yours does both with this
+package. `sisyphus gateway` only makes jobs due that exist already.
+
 ## Make a job
 
 ```ts
@@ -39,8 +42,8 @@ lie (`new Worktrees(folder)`): outside of the app home, because the kernel refus
 
 What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
 stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
-says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The Plugin SDK (M5.1) will apply
-them, as a limit that can only make the contract narrower.
+says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The service
+that starts the jobs by itself (M6.5) will apply them, as a limit that can only make the contract narrower.
 
 ## Say when
 
@@ -109,7 +112,9 @@ Quiet hours and the policy for missed moments do not stand against such a run. I
 waits for them as long as it takes. The schedule stays as it is. When a planned moment is due anyway, its run is the one that was asked for,
 so one yes never gives two runs.
 
-An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours.
+An event (`service.emit`) is different: it makes its jobs due, and they wait for the end of their quiet hours. Whoever tells of something
+that could be told twice gives a key with it, `service.emit("calendar_changed", "message-1")`: the same key starts each job once, also after a
+stop in between. The webhooks of the gateway do so ([GATEWAYS.md](GATEWAYS.md)).
 
 ## Missed moments
 

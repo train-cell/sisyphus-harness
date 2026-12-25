@@ -8,7 +8,7 @@ mod common;
 use common::runs::{RUN, SESSION, finish_with, submit_goal, to_verifying};
 use common::{Home, fresh_clocked, hash_of, receipt, seed_session_on};
 use harness_ledger::approvals::{self, ApprovalKind, NewApproval};
-use harness_ledger::arena::{self, NewArenaRun, NewExperiment, NewResult, Usage};
+use harness_ledger::arena::{self, EndOfRun, NewArenaRun, NewExperiment, NewResult, Usage};
 use harness_ledger::blobs::{self, GRACE_SECONDS};
 use harness_ledger::cron::{self, Ending, MissedRunPolicy, Moment, NewJob, OriginKind};
 use harness_ledger::effects::{self, NewEffect};
@@ -16,12 +16,12 @@ use harness_ledger::entries::{self, NewEntry};
 use harness_ledger::evolution::candidates::{
     self, CandidateStatus, Evidence, Mode, NewCandidate, TrustRing,
 };
-use harness_ledger::evolution::contracts::{self, NewContract};
+use harness_ledger::evolution::contracts::{self, ChangeContract};
 use harness_ledger::handoffs::{self, NewHandoff};
 use harness_ledger::memory::{self, NoteDraft};
 use harness_ledger::runs::{self, EventDraft, RunEventRequest};
 use harness_ledger::snapshots::{self, NewSnapshot};
-use harness_ledger::{FixedClock, Ledger, outbox, sessions};
+use harness_ledger::{FixedClock, Ledger, outbox, retention, sessions};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use serde_json::{Map, json};
@@ -133,10 +133,12 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     let suite = store(&ledger, "the suite");
     let settings = store(&ledger, "the settings file");
     let report = store(&ledger, "the full report");
+    let journal = store(&ledger, "the journal");
     arena::register(
         &ledger,
         &NewExperiment {
             experiment_id: "exp-1".into(),
+            candidate_id: None,
             hypothesis: "ο βοηθός απαντά σωστά".into(),
             primary_outcome: "pass".into(),
             margin: 0.05,
@@ -160,7 +162,7 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
             suite_sha256: suite,
             settings: json!({ "temperature": 0, "profile": format!("evidence://{settings}") }),
             cache_state: "unknown".into(),
-            started_utc: "2026-12-23T10:01:00.000Z".into(),
+            started_utc: ledger.now(),
             finished_utc: None,
             attempts: Vec::new(),
             report: None,
@@ -193,7 +195,13 @@ fn an_arena_attempt_its_run_and_its_experiment_keep_what_they_name() {
     )
     .unwrap();
     let report = json!({ "full": format!("evidence://{report}") });
-    arena::finish_run(&ledger, "arun-1", "2026-12-23T10:05:00.000Z", &report).unwrap();
+    let end = EndOfRun {
+        arena_run_id: "arun-1".into(),
+        finished_utc: ledger.now(),
+        journal_sha256: journal,
+        report: Some(report),
+    };
+    arena::finish_run(&ledger, &end).unwrap();
     assert!(taken_after_the_grace(&ledger, &clock).is_empty());
 }
 
@@ -307,21 +315,36 @@ fn every_record_that_names_content_keeps_it() {
         ..Evidence::default()
     };
     candidates::move_to(&ledger, "cand-1", CandidateStatus::Evaluating, &evidence).unwrap();
-    let contract = NewContract {
+    let contract = ChangeContract {
         candidate_id: "cand-1".into(),
+        mode: Mode::RepairOptimize,
         weakness: "η αναζήτηση χάνει τόνους".into(),
-        expected_fixes: vec!["accents".into()],
+        change: "τόνοι μετά από όλους τους κανόνες".into(),
+        expected_fixes: vec![json!({ "task_id": "accents", "outcome": "found" })],
         expected_risks: vec![],
         expected_cost_delta: None,
         expected_time_delta: None,
-        undo: json!({ "patch": handle("how to undo it") }),
+        undo: vec![json!({ "step": 1, "action": handle("how to undo it") })],
+        result: None,
     };
     contracts::write(&ledger, &contract).unwrap();
-    let measured = json!({ "table": handle("what was measured") });
-    contracts::record_result(&ledger, "cand-1", &measured).unwrap();
-    assert!(named.len() >= 16);
+    assert!(named.len() >= 15);
     let unused = store(&ledger, "nothing names this");
     assert_eq!(taken_after_the_grace(&ledger, &clock), [unused]);
+}
+
+#[test]
+fn a_message_that_is_forgotten_lets_its_content_go() {
+    let (_home, ledger, clock) = fresh_clocked();
+    let digest = store(&ledger, "το συνημμένο ενός μηνύματος");
+    let message = json!({ "attachment": format!("evidence://{digest}") });
+    let (row, _) = outbox::enqueue(&ledger, "echo", "key-1", &message, &ledger.now()).unwrap();
+    outbox::ack(&ledger, &row.outbox_id).unwrap();
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    assert!(taken_after_the_grace(&ledger, &clock).is_empty());
+    clock.advance(1);
+    assert_eq!(retention::prune_outbox(&ledger).unwrap(), 1);
+    assert_eq!(taken_after_the_grace(&ledger, &clock), [digest]);
 }
 
 #[test]

@@ -39,9 +39,22 @@ fn is_control(code: char) -> bool {
     matches!(code, '\u{0}'..='\u{1f}' | '\u{7f}'..='\u{9f}')
 }
 
+/// True for a sign that nobody sees: it has no width, or it turns the direction of the letters around it. With one of them
+/// two names look like one, and `find.sh` looks like a text.
+#[must_use]
+pub const fn is_invisible(sign: char) -> bool {
+    matches!(
+        sign,
+        '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{17b4}' | '\u{17b5}' | '\u{180b}'..='\u{180f}'
+            | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}' | '\u{feff}'
+            | '\u{ffa0}' | '\u{fff0}'..='\u{fffb}' | '\u{1bca0}'..='\u{1bca3}' | '\u{1d173}'..='\u{1d17a}'
+            | '\u{e0000}'..='\u{e0fff}'
+    )
+}
+
 /// Checks a relative path of an artifact and returns it in NFC form with `/` separators.
 ///
-/// Refused: empty text, text over 4096 bytes, a leading slash, a backslash, a control character,
+/// Refused: empty text, text over 4096 bytes, a leading slash, a backslash, a control character, a sign that nobody sees,
 /// an empty segment, and the segments `.` and `..`.
 pub fn safe_relative_path(path: &str) -> Result<String, StoreError> {
     if path.is_empty() || path.len() > MAX_PATH_BYTES {
@@ -52,6 +65,12 @@ pub fn safe_relative_path(path: &str) -> Result<String, StoreError> {
     }
     if path.contains('\\') || path.chars().any(is_control) {
         return Err(refuse("a path holds a backslash or a control character"));
+    }
+    if path
+        .chars()
+        .any(|sign| is_invisible(sign) || matches!(sign, '\u{2028}' | '\u{2029}'))
+    {
+        return Err(refuse("a path holds a sign that nobody sees"));
     }
     let mut segments = Vec::new();
     for segment in path.split('/') {

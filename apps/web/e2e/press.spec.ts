@@ -77,6 +77,8 @@ test.describe("a yes", () => {
     await ask("git push origin two");
     await expect(card(page)).toHaveCount(2);
     await expect(allow(page, "git push origin one")).toBeEnabled();
+    // A hand presses only what it sees. How far the page went back up when the question before it left depends on the moment.
+    await allow(page, "git push origin one").scrollIntoViewIfNeeded();
     const box = await allow(page, "git push origin one").boundingBox();
     if (box === null) throw new Error("the button is not there");
     const [x, y] = [box.x + box.width / 2, box.y + box.height / 2];

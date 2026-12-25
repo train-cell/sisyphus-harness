@@ -5,6 +5,9 @@
 //!   store-probe <store-root> put <project> <input-file>
 //!   store-probe <store-root> promote <artifact-id> <digest>
 //!   store-probe <store-root> rollback <artifact-id> <digest>
+//!   store-probe <store-root> withdraw <artifact-id>
+//!   store-probe <store-root> disable <artifact-id>
+//!   store-probe <store-root> enable <artifact-id>
 //!   store-probe <store-root> reclaim <index-log> <now-unix> <grace-seconds>
 //!
 //! `reclaim` uses a log index, so the rows it takes stay taken after a crash. The other commands use a
@@ -33,7 +36,7 @@ use file_journal::FileJournal;
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().collect();
     if args.len() < 4 {
-        eprintln!("usage: store-probe <store-root> put|promote|rollback|reclaim ...");
+        eprintln!("usage: store-probe <store-root> put|promote|rollback|withdraw|reclaim ...");
         return ExitCode::from(2);
     }
     let root = PathBuf::from(&args[1]);
@@ -59,6 +62,20 @@ fn main() -> ExitCode {
             .artifacts
             .rollback(&args[3], &args[4])
             .map(|_| ())
+            .map_err(|error| error.code().as_str().to_string()),
+        ("withdraw", 4) => store
+            .artifacts
+            .withdraw(&args[3])
+            .map(|_| ())
+            .map_err(|error| error.code().as_str().to_string()),
+        ("disable", 4) => store
+            .artifacts
+            .disable(&args[3])
+            .map(|_| ())
+            .map_err(|error| error.code().as_str().to_string()),
+        ("enable", 4) => store
+            .artifacts
+            .enable(&args[3])
             .map_err(|error| error.code().as_str().to_string()),
         ("reclaim", 6) => match args[5].parse::<i64>() {
             Ok(grace) => store

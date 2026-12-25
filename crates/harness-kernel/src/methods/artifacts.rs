@@ -6,12 +6,16 @@ use super::records::Listing;
 use super::store::sha256_param;
 use super::{Context, act, decode};
 use crate::errors::KernelError;
+use crate::session::Principal;
 use harness_guards::killswitch::Part;
-use harness_ledger::evolution::organs;
-use harness_protocol::contracts_generated::artifact_generated::{ArtifactManifest, OriginKind};
+use harness_ledger::evolution::{organs, proposals};
+use harness_ledger::{Space, journal};
+use harness_protocol::contracts_generated::artifact_generated::{
+    ArtifactKind, ArtifactManifest, OriginKind, TrustRing,
+};
 use harness_protocol::validate;
 use harness_store::names::{is_id, safe_relative_path};
-use harness_store::{ArtifactStore, ErrorCode, StoreError};
+use harness_store::{ArtifactStore, ErrorCode, OrganState, StoreError};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::fs;
@@ -57,11 +61,18 @@ pub fn list_artifacts(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     Ok(json!({"items": items, "next_cursor": next}))
 }
 
-/// `store.list_organs`: the archived organs, a page at a time.
+/// `store.list_organs`: the archived organs, a page at a time, and which of them the owner turned off.
 pub fn list_organs(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: Listing = decode(params)?;
-    let (ids, next) = page(context.app.store.artifacts.archived()?, &request)?;
-    Ok(json!({"items": ids, "next_cursor": next}))
+    let artifacts = &context.app.store.artifacts;
+    let (ids, next) = page(artifacts.archived()?, &request)?;
+    let mut off = Vec::new();
+    for id in &ids {
+        if artifacts.is_off(id)? {
+            off.push(id);
+        }
+    }
+    Ok(json!({"items": ids, "disabled": off, "next_cursor": next}))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -70,7 +81,7 @@ struct ArtifactRef {
     sha256: String,
 }
 
-fn artifact_id_of(text: &str) -> Result<&str, KernelError> {
+pub(super) fn artifact_id_of(text: &str) -> Result<&str, KernelError> {
     if is_id(text) {
         Ok(text)
     } else {
@@ -154,26 +165,19 @@ pub fn stage_candidate(context: &Context<'_>, params: &Value) -> Result<Value, K
             "answer": {"artifact_id": manifest.artifact_id.0, "sha256": manifest.sha256.0},
         }))
     };
-    act(context, "store.stage_candidate", params, plan, || {
-        check_switch(context, &manifest)?;
-        check_candidate(context, &name)?;
-        let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
-        Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
-    })
-}
-
-/// `store.approve_and_promote`: a version becomes live only with the receipt of the promotion gate, which the approval of a person
-/// is a part of. The gate comes with M4.4, so every call is refused here after its parameters are checked. The
-/// switch itself is tested in the store (`harness-store/tests/switch.rs`).
-pub fn approve_and_promote(_context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    let request: ArtifactRef = decode(params)?;
-    artifact_id_of(&request.artifact_id)?;
-    sha256_param(&json!({"sha256": request.sha256}))?;
-    Err(KernelError::new(
-        -32005,
-        "ERR_APPROVAL_REQUIRED",
-        "promotion needs the receipt of the promotion gate, which this build does not have (M4.4)",
-    ))
+    act(
+        Space::Normal,
+        context,
+        "store.stage_candidate",
+        params,
+        plan,
+        || {
+            check_switch(context, &manifest)?;
+            check_candidate(context, &name)?;
+            let digest = context.app.store.artifacts.stage(&folder, &manifest)?;
+            Ok(json!({"artifact_id": manifest.artifact_id.0, "sha256": digest}))
+        },
+    )
 }
 
 /// `store.rollback`: moves the live pointer back to an earlier version. The store reads no policy flag for it.
@@ -188,6 +192,7 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         // A rollback that the store would refuse is refused here, before an intent is written: the refusal is the
         // store's own, and an intent exists only for a rollback that may run. A repeat finds the stored answer first.
         let promoted = context.app.store.artifacts.check_rollback(id, &digest)?;
+        check_goes_back(context, id, &digest)?;
         // The receipt reports the live version as it was before the switch, which is the promoted one: the switch
         // refuses a live folder that differs from it (`harness-store/tests/switch.rs` pins this receipt).
         let receipt = ArtifactStore::rollback_receipt(id, &planned, &promoted, &promoted);
@@ -199,14 +204,36 @@ pub fn rollback(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
             "answer": serde_json::to_value(&receipt).map_err(|_| KernelError::internal())?,
         }))
     };
-    act(context, "store.rollback", params, plan, || {
-        let receipt = context
-            .app
-            .store
-            .artifacts
-            .rollback_planned(id, &digest, &planned)?;
-        serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
-    })
+    act(
+        Space::Reserve,
+        context,
+        "store.rollback",
+        params,
+        plan,
+        || {
+            // A call without a command has no plan.
+            check_goes_back(context, id, &digest)?;
+            let receipt = context
+                .app
+                .store
+                .artifacts
+                .rollback_planned(id, &digest, &planned)?;
+            serde_json::to_value(&receipt).map_err(|_| KernelError::internal())
+        },
+    )
+}
+
+/// Going back needs no gate, so it leads only to a version that came before the live one.
+fn check_goes_back(context: &Context<'_>, id: &str, digest: &str) -> Result<(), KernelError> {
+    let line = journal::line(&context.app.ledger, id)?;
+    if line.iter().any(|one| one.sha256 == digest) {
+        return Ok(());
+    }
+    Err(KernelError::new(
+        -32005,
+        "ERR_APPROVAL_REQUIRED",
+        "this version does not come before the live one, so only the gate brings it into use",
+    ))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -228,6 +255,52 @@ pub fn check_drift(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
     }))
 }
 
+/// The harness puts away by itself only a text that is in use, only while the owner lets such changes go through, and nothing that somebody
+/// has edited (plan H3, the gate of Ring 2A). `SOUL.md` is the owner's (see `proposed.rs`). While a change of the part is open, the part stays:
+/// without its live version the change could not end as its trial says. The owner may always.
+fn may_put_away(context: &Context<'_>, id: &str) -> Result<(), KernelError> {
+    if *context.principal == Principal::Owner {
+        return Ok(());
+    }
+    let needs_the_owner =
+        |why: &'static str| Err(KernelError::new(-32005, "ERR_APPROVAL_REQUIRED", why));
+    let (guards, artifacts) = (&context.app.guards, &context.app.store.artifacts);
+    guards.kill_switch.allows(Part::Evolution)?;
+    let Some(live) = artifacts.current(id)? else {
+        return match artifacts.organ_state(id)? {
+            // It waits for its owner, or a person has laid it there. The gate has seen nothing of it.
+            OrganState::Live => {
+                needs_the_owner("no version of this part is in use, so only the owner puts it away")
+            }
+            // Nothing is here or it is away already, and the store has its own words for that.
+            _ => Ok(()),
+        };
+    };
+    let manifest = artifacts.get_manifest(id, &live)?;
+    if manifest.kind == ArtifactKind::SoulModule {
+        return needs_the_owner("only the owner decides about SOUL.md");
+    }
+    if manifest.ring != TrustRing::Ring2a {
+        return needs_the_owner("this part runs, so only the owner puts it away");
+    }
+    guards.auto_promote.allows()?;
+    if let Some((change, status)) = proposals::open_change(&context.app.ledger, id)? {
+        let why = format!(
+            "the change {change} of this part is open ({status}), so the part stays. Wait until the change has ended, or reject the \
+             change, or put the part away as the owner"
+        );
+        return Err(KernelError::new(-32002, "ERR_CANDIDATE_OPEN", why));
+    }
+    if artifacts.check_drift(id)?.drifted {
+        return Err(StoreError::new(
+            ErrorCode::HumanDriftDetected,
+            "somebody has edited this part, so only the owner puts it away",
+        )
+        .into());
+    }
+    Ok(())
+}
+
 /// `store.archive_organ`: puts an organ away with every byte it has. What the owner pinned stays.
 pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
@@ -235,6 +308,8 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     // The archive gives the digest of the live folder's inventory, which is known before the act.
     let plan = || -> Result<Value, KernelError> {
         organs::check_free(&context.app.ledger, id)?;
+        may_put_away(context, id)?;
+        crate::left::give_up(context.app, id)?;
         let digest = context.app.store.artifacts.planned_archive_digest(id)?;
         Ok(json!({
             "kind": "archive",
@@ -243,14 +318,25 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "archived_sha256": digest},
         }))
     };
-    act(context, "store.archive_organ", params, plan, || {
-        organs::check_free(&context.app.ledger, id)?;
-        let digest = context.app.store.artifacts.archive(id)?;
-        Ok(json!({"artifact_id": id, "archived_sha256": digest}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.archive_organ",
+        params,
+        plan,
+        || {
+            organs::check_free(&context.app.ledger, id)?;
+            // A call without a command has no plan.
+            may_put_away(context, id)?;
+            crate::fault::point("kernel.put_away.after_question");
+            crate::left::give_up(context.app, id)?;
+            let digest = context.app.store.artifacts.archive(id)?;
+            Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+        },
+    )
 }
 
-/// `store.restore_organ`: restores an archived organ to its live folder (system only).
+/// `store.restore_organ`: restores an archived organ to its live folder. What the owner has turned off only the owner brings back.
 pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;
@@ -263,8 +349,73 @@ pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             "answer": {"artifact_id": id, "restored": true},
         }))
     };
-    act(context, "store.restore_organ", params, plan, || {
-        context.app.store.artifacts.restore(id)?;
-        Ok(json!({"artifact_id": id, "restored": true}))
-    })
+    act(
+        Space::Normal,
+        context,
+        "store.restore_organ",
+        params,
+        plan,
+        || {
+            context.app.store.artifacts.restore(id)?;
+            Ok(json!({"artifact_id": id, "restored": true}))
+        },
+    )
+}
+
+/// `store.disable_organ`: the owner turns a part off. It goes to the archive, and only the owner brings it back.
+pub fn disable_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: IdRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let artifacts = &context.app.store.artifacts;
+    let plan = || -> Result<Value, KernelError> {
+        organs::check_free(&context.app.ledger, id)?;
+        let digest = match artifacts.organ_state(id)? {
+            OrganState::Archived { inventory_sha256 } => inventory_sha256,
+            _ => artifacts.planned_archive_digest(id)?,
+        };
+        Ok(json!({
+            "kind": "disable",
+            "artifact_id": id,
+            "sha256": digest,
+            "answer": {"artifact_id": id, "archived_sha256": digest},
+        }))
+    };
+    act(
+        Space::Normal,
+        context,
+        "store.disable_organ",
+        params,
+        plan,
+        || {
+            organs::check_free(&context.app.ledger, id)?;
+            let digest = artifacts.disable(id)?;
+            Ok(json!({"artifact_id": id, "archived_sha256": digest}))
+        },
+    )
+}
+
+/// `store.enable_organ`: the owner turns a part on again, with the same bytes.
+pub fn enable_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: IdRef = decode(params)?;
+    let id = artifact_id_of(&request.artifact_id)?;
+    let plan = || -> Result<Value, KernelError> {
+        // A refusal comes before an intent is written (see `rollback`).
+        context.app.store.artifacts.check_enable(id)?;
+        Ok(json!({
+            "kind": "enable",
+            "artifact_id": id,
+            "answer": {"artifact_id": id, "restored": true},
+        }))
+    };
+    act(
+        Space::Normal,
+        context,
+        "store.enable_organ",
+        params,
+        plan,
+        || {
+            context.app.store.artifacts.enable(id)?;
+            Ok(json!({"artifact_id": id, "restored": true}))
+        },
+    )
 }

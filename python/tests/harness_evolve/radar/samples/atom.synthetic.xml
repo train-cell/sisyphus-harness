@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- synthetic: written by hand in the shape of an Atom release feed. It is not a copy of a real feed. -->
+<feed xmlns="http://www.w3.org/2005/Atom">
+  <title>Synthetic release feed</title>
+  <id>urn:synthetic:atom</id>
+  <updated>2026-12-20T10:00:00Z</updated>
+  <entry>
+    <title>Release 2.1.0: hooks and sandbox</title>
+    <id>urn:synthetic:atom:2.1.0</id>
+    <link rel="alternate" href="FEED_BASE/notes/2.1.0"/>
+    <updated>2026-12-20T10:00:00Z</updated>
+    <summary>New hook events for the tool loop. Νέα εργαλεία για τη μνήμη.</summary>
+  </entry>
+  <entry>
+    <title>Release 2.0.9: fixes</title>
+    <id>urn:synthetic:atom:2.0.9</id>
+    <link rel="alternate" href="FEED_BASE/notes/2.0.9"/>
+    <published>2026-12-01T08:30:00Z</published>
+    <summary>Small fixes to the plugin loader.</summary>
+  </entry>
+</feed>

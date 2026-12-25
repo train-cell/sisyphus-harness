@@ -1,9 +1,11 @@
-/** Arguments, exit codes, widths and the one result: what no kernel is needed for (plan H12). */
+/** Arguments, exit codes, widths and the one result: what can be said without a task (plan H12). */
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
+import { BRAND, KernelError } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
+import { killKernel, removeHomes } from "../../protocol/test/client/support/real-kernel.ts";
+import { kernelHome, submit } from "../../runtime/test/support/kernel-run.ts";
 import { commandIn, readArguments } from "../src/arguments.ts";
 import { COMMANDS } from "../src/commands.ts";
 import { EXIT, EXIT_MEANING, exitOfError, exitOfRun } from "../src/exit.ts";
@@ -94,17 +96,25 @@ describe("exit codes", () => {
 });
 
 it("the last run is the last one of the person, however many the clock has started since", async () => {
-  const run = (run_id: string, origin_id: string) => ({ run_id, origin_id });
-  const all = [
-    ...Array.from({ length: 600 }, (_, n) => run(`run-cron-${n}`, "cron_run")),
-    run("run-mine", "user"),
-  ];
-  type Asked = { limit: number; origin_id: string; run_id: string };
-  const call = async (method: string, asked: Asked) =>
-    method === "run.get"
-      ? all.find(({ run_id }) => run_id === asked.run_id)
-      : { runs: all.filter((one) => one.origin_id === asked.origin_id).slice(0, asked.limit) };
-  expect(await findRun({ call } as unknown as KernelClient, "last")).toBe("run-mine");
+  const at = await kernelHome();
+  try {
+    await expect(findRun(at.system, "last")).rejects.toThrow("there is no run yet");
+    const { contract } = await submit(at.system, "run-mine");
+    // More than one page of the list, and all of them younger.
+    for (let n = 0; n < 501; n += 1) {
+      const one = { ...contract, run_id: `run-cron-${n}` };
+      await at.system.call("run.submit", { contract: one, origin_id: "cron_run" });
+      await at.system.call("run.cancel", { run_id: one.run_id });
+    }
+    const { runs } = await at.system.call("run.list", { limit: 500 });
+    expect(runs.map(({ run_id }) => run_id)).not.toContain("run-mine");
+    expect(await findRun(at.system, "last")).toBe("run-mine");
+  } finally {
+    at.system.close();
+    at.owner.close();
+    await killKernel(at.kernel);
+    await removeHomes();
+  }
 });
 
 describe("the look", () => {

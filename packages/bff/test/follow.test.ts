@@ -202,7 +202,19 @@ describe("a reader that is too slow", () => {
   it("gets a reset instead of everything that it has missed, and then nothing is missing", async () => {
     const worker = await lab.run("run-slow");
     await worker.says("α");
-    const line = new KernelLine(lab.ports.openKernel);
+    const gathered = Promise.withResolvers<void>();
+    const line = new KernelLine(async () => {
+      const client = await lab.ports.openKernel();
+      const real = client.follow.bind(client);
+      client.follow = async function* (...given) {
+        for await (const event of real(...given)) {
+          yield event;
+          // Whoever asks for the next one has put this one away.
+          if (event.run_seq === 201) gathered.resolve();
+        }
+      };
+      return client;
+    });
     const end = new AbortController();
     const messages = follow({
       line,
@@ -212,8 +224,9 @@ describe("a reader that is too slow", () => {
       limits: { events: 10, bytes: 1 << 20 },
     });
     expect(seqsIn(await until(messages, isType("live")))).toEqual([1]);
-    // Nobody reads meanwhile, so far more than ten of them have come long before the last one is written.
     await worker.says(...count(200));
+    // Nobody reads meanwhile. The kernel sends them some at a time, so a reader that began now could still keep up.
+    await gathered.promise;
     const seen = await until(messages, isType("reset"));
     const reset = seen.at(-1);
     expect(reset).toMatchObject({ why: "overflow", run: { run_id: "run-slow" } });

@@ -1,68 +1,18 @@
-/** Which exercises a model gets, when it gets no more of them, what they can cost at most, and what follows for its profile. */
-import { readFileSync } from "node:fs";
-import { join } from "node:path";
-import type { AbilityRules } from "@harness/protocol";
+/** The careful end of a result, what a measurement can cost at most, and what follows from it for the profile of a model. */
 import { describe, expect, it } from "vitest";
 import {
-  type ExamFamily,
-  isStillOpen,
+  type AbilityFamily,
+  type AbilityResult,
   lowerBound,
   type ModelFacts,
-  mayGoLarge,
   mostCost,
   mostReserved,
   otherFormats,
   proposedProfile,
-  resultOf,
-  type Step,
-  stepsOf,
 } from "../../src/index.ts";
 
-const RULES = JSON.parse(
-  readFileSync(join(import.meta.dirname, "../../../../policy/ability.json"), "utf8"),
-) as AbilityRules;
-const family = (name: ExamFamily["name"]) => ({ name, time_limit_s: 300, token_limit: 100_000 });
-const FAMILIES = (
-  ["tool_calls", "large_change", "exact_edit", "small_change", "no_solution"] as const
-).map(family);
-const right = (count: number, failed = 0) => [
-  ...Array<boolean>(count).fill(true),
-  ...Array<boolean>(failed).fill(false),
-];
-
-describe("the exercises of a measurement", () => {
-  const steps = stepsOf(FAMILIES, RULES);
-
-  it("begin with what decides, and end with the expensive ones", () => {
-    expect(steps.map(({ family: { name }, attempts }) => `${name} ${attempts}`)).toEqual([
-      "small_change 12",
-      "no_solution 12",
-      "tool_calls 5",
-      "exact_edit 5",
-      "large_change 12",
-    ]);
-  });
-
-  it("end as soon as a right cannot be reached any more, and never earlier", () => {
-    const [deciding, , telling] = steps as [Step, Step, Step];
-    expect(isStillOpen(deciding, [], RULES)).toBe(true);
-    expect(isStillOpen(deciding, right(3, 2), RULES)).toBe(true);
-    expect(isStillOpen(deciding, right(3, 3), RULES)).toBe(false);
-    expect(isStillOpen(deciding, right(9, 2), RULES)).toBe(true);
-    expect(isStillOpen(deciding, right(10, 2), RULES)).toBe(false);
-    // What only says something is asked to its end.
-    expect(isStillOpen(telling, right(0, 4), RULES)).toBe(true);
-    expect(isStillOpen(telling, right(0, 5), RULES)).toBe(false);
-  });
-
-  it("have large ones only for a model that passed the small ones", () => {
-    const small = resultOf("small_change", right(10, 2));
-    const none = resultOf("no_solution", right(12));
-    expect(mayGoLarge([small, none], RULES)).toBe(true);
-    expect(mayGoLarge([small], RULES)).toBe(false);
-    expect(mayGoLarge([small, resultOf("no_solution", right(9, 3))], RULES)).toBe(false);
-    expect(mayGoLarge([small, resultOf("no_solution", right(11))], RULES)).toBe(false);
-  });
+const resultOf = (task_family: AbilityFamily, passed: number, attempts: number): AbilityResult => ({
+  ...{ task_family, passed, attempts, lower_bound: lowerBound(passed, attempts) },
 });
 
 describe("the careful end of the range", () => {
@@ -122,14 +72,9 @@ describe("the proposed profile", () => {
   const now = "2026-12-23T10:00:00.000Z";
 
   it("is the careful one, and unverified, when the exercises give no reason for another", () => {
-    const good = resultOf("exact_edit", right(5));
+    const good = resultOf("exact_edit", 5, 5);
     expect(otherFormats("anchored", good)).toEqual([]);
-    const profile = proposedProfile(
-      facts,
-      [good, resultOf("parallel_tools", right(1, 4))],
-      [],
-      now,
-    );
+    const profile = proposedProfile(facts, [good, resultOf("parallel_tools", 1, 5)], [], now);
     expect(profile).toMatchObject({
       status: "unverified",
       model_id: "a-model",
@@ -140,7 +85,7 @@ describe("the proposed profile", () => {
   });
 
   it("takes another edit format only when it was right every time", () => {
-    const bad = resultOf("exact_edit", right(3, 2));
+    const bad = resultOf("exact_edit", 3, 5);
     expect(otherFormats("anchored", bad)).toEqual(["replace", "patch"]);
     const trial = (format: "replace" | "patch", passed: number) => ({
       format,
@@ -155,7 +100,7 @@ describe("the proposed profile", () => {
   });
 
   it("lets a model work with one tool after the other when it never made two calls together", () => {
-    const never = resultOf("parallel_tools", right(0, 5));
+    const never = resultOf("parallel_tools", 0, 5);
     expect(proposedProfile(facts, [never], [], now).settings.parallelism).toBe(1);
   });
 });

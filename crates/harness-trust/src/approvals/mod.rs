@@ -14,7 +14,7 @@ mod seal;
 mod store;
 
 pub use action::{Action, Answers, Bound, Decider, Pending, Question, Review, Sealed};
-pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices};
+pub use devices::{Device, DeviceStore, DeviceToken, Devices, Invitation, MemoryDevices, PROGRAM};
 pub use seal::ApprovalKey;
 pub use store::{ApprovalStore, Effect, MemoryApprovals, Rows};
 
@@ -101,6 +101,16 @@ impl Approvals {
     /// The mark of a device that acts for the owner. Only the owner may ask for it, over a connection of the owner.
     pub(super) fn mark(&self, device: &Device) -> Result<String> {
         self.key.mark(device)
+    }
+
+    /// The mark of the owner's yes to a change of the harness. Only for a yes that came over a connection of the owner.
+    pub fn mark_change(&self, yes: &Value) -> Result<String> {
+        self.key.mark_change(yes)
+    }
+
+    /// True when this program has marked exactly this yes. One that somebody wrote into the ledger is none.
+    pub fn is_marked_change(&self, yes: &Value, mark: &str) -> Result<bool> {
+        self.key.is_marked_change(yes, mark)
     }
 
     /// Whether this device may answer this question of the owner now: it was in the list when the question was asked, and it still

@@ -23,6 +23,8 @@ struct AwayAsk {
     max_tokens: Option<i64>,
     #[serde(default)]
     max_cost_usd: Option<f64>,
+    #[serde(default)]
+    reason: Option<String>,
 }
 
 fn shown(status: &Status) -> Value {
@@ -33,6 +35,7 @@ fn shown(status: &Status) -> Value {
         "may_run": status.may_run,
         "max_tokens": status.limit.max_tokens,
         "max_cost_usd": status.limit.max_cost_usd,
+        "reason": status.reason,
         "keeps_awake": status.keeps_awake,
         "ended": status.ended,
     })
@@ -52,7 +55,9 @@ pub fn away_mode_set(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     let ask: AwayAsk = decode(params)?;
     let method = "kernel.away_mode_set";
     let Some(until) = ask.until_utc.as_deref() else {
-        if !ask.may_run.is_empty() || ask.max_tokens.is_some() || ask.max_cost_usd.is_some() {
+        let has_more =
+            ask.max_tokens.is_some() || ask.max_cost_usd.is_some() || ask.reason.is_some();
+        if has_more || !ask.may_run.is_empty() {
             return Err(wrong("/until_utc", "an end has no other members"));
         }
         return at_once(context, method, params, || Ok(shown(&guards.away.end())));
@@ -73,6 +78,7 @@ pub fn away_mode_set(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             max_tokens: ask.max_tokens,
             max_cost_usd: ask.max_cost_usd,
         },
+        reason: ask.reason,
     };
     let place = budget::place(&app.ledger)?;
     write(context, method, params, |ledger, _, _: AwayAsk| {

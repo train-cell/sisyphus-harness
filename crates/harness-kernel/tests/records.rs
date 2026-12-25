@@ -5,7 +5,7 @@
 
 mod common;
 
-use common::{Client, Home, start};
+use common::{Client, Home, now, start};
 use serde_json::json;
 
 fn session(home: &Home) -> Client {
@@ -42,6 +42,8 @@ fn every_ledger_method_is_for_the_system_only() {
         "ledger.query_gaps",
         "ledger.write_span",
         "ledger.query_trace",
+        "ledger.list_traces",
+        "ledger.session_turns",
         "ledger.save_turn_snapshot",
         "ledger.get_turn_snapshots",
         "ledger.fork_session",
@@ -261,6 +263,7 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
     let mut system = Client::connect(&home.socket());
     system.handshake(Some(&home.token("system.token")));
     let digest = "ab".repeat(32);
+    let before = now();
     let registered = system.call(
         "arena.register_experiment",
         json!({"experiment_id": "exp-1", "hypothesis": "ο βοηθός απαντά σωστά", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null}),
@@ -270,9 +273,16 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
         json!("exp-1"),
         "registered: {registered}"
     );
+    let stamp = registered["result"]["registered_utc"]
+        .as_str()
+        .expect("a time");
+    assert!(
+        (before.as_str()..=now().as_str()).contains(&stamp),
+        "the time is that of the kernel: {registered}"
+    );
     let started = system.call(
         "arena.record_run",
-        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": "2026-12-23T10:01:00.000Z", "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
+        json!({"arena_run_id": "arun-1", "experiment_id": "exp-1", "purpose": "candidate", "arm": "candidate", "model_id": "model-a", "suite_id": "suite-1", "suite_sha256": digest, "started_utc": now(), "settings": {"temperature": 0}, "cache_state": "unknown", "attempts": []}),
     );
     assert_eq!(
         started["result"]["arena_run_id"],
@@ -305,6 +315,20 @@ fn an_arena_experiment_is_registered_run_and_reported_through_the_ledger() {
         report["result"]["counts"].is_array(),
         "the report counts outcomes: {report}"
     );
+    let told = json!({"tokens": {"median": 1200, "interval": [1100, 1300]}});
+    let end = json!({"arena_run_id": "arun-1", "finished_utc": now(), "journal_sha256": digest, "report": told});
+    let ended = system.call("arena.finish_run", end);
+    assert!(ended.get("result").is_some(), "ended: {ended}");
+    let runs = owner.call("arena.list_runs", json!({}));
+    let row = &runs["result"]["items"][0];
+    assert_eq!(row["arena_run_id"], json!("arun-1"), "{runs}");
+    assert_eq!((&row["attempts"], &row["solved"]), (&json!(2), &json!(1)));
+    assert_eq!(runs["result"]["next_cursor"], json!(null));
+    let one = owner.call("arena.get_run", json!({"arena_run_id": "arun-1"}));
+    assert_eq!(&one["result"]["run"], row);
+    assert_eq!(one["result"]["report"], told);
+    let nobody = owner.call("arena.get_run", json!({"arena_run_id": "arun-9"}));
+    assert_eq!(nobody["error"]["data"]["code"], json!("ERR_NOT_FOUND"));
     let typo = system.call(
         "arena.register_experiment",
         json!({"experiment_id": "exp-2", "hypothesis": "x", "primary_outcome": "pass", "margin": 0.05, "max_attempts": 3, "stopping_rule": "fixed", "scorer_sha256": digest, "registered_utc": "2026-12-23T10:00:00.000Z", "verdict": null, "marjin": 1}),

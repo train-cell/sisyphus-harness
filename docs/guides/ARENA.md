@@ -151,10 +151,15 @@ missing, or that the system refuses to run, is the fault of the arms file: `cras
 When the machine gives up after the arm has started, the attempt is kept as `crashed` and
 `interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
 itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
-or filled the disk (`ERR_DISK_LOW`) does not run again. It filled the disk when more than 256 MiB
+or filled the disk (`ERR_DISK_LOW`) does not run again. Then `ps` cannot start either, so the runner
+asks the system itself who belongs to the arm, makes all of them stand still, and stops them. It filled the disk when more than 256 MiB
 lie in its own folders or become free with its end (files that it removed while they were open). A
 disk that is full for another reason is not its doing. The same rule tells whether judged code
 filled the disk of the grader (`ERR_JUDGED_DISK`).
+
+**A stop between two attempts.** Whoever starts a run from Python can hand in `stops`. It is asked before every attempt, and a reason
+ends the run there with `ERR_RUN_STOPPED`. The run stays open, and the same call goes on later. The trials of changes use this for the
+kill switch and for the end of their time (`docs/guides/PROMOTION.md`).
 
 **When the grader could not run** (`ERR_GRADER`), the attempt has no verdict. It counts as
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
@@ -179,8 +184,8 @@ Two warnings stand under `warnings` in the report, and the command prints them t
 | `ERR_ISOLATION_NONE` | these attempts were judged without a wall, so judged code could read the right values |
 | `ERR_ISOLATION_DIFFERS` | the attempts of the run were not all judged behind the same wall |
 
-The report stays valid, because the numbers are what was measured. A promotion (M4) must refuse such
-a run; each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
+The report stays valid, because the numbers are what was measured. The gate of a change refuses a
+run without a wall (`REJECT_NO_WALL`); each attempt in `arena-runs.json` names its wall (`ArenaAttempt.isolation`).
 
 ### Limits
 
@@ -333,7 +338,8 @@ models are played, so they say how the harness behaves and nothing about a model
 
 ## What an arm can still do
 
-An attempt folder is not a sandbox. A program runs as you, and until the sandbox of M1.2:
+An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run (M1.2),
+but the arena starts no arm in it. So an arm is not held back by the arena:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,
   and list processes and open files. The runner keeps the paths out of its own command line and that
@@ -384,9 +390,11 @@ Not watched, so an arm that changes one of these can still change a verdict unno
   its own code;
 - what happens before the first line of a run: the runner trusts what it finds then.
 
-The sandbox of M1.2 ends all of these, because an arm can then write only into its own folder.
+A sandbox around the arm would end all of these, because it could then write only into its own folder. The arena has none yet.
 
-Not checked: the `ours` command, how the prompt reaches it and the `--all-off` flag are assumptions
-until the product exists, and its receipt has no final text, so it cannot be graded on tasks that
-ask for an answer: that is our gap and stays an incident. No live run of a foreign program was made.
+Not usable yet: the adapters `ours` and `ours-all-off`. They were written before the product. The command of `ours` is right, but
+`run --json` prints the receipt with more members beside it (`answer`), and the adapter reads a bare receipt and refuses the rest. `run`
+has no option `--all-off`. The adapter also takes no final text from the output, so it could not be graded on tasks that
+ask for an answer: that is our gap and stays an incident. The experiments start the product through the adapter
+`generic` (`python/harness_experiments/run.py`). No live run of a foreign program was made.
 The runner was tested on macOS; the Linux parts were not run.

@@ -140,6 +140,33 @@ export interface ArenaResultRequest {
   readonly arena_run_id: string;
   readonly result: C["ArenaAttempt"];
 }
+/** The end of a run that was recorded when it began. */
+export interface EndOfRun {
+  readonly arena_run_id: string;
+  readonly finished_utc: string;
+  /** The digest of its journal, from which everything else can be worked out again. */
+  readonly journal_sha256: string;
+  readonly report?: JsonValue;
+}
+export type Split = "private_validation" | "sealed_confirmation";
+export interface LookRequest {
+  readonly candidate_id: string;
+  readonly experiment_id: string;
+  readonly split: Split;
+  /** The batch of tasks that nobody has seen. */
+  readonly suite_sha256: string;
+}
+export interface Look {
+  readonly experiment_id: string;
+  readonly split: Split;
+  readonly candidate_sha256: string;
+  readonly suite_sha256: string;
+}
+export interface ProfileProof {
+  readonly profile_id: string;
+  /** The change that holds exactly this profile, and that the gate has accepted. */
+  readonly candidate_id: string;
+}
 export interface ExperimentRef {
   readonly experiment_id: string;
 }
@@ -154,6 +181,28 @@ export interface IdeaMove {
   readonly to: IdeaState;
   readonly reason?: string | null;
   readonly expected?: string | null;
+}
+
+/** A run of the arena in a list, with how many of its attempts solved their task. */
+export interface ArenaRunRow {
+  readonly arena_run_id: string;
+  readonly experiment_id: string | null;
+  /** The change that it was the trial of, and the word of that trial. */
+  readonly candidate_id: string | null;
+  readonly verdict: string | null;
+  readonly purpose: string;
+  readonly arm: string;
+  readonly model_id: string;
+  readonly suite_id: string;
+  readonly started_utc: string;
+  readonly finished_utc: string | null;
+  readonly attempts: number;
+  readonly solved: number;
+}
+/** The report is null before the run has ended. */
+export interface ArenaRunReport {
+  readonly run: ArenaRunRow;
+  readonly report: JsonValue;
 }
 
 export interface RecordMethods {
@@ -171,19 +220,46 @@ export interface RecordMethods {
   "profiles.list": { params: Listing; result: Page<C["ModelProfile"]> };
   "profiles.get": { params: ProfileRef; result: C["ModelProfile"] };
   "profiles.stage": { params: ProfileStage; result: C["ModelProfile"] };
+  "profiles.verify": { params: ProfileProof; result: C["ModelProfile"] };
   "arena.register_experiment": {
     params: C["ExperimentRegistration"];
     result: C["ExperimentRegistration"];
   };
   "arena.record_run": { params: C["ArenaRun"]; result: C["ArenaRun"] };
   "arena.record_result": { params: ArenaResultRequest; result: C["ArenaAttempt"] };
+  "arena.finish_run": { params: EndOfRun; result: EndOfRun };
+  "arena.look": { params: LookRequest; result: Look };
   "arena.report": { params: ExperimentRef; result: ArmCounts };
+  /** The newest first. */
+  "arena.list_runs": { params: Listing; result: Page<ArenaRunRow> };
+  "arena.get_run": { params: { arena_run_id: string }; result: ArenaRunReport };
   "ideas.list": { params: Listing; result: Page<C["IdeaCard"]> };
   "ideas.add": { params: IdeaAdd; result: C["IdeaCard"] };
   "ideas.resolve": { params: IdeaMove; result: C["IdeaCard"] };
 }
 
+const arenaRunRow = object<ArenaRunRow>({
+  arena_run_id: str,
+  experiment_id: nullable(str),
+  candidate_id: nullable(str),
+  verdict: nullable(str),
+  purpose: str,
+  arm: str,
+  model_id: str,
+  suite_id: str,
+  started_utc: str,
+  finished_utc: nullable(str),
+  attempts: int,
+  solved: int,
+});
 const ideaState = oneOf<IdeaState>(...IDEA_STATES);
+const split = oneOf<Split>("private_validation", "sealed_confirmation");
+const endOfRun = object<EndOfRun>({
+  arena_run_id: str,
+  finished_utc: str,
+  journal_sha256: str,
+  report: optional(anyJson),
+});
 
 export const recordSpecs: Specs<RecordMethods> = {
   "cron.list": {
@@ -349,6 +425,14 @@ export const recordSpecs: Specs<RecordMethods> = {
     }),
     result: contract("ModelProfile"),
   },
+  "profiles.verify": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ProfileProof", result: "ModelProfile" },
+    params: object<ProfileProof>({ profile_id: str, candidate_id: str }),
+    result: contract("ModelProfile"),
+  },
   "arena.register_experiment": {
     principals: SYSTEM,
     writes: true,
@@ -373,6 +457,32 @@ export const recordSpecs: Specs<RecordMethods> = {
     params: object<ArenaResultRequest>({ arena_run_id: str, result: contract("ArenaAttempt") }),
     result: contract("ArenaAttempt"),
   },
+  "arena.finish_run": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "EndOfRun", result: "EndOfRun" },
+    params: endOfRun,
+    result: endOfRun,
+  },
+  "arena.look": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "LookRequest", result: "Look" },
+    params: object<LookRequest>({
+      candidate_id: str,
+      experiment_id: str,
+      split,
+      suite_sha256: str,
+    }),
+    result: object<Look>({
+      experiment_id: str,
+      split,
+      candidate_sha256: str,
+      suite_sha256: str,
+    }),
+  },
   "arena.report": {
     principals: OWNER_SYSTEM,
     writes: false,
@@ -382,6 +492,22 @@ export const recordSpecs: Specs<RecordMethods> = {
     result: object<ArmCounts>({
       counts: list(object<ArmOutcomeCount>({ arm: str, outcome: str, count: int })),
     }),
+  },
+  "arena.list_runs": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "Listing", result: "ArenaRunPage" },
+    params: listing,
+    result: page(arenaRunRow),
+  },
+  "arena.get_run": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ArenaRunRef", result: "ArenaRunReport" },
+    params: object<{ arena_run_id: string }>({ arena_run_id: str }),
+    result: object<ArenaRunReport>({ run: arenaRunRow, report: anyJson }),
   },
   "ideas.list": {
     principals: OWNER_SYSTEM,

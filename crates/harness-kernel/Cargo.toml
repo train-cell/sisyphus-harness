@@ -12,6 +12,10 @@ authors.workspace = true
 name = "harness-kernel"
 path = "src/main.rs"
 
+[[bin]]
+name = "word-probe"
+path = "src/bin/word-probe.rs"
+
 [dependencies]
 base64.workspace = true
 clap.workspace = true

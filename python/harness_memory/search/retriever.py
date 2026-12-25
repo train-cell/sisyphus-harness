@@ -182,11 +182,13 @@ class Retriever:
                 )
                 for hit in worded
             ]
-            for hit in self._among(project, query, list(near)):
+            alike = self._among(project, query, list(near))
+            passages = self._passages([near[hit["note_id"]] for hit in alike])
+            for hit, passage in zip(alike, passages, strict=True):
                 # The kernel was asked about this note by its ID, so its score says nothing about
                 # the words.
                 hit["score"] |= {"lexical": 0.0, "exact_terms": 0.0}
-                hit["passage"] = self._passage(near[hit["note_id"]]) or hit["title"]
+                hit["passage"] = passage or hit["passage"]
                 candidates.append(_Candidate(hit, 0.0, "", near[hit["note_id"]]))
             return [candidate.hit for candidate in candidates]
 
@@ -200,10 +202,17 @@ class Retriever:
             return []
         return self._vault.index.search(project, query, limit=100, among=note_ids)
 
-    def _passage(self, near: Near) -> str:
-        """The piece that is like the question."""
-        found = self._vault.text(near.note_id)
-        return found.body[near.start : near.stop].strip()[:PASSAGE_LETTERS] if found else ""
+    def _passages(self, places: list[Near]) -> list[str]:
+        """The piece of each note that is like the question. It is empty when a stored secret stands
+        in the note: a piece can begin or end in the middle of it, and nobody could hide the rest
+        any more. The kernel hides secrets before it cuts, so its passage stays then."""
+        found = [self._vault.text(near.note_id) for near in places]
+        bodies = [note.body if note else "" for note in found]
+        closed = self._vault.index.with_secrets(bodies)
+        return [
+            "" if at in closed else body[near.start : near.stop].strip()[:PASSAGE_LETTERS]
+            for at, (near, body) in enumerate(zip(places, bodies, strict=True))
+        ]
 
     # Step 3: a closer look at a few
 
@@ -221,11 +230,13 @@ class Retriever:
         best = {hit["note_id"] for hit in answer.hits[: self.limits.read]}
         few = [candidate for candidate in candidates if candidate.hit["note_id"] in best]
         pieces: list[tuple[_Candidate, str]] = []
+        bodies: dict[str, str] = {}
         with self._vault.fresh():
             for candidate in few:
                 found = self._vault.text(candidate.hit["note_id"])
                 if found is None:
                     continue
+                bodies[candidate.hit["note_id"]] = found.body
                 near = candidate.near
                 is_same = near is not None and near.source_sha256 == found.source_sha256
                 text = found.body[near.start : near.stop] if near and is_same else found.body
@@ -237,13 +248,15 @@ class Retriever:
         except MemoryFailure as failure:
             answer.remarks.append(f"The best notes were not read again: {failure.message}.")
             return
+        names = list(bodies)
+        closed = {names[at] for at in self._vault.index.with_secrets(list(bodies.values()))}
         for candidate in few:
             candidate.how = 0.0
         for (candidate, text), vector in zip(pieces, vectors, strict=True):
             how = likeness(asked, vector)
             if how > candidate.how:
                 candidate.how = how
-                if not candidate.said:
+                if not candidate.said and candidate.hit["note_id"] not in closed:
                     candidate.hit["passage"] = text[:PASSAGE_LETTERS]
         still = self.still_there(project, sorted(best))
         _rank(answer, [one for one in few if one.hit["note_id"] in still], "deep", limit)

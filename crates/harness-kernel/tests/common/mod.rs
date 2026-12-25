@@ -11,17 +11,24 @@
 
 pub mod ability;
 pub mod below;
+pub mod candidates;
 pub mod client;
 pub mod code;
+pub mod desk;
 pub mod devices;
+pub mod evolving;
 pub mod fake;
 pub mod in_process;
+pub mod installed;
 pub mod kills;
 pub mod loss;
 pub mod machine;
+pub mod models;
+pub mod parts;
 pub mod provider;
 pub mod review;
 pub mod sandbox;
+pub mod seen;
 pub mod work;
 
 use serde_json::Value;
@@ -88,6 +95,10 @@ pub struct Kernel {
 impl Kernel {
     /// Stops the kernel with SIGTERM and waits for its exit. Returns the exit code.
     pub fn stop(&mut self) -> Option<i32> {
+        // The number of a program that has ended can belong to another one.
+        if let Ok(Some(status)) = self.child.try_wait() {
+            return status.code();
+        }
         let pid = i32::try_from(self.child.id()).expect("a process id fits in i32");
         nix::sys::signal::kill(
             nix::unistd::Pid::from_raw(pid),
@@ -188,7 +199,18 @@ pub fn wait_for_socket(path: &Path) {
     }
 }
 
+/// Only this user may read or write the file.
+pub fn owner_only(path: &Path) {
+    std::fs::set_permissions(path, std::fs::Permissions::from_mode(0o600)).expect("the mode");
+}
+
 /// The mode bits of a path, without the file type.
+/// The time of this computer, as the ledger writes it.
+pub fn now() -> String {
+    use harness_ledger::{Clock, SystemClock, clock::utc_text};
+    utc_text(SystemClock.now_ms())
+}
+
 pub fn mode_of(path: &Path) -> u32 {
     std::fs::metadata(path)
         .expect("the path exists")

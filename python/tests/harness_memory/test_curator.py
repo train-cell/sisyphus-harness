@@ -4,6 +4,7 @@ brought back. The clock of these tests is moved by the test."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -14,38 +15,31 @@ from harness_memory.curator import Catalog, Curator, Review, Sources
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
-from tests.harness_memory.memory_support import Lab
+from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_memory.skill_support import made_skill, promoted, words_in
 
 START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
 
 
-class Switched:
-    """The system client of a harness whose owner has turned automatic changes on. The real switch
-    needs a sealed Ring 0, which no test makes. Everything else goes to the real kernel."""
+@pytest.fixture
+def lab() -> Iterator[Lab]:
+    """The owner of this kernel can turn automatic changes on."""
+    yield from a_lab(sealed=True)
 
-    def __init__(self, lab: Lab, *, jobs: list[Json] | None = None, is_on: bool = True) -> None:
-        self._system = lab.system
-        self._is_on = is_on
-        self._jobs = jobs
 
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
-        if method == "guards.killswitch_status" and self._is_on:
-            return {"autopromote": {"may_promote": True}}
-        if method == "cron.list" and self._jobs is not None:
-            return {"items": self._jobs, "next_cursor": None}
-        return self._system.call(method, params, deadline_ms=deadline_ms)
+def _use(skill: str, tokens: int) -> Json:
+    return {"part_id": skill, "tokens": tokens}
 
 
 class Bench:
     """A curator over the skills of one folder and of the store."""
 
-    def __init__(self, lab: Lab, defaults: Path, **options: Any) -> None:
+    def __init__(self, lab: Lab, defaults: Path, *, is_on: bool = True) -> None:
         self.lab = lab
-        self.system = Switched(lab, **options)
-        self.sources = Sources(lab.home, defaults, self.system)
-        self.curator = Curator(self.sources, self.system, lab.owner)
+        lab.automatic(is_on)
+        self.sources = Sources(lab.home, defaults, lab.system)
+        self.curator = Curator(self.sources, lab.system, lab.owner)
 
     def after(self, days: float) -> Review:
         return self.curator.review(START + days * DAY)
@@ -57,7 +51,7 @@ class Bench:
         return Catalog(self.sources.read(), self.curator.accounts(), self.curator.put_away())
 
     def used(self, *skills: str, origin: str = "user", **more: Any) -> None:
-        organs: Json = {"used": {skill: 100 for skill in skills}, **more}
+        organs: Json = {"used": [_use(skill, 100) for skill in skills], **more}
         self.happened("task_done", organs, origin)
 
     def happened(self, kind: str, organs: Json, origin: str = "user") -> None:
@@ -91,7 +85,7 @@ def test_the_account_has_use_errors_and_cost_of_real_work_only(lab: Lab, tmp_pat
     made_skill(tmp_path, "two", "Writes invoices.", "Read the numbers.")
     bench = Bench(lab, tmp_path)
     bench.used("skill.one", "skill.two")
-    bench.happened("task_fail", {"used": {"skill.one": 301}})
+    bench.happened("task_fail", {"used": [_use("skill.one", 301)]})
     bench.happened("user_correction", {"wrong": ["skill.one"], "missed": ["skill.two"]})
     for origin in ("eval_run", "evolve_trial", "growth_trial", "curator_job", "replay", "test"):
         bench.used("skill.one", origin=origin)
@@ -216,7 +210,7 @@ def test_what_is_pinned_is_left_alone(lab: Lab, tmp_path: Path) -> None:
         bench.curator.archive("skill.two", START)
     assert caught.value.code == "ERR_SKILL_PINNED"
     with pytest.raises(KernelError) as by_kernel:
-        lab.system.call("store.archive_organ", {"artifact_id": "skill.two"})
+        lab.owner.call("store.archive_organ", {"artifact_id": "skill.two"})
     assert by_kernel.value.code == "ERR_CONTRACT_RULE"
     bench.curator.pin("skill.one", False, START)
     assert steps(bench.after(400)) == [("skill.one", "active", "stale")]
@@ -226,13 +220,24 @@ def test_what_is_pinned_is_left_alone(lab: Lab, tmp_path: Path) -> None:
         bench.curator.pin("skill.none", True, START)
 
 
-def job(lab: Lab, does: Json | str, *, enabled: bool = True) -> Json:
+def job(lab: Lab, does: Json | str) -> str:
+    """A job of the clock in the real kernel, once a year. It gives its number."""
     text = does if isinstance(does, str) else json.dumps(does, ensure_ascii=False)
     params: Json = {
         "project_id": "cron", "retention_class": "permanent", "data_hex": text.encode().hex(),
     }  # fmt: skip
     blob = lab.system.call("store.put_blob", params)
-    return {"enabled": enabled, "blueprint_sha256": blob["sha256"]}
+    made = lab.owner.call(
+        "cron.register",
+        {
+            "name": f"δουλειά {blob['sha256'][:12]}",
+            "trigger": {"kind": "cron_expression", "expression": "0 9 24 12 *"},
+            "timezone": "UTC", "origin_kind": "human", "blueprint_sha256": blob["sha256"],
+            "missed_run_policy": "skip", "permissions": [],
+            "next_run_utc": "2099-12-24T09:00:00.000Z",
+        },
+    )  # fmt: skip
+    return str(made["job_id"])
 
 
 def test_what_a_job_needs_is_left_alone_even_when_it_runs_once_a_year(
@@ -240,13 +245,12 @@ def test_what_a_job_needs_is_left_alone_even_when_it_runs_once_a_year(
 ) -> None:
     for name in ("by-goal", "by_name", "by-id", "by-run", "of-a-job-that-is-off", "free"):
         made_skill(tmp_path, name)
-    jobs = [
-        job(lab, {"goal": "Κάθε χρόνο: τρέξε /BY-GOAL για το έργο" + " μακρύ" * 9000}),
-        job(lab, {"goal": "x", "skills": ["By-Name", "skill.by-id", 7]}),
-        job(lab, {"goal": "use of-a-job-that-is-off"}, enabled=False),
-        job(lab, {"text": "a reminder"}),
-    ]
-    bench = Bench(lab, tmp_path, jobs=jobs)
+    job(lab, {"goal": "Κάθε χρόνο: τρέξε /BY-GOAL για το έργο" + " μακρύ" * 9000})
+    job(lab, {"goal": "x", "skills": ["By-Name", "skill.by-id", 7]})
+    off = job(lab, {"goal": "use of-a-job-that-is-off"})
+    lab.owner.call("cron.pause", {"job_id": off})
+    job(lab, {"text": "a reminder"})
+    bench = Bench(lab, tmp_path)
     bench.used("skill.by-run", origin="cron_run")
     bench.after(0)
     assert steps(bench.after(20)) == [
@@ -270,16 +274,18 @@ def test_a_job_that_runs_seldom_keeps_what_it_used_and_what_its_goal_calls_for(
         job(lab, {"goal": "Once a year: skill.release_v2, please"}),
         job(lab, {"goal": "/nobody-knows-this"}),
     ]
-    bench = Bench(lab, tmp_path, jobs=jobs)
+    bench = Bench(lab, tmp_path)
     bench.used("skill.mender", origin="cron_run")
     seen = [step for day in (0, 20, 40, 58, 80, 300) for step in steps(bench.after(day))]
     assert seen == [("skill.free", "active", "stale"), ("skill.free", "stale", "archived")]
     # A job may be described without a goal, and what jobs used counts all the same.
-    bare = Bench(lab, tmp_path, jobs=[job(lab, {"steps": ["1", "2"]})])
-    assert "skill.mender" not in {skill for skill, _, _ in steps(bare.after(301))}
+    for one in jobs:
+        lab.owner.call("cron.pause", {"job_id": one})
+    bare = job(lab, {"steps": ["1", "2"]})
+    assert "skill.mender" not in {skill for skill, _, _ in steps(bench.after(301))}
     # A job that was switched off needs nothing any more.
-    off = Bench(lab, tmp_path, jobs=[{**one, "enabled": False} for one in jobs])
-    assert ("skill.mender", "active", "stale") in steps(off.after(301))
+    lab.owner.call("cron.pause", {"job_id": bare})
+    assert ("skill.mender", "active", "stale") in steps(bench.after(301))
 
 
 def test_a_skill_that_somebody_missed_is_not_put_away(lab: Lab, tmp_path: Path) -> None:
@@ -300,9 +306,8 @@ def test_nothing_is_put_away_while_a_job_cannot_be_read(
     lab: Lab, tmp_path: Path, broken: str
 ) -> None:
     made_skill(tmp_path, "one")
-    bench = Bench(lab, tmp_path, jobs=[job(lab, broken)])
-    if broken == "[1]":
-        bench = Bench(lab, tmp_path, jobs=[{"enabled": True, "blueprint_sha256": "ab" * 32}])
+    job(lab, broken)
+    bench = Bench(lab, tmp_path)
     bench.after(0)
     bench.after(14)
     review = bench.after(30)
@@ -329,7 +334,7 @@ def test_a_skill_of_the_store_comes_back_with_every_byte(lab: Lab, tmp_path: Pat
     before = everything_in(live.parent)
     bench.curator.archive("skill.one", START + 15 * DAY)
     assert not live.exists()
-    assert bench.curator.put_away() == ["skill.one"]
+    assert bench.curator.put_away() == {"skill.one": "archived"}
     with pytest.raises(MemoryFailure) as caught:
         bench.catalog().find("skill.one")
     assert caught.value.code == "ERR_SKILL_AWAY"
@@ -397,7 +402,7 @@ def test_only_a_person_pins_and_puts_away_and_a_wrong_name_changes_nothing(
 ) -> None:
     made_skill(tmp_path, "one")
     bench = Bench(lab, tmp_path)
-    alone = Curator(bench.sources, bench.system)
+    alone = Curator(bench.sources, lab.system)
     for alone_act in (partial(alone.pin, pinned=True), alone.archive, alone.restore):
         with pytest.raises(MemoryFailure) as caught:
             alone_act("skill.one", now=START)
@@ -423,6 +428,25 @@ def test_the_store_is_believed_when_the_account_is_behind(lab: Lab, tmp_path: Pa
     assert bench.catalog().find("one").id == "skill.one"
     assert bench.after(40).accounts[0].state == "active"
     assert bench.state("skill.one") == "active"
+
+
+def test_what_the_owner_turned_off_is_off_until_the_owner_turns_it_on(
+    lab: Lab, tmp_path: Path
+) -> None:
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    assert steps(bench.after(1)) == [("skill.one", "active", "disabled")]
+    assert steps(bench.after(1)) == []
+    assert bench.catalog().skills == []
+    assert bench.curator.restore("skill.one", START + DAY)["state"] == "active"
+    assert bench.catalog().find("one").id == "skill.one"
+    # The same at the store itself.
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    bench.after(2)
+    lab.owner.call("store.enable_organ", {"artifact_id": "skill.one"})
+    assert bench.after(3).accounts[0].state == "active"
 
 
 # Nearly the same

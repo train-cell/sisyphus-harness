@@ -220,16 +220,15 @@ pub fn days_of(ledger: &Ledger, provider_id: &str, wrong_days: &[String]) -> Res
 ///
 /// It is a `rowid`, and the table has no integer key, so it holds only while nobody deletes entries: SQLite gives the number of a
 /// deleted last row again, and `VACUUM` in place may number the rows anew. The trigger `budget_entries_stay` refuses every
-/// delete, and without holes `VACUUM` changes no number. A place is kept in memory only and ends with the kernel, so a
-/// backup that is put back never meets an old one.
+/// delete, and without holes `VACUUM` changes no number. A place is kept in memory only and ends with the kernel, or it stands
+/// in the ledger itself (`economy_pauses`), so a backup that is put back never meets one that is newer than its entries.
 pub fn place(ledger: &Ledger) -> Result<i64> {
-    ledger.read(|connection| {
-        Ok(connection.query_row(
-            "SELECT COALESCE(max(rowid), 0) FROM budget_entries",
-            [],
-            |row| row.get(0),
-        )?)
-    })
+    ledger.read(place_on)
+}
+
+pub(crate) fn place_on(connection: &Connection) -> Result<i64> {
+    let sql = "SELECT COALESCE(max(rowid), 0) FROM budget_entries";
+    Ok(connection.query_row(sql, [], |row| row.get(0))?)
 }
 
 /// Everything that was reserved after a place.
@@ -423,16 +422,19 @@ pub fn mark_uncertain_in(
 
 /// Totals over a run and every run below it.
 pub fn totals_for_tree(ledger: &Ledger, run_id: &str) -> Result<Totals> {
-    ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "WITH RECURSIVE tree(run_id) AS (
-               SELECT ?1 UNION ALL
-               SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
-             SELECT b.kind, b.tokens, b.cost_usd FROM budget_entries b
-             WHERE b.run_id IN (SELECT run_id FROM tree)",
-        )?;
-        totals_of(&mut statement, [run_id])
-    })
+    ledger.read(|connection| totals_for_tree_on(connection, run_id))
+}
+
+/// `totals_for_tree`, on a connection that the caller holds.
+pub fn totals_for_tree_on(connection: &Connection, run_id: &str) -> Result<Totals> {
+    let mut statement = connection.prepare(
+        "WITH RECURSIVE tree(run_id) AS (
+           SELECT ?1 UNION ALL
+           SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)
+         SELECT b.kind, b.tokens, b.cost_usd FROM budget_entries b
+         WHERE b.run_id IN (SELECT run_id FROM tree)",
+    )?;
+    totals_of(&mut statement, [run_id])
 }
 
 /// Totals of one provider on one UTC day.

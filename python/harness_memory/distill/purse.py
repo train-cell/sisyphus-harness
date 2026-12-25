@@ -41,9 +41,19 @@ class Purse(Protocol):
 class KernelPurse:
     """The budget of a run in the kernel (`guards.reserve`, `guards.settle`)."""
 
-    def __init__(self, system: Caller, *, run_id: str, lease_epoch: int, provider_id: str) -> None:
+    def __init__(
+        self,
+        system: Caller,
+        *,
+        run_id: str,
+        lease_epoch: int,
+        provider_id: str,
+        model_id: str | None = None,
+    ) -> None:
+        """`model_id` when one model is asked. The kernel then knows who has worked in the run."""
         self._system = system
         self._lease: Json = {"run_id": run_id, "lease_epoch": lease_epoch}
+        self._model: Json = {} if model_id is None else {"model_id": model_id}
         self._provider = provider_id
         self._entries: dict[str, str] = {}
 
@@ -62,6 +72,7 @@ class KernelPurse:
             **self._lease,
             "attempt": number,
             "provider_id": self._provider,
+            **self._model,
             "tokens_high": need.tokens,
             "cost_usd_high": need.cost_usd,
         }

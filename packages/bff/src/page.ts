@@ -6,6 +6,7 @@ import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { extname, join, relative, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { ApiError } from "./errors.ts";
 
 const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
@@ -58,11 +59,28 @@ async function filesIn(folder: string): Promise<string[]> {
   }
 }
 
-/** The addresses that the page itself has. All of them are the same file, and the page looks at the address. */
-const VIEWS = /^\/(?:runs\/[A-Za-z0-9][A-Za-z0-9._:-]{0,127})?$/;
+/**
+ * The addresses that the page itself has: the start, a run, the areas of the Studio and the interface plugins, with what stands below them.
+ * All of them are the same file, and the page looks at the address. It says itself when it knows no page for one.
+ */
+const NAME = "[A-Za-z0-9][A-Za-z0-9._:-]{0,127}";
+const VIEWS = new RegExp(
+  `^/(?:runs/${NAME}|(?:work|review|history|learn|settings|organs)(?:/${NAME}){0,3})?$`,
+);
 
 export function fileFor(page: Page, path: string): PageFile | null {
   return page.get(VIEWS.test(path) ? START : path) ?? null;
+}
+
+/** The programs that the build puts beside the page for the frame of a preview. */
+export type FrameProgram = "frame" | "mermaid";
+
+/** A program as a text that can stand in a document. It can do so only when nothing in it looks like the end or the begin of a script. */
+export function programIn(page: Page, name: FrameProgram): string {
+  const text = page.get(`/frame/${name}.js`)?.bytes.toString("utf8");
+  if (text === undefined || /<\/?script/i.test(text))
+    throw new ApiError(501, "ERR_UNAVAILABLE", "this build of the page has no previews");
+  return text;
 }
 
 /**
@@ -77,6 +95,8 @@ export const HEADERS: Readonly<Record<string, string>> = {
     "connect-src 'self'",
     "img-src 'self'",
     "font-src 'self'",
+    // Only previews, and each of them says itself that it lives in a sandbox.
+    "frame-src 'self'",
     "base-uri 'none'",
     "form-action 'none'",
     "frame-ancestors 'none'",
@@ -89,4 +109,13 @@ export const HEADERS: Readonly<Record<string, string>> = {
   "Referrer-Policy": "same-origin",
   "X-Content-Type-Options": "nosniff",
   "X-Frame-Options": "DENY",
+};
+
+/** For the document of a preview. It brings its own policy, and only this page may put it into a frame. */
+export const FRAME_HEADERS: Readonly<Record<string, string>> = {
+  ...Object.fromEntries(
+    Object.entries(HEADERS).filter(([name]) => name !== "Content-Security-Policy"),
+  ),
+  "Referrer-Policy": "no-referrer",
+  "X-Frame-Options": "SAMEORIGIN",
 };

@@ -10,6 +10,8 @@
 import { withCommandId } from "./checks.ts";
 import type { AbilityMethods } from "./table/ability.ts";
 import { abilitySpecs } from "./table/ability.ts";
+import type { AccountMethods } from "./table/accounts.ts";
+import { accountSpecs } from "./table/accounts.ts";
 import type { CodeMethods } from "./table/code.ts";
 import { codeSpecs } from "./table/code.ts";
 import type { EntryMethods } from "./table/entries.ts";
@@ -24,10 +26,14 @@ import type { MemoryMethods } from "./table/memory.ts";
 import { memorySpecs } from "./table/memory.ts";
 import type { OrganMethods } from "./table/organs.ts";
 import { organSpecs } from "./table/organs.ts";
+import type { PromotionMethods } from "./table/promotion.ts";
+import { promotionSpecs } from "./table/promotion.ts";
 import type { ProviderMethods } from "./table/provider.ts";
 import { providerSpecs } from "./table/provider.ts";
 import type { RecordMethods } from "./table/records.ts";
 import { recordSpecs } from "./table/records.ts";
+import type { RolloutMethods } from "./table/rollout.ts";
+import { rolloutSpecs } from "./table/rollout.ts";
 import type { RouteMethods } from "./table/route.ts";
 import { routeSpecs } from "./table/route.ts";
 import type { RunMethods } from "./table/run.ts";
@@ -59,6 +65,9 @@ export interface MethodTable
     CodeMethods,
     ProviderMethods,
     AbilityMethods,
+    PromotionMethods,
+    RolloutMethods,
+    AccountMethods,
     RouteMethods {}
 
 export type MethodName = keyof MethodTable;
@@ -88,6 +97,9 @@ const JOINED = {
   ...codeSpecs,
   ...providerSpecs,
   ...abilitySpecs,
+  ...promotionSpecs,
+  ...rolloutSpecs,
+  ...accountSpecs,
   ...routeSpecs,
 };
 

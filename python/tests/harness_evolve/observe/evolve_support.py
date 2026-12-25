@@ -54,11 +54,14 @@ class Task:
     check: str | None = None
     # Tokens of the answers.
     answered: int = 0
+    # What the worker says that it used. None: it says nothing.
+    used: Json | None = None
 
 
 MISSED = Task([Call("read", "ERR_FILE_MISSING")], "failed", "repeated_failure")
 
 
+# stands in: a model and the worker that would carry out what it says. The real kernel hears it all.
 class Work:
     def __init__(self, lab: Lab) -> None:
         self.lab = lab
@@ -90,6 +93,11 @@ class Work:
         self._tokens[run_id] = self.lab.system.call("run.submit", params)["run_token"]
         return run_id
 
+    def worker(self, run_id: str) -> KernelClient:
+        """The connection of the program that carries this run out."""
+        socket = self.lab.home / "run" / "kernel.sock"
+        return KernelClient.connect_with(socket, Token(self._tokens[run_id]))
+
     def does(self, run_id: str, task: Task) -> str:
         """The run works through its task and ends."""
         decision: Json = {
@@ -106,8 +114,7 @@ class Work:
             "reason": "το φθηνότερο που αρκεί",
         }
         self.lab.system.call("route.record", decision)
-        socket = self.lab.home / "run" / "kernel.sock"
-        with KernelClient.connect_with(socket, Token(self._tokens[run_id])) as worker:
+        with self.worker(run_id) as worker:
 
             def event(kind: str, payload: Json, next_state: str | None = None) -> None:
                 params: Json = {"run_id": run_id, "event_type": kind, "payload": payload}
@@ -135,7 +142,8 @@ class Work:
                 self.lab.owner.call("run.cancel", {"run_id": run_id, "reason": "user_cancelled"})
             else:
                 event("status", {"phase": "checks"}, "verifying")
-                worker.call("run.finish", {"run_id": run_id, "receipt": _receipt(run_id, task)})
+                last: Json = {"run_id": run_id, "receipt": receipt_of(run_id, task)}
+                worker.call("run.finish", last | ({} if task.used is None else {"used": task.used}))
         return run_id
 
     def run(self, goal: str, task: Task, **more: Any) -> str:
@@ -168,6 +176,16 @@ def hashed(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def used(parts: dict[str, int | None], *offered: str) -> Json:
+    """What a run says at its end that it used, and what it had at hand (D48)."""
+    return {
+        "model_id": "small",
+        "flags": [{"flag_id": "skills.fitting", "times": 1}] if parts else [],
+        "parts": [{"part_id": part, "tokens": tokens} for part, tokens in parts.items()],
+        "offered": list(offered),
+    }
+
+
 def _option(task: Task) -> Json:
     return {
         "route_id": task.model,
@@ -178,7 +196,7 @@ def _option(task: Task) -> Json:
     }
 
 
-def _receipt(run_id: str, task: Task) -> Json:
+def receipt_of(run_id: str, task: Task) -> Json:
     outcome = task.check or ("passed" if task.state == "succeeded" else "skipped")
     receipt: Json = {
         "run_id": run_id,
@@ -223,11 +241,14 @@ __all__ = [
     "OBSERVE",
     "PROJECT",
     "PROPOSE",
+    "TEMPLATE",
     "Call",
     "Json",
     "Task",
     "Work",
     "a_work",
     "hashed",
+    "receipt_of",
+    "used",
     "work",
 ]

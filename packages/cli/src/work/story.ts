@@ -8,6 +8,7 @@ import {
 } from "@harness/orchestrator";
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
+import type { UsedPart } from "../parts/in-use.ts";
 import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -20,9 +21,13 @@ export interface Setup {
   readonly model: string;
   /** The exact model as its server told it. Absent in the record of an older program. */
   readonly model_version?: string;
+  /** With the version it is the exact model that was measured (plan J2). */
+  readonly model_quantization?: string | null;
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
+  readonly context_window?: number | null;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */
@@ -36,6 +41,8 @@ export interface Setup {
   readonly on_the_shelf: readonly string[];
   /** What each source adds to every request. Absent in the record of an older program. */
   readonly adds?: readonly Added[];
+  /** The parts of the harness itself that the run worked with, each with its version. */
+  readonly parts?: readonly UsedPart[];
 }
 
 export interface Call {

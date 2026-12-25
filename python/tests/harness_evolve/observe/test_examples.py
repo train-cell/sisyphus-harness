@@ -11,7 +11,7 @@ from harness_eval.graders.selftest import report, self_test
 from harness_eval.graders.spec import load_task
 from harness_evolve.observe import CAUSES, Case
 from harness_evolve.observe.examples import FAMILIES, OF_THE_SUITE, drafts_for, tasks_for
-from harness_evolve.observe.reproduce import OPEN_SUITE
+from harness_evolve.suites import OPEN_SUITE
 
 ROOT = Path(__file__).resolve().parents[4]
 CASE = Case(

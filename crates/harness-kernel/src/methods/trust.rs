@@ -4,11 +4,13 @@
 
 use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
-use super::{Context, id_param, only_keys};
+use super::{Context, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::project_folder;
 use crate::session::HOME_PROJECT;
 use crate::trust::OWNER;
+use base64::Engine as _;
+use base64::engine::general_purpose::STANDARD;
 use harness_ledger::runs::{self, Folder, RunRecord};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalKind, ApprovalRecord, ApprovalScope,
@@ -21,7 +23,7 @@ use harness_trust::paths::{PathGuard, check_ring0_path as judge_path};
 use harness_trust::permission::{Decision, Engine, Request, RunRights, Saved};
 use harness_trust::rules::Verdict;
 use harness_trust::sandbox::{Sandbox, Stop, Warden, git_folders};
-use harness_trust::secrets::{Secret, SecretName, SecretStatus};
+use harness_trust::secrets::{Secret, SecretName, SecretStatus, SignedWebhook, verify_webhook};
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value, json};
 use std::path::Path;
@@ -435,6 +437,88 @@ pub fn secret_delete(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             Ok(json!({"name": name.as_str(), "deleted": deleted}))
         },
     )
+}
+
+#[derive(Serialize, Deserialize)]
+struct WebhookAsk {
+    name: String,
+    id: String,
+    timestamp: String,
+    body_base64: String,
+    signatures: String,
+}
+
+/// `trust.webhook_verify`: is this webhook signed with the secret of that name? The answer is yes or no, and nobody learns the secret from
+/// it (plan H9, "Standard Webhooks HMAC-SHA256"). Whether the time of the webhook is near now is for the receiver to say.
+pub fn webhook_verify(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: WebhookAsk = decode(params)?;
+    let name = SecretName::new(&ask.name)?;
+    let body = STANDARD.decode(&ask.body_base64).map_err(|_| {
+        wrong(
+            Code::SchemaFormat,
+            "/body_base64",
+            "the body is not written in base64",
+        )
+    })?;
+    let webhook = SignedWebhook {
+        id: &ask.id,
+        timestamp: &ask.timestamp,
+        body: &body,
+        signatures: &ask.signatures,
+    };
+    let is_valid = verify_webhook(context.app.trust.secrets.open()?.as_ref(), &name, &webhook)?;
+    Ok(json!({"is_valid": is_valid}))
+}
+
+/// `trust.redact`: a whole text without the stored secrets of the owner. Whoever cuts a text for a channel asks first, because a secret that
+/// lies over a cut is whole in none of the parts. The answer says no more about a guess than any output does.
+pub fn redact(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: PlainText = decode(params)?;
+    Ok(json!({"text": context.app.trust.redactor()?.text(&ask.text)}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct PlainText {
+    text: String,
+}
+
+/// `trust.redact_many`: everything that one answer shows, or the next part of one stream, looked at together, so that the secrets are read
+/// once and not for each text. Of the texts only those come back that had a secret, with their places. The pieces are one text that is shown
+/// while it is written: a secret that is cut between two of them comes out in neither.
+pub fn redact_many(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ManyTexts = decode(params)?;
+    let redactor = context.app.trust.redactor()?;
+    let changed: Vec<Value> = ask
+        .texts
+        .iter()
+        .enumerate()
+        .filter_map(|(at, text)| {
+            let shown = redactor.text(text);
+            (shown != *text).then(|| json!({"at": at, "text": shown}))
+        })
+        .collect();
+    let pieces = ask
+        .pieces
+        .iter()
+        .map(|piece| (piece.text.as_str(), piece.is_awaited));
+    let (shown, settled) = redactor.pieces(pieces);
+    let pieces: Vec<Value> = shown
+        .iter()
+        .map(|piece| json!({"text": piece.text, "is_holding": piece.is_holding}))
+        .collect();
+    Ok(json!({"changed": changed, "pieces": pieces, "settled": settled}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ManyTexts {
+    texts: Vec<String>,
+    pieces: Vec<TextPiece>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TextPiece {
+    text: String,
+    is_awaited: bool,
 }
 
 #[cfg(test)]

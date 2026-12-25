@@ -9,6 +9,7 @@
 //! same rule and are composed again at the end.
 
 use std::collections::HashMap;
+use std::ops::Range;
 use unicode_normalization::UnicodeNormalization;
 use unicode_normalization::char::is_combining_mark;
 
@@ -136,6 +137,13 @@ pub struct Passage {
 /// A body with no matching word (its title matched) shows its start.
 #[must_use]
 pub fn passage_at(body: &str, wanted: &[Vec<String>]) -> Passage {
+    passage_shown(body, body.as_bytes(), wanted)
+}
+
+/// The same passage with the words of `shown`: the body byte for byte, but with a `*` for each byte that must not be seen. Who hides
+/// something has to see the whole body, because a passage can begin in the middle of it. The place is the one in the body.
+#[must_use]
+pub fn passage_shown(body: &str, shown: &[u8], wanted: &[Vec<String>]) -> Passage {
     let spans = word_spans(body);
     if spans.is_empty() {
         return Passage::default();
@@ -167,22 +175,52 @@ pub fn passage_at(body: &str, wanted: &[Vec<String>]) -> Passage {
         spans[stop].0
     };
     let (start, end) = fitting(body, start, end, spans[first].0);
-    let shown = body[start..end].trim();
+    let written = body[start..end].trim();
     let start = start + body[start..end].len() - body[start..end].trim_start().len();
     let first = body[..start].chars().count();
     let mut text = String::new();
     if !body[..start].trim().is_empty() {
         text.push('…');
     }
-    text.push_str(shown);
+    text.push_str(&seen(body, shown, start..start + written.len()));
     if !body[end..].trim().is_empty() {
         text.push('…');
     }
     Passage {
         text,
         start: first,
-        end: first + shown.chars().count(),
+        end: first + written.chars().count(),
     }
+}
+
+/// A part of the body as it may be seen. What was hidden becomes one short mark, which does not say how long it was. Stars of the body
+/// itself stay as they are.
+fn seen(body: &str, shown: &[u8], part: Range<usize>) -> String {
+    // Without a byte for each byte nobody knows what may be seen.
+    let Some(shown) = shown
+        .get(part.clone())
+        .filter(|_| shown.len() == body.len())
+    else {
+        return String::new();
+    };
+    let written = &body.as_bytes()[part];
+    if shown == written {
+        return String::from_utf8_lossy(written).into_owned();
+    }
+    let mut found = Vec::with_capacity(written.len());
+    let mut at = 0;
+    while at < shown.len() {
+        let stars = shown[at..].iter().take_while(|byte| **byte == b'*').count();
+        if stars == 0 {
+            found.push(shown[at]);
+        } else if shown[at..at + stars] == written[at..at + stars] {
+            found.extend(&shown[at..at + stars]);
+        } else {
+            found.extend(b"***");
+        }
+        at += stars.max(1);
+    }
+    String::from_utf8_lossy(&found).into_owned()
 }
 
 /// The place of the match from which on the most different words follow in what a passage shows after it. The first such place wins.

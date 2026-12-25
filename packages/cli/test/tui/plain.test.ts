@@ -16,10 +16,12 @@ function opened() {
   let text = "";
   const stdin = new PassThrough();
   const view = new View();
-  const stops = ["stops", "leave"];
-  const desk = {
+  const stops: ("stops" | "leave")[] = ["stops", "leave"];
+  // stands in: the desk, in a state that a line meets at one exact moment. `terminal.test.ts` has the real one behind
+  // the same lines.
+  const desk: FakeDesk = {
     facts: facts(),
-    task: null as SeenDesk["task"],
+    task: null,
     caps: { max_tokens: 1_000_000, max_turns: 60, max_wall_ms: 2_700_000, max_cost_usd: 1 },
     place: {
       project: "έργο",
@@ -33,7 +35,7 @@ function opened() {
     queue: async (words: string) => void said.push(`queue ${words}`),
     stop: () => (desk.task === null ? "nothing" : (stops.shift() ?? "leave")),
     completions: async () => [],
-  } as unknown as FakeDesk;
+  };
   const plain = new Plain({
     stdin,
     view,
@@ -55,6 +57,7 @@ function opened() {
   };
 }
 const settle = (ms = 200) => vi.advanceTimersByTimeAsync(ms);
+// stands in: a question that the kernel asks. `desk.test.ts` and `terminal.test.ts` have real ones.
 const question = (more: Partial<Shown> = {}): Shown => ({
   runId: "run-1",
   rows: (_now, isClose) => [

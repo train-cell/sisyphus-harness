@@ -19,6 +19,36 @@ fn without_a_file_nothing_costs_money_and_trials_are_few() {
     assert!(limits.trials.max_per_day > 0);
 }
 
+/// The money of a trial is held as long as it is open.
+#[test]
+fn a_trial_has_two_weeks_or_what_the_owner_says_between_a_day_and_sixty() {
+    let days = |text: &str| {
+        let home = Home::new();
+        home.write("limits.json", text);
+        Limits::read(home.path()).map(|limits| limits.trials.max_days)
+    };
+    assert_eq!(days("{}").unwrap(), 14);
+    for asked in [1, 60] {
+        let text = format!(r#"{{"trials":{{"max_days":{asked}}}}}"#);
+        assert_eq!(days(&text).unwrap(), asked);
+    }
+    for asked in ["0", "61", "-1", "1.5", "null", "\"7\""] {
+        let error = days(&format!(r#"{{"trials":{{"max_days":{asked}}}}}"#)).unwrap_err();
+        assert_eq!(error.code(), Code::SettingsInvalid, "{asked}");
+    }
+    let home = Home::new();
+    home.write("limits.json", r#"{"trials":{"max_days":3}}"#);
+    let (_, shown) = Limits::read_shown(home.path()).unwrap();
+    let one = shown
+        .iter()
+        .find(|one| one.path == "/trials/max_days")
+        .unwrap();
+    assert_eq!(
+        (one.value.to_string(), one.set_by),
+        ("3".to_owned(), SetBy::Owner)
+    );
+}
+
 #[test]
 fn a_file_changes_what_it_names() {
     let home = Home::new();

@@ -1,7 +1,6 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
-import os
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -10,6 +9,7 @@ from pathlib import Path
 import pytest
 from harness_dev import check, packages, results, steps
 from harness_dev.repo import CheckError
+from tests.conftest import SmallCheck, run_check
 
 REPO = Path(__file__).resolve().parents[2]
 TOKEN = "ghp_" + "a1B2c3D4" * 5
@@ -26,40 +26,6 @@ PLANTED = {
     ),
     "marker": ("crates/x/src/lib.rs", f"// {UNFINISHED}: write this\n", "stub-audit"),
 }
-
-
-def run_check(root: Path, *args: str) -> "subprocess.CompletedProcess[str]":
-    """Run the real script of the copy with this environment's tools."""
-    environment = {**os.environ, "UV_PROJECT_ENVIRONMENT": str(REPO / ".venv")}
-    for name in (".venv", "node_modules"):
-        if not (root / name).exists():
-            (root / name).symlink_to(REPO / name)
-    exclude = root / ".git" / "info" / "exclude"
-    exclude.write_text(".venv\nnode_modules\n.cache\n", encoding="utf-8")
-    return subprocess.run(
-        [str(REPO / ".venv/bin/python"), str(root / "scripts/harness_dev/check.py"), *args],
-        cwd=root,
-        env=environment,
-        capture_output=True,
-        text=True,
-        check=False,
-    )
-
-
-@pytest.fixture
-def local_tools(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
-    """In the copy there is no project to sync, so `uv run X` becomes X from this environment."""
-    folder = tmp_path / "bin"
-    folder.mkdir()
-    fake = folder / "uv"
-    fake.write_text(
-        "#!/bin/sh\n# drops: run --locked --offline\nshift 3\n"
-        f'tool="$1"; shift\nexec "{REPO}/.venv/bin/$tool" "$@"\n',
-        encoding="utf-8",
-    )
-    fake.chmod(0o755)
-    monkeypatch.setenv("PATH", f"{folder}:{os.environ['PATH']}")
-    monkeypatch.setenv("PYTHONPATH", "python")
 
 
 @pytest.mark.usefixtures("local_tools")
@@ -382,9 +348,7 @@ def test_the_results_of_an_earlier_run_do_not_count(
     assert "python/tests/test_other.py::test_good" not in outcome.tests
 
 
-def test_an_old_report_never_survives_a_new_run(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
+def test_an_old_report_never_survives_a_new_run(tmp_path: Path, small_check: SmallCheck) -> None:
     report = tmp_path / results.RESULT_FILE
     report.parent.mkdir(parents=True)
     report.write_text("{}", encoding="utf-8")
@@ -392,33 +356,32 @@ def test_an_old_report_never_survives_a_new_run(
     def crash(_context: steps.Context) -> steps.Outcome:
         raise RuntimeError("bug in a step")
 
-    monkeypatch.setattr(check, "STEPS", (steps.Step("crash", crash),))
+    small_check(steps.Step("crash", crash))
     with pytest.raises(RuntimeError):
         check.main(["--full", "--root", str(tmp_path)])
     assert not report.exists()
 
 
 def test_a_test_title_with_half_a_character_does_not_lose_the_report(
-    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox_repo: Path, small_check: SmallCheck
 ) -> None:
     title = "a.py::test_x[μνήμη \ud83d]"
     outcome = steps.Outcome(steps.PASSED, tests={title: "passed"})
-    monkeypatch.setattr(check, "STEPS", (steps.Step("odd", lambda _context: outcome),))
+    small_check(steps.Step("odd", lambda _context: outcome))
     check.main(["--root", str(sandbox_repo)])
     report = json.loads(check.report_path(sandbox_repo, "default").read_text(encoding="utf-8"))
     assert report["tests"] == {title: "passed"}
 
 
 def test_code_that_changes_during_the_check_fails_it(
-    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox_repo: Path, small_check: SmallCheck
 ) -> None:
     def edit(context: steps.Context) -> steps.Outcome:
         (context.root / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
         return steps.Outcome(steps.PASSED)
 
     (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
-    monkeypatch.setattr(check, "STEPS", (steps.Step("edit", edit),))
-    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
+    small_check(steps.Step("edit", edit), trace=steps.PASSED)
     assert check.main(["--full", "--root", str(sandbox_repo)]) == 1
     report = json.loads((sandbox_repo / results.RESULT_FILE).read_text(encoding="utf-8"))
     assert report["ok"] is False and report["dirty"] is True
@@ -429,12 +392,15 @@ def test_code_that_changes_during_the_check_fails_it(
     ("behind_the_wall", "name"), [("1", "last-no-network.json"), ("", "last-partial.json")]
 )
 def test_a_run_without_a_network_has_a_report_of_its_own(
-    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch, behind_the_wall: str, name: str
+    sandbox_repo: Path,
+    small_check: SmallCheck,
+    monkeypatch: pytest.MonkeyPatch,
+    behind_the_wall: str,
+    name: str,
 ) -> None:
     (sandbox_repo / ".git/info/exclude").write_text(".cache\n", encoding="utf-8")
     passed = steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
-    monkeypatch.setattr(check, "STEPS", (steps.Step("one", lambda _context: passed),))
-    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
+    small_check(steps.Step("one", lambda _context: passed), trace=steps.PASSED)
     monkeypatch.setenv("HARNESS_NO_NETWORK", behind_the_wall)
     assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 0
     written = [path.name for path in (sandbox_repo / ".cache/check").glob("last-*.json")]
@@ -443,21 +409,32 @@ def test_a_run_without_a_network_has_a_report_of_its_own(
     assert report["ok"] is True and f"last-{report['mode']}.json" == name
 
 
-def test_a_change_during_a_run_without_a_network_fails_it(
+@pytest.mark.usefixtures("local_tools")
+def test_the_check_of_a_copy_is_an_ordinary_one_also_behind_the_wall(
     sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The landing of a gate runs these tests behind the wall too, and they look for the report and
+    the logs where an ordinary run leaves them."""
+    monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
+    done = run_check(sandbox_repo, "--only", "private-data")
+    assert done.returncode == 0 and "check (partial): 1 passed" in done.stdout, done.stdout
+    assert (sandbox_repo / ".cache/check/private-data.log").is_file()
+
+
+def test_a_change_during_a_run_without_a_network_fails_it(
+    sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     def edit(context: steps.Context) -> steps.Outcome:
         (context.root / "scripts/env.sh").write_text("# other\n", encoding="utf-8")
         return steps.Outcome(steps.PASSED)
 
-    monkeypatch.setattr(check, "STEPS", (steps.Step("edit", edit),))
-    monkeypatch.setattr(check, "command", lambda *_a, **_k: steps.Outcome(steps.PASSED))
+    small_check(steps.Step("edit", edit), trace=steps.PASSED)
     monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
     assert check.main(["--only", "edit", "--root", str(sandbox_repo)]) == 1
 
 
 def test_the_word_of_the_environment_is_no_proof_of_a_closed_network(
-    sandbox_repo: Path, monkeypatch: pytest.MonkeyPatch
+    sandbox_repo: Path, small_check: SmallCheck, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     """Anybody can set the variable. Loopback stands in for the world here, and it is open."""
     ran: list[str] = []
@@ -466,7 +443,8 @@ def test_the_word_of_the_environment_is_no_proof_of_a_closed_network(
         ran.append("one")
         return steps.Outcome(steps.PASSED, tests={"a.py::x": "passed"})
 
-    monkeypatch.setattr(check, "STEPS", (steps.Step("one", test_step),))
+    small_check(steps.Step("one", test_step))
+    # stands in: the world outside, with this computer itself.
     monkeypatch.setattr(check, "NETWORK_PROBE", [*check.NETWORK_PROBE, "127.0.0.1", "::1"])
     monkeypatch.setenv("HARNESS_NO_NETWORK", "1")
     assert check.main(["--only", "one", "--root", str(sandbox_repo)]) == 1
@@ -493,36 +471,6 @@ def test_a_step_that_does_not_apply_says_why(tmp_path: Path) -> None:
 
 def test_unknown_step_is_refused() -> None:
     assert check.main(["--only", "nonsense"]) == 2
-
-
-RUST_FILES = {
-    "Cargo.toml": '[workspace]\nresolver = "3"\nmembers = ["crates/part", "crates/prog"]\n',
-    "crates/part/Cargo.toml": '[package]\nname = "part"\nversion = "0.1.0"\nedition = "2024"\n'
-    "\n[features]\nmore = []\n",
-    "crates/part/src/lib.rs": '#[cfg(feature = "more")]\npub fn more() {}\n',
-    # Its tests get a feature of the other crate that the product does not have.
-    "crates/prog/Cargo.toml": '[package]\nname = "prog"\nversion = "0.1.0"\nedition = "2024"\n'
-    '\n[dependencies]\npart = { path = "../part" }\n'
-    '\n[dev-dependencies]\npart = { path = "../part", features = ["more"] }\n',
-    "crates/prog/src/main.rs": "fn main() {}\n",
-    "crates/prog/tests/runs.rs": "#[test]\nfn runs() {\n    part::more();\n}\n",
-}
-
-
-@pytest.fixture
-def rust_project(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> steps.Context:
-    """A small Rust workspace with its own folder for what is built."""
-    root = tmp_path / "rust"
-    for name, text in RUST_FILES.items():
-        (root / name).parent.mkdir(parents=True, exist_ok=True)
-        (root / name).write_text(text, encoding="utf-8")
-    monkeypatch.setenv("CARGO_TARGET_DIR", str(root / "target"))
-    lock = ["cargo", "generate-lockfile", "--offline", "--quiet"]
-    subprocess.run(lock, cwd=root, check=True)
-    subprocess.run(["git", "-C", str(root), "init", "-q"], check=True)
-    log_dir = tmp_path / "log"
-    log_dir.mkdir()
-    return steps.Context(root, "full", {"rust"}, [], log_dir)
 
 
 def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Context) -> None:

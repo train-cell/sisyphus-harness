@@ -191,9 +191,11 @@ describe("words that come before the conversation is open", () => {
 describe("a kernel that does not answer one question", () => {
   it("keeps its connection as long as a task works with it", async () => {
     const closed: string[] = [];
+    // stands in: a kernel that is there and too busy to answer, which a test cannot cause in time.
+    const busy = () => Promise.reject(new Error("busy"));
     const door = {
-      system: () => Promise.reject(new Error("busy")),
-      owner: () => Promise.reject(new Error("busy")),
+      system: busy,
+      owner: busy,
       close: async () => void closed.push("closed"),
       appHome: shop.at.home,
     } as unknown as KernelDoor;

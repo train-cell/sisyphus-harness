@@ -22,6 +22,24 @@ paths = [
   # The tests of the judge. Whoever is judged cannot weaken them (plan §0 rule 11).
   "python/tests/harness_eval/**",
   "python/tests/harness_protocol/**",
+  # What the kernel and git start from this checkout with all rights of the person: the Python of the
+  # judges, and the kernel itself. Git does not hold these files, so the seal does not list them.
+  # The rest of the build folder is free, so that a run can build.
+  ".venv/**",
+  ".cache/target/*/harness-kernel",
+  # The program of the person takes its kernel from these places too, the first one that is there
+  # (`packages/cli/src/kernel.ts`). In a checkout nobody has them, so whoever puts one there is started.
+  "bin/harness-kernel",
+  "target/*/harness-kernel",
+  # The kit for plugins (decisions D50 and D55). The kernel starts it with all rights of the person, and
+  # its report says whether a grown part may go live. It loads nothing that is not on this list.
+  "packages/organ-sdk/**",
+  # The real files of all packages. The kit and the kernel client load zod from here, and the checks of
+  # a person load vitest, tsc and biome.
+  "node_modules/**",
+  # The links that say which real file a package is. The ones of the kit and of the client lie in
+  # folders of this list already. This line is for the other packages: no run changes what they load.
+  "packages/*/node_modules/**",
   # Everything the files above need to build (plan §6.1).
   "Cargo.toml",
   "Cargo.lock",

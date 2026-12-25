@@ -2,8 +2,13 @@
 #![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
 #![allow(dead_code)]
 
+pub mod books;
+pub mod candidates;
+pub mod cases;
 pub mod desk;
+pub mod exams;
 pub mod notes;
+pub mod rollouts;
 pub mod routes;
 pub mod runs;
 pub mod talks;

@@ -1,6 +1,8 @@
 """Sealing needs a person; the seal notices every change; the hook protects sealed files."""
 
 import os
+import re
+import shutil
 import subprocess
 from pathlib import Path
 
@@ -88,6 +90,23 @@ def test_seal_notices_changed_missing_and_new_files(sandbox_repo: Path) -> None:
         # Tests of the judge judge the judge.
         ("python/tests/harness_eval/test_stub_audit.py", True),
         ("python/tests/harness_memory/test_search.py", False),
+        # The Python that judges, and the kernel that starts it. A run can still build.
+        (".venv", True),
+        (".venv/lib/python3.12/site-packages/zz.pth", True),
+        (".cache/target/debug/harness-kernel", True),
+        (".cache/target/release/Harness-Kernel", True),
+        ("bin/harness-kernel", True),
+        ("target/release/harness-kernel", True),
+        (".cache/own-target/debug/harness-kernel", False),
+        (".cache/target/debug/harness-code", False),
+        (".cache/target/debug/deps/a.o", False),
+        # The kit that the kernel starts, with what it loads.
+        ("packages/organ-sdk/src/judge.ts", True),
+        ("node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js", True),
+        ("packages/protocol/node_modules/zod", True),
+        ("packages/organ-sdk/node_modules/@harness/protocol", True),
+        ("packages/hooks/src/runner.ts", False),
+        ("examples/one/node_modules/a.js", False),
     ],
 )
 def test_ring0_paths(name: str, expected: bool) -> None:
@@ -102,6 +121,13 @@ def test_every_ring0_folder_of_the_plan_is_listed() -> None:
         assert ring0.is_ring0(name, rules)
 
 
+def test_each_place_where_the_program_finds_a_kernel_is_protected() -> None:
+    text = (REPO / "packages/cli/src/kernel.ts").read_text(encoding="utf-8")
+    places = re.findall(r'"([^"]*harness-kernel)"', text)
+    assert len(places) >= 4
+    assert [name for name in places if not ring0.is_ring0(name, ring0.patterns(REPO))] == []
+
+
 def test_a_link_inside_ring0_is_refused(sandbox_repo: Path) -> None:
     """A link would let a file outside Ring 0 change what is inside."""
     (sandbox_repo / "policy/extra.toml").symlink_to(sandbox_repo / "brand.toml")
@@ -111,14 +137,17 @@ def test_a_link_inside_ring0_is_refused(sandbox_repo: Path) -> None:
 
 def test_every_protected_path_has_a_reviewer() -> None:
     owners = (REPO / ".github/CODEOWNERS").read_text(encoding="utf-8")
-    listed = {line.split()[0] for line in owners.splitlines() if line and line[0] != "#"}
+    lines = [line.split() for line in owners.splitlines() if line and line[0] != "#"]
+    # The last line that fits a file decides. One without a name would take the reviewer away again.
+    assert [line for line in lines if len(line) < 2 or not line[1].startswith("@")] == []
     wanted = set()
     for rule in ring0.patterns(REPO):
         anywhere = rule.startswith("**/")
         name = rule.removeprefix("**/")
         name = name.removesuffix("**") if name.endswith("/**") else name
         wanted.add(name if anywhere else f"/{name}")
-    assert wanted - listed == set()
+    # Who decides about the project needs a reviewer too, and is no part of Ring 0.
+    assert {line[0] for line in lines} == wanted | {"/GOVERNANCE.md"}
 
 
 def test_the_python_part_refuses_to_seal_without_a_person(sandbox_repo: Path) -> None:
@@ -202,6 +231,25 @@ def test_hook_lets_other_files_pass_after_sealing(sealed: Path) -> None:
     (sealed / "docs/note.md").write_text("fine\n", encoding="utf-8")
     done = commit(sealed)
     assert "Ring 0" not in done.stderr
+
+
+def test_the_programs_that_judge_are_protected_and_not_in_the_seal(sandbox_repo: Path) -> None:
+    """Git does not hold them, because each computer has its own ones. So they break no seal."""
+    shutil.copy(REPO / ".gitignore", sandbox_repo / ".gitignore")
+    seal_copy(sandbox_repo)
+    stage(sandbox_repo, "add", "-A")
+    stage(sandbox_repo, "commit", "-q", "-m", "seal")
+    python = sandbox_repo / ".venv/bin/python"
+    kernel = sandbox_repo / ".cache/target/debug/harness-kernel"
+    for place in (python, kernel):
+        place.parent.mkdir(parents=True)
+    python.symlink_to("/usr/bin/true")
+    kernel.write_text("built here", encoding="utf-8")
+    assert ring0.differences(sandbox_repo) == []
+    assert "Ring 0" not in commit(sandbox_repo).stderr
+    # Whoever makes git hold one of them changes Ring 0.
+    stage(sandbox_repo, "add", "-f", str(kernel))
+    assert ".cache/target/debug/harness-kernel" in commit(sandbox_repo, everything=False).stderr
 
 
 def test_hook_refuses_a_secret(sandbox_repo: Path) -> None:

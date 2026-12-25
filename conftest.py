@@ -11,6 +11,7 @@ import faulthandler
 import ipaddress
 import json
 import os
+import signal
 import socket
 import sys
 import time
@@ -22,6 +23,10 @@ import pytest
 os.environ["TZ"] = "UTC"
 os.environ["APP_GATEWAY_MODE"] = "mock"
 time.tzset()
+if signal.getsignal(signal.SIGINT) is signal.SIG_IGN:
+    # A shell script that starts a command with `&` makes it ignore Ctrl-C, and every program below
+    # takes that over. Tests send this signal and mean the one of a person at a terminal.
+    signal.signal(signal.SIGINT, signal.default_int_handler)
 _results: dict[str, str] = {}
 _attempts: list[str] = []
 _outside_tests: list[str] = []
@@ -127,5 +132,6 @@ def pytest_sessionfinish(session: pytest.Session) -> None:
     # Attempts while files were imported, or in the clean-up of a module: no single test owns them.
     left = [*_outside_tests, *_attempts]
     if left:
-        session.exitstatus = pytest.ExitCode.TESTS_FAILED
+        # Not the number of a failed test, because a file with that one may run once more (D53).
+        session.exitstatus = pytest.ExitCode.INTERNAL_ERROR
         session.config.get_terminal_writer().line(f"\n{_recorded(left)}", red=True)

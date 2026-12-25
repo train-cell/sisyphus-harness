@@ -2,6 +2,8 @@
  * A task that several agents do (plan §8.3). This run asks no model itself. It leads the runs below it, joins what they give, runs the checks
  * of the task over the whole, and has one receipt for all of them.
  */
+
+import { HOOKS_FLAG } from "@harness/hooks";
 import {
   MixedHands,
   ORCHESTRATION_FLAGS,
@@ -15,6 +17,8 @@ import { hasRecipes } from "@harness/router";
 import { type JsonRecord, KernelRunStore, totalUse } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { NotAvailable } from "../errors.ts";
+import { shelfFor } from "../parts/run-parts.ts";
+import { measuredFor } from "../parts/switches.ts";
 import { reviewedBy } from "../review/desk.ts";
 import { goalFor } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -26,6 +30,7 @@ import { CommandChecks } from "../work/checks.ts";
 import { storedFlags } from "../work/flags.ts";
 import type { Setup } from "../work/story.ts";
 import { Triage } from "../work/triage.ts";
+import { usedIn } from "../work/used.ts";
 import { ExternalHands } from "./external-hands.ts";
 import { HelperGuard } from "./guard.ts";
 import { KernelHands } from "./hands.ts";
@@ -57,7 +62,7 @@ export async function lead(options: LeadOptions): Promise<WorkResult> {
 
 async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult> {
   const { work, env, given, planner, route } = options;
-  const { appHome, own, hookFolders, preference, history } = work;
+  const { appHome, own, hookFolders, preference, parts, history } = work;
   // Everybody who asks for this task shares one person.
   const asking = { ...work.asking, sitting: inTurn(work.asking.sitting) };
   const { grant, model, note, signal, reviewer, goal } = work;
@@ -65,7 +70,12 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   const { contract } = run;
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
-  const rows = await storedFlags(system);
+  const shelf = await shelfFor({
+    ...{ system, appHome, folder: parts, runId: run.run_id, note },
+  });
+  const { rows } = await measuredFor({
+    ...{ shelf, modelId: model.info.id, rows: await storedFlags(system), note },
+  });
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   const tell = (event: Parameters<typeof store.append>[0]) => store.append(event);
@@ -96,6 +106,15 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   await store.append({ type: "status", payload: setup });
   let hands: KernelHands | null = null;
   let outside: ExternalHands | null = null;
+  // Its helpers have runs of their own, and each one says for itself what it used.
+  const firedHere = () => ({
+    ...outside?.flagsFired,
+    ...(given === null || given.choice.way === "single"
+      ? {}
+      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
+    ...(guard.fired === 0 ? {} : { [HOOKS_FLAG.flag_id]: guard.fired }),
+  });
+  store.tellsUse(() => usedIn({ modelId: model.info.id, fired: firedHere() }));
   const result = await orchestrate(given, {
     ...{ contract, store, checks, changes, width, note, signal },
     command: (target, stop) =>
@@ -112,6 +131,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
         around: {
           ...{ appHome, own, hookFolders, asking, note, ...judge },
           ...(preference === undefined ? {} : { preference }),
+          ...(parts === undefined ? {} : { parts }),
         },
         ...{ env, system, lead: run, worker: model.name, planner, until, guard, rooms, tell },
         talk: history?.entry ?? null,
@@ -127,13 +147,7 @@ async function joined(options: LeadOptions, opened: Opened): Promise<WorkResult>
   });
   // TypeScript does not see that `orchestrate` has called the function above.
   const [crew, others] = [hands as KernelHands | null, outside as ExternalHands | null];
-  const flagsFired = {
-    ...crew?.flagsFired,
-    ...others?.flagsFired,
-    ...(given === null || given.choice.way === "single"
-      ? {}
-      : { [ORCHESTRATION_FLAGS[given.choice.way].flag_id]: 1 }),
-  };
+  const flagsFired = { ...crew?.flagsFired, ...firedHere() };
   const unanswered = person.unanswered + (crew?.unanswered ?? 0) + (others?.unanswered ?? 0);
   return { ...result, flagsFired, unanswered, refused: null };
 }
@@ -159,7 +173,8 @@ async function stageOf(system: System, run: Run, way: WayChoice["way"] | null) {
 
 function setupOf({ model, own, setup, reviewer }: WorkOptions, planner: string): JsonRecord {
   const said: Setup = {
-    ...{ model: model.name, model_version: model.facts.version, planner, is_local: model.isLocal },
+    ...{ model: model.name, model_version: model.facts.version },
+    ...{ model_quantization: model.facts.quantization, planner, is_local: model.isLocal },
     ...(reviewer === undefined ? {} : { reviewer }),
     ...{ instructions: setup.instructions.map(({ path }) => path) },
     ...{ own_instructions: own.instructions.length, skills: [], tools: [], on_the_shelf: [] },

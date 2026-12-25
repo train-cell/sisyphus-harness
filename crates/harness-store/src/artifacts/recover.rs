@@ -10,6 +10,7 @@ use harness_protocol::contracts_generated::artifact_generated::PromotionJournal;
 
 use super::ArtifactStore;
 use super::drift::LiveState;
+use super::swap::target_of;
 use crate::error::{ErrorCode, StoreError};
 use crate::fsx;
 
@@ -18,7 +19,11 @@ use crate::fsx;
 pub enum RecoveryAction {
     Finalized,
     Reverted,
+    /// The new version was there already, and its journal does not let it stay: the change that brought it has ended. The old one is back.
+    PutBack,
     NeedsReview,
+    /// It could not be decided now, and the row stays open. The next start tries again.
+    Failed(ErrorCode),
 }
 
 /// One decided row.
@@ -26,14 +31,17 @@ pub enum RecoveryAction {
 pub struct RecoveryEntry {
     pub journal_id: String,
     pub artifact_id: String,
+    pub candidate_id: Option<String>,
     pub action: RecoveryAction,
 }
 
-/// Everything one recovery run did. `swept_temp_files` counts the temporary files that were removed.
+/// Everything one recovery run did. `swept_temp_files` counts the temporary files that were removed. `unswept` names the artifacts in whose
+/// folder that did not work.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct RecoveryReport {
     pub entries: Vec<RecoveryEntry>,
     pub swept_temp_files: usize,
+    pub unswept: Vec<(String, ErrorCode)>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -43,13 +51,21 @@ enum Decision {
     NeedsReview,
 }
 
-/// The rule of the decision record, in one place.
-fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState) -> Decision {
-    if current == Some(new) {
-        return match live {
-            LiveState::Digest(digest) if digest == new => Decision::Finalize { rebuild: false },
-            LiveState::Absent => Decision::Finalize { rebuild: true },
-            LiveState::Digest(_) | LiveState::Unsafe(_) => Decision::NeedsReview,
+/// The rule of the decision record, in one place. `None` is no version: the part is not there.
+fn decide(
+    new: Option<&str>,
+    old: Option<&str>,
+    current: Option<&str>,
+    live: &LiveState,
+) -> Decision {
+    if current == new {
+        return match (new, live) {
+            (None, LiveState::Absent) => Decision::Finalize { rebuild: false },
+            (Some(new), LiveState::Digest(digest)) if digest == new => {
+                Decision::Finalize { rebuild: false }
+            }
+            (Some(_), LiveState::Absent) => Decision::Finalize { rebuild: true },
+            (_, LiveState::Digest(_) | LiveState::Unsafe(_)) => Decision::NeedsReview,
         };
     }
     if current == old {
@@ -60,7 +76,9 @@ fn decide(new: &str, old: Option<&str>, current: Option<&str>, live: &LiveState)
             (None, LiveState::Absent) => Decision::Revert { rebuild: false },
             (Some(_), LiveState::Absent) => Decision::Revert { rebuild: true },
             // The new version had been copied in and the pointer never moved: put the old one back.
-            (_, LiveState::Digest(digest)) if digest == new => Decision::Revert { rebuild: true },
+            (_, LiveState::Digest(digest)) if Some(digest.as_str()) == new => {
+                Decision::Revert { rebuild: true }
+            }
             _ => Decision::NeedsReview,
         };
     }
@@ -109,7 +127,7 @@ impl ArtifactStore {
     pub(super) fn recover_row(&self, row: &PromotionJournal) -> Result<RecoveryAction, StoreError> {
         let id = row.artifact_id.0.as_str();
         let tag = row.journal_id.0.as_str();
-        let new = row.new_sha256.0.as_str();
+        let new = target_of(row);
         let old = row.old_sha256.as_ref().map(|digest| digest.0.as_str());
         let current = self.read_pointer(id)?;
         let live = self.live_state(id)?;
@@ -118,13 +136,18 @@ impl ArtifactStore {
         match decide(new, old, current.as_deref(), &live) {
             Decision::Finalize { rebuild } => {
                 if rebuild {
-                    match self.install_live(id, Some(new), tag, &live) {
+                    match self.install_live(id, new, tag, &live) {
                         Err(error) if edited(&error) => return self.leave_to_review(tag),
                         other => other?,
                     }
                 }
-                self.finish_row(id, tag)?;
-                Ok(RecoveryAction::Finalized)
+                match self.finish_row(id, tag) {
+                    Err(error) if self.is_refused(id, tag, &error)? => {
+                        self.undo_switch(id, old, tag)?;
+                        Ok(RecoveryAction::PutBack)
+                    }
+                    other => other.map(|()| RecoveryAction::Finalized),
+                }
             }
             Decision::Revert { rebuild } => {
                 if rebuild {
@@ -141,28 +164,98 @@ impl ArtifactStore {
         }
     }
 
+    /// Whether the journal has said that this version may not come into use. A row that is closed already was not refused.
+    fn is_refused(&self, id: &str, tag: &str, error: &StoreError) -> Result<bool, StoreError> {
+        let is_open = || -> Result<bool, StoreError> {
+            let open = self.open_rows(id)?;
+            Ok(open.iter().any(|row| row.journal_id.0 == tag))
+        };
+        Ok(error.code() == ErrorCode::InvalidTransition && is_open()?)
+    }
+
+    /// Puts the version from before back after a switch that was complete. The pointer goes first: whoever is stopped in between leaves the
+    /// new files under the old pointer, and `decide` puts the old ones back then.
+    fn undo_switch(&self, id: &str, old: Option<&str>, tag: &str) -> Result<(), StoreError> {
+        let live = self.live_state(id)?;
+        match old {
+            Some(digest) => self.write_pointer(id, digest)?,
+            None => self.remove_pointer(id)?,
+        }
+        self.install_live(id, old, tag, &live)?;
+        self.remove_leftovers(id, tag)?;
+        self.deps().journal.revert(tag, &self.now())
+    }
+
+    /// Ends the switches of a part that were cut off, for whoever does not want the new version. The version from before is the live one again,
+    /// and a way back that had begun is at its end. What a person has written into the live folder stays there, as an edited file like every
+    /// other one. A version whose bytes are not the ones of its digest is not copied: then the part has no live files.
+    pub fn give_up_switches(&self, artifact_id: &str) -> Result<(), StoreError> {
+        self.with_artifact(artifact_id, || {
+            let open = self.open_rows(artifact_id)?;
+            if !open.is_empty() {
+                // The live folder can still lie beside its place.
+                self.sweep_artifact_temps(artifact_id)?;
+            }
+            open.iter().try_for_each(|row| self.give_up(row))
+        })
+    }
+
+    /// The pointer goes first, as in `undo_switch`: whoever is stopped in between leaves what `decide` or the next call puts in order.
+    fn give_up(&self, row: &PromotionJournal) -> Result<(), StoreError> {
+        let (id, tag) = (row.artifact_id.0.as_str(), row.journal_id.0.as_str());
+        let (new, old) = (target_of(row), row.old_sha256.as_ref());
+        let old = old.map(|digest| digest.0.as_str());
+        let is_way_back = row.candidate_id.is_none();
+        let safe = if is_way_back { new } else { old };
+        let live = self.live_state(id)?;
+        match safe {
+            Some(digest) => self.write_pointer(id, digest)?,
+            None => self.remove_pointer(id)?,
+        }
+        let is_ours = match &live {
+            LiveState::Absent => true,
+            LiveState::Digest(digest) => [new, old].contains(&Some(digest.as_str())),
+            LiveState::Unsafe(_) => false,
+        };
+        if is_ours && !live.matches(safe) {
+            let is_whole = safe.map_or(Ok(false), |digest| self.is_whole(id, digest))?;
+            self.install_live(id, safe.filter(|_| is_whole), tag, &live)?;
+        }
+        self.remove_leftovers(id, tag)?;
+        if is_way_back {
+            self.deps().journal.finalize(tag, &self.now())
+        } else {
+            self.deps().journal.revert(tag, &self.now())
+        }
+    }
+
     fn leave_to_review(&self, tag: &str) -> Result<RecoveryAction, StoreError> {
         self.deps().journal.needs_review(tag, &self.now())?;
         Ok(RecoveryAction::NeedsReview)
     }
 
     /// Sweeps crash leftovers, then decides every open journal row. Safe to run again: a decided row
-    /// is no longer open.
+    /// is no longer open. What cannot be done for one artifact is told and keeps no other one from its turn.
     pub fn recover(&self) -> Result<RecoveryReport, StoreError> {
         let mut report = RecoveryReport {
             swept_temp_files: fsx::sweep_temps(self.archives_dir())?,
             ..RecoveryReport::default()
         };
         for id in self.list()? {
-            let swept = self.with_artifact(&id, || self.sweep_artifact_temps(&id))?;
-            report.swept_temp_files += swept;
+            match self.with_artifact(&id, || self.sweep_artifact_temps(&id)) {
+                Ok(swept) => report.swept_temp_files += swept,
+                Err(error) => report.unswept.push((id, error.code())),
+            }
         }
         for row in self.deps().journal.list_open()? {
             let id = row.artifact_id.0.clone();
-            let action = self.with_artifact(&id, || self.recover_row(&row))?;
+            let action = self
+                .with_artifact(&id, || self.recover_row(&row))
+                .unwrap_or_else(|error| RecoveryAction::Failed(error.code()));
             report.entries.push(RecoveryEntry {
-                journal_id: row.journal_id.0.clone(),
+                journal_id: row.journal_id.0,
                 artifact_id: id,
+                candidate_id: row.candidate_id.map(|id| id.0),
                 action,
             });
         }

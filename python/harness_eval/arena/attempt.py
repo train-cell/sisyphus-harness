@@ -9,7 +9,7 @@ started because of us, the line says so, and it is no result of the arm.
 from __future__ import annotations
 
 import time
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass, replace
 from pathlib import Path
@@ -61,6 +61,8 @@ class Run:
     around: Surroundings
     host_env: Mapping[str, str]
     prices: PriceTable | None
+    # Asked before each attempt: why the run stops here, or nothing.
+    stops: Callable[[], str | None] | None = None
 
     @property
     def journal(self) -> Journal:
@@ -194,6 +196,7 @@ def _run_arm(
     )
     if draft.result.disk_low and not filled_the_disk(draft.result, ready.folders.root):
         draft.result = replace(draft.result, disk_low=False)
+        draft.was_stopped = True
         draft.ours.append(
             "ERR_DISK_LOW: the disk was almost full, and the arm did not fill it; it was stopped"
         )
@@ -237,9 +240,9 @@ def _read_output(arm: Arm, draft: Draft) -> None:
         draft.text = ""  # the arm said nothing at its end, and that is what gets judged
     draft.notes += report.notes if report.complete else ()
     if not report.complete:
-        draft.crash.append("ERR_OUTPUT_UNREADABLE: " + "; ".join(report.notes))
+        draft.blame("ERR_OUTPUT_UNREADABLE: " + "; ".join(report.notes))
     if report.error is not None:
-        draft.crash.append(f"ERR_ARM_REPORTED: {report.error}")
+        draft.blame(f"ERR_ARM_REPORTED: {report.error}")
 
 
 def _keep(ready: _Ready, evidence: Path, draft: Draft) -> None:

@@ -1,0 +1,19 @@
+{
+  "_note": "synthetic: written by hand in the shape of a release list. It is not a copy of a real feed.",
+  "releases": [
+    {
+      "version": "0.9.0",
+      "date": "2026-12-18",
+      "link": "FEED_BASE/releases/0.9.0",
+      "title": "Sandbox and permission prompts",
+      "body": "The permission prompt of a tool now shows its scope. Ο κανόνας δικαιωμάτων άλλαξε."
+    },
+    {
+      "version": "0.8.2",
+      "date": "2026-12-02",
+      "link": "FEED_BASE/releases/0.8.2",
+      "title": "Context and cache",
+      "body": "Smaller prompt prefix for the cache."
+    }
+  ]
+}

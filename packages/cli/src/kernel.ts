@@ -56,6 +56,11 @@ export class KernelDoor {
     return this.#connection("system");
   }
 
+  /** Finds the kernel, or starts it again. The connections of this door find the new one by themselves. */
+  async wake(): Promise<void> {
+    await ensureKernel({ appHome: this.appHome, binary: this.#binary() });
+  }
+
   async close(): Promise<void> {
     for (const opened of this.#open.values()) {
       // intentionally ignored: whoever asked for this connection has got its error
@@ -71,13 +76,29 @@ export class KernelDoor {
   }
 
   async #connect(as: "owner" | "system"): Promise<KernelClient> {
+    await this.wake();
+    return KernelClient.connect({ appHome: this.appHome, as });
+  }
+
+  #binary(): string {
     const binary = kernelBinary(this.#env);
     if (binary === null) {
       throw new NotAvailable(
         `the kernel is not there. In a checkout build it with: cargo build --release -p harness-kernel. ${BRAND.command} doctor says more`,
       );
     }
-    await ensureKernel({ appHome: this.appHome, binary });
-    return KernelClient.connect({ appHome: this.appHome, as });
+    return binary;
   }
 }
+
+/** The kernel for one thing at a time, with a door of its own each time: one that was kept would not survive another kernel. */
+export const kernelFor =
+  (env: Env) =>
+  async <T>(act: (kernel: KernelDoor) => Promise<T>): Promise<T> => {
+    const kernel = new KernelDoor(env);
+    try {
+      return await act(kernel);
+    } finally {
+      await kernel.close();
+    }
+  };

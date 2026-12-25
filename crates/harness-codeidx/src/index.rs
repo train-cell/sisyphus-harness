@@ -2,7 +2,7 @@
 
 use crate::facts::{Facts, Gap, GapKind, Language};
 use crate::read::{self, MOST_BYTES};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
@@ -73,6 +73,14 @@ pub struct Updated {
     pub read: usize,
     pub kept: usize,
     pub removed: usize,
+}
+
+/// What a file had before somebody changed it.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Earlier {
+    pub path: String,
+    pub text: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -158,6 +166,37 @@ impl Index {
         done.read = new.len();
         self.files.extend(new);
         done
+    }
+
+    /// Answers a question about the project as it was while these files had these texts. After it the index is as it was.
+    pub(crate) fn as_before<T>(
+        &mut self,
+        texts: &[Earlier],
+        question: impl FnOnce(&Self) -> T,
+    ) -> T {
+        let mut now = Vec::with_capacity(texts.len());
+        for Earlier { path, text } in texts {
+            let entry = Entry {
+                sha256: String::new(),
+                stamp: Stamp {
+                    size: 0,
+                    modified: 0,
+                    changed: (0, 0),
+                },
+                read_at: 0,
+                content: content_of(path, text),
+            };
+            now.push((path, self.files.insert(path.clone(), entry)));
+        }
+        let answer = question(self);
+        // The last one first: a path can be there twice.
+        for (path, entry) in now.into_iter().rev() {
+            match entry {
+                Some(entry) => self.files.insert(path.clone(), entry),
+                None => self.files.remove(path),
+            };
+        }
+        answer
     }
 
     pub(crate) fn code(&self) -> impl Iterator<Item = (&String, Language, &Facts)> {
@@ -257,15 +296,7 @@ fn read_file(root: &Path, path: &str, stamp: Stamp, old: Option<&Entry>) -> Entr
         read_at,
         content,
     };
-    let gap = |kind| {
-        let language = Language::of(path).or_else(|| Language::inside(path));
-        let facts = Facts {
-            gaps: vec![(kind, 0)],
-            ..Facts::default()
-        };
-        let language = language.unwrap_or(Language::Python);
-        entry(String::new(), Content::Code(language, facts))
-    };
+    let gap = |kind| entry(String::new(), unknown(path, kind));
     if matches!(kind_of(path), Some(FileKind::Mixed)) {
         return gap(GapKind::Unreadable);
     }
@@ -286,13 +317,27 @@ fn read_file(root: &Path, path: &str, stamp: Stamp, old: Option<&Entry>) -> Entr
     let Ok(text) = std::str::from_utf8(&bytes) else {
         return gap(GapKind::Unreadable);
     };
-    let content = match kind_of(path) {
+    entry(sha256, content_of(path, text))
+}
+
+/// What is known about a file that nobody has read.
+fn unknown(path: &str, kind: GapKind) -> Content {
+    let language = Language::of(path).or_else(|| Language::inside(path));
+    let facts = Facts {
+        gaps: vec![(kind, 0)],
+        ..Facts::default()
+    };
+    Content::Code(language.unwrap_or(Language::Python), facts)
+}
+
+fn content_of(path: &str, text: &str) -> Content {
+    match kind_of(path) {
+        _ if text.len() > MOST_BYTES => unknown(path, GapKind::TooLarge),
         Some(FileKind::Npm) => Content::Package(npm(text)),
         Some(FileKind::Cargo) => Content::Package(cargo(text)),
         Some(FileKind::Code(language)) => Content::Code(language, read::read(path, language, text)),
-        Some(FileKind::Mixed) | None => return gap(GapKind::Unreadable),
-    };
-    entry(sha256, content)
+        Some(FileKind::Mixed) | None => unknown(path, GapKind::Unreadable),
+    }
 }
 
 /// The name and the entries of a `package.json`.

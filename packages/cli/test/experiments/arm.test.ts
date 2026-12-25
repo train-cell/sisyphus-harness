@@ -1,9 +1,10 @@
 /** One arm of an experiment, alone (plan §11.6): the program itself with a played model, its account, and nothing left behind. */
-import { existsSync, readFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { args, call, calls, says, text } from "../../../runtime/test/support/replay.ts";
-import { attempt, experiments, leftBy, removeFolders, runArm } from "./support.ts";
+import { MEASURED_FLAGS, switchesId } from "../../src/parts/switches.ts";
+import { attempt, experiments, folder, leftBy, removeFolders, runArm } from "./support.ts";
 
 afterEach(removeFolders);
 
@@ -77,6 +78,43 @@ describe("an arm", () => {
     expect(plain.account?.tools).toMatchObject([{ tool: "read", ok: false }]);
     expect(checked.account?.tools).toEqual([]);
     expect(plain.lines.at(-1)).toEqual(checked.lines.at(-1));
+  });
+
+  it("works with the parts that it is given, and says which switches changed something", async () => {
+    const turns = { played: [says(text("Το διάβασα."))] };
+    const here = experiments({ prompt: GREEK, turns, arms: { baseline: {} } });
+    const run = async (on: readonly string[] | null) => {
+      const parts = folder("parts-");
+      const switches = [...MEASURED_FLAGS].map((id) => ({
+        flag_id: id,
+        is_on: on?.includes(id) ?? false,
+      }));
+      mkdirSync(join(parts, switchesId("played")));
+      writeFileSync(
+        join(parts, switchesId("played"), "flags.json"),
+        JSON.stringify({ model_id: "played", switches }),
+      );
+      const at = attempt({ "README.md": "x\n" });
+      const given = on === null ? {} : { parts };
+      const done = await runArm({ here, arm: "baseline", prompt: GREEK, at, ...given });
+      expect(done.exit, done.err).toBe(0);
+      return done.account;
+    };
+    const [none, off, on] = [
+      await run(null),
+      await run([]),
+      // The second one has nothing to do in this task, so it has changed nothing.
+      await run(["tools.deferral", "context.read_cache"]),
+    ];
+    expect([none?.used, off?.used]).toEqual([
+      { model_id: "played", flags: [] },
+      { model_id: "played", flags: [] },
+    ]);
+    expect(on?.used).toEqual({
+      model_id: "played",
+      flags: [{ flag_id: "tools.deferral", times: 1 }],
+    });
+    expect(on?.offered.length).toBeLessThan(off?.offered.length ?? 0);
   });
 
   it("gives the same tokens when it is run again", async () => {

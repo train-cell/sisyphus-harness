@@ -23,7 +23,7 @@ pub enum LedgerError {
     #[error("the worker of this run is alive")]
     WorkerAlive,
     /// The state table does not allow this change.
-    #[error("a run cannot move from {from} to {to}")]
+    #[error("nothing goes from {from} to {to}")]
     InvalidTransition { from: String, to: String },
     /// The base revision of an approval changed after it was given.
     #[error("the base of the approval changed; a new review is needed")]
@@ -130,6 +130,19 @@ impl LedgerError {
     }
 }
 
+/// True when a stored record does not read, or a record that belongs to it is not there. Nothing is wrong with the ledger as a whole then,
+/// so whoever takes something back goes on with the columns that do read.
+#[must_use]
+pub const fn is_unreadable(error: &LedgerError) -> bool {
+    matches!(
+        error,
+        LedgerError::Corrupt(_)
+            | LedgerError::NotFound(_)
+            | LedgerError::Schema { .. }
+            | LedgerError::ContractRule { .. }
+    )
+}
+
 impl From<ContractError> for LedgerError {
     fn from(error: ContractError) -> Self {
         Self::Schema {
@@ -156,6 +169,11 @@ impl From<rusqlite::Error> for LedgerError {
                 }
                 _ => Self::Internal(error.to_string()),
             },
+            // The table takes a value of any kind into a column, so only a change from outside of the ledger leaves a wrong one there.
+            rusqlite::Error::InvalidColumnType(..)
+            | rusqlite::Error::FromSqlConversionFailure(..)
+            | rusqlite::Error::IntegralValueOutOfRange(..)
+            | rusqlite::Error::Utf8Error(..) => Self::Corrupt(error.to_string()),
             _ => Self::Internal(error.to_string()),
         }
     }

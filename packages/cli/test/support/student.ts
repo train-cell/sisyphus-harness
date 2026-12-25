@@ -1,9 +1,11 @@
-/** A model on this computer that a test plays: it knows the right answers of the seed that the test chose, and does with them what its kind does. */
+/** A model on this computer that a test plays: it knows the right answers of the seed that the test chose, and does with them what its kind does. It is a stand-in for what is outside: a real model gives other answers each time. */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";
+import { writeFileSync } from "node:fs";
 import { createServer, type ServerResponse } from "node:http";
 import type { AddressInfo } from "node:net";
-import { resolve } from "node:path";
+import { join, resolve } from "node:path";
+import process from "node:process";
 import { shortDigest } from "../../../tools/src/files/edit-format.ts";
 
 const ROOT = resolve(import.meta.dirname, "../../../..");
@@ -27,6 +29,16 @@ export interface Turn {
 
 /** What the model says when it has answered `turn` times already. Without a task somebody measures only its speed. `tools` is how they are described to it. */
 export type Kind = (task: Task | null, turn: number, tools: string) => Turn;
+
+/**
+ * Lets the kernels that start from now on draw this seed. Only a debug build looks for the file, so that a test can know the right
+ * answers. Everything else of the measurement is the one of every person.
+ */
+export function kernelsDraw(folder: string, seed: string): void {
+  const file = join(folder, "seed");
+  writeFileSync(file, seed);
+  process.env.HARNESS_EXAM_SEED = file;
+}
 
 /** The right answers of all exercises of this seed. */
 export function tasksOf(seed: string): readonly Task[] {
@@ -114,14 +126,15 @@ export interface Student {
   readonly id: string;
   digest: string;
   kind: Kind;
-  /** The answers with this number and later ones are an error of the server. */
+  /** The answers in an exercise with this number and later ones are an error of the server. */
   breaksAt: number;
   /** So many questions about who the model is get no usable answer. */
   silentFor: number;
   /** Whether it says how much of the question came from its cache. Without that nobody knows what an answer cost. */
   tellsCache: boolean;
-  /** Called before each answer with its number. */
+  /** Called before each answer in an exercise with its number. What only shows the speed is none. */
   onAnswer: (count: number) => void;
+  /** All answers, also those that only show the speed. */
   answers: number;
   /** The most questions that were open at the same time. */
   atOnce: number;
@@ -148,6 +161,7 @@ export async function student(
     "/api/show": () => ({ model_info: {} }),
   };
   let open = 0;
+  let worked = 0;
   const server = createServer(async (request, response) => {
     let body = "";
     for await (const piece of request) body += String(piece);
@@ -164,16 +178,19 @@ export async function student(
     open += 1;
     state.atOnce = Math.max(state.atOnce, open);
     state.answers += 1;
-    state.onAnswer(state.answers);
-    if (state.answers >= state.breaksAt) {
+    const { messages, tools } = JSON.parse(body) as { messages: Message[]; tools?: unknown };
+    const asked = messages.map(({ content }) => textIn(content)).join("\n");
+    const task = tasks.find(({ prompt }) => asked.includes(prompt.trim())) ?? null;
+    if (task !== null) {
+      worked += 1;
+      state.onAnswer(worked);
+    }
+    if (worked >= state.breaksAt) {
       open -= 1;
       response.writeHead(400, { "content-type": "application/json" });
       response.end(JSON.stringify({ error: { message: "the model is gone" } }));
       return;
     }
-    const { messages, tools } = JSON.parse(body) as { messages: Message[]; tools?: unknown };
-    const asked = messages.map(({ content }) => textIn(content)).join("\n");
-    const task = tasks.find(({ prompt }) => asked.includes(prompt.trim())) ?? null;
     const turn = messages.filter(({ role }) => role === "assistant").length;
     await answer(
       response,

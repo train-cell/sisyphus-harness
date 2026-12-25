@@ -69,6 +69,7 @@ _FITS: Final[dict[str, Callable[[Any], bool]]] = {
     "list[str]": _is_words,
     "tuple[str, ...]": _is_words,
     "Json": lambda value: isinstance(value, dict),
+    "Json | None": lambda value: value is None or isinstance(value, dict),
 }
 
 
@@ -119,7 +120,7 @@ class Memory:
         operations: list[Callable[..., Any]] = [
             self.search, self.still_there, self.learn,
             self.remember, self.correct,
-            self.waiting, self.inspect, self.problems, self.rebuild,
+            self.waiting, self.inspect, self.inspect_at, self.problems, self.rebuild,
             self.confirm, self.reject, self.forget, self.adopt,
             self.search_sessions, self.search_everywhere, self.open_turn,
             *desk.Desk(app_home, skills, self._vault, system, owner).operations,
@@ -184,6 +185,9 @@ class Memory:
 
     def inspect(self, note: str) -> Json:
         return asdict(self._vault.inspect(note))
+
+    def inspect_at(self, project: str, rel_path: str) -> Json:
+        return asdict(self._vault.inspect_at(project, rel_path))
 
     def problems(self) -> list[Json]:
         return [asdict(problem) for problem in self._vault.problems()]

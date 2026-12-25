@@ -160,8 +160,8 @@ pub fn arena_register_experiment(
         context,
         "arena.register_experiment",
         params,
-        |_, tx, request: NewExperiment| {
-            let stored = arena::register_in(tx, &request)?;
+        |ledger, tx, request: NewExperiment| {
+            let stored = arena::register_in(ledger, tx, &request)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("a registration does not serialize".into()))
         },
@@ -174,8 +174,8 @@ pub fn arena_record_run(context: &Context<'_>, params: &Value) -> Result<Value, 
         context,
         "arena.record_run",
         params,
-        |_, tx, request: NewArenaRun| {
-            let stored = arena::record_run_in(tx, &request)?;
+        |ledger, tx, request: NewArenaRun| {
+            let stored = arena::record_run_in(ledger, tx, &request)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("a run does not serialize".into()))
         },
@@ -192,6 +192,20 @@ pub fn arena_record_result(context: &Context<'_>, params: &Value) -> Result<Valu
             let stored = arena::record_result_in(tx, &request.arena_run_id, &request.result)?;
             serde_json::to_value(stored)
                 .map_err(|_| LedgerError::Internal("an attempt does not serialize".into()))
+        },
+    )
+}
+
+/// `arena.finish_run`: the end of a run that was recorded when it began, with the digest of its journal. The answer is the end as stored.
+pub fn arena_finish_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    write(
+        context,
+        "arena.finish_run",
+        params,
+        |_, tx, request: arena::EndOfRun| {
+            let stored = arena::finish_run_in(tx, &request)?;
+            serde_json::to_value(stored)
+                .map_err(|_| LedgerError::Internal("the end of a run does not serialize".into()))
         },
     )
 }
@@ -273,6 +287,25 @@ pub fn ideas_resolve(context: &Context<'_>, params: &Value) -> Result<Value, Ker
                 .map_err(|_| LedgerError::Internal("an idea does not serialize".into()))
         },
     )
+}
+
+/// `arena.list_runs`: the runs of the arena, the newest first.
+pub fn arena_list_runs(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: Listing| {
+        arena::runs(ledger, request.limit, request.cursor.as_deref())
+    })
+}
+
+#[derive(Serialize, Deserialize)]
+struct RunName {
+    arena_run_id: String,
+}
+
+/// `arena.get_run`: one run with the report that it was ended with.
+pub fn arena_get_run(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    ledger_call(context, params, |ledger, request: RunName| {
+        arena::run(ledger, &request.arena_run_id)
+    })
 }
 
 /// The limit and cursor of a list. A list without a limit holds 50 records.

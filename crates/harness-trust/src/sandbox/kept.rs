@@ -68,26 +68,22 @@ fn changed(meta: &Metadata) -> Changed {
 
 impl Kept {
     /// Lists what is there now in the places that a command may change. `tops` are the folders that the patterns are about, and `results`
-    /// is the one for build tools.
+    /// is the one for build tools. `brought` are more patterns: files of Ring 0 that come with a folder.
     pub(super) fn of(
         tops: Vec<PathBuf>,
         areas: Vec<PathBuf>,
         results: Option<PathBuf>,
         patterns: &[Pattern],
+        brought: &[Pattern],
     ) -> Result<Self> {
-        Self::within(tops, areas, results, patterns, MAX_ENTRIES)
+        let search = Search::of(tops, results, patterns).and_brought(brought);
+        Self::within(areas, search, MAX_ENTRIES)
     }
 
-    fn within(
-        tops: Vec<PathBuf>,
-        areas: Vec<PathBuf>,
-        results: Option<PathBuf>,
-        patterns: &[Pattern],
-        entries: usize,
-    ) -> Result<Self> {
+    fn within(areas: Vec<PathBuf>, search: Search, entries: usize) -> Result<Self> {
         let mut kept = Self {
             areas,
-            search: Search::of(tops, results, patterns),
+            search,
             ..Self::default()
         };
         // Nothing of the person is opened, and git data that is there stays as it is.

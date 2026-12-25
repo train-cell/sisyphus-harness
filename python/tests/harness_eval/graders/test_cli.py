@@ -211,8 +211,9 @@ def test_a_machine_without_a_sandbox_is_named_and_marked(
     suite: Path, capsys: pytest.CaptureFixture[str], monkeypatch: pytest.MonkeyPatch
 ) -> None:
     command = ["self-test", "--root", str(suite), "--split", "dev", "--task", "py-add-sum"]
+    # stands in: a computer that has no sandbox
     monkeypatch.setattr(sandbox, "SANDBOX_EXEC", suite / "absent")
-    monkeypatch.setattr(shutil, "which", lambda _: None)
+    monkeypatch.setenv("PATH", str(suite))
     assert main(command) == 0
     assert "no sandbox works on this machine" in capsys.readouterr().err
     task = load_task(suite / "evals/dev/tasks/py-add-sum")

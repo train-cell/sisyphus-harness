@@ -3,12 +3,246 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient } from "@harness/protocol";
-import type { Begun, FileChange, NewRun, Run } from "./wire.ts";
+import type { Begun, CommandLine, FileChange, NewRun, Run, UnreadWords } from "./wire.ts";
 
 export interface Project {
   readonly id: string;
   readonly name: string;
-  readonly branch: string | null;
+  /** The branch on which it is now, or null. The person goes to another one while the page is open. */
+  readonly branch: () => Promise<string | null>;
+}
+
+/** One model of a provider, as the page reads it. No price value: only whether one is set. */
+export interface SiteModelView {
+  readonly id: string;
+  readonly context_window: number | null;
+  readonly max_output_tokens: number | null;
+  readonly priced: boolean;
+}
+
+/** One provider, as the page reads it. `secret` is the NAME of its key, never the value. */
+export interface SiteProviderView {
+  readonly id: string;
+  readonly dialect: "openai" | "anthropic";
+  readonly base_url: string;
+  readonly secret: string | null;
+  readonly models: readonly SiteModelView[];
+}
+
+export interface SiteModels {
+  /** The digest of the file as it is on the disk; null when there is no file yet. The next change has to name it. */
+  readonly revision: string | null;
+  readonly default: string | null;
+  readonly providers: readonly SiteProviderView[];
+  readonly routing: unknown;
+  readonly ask_ports: readonly number[];
+}
+
+export interface SiteProviderWrite {
+  readonly id: string;
+  readonly dialect: "openai" | "anthropic";
+  readonly base_url: string;
+  readonly secret: string | null;
+  readonly models: readonly {
+    readonly id: string;
+    readonly context_window: number | null;
+    readonly max_output_tokens: number | null;
+  }[];
+}
+
+export interface SiteModelsWrite {
+  readonly default: string | null;
+  readonly providers: readonly SiteProviderWrite[];
+}
+
+/** What a write of the models file came to: written, not written because the file changed, or refused with the reason. */
+export type SiteModelsChange =
+  | { readonly kind: "written"; readonly models: SiteModels }
+  | { readonly kind: "stale"; readonly revision: string | null }
+  | { readonly kind: "refused"; readonly reason: string };
+
+export interface SiteSoul {
+  /** The whole persona file, as it is; empty when there is none. */
+  readonly text: string;
+  readonly revision: string | null;
+}
+
+export type SiteSoulChange =
+  | { readonly kind: "written"; readonly revision: string }
+  | { readonly kind: "stale"; readonly revision: string | null };
+
+/** One answer of the memory program that the page can use: the value, or why the program could not be asked. */
+export type SiteMemory<T> =
+  | { readonly kind: "answered"; readonly value: T }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
+/** One hook as the page shows it: its state, and what it is for (the event at which it runs, and whether it is a security hook). */
+export interface SiteHook {
+  readonly hook_id: string;
+  readonly state: "off" | "ready" | "blocked" | "broken";
+  readonly event: string | null;
+  readonly security: boolean;
+  readonly sha256: string | null;
+  readonly problem: string | null;
+}
+
+/** The hooks that are here, and whether hooks are switched on. A hook runs only when it is on and approved. */
+export interface SiteHooks {
+  readonly is_on: boolean;
+  readonly hooks: readonly SiteHook[];
+}
+
+/** One thing that the doctor looked at: what it says, and the next step when something is missing. */
+export interface SiteFinding {
+  readonly id: string;
+  readonly name: string;
+  readonly state: "ok" | "limited" | "missing";
+  readonly says: string;
+  readonly next?: string;
+}
+
+/** The report of the `doctor` command. It is ready when nothing is missing without which nothing works. */
+export interface SiteDoctor {
+  readonly is_ready: boolean;
+  readonly checks: readonly SiteFinding[];
+}
+
+/** What a person decides about a skill. */
+export type SkillChange = "pin" | "unpin" | "archive" | "restore";
+
+/** A sender of webhooks: the event that a message of it stands for. `secret` is the NAME of its secret, never the value. */
+export interface SiteSender {
+  readonly name: string;
+  readonly event: string;
+  readonly secret: string;
+  readonly has_secret: boolean;
+  /** Messages of it that no job has taken yet. */
+  readonly waiting: number;
+}
+
+/** A server of MCP tools. Its variables and headers are named, and their values stay in the file. */
+export interface SiteToolServer {
+  readonly name: string;
+  readonly kind: "stdio" | "http";
+  /** The program with its arguments, or the address. */
+  readonly runs: string;
+  readonly variables: readonly string[];
+  /** `own` is for every project; `project` came with the project and is read in place. */
+  readonly from: "own" | "project";
+  readonly path: string;
+  /** Another one with this name counts in its place. */
+  readonly is_hidden: boolean;
+  /** Variables and headers with a credential, which it does not get. */
+  readonly without: readonly string[];
+}
+
+export interface SiteToolServers {
+  readonly servers: readonly SiteToolServer[];
+  /** What is left out of the files, and why. */
+  readonly notes: readonly { readonly path: string; readonly text: string }[];
+}
+
+/** When a conversation is shortened, and how much room the learned rules have. */
+export interface SitePolicy {
+  readonly trigger_ratio: number;
+  readonly procedural_allowance_tokens: number;
+}
+
+export interface SiteModelPolicies {
+  readonly model_id: string;
+  /** What the harness has learned for this model and has in use. `problem`: its file cannot be read, so it does not count. */
+  readonly learned:
+    | (SitePolicy & { readonly artifact_id: string; readonly sha256: string })
+    | { readonly artifact_id: string; readonly problem: string }
+    | null;
+  readonly profiles: readonly (SitePolicy & {
+    readonly profile_id: string;
+    readonly source: "owner" | "project" | "stored";
+    readonly status: string;
+    readonly model_version: string;
+  })[];
+}
+
+/** The policies of the context of each model that is known here. `order` says which one counts when a model has several. */
+export interface SitePolicies {
+  readonly order: readonly ["owner", "project", "learned", "stored", "default"];
+  readonly default: SitePolicy;
+  readonly models: readonly SiteModelPolicies[];
+}
+
+/** A note as the memory program reads it: its path, its header and its text. Only a note that the AI may see is read at all. */
+export interface SiteMemoryNote {
+  readonly rel_path: string;
+  readonly note: Readonly<Record<string, unknown>>;
+  readonly members: Readonly<Record<string, unknown>>;
+  readonly body: string;
+}
+
+/**
+ * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
+ * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
+ */
+export interface Site {
+  readonly models: () => Promise<SiteModels>;
+  /** Writes the models file only when `expected` is still its digest, and only a file that the reader would accept. */
+  readonly changeModels: (
+    expected: string | null,
+    next: SiteModelsWrite,
+  ) => Promise<SiteModelsChange>;
+  readonly soul: () => Promise<SiteSoul>;
+  readonly writeSoul: (expected: string | null, text: string) => Promise<SiteSoulChange>;
+  /**
+   * The memory search of the memory program (`harness_memory`): the hits, best first, and the step that the search ended with. The
+   * program never returns a note that asks to stay away from the AI or that is in a private folder. Unavailable, with the reason, when
+   * the program is not there.
+   */
+  readonly memorySearch?: (asked: {
+    readonly project: string;
+    readonly query: string;
+    readonly mode: string;
+    readonly limit: number;
+  }) => Promise<SiteMemory<{ readonly mode: string; readonly hits: readonly unknown[] }>>;
+  /** The hooks of the product and of the person, as the `hooks` command lists them. Reading only. */
+  readonly hooks?: () => Promise<SiteHooks>;
+  /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
+  readonly doctor?: () => Promise<SiteDoctor>;
+  /** The skills with their descriptions, as the curator lists them. */
+  readonly skills?: () => Promise<SiteMemory<unknown>>;
+  /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
+  readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;
+  readonly senders?: () => Promise<readonly SiteSender[]>;
+  /**
+   * Sets up a sender of webhooks. Without a `secret` one is made, and `value` is the only time that it is shown. A secret of the sender
+   * itself is not repeated.
+   */
+  readonly addSender?: (sender: {
+    readonly name: string;
+    readonly event: string;
+    readonly secret: string | null;
+    /** Without it a name that is taken is refused: the secret of the sender with this name would count no more. */
+    readonly replaces: boolean;
+  }) => Promise<{
+    readonly name: string;
+    readonly event: string;
+    readonly path: string;
+    readonly value: string | null;
+  }>;
+  readonly dropSender?: (name: string) => Promise<void>;
+  readonly toolServers?: () => Promise<SiteToolServers>;
+  /** Writes a server into the person's own file, for every project. It starts nothing: a run asks before it starts one. */
+  readonly addToolServer?: (server: {
+    readonly name: string;
+    readonly settings: Readonly<Record<string, unknown>>;
+    readonly replaces: boolean;
+  }) => Promise<void>;
+  /** Takes a server out of the person's own file. The files of a project stay as they are. */
+  readonly dropToolServer?: (name: string) => Promise<void>;
+  readonly contextPolicies?: () => Promise<SitePolicies>;
+  /** One note of a project by the path of its file, or null when the program has no such note that the AI may see. */
+  readonly memoryNote?: (
+    project: string,
+    rel_path: string,
+  ) => Promise<SiteMemory<SiteMemoryNote | null>>;
 }
 
 export interface Ports {
@@ -17,6 +251,8 @@ export interface Ports {
   /** Begins a run in the project of this server, and lets it work on its own. Null when the server stands in no project. */
   readonly begin: ((wish: Omit<NewRun, "command_id">) => Promise<Begun>) | null;
   readonly project: Project | null;
+  /** The folder of the project of this server: the files routes read inside it and nowhere else. Null when there is no project. */
+  readonly root: string | null;
   /** The branch on which a run works. The kernel tells it only to the command line, so it is asked only for a run that the session may see. */
   readonly branch: (run: Run) => Promise<string | null>;
   /**
@@ -32,4 +268,52 @@ export interface Ports {
   readonly needsTerminal: (run: Run) => boolean;
   /** How the program is called in a terminal, for the lines that the page offers to copy. */
   readonly command: string;
+  /** The commands of that program, out of its own list. Without it the page names none. */
+  readonly commands?: readonly CommandLine[];
+  /**
+   * The connection of the system principal, the runtime of this user. `ledger.*` belongs to it, not to the owner, so a server holds it
+   * only when the command that starts it gives it. Without it the sessions and the snapshots answer unavailable, and say so.
+   */
+  readonly openSystem?: () => Promise<KernelClient>;
+  /**
+   * A connection to the kernel as a paired device, by the token that the kernel gave the device once. Without it nobody pairs a device, and
+   * the pairing answers unavailable.
+   */
+  readonly openDevice?: (token: string) => Promise<KernelClient>;
+  /** Continues a session with a new goal, as `begin` begins a run. Without it a message to a session answers unavailable. */
+  readonly continueRun?: (wish: {
+    readonly session_id: string;
+    readonly goal: string;
+  }) => Promise<Begun>;
+  /** The way to a session that goes on. Without it those routes answer unavailable. */
+  readonly talk?: Talk;
+  /** The reading and the writing of the setup of the person (models, providers, persona). Without it those routes answer unavailable. */
+  readonly site?: Site;
+}
+
+/** What a person says to a session beside its tasks. The same key is the same wish. */
+export interface Talk {
+  /**
+   * Words for the run that works now. It reads them after its current tool call. False when the run had ended before it could read them:
+   * then they wait for nobody.
+   */
+  readonly steer: (wish: {
+    readonly session_id: string;
+    readonly run_id: string;
+    readonly text: string;
+    readonly key: string;
+  }) => Promise<boolean>;
+  /** What was said to this run and waits still. After its end nobody reads it any more. */
+  readonly unread: (of: {
+    readonly session_id: string;
+    readonly run_id: string;
+  }) => Promise<readonly UnreadWords[]>;
+  /** Takes words back. False when they are not in the line any more: a run has read them, or somebody else has taken them back. */
+  readonly forget: (wish: {
+    readonly session_id: string;
+    readonly run_id: string;
+    readonly message_id: string;
+  }) => Promise<boolean>;
+  /** The conversation is made shorter before the next request of the session: of the run that works, or else of the next one. */
+  readonly compact: (wish: { readonly session_id: string; readonly key: string }) => Promise<void>;
 }

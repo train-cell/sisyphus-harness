@@ -1,0 +1,37 @@
+{
+  "organ_id": "memory-context-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο αναζήτησης που βρίσκει ποιες σημειώσεις ταιριάζουν σε μια ερώτηση (template: a retrieval algorithm)",
+  "kind": "memory_context",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 474,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Επαναφορά της προεπιλεγμένης αναζήτησης", "Διαγραφή του φακέλου της αναζήτησης"],
+  "files": []
+}

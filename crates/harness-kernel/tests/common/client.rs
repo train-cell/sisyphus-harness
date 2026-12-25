@@ -52,6 +52,18 @@ impl Client {
         self.writer.flush().expect("the line is flushed");
     }
 
+    /// Whether something has come that nobody has read yet.
+    pub fn has_message(&mut self) -> bool {
+        let limit = self.reader.get_ref().read_timeout().expect("the limit");
+        self.wait_up_to(Duration::from_millis(1));
+        let is_there = self.reader.fill_buf().is_ok();
+        self.reader
+            .get_ref()
+            .set_read_timeout(limit)
+            .expect("a read timeout");
+        is_there
+    }
+
     /// Reads one line as text, without its newline. `None` when the kernel closed the connection.
     pub fn read_raw(&mut self) -> Option<String> {
         let mut line = String::new();

@@ -89,6 +89,41 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "observed",
         sql: include_str!("../schema/0012_observed.sql"),
     },
+    Migration {
+        version: 13,
+        name: "proposals",
+        sql: include_str!("../schema/0013_proposals.sql"),
+    },
+    Migration {
+        version: 14,
+        name: "exams",
+        sql: include_str!("../schema/0014_exams.sql"),
+    },
+    Migration {
+        version: 15,
+        name: "gate",
+        sql: include_str!("../schema/0015_gate.sql"),
+    },
+    Migration {
+        version: 16,
+        name: "rollout",
+        sql: include_str!("../schema/0016_rollout.sql"),
+    },
+    Migration {
+        version: 17,
+        name: "economy",
+        sql: include_str!("../schema/0017_economy.sql"),
+    },
+    Migration {
+        version: 18,
+        name: "uses",
+        sql: include_str!("../schema/0018_uses.sql"),
+    },
+    Migration {
+        version: 19,
+        name: "conformance",
+        sql: include_str!("../schema/0019_conformance.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.

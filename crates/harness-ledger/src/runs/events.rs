@@ -65,14 +65,15 @@ pub struct EventReceipt {
     pub entry_id: Option<String>,
 }
 
-/// The members of a payload with which the ledger itself tells the state and the end of a run. A follower believes
+/// The members of a payload with which the ledger itself tells the state and the end of a run, and what the run used. A follower believes
 /// them, so an event of a worker cannot carry them.
-const LEDGER_MEMBERS: [&str; 5] = [
+const LEDGER_MEMBERS: [&str; 6] = [
     "state",
     "state_reason",
     "terminal_state",
     "cancel_note",
     "pruned",
+    "used",
 ];
 
 /// Refuses an event that says what only the ledger may say, or that asks for what an event cannot give.

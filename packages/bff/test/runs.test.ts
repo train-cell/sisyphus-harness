@@ -1,17 +1,12 @@
 /** Beginning, reading and stopping a run, and what it has changed (plan Appendix C, H1). */
+import { mkdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { UsageError } from "../../cli/src/errors.ts";
 import type { Ports } from "../src/ports.ts";
-import type {
-  Begun,
-  DiffView,
-  FileChange,
-  HealthInside,
-  Run,
-  RunView,
-  SessionView,
-} from "../src/wire.ts";
+import type { Begun, DiffView, HealthInside, Run, RunView, SessionView } from "../src/wire.ts";
 import { gone, Lab } from "./support/lab.ts";
-import { Browser, codeOf, dataOf } from "./support/web.ts";
+import { type Answer, Browser, codeOf, dataOf } from "./support/web.ts";
 
 let lab: Lab;
 beforeAll(async () => {
@@ -19,46 +14,53 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-const project = { id: "demo", name: "Δοκιμή", branch: "main" };
+const project = { id: "demo", name: "Δοκιμή", branch: async () => "main" };
 
 describe("a new run", () => {
+  const runsWith = async (goal: string): Promise<string[]> => {
+    const { runs } = await lab.at.system.call("run.list", { limit: 500 });
+    const all = runs.map(({ run_id }) => lab.at.system.call("run.get", { run_id }));
+    return (await Promise.all(all))
+      .filter(({ contract }) => contract.goal === goal)
+      .map(({ run_id }) => run_id);
+  };
+
   it("begins once for one command, whatever the browser sends again", async () => {
-    const wishes: unknown[] = [];
-    const begin: Ports["begin"] = async (wish) => {
-      wishes.push(wish);
-      await new Promise((done) => setTimeout(done, 20));
-      return { run_id: `run-new-${wishes.length}`, session_id: "session-1" };
-    };
-    const browser = await Browser.signIn(
-      await lab.serve({ ports: { ...lab.ports, begin, project } }),
-    );
-    expect((await browser.read<SessionView>("/auth/session")).project).toEqual(project);
+    const { begin, ports } = lab;
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...ports, begin, project } }));
+    expect((await browser.read<SessionView>("/auth/session")).project).toEqual({
+      ...project,
+      branch: "main",
+    });
     const body = { command_id: "begin-one", goal: "Διόρθωσε το README, please", mode: "ask" };
     const answers = await Promise.all([1, 2, 3].map(() => browser.post("/runs", body)));
+    const [first] = answers.map((answer) => dataOf<Begun>(answer));
     for (const answer of answers) {
       expect(answer.status).toBe(201);
-      expect(dataOf<Begun>(answer)).toEqual({ run_id: "run-new-1", session_id: "session-1" });
+      expect(dataOf<Begun>(answer)).toEqual(first);
     }
-    expect(wishes).toEqual([{ goal: body.goal, mode: "ask" }]);
+    expect(await runsWith(body.goal)).toEqual([first?.run_id]);
+    const run = await lab.at.system.call("run.get", { run_id: first?.run_id ?? "" });
+    expect([run.session_id, run.contract.mode]).toEqual([first?.session_id, "ask"]);
     const other = await browser.post("/runs", { ...body, goal: "Something else" });
     expect([other.status, codeOf(other)]).toEqual([409, "ERR_COMMAND_CONFLICT"]);
+    expect(await runsWith("Something else")).toEqual([]);
     await browser.post("/runs", { ...body, command_id: "begin-two" });
-    expect(wishes).toHaveLength(2);
+    expect(await runsWith(body.goal)).toHaveLength(2);
   });
 
   it("is refused with words that help, and may then be tried again", async () => {
     let tries = 0;
-    const begin: Ports["begin"] = () => {
+    // stands in: the command line when nobody has chosen a model yet, with the error that it gives then.
+    const begin: Ports["begin"] = async (wish) => {
       tries += 1;
-      const error = Object.assign(new Error("no model is chosen yet"), { code: "ERR_USAGE" });
-      return tries === 1
-        ? Promise.reject(error)
-        : Promise.resolve({ run_id: "run-x", session_id: "s" });
+      if (tries === 1) throw new UsageError("no model is chosen yet");
+      return lab.begin(wish);
     };
     const browser = await Browser.signIn(
       await lab.serve({ ports: { ...lab.ports, begin, project } }),
     );
-    const body = { command_id: "begin-again", goal: "x", mode: "plan" };
+    const body = { command_id: "begin-again", goal: "άλλη μια φορά", mode: "plan" };
     const first = await browser.post("/runs", body);
     expect([first.status, first.text]).toEqual([
       400,
@@ -75,23 +77,24 @@ describe("a new run", () => {
     for (const one of wrong)
       expect((await browser.post("/runs", { ...body, ...one })).status).toBe(400);
     expect(tries).toBe(2);
+    expect(await runsWith(body.goal)).toHaveLength(1);
   });
 
   it("does not begin a second time when nobody knows how the first one went", async () => {
-    let tries = 0;
-    const begin: Ports["begin"] = () => {
-      tries += 1;
-      return Promise.reject(gone());
+    // stands in: a kernel that dies when it has the run and before it says so.
+    const begin: Ports["begin"] = async (wish) => {
+      await lab.begin(wish);
+      throw gone();
     };
     const browser = await Browser.signIn(
       await lab.serve({ ports: { ...lab.ports, begin, project } }),
     );
-    const body = { command_id: "begin-unknown", goal: "x", mode: "plan" };
+    const body = { command_id: "begin-unknown", goal: "μόνο μια φορά", mode: "plan" };
     for (const _ of [1, 2]) {
       const answer = await browser.post("/runs", body);
       expect([answer.status, codeOf(answer)]).toEqual([504, "ERR_CONNECTION_LOST"]);
     }
-    expect(tries).toBe(1);
+    expect(await runsWith(body.goal)).toHaveLength(1);
   });
 
   it("is not possible when the server stands in no project", async () => {
@@ -171,51 +174,86 @@ describe("stopping a run", () => {
 
 describe("the changes of a run", () => {
   it("say what the run wrote and what somebody else changed, and have a number of their own", async () => {
-    const line = { sign: "+", old: null, now: 1, text: "<script>alert(1)</script>" } as const;
-    const files: FileChange[] = [
-      { path: "a.txt", how: "changed", added: 1, removed: 0, lines: [line], why: null },
-      { path: "b.txt", how: "new", added: 1, removed: 0, lines: [line], why: null },
-    ];
-    const asked: (readonly string[])[] = [];
-    const changes: Ports["changes"] = async (run, written) => {
-      expect(run.run_id).toBe("run-files");
-      asked.push(written);
-      return files;
-    };
     const worker = await lab.run("run-files");
+    const write = (name: string, text: string) => writeFileSync(join(lab.root, name), text);
     await worker.event({
       event_type: "tool_start",
       payload: { turn: 1, call: 0, tool: "write" },
       effects: [{ kind: "file_write", target: "a.txt" }],
     });
-    const browser = await Browser.signIn(await lab.serve({ ports: { ...lab.ports, changes } }));
+    write("a.txt", "<script>alert(1)</script>\n");
+    write("β.txt", "κάποιος άλλος\n");
+    const { changes, ports } = lab;
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...ports, changes } }));
     const read = () => browser.read<DiffView>("/files/diff?run=run-files");
+    const whose = ({ files }: DiffView) => files.map(({ path, by_run }) => [path, by_run]);
     const before = await read();
     // It was only prepared, so nothing says yet that the run has written it.
-    expect(asked).toEqual([[]]);
+    expect(whose(before)).toEqual([
+      ["a.txt", false],
+      ["β.txt", false],
+    ]);
     const { effects } = await browser.read<RunView>("/runs/run-files");
     await worker.dispatch(effects[0]?.effect_id ?? "");
     const view = await read();
-    expect(asked.at(-1)).toEqual(["a.txt"]);
-    expect(view.files.map(({ path, by_run }) => [path, by_run])).toEqual([
+    expect(whose(view)).toEqual([
       ["a.txt", true],
-      ["b.txt", false],
+      ["β.txt", false],
     ]);
+    expect(view.files[0]?.lines.map(({ text }) => text)).toContain("<script>alert(1)</script>");
     expect(view.revision).not.toBe(before.revision);
     expect((await read()).revision).toBe(view.revision);
-    files.pop();
-    expect((await read()).revision).not.toBe(view.revision);
+    rmSync(join(lab.root, "β.txt"));
+    const after = await read();
+    expect(whose(after)).toEqual([["a.txt", true]]);
+    expect(after.revision).not.toBe(view.revision);
     expect((await browser.get("/files/diff")).status).toBe(404);
   });
 
+  it("show nothing from outside of the project through a folder that has become a link", async () => {
+    const worker = await lab.run("run-link");
+    await worker.event({
+      event_type: "tool_start",
+      payload: { turn: 1, call: 0, tool: "write" },
+      effects: [{ kind: "file_write", target: "folder/new.txt" }],
+    });
+    const { changes, ports } = lab;
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...ports, changes } }));
+    const { effects } = await browser.read<RunView>("/runs/run-link");
+    await worker.dispatch(effects[0]?.effect_id ?? "");
+    const outside = join(lab.root, "..", "outside");
+    mkdirSync(outside);
+    writeFileSync(join(outside, "new.txt"), "not of the project\n");
+    symlinkSync(outside, join(lab.root, "folder"));
+    try {
+      const seen = await browser.get("/files/diff?run=run-link");
+      expect(seen.text).toContain("folder/new.txt");
+      expect(seen.text).not.toContain("not of the project");
+    } finally {
+      rmSync(join(lab.root, "folder"));
+    }
+    await worker.ends();
+  });
+
+  /** stands in: a project so large that the look at it takes long. It is the real look, held back until the test lets go. */
+  function heldLooks() {
+    const looks: { readonly go: () => void; readonly signal: AbortSignal }[] = [];
+    // watches: the real look at the project, which waits until the test lets it go, as it takes long in a large one.
+    const changes: Ports["changes"] = async (run, written, signal) => {
+      const { promise, resolve } = Promise.withResolvers<void>();
+      const leave = () => resolve();
+      signal.addEventListener("abort", leave, { once: true });
+      looks.push({ go: leave, signal });
+      await promise;
+      signal.throwIfAborted();
+      return lab.changes(run, written, signal);
+    };
+    return { looks, ports: { ...lab.ports, changes } };
+  }
+
   it("are looked at once for each browser, and one that signs out takes nothing from another", async () => {
-    const waiting: (() => void)[] = [];
-    const changes: Ports["changes"] = (_run, _written, signal) =>
-      new Promise((done, fail) => {
-        waiting.push(() => done([]));
-        signal.addEventListener("abort", () => fail(signal.reason));
-      });
-    const server = await lab.serve({ ports: { ...lab.ports, changes } });
+    const { looks: waiting, ports } = heldLooks();
+    const server = await lab.serve({ ports });
     const worker = await lab.run("run-two-look");
     const [one, two] = [await Browser.signIn(server), await Browser.signIn(server)];
     const look = (who: Browser) => who.get("/files/diff?run=run-two-look");
@@ -226,19 +264,14 @@ describe("the changes of a run", () => {
     await expect.poll(() => waiting.length).toBe(2);
     await one.change("DELETE", "/auth/session");
     await Promise.all(looks);
-    for (const answer of waiting) answer();
+    for (const { go } of waiting) go();
     expect((await other).status).toBe(200);
     await worker.ends();
   });
 
   it("are not looked for any longer than the session or the server lives", async () => {
-    const waiting: AbortSignal[] = [];
-    const changes: Ports["changes"] = (_run, _written, signal) =>
-      new Promise((_, fail) => {
-        waiting.push(signal);
-        signal.addEventListener("abort", () => fail(signal.reason));
-      });
-    const server = await lab.serve({ ports: { ...lab.ports, changes } });
+    const { looks: waiting, ports } = heldLooks();
+    const server = await lab.serve({ ports });
     const workers = [await lab.run("run-look-1"), await lab.run("run-look-2")];
     const [one, two] = [await Browser.signIn(server), await Browser.signIn(server)];
     const looks = [one, two].map((who, at) =>
@@ -247,10 +280,10 @@ describe("the changes of a run", () => {
     await expect.poll(() => waiting.length).toBe(2);
     await one.change("DELETE", "/auth/session");
     await looks[0];
-    expect(waiting.map(({ aborted }) => aborted).sort()).toEqual([false, true]);
+    expect(waiting.map(({ signal }) => signal.aborted).sort()).toEqual([false, true]);
     await server.close();
     await looks[1];
-    expect(waiting.map(({ aborted }) => aborted)).toEqual([true, true]);
+    expect(waiting.map(({ signal }) => signal.aborted)).toEqual([true, true]);
     for (const worker of workers) await worker.ends();
   });
 });
@@ -260,5 +293,72 @@ describe("the health of the server", () => {
     const browser = await Browser.signIn(await lab.serve());
     const { kernel } = await browser.read<HealthInside>("/health");
     expect(kernel).toEqual({ status: "ok", version: lab.at.system.serverVersion });
+  });
+});
+
+describe("resuming and reconciling a run", () => {
+  it("resumes a run that was left paused, once for one command, and the answer carries no worker token", async () => {
+    const worker = await lab.run("run-resume-one");
+    // stands in: a worker that leaves without a word leaves its run paused. The row is set as that fault would leave it.
+    lab.ledger("UPDATE runs SET state = 'paused' WHERE run_id = ?", "run-resume-one");
+    // The kernel counts a worker alive for five seconds after its last connection has ended (its grace), so the test waits for them.
+    worker.leaves();
+    await new Promise((done) => setTimeout(done, 5_500));
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-resume-one");
+    expect(run.state).toBe("paused");
+    const body = { command_id: "resume-one", expected_revision: run.lease_epoch };
+    const answers = await Promise.all(
+      [1, 2].map(() => browser.post("/runs/run-resume-one/resume", body)),
+    );
+    for (const answer of answers) {
+      expect(answer.status).toBe(200);
+      expect(answer.text).not.toContain("run_token");
+    }
+    const [first] = answers;
+    const resumed = dataOf<{ run: Run }>(first as Answer).run;
+    expect(resumed.state).toBe("queued");
+    // The page still holds the revision from before the resume: the run has a new one now, so this page has not seen it.
+    const old = await browser.post("/runs/run-resume-one/resume", {
+      command_id: "resume-too-old",
+      expected_revision: run.lease_epoch,
+    });
+    expect([old.status, codeOf(old)]).toEqual([409, "ERR_STALE_BASE"]);
+  });
+
+  it("a run that has been stopped cannot be resumed, and the kernel's refusal is given as it is", async () => {
+    await lab.run("run-resume-stopped");
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-resume-stopped");
+    await browser.post("/runs/run-resume-stopped/cancel", {
+      command_id: "stop-before-resume",
+      expected_revision: run.lease_epoch,
+    });
+    const refused = await browser.post("/runs/run-resume-stopped/resume", {
+      command_id: "resume-stopped",
+      expected_revision: run.lease_epoch,
+    });
+    expect([refused.status, codeOf(refused)]).toEqual([409, "ERR_INVALID_TRANSITION"]);
+  });
+
+  it("reconciles only an effect that the run names, and a request without one is refused", async () => {
+    await lab.run("run-reconcile-none");
+    const browser = await Browser.signIn(await lab.serve());
+    const { run } = await browser.read<RunView>("/runs/run-reconcile-none");
+    const unknown = await browser.post("/runs/run-reconcile-none/reconcile", {
+      command_id: "reconcile-unknown-1",
+      expected_revision: run.lease_epoch,
+      effect_id: "effect-not-here",
+    });
+    expect(unknown.status).toBeGreaterThanOrEqual(400);
+    expect(codeOf(unknown)).not.toBe("ok");
+    const bare = await browser.post("/runs/run-reconcile-none/reconcile", {
+      command_id: "reconcile-bare-1",
+      expected_revision: run.lease_epoch,
+    });
+    expect([bare.status, codeOf(bare)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    expect((await browser.read<RunView>("/runs/run-reconcile-none")).run.lease_epoch).toBe(
+      run.lease_epoch,
+    );
   });
 });

@@ -13,6 +13,7 @@ import pytest
 from harness_evolve.observe import Case, rises
 from harness_protocol.rules import SAFE_MAX
 from tests.harness_evolve.observe.evolve_support import (
+    LONG_AGO,
     MISSED,
     PROJECT,
     Call,
@@ -20,6 +21,7 @@ from tests.harness_evolve.observe.evolve_support import (
     Task,
     Work,
     hashed,
+    used,
 )
 
 SECRET = "Ο κωδικός μου είναι ήλιος 77"
@@ -56,6 +58,34 @@ def test_a_failed_task_leaves_its_cause_and_the_numbers(work: Work) -> None:
     }
     assert (step["kind"], step["failure_class"]) == ("tool_error", "missing_input")
     assert (step["metadata"]["tool"], step["metadata"]["times"]) == ("read", 1)
+
+
+def test_the_accounts_of_the_plugins_know_what_real_work_has_used(work: Work) -> None:
+    # A name that sounds like a credential is a name.
+    rotates, dates = "skill.api-key-rotation", "skill.greek-dates"
+    work.run("Άλλαξε το κλειδί", Task(used=used({rotates: 210}, dates)))
+    work.run("Τι μέρα είναι;", replace(MISSED, used=used({rotates: 190, dates: None})))
+    lead = work.begin("Φτιάξε και τα δύο")
+    work.does(work.begin("Το ένα", above=lead), Task(used=used({dates: 40})))
+    work.does(lead, Task(used=used({}, dates)))
+    # Nothing of a trial counts, and who says nothing has not said that a part was idle.
+    work.run("Δοκίμασε", Task(used=used({rotates: 1})), origin="eval_run")
+    work.run("Καλημέρα", Task())
+    assert work.look().runs == 6
+    ends = [event for event in work.told() if event["kind"] in ("task_done", "task_fail")]
+    organs = [end["metadata"].get("organs") for end in ends]
+    assert [one and (one["used"], one["offered"]) for one in organs] == [
+        ([{"part_id": rotates, "tokens": 210}], [dates]),
+        ([{"part_id": rotates, "tokens": 190}, {"part_id": dates, "tokens": None}], []),
+        ([{"part_id": dates, "tokens": 40}], []),
+        None,
+    ]
+    since: Json = {"since_utc": LONG_AGO}
+    accounts = {one["organ_id"]: one for one in work.lab.system.call("ledger.organ_usage", since)}
+    assert {
+        organ: (one["uses"], one["offered"], one["errors"], one["avg_prompt_tokens"])
+        for organ, one in accounts.items()
+    } == {rotates: (2, 2, 1, 200), dates: (2, 3, 1, 40)}
 
 
 def test_a_task_that_went_well_tells_what_slowed_it(work: Work) -> None:

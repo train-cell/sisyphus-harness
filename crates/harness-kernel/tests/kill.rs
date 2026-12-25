@@ -10,8 +10,8 @@
 mod common;
 
 use common::kills::{
-    artifact_folder, assert_proof, candidate, doomed_at, killed_at, killed_at_a_fault_point,
-    live_folder, promote, stage_versions, store_dir, system, wait_death,
+    artifact_folder, assert_proof, candidate, doomed_at, killed_as, killed_at,
+    killed_at_a_fault_point, live_folder, promote, stage_versions, store_dir, system, wait_death,
 };
 use common::{Client, Home, start, wait_for_socket};
 use harness_ledger::{Ledger, RandomIds, SystemClock};
@@ -100,12 +100,60 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),
     (
+        "store.switch.after_live",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
         "store.switch.after_replace",
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),
     (
         "store.switch.after_switched",
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
+    ),
+    (
+        "store.disable.after_archive",
+        "harness-kernel/tests/kill.rs::a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat",
+    ),
+    (
+        "store.enable.after_restore",
+        "harness-kernel/tests/kill.rs::a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat",
+    ),
+    (
+        "kernel.promote.before_switch",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
+        "kernel.promote.after_switch",
+        "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
+        "kernel.roll_back.after_overwrite",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_over_edited_files_that_is_cut_off_is_ended_by_the_same_call",
+    ),
+    (
+        "kernel.roll_back.before_switch",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_that_is_cut_off_is_ended_by_the_same_call",
+    ),
+    (
+        "kernel.restore.after_plan",
+        "harness-kernel/tests/rollout_kill.rs::a_way_back_that_is_cut_off_goes_on_with_the_next_kernel",
+    ),
+    (
+        "kernel.restore.after_part",
+        "harness-kernel/tests/rollout_kill.rs::a_way_back_that_is_cut_off_goes_on_with_the_next_kernel",
+    ),
+    (
+        "kernel.settle_drift.before_compare",
+        "harness-kernel/tests/last_good.rs::an_undo_does_not_wait_for_a_comparison",
+    ),
+    (
+        "kernel.settle_drift.before_act",
+        "harness-kernel/tests/last_good.rs::a_comparison_says_nothing_about_versions_that_are_live_since",
+    ),
+    (
+        "kernel.put_away.after_question",
+        "harness-kernel/tests/put_away.rs::a_change_that_comes_while_a_part_goes_away_waits_and_finds_no_ground",
     ),
 ];
 
@@ -557,19 +605,28 @@ fn a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_res
     );
 }
 
-// ---- Store intents of the four artifact methods (decision 0002, "Store intents and start recovery") ----
+// ---- Store intents of the artifact methods (decision 0002, "Store intents and start recovery") ----
 
-/// The four store methods that act under a command. Each one needs its own setup on the home.
+/// The store methods that act under a command. Each one needs its own setup on the home.
 #[derive(Clone, Copy, Debug)]
 enum Act {
     Stage,
     Archive,
     Restore,
     Rollback,
+    Disable,
+    Enable,
 }
 
 impl Act {
-    const ALL: [Act; 4] = [Act::Stage, Act::Archive, Act::Restore, Act::Rollback];
+    const ALL: [Act; 6] = [
+        Act::Stage,
+        Act::Archive,
+        Act::Restore,
+        Act::Rollback,
+        Act::Disable,
+        Act::Enable,
+    ];
 
     fn method(self) -> &'static str {
         match self {
@@ -577,6 +634,16 @@ impl Act {
             Act::Archive => "store.archive_organ",
             Act::Restore => "store.restore_organ",
             Act::Rollback => "store.rollback",
+            Act::Disable => "store.disable_organ",
+            Act::Enable => "store.enable_organ",
+        }
+    }
+
+    /// Who may call it. The harness itself puts away only through the gate of Ring 2A (`put_away.rs`), and here is none.
+    fn caller(self, home: &Home) -> Client {
+        match self {
+            Act::Archive | Act::Disable | Act::Enable => owner(home),
+            _ => system(home),
         }
     }
 
@@ -587,6 +654,8 @@ impl Act {
             Act::Archive => "kill-archive",
             Act::Restore => "kill-restore",
             Act::Rollback => "kill-roll",
+            Act::Disable => "kill-disable",
+            Act::Enable => "kill-enable",
         }
     }
 }
@@ -633,8 +702,31 @@ fn prepared(home: &Home, act: Act, command: &str) -> Prepared {
         Act::Restore => {
             with_kernel(home, |client| {
                 stage_versions(client, home, artifact, &[(artifact, b"restore body")]);
-                let archived = client.call("store.archive_organ", json!({"artifact_id": artifact}));
+                let away = json!({"artifact_id": artifact});
+                let archived = owner(home).call("store.archive_organ", away);
                 assert!(archived.get("error").is_none(), "archived: {archived}");
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact, "restored": true}),
+                digests: vec![],
+            }
+        }
+        Act::Disable => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"disable body")]);
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact}),
+                digests: vec![],
+            }
+        }
+        Act::Enable => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"enable body")]);
+                let off = owner(home).call("store.disable_organ", json!({"artifact_id": artifact}));
+                assert!(off.get("error").is_none(), "off: {off}");
             });
             Prepared {
                 params: json!({"artifact_id": artifact, "command_id": command}),
@@ -711,7 +803,7 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
     let context = format!("{} at {point}", act.method());
     let (mut doomed, marker) = doomed_at(&home, point);
     wait_for_socket(&home.socket());
-    let mut client = system(&home);
+    let mut client = act.caller(&home);
     client.send_raw(
         &json!({"jsonrpc": "2.0", "id": "armed", "method": act.method(), "params": prepared.params.clone()})
             .to_string(),
@@ -727,7 +819,7 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
     assert_proof(&marker, point, doomed.child.id());
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = act.caller(&home);
     let first = after.call(act.method(), prepared.params.clone());
     assert!(
         first.get("error").is_none(),
@@ -800,6 +892,16 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
                 "{context}: no archive is left"
             );
         }
+        Act::Disable | Act::Enable => {
+            let organs = after.call("store.list_organs", json!({}));
+            let is_off = matches!(act, Act::Disable);
+            let named = if is_off { vec![act.artifact()] } else { vec![] };
+            for list in ["items", "disabled"] {
+                assert_eq!(organs["result"][list], json!(named), "{context}: {list}");
+            }
+            let live = store_dir(&home).join("artifacts").join(act.artifact());
+            assert_eq!(live.is_dir(), !is_off, "{context}: one folder");
+        }
         Act::Rollback => {
             assert_eq!(
                 live_of(&mut after, act.artifact()),
@@ -820,6 +922,12 @@ fn each_store_act_killed_at_an_intent_point_is_finished_or_reverted_and_its_repe
             killed_store_intent_is_finished_or_reverted(act, point);
         }
     }
+}
+
+#[test]
+fn a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat() {
+    killed_store_intent_is_finished_or_reverted(Act::Disable, "store.disable.after_archive");
+    killed_store_intent_is_finished_or_reverted(Act::Enable, "store.enable.after_restore");
 }
 
 #[test]
@@ -891,7 +999,7 @@ fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_ne
     let point = "kernel.store_intent.after_intent";
     let (mut doomed, marker) = doomed_at(&home, point);
     wait_for_socket(&home.socket());
-    let mut client = system(&home);
+    let mut client = owner(&home);
     client.send_raw(
         &json!({"jsonrpc": "2.0", "id": "armed", "method": "store.archive_organ", "params": prepared.params.clone()})
             .to_string(),
@@ -915,7 +1023,7 @@ fn an_intent_no_known_state_explains_is_reviewed_and_its_repeat_is_refused_as_ne
     )
     .expect("the second copy");
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     let refused = after.call("store.archive_organ", prepared.params.clone());
     assert_eq!(
         refused["error"]["data"]["code"],
@@ -1145,12 +1253,12 @@ fn an_archive_whose_archive_a_person_removed_after_the_crash_is_reviewed_and_not
     let home = Home::new();
     let prepared = prepared(&home, Act::Archive, "cmd-gone");
     let point = "kernel.store_intent.after_act";
-    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    killed_as(&home, owner, point, Act::Archive.method(), &prepared.params);
     std::fs::remove_dir_all(archive_folder(&home, Act::Archive.artifact()))
         .expect("the archive is removed");
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
     assert!(
         !archive_folder(&home, Act::Archive.artifact()).exists(),
@@ -1168,12 +1276,12 @@ fn an_archive_whose_inventory_a_person_changed_after_the_crash_is_reviewed_and_l
     let home = Home::new();
     let prepared = prepared(&home, Act::Archive, "cmd-inventory");
     let point = "kernel.store_intent.after_act";
-    killed_at(&home, point, Act::Archive.method(), &prepared.params);
+    killed_as(&home, owner, point, Act::Archive.method(), &prepared.params);
     let inventory = inventory_file(&home, Act::Archive.artifact());
     std::fs::write(&inventory, b"{}\n").expect("the inventory is changed");
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = owner(&home);
     assert_repeats_need_review(&mut after, Act::Archive.method(), &prepared.params, point);
     assert_eq!(
         std::fs::read(&inventory).expect("the inventory"),

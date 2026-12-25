@@ -1,0 +1,37 @@
+{
+  "organ_id": "skill-hook-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο οδηγίας με ένα hook που σταματά μηνύματα με σημάδια που δεν φαίνονται (template: a skill with a hook)",
+  "kind": "skill_hook",
+  "ring": "ring_2b",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 907,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Απόσυρση της έγκρισης του hook", "Διαγραφή του φακέλου της οδηγίας"],
+  "files": []
+}

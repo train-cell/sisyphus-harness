@@ -1,14 +1,15 @@
 /** What is left when a lesson breaks off in the middle, in the real kernel: nothing, and the next try works. */
 import { chmod, mkdir, readFile, stat, writeFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { KernelClient } from "@harness/protocol";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { KernelClient } from "@harness/protocol";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { killKernel, startKernel } from "../../../protocol/test/client/support/real-kernel.ts";
 import { stage } from "../../src/learning/candidate.ts";
 import type { Draft } from "../../src/learning/draft.ts";
 import type { Act } from "../../src/learning/history.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { RULE_FILE, SKILL_FILE } from "../../src/learning/shelf.ts";
+import { type KernelProxy, proxyTo } from "../support/kernel-proxy.ts";
 import { type KernelHome, kernelHome } from "../support/kernel-run.ts";
 import { closeReplays } from "../support/replay.ts";
 import {
@@ -25,6 +26,7 @@ import {
 } from "./kernel-support.ts";
 
 let at: KernelHome;
+const open: (() => Promise<void>)[] = [];
 const corrected = (project: string, words?: string) => correctedIn(at, project, words);
 const rulesOf = (project: string) => rulesIn(at, project);
 /** No proposal, and nothing in the store. */
@@ -33,11 +35,25 @@ const nothingIn = async (learned: Learned, project: string) => {
   expect(await rulesOf(project)).toEqual([]);
 };
 
+/** A connection to the same kernel through a door that can keep something back. */
+async function throughProxy(): Promise<{ proxy: KernelProxy; system: KernelClient }> {
+  const proxy = await proxyTo(at.home);
+  const system = await KernelClient.connect({ appHome: proxy.home, as: "system" });
+  open.push(async () => {
+    system.close();
+    await proxy.cut();
+  });
+  return { proxy, system };
+}
+
 beforeAll(async () => {
   at = await kernelHome();
   await switches(at, true);
 });
-afterEach(closeReplays);
+afterEach(async () => {
+  for (const close of open.splice(0)) await close();
+  await closeReplays();
+});
 afterAll(() => endOf(at));
 
 describe("a failure in the middle", () => {
@@ -73,19 +89,19 @@ describe("a failure in the middle", () => {
 
   it("that left a half candidate does not stand in the way", async () => {
     const talk = await corrected("half");
-    // The program ends in the moment in which the candidate goes to the store: its folder stays, with half of a file.
-    let left = "";
-    const call = async (method: "guards.acquire_lock", params: never, options: never) => {
-      if ((method as string) !== "store.stage_candidate") {
-        return at.system.call(method, params, options);
-      }
-      left = (params as { candidate: string }).candidate;
-      throw Object.assign(new Error("gone"), { code: "ERR_GONE" });
-    };
-    const system = { call } as unknown as KernelClient;
-    const first = await learnerFor(at, "half", pnpm, { system }).learner.watch(talk, never);
-    expect(first).toMatchObject({ code: "learning_failed", error: "ERR_GONE" });
+    // The candidate is on its way to a kernel that does not take it.
+    const { proxy, system } = await throughProxy();
+    proxy.delays("store.stage_candidate", 1_500);
+    proxy.forgets("store.stage_candidate", "store.stage_candidatx");
+    const trying = learnerFor(at, "half", pnpm, { system }).learner.watch(talk, never);
+    const [left = ""] = await vi.waitFor(async () => {
+      const there = await candidatesIn(at.home);
+      expect(there).toHaveLength(1);
+      return there;
+    }, 30_000);
+    expect(await trying).toMatchObject({ code: "learning_failed", error: "ERR_UNKNOWN_METHOD" });
     expect(await rulesOf("half")).toEqual([]);
+    // A program that is killed there leaves its folder, with half of a file.
     const other = "arena-of-somebody-else";
     for (const name of [left, other]) {
       await mkdir(join(at.home, "candidates", name), { recursive: true });
@@ -147,15 +163,20 @@ describe("a failure in the middle", () => {
   });
 
   it("after the proposal does not make it unsaid", async () => {
+    // The lock is freed too late for whoever waits for it.
     const talk = await corrected("release");
-    const call = async (method: "guards.release_lock", params: never, options: never) => {
-      const done = await at.system.call(method, params, options);
-      if (method === "guards.release_lock") throw new Error("the answer was lost");
-      return done;
-    };
-    const system = { call } as unknown as KernelClient;
-    const { learner } = learnerFor(at, "release", pnpm, { system });
+    const slow = await throughProxy();
+    slow.proxy.delays("guards.release_lock", 3_000);
+    const { learner } = learnerFor(at, "release", pnpm, { system: slow.system });
     expect(await learner.watch(talk, never)).toMatchObject({ code: "proposed", error: null });
+    // From that moment on the kernel hears everything, and no answer comes back.
+    const last = await corrected("release-2");
+    const { proxy, system } = await throughProxy();
+    proxy.keepAnswersTo("guards.release_lock");
+    const deaf = learnerFor(at, "release-2", pnpm, { system }).learner;
+    const learned = await deaf.watch(last, never);
+    expect(learned).toMatchObject({ code: "proposed", error: "ERR_DEADLINE" });
+    expect(await rulesOf("release-2")).toMatchObject([{ versions: 1 }]);
   });
 });
 

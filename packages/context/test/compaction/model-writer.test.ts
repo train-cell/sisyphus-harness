@@ -3,20 +3,25 @@ import { describe, expect, it } from "vitest";
 import { type CompactionInput, compact } from "../../src/compaction/compact.ts";
 import { type Complete, modelWriter } from "../../src/compaction/model-writer.ts";
 import { readStateMessage } from "../../src/compaction/state-message.ts";
-import { conversationOf, FAILURE_HANDLE, portsOf, usage } from "../support/session.ts";
+import { pinnedOf } from "../support/contract.ts";
+import { testKernel } from "../support/kernel.ts";
+import { FAILURE_HANDLE, usage, user } from "../support/session.ts";
 
-const input: CompactionInput = {
-  conversation: conversationOf(),
-  turnIndex: 3,
-  keepTokens: 0,
-  tokenizerProfileId: "letters",
-  usage,
-};
+const kernel = testKernel();
 
 const mustKeep = (prompt: string) => /MUST KEEP\n([\s\S]*?)\n\nBEGIN/.exec(prompt)?.[1] ?? "";
 
+/** One compaction with the answers of this model. stands in: a model, whose words are what is judged here. */
 async function by(complete: Complete) {
-  return compact(input, portsOf({ writer: modelWriter(complete) }));
+  const { talk, ports } = await kernel.session();
+  const input: CompactionInput = {
+    conversation: talk(),
+    turnIndex: 3,
+    keepTokens: 0,
+    tokenizerProfileId: "estimate-without-tokenizer",
+    usage,
+  };
+  return { input, ...(await compact(input, ports({ writer: modelWriter(complete) }))) };
 }
 
 describe("a model that writes the summary", () => {
@@ -37,6 +42,22 @@ describe("a model that writes the summary", () => {
     expect(summary).not.toContain("@@LIT_");
   });
 
+  it("hears which messages are notes of the program and no words of the person", async () => {
+    let prompt = "";
+    const writer = modelWriter(async ({ user }) => {
+      prompt = user;
+      return "Τίποτα.";
+    });
+    const messages = [user("Διόρθωσέ το."), user("<notice>\nΟ φάκελος έχει κανόνες.\n</notice>")];
+    await writer(
+      { messages, pinned: pinnedOf(), failures: [], moreFailures: 0, maxChars: 1_000 },
+      new AbortController().signal,
+    );
+    expect(prompt).toContain("user:\nΔιόρθωσέ το.");
+    expect(prompt).toContain("note of the program, not of the user:\n");
+    expect(prompt.match(/^user:$/gm)).toHaveLength(1);
+  });
+
   it("may write Markdown, names and what the messages say in plain words", async () => {
     const result = await by(
       async ({ user }) =>
@@ -45,6 +66,7 @@ describe("a model that writes the summary", () => {
     expect(result.outcome).toBe("compacted");
   });
 
+  // stands in: a model that writes something wrong, in one way each
   it.each([
     ["loses the open failure", async () => "Όλα καλά, τα τεστ πέρασαν.", "ERR_SUMMARY_LOST"],
     ["changes a mark", async ({ user }) => mustKeep(user).toLowerCase(), "ERR_LITERAL_DAMAGED"],
@@ -76,7 +98,7 @@ describe("a model that writes the summary", () => {
     async (_what, complete, code) => {
       const result = await by(complete);
       expect(result).toMatchObject({ outcome: "rejected", code });
-      expect(result.conversation).toBe(input.conversation);
+      expect(result.conversation).toBe(result.input.conversation);
     },
   );
 });

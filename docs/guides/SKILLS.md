@@ -51,6 +51,9 @@ many are not named. They can still be found by words or by name. A stale skill i
 The kernel counts the tokens, with the tokenizer of the model that reads the list when it was found on this Mac. Otherwise it
 estimates. In both cases the upper end of the count has to fit, so with an estimate the list names fewer skills.
 
+In a run of `sisyphus` the list has the skills of the project only. A skill that came with the harness, or that is installed, reaches a run when
+the flag `skills.fitting` is on and its words fit the task: then its text is sent along with the goal.
+
 ## Which skill fits
 
 No model is asked. A phrase fits when all its words, in any of their forms, stand close together in the request. The phrase with
@@ -77,6 +80,7 @@ active ── 14 days without use ──> stale ── 30 days without use ─�
 ```
 
 - **Nothing is deleted.** `restore_skill` brings a skill back with the same bytes, also your changes by hand.
+- **What you turn off stays off.** Only you turn it on again. The review shows it as `disabled`.
 - **Pinned skills, and skills that a scheduled job needs, are left alone:** what a job that is switched on names, what its goal calls
   for by a phrase, and what jobs used in the last 400 days. When a job cannot be read, nothing at all is put away.
 - A skill that you missed in the last 30 days is left alone too.
@@ -104,11 +108,12 @@ person trusts; without it there are no project skills.
 | `skills` | `project_root`, `model_id`: the list for the prompt, every skill, and the folders that are none |
 | `choose_skill` | `request`, `project_root` |
 | `open_skill` | `skill` (name or ID), `project_root`, `asked_by_person`, `model_id` |
-| `review_skills` | One look of the curator. A schedule calls it once a day |
+| `review_skills` | One look of the curator, meant for once a day. Nothing in the program calls it yet, and nothing calls `consolidate` |
 | `consolidate` | `project` |
 | `pin_skill`, `archive_skill`, `restore_skill` | `skill`, and `pinned` for the first. Only with `--as-owner` |
 
 `model_id` names the model that reads the text. `tokens` is the most that the text can cost it, and `counted_with` in the list is the
 profile that counted: `estimate-without-tokenizer` when no tokenizer of this model was found.
 
-A run tells what it used in the event that ends it (`metadata.organs`): `{"used": {"<id>": <tokens>}, "wrong": [], "missed": []}`.
+A run says with its end which parts it used (`run.finish`), and the observer keeps it in the event of the task (`metadata.organs`):
+`{"used": [{"part_id": "<id>", "tokens": <tokens>}], "offered": ["<id>"], "wrong": [], "missed": []}`.

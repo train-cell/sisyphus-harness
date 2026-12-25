@@ -32,6 +32,8 @@ Generated contract types and validators, and the TypeScript client of the kernel
   goes on. The kernel sends nothing more for a run that has ended, no keep-alive either. So the follow also ends
   after a reset whose snapshot has ended, and at once when the run had ended at the sequence number it starts from
   (it asks with `run.get`). `close()` of the client ends its follows with `ERR_CLOSED`.
+- `ProgramRunner` (`src/client/programs.ts`) starts programs through `trust.run_sandboxed`, for the hooks of a run and for the kit
+  that checks plugins. It is **TypeScript only** too. `ProgramError` says why a program could not be started.
 - The deadline of a call holds in every step, also while the client connects again and while the kernel does not read.
   It is 10 seconds when the caller names none, and 30 for a method whose answer can take longer (`deadlineMs` in the table).
 

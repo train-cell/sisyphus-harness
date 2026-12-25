@@ -1,31 +1,31 @@
-"""A teacher, an author and students for the tests of the distillation. All of them are scripts:
-what they show is how the loop decides, and nothing about any model."""
+"""A teacher, an author and students for the tests of the distillation. All of them are scripts in
+the place of models: what they show is how the loop decides, and nothing about any model. The arena
+in which the students work, and the grader that judges them, are the real ones."""
 
 from __future__ import annotations
 
 import json
 import sys
+import tempfile
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import pytest
 from harness_eval.arena.cleanup import remove_tree
-from harness_eval.arena.task import Suite, suite_digest
 from harness_eval.graders.authoring import write_task
 from harness_memory.distill import (
+    Distilled,
     Lesson,
     Limits,
+    NotReached,
     Student,
-    Tally,
-    Trial,
     approval_digest,
+    distill,
     read_lesson,
 )
-from harness_memory.distill.author import Request, Written
-from harness_memory.distill.purse import Need
-from harness_memory.distill.trial import digest_of
+from harness_memory.distill.author import CommandAuthor, Request, Written
+from harness_memory.distill.purse import LimitPurse, Need
 from harness_memory.vault.index import Json
 from tests.harness_eval.arena.arena_kit import CODE_FILE, READ, SOLVED, code_draft
 
@@ -33,9 +33,7 @@ KNOWN, *OTHERS = TASKS = ("sum-one", "sum-two", "sum-three")
 LIMITS = Limits(
     tokens_per_attempt=1000, tokens_per_text=2000, cost_per_attempt=0.01, cost_per_text=0.1
 )
-COUNTS = {"input_tokens": 90, "input_tokens_details": {"cached_tokens": 0}, "output_tokens": 10}
-USAGE = f"print({json.dumps({'usage': COUNTS})!r})\n"
-END = 'print(\'{"final_text": "έτοιμο"}\')\n'
+END = "print(END)\n"
 SKILL = """---
 name: sum-a-list
 description: Adds numbers of a list. Use when a function returns a fixed number in place of a sum.
@@ -89,14 +87,19 @@ def examples(root: Path, *ids: str) -> Path:
     return root / "examples"
 
 
-def student(code: str, **more: Any) -> Student:
+def usage(tokens: int) -> str:
+    counts = {"input_tokens": tokens - 10, "input_tokens_details": {"cached_tokens": 0}}
+    return f"print({json.dumps({'usage': counts | {'output_tokens': 10}})!r})\n"
+
+
+def student(code: str, tokens: int = 100, **more: Any) -> Student:
     """`code` sees `skill`, the text that it was given or "", and `solve()`, which does the task."""
     program = (
         READ
         + "place = pathlib.Path(sys.argv[1])\n"
         + "skill = ''.join(p.read_text('utf-8') for p in place.rglob('SKILL.md'))\n"
         + f"def solve():\n    pathlib.Path({CODE_FILE!r}).write_text({SOLVED!r})\n"
-        + USAGE + code + END
+        + "END = '{\"final_text\": \"έτοιμο\"}'\n" + usage(tokens) + code + END
     )  # fmt: skip
     arm = {
         "name": "student",
@@ -141,68 +144,79 @@ def program(root: Path, code: str, *, text: str = SKILL) -> list[str]:
     return [sys.executable, "-m", "harness_memory.distill", "run", *options]
 
 
-@dataclass
-class Scripted:
+# What an author does here in the place of a model: it says the text of this round, if there is one.
+SAYS = """import json, sys
+request, texts = json.load(sys.stdin), json.loads(sys.argv[1])
+text = texts[request["round"] - 1]
+print(json.dumps({"text": text, "tokens": 500, "cost_usd": 0.05}))
+"""
+
+
+class Scripted(CommandAuthor):  # watches: what the author of the program is asked
     """An author that gives these texts, one in each round."""
 
-    texts: list[str]
-    asked: list[Request] = field(default_factory=list)
-    before: Callable[[], None] = lambda: None
+    def __init__(self, texts: list[str], before: Callable[[], None] = lambda: None) -> None:
+        super().__init__([sys.executable, "-c", SAYS, json.dumps(texts)])
+        self.asked: list[Request] = []
+        self._before = before
 
     def write(self, request: Request) -> Written:
-        self.before()
+        self._before()
         self.asked.append(request)
-        return Written(self.texts[request.round - 1], tokens=500, cost_usd=0.05)
+        return super().write(request)
 
 
-@dataclass
-class Pocket:
-    """A purse with so many tokens."""
+class Pocket(LimitPurse):  # watches: what the real purse sets aside and settles
+    """The purse of the program with so many tokens, in a file of its own."""
 
-    left: int = 10**9
-    aside: dict[str, Need] = field(default_factory=dict)
-    ended: list[tuple[str, int | None, float | None]] = field(default_factory=list)
+    def __init__(self, tokens: int = 10**9) -> None:
+        self._folder = tempfile.TemporaryDirectory(prefix="purse-")
+        super().__init__(Path(self._folder.name, "purse.json"), tokens)
+        self.aside: dict[str, Need] = {}
+        self.ended: list[tuple[str, int | None]] = []
 
     def set_aside(self, name: str, need: Need) -> str:
-        if name not in self.aside:
-            if need.tokens > self.left:
-                return f"{need.tokens} tokens are wanted and {self.left} are left"
-            self.left -= need.tokens
+        wall = super().set_aside(name, need)
+        if not wall:
             self.aside[name] = need
-        return ""
+        return wall
 
     def settle(self, name: str, tokens: int | None, cost_usd: float | None) -> None:
-        self.ended.append((name, tokens, cost_usd))
+        super().settle(name, tokens, cost_usd)
+        self.ended.append((name, tokens))
 
 
-@dataclass
-class Classroom:
-    """Stands in for the arena: `solves(task, text of the skill, number of the run)` decides. The
-    arena itself is used by the tests that say so."""
+def when(place: Path, rule: str) -> str:
+    """A student that does its task when this holds: `skill` is the text that it was given or "",
+    `task` is the name of its example, and `run` says how many times it had this example before,
+    with a skill or without one. It counts in a file in `place`."""
+    return (
+        f"task = next(name for name in {TASKS!r} if f'ομάδα {{name}}.' in prompt)\n"
+        f"count = pathlib.Path({str(place)!r}) / f'{{task}}-{{bool(skill)}}'\n"
+        "with count.open('a') as seen:\n    seen.write('x')\n"
+        "run = len(count.read_text())\n"
+        f"if {rule}:\n    solve()\n"
+    )
 
-    solves: Callable[[str, str, int], bool]
-    trials: list[tuple[Path, bool]] = field(default_factory=list)
-    last_words: str = "last words"
 
-    def __call__(
-        self, folder: Path, suite: Suite, student: Student, skill: Path, *,
-        repeat: int, seed: int, with_bare: bool, tokens: int,
-    ) -> Trial:  # fmt: skip
-        self.trials.append((folder, with_bare))
-        text = (skill / "SKILL.md").read_text()
+def rounds_with_students(work: Path) -> list[int]:
+    """For each round that had students: one kind of them, or also those without the skill."""
+    places = sorted(work.glob("round-*/arms.json"))
+    return [len(json.loads(path.read_text(encoding="utf-8"))) for path in places]
 
-        def tallies(text: str) -> tuple[Tally, ...]:
-            runs = range(1, repeat + 1)
-            return tuple(
-                Tally(task.spec.id, sum(self.solves(task.spec.id, text, run) for run in runs),
-                      repeat)
-                for task in suite.tasks
-            )  # fmt: skip
 
-        with_skill, without = tallies(text), tallies("") if with_bare else ()
-        cells = len(with_skill) + len(without)
-        faults = {it.task: [self.last_words] for it in with_skill if it.solved < repeat}
-        return Trial(
-            with_skill, without, cells * repeat, cells * repeat * 100, 0.001 * cells * repeat,
-            suite_digest(suite.root), digest_of(skill), "0" * 64, faults,
-        )  # fmt: skip
+LEARNS = "if 'RECIPE' in skill:\n    solve()\n"
+type Outcome = tuple[Distilled | NotReached, Scripted, Pocket]
+
+
+def run(
+    root: Path, *texts: str, who: Student | None = None, purse: Pocket | None = None, **more: Any
+) -> Outcome:
+    author = Scripted(list(texts or (SKILL,)))
+    pocket = purse or Pocket()
+    suite = root / "examples"
+    if not suite.exists():
+        examples(root)
+    arm = who or student(LEARNS)
+    done = distill(root / "work", a_lesson(), suite, arm, author, pocket, LIMITS, **more)
+    return done, author, pocket

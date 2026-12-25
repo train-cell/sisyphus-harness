@@ -36,6 +36,9 @@
         "experiment_id": {
           "$ref": "rpc.schema.json#/$defs/Id"
         },
+        "candidate_id": {
+          "$ref": "rpc.schema.json#/$defs/Id"
+        },
         "hypothesis": {
           "type": "string",
           "description": "What is expected, in one sentence.",

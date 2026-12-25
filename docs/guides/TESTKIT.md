@@ -101,7 +101,7 @@ run time. The pi-ai root is imported for types only, which `imports.test.ts` che
 Every test of this repository runs under a guard. It stops a connection that would leave the machine,
 and it fails the test that tried it, also when the test hid the error.
 
-- **TypeScript:** `vitest.config.ts` loads `packages/testkit/src/egress/vitest-setup.ts` for the test
+- **TypeScript:** `vitest.config.cts` loads `packages/testkit/src/egress/vitest-setup.ts` for the test
   files of every package. A package with its own vitest configuration must name the same setup file.
 - **Python:** the root `conftest.py` installs an audit hook, which Python calls in every function of
   `socket`. An attempt outside a test, for example while a file is imported, fails the whole run.

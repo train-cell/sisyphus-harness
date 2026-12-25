@@ -23,10 +23,6 @@ describe("every method refuses an unknown key in its parameters and in its answe
       expect(outcome(() => spec.params(withUnknownKey(spec.params.desc, params), ""))).toBe(
         "ERR_SCHEMA_UNKNOWN_FIELD",
       );
-      if (spec.result.desc.t === "never") {
-        expect(outcome(() => spec.result({}, ""))).toBe("ERR_SCHEMA_TYPE");
-        return;
-      }
       const answer = sample(spec.result.desc);
       expect(outcome(() => spec.result(answer, ""))).toBe("accepted");
       if (!hasKeys(spec.result.desc)) {

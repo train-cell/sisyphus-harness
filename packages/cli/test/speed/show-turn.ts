@@ -20,6 +20,7 @@ const calls = KernelClient.prototype as unknown as {
   call(method: string, ...rest: unknown[]): Promise<unknown>;
 };
 const { call } = calls;
+// watches: how long each call of the real kernel takes
 calls.call = async function (method, ...rest) {
   const at = performance.now();
   try {
@@ -33,6 +34,7 @@ const programs = ChildProcess.prototype as unknown as {
   spawn(this: ChildProcess, options: { readonly args?: readonly string[] }): unknown;
 };
 const { spawn } = programs;
+// watches: how long each program that is started lives
 programs.spawn = function (options) {
   const at = performance.now();
   const what = (options.args ?? []).map((word) => word.split("/").at(-1)).join(" ");

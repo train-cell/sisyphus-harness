@@ -1,16 +1,17 @@
 /** One question and its answer. Everything that a yes covers stands here before the buttons (plan H13 "Review flow"). */
 import type { Question, Run } from "@harness/bff/wire";
 import { useEffect, useRef, useState } from "react";
+import { useFormat } from "../ui/format.ts";
+import { useNow } from "../ui/hooks.ts";
+import { Icon, type Sign } from "../ui/icons.tsx";
+import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "../ui/parts.tsx";
+import { exposed, exposedName } from "../ui/text.ts";
+import { useWords } from "../words/index.ts";
 import { Answers, type Quiet, useQuiet } from "./answers.tsx";
-import { useNow } from "./data.ts";
 import type { Card, Deciding, Step } from "./decide.ts";
-import { useFormat } from "./format.ts";
-import { Icon, type Sign } from "./icons.tsx";
-import { Box, Button, Fact, Facts, Notice, State, type Tone, Wrong } from "./parts.tsx";
+import { yoursOf } from "./proof.ts";
 import { commandOf, exactOf, folderOf, openedOf, scopeOf } from "./record.ts";
-import { exposed, exposedName } from "./text.ts";
 import type { Checked } from "./timeline.ts";
-import { useWords } from "./words/index.ts";
 
 interface QuestionsProps {
   readonly run: Run;
@@ -22,6 +23,9 @@ interface QuestionsProps {
   readonly now: string;
   readonly onSeeChanges: () => void;
 }
+
+/** Several runs can stand on one page, so the name of the place has the run in it. */
+export const questionsOf = (runId: string): string => `questions-${runId}`;
 
 export function Questions({ run, deciding, checks, files, now, onSeeChanges }: QuestionsProps) {
   const words = useWords();
@@ -40,8 +44,8 @@ export function Questions({ run, deciding, checks, files, now, onSeeChanges }: Q
   );
   if (open.length === 0 && settled.length === 0) return null;
   return (
-    <section aria-labelledby="questions" className="space-y-4">
-      <h2 id="questions" tabIndex={-1} className="text-lg font-semibold">
+    <section aria-labelledby={questionsOf(run.run_id)} className="space-y-4">
+      <h2 id={questionsOf(run.run_id)} tabIndex={-1} className="text-lg font-semibold">
         {open.length === 0 ? words.details.answers : words.question.many(open.length)}
       </h2>
       {settled.map((card) => (
@@ -216,13 +220,13 @@ function Evidence({
 }: Omit<AskedProps, "question" | "step" | "deciding" | "quiet" | "offset">) {
   const words = useWords();
   const bad = checks.filter(({ outcome }) => outcome !== "passed");
-  const wanted = run.contract.acceptance_checks;
+  const wanted = run.contract.acceptance_checks.length - yoursOf(run).size;
   return (
     <div className="space-y-1">
       {checks.length === 0 ? (
         <p>
           <State sign="clock" tone="quiet">
-            {words.question.noChecks} ({wanted.length})
+            {words.question.noChecks(wanted)}
           </State>
         </p>
       ) : bad.length === 0 ? (
