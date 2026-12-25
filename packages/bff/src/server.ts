@@ -16,11 +16,12 @@ import { authRoutes } from "./routes/auth.ts";
 import { fileRoutes } from "./routes/files.ts";
 import { runRoutes } from "./routes/runs.ts";
 import { systemRoutes } from "./routes/system.ts";
-import { type App, refuse, type Server } from "./routes/web.ts";
+import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
 import { type Grant, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
 import { serveSockets } from "./stream/socket.ts";
+import { TABLE } from "./table.ts";
 import { API_VERSION, DEFAULT_PORT } from "./wire.ts";
 
 /** Loopback only (plan Appendix C "Default Bind"). There is no setting for another one. */
@@ -64,6 +65,7 @@ export async function startWeb(options: WebOptions): Promise<WebServer> {
       cookie: () => `session_${address.host.split(":")[1]}`,
       now,
       onSignIn,
+      registered: new Set(),
       ...(follow === undefined ? {} : { follow }),
       ...(aliveMs === undefined ? {} : { aliveMs }),
     },
@@ -129,6 +131,12 @@ function appOf(server: Server, page: Page): App {
   approvalRoutes(app, server);
   fileRoutes(app, server);
   systemRoutes(app, server);
+  // Every other row of the table answers with its reason, and never with an empty success.
+  // A static path has to come before a path with a name in it, because the first route that fits answers.
+  for (const entry of [...TABLE].sort((a, b) => paramsOf(a.path) - paramsOf(b.path)))
+    if (entry.missing !== null && !server.registered.has(`${entry.method} ${entry.path}`))
+      unavailable(app, server, entry);
+  checkCoverage(server);
   app.all("/api/*", () => {
     throw notFound();
   });
@@ -146,6 +154,9 @@ function appOf(server: Server, page: Page): App {
   app.notFound((c) => refuse(c, notFound()));
   return app;
 }
+
+const paramsOf = (path: string): number =>
+  path.split("/").filter((part) => part.startsWith(":")).length;
 
 /** Before the rest of the server knows of the request. The connection is closed, because nothing good follows on it. */
 function refuseEarly(request: IncomingMessage, response: ServerResponse, error: ApiError): void {

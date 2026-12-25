@@ -30,7 +30,13 @@ export interface ApiFailure {
 }
 
 export type Envelope<T> =
-  | { readonly v: typeof API_VERSION; readonly ok: true; readonly data: T }
+  | {
+      readonly v: typeof API_VERSION;
+      readonly ok: true;
+      readonly data: T;
+      /** The revision that a change of this answer has to name, or null. */
+      readonly revision: number | null;
+    }
   | { readonly v: typeof API_VERSION; readonly ok: false; readonly error: ApiFailure };
 
 export interface SessionView {
@@ -166,6 +172,23 @@ export interface HealthInside extends Health {
     | { readonly status: "unavailable"; readonly code: string };
   /** Routes of the plan that this build does not have. */
   readonly unavailable: readonly string[];
+}
+
+/** One route of the table as the page sees it. `via` names the kernel methods that answer it. */
+export interface CapabilityLine {
+  readonly method: string;
+  readonly path: string;
+  readonly group: string;
+  readonly who: string;
+  readonly mobile: boolean;
+  readonly via: readonly string[];
+}
+
+/** What the server has now, and what is missing with the reason (plan Appendix C). */
+export interface Capabilities {
+  readonly api: typeof API_VERSION;
+  readonly available: readonly CapabilityLine[];
+  readonly unavailable: readonly (CapabilityLine & { readonly reason: string })[];
 }
 
 /**

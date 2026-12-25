@@ -18,6 +18,8 @@ export const allows = (grant: Grant, projectId: string | undefined): boolean =>
 
 const CODE_MS = 10 * 60_000;
 const SESSION_MS = 12 * 60 * 60_000;
+/** The lifetime of the cookie, in seconds: the same twelve hours. */
+export const SESSION_SECONDS = SESSION_MS / 1_000;
 const TICKET_MS = 15_000;
 const MOST_TRIES = 5;
 const MOST_SESSIONS = 8;
@@ -47,8 +49,12 @@ const LOOKALIKES: Readonly<Record<string, string>> = {
   Χ: "X",
 };
 
+/** Who the session speaks for: the person at this computer, or a paired device, which may use only the mobile routes. */
+export type SessionKind = "local" | "device";
+
 export interface Session {
   readonly id: string;
+  readonly kind: SessionKind;
   readonly csrf: string;
   readonly grant: Grant;
   readonly expiresAt: number;
@@ -161,6 +167,7 @@ export class Sessions {
     const end = new AbortController();
     const session: Open = {
       id: secret(),
+      kind: "local",
       csrf: secret(),
       grant: code.grant,
       expiresAt: this.#now() + SESSION_MS,

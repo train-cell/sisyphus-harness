@@ -3,13 +3,13 @@
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
 import type { ApprovalQuestion } from "@harness/protocol";
-import { bodyOf, commandIn, numberIn, textIn } from "../body.ts";
+import { textIn } from "../body.ts";
 import { ApiError } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import { allows, type Grant, type Session } from "../sessions.ts";
 import type { Decided, OpenApprovals, Question, Run } from "../wire.ts";
-import { idIn } from "./runs.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { idIn, requireRevision } from "./runs.ts";
+import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
 interface Listed {
   readonly questions: readonly ApprovalQuestion[];
@@ -18,20 +18,23 @@ interface Listed {
 }
 
 export function approvalRoutes(app: App, server: Server): void {
-  route(app, server, "GET", "/approvals", async (c, session) => {
+  route(app, server, "GET", "/api/v1/approvals", async (c, session) => {
     const listed = await read(session.kernel, (kernel) => kernel.call("trust.approval_list", {}));
     return answer(c, openQuestions(listed, session.grant, server.now()));
   });
-  route(app, server, "POST", "/approvals/:id/approve", (c, session) => decide(c, session, true));
-  route(app, server, "POST", "/approvals/:id/deny", (c, session) => decide(c, session, false));
+  route(app, server, "POST", "/api/v1/approvals/:id/approve", (c, session, input) =>
+    decide(c, session, input, true),
+  );
+  route(app, server, "POST", "/api/v1/approvals/:id/deny", (c, session, input) =>
+    decide(c, session, input, false),
+  );
 
-  async function decide(c: Request, session: Session, isYes: boolean): Promise<Response> {
-    const fields = await bodyOf(c.req.raw, ["command_id", "expected_revision", "payload_sha256"]);
+  async function decide(c: Request, session: Session, input: Input, isYes: boolean) {
     const approval_id = idIn(c);
-    const command_id = commandIn(fields);
+    const command_id = input.commandId;
     const seen = {
-      revision: numberIn(fields, "expected_revision"),
-      digest: textIn(fields, "payload_sha256", 64),
+      revision: requireRevision(input),
+      digest: textIn(input.fields, "payload_sha256", 64),
     };
     const decision = isYes ? "approved" : "denied";
     const decided = await server.commands.once(
@@ -63,7 +66,7 @@ export function approvalRoutes(app: App, server: Server): void {
         return { approval_id, status, decision_revision };
       },
     );
-    return answer(c, decided);
+    return answer(c, decided, 200, decided.decision_revision);
   }
 }
 

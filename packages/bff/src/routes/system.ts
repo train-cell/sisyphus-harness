@@ -1,23 +1,42 @@
-/** How the server is, and the routes that it does not have. */
-import { ApiError, apiErrorOf } from "../errors.ts";
+/** How the server is, and which routes of the table it has (plan Appendix C: "Expose only available capabilities and mark the rest unavailable"). */
+import { apiErrorOf } from "../errors.ts";
 import { read } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
-import { API, API_VERSION, type Health, type HealthInside } from "../wire.ts";
-import { MISSING } from "./catalog.ts";
-import { type App, answer, route, type Server, shownBy } from "./web.ts";
+import { type Entry, TABLE } from "../table.ts";
+import { API_VERSION, type Capabilities, type Health, type HealthInside } from "../wire.ts";
+import { type App, answer, openRoute, route, type Server, shownBy } from "./web.ts";
 
 export function systemRoutes(app: App, server: Server): void {
-  app.get(`${API}/health`, async (c) => {
+  openRoute(app, server, "GET", "/api/v1/health", async (c) => {
     const health: Health = { status: "ok", api: API_VERSION };
     const { session, isPage } = shownBy(c, server);
     if (session === null || !isPage) return answer(c, health);
-    const unavailable = MISSING.map(({ method, path }) => `${method} ${API}${path}`);
+    const unavailable = TABLE.filter(({ missing }) => missing !== null).map(
+      (entry) => `${entry.method} ${entry.path}`,
+    );
     return answer<HealthInside>(c, { ...health, kernel: await kernelOf(session), unavailable });
   });
-  for (const { method, path } of MISSING)
-    route(app, server, method, path, () => {
-      throw new ApiError(501, "ERR_UNAVAILABLE", "this part is not built yet");
-    });
+  route(app, server, "GET", "/api/v1/capabilities", (c) => answer(c, capabilitiesOf()));
+}
+
+/** Which routes answer and which do not. The same rows that make the routes make this list. */
+export function capabilitiesOf(): Capabilities {
+  const shown = ({ method, path, group, who, mobile, via }: Entry) => ({
+    method,
+    path,
+    group,
+    who,
+    mobile,
+    via,
+  });
+  return {
+    api: API_VERSION,
+    available: TABLE.filter((entry) => entry.missing === null).map(shown),
+    unavailable: TABLE.filter((entry) => entry.missing !== null).map((entry) => ({
+      ...shown(entry),
+      reason: entry.missing ?? "",
+    })),
+  };
 }
 
 async function kernelOf(session: Session): Promise<HealthInside["kernel"]> {

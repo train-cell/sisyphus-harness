@@ -1,16 +1,21 @@
-/** What the routes share: the session of a request, the envelopes, and the two ways to register a route. */
+/**
+ * What the routes share: the session of a request, the envelopes, and the one way to register a route. A route is registered only
+ * under its row of the table (`table.ts`), and the table decides who may call it, which body it reads and whether a change needs a
+ * command ID and an expected revision. None of that is written again in a handler.
+ */
 import type { HttpBindings } from "@hono/node-server";
 import type { Context, Hono } from "hono";
 import { getCookie } from "hono/cookie";
 import type { ContentfulStatusCode } from "hono/utils/http-status";
+import { bodyOf, commandIn, type Fields, numberIn } from "../body.ts";
 import type { Commands } from "../commands.ts";
 import { ApiError, apiErrorOf } from "../errors.ts";
 import type { Ports } from "../ports.ts";
 import { isSame, type Session, type Sessions } from "../sessions.ts";
 import type { FollowRequest } from "../stream/follow.ts";
 import type { Places } from "../stream/places.ts";
-import { API, API_VERSION, CSRF_HEADER, type Envelope } from "../wire.ts";
-import type { Method } from "./catalog.ts";
+import { type Entry, keyOf, type Method, TABLE } from "../table.ts";
+import { API_VERSION, CSRF_HEADER, type Envelope } from "../wire.ts";
 
 export interface Server {
   readonly ports: Ports;
@@ -24,13 +29,28 @@ export interface Server {
   readonly onSignIn: () => void;
   readonly follow?: Pick<FollowRequest, "limits" | "pauseMs">;
   readonly aliveMs?: number;
+  /** The keys of the routes that were registered. Checked against the table once the app is built. */
+  readonly registered: Set<string>;
 }
 
 export type App = Hono<{ Bindings: HttpBindings }>;
 export type Request = Context<{ Bindings: HttpBindings }>;
 
-export const answer = <T>(c: Request, data: T, status: ContentfulStatusCode = 200): Response =>
-  c.json({ v: API_VERSION, ok: true, data } satisfies Envelope<T>, status);
+/** What a change says, after the body is read and checked against the table. A read has no command and no revision. */
+export interface Input {
+  readonly fields: Fields;
+  readonly commandId: string;
+  /** The revision that the page saw. Null when the route does not take one. */
+  readonly expected: number | null;
+}
+
+/** The success envelope. `revision` is the number that a change of the answer is compared with, or null. */
+export const answer = <T>(
+  c: Request,
+  data: T,
+  status: ContentfulStatusCode = 200,
+  revision: number | null = null,
+): Response => c.json({ v: API_VERSION, ok: true, data, revision } satisfies Envelope<T>, status);
 
 export function refuse(c: Request, error: unknown): Response {
   const { code, message, retry, status } = apiErrorOf(error);
@@ -51,9 +71,41 @@ export function shownBy(c: Request, { sessions, cookie }: Server): Shown {
   return { session, isPage: session !== null && isSame(token, session.csrf) };
 }
 
-type Handler = (c: Request, session: Session) => Response | Promise<Response>;
+type Handler = (c: Request, session: Session, input: Input) => Response | Promise<Response>;
 
-/** A route behind a session: the cookie and the token of the page together. With the cookie alone nothing is read and nothing is changed. */
+/** The row of the table for a route. A route that is not in the table is a mistake of the program, and it is said at once. */
+export function entryOf(method: Method, path: string): Entry {
+  const found = TABLE.find((entry) => entry.method === method && entry.path === path);
+  if (found === undefined) throw new Error(`the table has no row for ${method} ${path}`);
+  return found;
+}
+
+/** Reads the body as the row says it has to be. A change without a command ID or without its revision is refused here. */
+async function inputOf(c: Request, entry: Entry): Promise<Input> {
+  const reads = entry.method !== "GET" && (entry.body.length > 0 || entry.command);
+  const fields = reads ? await bodyOf(c.req.raw, entry.body) : {};
+  if (!entry.command) return { fields, commandId: "", expected: null };
+  const commandId = commandIn(fields);
+  const expected = entry.revision ? numberIn(fields, "expected_revision") : null;
+  return { fields, commandId, expected };
+}
+
+/**
+ * Who may call a route, before its body is read: a session, the token of the page for a change, and for a local route a session that
+ * was started at this computer. A device session may use only what its row allows.
+ */
+function admit(c: Request, server: Server, entry: Entry): Session {
+  const { session, isPage } = shownBy(c, server);
+  // A window without the token has to sign in, like one without a session.
+  if (session === null || (entry.method === "GET" && !isPage))
+    throw new ApiError(401, "ERR_SESSION", "sign in first");
+  if (!isPage) throw new ApiError(403, "ERR_CSRF", "the token of the page is missing or wrong");
+  if (entry.who === "local" && session.kind !== "local")
+    throw new ApiError(403, "ERR_NOT_HERE", "this is done at the computer, not from a device");
+  return session;
+}
+
+/** A route behind a session. The body is read and checked against the row before the handler runs. */
 export function route(
   app: App,
   server: Server,
@@ -61,12 +113,53 @@ export function route(
   path: string,
   handle: Handler,
 ): void {
-  app.on(method, `${API}${path}`, (c) => {
-    const { session, isPage } = shownBy(c, server);
-    // A window without the token has to sign in, like one without a session.
-    if (session === null || (method === "GET" && !isPage))
-      throw new ApiError(401, "ERR_SESSION", "sign in first");
-    if (!isPage) throw new ApiError(403, "ERR_CSRF", "the token of the page is missing or wrong");
-    return handle(c, session);
+  const entry = entryOf(method, path);
+  if (entry.who === "public")
+    throw new Error(`${keyOf(entry)} is public: register it with openRoute`);
+  server.registered.add(keyOf(entry));
+  app.on(method, path, async (c) => {
+    const session = admit(c, server, entry);
+    return handle(c, session, await inputOf(c, entry));
   });
+}
+
+/** A route that needs no session. The row says so, and it is the only kind that the page may reach without one. */
+export function openRoute(
+  app: App,
+  server: Server,
+  method: Method,
+  path: string,
+  handle: (c: Request, input: Input) => Response | Promise<Response>,
+): void {
+  const entry = entryOf(method, path);
+  if (entry.who !== "public") throw new Error(`${keyOf(entry)} is not public`);
+  server.registered.add(keyOf(entry));
+  app.on(method, path, async (c) => handle(c, await inputOf(c, entry)));
+}
+
+/** A route of the table whose kernel method is missing: it says so, with the same session rule as the built route. */
+export function unavailable(app: App, server: Server, entry: Entry): void {
+  if (entry.missing === null) throw new Error(`${keyOf(entry)} is built, not unavailable`);
+  const reason = entry.missing;
+  if (entry.who === "public") {
+    server.registered.add(keyOf(entry));
+    app.on(entry.method, entry.path, () => {
+      throw new ApiError(501, "ERR_UNAVAILABLE", reason);
+    });
+    return;
+  }
+  // The reason is given before the body is read: a change that cannot be done has nothing to check first.
+  server.registered.add(keyOf(entry));
+  app.on(entry.method, entry.path, (c) => {
+    admit(c, server, entry);
+    throw new ApiError(501, "ERR_UNAVAILABLE", reason);
+  });
+}
+
+/** Every row of the table that is built must have a route, and every route must have a row. Checked once, when the server starts. */
+export function checkCoverage(server: Server): void {
+  const built = TABLE.filter((entry) => entry.missing === null).map(keyOf);
+  const left = built.filter((key) => !server.registered.has(key));
+  if (left.length > 0)
+    throw new Error(`the table names routes that have no handler: ${left.join(", ")}`);
 }

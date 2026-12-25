@@ -17,7 +17,7 @@ export function fileRoutes(app: App, server: Server): void {
    */
   const looks = new Map<string, Promise<DiffView>>();
 
-  route(app, server, "GET", "/files/diff", async (c, session) => {
+  route(app, server, "GET", "/api/v1/files/diff", async (c, session) => {
     const run = await runFor(session, only(c, ["run"]).get("run") ?? "");
     const key = `${session.id}/${run.run_id}/${run.last_seq}`;
     const look =
@@ -51,7 +51,7 @@ export function fileRoutes(app: App, server: Server): void {
     return { run_id: run.run_id, base_revision, files, revision, seq: run.last_seq };
   }
 
-  route(app, server, "GET", "/blobs/:sha256", async (c, session) => {
+  route(app, server, "GET", "/api/v1/blobs/:sha256", async (c, session) => {
     const sha256 = c.req.param("sha256") ?? "";
     if (!/^[0-9a-f]{64}$/.test(sha256)) throw notFound();
     const words = only(c, ["run", "offset"]);

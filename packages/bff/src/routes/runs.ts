@@ -1,5 +1,5 @@
 /** One run: begin it, read it, follow it, stop it. */
-import { bodyOf, commandIn, numberIn, textIn } from "../body.ts";
+import { textIn } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import type { Session } from "../sessions.ts";
@@ -7,7 +7,7 @@ import { follow } from "../stream/follow.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { RUN_MODES, type RunMode, type RunView } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
-import { type App, answer, type Request, route, type Server } from "./web.ts";
+import { type App, answer, type Input, type Request, route, type Server } from "./web.ts";
 
 const LONGEST_GOAL = 200_000;
 const LONGEST_REASON = 500;
@@ -15,20 +15,25 @@ const LONGEST_REASON = 500;
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
 
-  route(app, server, "POST", "/runs", async (c, session) => {
-    const fields = await bodyOf(c.req.raw, ["command_id", "goal", "mode"]);
-    const command = commandIn(fields);
-    const wish = { goal: textIn(fields, "goal", LONGEST_GOAL), mode: modeIn(fields.mode) };
+  route(app, server, "POST", "/api/v1/runs", async (c, session, input) => {
+    const wish = {
+      goal: textIn(input.fields, "goal", LONGEST_GOAL),
+      mode: modeIn(input.fields.mode),
+    };
     const { begin, project } = ports;
     if (begin === null || project === null)
       throw new ApiError(501, "ERR_UNAVAILABLE", "this server was not started in a project");
-    const begun = await commands.once(session, command, { act: "begin", ...wish }, "stays", () =>
-      begin(wish),
+    const begun = await commands.once(
+      session,
+      input.commandId,
+      { act: "begin", ...wish },
+      "stays",
+      () => begin(wish),
     );
     return answer(c, begun, 201);
   });
 
-  route(app, server, "GET", "/runs/:id", async (c, session) => {
+  route(app, server, "GET", "/api/v1/runs/:id", async (c, session) => {
     const { run_id } = await runFor(session, idIn(c));
     const { run, effects, approvals } = await read(session.kernel, (kernel) =>
       kernel.call("run.review", { run_id }),
@@ -41,10 +46,10 @@ export function runRoutes(app: App, server: Server): void {
       effects,
       approvals: { ...seen, answers, hasHidden: open.tampered.length > seen.tampered.length },
     };
-    return answer(c, view);
+    return answer(c, view, 200, run.lease_epoch);
   });
 
-  route(app, server, "GET", "/runs/:id/receipt", async (c, session) => {
+  route(app, server, "GET", "/api/v1/runs/:id/receipt", async (c, session) => {
     const { run_id } = await runFor(session, idIn(c));
     return answer(
       c,
@@ -52,18 +57,19 @@ export function runRoutes(app: App, server: Server): void {
     );
   });
 
-  route(app, server, "GET", "/runs/:id/events", async (c, session) => {
+  route(app, server, "GET", "/api/v1/runs/:id/events", async (c, session) => {
     const after = cursorIn(c.req.header("last-event-id"));
     const { run_id } = await runFor(session, idIn(c));
     return stream(server, session, run_id, after);
   });
 
-  route(app, server, "POST", "/runs/:id/cancel", async (c, session) => {
-    const fields = await bodyOf(c.req.raw, ["command_id", "expected_revision", "reason"]);
-    const command_id = commandIn(fields);
-    const expected = numberIn(fields, "expected_revision");
+  route(app, server, "POST", "/api/v1/runs/:id/cancel", async (c, session, input) => {
+    const command_id = input.commandId;
+    const expected = requireRevision(input);
     const reason =
-      fields.reason === undefined ? {} : { reason: textIn(fields, "reason", LONGEST_REASON) };
+      input.fields.reason === undefined
+        ? {}
+        : { reason: textIn(input.fields, "reason", LONGEST_REASON) };
     const { run_id } = await runFor(session, idIn(c));
     const content = { act: "cancel", run_id, expected, ...reason };
     const { run } = await commands.once(session, command_id, content, "asks", async () => {
@@ -78,11 +84,17 @@ export function runRoutes(app: App, server: Server): void {
         kernel.call("run.cancel", { command_id, run_id, ...reason }),
       );
     });
-    return answer(c, { run });
+    return answer(c, { run }, 200, run.lease_epoch);
   });
 }
 
 export const idIn = (c: Request): string => c.req.param("id") ?? "";
+
+/** A change of a route that takes a revision has one; the table says so, so this is the one place that reads it. */
+export function requireRevision(input: Input): number {
+  if (input.expected === null) throw badRequest("expected_revision has to be a whole number");
+  return input.expected;
+}
 
 function modeIn(value: unknown): RunMode {
   const mode = RUN_MODES.find((one) => one === value);
