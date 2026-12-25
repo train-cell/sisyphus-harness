@@ -212,3 +212,38 @@ describe("the hits that the memory program sends, as the page checks them", () =
     expect(found.text).not.toContain("note-broken");
   });
 });
+
+describe("the traces: the text of a span goes through the redactor", () => {
+  it("a stored secret that a span holds in its attributes is not shown, and the answer holds what the redactor made of it", async () => {
+    const server = await lab.serve();
+    const browser = await Browser.signIn(server);
+    const value = "trace-secret-value-7741";
+    const set = await browser.change("POST", "/secrets", {
+      command_id: "trace-secret-set-1",
+      name: "trace-token",
+      value,
+    });
+    expect(set.status).toBe(200);
+    const openSystem = lab.ports.openSystem;
+    expect(openSystem).toBeDefined();
+    const system = await openSystem?.();
+    if (system === undefined) throw new Error("the lab gives a system connection");
+    await system.call("ledger.write_span", {
+      trace_id: "trace-redact-1",
+      name: "harness.tool.exec",
+      start_ns: 1,
+      end_ns: 2,
+      status: "OK",
+      attributes: { prompt: `use ${value} now`, nested: { list: [value] } },
+      events: [],
+    });
+    // The marker is what the kernel's redactor makes of the value: the test does not guess it.
+    const marker = (await system.call("trust.redact", { text: value })).text;
+    expect(marker).not.toContain(value);
+    const got = await browser.get("/traces/trace-redact-1");
+    expect(got.status).toBe(200);
+    expect(got.text).not.toContain(value);
+    expect(got.text).toContain(marker);
+    system.close?.();
+  });
+});

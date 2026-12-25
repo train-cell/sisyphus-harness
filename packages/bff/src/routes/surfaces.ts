@@ -38,7 +38,7 @@ export function surfaceRoutes(app: App, server: Server): void {
       return answer(c, {
         mode: asked.value.mode,
         worker: { available: true, reason: null },
-        items: visibleHits(asked.value.hits, project),
+        items: await redactedHits(server, visibleHits(asked.value.hits, project)),
       });
     // Without the memory program the kernel's own full-text search still answers, and the page says why the program did not.
     const reason = asked === null ? NEEDS.site : asked.reason;
@@ -48,7 +48,7 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, {
       mode: "keyword",
       worker: { available: false, reason },
-      items: visibleHits(hits, project),
+      items: await redactedHits(server, visibleHits(hits, project)),
     });
   });
 
@@ -97,7 +97,8 @@ export function surfaceRoutes(app: App, server: Server): void {
     const found = await site.memoryNote(project, node.note_id);
     if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
     if (found.value === null || found.value.rel_path !== path) throw notFound();
-    return answer(c, found.value);
+    // The text of the note (its title, its header and its body) goes through the redactor, as every text that leaves the server.
+    return answer(c, await redactedValue(server, found.value));
   });
 
   route(app, server, "GET", "/api/v1/memory/probation", async (c, session) => {
@@ -258,9 +259,12 @@ export function surfaceRoutes(app: App, server: Server): void {
         ...pageOf(c),
       }),
     );
-    // A trace of another project is not listed, whatever the kernel gave; so a page may be short.
+    // A trace of another project is not listed, whatever the kernel gave; so a page may be short. The name of a trace is text too.
+    const shown = page.items.filter((one) => allows(session.grant, one.project_id ?? undefined));
     return answer(c, {
-      items: page.items.filter((one) => allows(session.grant, one.project_id ?? undefined)),
+      items: await Promise.all(
+        shown.map(async (one) => ({ ...one, name: await redactedIn(server, one.name) })),
+      ),
       next_cursor: page.next_cursor,
     });
   });
@@ -270,8 +274,46 @@ export function surfaceRoutes(app: App, server: Server): void {
     const spans = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_trace", { trace_id }),
     );
-    return answer(c, { items: spans });
+    // The attributes of a span hold text (a prompt, a tool's output): every string of them goes through the kernel's redactor.
+    return answer(c, {
+      items: await Promise.all(
+        spans.map(async (span) => ({
+          ...span,
+          attributes: await redactedValue(server, span.attributes),
+        })),
+      ),
+    });
   });
+}
+
+/** A text that leaves the page with the stored secret values replaced by the kernel's redactor (`trust.redact`). */
+async function redactedIn(server: Server, text: string): Promise<string> {
+  const clean = await read(systemOf(server), (kernel) => kernel.call("trust.redact", { text }));
+  return clean.text;
+}
+
+/** The hits with their title and passage redacted: the text that a hit shows is text that leaves the server. */
+async function redactedHits(server: Server, hits: readonly MemoryHit[]): Promise<MemoryHit[]> {
+  return Promise.all(
+    hits.map(async (hit) => ({
+      ...hit,
+      title: await redactedIn(server, hit.title),
+      passage: await redactedIn(server, hit.passage),
+    })),
+  );
+}
+
+/** Every string inside a value, redacted. The shape of the value and its other members stay as they are. */
+async function redactedValue(server: Server, value: unknown): Promise<unknown> {
+  if (typeof value === "string") return redactedIn(server, value);
+  if (Array.isArray(value)) return Promise.all(value.map((item) => redactedValue(server, item)));
+  if (value !== null && typeof value === "object")
+    return Object.fromEntries(
+      await Promise.all(
+        Object.entries(value).map(async ([key, item]) => [key, await redactedValue(server, item)]),
+      ),
+    );
+  return value;
 }
 
 /** The project a read is for. It is named, and a session that may not see it is told that there is no such project. */

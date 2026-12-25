@@ -188,6 +188,33 @@ describe("the note by its path through the page", () => {
   );
 });
 
+describe("a stored secret that a note holds", () => {
+  it("is not shown by the search or by the note, and the rest of the sentence is", async () => {
+    const value = "memo-secret-value-5531";
+    const set = await ask("/api/v1/secrets", {
+      method: "POST",
+      body: { command_id: "memo-secret-1", name: "memo-token", value },
+    });
+    expect(set.status).toBe(200);
+    const path = "10_episodic/secret-note.md";
+    mkdirSync(join(shop.at.home, "memory", "10_episodic"), { recursive: true });
+    writeFileSync(
+      join(shop.at.home, "memory", path),
+      `---\nid: note-secret-note\nproject: ${PROJECT}\norigin: user\nvalid_from: ${HOUR}\ntitle: Κωδικός συστήματος\n---\nΟ κωδικός είναι ${value} για το σύστημα.\n`,
+    );
+    const found = await look(
+      `/api/v1/memory/search?project=${PROJECT}&q=${encodeURIComponent("κωδικός σύστημα")}`,
+    );
+    expect(found.status).toBe(200);
+    expect(found.text).not.toContain(value);
+    expect(found.text).toContain("για το σύστημα");
+    const note = await look(`/api/v1/memory/note?project=${PROJECT}&path=${path}`);
+    expect(note.status).toBe(200);
+    expect(note.text).not.toContain(value);
+    expect(note.text).toContain("για το σύστημα");
+  }, 60_000);
+});
+
 describe("the memory program that is not there", () => {
   it("a program that cannot be started answers unavailable, with its reason, and nothing is made up", async () => {
     const program = { command: "/nonexistent/harness/python", args: [], cwd: "/" };
