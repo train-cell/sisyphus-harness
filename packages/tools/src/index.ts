@@ -48,7 +48,6 @@ export { schemaProblem } from "./schema/admit.ts";
 export { problems, type Schema } from "./schema/check.ts";
 export {
   ALL_OFF,
-  defaultToolFlags,
   TOOL_FLAGS,
   type ToolSettings,
   toolSettings,

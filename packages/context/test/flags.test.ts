@@ -1,23 +1,14 @@
 /** The flags of this package: all off, one by one on, and only as a switch (plan 5.4, 4 rule 6). */
-import { decode } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
-import { CONTEXT_FLAGS, type ContextFlag, ContextFlags, contextFlagRows } from "../src/flags.ts";
+import { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "../src/flags.ts";
 import { flagRow } from "./support/session.ts";
 
 const names = Object.keys(CONTEXT_FLAGS) as ContextFlag[];
 
 describe("the flags", () => {
-  it("are off without a row, and in the rows for the first start", () => {
-    for (const row of contextFlagRows("2026-12-23T00:00:00.000Z")) {
-      expect(decode("FeatureFlag", row)).toMatchObject({
-        value: { value: false },
-        proven_benefit: false,
-      });
-    }
-    for (const flags of [
-      ContextFlags.allOff(),
-      new ContextFlags("m", contextFlagRows("2026-12-23T00:00:00.000Z")),
-    ]) {
+  it("are off without a row", () => {
+    const off = names.map((name) => flagRow(CONTEXT_FLAGS[name].flag_id, false));
+    for (const flags of [ContextFlags.allOff(), new ContextFlags("m", off)]) {
       expect(names.filter((name) => flags.isOn(name))).toEqual([]);
     }
   });

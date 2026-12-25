@@ -13,8 +13,8 @@ of the project and the writer of summaries come in from outside.
 | `withEvidence`, `KernelEvidence` | The lines of a long output that matter, and `evidence://<id>` for the rest. Another project gets nothing |
 | `withReadCache` | A read that is still true is not made again |
 | `compact`, `compactWhenFull` | The older messages become a summary, the ten pinned fields stay word for word, one handoff for each session and epoch |
-| `followUp`, `continueContract`, `languageAfter` | A short message keeps project, limits and language. A switch is a new contract, and what is not clear is asked |
-| `maskLiterals`, `restoreLiterals`, `rewriteAround` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite. A mark that is lost, doubled, changed, moved or written onto is an error. `order: "free"` allows another order, for example in a translation |
+| `followUp`, `languageAfter` | A short message keeps project, limits and language. A switch is a new contract, and what is not clear is asked |
+| `maskLiterals`, `restoreLiterals` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite. A mark that is lost, doubled, changed, moved or written onto is an error. `order: "free"` allows another order, for example in a translation |
 
 ## A compaction
 

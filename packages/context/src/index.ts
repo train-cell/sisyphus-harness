@@ -73,8 +73,7 @@ export {
   KernelEvidence,
   MemoryEvidence,
 } from "./evidence/store.ts";
-export { CONTEXT_FLAGS, type ContextFlag, ContextFlags, contextFlagRows } from "./flags.ts";
-export { continueContract, type NextRun, writeAuthorized } from "./followup/contract.ts";
+export { CONTEXT_FLAGS, type ContextFlag, ContextFlags } from "./flags.ts";
 export {
   type AskReason,
   type FollowUp,
@@ -92,7 +91,6 @@ export {
   maskLiterals,
   restoreLiterals,
   restoreSome,
-  rewriteAround,
 } from "./literals/mask.ts";
 export type { ContextMessage, MessagePart } from "./messages.ts";
 export { type ChangeKind, type ChangePlan, planChange, type Setup } from "./prefix/change.ts";
