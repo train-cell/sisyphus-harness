@@ -349,7 +349,11 @@ def files_with_a_failure(tests: dict[str, str]) -> list[str]:
 
 
 # The words of vitest for an error outside of every test file. Its report does not have them.
-LOOSE_ERROR = re.compile(r"Unhandled (?:Source )?Error|Unhandled Rejection|error during close")
+# The last one is the word of Node when an error ends it, with the exit code of a failed test.
+LOOSE_ERROR = re.compile(
+    r"Unhandled (?:Source )?Error|Unhandled Rejection|error during close|^Node\.js v\d",
+    re.MULTILINE,
+)
 
 
 def has_loose_error(log: Path) -> bool:

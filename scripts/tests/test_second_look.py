@@ -450,8 +450,20 @@ export default () => () => {
 
 @pytest.mark.parametrize(
     "end",
-    ["throw new Error('left behind');", "process.kill(process.pid, 'SIGKILL');"],
-    ids=["an error during the close", "a crash after the tests"],
+    [
+        "throw new Error('left behind');",
+        "process.kill(process.pid, 'SIGKILL');",
+        "setTimeout(() => { throw new Error('late'); }, 0);\n  return new Promise(() => {});",
+        "Promise.reject(new Error('late'));\n  return new Promise(() => {});",
+        "return new Promise((done) => setTimeout(done, 0, Promise.reject(new Error('late'))));",
+    ],
+    ids=[
+        "an error during the close",
+        "a crash after the tests",
+        "an error that ends Node",
+        "a promise that ends Node",
+        "a promise that ends Node before the close",
+    ],
 )
 def test_nobody_looks_again_when_vitest_itself_ended_badly(
     typescript_project: Callable[..., steps.Context], end: str
