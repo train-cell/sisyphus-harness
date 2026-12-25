@@ -48,14 +48,14 @@ export default function Start() {
       }
     >
       <div className="grid gap-x-12 gap-y-10 xl:grid-cols-[minmax(0,3fr)_minmax(0,2fr)]">
-        <div className="space-y-10">
+        <div className="min-w-0 space-y-10">
           <Waiting />
           <Part title={words.start.now}>
             <Loaded found={runs}>{(list) => <Now list={list} />}</Loaded>
           </Part>
           <Next />
         </div>
-        <div className="space-y-10">
+        <div className="min-w-0 space-y-10">
           <Part title={words.start.proof}>
             <Loaded found={runs}>{({ runs: [...all] }) => <Proof runs={all} />}</Loaded>
           </Part>

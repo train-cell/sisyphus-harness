@@ -311,3 +311,29 @@ test.describe("the look", () => {
         }
       });
 });
+
+for (const language of ["el", "en"])
+  test(`no page of the Studio needs scrolling to the side with 320 pixels and large letters, ${language}`, async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language });
+    await page.setViewportSize({ width: 320, height: 640 });
+    await signIn(page, origin(), await web.anotherCode());
+    for (const [path, shown] of [
+      ["/", GOAL],
+      ["/work/files#file=a.txt", "δύο"],
+      [`/work/split#run=${waits}`, "128k tokens"],
+      ["/review", "shell: date"],
+    ] as const) {
+      await page.goto(`${origin()}${path}`);
+      await expect(page.getByRole("main").getByText(shown).first()).toBeVisible();
+      for (const size of ["100%", "200%"]) {
+        await page.evaluate((value) => {
+          document.documentElement.style.fontSize = value;
+        }, size);
+        await fitsIn(page);
+        await isAccessible(page);
+      }
+    }
+  });

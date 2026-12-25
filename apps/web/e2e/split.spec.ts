@@ -3,6 +3,7 @@
  * the words that a person gives in it, and one pane at a time in a narrow window. The kernel, the command, the files and the copies of the
  * project are real. stands in: the replay server, for a real model, which would cost money.
  */
+import { existsSync, readFileSync } from "node:fs";
 import type { Locator, Page } from "@playwright/test";
 import { bash, Workshop, writes } from "../../../packages/cli/test/support/workshop.ts";
 import { type replay, says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -111,6 +112,46 @@ test.describe
       const next = paneOf(page, "Θυμάσαι τι είδες;");
       await expect(next.getByText("Ναι, το θυμάμαι.")).toBeVisible();
       await expect(paneOf(page, ASKS)).toHaveCount(0);
+    });
+
+    test("take a yes only for the run that stands in the pane, each with a moment of its own", async ({
+      page,
+    }) => {
+      const { shop } = stage;
+      const adds = (word: string, id: string) => bash(`echo ${word} >> ${word[0]}.txt`, id);
+      const runs: string[] = [];
+      for (const turns of [
+        [adds("left", "c1")],
+        [adds("right", "c1"), adds("rest", "c2"), says(text("Τέλος.")), says(text("Τέλος."))],
+      ]) {
+        await shop.modelSays(turns);
+        runs.push(await stage.begins(`Γράψε ${runs.length + 1}`, "--check", "true"));
+        await expect
+          .poll(async () => {
+            const { questions } = await shop.at.owner.call("trust.approval_list", {});
+            return questions.length;
+          })
+          .toBe(runs.length);
+      }
+      await signIn(page, `${origin()}/work/split#run=${runs[0]}`, await web.anotherCode());
+      const [left, right] = [paneOf(page, "Γράψε 1"), paneOf(page, "Γράψε 2")];
+      const yes = (pane: Locator) => pane.getByRole("button", { name: "Allow once" });
+      await expect(yes(left)).toBeEnabled();
+      await page.goto(`${origin()}/work/split#run=${runs[1]}`);
+      await yes(right).click();
+      // The next question of the one waits for a moment, and the question of the other does not.
+      await expect(right.getByRole("article")).toContainText("echo rest >> r.txt");
+      await expect(yes(right)).toHaveAttribute("aria-disabled", "true");
+      await expect(yes(left)).toHaveAttribute("aria-disabled", "false");
+      expect(existsSync(shop.inProject("l.txt"))).toBe(false);
+      await yes(left).click();
+      await expect(left.getByText("Τέλος.")).toBeVisible();
+      await expect(right.getByRole("article")).toContainText("echo rest >> r.txt");
+      const read = (name: string) => readFileSync(shop.inProject(name), "utf8");
+      expect([read("l.txt"), read("r.txt")]).toEqual(["left\n", "right\n"]);
+      await yes(right).click();
+      await expect(right.getByText("Τέλος.")).toBeVisible();
+      expect(read("r.txt")).toBe("right\nrest\n");
     });
 
     test("begin another one in a copy of its own beside one that writes", async ({ page }) => {

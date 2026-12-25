@@ -68,7 +68,7 @@ function Frame() {
         </SignedIn>
       ) : (
         <>
-          <header className="flex items-center gap-1 border-b border-subtle px-2 py-1 sm:px-4">
+          <header className="flex flex-wrap items-center gap-1 border-b border-subtle px-2 py-1 sm:px-4">
             <Brand />
             <Choices />
           </header>
@@ -151,7 +151,7 @@ function Studio() {
           </div>
         </aside>
       ) : (
-        <header className="flex items-center gap-1 border-b border-subtle px-2 py-1 sm:px-4">
+        <header className="flex flex-wrap items-center gap-1 border-b border-subtle px-2 py-1 sm:px-4">
           <Button isSmall look="quiet" sign="menu" onClick={() => setMenu(true)}>
             {words.menu}
           </Button>
@@ -254,7 +254,7 @@ function Brand({ isShort = false }: { isShort?: boolean }) {
   return (
     <a
       {...linkTo("/")}
-      className="me-auto inline-flex min-h-9 min-w-9 items-center justify-center gap-2 rounded px-1 font-semibold tracking-tight hover:text-amber"
+      className="me-auto inline-flex min-h-9 min-w-9 items-center justify-center gap-2 rounded px-1 font-semibold tracking-tight whitespace-nowrap hover:text-amber"
     >
       <Icon sign="boulder" className="text-amber" />
       <span className={isShort ? "sr-only" : ""}>{NAME}</span>

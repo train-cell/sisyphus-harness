@@ -140,7 +140,7 @@ export function RunTabs({
           <Tabs.Trigger
             key={name}
             value={name}
-            className="-mb-px min-h-11 border-b-2 border-transparent px-2 sm:px-3 font-medium text-secondary hover:text-primary data-[state=active]:border-amber data-[state=active]:text-primary"
+            className="-mb-px min-h-11 min-w-0 border-b-2 border-transparent px-2 sm:px-3 font-medium text-secondary hover:text-primary data-[state=active]:border-amber data-[state=active]:text-primary"
           >
             {label}
           </Tabs.Trigger>

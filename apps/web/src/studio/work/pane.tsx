@@ -225,7 +225,7 @@ function Context({ model: { window, used, isCounted } }: { model: Model }) {
   const text = said(split.full_by(format.percent(share), format.short(window)));
   const isNearFull = share >= 0.85;
   return (
-    <span className="inline-flex items-center gap-2">
+    <span className="inline-flex flex-wrap items-center gap-x-2">
       <meter
         className="sr-only"
         aria-label={split.context}
