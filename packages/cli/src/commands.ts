@@ -27,6 +27,7 @@ import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
+import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
@@ -84,6 +85,7 @@ export const COMMANDS: readonly Command[] = [
   keyDelete,
   benchHardware,
   benchModel,
+  rewind,
   rollback,
   ...EVOLVING,
   evalCompare,

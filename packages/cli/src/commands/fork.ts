@@ -30,7 +30,7 @@ export const fork: Command = {
   summary: "try another way from an earlier turn of a run",
   help: `RUN is an ID, the beginning of one, or "last".
   --turn N        the last turn that the new conversation keeps (all of them)
-The files stay as they are now. Go on with: ${BRAND.command} run --session ID "…", and with --mode worktree in a copy.`,
+The files stay as they are now: fork brings no file back. ${BRAND.command} rewind brings back the files of a turn. Go on with: ${BRAND.command} run --session ID "…", and with --mode worktree in a copy.`,
   run: start,
 };
 
@@ -120,6 +120,9 @@ function forkText({ session_id, parent, gaps }: Fork, look: Look): string {
     look.good(`✓ a conversation of its own, from turn ${parent.turn} of ${shortId(parent)}`),
     ...gaps.map((gap) => look.warn(wrapped(`! ${gap}`, look.width))),
     look.quiet("  no approval came along, and its runs have a budget of their own"),
+    look.quiet(
+      `  the files stay as they are now: ${BRAND.command} rewind brings back the files of a turn`,
+    ),
     look.quiet(`  go on: ${BRAND.command} run --session ${session_id} "…"`),
   ].join("\n");
 }
