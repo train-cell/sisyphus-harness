@@ -143,7 +143,9 @@ macro_rules! stream {
             }
             fn wait_for_data(&self) -> std::io::Result<()> {
                 self.set_nonblocking(false)?;
-                self.set_read_timeout(Some(ASK_AGAIN))
+                // intentionally ignored: macOS refuses it only when both sides have ended the connection, and then no read waits.
+                let _ = self.set_read_timeout(Some(ASK_AGAIN));
+                Ok(())
             }
         }
     };
