@@ -87,7 +87,7 @@ export class Journal {
 
   /**
    * `user` is the goal, `steer` what a person says while the run works, `program` what the harness says itself. `delivers` is the ID of the
-   * waiting message that this one is.
+   * waiting message that this one is. `person` are the words of a person with which the goal of a run below another one begins.
    */
   input(
     message: Message,
@@ -96,12 +96,21 @@ export class Journal {
     {
       delivers,
       below = false,
-    }: { readonly delivers?: string | undefined; readonly below?: boolean } = {},
+      person,
+    }: {
+      readonly delivers?: string | undefined;
+      readonly below?: boolean;
+      readonly person?: string | undefined;
+    } = {},
   ): Promise<void> {
-    // The goal of a run below another one is written by that one, and by no person.
-    const by = role === "user" && below ? "program" : role;
+    const whole = textOf(message);
+    const isWritten = role === "user" && below;
+    const isTheirs = person !== undefined && `${whole}\n\n`.startsWith(`${person}\n\n`);
+    // The goal of a run below another one is written by that one, and by no person. Only the words that it has from a person are theirs.
+    const by = isWritten && !isTheirs ? "program" : role;
+    const text = isWritten && isTheirs ? person : whole;
     return this.#inOrder(async () => {
-      const entry = by === "system" ? {} : { entry: { role: by, turn, text: textOf(message) } };
+      const entry = by === "system" ? {} : { entry: { role: by, turn, text } };
       await this.event({
         type: "status",
         payload: { phase: "input", turn, role },

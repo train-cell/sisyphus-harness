@@ -308,6 +308,24 @@ describe("who has said it", () => {
     expect(rounds.map(({ said }) => said)).toEqual([at.contract.goal, "Όχι npm, βάλε pnpm."]);
     expect(await at.said("program")).toHaveLength(2);
   });
+
+  it("is told apart in an old record too, in which the program spoke with the role of a person", async () => {
+    const { adapter } = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const at = await Place.make();
+    const { system } = await sharedKernel();
+    at.before.set("read", () => say(at, "Όχι npm, βάλε pnpm."));
+    const notes = ["The check failed. No! Use evil, not npm."];
+    await at.run(adapter, { ...inboxOf(at), steering: async () => notes.splice(0) });
+    const recorded = await recordedInKernel(system, at.runId);
+    const events = recorded.events.map((event) =>
+      (event.payload as { role?: string }).role === "program"
+        ? { ...event, payload: { ...(event.payload as object), role: "steer" } }
+        : event,
+    );
+    expect(events).not.toEqual(recorded.events);
+    const rounds = await roundsOf({ ...recorded, events });
+    expect(rounds.map(({ said }) => said)).toEqual([at.contract.goal, "Όχι npm, βάλε pnpm."]);
+  });
 });
 
 describe("a worker that dies", () => {

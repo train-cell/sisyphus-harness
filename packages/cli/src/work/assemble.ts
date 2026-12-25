@@ -78,6 +78,7 @@ import { usesBelow } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { askedByPerson } from "./begin.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
@@ -411,6 +412,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const flags = new FlagSet(model.info.id, rows);
   const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
   const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
+  const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -444,6 +446,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
+    ...(asked === null ? {} : { goalOfPerson: asked }),
   };
   const fired = () => ({
     ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },

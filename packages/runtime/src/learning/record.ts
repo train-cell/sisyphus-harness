@@ -41,8 +41,10 @@ export async function roundsOf(
     const turn = typeof payload.turn === "number" ? payload.turn : 0;
     const round = rounds.at(-1);
     if (payload.phase === "input") {
-      // What the program says itself, a failed check or the end of a job, has the role `program` and is nobody's word.
-      const isHeard = payload.role === "user" || payload.role === "steer";
+      // What the program says itself, a failed check or the end of a job, has the role `program` and is nobody's word. In an older record it
+      // has the role `steer`, but only a message of a person had waited for the run.
+      const isHeard =
+        payload.role === "user" || (payload.role === "steer" && payload.delivers !== undefined);
       const message = isHeard ? await messageOf(payload) : null;
       if (message === null) continue;
       const text = textOf(message);

@@ -72,6 +72,8 @@ export interface RunDeps {
   readonly inbox?: Inbox;
   /** The waiting message whose text is the goal: a run that began for it delivers it with its first words. */
   readonly goalMessage?: string;
+  /** For a run below another one that works in the conversation of a person: what that person has asked for. The goal can begin with it. */
+  readonly goalOfPerson?: string;
   /**
    * The conversation that this run goes on with. Give it again to a worker that takes the run over: until the run has written it
    * down, nobody else knows it.
@@ -170,7 +172,7 @@ class TaskRun {
   #results: CheckResult[] = [];
   /** Gives back the place in the line. */
   #leaveLine: () => void = () => undefined;
-  /** Another run has asked for this one, so its goal is no word of a person. */
+  /** Another run has asked for this one, so its goal is no word of a person, unless it has it from one (`goalOfPerson`). */
   #isBelow = false;
   #answer = "";
   #answerHandles: readonly string[] = [];
@@ -610,6 +612,7 @@ class TaskRun {
       await this.#journal.input(message, turn, message.role === "system" ? "system" : "user", {
         delivers: asked,
         below: this.#isBelow,
+        person: this.#deps.goalOfPerson,
       });
     } catch (error) {
       if (asked === undefined || codeOf(error) !== "ERR_NOT_FOUND") throw error;

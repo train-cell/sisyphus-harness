@@ -162,3 +162,21 @@ async function runBefore(
   }
   return null;
 }
+
+/**
+ * What a person has asked for in this conversation, for a run that stands below another one: it took the task over, or it does the work of
+ * the task there. Null for a run that has nobody above it, and for one in a conversation of its own, which another run has begun.
+ */
+export async function askedByPerson(
+  system: Pick<KernelClient, "call">,
+  { session_id, parent_run_id }: RunGrant["run"],
+): Promise<string | null> {
+  let goal: string | null = null;
+  for (let above = parent_run_id; above !== undefined; ) {
+    const run = await system.call("run.get", { run_id: above });
+    if (run.session_id !== session_id) return null;
+    goal = run.contract.goal;
+    above = run.parent_run_id;
+  }
+  return goal;
+}
