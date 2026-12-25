@@ -20,6 +20,9 @@ CREATE TABLE economy_pauses (
 );
 CREATE UNIQUE INDEX idx_economy_pauses_open ON economy_pauses((ended_at IS NULL)) WHERE ended_at IS NULL;
 
+-- Requests with a number of tokens that is none, so that whoever names them need not read all requests.
+CREATE INDEX idx_budget_unread ON budget_entries(run_id) WHERE typeof(tokens) != 'integer' OR tokens < 0;
+
 -- The owner wants one trial for this case, also during a pause. The trial takes the row away.
 CREATE TABLE wished_trials (
   cluster_id TEXT PRIMARY KEY CHECK (length(cluster_id) BETWEEN 1 AND 128),

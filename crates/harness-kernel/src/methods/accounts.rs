@@ -81,24 +81,37 @@ pub fn check_month(tx: &Transaction<'_>, cluster_id: &str) -> harness_ledger::Re
 
 /// What of the accounts does not read now, for `kernel.health` and the doctor. It is asked anew each time, because the owner can put it in order.
 pub fn damaged(ledger: &Ledger) -> Vec<Trouble> {
-    let of_harness = |code, detail| Trouble {
+    let trouble = |code, artifact_id, candidate_id, detail| Trouble {
         code,
-        artifact_id: None,
-        candidate_id: None,
+        artifact_id,
+        candidate_id,
         detail,
     };
     let found = match accounts::damage(ledger) {
         Ok(found) => found,
         Err(error) => {
             let detail = "the accounts of the changes could not be read";
-            return vec![of_harness(error.code(), detail)];
+            return vec![trouble(error.code(), None, None, detail)];
         }
     };
     let told = found.into_iter().map(|one| match one {
-        Damage::Pause => of_harness(
+        Damage::Pause => trouble(
             CORRUPT,
+            None,
+            None,
             "the record of the pause after a bad month does not read, and `evolve go-on` ends the pause",
         ),
+        Damage::Tokens {
+            artifact_id,
+            candidate_id,
+        } => {
+            let detail = if candidate_id.is_some() {
+                "a request of a conversation with this change has a number of tokens that does not read, so the conversation is left out"
+            } else {
+                "a request has a number of tokens that does not read, so the accounts count it as nothing"
+            };
+            trouble(CORRUPT, artifact_id, candidate_id, detail)
+        }
     });
     told.collect()
 }

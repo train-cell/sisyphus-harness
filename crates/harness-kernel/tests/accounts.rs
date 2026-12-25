@@ -163,6 +163,35 @@ fn a_pause_that_nobody_can_read_is_named_and_the_owner_gets_out_of_it() {
 }
 
 #[test]
+fn a_conversation_whose_tokens_do_not_read_is_left_out_and_named() {
+    let mut lab = Lab::new();
+    lab.uses = Some(|_| 300);
+    lab.accepted("cand-1", "rule.short", "Μίλα σύντομα.");
+    lab.step("promotion.start_shadow", "cand-1");
+    lab.step("promotion.start_canary", "cand-1");
+    lab.sessions("cand-1", 6, |_| Task::Good);
+    let sessions = |lab: &mut Lab| {
+        let saving = accounts(lab)["accounts"][0]["saving"]["each"].clone();
+        saving["sessions_old"].as_i64().unwrap() + saving["sessions_new"].as_i64().unwrap()
+    };
+    let before = sessions(&mut lab);
+    lab.raw(
+        "UPDATE budget_entries SET tokens = -5000000 WHERE rowid = (SELECT max(rowid) FROM budget_entries)",
+    );
+    assert_eq!(sessions(&mut lab), before - 1);
+    let health = ok(&mut lab.system, "kernel.health", json!({}));
+    let told = &health["troubles"];
+    assert_eq!(told.as_array().unwrap().len(), 1, "{told}");
+    assert_eq!(told[0]["code"], "ERR_LEDGER_CORRUPT");
+    assert_eq!(told[0]["artifact_id"], "rule.short");
+    assert_eq!(told[0]["candidate_id"], "cand-1");
+    // The change goes on its way.
+    lab.sessions("cand-1", 20, |_| Task::Good);
+    let done = lab.step("promotion.promote", "cand-1");
+    assert_eq!(done["status"], "promoted", "{done}");
+}
+
+#[test]
 fn a_change_that_saves_more_than_it_cost_ends_the_pause() {
     let mut lab = Lab::new();
     lab.uses = Some(|arms| {

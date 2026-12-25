@@ -100,7 +100,7 @@ pub struct Look {
 /// One session that counts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
-    /// None of its tasks has ended by itself, so only its steps against a safety rule count.
+    /// None of its tasks has ended by itself, or nobody can say what they used. Only its steps against a safety rule count.
     pub is_open: bool,
     pub is_unsolved: bool,
     pub is_refused: bool,
@@ -351,7 +351,7 @@ fn session(
     let roots: Vec<(String, String)> = roots.collect::<rusqlite::Result<_>>()?;
     let (mut found, mut tasks) = (Session::default(), 0_i64);
     let (mut errors, mut tokens) = (0_i64, 0_i64);
-    let mut cost_usd = Some(0.0);
+    let (mut cost_usd, mut does_read) = (Some(0.0), true);
     for (run_id, state) in roots {
         let runs = tree(connection, &run_id)?.into_iter();
         let said = runs.map(|(run_id, last_seq)| steps.of(connection, run_id, last_seq));
@@ -369,10 +369,11 @@ fn session(
             found.is_refused |= one.is_refused;
         }
         let (some, price) = used_by(connection, &run_id)?;
-        tokens = tokens.saturating_add(some);
+        does_read &= some.is_some();
+        tokens = tokens.saturating_add(some.unwrap_or(0));
         cost_usd = cost_usd.zip(price).map(|(sum, one)| sum + one);
     }
-    if tasks == 0 {
+    if tasks == 0 || !does_read {
         found.is_open = true;
         return Ok((!found.safety.is_empty()).then_some(found));
     }
@@ -467,10 +468,12 @@ fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, i64)>> {
 }
 
 /// What they have used together, in tokens and in dollars. A request of which nobody knows the end counts with the most that it can have used,
-/// and one without a price makes the dollars unknown.
-fn used_by(connection: &Connection, run_id: &str) -> Result<(i64, Option<f64>)> {
+/// and one without a price, or with one that does not read, makes the dollars unknown. The tokens are `None` when a number of them is none:
+/// then nothing can be said about the session, and it must not decide about a change.
+fn used_by(connection: &Connection, run_id: &str) -> Result<(Option<i64>, Option<f64>)> {
     let sql = format!(
-        "{TREE} SELECT coalesce(sum(b.tokens), 0), CASE WHEN count(*) = count(b.cost_usd) THEN coalesce(sum(b.cost_usd), 0.0) END
+        "{TREE} SELECT CASE WHEN coalesce(min(typeof(b.tokens) = 'integer' AND b.tokens >= 0), 1) THEN CAST(total(b.tokens) AS INTEGER) END,
+                CASE WHEN coalesce(min(b.cost_usd IS NOT NULL AND b.cost_usd BETWEEN 0 AND 1e300), 1) THEN total(b.cost_usd) END
          FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
     );
     let mut statement = connection.prepare_cached(&sql)?;

@@ -502,9 +502,10 @@ fn newest(connection: &Connection, books: &mut Books, limit: i64) -> Result<Vec<
         let saving = candidate_id.as_deref().and_then(of_change);
         found.push(Account {
             trial_id: row.get(0)?,
-            cluster_id: row.get(1)?,
-            artifact_id: row.get(2)?,
-            begun_at: utc_text(row.get(3)?),
+            // A name that does not read hides neither its own costs nor the other trials.
+            cluster_id: stored::text(row, 1).unwrap_or_default(),
+            artifact_id: stored::text(row, 2).unwrap_or_default(),
+            begun_at: utc_text(stored::number(row, 3).unwrap_or(0)),
             candidate_id,
             status: status.as_deref().map(enum_of).transpose()?,
             exempt_reason: row.get(7)?,

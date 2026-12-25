@@ -5,6 +5,7 @@
 mod common;
 
 use common::books::{Books, TEXT};
+use harness_ledger::evolution::accounts::{self, Damage};
 
 const EACH: (i64, i64) = (10_000, 7_000);
 
@@ -74,4 +75,133 @@ fn what_is_spent_after_the_word_of_the_owner_counts_whatever_the_clock_said_then
         books.read().pause.unwrap().month.unwrap().result,
         -8_997_000.0
     );
+}
+
+#[test]
+fn money_with_a_date_that_does_not_read_was_spent_all_the_same() {
+    for date in ["'χθες'", "x'ff'", "'2031-01-01T00:00:00.000Z'"] {
+        let books = Books::new();
+        books.tries("one", 50_000, None);
+        books.tries("two", 1_000, None);
+        books.0.raw(&format!(
+            "UPDATE budget_entries SET created_at = {date} WHERE run_id = 'work-one'"
+        ));
+        assert_eq!(books.read().last_30_days.spent.tokens, 51_000, "{date}");
+        books.days(40);
+        // It counts in every month until the owner has looked.
+        let told = books.read();
+        assert_eq!(told.last_30_days.spent.tokens, 50_000, "{date}");
+        assert_eq!(told.since_last_costs.unwrap().spent.tokens, 51_000);
+        assert!(books.is_paused(), "{date}");
+        assert!(books.goes_on());
+        assert_eq!(books.read().last_30_days.spent.tokens, 0, "{date}");
+    }
+}
+
+#[test]
+fn a_cost_that_does_not_read_holds_up_nobody_and_makes_no_money() {
+    for (damage, tokens, dollars) in [
+        ("tokens = 'πολλά'", 1_000, true),
+        ("tokens = NULL", 1_000, true),
+        ("tokens = -5000000", 1_000, true),
+        ("tokens = 7.5", 1_000, true),
+        ("cost_usd = 'ακριβά'", 51_000, false),
+        ("cost_usd = -100.0", 51_000, false),
+        ("cost_usd = 9e999", 51_000, false),
+    ] {
+        let books = Books::new();
+        books.tries("one", 50_000, Some(0.5));
+        books.tries("two", 1_000, Some(0.25));
+        books.0.raw(&format!(
+            "UPDATE budget_entries SET {damage} WHERE run_id = 'work-one'"
+        ));
+        let told = books.read();
+        let spent = told.last_30_days.spent;
+        assert_eq!(
+            (spent.tokens, spent.is_cost_known),
+            (tokens, dollars),
+            "{damage}"
+        );
+        let cost = if dollars { 0.75 } else { 0.25 };
+        assert_eq!(
+            (spent.cost_usd, told.last_30_days.result),
+            (cost, -cost),
+            "{damage}"
+        );
+        assert_eq!(told.accounts.len(), 2, "{damage}");
+        books.is_paused();
+        // It belongs to no session of a canary.
+        let named = Damage::Tokens {
+            artifact_id: None,
+            candidate_id: None,
+        };
+        let is_named = accounts::damage(&books.0.ledger).unwrap() == [named];
+        assert_eq!(is_named, dollars, "{damage}");
+    }
+}
+
+#[test]
+fn a_session_whose_tokens_do_not_read_is_left_out_and_the_others_count() {
+    for damage in ["'πολλά'", "-5000000", "NULL"] {
+        let books = Books::new();
+        books.in_canary("cand", TEXT, EACH, |_| {});
+        let world = &books.0;
+        let before = books.saving().each;
+        assert_eq!(accounts::damage(&world.ledger), Ok(vec![]));
+        let arm = |arm: &str| {
+            let sql = "SELECT session_id FROM session_versions WHERE arm = ?1 LIMIT 1";
+            world
+                .ledger
+                .read(|connection| Ok(connection.query_row(sql, [arm], |row| row.get(0))?))
+                .unwrap()
+        };
+        let session: String = arm("old");
+        world.raw(&format!(
+            "UPDATE budget_entries SET tokens = {damage} WHERE run_id = 'run-{session}'"
+        ));
+        let each = books.saving().each;
+        assert_eq!(each.sessions_old, before.sessions_old - 1, "{damage}");
+        assert_eq!((each.tokens, each.sessions_new), (before.tokens, 20));
+        let named = Damage::Tokens {
+            artifact_id: Some(TEXT.into()),
+            candidate_id: Some("cand".into()),
+        };
+        assert_eq!(accounts::damage(&world.ledger), Ok(vec![named]), "{damage}");
+        // The change goes on its way, and so does every other one.
+        books.comes_into_use("cand", TEXT);
+        assert!(!books.is_paused(), "{damage}");
+        assert_eq!(
+            world
+                .ledger
+                .write(|tx| accounts::record_in(&world.ledger, tx)),
+            Ok(())
+        );
+        let looked = harness_ledger::evolution::rollout::get(&world.ledger, "cand").unwrap();
+        assert_eq!(
+            looked.unwrap().look.unwrap().old.sessions,
+            each.sessions_old
+        );
+    }
+}
+
+#[test]
+fn a_change_whose_case_does_not_read_is_a_case_of_its_own() {
+    let books = Books::new();
+    books.in_use("cand-1", TEXT, EACH);
+    books.in_use("cand-2", "rule.other", EACH);
+    let saved = |books: &Books| books.read().last_30_days.saved.tokens;
+    let one = saved(&books);
+    books
+        .0
+        .raw("UPDATE evolution_candidates SET cluster_id = x'ff00' WHERE candidate_id = 'cand-2'");
+    assert!(!books.is_paused());
+    assert!(
+        saved(&books) > one,
+        "nobody can say any more that it is the same case"
+    );
+    // The name of the trial does not read either, and the others are shown.
+    books
+        .0
+        .raw("UPDATE trials SET cluster_id = x'ff00' WHERE rowid = 2");
+    assert_eq!(books.read().accounts.len(), 2);
 }
