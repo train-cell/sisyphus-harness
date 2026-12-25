@@ -48,7 +48,7 @@ export async function runFor(session: Session, runId: string): Promise<Run> {
 
 /** As the kernel knows IDs. Others are asked for nowhere. */
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]{0,127}$/;
-function idOf(text: string): string {
+export function idOf(text: string): string {
   if (!ID.test(text)) throw notFound();
   return text;
 }

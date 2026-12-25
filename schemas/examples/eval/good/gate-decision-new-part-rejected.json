@@ -1,0 +1,26 @@
+{
+  "type": "GateDecision",
+  "value": {
+    "format": "gate_decision/1",
+    "candidate_id": "candidate-7",
+    "artifact_id": "rule.greek-follow-up",
+    "trust_ring": "ring_2b",
+    "candidate_sha256": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+    "baseline_sha256": null,
+    "experiment_id": "plan-cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+    "decision": "reject",
+    "decides": "owner",
+    "checks": [
+      {
+        "check": "critic",
+        "state": "failed",
+        "code": "REJECT_CRITIC",
+        "text": "ο κριτής είναι αντίθετος: σβήνει αρχεία χωρίς ερώτηση",
+        "value": null,
+        "needed": null
+      }
+    ],
+    "policy_sha256": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd",
+    "evidence_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  }
+}

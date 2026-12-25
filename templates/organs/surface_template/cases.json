@@ -1,0 +1,113 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "command": "delete",
+        "args": []
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "command": "",
+        "args": []
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "args": []
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "command": "status",
+        "args": "x"
+      },
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "command": "status",
+        "args": [1]
+      },
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "command": "notes",
+        "args": ["a", "a", "a", "a", "a", "a", "a", "a", "a", "a", "a"]
+      },
+      "refuse": "ERR_TOO_MANY"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "command": "notes",
+        "args": ["a\u0007b"]
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "command": "notes",
+        "args": ["a\u200bb"]
+      },
+      "refuse": "ERR_HIDDEN_CHARACTER"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "command": "status",
+        "args": [],
+        "verbose": true
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-10",
+      "input": "status",
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "command": "notes",
+        "args": [""]
+      },
+      "refuse": "ERR_EMPTY"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "command": "status",
+        "args": []
+      },
+      "answer": {
+        "command": "status",
+        "args": []
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "command": "notes",
+        "args": ["σήμερα"]
+      },
+      "answer": {
+        "command": "notes",
+        "args": ["σήμερα"]
+      }
+    }
+  ]
+}

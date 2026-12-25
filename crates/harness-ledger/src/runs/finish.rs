@@ -8,6 +8,7 @@ use super::{Answer, CommandKey, RunRecord, allowed, commands, is_terminal, load}
 use crate::codec::{enum_of, text_of, to_json};
 use crate::error::{LedgerError, Result};
 use crate::ledger::{Ledger, Space};
+use crate::used::Used;
 use harness_protocol::contracts_generated::run_generated::RunEventType;
 use harness_protocol::contracts_generated::run_generated::{ResultReceipt, RunState};
 use harness_protocol::decode::decode;
@@ -84,22 +85,53 @@ pub fn transition(ledger: &Ledger, request: &TransitionRun) -> Result<RunRecord>
 
 /// Ends a run with its receipt. The same command again returns the first answer.
 pub fn finish(ledger: &Ledger, request: &FinishRun) -> Result<Answer<RunRecord>> {
+    finish_with(ledger, request, None)
+}
+
+/// `finish`, and what the run used, when its worker says it. Both stand in one transaction.
+pub fn finish_with(
+    ledger: &Ledger,
+    request: &FinishRun,
+    used: Option<&Used>,
+) -> Result<Answer<RunRecord>> {
+    if let Some(used) = used {
+        used.check()?;
+    }
     let run_id = request.receipt.run_id.0.clone();
     let receipt_value = to_json(&request.receipt)?;
     decode::<ResultReceipt>(&receipt_value)?;
-    let digest = super::request_digest(&serde_json::json!({
+    let mut asked = serde_json::json!({
         "kind": "finish",
         "lease_epoch": request.lease_epoch,
         "receipt": receipt_value,
-    }));
+    });
+    if let Some(used) = used {
+        asked["used"] = to_json(used)?;
+    }
+    let digest = super::request_digest(&asked);
     let now = ledger.now();
+    let now_ms = ledger.now_ms();
     // The reserve is kept for this: a run that has begun can always end with its receipt.
     ledger.write_with(Space::Reserve, |tx| {
         if let Some(stored) = commands::lookup(tx, &request.key, "run.finish", &digest)? {
             return Ok(stored);
         }
-        let record = load(tx, &run_id)?;
+        let mut record = load(tx, &run_id)?;
         check_epoch(&record, request.lease_epoch)?;
+        // It comes before the terminal event, so that a follower that stops at the terminal event has it.
+        if let Some(used) = used {
+            let draft = EventDraft {
+                event_type: RunEventType::Status,
+                payload: serde_json::json!({"phase": "used", "used": to_json(used)?}),
+                handle: None,
+                correlation_id: None,
+            };
+            super::insert_event(tx, &record, &draft, None, &now)?;
+            record = load(tx, &run_id)?;
+            if super::is_real_work(&super::origins_in(tx, &run_id)?) {
+                crate::used::count_in(tx, &run_id, used, now_ms)?;
+            }
+        }
         let to: RunState = enum_of(&text_of(&request.receipt.terminal_state)?)?;
         end_run(tx, &record, to, &request.receipt, &now)?;
         super::below::end_below(tx, &run_id, &now)?;

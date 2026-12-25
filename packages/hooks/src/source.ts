@@ -5,7 +5,7 @@
 import { createHash } from "node:crypto";
 import { lstat, realpath } from "node:fs/promises";
 import { basename, isAbsolute, join, normalize, resolve } from "node:path";
-import { canonicalSha256, decode, parseStrict } from "@harness/protocol";
+import { canonicalSha256, decode, parseStrict, SYSTEM_FOLDERS } from "@harness/protocol";
 import { codeOf, HookError, isMissing, messageOf } from "./errors.ts";
 import { canRefuse, defaultTimeoutMs, type HookManifest, isAboutTools } from "./events.ts";
 import { readText } from "./files.ts";
@@ -16,8 +16,6 @@ const MAX_MANIFEST_BYTES = 64 * 1024;
 /** The kernel reads 64 KiB of one command, and the input of the hook needs its part of that. */
 export const MAX_SCRIPT_BYTES = 24 * 1024;
 const SCRIPT = /\.m?js$/;
-/** Programs of the system. The sandbox can start them, and no run can change them. */
-export const SYSTEM_FOLDERS = ["/usr/", "/bin/", "/sbin/", "/opt/homebrew/", "/opt/local/"];
 
 export interface HookSource {
   readonly manifest: HookManifest;

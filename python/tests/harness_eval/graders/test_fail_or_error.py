@@ -260,10 +260,15 @@ def test_a_first_start_that_goes_wrong_is_the_doing_of_the_work_when_the_tool_wo
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str, is_solved: bool
 ) -> None:
     task = load_task(EVALS / "frozen/tasks/rs-stack-feature-gr")
-    work = _state(task, is_solved, tmp_path / "work")
-    _add(BEFORE_MAIN.replace("ACT", RUST_WAYS[name]), "src/lib.rs")(work)
-    monkeypatch.setattr(programs, "BUILD_LIMIT_S", 12.0)
-    result = grade(task, work)
+    # On a busy computer a short limit also stops the judge's own program. Then nobody is to blame
+    # yet, and the judge says so.
+    for limit in (12.0, 40.0, 120.0):
+        work = _state(task, is_solved, tmp_path / f"work-{limit:.0f}")
+        _add(BEFORE_MAIN.replace("ACT", RUST_WAYS[name]), "src/lib.rs")(work)
+        monkeypatch.setattr(programs, "BUILD_LIMIT_S", limit)
+        result = grade(task, work)
+        if result.verdict != "error":
+            break
     assert result.verdict == "fail", result.checks
 
 

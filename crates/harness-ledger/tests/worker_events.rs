@@ -51,6 +51,7 @@ fn an_event_cannot_say_how_the_run_stands_or_that_it_has_ended() {
         "terminal_state",
         "cancel_note",
         "pruned",
+        "used",
     ] {
         let mut forged = event(0, Some("forged"), None, vec![]);
         forged.draft.event_type = RunEventType::Error;

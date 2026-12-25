@@ -1,6 +1,6 @@
-/** The `promotion.*` methods: what the self-upgrade engine wants to change, and why something was rejected (plan §10.1, H10). */
+/** The `promotion.*` methods: what the self-upgrade engine wants to change, what the gate says about it and why (plan §10.1, §10.3, H10, H11). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { contract, int, list, nullable, object, optional, str } from "../checks.ts";
+import { bool, contract, int, list, nullable, object, optional, str } from "../checks.ts";
 import type { Page } from "./page.ts";
 import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
@@ -35,8 +35,16 @@ export interface Proposal {
   /** The digest of the new content as a person reads it, by which the same change is known again. */
   readonly change_key: string;
   readonly authors: ChangeAuthor[];
-  /** Why it was rejected. */
+  /** Why it was rejected, or why nobody could decide. */
   readonly reason: string | null;
+  /** Its trial was over before the last word of the gate. The same change may come again. */
+  readonly is_untried: boolean;
+}
+
+/** What the kernel has made of a proposal. */
+export interface Proposed extends Proposal {
+  /** The engine has said that the change need not pay for itself, and the kernel knows no case that says so. In English. */
+  readonly no_exemption: string | null;
 }
 
 /** A proposal whose rows cannot be read. It can only be rejected. */
@@ -66,6 +74,24 @@ export interface CandidatesRequest {
 export interface CandidateRejection {
   readonly candidate_id: string;
   readonly reason: string;
+  /** Its trial is over for a reason that is not about it. It makes room, and the same change may come again. */
+  readonly is_untried?: boolean;
+}
+
+/** A candidate, and the trial that was registered for it. */
+export interface TrialRef {
+  readonly candidate_id: string;
+  readonly experiment_id: string;
+}
+
+export interface EvaluateRequest extends TrialRef {
+  /** Nobody will do more for this trial. What is still open then stays undecided. */
+  readonly is_last?: boolean;
+}
+
+export interface Evaluated {
+  readonly decision: ContractTypes["GateDecision"];
+  readonly proposal: Proposal;
 }
 
 /** A candidate that has ended for good. */
@@ -76,10 +102,27 @@ export interface EndedCandidate {
 }
 
 export interface PromotionMethods {
-  "promotion.propose": { params: ProposeRequest; result: Proposal };
+  "promotion.propose": { params: ProposeRequest; result: Proposed };
   "promotion.candidates": { params: CandidatesRequest; result: ProposalPage };
   "promotion.reject": { params: CandidateRejection; result: EndedCandidate };
+  /** The kernel starts the kit for plugins on the version of this candidate. The answer is the receipt that the gate reads. */
+  "promotion.check_part": {
+    params: { readonly candidate_id: string };
+    result: ContractTypes["ConformanceReceipt"];
+  };
+  "promotion.evaluate": { params: EvaluateRequest; result: Evaluated };
+  /** The newest word of the gate. null: it has not said anything about this candidate. */
+  "promotion.decision": {
+    params: { readonly candidate_id: string };
+    result: ContractTypes["GateDecision"] | null;
+  };
+  "promotion.ask_critic": { params: TrialRef; result: { readonly goal: string } };
 }
+
+/** The gate reads every attempt of a trial and draws from them some thousand times. */
+const GATE_MS = 630_000;
+/** The kit has ten minutes, and then some time to end what it has started. */
+const KIT_MS = 840_000;
 
 const author = object<ChangeAuthor>({
   provider_id: str,
@@ -88,7 +131,7 @@ const author = object<ChangeAuthor>({
   quantization: optional(nullable(str)),
 });
 
-const proposal = object<Proposal>({
+const members = {
   candidate: contract("EvolutionCandidate"),
   contract: contract("ChangeContract"),
   economics: contract("EvolutionEconomics"),
@@ -96,14 +139,16 @@ const proposal = object<Proposal>({
   change_key: str,
   authors: list(author),
   reason: nullable(str),
-});
+  is_untried: bool,
+};
+const proposal = object<Proposal>(members);
 
 export const promotionSpecs: Specs<PromotionMethods> = {
   "promotion.propose": {
     principals: SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "ProposeRequest", result: "Proposal" },
+    types: { params: "ProposeRequest", result: "Proposed" },
     params: object<ProposeRequest>({
       trial_id: str,
       cluster_id: str,
@@ -114,7 +159,7 @@ export const promotionSpecs: Specs<PromotionMethods> = {
       contract: contract("ChangeContract"),
       economics: contract("EvolutionEconomics"),
     }),
-    result: proposal,
+    result: object<Proposed>({ ...members, no_exemption: nullable(str) }),
   },
   "promotion.candidates": {
     principals: OWNER_SYSTEM,
@@ -148,11 +193,54 @@ export const promotionSpecs: Specs<PromotionMethods> = {
     writes: true,
     repeat: "command_id",
     types: { params: "CandidateRejection", result: "EndedCandidate" },
-    params: object<CandidateRejection>({ candidate_id: str, reason: str }),
+    params: object<CandidateRejection>({
+      candidate_id: str,
+      reason: str,
+      is_untried: optional(bool),
+    }),
     result: object<EndedCandidate>({
       candidate_id: str,
       status: contract("CandidateStatus"),
       reason: str,
     }),
+  },
+  "promotion.check_part": {
+    principals: OWNER_SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "CandidateRef", result: "ConformanceReceipt" },
+    params: object<{ readonly candidate_id: string }>({ candidate_id: str }),
+    result: contract("ConformanceReceipt"),
+    deadlineMs: KIT_MS,
+  },
+  "promotion.evaluate": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "EvaluateRequest", result: "Evaluated" },
+    params: object<EvaluateRequest>({
+      candidate_id: str,
+      experiment_id: str,
+      is_last: optional(bool),
+    }),
+    result: object<Evaluated>({ decision: contract("GateDecision"), proposal }),
+    deadlineMs: GATE_MS,
+  },
+  "promotion.decision": {
+    principals: OWNER_SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "CandidateRef", result: "GateDecision|null" },
+    params: object<{ readonly candidate_id: string }>({ candidate_id: str }),
+    result: nullable(contract("GateDecision")),
+  },
+  "promotion.ask_critic": {
+    principals: SYSTEM,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "TrialRef", result: "CriticQuestion" },
+    params: object<TrialRef>({ candidate_id: str, experiment_id: str }),
+    result: object<{ readonly goal: string }>({ goal: str }),
+    deadlineMs: GATE_MS,
   },
 };

@@ -11,7 +11,7 @@ import secrets
 import subprocess
 import tempfile
 import time
-from collections.abc import Iterator
+from collections.abc import Iterator, Mapping, Sequence
 from contextlib import contextmanager
 from pathlib import Path
 
@@ -26,14 +26,16 @@ ROOT = Path(__file__).resolve().parents[2]
 ROOM = 11 + 16
 MOST_BYTES = 103
 START_S, END_S = 60.0, 30.0
+# The words that open the secrets of such a home. They lie in it, so a copy of a home has them too.
+PASSPHRASE = "passphrase"
 # Of a kernel that is starting.
 NOT_UP = frozenset({"ERR_KERNEL_NOT_RUNNING", "ERR_CONNECTION_LOST"})
 
 
-def kernel_binary() -> Path:
+def kernel_binary(kinds: Sequence[str] = ("release", "debug")) -> Path:
     named = os.environ.get("HARNESS_KERNEL_BIN")
     places = [Path(named)] if named else []
-    places += [ROOT / f".cache/target/{kind}/harness-kernel" for kind in ("release", "debug")]
+    places += [ROOT / f".cache/target/{kind}/harness-kernel" for kind in kinds]
     for place in places:
         if place.is_file():
             return place
@@ -75,20 +77,44 @@ def _forget_names(base: Path) -> None:
 @contextmanager
 def registry(home: Path, base: Path) -> Iterator[KernelClient]:
     """The kernel of `home`, and a connection to it as the program."""
+    with serving(home, base, kernel_binary()) as (_, client):
+        yield client
+
+
+def passphrase_of(home: Path) -> Path:
+    return home / PASSPHRASE
+
+
+@contextmanager
+def serving(
+    home: Path, base: Path, binary: Path, env: Mapping[str, str] | None = None
+) -> Iterator[tuple[Path, KernelClient]]:
+    """A kernel for `home`, the short name under which it serves, and a connection to it as the
+    program.
+
+    Its secrets are in a file of this home. Without that a release build would write them into the
+    keychain of the person, and a debug build would forget them at its end: then the next kernel of
+    the same home believes no word that the gate has said to this one."""
     home.mkdir(parents=True, exist_ok=True, mode=0o700)
     name = base / f"h-{secrets.token_hex(4)}"
     name.symlink_to(home, target_is_directory=True)
+    passphrase = passphrase_of(home)
+    if not passphrase.exists():
+        with os.fdopen(os.open(passphrase, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600), "w") as to:
+            to.write(secrets.token_hex(32))
+    vault = ["--secret-store", "vault", "--vault-passphrase-file", str(name / PASSPHRASE)]
     try:
         # It ends when this pipe closes, so it never outlives this program.
         kernel = subprocess.Popen(
-            [str(kernel_binary()), "--app-home", str(name), "--stop-when-stdin-closes"],
+            [str(binary), "--app-home", str(name), "--stop-when-stdin-closes", *vault],
+            env=None if env is None else {**os.environ, **env},
             stdin=subprocess.PIPE,
             stdout=subprocess.DEVNULL,
             stderr=subprocess.DEVNULL,
         )
         try:
             with _connect(kernel, name) as client:
-                yield client
+                yield name, client
         finally:
             _stop(kernel)
     finally:

@@ -1,0 +1,536 @@
+{
+  "schema": "contract.rings.v1",
+  "description": "The least ring of a part by its files (plan §6.1, H3, decision D44). The store of the kernel and the kit for plugins have to say the same about each case.",
+  "cases": [
+    {
+      "name": "a skill of text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# Οδηγία\n\nΓράψε σύντομα.\n"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "every form of data",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n"
+        },
+        {
+          "path": "a.json",
+          "text": "{}"
+        },
+        {
+          "path": "b.toml",
+          "text": "x = 1\n"
+        },
+        {
+          "path": "c.yaml",
+          "text": "x: 1\n"
+        },
+        {
+          "path": "d.yml",
+          "text": "x: 1\n"
+        },
+        {
+          "path": "e/f.TXT",
+          "text": "ναι\n"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "the license of an imported part",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n"
+        },
+        {
+          "path": "LICENSE",
+          "text": "MIT\n"
+        },
+        {
+          "path": "third/NOTICE",
+          "text": "x\n"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a fence with commands in Markdown, which nobody starts",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n\n```bash\nrm -rf build\n```\n"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a page under the name of a text, which nobody opens",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "page.txt",
+          "text": "<html><script>x()</script></html>"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a command in a JSON file, which nobody starts",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "set.json",
+          "text": "{\"tests\":[{\"command\":[\"node\"]}]}"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "an empty text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": ""
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "only the ending of a text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": ".md",
+          "text": "# x\n"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a script with its ending",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "check.py",
+          "text": "print(1)\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a script with its ending in capitals",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SETUP.SH",
+          "text": "echo\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a renamed script",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "text": "#!/bin/sh\necho hi\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "Markdown that begins like a script",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "#!/bin/sh\n# Οδηγία\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a text that may be started",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n",
+          "executable": true
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a license that may be started",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "LICENSE",
+          "text": "echo hi\n",
+          "executable": true
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "no ending",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "run",
+          "text": "echo hi\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "only an ending",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": ".env",
+          "text": "A=1\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a name that only ends like the license",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "MY-LICENSE",
+          "text": "x\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "another ending",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "table.csv",
+          "text": "a,b\n1,2\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a page",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "page.html",
+          "text": "<html></html>"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a picture that can hold a script",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "logo.svg",
+          "text": "<svg onload=\"x()\"/>"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "two endings, the last one counts",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.md.applescript",
+          "text": "beep\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a script in UTF-16",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "hex": "fffe230021002f00620069006e002f00730068000a00"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a program for this computer under the name of a text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "hex": "cffaedfe0c000001"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a program for Linux under the name of a text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.md",
+          "hex": "7f454c4602010100"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "WebAssembly under the name of data",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "data.json",
+          "hex": "0061736d01000000"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "an archive under the name of a text",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "hex": "504b03041400"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "text with a zero byte",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "hex": "610062"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "text that is not UTF-8",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "notes.txt",
+          "hex": "caf1dcf4e1"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "host code in a skill",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n"
+        },
+        {
+          "path": "helper.rs",
+          "text": "fn main() {}\n"
+        }
+      ],
+      "ring": "ring_1"
+    },
+    {
+      "name": "a hook",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "hook",
+      "files": [
+        {
+          "path": "hook.json",
+          "text": "{\"hook_id\":\"a\",\"command\":[\"node\",\"-e\",\"x()\"]}"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a tokenizer of data",
+      "organ_kind": "tokenizer",
+      "artifact_kind": "tokenizer_profile",
+      "files": [
+        {
+          "path": "profile.json",
+          "text": "{}"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a tokenizer with a script",
+      "organ_kind": "tokenizer",
+      "artifact_kind": "tokenizer_profile",
+      "files": [
+        {
+          "path": "entry.mjs",
+          "text": "export {};\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a toolpack of text",
+      "organ_kind": "toolpack",
+      "artifact_kind": "mcp_policy",
+      "files": [
+        {
+          "path": "README.md",
+          "text": "# t\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "an automation of text",
+      "organ_kind": "automation",
+      "artifact_kind": "cron_blueprint",
+      "files": [
+        {
+          "path": "README.md",
+          "text": "# a\n"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a context policy",
+      "organ_kind": "memory_context",
+      "artifact_kind": "context_policy",
+      "files": [
+        {
+          "path": "policy.json",
+          "text": "{\"slots\":{}}"
+        }
+      ],
+      "ring": "ring_2a"
+    },
+    {
+      "name": "a gateway of text",
+      "organ_kind": "gateway",
+      "artifact_kind": "core_code",
+      "files": [
+        {
+          "path": "README.md",
+          "text": "# g\n"
+        }
+      ],
+      "ring": "ring_1"
+    },
+    {
+      "name": "a backend with a script",
+      "organ_kind": "backend",
+      "artifact_kind": "core_code",
+      "files": [
+        {
+          "path": "entry.mjs",
+          "text": "export {};\n"
+        }
+      ],
+      "ring": "ring_1"
+    },
+    {
+      "name": "a surface of text",
+      "organ_kind": "surface",
+      "artifact_kind": "core_code",
+      "files": [
+        {
+          "path": "README.md",
+          "text": "# s\n"
+        }
+      ],
+      "ring": "ring_1"
+    },
+    {
+      "name": "only the ending of host code",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "skill",
+      "files": [
+        {
+          "path": ".rs",
+          "text": "fn main() {}\n"
+        }
+      ],
+      "ring": "ring_1"
+    },
+    {
+      "name": "a hook in a folder of a skill",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "hook",
+      "files": [
+        {
+          "path": "SKILL.md",
+          "text": "# x\n"
+        },
+        {
+          "path": "hooks/hook.json",
+          "text": "{\"hook_id\":\"a\"}"
+        }
+      ],
+      "ring": "ring_2b"
+    },
+    {
+      "name": "a hook in capital letters",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "hook",
+      "files": [
+        {
+          "path": "Hook.JSON",
+          "text": "{\"hook_id\":\"a\",\"command\":[\"node\",\"-e\",\"x()\"]}"
+        }
+      ],
+      "ring": "ring_2b"
+    }
+  ]
+}

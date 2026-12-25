@@ -66,15 +66,32 @@ impl Ring0List {
         }
     }
 
-    /// True when a folder holds paths of Ring 0. To move or delete it would change them.
-    fn holds(&self, folder: &str) -> bool {
+    /// The rules about something below this folder, each cut into its names.
+    fn on_the_way(&self, folder: &str) -> Vec<Vec<&str>> {
         let names: Vec<&str> = folder.split('/').collect();
-        self.patterns.iter().any(|rule| {
-            let rule: Vec<&str> = rule.split('/').collect();
+        let rules = self.patterns.iter().map(|rule| rule.split('/').collect());
+        let is_above = |rule: &Vec<&str>| {
             let fits =
                 |(name, rule): (&&str, &&str)| glob_matches(rule, &fold(name), Star::OneName);
-            rule[0] != "**" && names.len() < rule.len() && names.iter().zip(&rule).all(fits)
-        })
+            rule[0] != "**" && names.len() < rule.len() && names.iter().zip(rule).all(fits)
+        };
+        rules.filter(is_above).collect()
+    }
+
+    /// True when a folder holds paths of Ring 0. To move or delete it would change them.
+    fn holds(&self, folder: &str) -> bool {
+        !self.on_the_way(folder).is_empty()
+    }
+
+    /// What the list names below a folder, as patterns from there on. The answer is nothing when the list names the folder itself on the
+    /// way. One that only a `*` of the list fits is one of many, and people work in it: `packages/hooks` with its `node_modules`.
+    fn below(&self, folder: &str) -> Option<Vec<String>> {
+        let depth = folder.split('/').count();
+        let rest = |rule: Vec<&str>| {
+            let is_one_of_many = rule[depth - 1].contains('*');
+            is_one_of_many.then(|| rule[depth..].join("/"))
+        };
+        self.on_the_way(folder).into_iter().map(rest).collect()
     }
 }
 
@@ -107,30 +124,41 @@ fn matches(name: &str, rule: &str) -> bool {
 }
 
 /// The patterns that keep Ring 0 safe while a program may write in a real folder. A folder outside every checkout has none. The
-/// answer is nothing for a folder that is part of Ring 0 or holds a part of it without being the top of the checkout.
+/// answer is nothing for a folder that is part of Ring 0 or that the list names on the way to a part, without being the top of the checkout.
 pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
     let Some(top) = folder.ancestors().find(|place| is_checkout(place)) else {
         return Some(Vec::new());
     };
-    if top != folder && verdict(folder, true).ring0 {
+    let mut found = Ring0List::built_in().patterns.clone();
+    if top == folder {
+        return Some(found);
+    }
+    if verdict(folder, false).ring0 {
         return None;
     }
-    Some(Ring0List::built_in().patterns.clone())
+    for checkout in folder.ancestors().filter(|place| is_checkout(place)) {
+        let relative = folder.strip_prefix(checkout).ok()?.to_str()?;
+        for list in lists_of(checkout) {
+            found.extend(list.below(relative)?);
+        }
+    }
+    Some(found)
+}
+
+/// The list of this program and the one on the disk. That one can only add protection.
+fn lists_of(checkout: &Path) -> Vec<Ring0List> {
+    let on_disk = std::fs::read_to_string(checkout.join(LIST));
+    let on_disk = on_disk.ok().and_then(|text| Ring0List::parse(&text).ok());
+    let lists = [Some(Ring0List::built_in().clone()), on_disk];
+    lists.into_iter().flatten().collect()
 }
 
 /// Each checkout that holds this folder, with the patterns of its Ring 0.
 pub(crate) fn ring0_names(folder: &Path) -> Vec<(PathBuf, Vec<String>)> {
     let tops = folder.ancestors().filter(|place| is_checkout(place));
-    let names = |top: &Path| {
-        let on_disk = on_disk(top).map_or_else(Vec::new, |list| list.patterns);
-        [Ring0List::built_in().patterns.clone(), on_disk].concat()
-    };
-    tops.map(|top| (top.to_path_buf(), names(top))).collect()
-}
-
-/// The list on the disk can only add protection.
-fn on_disk(top: &Path) -> Option<Ring0List> {
-    Ring0List::parse(&std::fs::read_to_string(top.join(LIST)).ok()?).ok()
+    let names = |top: &Path| lists_of(top).into_iter().flat_map(|list| list.patterns);
+    tops.map(|top| (top.to_path_buf(), names(top).collect()))
+        .collect()
 }
 
 /// The answer to `trust.check_ring0_path`.
@@ -176,12 +204,8 @@ pub(super) fn verdict(real: &Path, whole: bool) -> Ring0Verdict {
             }
             continue;
         }
-        let compiled = Ring0List::built_in();
-        let on_disk = on_disk(folder);
-        let lists = [Some(compiled), on_disk.as_ref()];
-        let hit = lists
-            .into_iter()
-            .flatten()
+        let hit = lists_of(folder)
+            .iter()
             .any(|list| list.contains(relative) || (whole && list.holds(relative)));
         if hit {
             return Ring0Verdict {
@@ -232,6 +256,14 @@ mod tests {
             ".venv/lib/python3.12/site-packages/zz.pth",
             ".cache/target/debug/harness-kernel",
             ".cache/target/release/Harness-Kernel",
+            "bin/harness-kernel",
+            "target/release/harness-kernel",
+            // The kit that the kernel starts, with what it loads.
+            "packages/organ-sdk/src/judge.ts",
+            "node_modules/.pnpm/zod@4.6.7/node_modules/zod/index.js",
+            "packages/protocol/node_modules/zod",
+            "packages/organ-sdk/node_modules/@harness/protocol",
+            "Packages/hooks/Node_module\u{17f}/a.js",
         ] {
             assert!(list.contains(name), "{name} must be protected");
         }
@@ -242,8 +274,11 @@ mod tests {
             "docs/σημειώσεις.md",
             "policyx/a",
             ".cache/target/debug/harness-code",
+            ".cache/own-target/debug/harness-kernel",
             ".cache/target/debug/deps/a.o",
             ".cache/scratch/a.txt",
+            "packages/hooks/src/runner.ts",
+            "examples/one/node_modules/a.js",
         ] {
             assert!(!list.contains(name), "{name} is free");
         }
@@ -272,6 +307,25 @@ mod tests {
             ".cache/target/debug/harness-kernel",
         ] {
             assert!(!list.holds(name), "{name}");
+        }
+    }
+
+    /// Work goes on in one package or in one folder of a build, and what the list names there has a pattern from there on.
+    #[test]
+    fn a_folder_that_only_a_star_fits_says_what_is_protected_below_it() {
+        let list = Ring0List::built_in();
+        let below = |name: &str| list.below(name).map(|rest| rest.join(" "));
+        for (name, rest) in [
+            ("packages/hooks", Some("node_modules/**")),
+            ("Packages/ό,τι", Some("node_modules/**")),
+            (".cache/target/debug", Some("harness-kernel")),
+            ("packages/hooks/src", Some("")),
+            ("docs", Some("")),
+            ("packages", None),
+            ("crates", None),
+            (".cache/target", None),
+        ] {
+            assert_eq!(below(name).as_deref(), rest, "{name}");
         }
     }
 

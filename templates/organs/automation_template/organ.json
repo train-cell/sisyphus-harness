@@ -1,0 +1,40 @@
+{
+  "organ_id": "automation-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο αυτοματισμού που γράφει μια υπενθύμιση για τον προγραμματιστή εργασιών (template: a cron blueprint)",
+  "kind": "automation",
+  "ring": "ring_2b",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 458,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": [
+    "Διακοπή της εργασίας στον προγραμματιστή",
+    "Διαγραφή του φακέλου του αυτοματισμού"
+  ],
+  "files": []
+}

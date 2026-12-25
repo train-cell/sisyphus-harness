@@ -142,6 +142,8 @@ fn a_run_is_told_in_codes_and_numbers() {
                 step("grep", None, 1, true, 7, 7),
                 step("read", Some("ERR_FILE_MISSING"), 2, true, 500, 250),
             ],
+            // The worker did not say it, and that is not the same as nothing.
+            "used": null,
             "same_request_as": null, "same_work_as": null
         })
     );
@@ -200,19 +202,42 @@ fn no_word_and_no_digest_of_a_word_is_in_the_answer() {
         lease_epoch: 0,
         receipt: decode(&value).unwrap(),
     };
-    runs::finish(desk.ledger(), &request).unwrap();
+    let used = |model: &str, part: &str, offered: &str| json!({"model_id": model, "flags": [], "parts": [{"part_id": part, "tokens": 7}], "offered": [offered]});
+    let said = serde_json::from_value(used("small", "skill.a", "skill.b")).unwrap();
+    runs::finish_with(desk.ledger(), &request, Some(&said)).unwrap();
+    assert!(desk.only().used.is_some());
+
+    let without_words = |told: &str| {
+        for word in ["κωδικός", "ήλιος", "77", "mail"] {
+            assert!(!told.contains(word), "{word}: {told}");
+        }
+        // Neither is something from which a short word could be guessed.
+        let longest = told
+            .split(|letter: char| !letter.is_ascii_hexdigit())
+            .map(str::len)
+            .max();
+        assert!(longest < Some(32), "{told}");
+    };
+    // No event of a worker says what the run used, so here somebody has put words into the file. They still do not come out.
+    let file = rusqlite::Connection::open(desk.file()).unwrap();
+    for (model, part, offered) in [
+        ("small", secret, "skill.b"),
+        ("small", "ήλιος", "skill.b"),
+        ("small", "skill.a", secret),
+        (secret, "skill.a", "skill.b"),
+    ] {
+        let changed = file
+            .execute(
+                "UPDATE stream_events SET payload_json = json_set(payload_json, '$.payload.used', json(?1))
+                 WHERE json_extract(payload_json, '$.payload.phase') = 'used'",
+                [used(model, part, offered).to_string()],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+        without_words(&serde_json::to_string(&desk.unread()).unwrap());
+    }
 
     let page = desk.unread();
-    let told = serde_json::to_string(&page).unwrap();
-    for word in ["κωδικός", "ήλιος", "77", "mail"] {
-        assert!(!told.contains(word), "{word}: {told}");
-    }
-    // Neither is something from which a short word could be guessed.
-    let longest = told
-        .split(|letter: char| !letter.is_ascii_hexdigit())
-        .map(str::len)
-        .max();
-    assert!(longest < Some(32), "{told}");
     let names: Vec<&str> = page.runs[0]
         .steps
         .iter()

@@ -54,6 +54,7 @@ describe("KernelClient calls", () => {
               instance_id: `r${hook.request.id}`,
               server_version: "0.1.0",
               clients: 1,
+              troubles: [],
             },
           })}\n`,
         );

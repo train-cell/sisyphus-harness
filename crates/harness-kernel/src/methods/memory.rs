@@ -77,7 +77,12 @@ pub fn fts_search(context: &Context<'_>, params: &Value) -> Result<Value, Kernel
         limit: request.limit,
         among: request.among.as_deref(),
     };
-    reply(memory::search(context.app.ledger.as_ref(), &asked))
+    let redactor = context.app.trust.redactor()?;
+    reply(memory::search_shown(
+        context.app.ledger.as_ref(),
+        &asked,
+        &|text| redactor.same_length(text),
+    ))
 }
 
 /// The rules that come with the harness. They are read once, because reading them takes longer than a search.
@@ -137,6 +142,25 @@ pub fn list_probation(context: &Context<'_>, params: &Value) -> Result<Value, Ke
         request.limit,
         request.cursor.as_deref(),
     ))
+}
+
+#[derive(Serialize, Deserialize)]
+struct GraphAsk {
+    project_id: String,
+    #[serde(default = "most_nodes")]
+    limit: u32,
+}
+
+const fn most_nodes() -> u32 {
+    memory::MOST_NODES
+}
+
+/// `memory.graph`: the notes of one project without their texts, with what connects them.
+pub fn graph(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let request: GraphAsk = decode(params)?;
+    context.check_project_claim(&request.project_id)?;
+    let ledger = context.app.ledger.as_ref();
+    reply(memory::graph(ledger, &request.project_id, request.limit))
 }
 
 /// `memory.index_sync`: brings the index of one project in line with the files of the vault (system only).

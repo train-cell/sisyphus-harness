@@ -287,13 +287,14 @@ def test_a_price_above_the_allowed_one_is_no_win_proven_or_not_excluded() -> Non
 
 
 def test_nine_times_the_tokens_are_no_win_for_success() -> None:
-    """Hole 11 of the review: five families, all solved where none was, at nine times the price."""
+    """Hole 11 of the review: five families, all solved where none was, at nine times the price. For
+    the bound that is four times, and the totals say what it was."""
     arms = {"ours": (0.2, 1.0), "ours again": (0.2, 1.0), "bold": (1.0, 9.0)}
     for shape in ((1,) * 5, LARGE):
         plan = plan_for(shape, ["bold"], primary=Metric.SUCCESS)
         result = evaluate(fixed_rows(shape, arms), plan).of("bold")
         assert result.verdict == "undecided"
-        assert "ERR_STATS_ABOVE_LIMIT" in codes(result)
+        assert "totals-disagree" in codes(result)
 
 
 def test_a_dearer_side_effect_is_named_with_the_win() -> None:
@@ -343,22 +344,49 @@ def test_few_families_can_prove_only_a_large_saving(
         assert ("gain-proven" in codes(result)) is is_proven
 
 
-def test_an_attempt_above_the_limit_makes_the_claim_impossible() -> None:
-    """One of 375 attempts. What costs more than the limit once can cost any amount next time."""
+def test_an_attempt_above_the_limit_counts_as_the_limit_in_every_bound() -> None:
+    """One of 375 attempts. It takes no claim away, whatever it has cost, and the reader learns of
+    it. The estimate and the totals are the numbers as they are."""
     rows = fixed_rows(LARGE, {**AGAIN, "lean": (0.96, 0.6)})
     tasks = tasks_of(LARGE)
     attempt = next(r for r in rows if r.arm == "lean" and r.task == tasks[7][0])
     at_limit = change(rows, {"attempt": attempt.attempt}, tokens=4 * tokens_of(7))
-    above = change(rows, {"attempt": attempt.attempt}, tokens=4 * tokens_of(7) + 1)
-    assert evaluate(at_limit, plan_for(LARGE)).of("lean").verdict == "better"
-    result = evaluate(above, plan_for(LARGE)).of("lean")
-    assert result.verdict == "undecided"
-    assert codes(result)[0] == "ERR_STATS_ABOVE_LIMIT"
+    above = change(rows, {"attempt": attempt.attempt}, tokens=12 * tokens_of(7))
+    capped, result = (evaluate(r, plan_for(LARGE)).of("lean") for r in (at_limit, above))
+    assert (capped.verdict, result.verdict) == ("better", "better")
+    limited, ratio = (one.ratios[Metric.TOKENS].per_solved for one in (capped, result))
+    assert limited is not None and ratio is not None
+    assert (ratio.lower, ratio.upper) == (limited.lower, limited.upper)
+    assert ratio.upper is not None and limited.estimate < ratio.estimate < 0.7
+    assert result.ratios[Metric.TOKENS].problem is None
+    assert "attempts-above-limit" not in codes(capped)
+    [remark] = [one.text for one in result.reasons if one.code == "attempts-above-limit"]
+    assert remark.startswith("1 attempts used more than 4 times the typical tokens")
+    assert tasks[7][0] in remark
+
+
+def test_what_the_limit_hides_from_the_bound_the_totals_say() -> None:
+    """The candidate runs away in one of twelve attempts, thirty times over. A bound with the limit
+    still shows a saving, and all attempts together do not."""
+    rows = fixed_rows(LARGE, {**{k: SOLVED for k in AGAIN}, "lean": (1.0, 0.5)})
+    for index in range(0, 120, 4):
+        one = {"arm": "lean", "task": tasks_of(LARGE)[index][0], "repetition": 1}
+        rows = change(rows, one, tokens=30 * tokens_of(index))
+    result = evaluate(rows, plan_for(LARGE)).of("lean")
     ratio = result.ratios[Metric.TOKENS]
-    assert ratio.per_solved is not None and ratio.per_solved.upper is None
-    assert ratio.per_solved.estimate < 0.65
-    assert ratio.problem is not None
-    assert [(p.arm, p.task) for p in ratio.problem.places] == [("lean", tasks[7][0])]
+    assert ratio.per_solved is not None and ratio.per_solved.upper is not None
+    assert ratio.per_solved.upper < 1 < ratio.per_solved.estimate
+    assert result.verdict == "undecided"
+    assert "totals-disagree" in codes(result)
+
+
+def test_a_cheap_baseline_that_never_reaches_the_limit_can_prove_that_ours_is_dearer() -> None:
+    """The candidate goes above the limit everywhere, and that is no way out of a loss."""
+    rows = fixed_rows(LARGE, {**{k: SOLVED for k in AGAIN}, "wild": (1.0, 5.0)})
+    result = evaluate(rows, plan_for(LARGE, ["wild"])).of("wild")
+    assert result.verdict == "worse"
+    ratio = result.ratios[Metric.TOKENS].per_solved
+    assert ratio is not None and ratio.lower is not None and ratio.lower > 3
 
 
 def test_a_loop_of_the_baseline_counts_with_the_limit_only() -> None:

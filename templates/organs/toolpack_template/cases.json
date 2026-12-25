@@ -1,0 +1,114 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "tool": "sum",
+        "args": [1, "2"]
+      },
+      "refuse": "ERR_ARG_TYPE"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "tool": "delete_all",
+        "args": []
+      },
+      "refuse": "ERR_TOOL"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "tool": "",
+        "args": []
+      },
+      "refuse": "ERR_TOOL"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "args": [1]
+      },
+      "refuse": "ERR_TOOL"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "tool": "sum",
+        "args": "1,2"
+      },
+      "refuse": "ERR_ARGS"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "tool": "sum",
+        "args": [
+          1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1,
+          1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1
+        ]
+      },
+      "refuse": "ERR_TOO_MANY"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "tool": "sum",
+        "args": [10000000000.0]
+      },
+      "refuse": "ERR_RANGE"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "tool": "count_words",
+        "args": []
+      },
+      "refuse": "ERR_ARG_TYPE"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "tool": "count_words",
+        "args": [5]
+      },
+      "refuse": "ERR_ARG_TYPE"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "tool": "sum",
+        "args": [1],
+        "retry": true
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-11",
+      "input": "sum",
+      "refuse": "ERR_SHAPE"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "tool": "sum",
+        "args": [1, 2, 3]
+      },
+      "answer": {
+        "result": 6
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "tool": "count_words",
+        "args": ["Γεια σου κόσμε"]
+      },
+      "answer": {
+        "result": 3
+      }
+    }
+  ]
+}

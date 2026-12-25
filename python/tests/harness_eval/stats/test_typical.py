@@ -82,9 +82,9 @@ def test_an_unknown_value_and_an_incident_are_not_typical() -> None:
 
 
 def test_a_wrong_typical_value_makes_no_false_win() -> None:
-    """Values ten times too small put every attempt above the limit, and values a hundred times too
-    large make the limit so wide that nothing is proven. Neither helps an arm that saves nothing,
-    and neither helps one that does."""
+    """Values ten times too small make every attempt count as the limit, and values a hundred times
+    too large make the limit so wide that nothing is proven. Neither helps an arm that saves
+    nothing, and neither helps one that does."""
     shape = (1,) * 125
     before = earlier(rows_of(random.Random(1), shape, {"ours": SAME}))
     honest = typical_values(before, "ours", Metric.TOKENS)

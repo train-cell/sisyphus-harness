@@ -31,4 +31,16 @@ describe("a home for an attempt", () => {
     await home.close();
     expect(existsSync(home.path)).toBe(false);
   }, 120_000);
+
+  it("gets a short name also when the folder of the runs has a long one that nobody should guess", async () => {
+    const base = join(folder("hx-"), `harness-${"0123456789abcdef".repeat(4)}`, "attempts");
+    const long = join(base, "run-0123456789", "attempt-1", "app_home");
+    mkdirSync(long, { recursive: true, mode: 0o700 });
+    const env = { ...process.env, HARNESS_KERNEL_BIN: kernelBinary() };
+    const home = await openHome(long, env);
+    expect((await home.system.call("run.list", { limit: 1 })).runs).toEqual([]);
+    expect(existsSync(join(long, "state", "ledger.sqlite"))).toBe(true);
+    await home.close();
+    expect(existsSync(home.path)).toBe(false);
+  });
 });

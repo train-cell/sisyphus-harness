@@ -16,6 +16,7 @@ import {
 } from "@harness/runtime";
 import { newRunId } from "../work/begin.ts";
 import { adapterOf, type KnownModel } from "../work/provider.ts";
+import { usedIn } from "../work/used.ts";
 
 /** Somebody waits for the answer. A model that has to be loaded first gets some of this time too. */
 const WALL_MS = 120_000;
@@ -76,6 +77,8 @@ export async function askAlone(
   if (signal.aborted) cancel();
   signal.addEventListener("abort", cancel, { once: true });
   const store = await KernelRunStore.connect({ appHome, grant });
+  // It has a prompt of its own, without anything that the harness has learned.
+  store.tellsUse(() => usedIn({ modelId: info.id, fired: {} }));
   try {
     const { receipt, answer } = await runTask(contract, {
       ...{ provider: adapterOf(model, { appHome, grant }), modelId: info.id, systemPrompt: prompt },

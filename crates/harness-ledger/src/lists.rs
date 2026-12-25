@@ -9,7 +9,8 @@ use crate::evolution::ideas::{self, IdeaCard};
 use crate::ledger::Ledger;
 use crate::memory::{self, NoteRecord};
 use crate::profiles::{self, ProfileRecord};
-use rusqlite::{Connection, params};
+use crate::used::{TIMES, day};
+use rusqlite::{Connection, named_params, params};
 use serde::Serialize;
 use serde_json::Value;
 
@@ -168,14 +169,15 @@ pub fn flags(ledger: &Ledger, limit: u32, after: Option<&str>) -> Result<Page<Fl
     };
     let fetch = i64::try_from(limit + 1).unwrap_or(i64::MAX);
     let mut rows = ledger.read(|connection| {
-        let mut statement = connection.prepare(
-            "SELECT flag_id, model_id, value_json, default_value_json, proven_benefit, evidence_run_id, times_fired_30d, updated_at
+        let mut statement = connection.prepare(&format!(
+            "SELECT flag_id, model_id, value_json, default_value_json, proven_benefit, evidence_run_id, {TIMES}, updated_at
              FROM feature_flags
-             WHERE flag_id > ?1 OR (flag_id = ?1 AND model_id > ?2)
-             ORDER BY flag_id, model_id LIMIT ?3",
-        )?;
+             WHERE flag_id > :flag OR (flag_id = :flag AND model_id > :model)
+             ORDER BY flag_id, model_id LIMIT :most",
+        ))?;
+        let asked = named_params! {":flag": flag_after, ":model": model_after, ":most": fetch, ":today": day(ledger.now_ms())};
         let rows = statement
-            .query_map(params![flag_after, model_after, fetch], |row| {
+            .query_map(asked, |row| {
                 Ok((
                     row.get::<_, String>(2)?,
                     row.get::<_, String>(3)?,

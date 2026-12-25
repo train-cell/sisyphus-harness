@@ -2,9 +2,8 @@
 import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
-import { decode } from "@harness/protocol";
+import { commandText, decode } from "@harness/protocol";
 import { describe, expect, it } from "vitest";
-import { commandText } from "../src/program.ts";
 import type { HookInput } from "../src/rights.ts";
 import { inputOf } from "./support/world.ts";
 

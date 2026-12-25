@@ -1,7 +1,8 @@
+import { readFile } from "node:fs/promises";
 import { fileURLToPath } from "node:url";
 import { BRAND } from "@harness/protocol";
 import tailwindcss from "@tailwindcss/vite";
-import { defineConfig, type Plugin } from "vite";
+import { build, defineConfig, type Plugin } from "vite";
 
 /** The name of the product stands in one place (plan Appendix I, O1), and the page gets it from there. */
 const title = (): Plugin => ({
@@ -9,14 +10,42 @@ const title = (): Plugin => ({
   transformIndexHtml: (html) => html.replace("%NAME%", BRAND.name),
 });
 
+const here = (path: string) => fileURLToPath(new URL(path, import.meta.url));
+const target = "es2024";
+
+/**
+ * The programs for the frame of a preview (`src/preview/frame`). They are no part of the page: the server puts them as text into the
+ * document of a frame, so each of them is one file that needs no other.
+ */
+const frame = (): Plugin => ({
+  name: "frame",
+  async generateBundle() {
+    const built = await build({
+      configFile: false,
+      root: here("."),
+      logLevel: "warn",
+      build: {
+        target,
+        write: false,
+        lib: { entry: here("src/preview/frame/main.ts"), formats: ["iife"], name: "frame" },
+      },
+    });
+    const [first] = Array.isArray(built) ? built : [built];
+    if (first === undefined || !("output" in first)) throw new Error("the frame was not built");
+    this.emitFile({ type: "asset", fileName: "frame/frame.js", source: first.output[0].code });
+    const diagrams = await readFile(here("node_modules/mermaid/dist/mermaid.min.js"));
+    this.emitFile({ type: "asset", fileName: "frame/mermaid.js", source: diagrams });
+  },
+});
+
 export default defineConfig({
-  root: fileURLToPath(new URL(".", import.meta.url)),
-  plugins: [tailwindcss(), title()],
+  root: here("."),
+  plugins: [tailwindcss(), title(), frame()],
   // Nothing of the environment gets into the page.
   envPrefix: "PAGE_",
   define: { __NAME__: JSON.stringify(BRAND.name) },
   build: {
-    target: "es2024",
+    target,
     // The server sends only files of its own, so nothing may stand inside another file as `data:`.
     assetsInlineLimit: 0,
     modulePreload: { polyfill: false },

@@ -111,10 +111,12 @@ def generate(
         for draft in drafts:
             write_task(staged / draft["id"], draft)
         tasks = [load_task(staged / task_id) for task_id in ids]
-        failing = [trial.task_id for trial in self_test(tasks) if not trial.passed]
+        family = {task.id: task.family for task in tasks}
+        failing = [family[trial.task_id] for trial in self_test(tasks) if not trial.passed]
         if failing:
             raise GenerateError(
-                f"ERR_GENERATOR_SELF_TEST: {len(failing)} generated task(s) fail their self-test"
+                f"ERR_GENERATOR_SELF_TEST: {len(failing)} generated task(s) fail their self-test: "
+                + ", ".join(failing)
             )
         for directory in (app_home / "evals", split_root, target):
             directory.mkdir(parents=True, exist_ok=True)

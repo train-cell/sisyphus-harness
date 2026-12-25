@@ -161,5 +161,5 @@ def threads():
 def test_an_attempt_outside_a_test_fails_the_run(tmp_path: Path, body: str) -> None:
     run = run_planted(tmp_path, body + "\ndef test_fine():\n    pass\n")
     assert run.outcomes == {"test_fine": "passed"}
-    assert run.code == 1, run.output
+    assert run.code == pytest.ExitCode.INTERNAL_ERROR, run.output
     assert "ERR_EGRESS_RECORDED" in run.output

@@ -63,6 +63,8 @@ def test_from_failures_to_one_proposal_that_the_owner_can_read(
     [kept] = seen.candidates()
     assert kept["candidate"]["candidate_id"] == made["candidate_id"]
     assert kept["candidate"]["artifact_id"] == made["artifact_id"]
+    # The kernel has found the same case in what the observer has written down.
+    assert kept["economics"]["exempt_reason"] == "correctness"
     # The examples that went wrong in the arena are the ones that the change has to cure.
     shown = {one["task_id"] for one in kept["contract"]["expected_fixes"]}
     cases = seen.home / "evals" / "cases" / first["case_id"]

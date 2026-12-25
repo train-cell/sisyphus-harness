@@ -1,0 +1,61 @@
+"""Which switches the lab tries, and why it leaves the others alone (plan §4 rule 6, D43).
+
+A measurement may decide about the switches that change how one run of one model works. A test
+compares `TRIED` and `LEFT_OUT` with all flags of the program, so a new flag stays red until
+somebody has decided about it.
+"""
+
+from __future__ import annotations
+
+from collections.abc import Collection, Mapping
+from typing import Final
+
+from harness_protocol.canonical import canonical_json
+
+from harness_evolve.propose.operators import Say
+from harness_evolve.propose.standing import TRIED
+
+_ONLY_YOU: Final[Say] = ("only you decide about it", "γι' αυτό αποφασίζεις μόνο εσύ")
+# Every other flag, by its name or by the first part of it.
+LEFT_OUT: Final[Mapping[str, Say]] = {
+    "runtime.check_repair": ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
+    "runtime.prompt_cache": (
+        "it changes the price of a token, and the lab counts how many there are",
+        "αλλάζει την τιμή του token, ενώ το εργαστήριο μετρά πόσα είναι",
+    ),
+    "orchestration": (
+        "it is decided before a run begins, and it can bring other models into the task",
+        "αποφασίζεται πριν αρχίσει η εκτέλεση, και μπορεί να φέρει κι άλλα μοντέλα στη δουλειά",
+    ),
+    **dict.fromkeys(
+        ("evolve", "gateway", "hooks", "learning", "record", "trust", "voice"), _ONLY_YOU
+    ),
+}
+
+
+def why_left_out(flag_id: str) -> Say | None:
+    """None for a switch that is tried, and for one that nobody here knows."""
+    if flag_id in TRIED:
+        return None
+    return LEFT_OUT.get(flag_id) or LEFT_OUT.get(flag_id.split(".", 1)[0])
+
+
+def with_needs(flags: Collection[str]) -> frozenset[str]:
+    return frozenset(flags).union(*(TRIED[flag] for flag in flags))
+
+
+def without(on: frozenset[str], flag: str) -> frozenset[str]:
+    """The set without this one, and without the ones that do nothing when it is off."""
+    return frozenset(one for one in on if one != flag and flag not in TRIED[one])
+
+
+def still_working(flags: Collection[str], beside: Collection[str]) -> frozenset[str]:
+    """Those of them that do something together with the ones `beside` them."""
+    there = {*flags, *beside}
+    return frozenset(flag for flag in flags if TRIED[flag] <= there)
+
+
+def file_of(model_id: str, on: Collection[str]) -> bytes:
+    """Every switch is named, also the ones that are off, so nothing beside the file decides."""
+    switches = [{"flag_id": flag, "is_on": flag in on} for flag in sorted(TRIED)]
+    return f"{canonical_json({'model_id': model_id, 'switches': switches})}\n".encode()

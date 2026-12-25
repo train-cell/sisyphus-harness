@@ -22,8 +22,6 @@ from tests.harness_protocol.client_support import (
     start_kernel,
 )
 
-ANSWERED = [name for name, method in METHODS.items() if method.result_desc["t"] != "never"]
-
 
 class Samples(FakeKernel):
     """Answers each method with a sample of its answer type."""
@@ -47,7 +45,7 @@ def client() -> Iterator[KernelClient]:
         remove_homes()
 
 
-@pytest.mark.parametrize("name", ANSWERED)
+@pytest.mark.parametrize("name", sorted(METHODS))
 def test_every_method_gives_back_its_answer(client: KernelClient, name: str) -> None:
     method = METHODS[name]
     params = cast(JsonObject, sample(method.params_desc))

@@ -4,10 +4,15 @@
  */
 import {
   BackgroundCompaction,
+  type CompactionInput,
   type CompactionPolicy,
+  type CompactionPorts,
+  type CompactionResult,
+  type CompactionStep,
   type ContextFlags,
   type ContextMessage,
   Conversation,
+  compact,
   compactWhenFull,
   extractSummary,
   KernelCounter,
@@ -23,8 +28,10 @@ import {
   type StablePrefix,
   type SummaryWriter,
 } from "@harness/context";
+import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
-import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
+import type { ContextDoor, ModelInfo, ShortenWishes, TaskContract } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -42,8 +49,18 @@ export interface RunContextOptions {
   readonly firstTurn: number;
   /** The hooks that ran in a turn of this run, turn 0 being everything before the first request. */
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
+  /** Before each request: how full the window is, and the policy that decides about it. */
+  readonly onRoom?: (room: Room, policy: CompactionPolicy) => void;
+  /** The oldest messages are gone, and a summary stands in their place. */
+  readonly onShortened?: () => void;
+  /** What the model has before it in the next request, without the prompt. */
+  readonly onMessages?: (messages: readonly ContextMessage[]) => void;
+  /** What a person has asked for: the conversation made shorter now, however full the window is. */
+  readonly wishes: Pick<ShortenWishes, "waiting" | "done">;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
+  /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
+  readonly stepsOf?: (turn: number, signal: AbortSignal) => (step: CompactionStep) => Promise<void>;
 }
 
 export interface RunContext {
@@ -103,6 +120,7 @@ export function runContext(options: RunContextOptions): RunContext {
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
     const prompt = given.filter(({ role }) => role === "system");
     const messages = given.filter(({ role }) => role !== "system") as readonly ContextMessage[];
+    options.onMessages?.(messages);
     // A rule that woke up holds for the whole session, so it goes on in the pinned state when its message is summarized.
     const constraints = rulesIn(messages).map(({ line }) => line);
     const readState = async () => {
@@ -140,6 +158,7 @@ export function runContext(options: RunContextOptions): RunContext {
       included: [],
       omitted: [],
     });
+    options.onRoom?.(room, policy);
     const input = {
       conversation,
       turnIndex: firstTurn + turn,
@@ -147,18 +166,38 @@ export function runContext(options: RunContextOptions): RunContext {
       tokenizerProfileId: profile,
       usage,
     };
-    const ports = { readState, handoffs, snapshots, counter, signal };
-    const compacted =
-      beside === null
-        ? await compactWhenFull({ flags, room, policy }, input, ports)
-        : await beside.atBorder({ room, policy, input, ports });
+    const onStep = options.stepsOf?.(turn, signal);
+    const ports = {
+      ...{ readState, handoffs, snapshots, counter, signal },
+      ...(onStep === undefined ? {} : { onStep }),
+    };
+    const wishes = await options.wishes.waiting();
+    const compacting =
+      wishes.length > 0
+        ? shortened(input, history, ports)
+        : beside === null
+          ? compactWhenFull({ flags, room, policy }, input, ports)
+          : beside.atBorder({ room, policy, input, ports });
+    const compacted = await compacting.catch((error): CompactionResult => {
+      // Nothing is stored yet when a hook refuses, so the run goes on with the conversation as it is.
+      if (signal.aborted || !(error instanceof HookError)) throw error;
+      return { outcome: "rejected", conversation, code: error.code, lost: [], diff: null };
+    });
+    await options.wishes.done(wishes);
     if (compacted?.outcome === "compacted") {
+      options.onShortened?.();
+      options.onMessages?.(compacted.conversation.messages);
       note(
         `the conversation was shortened: ${compacted.beforeTokens} → ${compacted.afterTokens} tokens`,
       );
       return [...prompt, ...(compacted.conversation.messages as unknown as typeof given)];
     }
-    if (compacted !== null) note(`the conversation could not be shortened (${compacted.code})`);
+    if (compacted !== null) {
+      // The request goes out all the same: the sizes are counted, and only the model knows its own limit.
+      const isFull = room.left < 0;
+      const full = `. With room for an answer it is larger than the window of the model (${window} tokens), so the model may refuse it`;
+      note(`the conversation could not be shortened (${compacted.code})${isFull ? full : ""}`);
+    }
     try {
       const pinned = await readState();
       await snapshots.save({
@@ -189,6 +228,26 @@ export function runContext(options: RunContextOptions): RunContext {
       }
     },
   };
+}
+
+/**
+ * The compaction that a person has asked for. The rules write the summary, so the same conversation gives the same one, and no model is
+ * paid for it. At most the newer half stays as it is: a short conversation would otherwise stay whole.
+ */
+async function shortened(
+  input: CompactionInput,
+  history: number,
+  ports: Omit<CompactionPorts, "writer">,
+): Promise<CompactionResult> {
+  const keepTokens = Math.min(input.keepTokens, Math.floor(history / 2));
+  try {
+    return await compact({ ...input, keepTokens }, { ...ports, writer: extractSummary });
+  } catch (error) {
+    if (ports.signal?.aborted) throw error;
+    // The run did not need it: it goes on with the conversation as it is, and says why.
+    const { conversation } = input;
+    return { outcome: "rejected", conversation, code: codeOf(error), lost: [], diff: null };
+  }
 }
 
 type Language = ContractTypes["LanguagePreference"];

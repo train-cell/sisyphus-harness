@@ -7,7 +7,6 @@ mod common;
 use common::Home;
 use common::kills::{promote, stage_versions};
 use common::machine::{ok, refused, start_calm};
-use harness_kernel::table::METHODS;
 use serde_json::{Value, json};
 
 fn set(command: &str, evolution: Option<bool>, growth: Option<bool>) -> Value {
@@ -161,9 +160,10 @@ fn what_was_changed_can_be_undone_while_the_switch_is_off() {
     );
 }
 
-/// Nobody can turn it on over the socket: there is no such method, and the switches do not take it as a member.
+/// It has a method of its own, and nobody turns it on in a program that is not a part of a sealed checkout. How it is with a seal stands
+/// in `rollout.rs`.
 #[test]
-fn automatic_promotion_is_shown_and_has_no_method() {
+fn automatic_promotion_is_shown_and_nobody_turns_it_on_without_the_seal() {
     let home = Home::new();
     home.config("autopromote.json", r#"{"enabled":true}"#);
     let _kernel = start_calm(&home);
@@ -174,9 +174,10 @@ fn automatic_promotion_is_shown_and_has_no_method() {
     assert_eq!(now["autopromote"]["may_promote"], json!(false), "{now}");
     let answer = owner.call("guards.set_killswitch", json!({"autopromote": true}));
     assert_eq!(answer["error"]["code"], json!(-32602), "{answer}");
-    assert!(
-        METHODS
-            .iter()
-            .all(|spec| !spec.name.contains("autopromote"))
-    );
+    let ask = |enabled: bool| json!({"enabled": enabled});
+    let answer = owner.call("guards.set_autopromote", ask(true));
+    assert_eq!(answer["error"]["data"]["code"], "ERR_RING0_UNSEALED");
+    // Off is always possible.
+    let now = ok(&mut owner, "guards.set_autopromote", ask(false));
+    assert_eq!(now["autopromote"]["switched_on"], json!(false));
 }

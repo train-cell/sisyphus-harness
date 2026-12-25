@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import re
 import time
 from collections.abc import Callable
 from dataclasses import asdict
@@ -27,6 +28,8 @@ DEFAULTS: Final = Path(__file__).parents[3] / "defaults" / "skills"
 # For so long the skills are not read again. Every request of a turn sees the same ones.
 FRESH_SECONDS: Final = 5.0
 FILES: Final = 200
+SKILL_ID: Final = re.compile(r"skill\.[A-Za-z0-9][A-Za-z0-9_-]{0,120}")
+SHA256: Final = re.compile(r"[0-9a-f]{64}")
 
 
 class Desk:
@@ -41,6 +44,7 @@ class Desk:
         self._words = Words(system)
         self._system = system
         self._read: dict[str, tuple[float, Catalog, Chooser]] = {}
+        self._versions: dict[str, str] = {}
 
     @property
     def operations(self) -> list[Callable[..., Json]]:
@@ -50,8 +54,13 @@ class Desk:
             self.review_skills, self.consolidate,
         ]  # fmt: skip
 
-    def _now(self, project_root: str) -> tuple[Catalog, Chooser]:
-        """The skills as they are now, or were a moment ago."""
+    def _now(self, project_root: str, versions: Json | None = None) -> tuple[Catalog, Chooser]:
+        """The skills as they are now, or were a moment ago. `versions` names skills of which a
+        session has another version than the live one, each with its digest or "" for none."""
+        others = versions_in(versions or {})
+        if others != self._versions:
+            self._read.clear()
+            self._versions = others
         read = self._read.get(project_root)
         if read is not None and time.monotonic() - read[0] < FRESH_SECONDS:
             return read[1], read[2]
@@ -59,7 +68,7 @@ class Desk:
         if root is not None and not root.is_absolute():
             raise MemoryFailure("ERR_SCHEMA_PATTERN", "project_root is a whole path")
         catalog = Catalog(
-            self._sources.read(root), self._curator.accounts(), self._curator.put_away()
+            self._sources.read(root, others), self._curator.accounts(), self._curator.put_away()
         )
         chooser = Chooser(catalog, self._words)
         # One project at a time is enough: another one is read when somebody asks for it.
@@ -79,15 +88,19 @@ class Desk:
                 {
                     "skill": skill.id, "name": skill.name, "description": skill.description,
                     "source": skill.source, "only_by_name": skill.only_by_name,
-                    "asks_for": list(skill.asks_for),
+                    "asks_for": list(skill.asks_for), **catalog.standing(skill),
                 }
                 for skill in catalog.skills
             ],
+            # A person can bring these back.
+            "away": [one for one in catalog.away() if SKILL_ID.fullmatch(one)],
             "problems": [asdict(problem) for problem in catalog.problems],
         }  # fmt: skip
 
-    def choose_skill(self, request: str, project_root: str = "") -> Json:
-        return asdict(self._now(project_root)[1].choose(request))
+    def choose_skill(
+        self, request: str, project_root: str = "", versions: Json | None = None
+    ) -> Json:
+        return asdict(self._now(project_root, versions)[1].choose(request))
 
     def open_skill(
         self,
@@ -95,9 +108,10 @@ class Desk:
         project_root: str = "",
         asked_by_person: bool = False,
         model_id: str = "",
+        versions: Json | None = None,
     ) -> Json:
         """The text of a skill, when it is used. What the skill asks for gives it no right."""
-        found = self._now(project_root)[0].find(skill)
+        found = self._now(project_root, versions)[0].find(skill)
         if found.only_by_name and not asked_by_person:
             raise MemoryFailure("ERR_DENIED", f"only a person calls {found.name}")
         return {
@@ -129,6 +143,15 @@ class Desk:
     def _changed(self, answer: Json) -> Json:
         self._read.clear()
         return answer
+
+
+def versions_in(given: Json) -> dict[str, str]:
+    """The digest of a version by the ID of its skill. Both become names of folders."""
+    for skill, sha256 in given.items():
+        is_version = isinstance(sha256, str) and (sha256 == "" or SHA256.fullmatch(sha256))
+        if not (SKILL_ID.fullmatch(skill) and is_version):
+            raise MemoryFailure("ERR_SCHEMA_PATTERN", "versions names a skill and a digest")
+    return dict(given)
 
 
 def _files(folder: Path) -> list[str]:

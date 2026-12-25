@@ -1,0 +1,37 @@
+{
+  "organ_id": "toolpack-template",
+  "owner": "owner",
+  "purpose": "Πρότυπο πακέτου με δύο εργαλεία και αυστηρά ορίσματα (template: a toolpack with checked arguments)",
+  "kind": "toolpack",
+  "ring": "ring_2b",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["entry.mjs"]
+    }
+  ],
+  "prompt_cost_tokens": 384,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι είναι πρότυπο",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": ["Αφαίρεση των εργαλείων από τον κατάλογο", "Διαγραφή του φακέλου του πακέτου"],
+  "files": []
+}

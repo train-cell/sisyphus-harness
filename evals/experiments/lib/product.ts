@@ -6,16 +6,29 @@ import { parseStrict } from "../../../packages/protocol/src/index.ts";
 import { ExperimentError } from "./errors.ts";
 import { HERE } from "./settings.ts";
 
-const PROGRAM = resolve(HERE, "../../packages/cli/src/bin.ts");
+const PROGRAM = "packages/cli/src/bin.ts";
 /** After Ctrl-C the program ends its helpers first. */
 const END_MS = 20_000;
 
-export interface Said {
+export interface Said extends Output {
+  readonly result: ProductResult | null;
+}
+
+export interface Output {
   readonly exit: number | null;
   readonly ms: number;
-  readonly result: ProductResult | null;
+  readonly out: string;
   /** What it said to the person. */
   readonly notes: string;
+}
+
+export interface Asked {
+  readonly goal: string;
+  readonly env: NodeJS.ProcessEnv;
+  readonly cwd: string;
+  readonly signal: AbortSignal;
+  /** The checkout whose program it is. Without it that is this one. */
+  readonly checkout?: string;
 }
 
 /** What the arm needs of the answer of `run --json`. */
@@ -25,22 +38,20 @@ export interface ProductResult {
   readonly [name: string]: unknown;
 }
 
-export async function runProduct(
+/** The command `run`, with what its answer says. */
+export async function runProduct(words: readonly string[], asked: Asked): Promise<Said> {
+  const said = await runCommand(words, asked);
+  return { ...said, result: resultIn(said.out) };
+}
+
+/** Any command. `goal` is what stands on its standard input. */
+export async function runCommand(
   words: readonly string[],
-  {
-    goal,
-    env,
-    cwd,
-    signal,
-  }: {
-    readonly goal: string;
-    readonly env: NodeJS.ProcessEnv;
-    readonly cwd: string;
-    readonly signal: AbortSignal;
-  },
-): Promise<Said> {
+  { goal, env, cwd, signal, checkout = resolve(HERE, "../..") }: Asked,
+): Promise<Output> {
   const began = performance.now();
-  const program = spawn(process.execPath, [PROGRAM, ...words], { cwd, env, stdio: "pipe" });
+  const file = resolve(checkout, PROGRAM);
+  const program = spawn(process.execPath, [file, ...words], { cwd, env, stdio: "pipe" });
   let [out, notes] = ["", ""];
   program.stdout.setEncoding("utf8").on("data", (piece: string) => {
     out += piece;
@@ -64,7 +75,7 @@ export async function runProduct(
   const exit = await ended.finally(() => signal.removeEventListener("abort", stop));
   const ms = Math.round(performance.now() - began);
   if (signal.aborted) throw new ExperimentError("ERR_INTERRUPTED", "the attempt was stopped");
-  return { exit, ms, result: resultIn(out), notes };
+  return { exit, ms, out, notes };
 }
 
 function resultIn(out: string): ProductResult | null {

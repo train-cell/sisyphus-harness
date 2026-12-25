@@ -20,17 +20,3 @@ export function hooksAreOn(modelId: string, rows: readonly FeatureFlag[]): boole
   }
   return row.value.value;
 }
-
-/** The flag as a row of the contract, for a surface that lists flags and for the first start. */
-export function hookFlagRow(nowUtc: string): FeatureFlag {
-  const off = { kind: "switch", value: false } as const;
-  return {
-    flag_id: HOOKS_FLAG.flag_id,
-    model_id: "*",
-    value: off,
-    default_value: off,
-    proven_benefit: false,
-    times_fired_30d: 0,
-    updated_at: nowUtc,
-  };
-}

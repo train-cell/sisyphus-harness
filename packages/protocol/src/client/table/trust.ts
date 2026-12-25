@@ -1,6 +1,18 @@
 /** The `trust.*` methods: what one action may do, and the person who is asked about it (trust.rs, plan §6.2, Appendix B). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { bool, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
+import type { JsonValue } from "../../reader.ts";
+import {
+  anyJson,
+  bool,
+  contract,
+  int,
+  list,
+  nullable,
+  object,
+  oneOf,
+  optional,
+  str,
+} from "../checks.ts";
 import { type NoParams, OWNER, OWNER_SYSTEM, PERSON, type Specs, SYSTEM } from "./shape.ts";
 
 type ApprovalDecision = ContractTypes["ApprovalDecision"];
@@ -391,6 +403,49 @@ const sandboxEnd = object<SandboxEnd>({
   effect_id: nullable(str),
 });
 
+/** What a run asks a tool that the harness has grown. `sha256` is the version with which the run works. */
+export interface PartQuestion {
+  readonly run_id: string;
+  readonly lease_epoch: number;
+  readonly artifact_id: string;
+  readonly sha256: string;
+  readonly input: JsonValue;
+  /** 10 seconds without it, and at most two minutes. */
+  readonly wall_ms?: number;
+}
+
+const partQuestion = object<PartQuestion>({
+  run_id: contract("Id"),
+  lease_epoch: int,
+  artifact_id: str,
+  sha256: str,
+  input: anyJson,
+  wall_ms: optional(int),
+});
+
+export interface PartRefusal {
+  readonly code: string;
+  readonly message: string;
+}
+
+/** `refusal` is null when there is an answer. A program that crashed or did not end in time has refused too. */
+export interface PartAnswer {
+  readonly end: SandboxEnd["end"];
+  readonly answer: JsonValue;
+  readonly refusal: PartRefusal | null;
+  readonly duration_ms: number;
+}
+
+const partAnswer = object<PartAnswer>({
+  end: oneOf("exited", "signal", "deadline", "output_limit", "stopped"),
+  answer: anyJson,
+  refusal: nullable(object<PartRefusal>({ code: str, message: str })),
+  duration_ms: int,
+});
+
+/** The longest time of a part, and then some to lay it out and to end it. */
+const PART_MS = 180_000;
+
 export interface SecretDrop {
   readonly name: string;
 }
@@ -471,6 +526,42 @@ export interface PlainText {
 
 const plainText = object<PlainText>({ text: str });
 
+/** A piece of a text that is shown while it is written. `is_awaited`: nobody waits for the next piece, so what is held goes out now. */
+export interface TextPiece {
+  readonly text: string;
+  readonly is_awaited: boolean;
+}
+
+/** Everything that one answer or one part of a stream shows. The pieces are one text, in their order. */
+export interface ManyTexts {
+  readonly texts: readonly string[];
+  readonly pieces: readonly TextPiece[];
+}
+
+const manyTexts = object<ManyTexts>({
+  texts: list(str),
+  pieces: list(object<TextPiece>({ text: str, is_awaited: bool })),
+});
+
+/** `is_holding`: the end of the piece could begin a secret, so it is not in the text yet. */
+export interface TextPieceShown {
+  readonly text: string;
+  readonly is_holding: boolean;
+}
+
+/** `changed` has only the texts that had a secret, with their places. The text after the first `settled` pieces does not depend on them. */
+export interface ManyTextsShown {
+  readonly changed: readonly { readonly at: number; readonly text: string }[];
+  readonly pieces: readonly TextPieceShown[];
+  readonly settled: number;
+}
+
+const manyTextsShown = object<ManyTextsShown>({
+  changed: list(object<ManyTextsShown["changed"][number]>({ at: int, text: str })),
+  pieces: list(object<TextPieceShown>({ text: str, is_holding: bool })),
+  settled: int,
+});
+
 export interface PairedDevices {
   readonly devices: PairedDevice[];
 }
@@ -491,12 +582,15 @@ export interface TrustMethods {
   "trust.device_verify": { params: DeviceProof; result: PairedDevice };
   "trust.kill_sandbox": { params: SandboxStop; result: SandboxStopped };
   "trust.review_allow": { params: ReviewYes; result: GivenAnswer };
+  /** The program of a part in use answers one question of this run. It changes nothing. */
+  "trust.run_part": { params: PartQuestion; result: PartAnswer };
   "trust.run_sandboxed": { params: SandboxRun; result: SandboxEnd };
   "trust.secret_delete": { params: SecretDrop; result: SecretDropped };
   "trust.secret_set": { params: SecretValue; result: SecretState };
   "trust.secret_status": { params: SecretRef; result: SecretState };
   "trust.webhook_verify": { params: SignedWebhook; result: WebhookAnswer };
   "trust.redact": { params: PlainText; result: PlainText };
+  "trust.redact_many": { params: ManyTexts; result: ManyTextsShown };
 }
 
 export const trustSpecs: Specs<TrustMethods> = {
@@ -588,6 +682,15 @@ export const trustSpecs: Specs<TrustMethods> = {
     params: reviewYes,
     result: givenAnswer,
   },
+  "trust.run_part": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    deadlineMs: PART_MS,
+    types: { params: "PartQuestion", result: "PartAnswer" },
+    params: partQuestion,
+    result: partAnswer,
+  },
   "trust.run_sandboxed": {
     principals: SYSTEM,
     writes: true,
@@ -635,5 +738,13 @@ export const trustSpecs: Specs<TrustMethods> = {
     types: { params: "PlainText", result: "PlainText" },
     params: plainText,
     result: plainText,
+  },
+  "trust.redact_many": {
+    principals: SYSTEM,
+    writes: false,
+    repeat: "none",
+    types: { params: "ManyTexts", result: "ManyTextsShown" },
+    params: manyTexts,
+    result: manyTextsShown,
   },
 };

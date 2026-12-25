@@ -2,6 +2,7 @@
 import { join } from "node:path";
 import { type ContractTypes, KernelClient } from "@harness/protocol";
 import {
+  keepSecrets,
   linkedKernel,
   makeHome,
   type RunningKernel,
@@ -21,8 +22,12 @@ export interface KernelHome {
 }
 
 /** With `isLinked` the programs of this kernel are links in the folder `programs` beside the home, and a test can take one away. */
-export async function kernelHome({ isLinked = false } = {}): Promise<KernelHome> {
+export async function kernelHome({
+  isLinked = false,
+  keepsSecrets = false,
+} = {}): Promise<KernelHome> {
   const home = await makeHome();
+  if (keepsSecrets) keepSecrets(home);
   const program = isLinked ? await linkedKernel(join(home, "..", "programs")) : undefined;
   const kernel = await startKernel(home, undefined, program);
   const system = await KernelClient.connect({ appHome: home, as: "system" });

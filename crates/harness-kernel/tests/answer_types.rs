@@ -173,6 +173,18 @@ fn every_record_method_answers_a_valid_call_with_its_type() {
         "ledger.query_trace",
         json!({"trace_id": "trace-1"}),
     );
+    let traces = ok(&mut system, "ledger.list_traces", json!({}));
+    assert_eq!(traces["items"][0]["trace_id"], json!("trace-1"));
+    let of_nobody = json!({"project_id": "proj-beta", "limit": 1, "cursor": null});
+    let traces = ok(&mut system, "ledger.list_traces", of_nobody);
+    assert_eq!(traces, json!({"items": [], "next_cursor": null}));
+    let turns = json!({"session_id": "sess-7", "limit": 5});
+    let turns = ok(&mut system, "ledger.session_turns", turns);
+    assert_eq!(turns["items"][0]["turn_index"], json!(1));
+    assert_eq!(
+        turns["items"][0]["context_budget"],
+        json!({"max_tokens": 8192})
+    );
     ok(
         &mut system,
         "ledger.record_telemetry",

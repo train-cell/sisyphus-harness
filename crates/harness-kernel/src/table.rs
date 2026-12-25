@@ -66,8 +66,6 @@ pub enum State {
 pub enum Answer {
     /// No type given. Only a row of a method that is not registered may stay like this; the table test refuses it.
     Unset,
-    /// The method never answers: every call is refused before an answer is made. The reason says why.
-    Refused(&'static str),
     /// The answer is a value of this type.
     Shape(&'static str),
 }
@@ -270,6 +268,13 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("LevelRequest"))
         .answers(Answer::Shape("ModelLevel"))
         .repeats(Repeat::CommandId),
+    row("ability.brake", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("BrakeNow")),
+    row("ability.release_brake", OWNER, Global, true, Registered)
+        .takes(Params::Shape("BrakeRelease"))
+        .answers(Answer::Shape("BrakeReleased"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.check_permission",
         OWNER_SYSTEM,
@@ -292,6 +297,10 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
+    row("trust.run_part", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("PartQuestion"))
+        .answers(Answer::Shape("PartAnswer")),
     row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("SandboxStop"))
         .answers(Answer::Shape("SandboxStopped"))
@@ -325,6 +334,16 @@ pub const METHODS: &[Spec] = &[
     row("trust.webhook_verify", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SignedWebhook"))
         .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M7.1: everything that one answer or one part of a stream shows to a page.
+    row(
+        "trust.redact_many",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ManyTexts"))
+    .answers(Answer::Shape("ManyTextsShown")),
     // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
     row("trust.redact", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("PlainText"))
@@ -426,6 +445,16 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("SwitchChange"))
     .answers(Answer::Shape("Switches"))
     .repeats(Repeat::CommandId),
+    row(
+        "guards.set_autopromote",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("AutoPromoteChange"))
+    .answers(Answer::Shape("Switches"))
+    .repeats(Repeat::CommandId),
     row("run.submit", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("RunSubmit"))
         .answers(Answer::Shape("RunWithToken"))
@@ -523,10 +552,19 @@ pub const METHODS: &[Spec] = &[
         Registered,
     )
     .takes(Params::Shape("ArtifactRef"))
-    .answers(Answer::Refused(
-        "every call is refused until M4.4 brings the receipt of the promotion gate",
-    ))
+    .answers(Answer::Shape("RolloutStory"))
     .repeats(Repeat::CommandId),
+    row("store.last_good", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("LastGood")),
+    row("store.restore_good", OWNER, Global, true, Registered)
+        .takes(Params::Shape("StateRef"))
+        .answers(Answer::Shape("RestoreDone"))
+        .repeats(Repeat::CommandId),
+    row("store.keep_good", OWNER, Global, true, Registered)
+        .takes(Params::Shape("LiveRef"))
+        .answers(Answer::Shape("GoodState"))
+        .repeats(Repeat::CommandId),
     row("store.rollback", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ArtifactRef"))
         .answers(Answer::Shape("RollbackReceipt"))
@@ -554,6 +592,14 @@ pub const METHODS: &[Spec] = &[
     .takes(Params::Shape("ArtifactId"))
     .answers(Answer::Shape("OrganRestored"))
     .repeats(Repeat::CommandId),
+    row("store.disable_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ArtifactId"))
+        .answers(Answer::Shape("OrganArchived"))
+        .repeats(Repeat::CommandId),
+    row("store.enable_organ", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ArtifactId"))
+        .answers(Answer::Shape("OrganRestored"))
+        .repeats(Repeat::CommandId),
     row("ledger.session_create", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("NewSession"))
         .answers(Answer::Shape("SessionRecord"))
@@ -592,6 +638,12 @@ pub const METHODS: &[Spec] = &[
     row("ledger.query_trace", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("TraceRequest"))
         .answers(Answer::Shape("[SpanRecord]")),
+    row("ledger.list_traces", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TraceList"))
+        .answers(Answer::Shape("TracePage")),
+    row("ledger.session_turns", SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("TurnList"))
+        .answers(Answer::Shape("TurnPage")),
     row(
         "ledger.save_turn_snapshot",
         SYSTEM,
@@ -746,6 +798,9 @@ pub const METHODS: &[Spec] = &[
     row("memory.get_note", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("NoteRef"))
         .answers(Answer::Shape("NoteHeader")),
+    row("memory.graph", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("GraphRequest"))
+        .answers(Answer::Shape("NoteGraph")),
     row(
         "memory.list_probation",
         OWNER_SYSTEM,
@@ -879,30 +934,13 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ProfileStage"))
         .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
-    row("profiles.verify", SYSTEM, Global, true, Missing("M4.3"))
-        .answers(Answer::Unset)
+    row("profiles.verify", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ProfileProof"))
+        .answers(Answer::Shape("ModelProfile"))
         .repeats(Repeat::CommandId),
-    row(
-        "promotion.start_shadow",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M4.4"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
-    row(
-        "promotion.start_canary",
-        SYSTEM,
-        Global,
-        true,
-        Missing("M4.4"),
-    )
-    .answers(Answer::Unset)
-    .repeats(Repeat::CommandId),
     row("promotion.propose", SYSTEM, Global, true, Registered)
         .takes(Params::Shape("ProposeRequest"))
-        .answers(Answer::Shape("Proposal"))
+        .answers(Answer::Shape("Proposed"))
         .repeats(Repeat::CommandId),
     row(
         "promotion.candidates",
@@ -913,25 +951,88 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("CandidatesRequest"))
     .answers(Answer::Shape("ProposalPage")),
+    row(
+        "promotion.accounts",
+        OWNER_SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("AccountsRequest"))
+    .answers(Answer::Shape("EvolutionAccounts")),
+    row("promotion.go_on", OWNER, Global, true, Registered)
+        .takes(Params::Shape("GoOnRequest"))
+        .answers(Answer::Shape("WentOn"))
+        .repeats(Repeat::CommandId),
     row("promotion.reject", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("CandidateRejection"))
         .answers(Answer::Shape("EndedCandidate"))
         .repeats(Repeat::CommandId),
-    row("promotion.evaluate", SYSTEM, Global, false, Missing("M4.3")).answers(Answer::Unset),
-    row("promotion.promote", SYSTEM, Global, true, Missing("M4.4"))
-        .answers(Answer::Unset)
-        .repeats(Repeat::CommandId),
-    row("promotion.roll_back", SYSTEM, Global, true, Missing("M4.4"))
-        .answers(Answer::Unset)
+    row(
+        "promotion.check_part",
+        OWNER_SYSTEM,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("CandidateRef"))
+    .answers(Answer::Shape("ConformanceReceipt"))
+    .repeats(Repeat::CommandId),
+    row("promotion.evaluate", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("EvaluateRequest"))
+        .answers(Answer::Shape("Evaluated"))
         .repeats(Repeat::CommandId),
     row(
-        "promotion.drift_check",
-        SYSTEM,
+        "promotion.decision",
+        OWNER_SYSTEM,
         Global,
         false,
-        Missing("M4.4"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("CandidateRef"))
+    .answers(Answer::Shape("GateDecision|null")),
+    row("promotion.ask_critic", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("TrialRef"))
+        .answers(Answer::Shape("CriticQuestion"))
+        .repeats(Repeat::CommandId),
+    row("promotion.approve", OWNER, Global, true, Registered)
+        .takes(Params::Shape("ChangeApproval"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.start_shadow", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ShadowRequest"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.start_canary", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.promote", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.roll_back", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("UndoRequest"))
+        .answers(Answer::Shape("RolloutStory"))
+        .repeats(Repeat::CommandId),
+    row("promotion.rollout", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("RolloutStory")),
+    row("promotion.versions", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("RunRef"))
+        .answers(Answer::Shape("ServedVersions"))
+        .repeats(Repeat::CommandId),
+    row("promotion.note_shadow", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("ShadowNote"))
+        .answers(Answer::Shape("ShadowSeen"))
+        .repeats(Repeat::CommandId),
+    row("promotion.drift_check", SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("DriftStanding")),
+    row("promotion.settle_drift", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("DriftSettlement"))
+        .answers(Answer::Shape("DriftSettled"))
+        .repeats(Repeat::CommandId),
     row(
         "arena.register_experiment",
         SYSTEM,
@@ -950,9 +1051,23 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("ArenaResultRequest"))
         .answers(Answer::Shape("ArenaAttempt"))
         .repeats(Repeat::CommandId),
+    row("arena.finish_run", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("EndOfRun"))
+        .answers(Answer::Shape("EndOfRun"))
+        .repeats(Repeat::CommandId),
+    row("arena.look", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("LookRequest"))
+        .answers(Answer::Shape("Look"))
+        .repeats(Repeat::CommandId),
     row("arena.report", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ExperimentRef"))
         .answers(Answer::Shape("ArmCounts")),
+    row("arena.list_runs", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("Listing"))
+        .answers(Answer::Shape("ArenaRunPage")),
+    row("arena.get_run", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("ArenaRunRef"))
+        .answers(Answer::Shape("ArenaRunReport")),
     row("ideas.add", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("IdeaAdd"))
         .answers(Answer::Shape("IdeaCard"))
@@ -980,7 +1095,13 @@ pub const SHAPES: &[Shape] = &[
             ("small", "[string]"),
             ("large", "[string]"),
             ("small_size", "ChangeSize"),
+            ("in_a_row", "InARow"),
+            ("daily", "DailyLimit"),
         ],
+    },
+    Shape {
+        name: "AccountsRequest",
+        fields: &[("limit", "integer")],
     },
     Shape {
         name: "ActionRequest",
@@ -1064,6 +1185,35 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("arena_run_id", "string"), ("result", "ArenaAttempt")],
     },
     Shape {
+        name: "ArenaRunPage",
+        fields: &[("items", "[ArenaRunRow]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "ArenaRunRef",
+        fields: &[("arena_run_id", "string")],
+    },
+    Shape {
+        name: "ArenaRunReport",
+        fields: &[("run", "ArenaRunRow"), ("report", "any")],
+    },
+    Shape {
+        name: "ArenaRunRow",
+        fields: &[
+            ("arena_run_id", "string"),
+            ("experiment_id", "string|null"),
+            ("candidate_id", "string|null"),
+            ("verdict", "string|null"),
+            ("purpose", "string"),
+            ("arm", "string"),
+            ("model_id", "string"),
+            ("suite_id", "string"),
+            ("started_utc", "string"),
+            ("finished_utc", "string|null"),
+            ("attempts", "integer"),
+            ("solved", "integer"),
+        ],
+    },
+    Shape {
         name: "ArmCounts",
         fields: &[("counts", "[ArmOutcomeCount]")],
     },
@@ -1102,6 +1252,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "AutoPromoteChange",
+        fields: &[("enabled", "boolean")],
+    },
+    Shape {
         name: "AutoPromoteState",
         fields: &[
             ("switched_on", "boolean"),
@@ -1119,6 +1273,7 @@ pub const SHAPES: &[Shape] = &[
             ("may_run", "[string]"),
             ("max_tokens", "integer|null"),
             ("max_cost_usd", "number|null"),
+            ("reason", "string|null"),
             ("keeps_awake", "boolean"),
             ("ended", "string|null"),
         ],
@@ -1131,6 +1286,7 @@ pub const SHAPES: &[Shape] = &[
             ("may_run", "?[string]"),
             ("max_tokens", "?integer"),
             ("max_cost_usd", "?number"),
+            ("reason", "?string|null"),
         ],
     },
     Shape {
@@ -1142,6 +1298,7 @@ pub const SHAPES: &[Shape] = &[
             ("offset", "integer"),
             ("length", "integer"),
             ("data_hex", "string"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1159,6 +1316,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "string"),
             ("offset", "?integer"),
             ("length", "?integer"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1233,8 +1391,475 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "CandidateRef",
+        fields: &[("candidate_id", "string")],
+    },
+    Shape {
+        name: "BrakeNow",
+        fields: &[("everybody", "BrakeRow"), ("models", "[BrakeOfModel]")],
+    },
+    Shape {
+        name: "BrakeOfModel",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("row", "BrakeRow"),
+        ],
+    },
+    Shape {
+        name: "BrakeRelease",
+        fields: &[("model", "?ModelName|null")],
+    },
+    Shape {
+        name: "BrakeReleased",
+        fields: &[("released", "boolean")],
+    },
+    Shape {
+        name: "BrakeRow",
+        fields: &[
+            ("failed", "integer"),
+            ("candidates", "[string]"),
+            ("holds", "boolean"),
+        ],
+    },
+    Shape {
+        name: "CanaryArm",
+        fields: &[
+            ("sessions", "integer"),
+            ("unsolved", "integer"),
+            ("refused", "integer"),
+            ("with_more_errors", "integer"),
+            ("dearer", "integer"),
+        ],
+    },
+    Shape {
+        name: "CanaryLook",
+        fields: &[
+            ("old", "CanaryArm"),
+            ("new", "CanaryArm"),
+            ("usual_errors", "number|null"),
+            ("usual_tokens", "number|null"),
+            ("new_tokens", "number|null"),
+            ("safety", "[string]"),
+            ("triggers", "[CanaryTrigger]"),
+            ("verdict", "string"),
+        ],
+    },
+    Shape {
+        name: "CanaryTrigger",
+        fields: &[
+            ("code", "string"),
+            ("old_share", "number"),
+            ("new_share", "number"),
+            ("chance", "number"),
+        ],
+    },
+    Shape {
+        name: "ChangeApproval",
+        fields: &[("candidate_id", "string"), ("candidate_sha256", "string")],
+    },
+    Shape {
+        name: "DailyLimit",
+        fields: &[("level_1", "integer"), ("level_2", "integer")],
+    },
+    Shape {
+        name: "Compared",
+        fields: &[
+            ("experiment_id", "string"),
+            ("verdict", "string"),
+            ("code", "string"),
+            ("reason", "string"),
+            ("difference", "number|null"),
+        ],
+    },
+    Shape {
+        name: "DriftSettled",
+        fields: &[
+            ("compared", "Compared"),
+            ("state", "GoodState"),
+            ("restore", "RestoreDone|null"),
+        ],
+    },
+    Shape {
+        name: "DriftSettlement",
+        fields: &[
+            ("experiment_id", "string"),
+            ("state_id", "string"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "DriftStanding",
+        fields: &[
+            ("state", "GoodState|null"),
+            ("since", "SinceGood|null"),
+            ("due", "string|null"),
+            ("compared", "Compared|null"),
+            ("live", "object"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "EconomyPause",
+        fields: &[("began_at", "string|null"), ("month", "MonthResult|null")],
+    },
+    Shape {
+        name: "EvolutionAccounts",
+        fields: &[
+            ("accounts", "[TrialAccount]"),
+            ("last_30_days", "MonthResult"),
+            ("since_last_costs", "MonthResult|null"),
+            ("judged_from", "string|null"),
+            ("pause", "EconomyPause|null"),
+        ],
+    },
+    Shape {
+        name: "GoOnRequest",
+        fields: &[("cluster_id", "?string|null")],
+    },
+    Shape {
+        name: "GoodState",
+        fields: &[
+            ("state_id", "string"),
+            ("why", "string"),
+            ("items", "object"),
+            ("through", "integer"),
+            ("experiment_id", "string|null"),
+            ("made_at", "string"),
+        ],
+    },
+    Shape {
+        name: "GraphEdge",
+        fields: &[("from", "string"), ("to", "string"), ("kind", "string")],
+    },
+    Shape {
+        name: "GraphNode",
+        fields: &[
+            ("note_id", "string"),
+            ("rel_path", "string"),
+            ("title", "string"),
+            ("layer", "string"),
+            ("about", "string|null"),
+            ("tags", "[string]"),
+            ("pinned", "boolean"),
+            ("ai_visible", "boolean"),
+            ("probation", "boolean"),
+            ("valid_to", "string|null"),
+            ("updated_at", "string"),
+        ],
+    },
+    Shape {
+        name: "GraphRequest",
+        fields: &[("project_id", "string"), ("limit", "?integer")],
+    },
+    Shape {
+        name: "InARow",
+        fields: &[("model", "integer"), ("all", "integer")],
+    },
+    Shape {
+        name: "LastGood",
+        fields: &[
+            ("state", "GoodState|null"),
+            ("since", "SinceGood|null"),
+            ("due", "string|null"),
+            ("compared", "Compared|null"),
+            ("back", "WayBack|null"),
+            ("live_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "LeftPart",
+        fields: &[
+            ("artifact_id", "string"),
+            ("code", "string"),
+            ("detail", "string"),
+        ],
+    },
+    Shape {
+        name: "LiveRef",
+        fields: &[("live_sha256", "string")],
+    },
+    Shape {
+        name: "MeasuredSaving",
+        fields: &[
+            ("each", "SavedEachTask"),
+            ("tasks", "integer"),
+            ("saved", "Spent"),
+        ],
+    },
+    Shape {
+        name: "ModelName",
+        fields: &[("provider_id", "string"), ("model_id", "string")],
+    },
+    Shape {
+        name: "MonthResult",
+        fields: &[
+            ("from_utc", "string"),
+            ("to_utc", "string"),
+            ("spent", "Spent"),
+            ("saved", "Spent"),
+            ("measure", "string"),
+            ("result", "number"),
+        ],
+    },
+    Shape {
+        name: "NoteGraph",
+        fields: &[
+            ("nodes", "[GraphNode]"),
+            ("edges", "[GraphEdge]"),
+            ("left_out", "integer"),
+            ("edges_left_out", "integer"),
+        ],
+    },
+    Shape {
+        name: "RestoreDone",
+        fields: &[
+            ("restore_id", "string"),
+            ("state_id", "string"),
+            ("why", "string"),
+            ("parts", "[RestoredPart]"),
+            ("left", "[LeftPart]"),
+        ],
+    },
+    Shape {
+        name: "RestoredPart",
+        fields: &[
+            ("artifact_id", "string"),
+            ("from_sha256", "string|null"),
+            ("to_sha256", "string|null"),
+        ],
+    },
+    Shape {
+        name: "RolloutStory",
+        fields: &[
+            ("candidate_id", "string"),
+            ("artifact_id", "string"),
+            ("artifact_type", "string"),
+            ("status", "CandidateStatus"),
+            ("reason", "string|null"),
+            ("way", "RolloutWay|null"),
+            ("watched", "ShadowSeen"),
+            ("before_sha256", "string|null"),
+            ("later", "[string]"),
+            ("is_damaged", "boolean"),
+            ("waits_for", "string|null"),
+        ],
+    },
+    Shape {
+        name: "RolloutWay",
+        fields: &[
+            ("candidate_id", "string"),
+            ("decided_by", "string"),
+            ("decision_sha256", "string|null"),
+            ("level", "integer"),
+            ("pilot_project_id", "string|null"),
+            ("approved_at", "string|null"),
+            ("shadow_at", "string|null"),
+            ("canary_at", "string|null"),
+            ("promoted_at", "string|null"),
+            ("undo_reason", "string|null"),
+            ("look", "CanaryLook|null"),
+        ],
+    },
+    Shape {
+        name: "SavedEachTask",
+        fields: &[
+            ("tokens", "number"),
+            ("cost_usd", "number|null"),
+            ("sessions_old", "integer"),
+            ("sessions_new", "integer"),
+        ],
+    },
+    Shape {
+        name: "ServedVersion",
+        fields: &[
+            ("artifact_id", "string"),
+            ("candidate_id", "string"),
+            ("sha256", "string|null"),
+            ("arm", "string"),
+        ],
+    },
+    Shape {
+        name: "ServedVersions",
+        fields: &[("versions", "[ServedVersion]")],
+    },
+    Shape {
+        name: "ShadowChoice",
+        fields: &[
+            ("what", "string"),
+            ("old_choice", "string"),
+            ("new_choice", "string"),
+        ],
+    },
+    Shape {
+        name: "ShadowNote",
+        fields: &[
+            ("candidate_id", "string"),
+            ("run_id", "string"),
+            ("choices", "[ShadowChoice]"),
+        ],
+    },
+    Shape {
+        name: "ShadowRequest",
+        fields: &[("candidate_id", "string"), ("pilot_project_id", "string")],
+    },
+    Shape {
+        name: "ShadowSeen",
+        fields: &[
+            ("sessions", "integer"),
+            ("choices", "integer"),
+            ("different", "integer"),
+            ("errors", "integer"),
+        ],
+    },
+    Shape {
+        name: "SinceGood",
+        fields: &[
+            ("changes", "[string]"),
+            ("automatic", "integer"),
+            ("success", "number"),
+        ],
+    },
+    Shape {
+        name: "Spent",
+        fields: &[
+            ("tokens", "integer"),
+            ("cost_usd", "number"),
+            ("is_cost_known", "boolean"),
+        ],
+    },
+    Shape {
+        name: "StateRef",
+        fields: &[("state_id", "string")],
+    },
+    Shape {
+        name: "TraceList",
+        fields: &[
+            ("project_id", "?string|null"),
+            ("limit", "?integer"),
+            ("cursor", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "TracePage",
+        fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceSummary",
+        fields: &[
+            ("trace_id", "string"),
+            ("session_id", "string|null"),
+            ("project_id", "string|null"),
+            ("turn_index", "integer|null"),
+            ("name", "string"),
+            ("spans", "integer"),
+            ("errors", "integer"),
+            ("wall_ms", "integer"),
+            ("ended_utc", "string"),
+        ],
+    },
+    Shape {
+        name: "TrialAccount",
+        fields: &[
+            ("trial_id", "string"),
+            ("cluster_id", "string"),
+            ("artifact_id", "string"),
+            ("begun_at", "string"),
+            ("candidate_id", "string|null"),
+            ("status", "CandidateStatus|null"),
+            ("exempt_reason", "string|null"),
+            ("cost", "Spent"),
+            ("set_aside_tokens", "integer"),
+            ("reading_minutes", "number"),
+            ("saving", "MeasuredSaving|null"),
+        ],
+    },
+    Shape {
+        name: "TurnList",
+        fields: &[
+            ("session_id", "string"),
+            ("limit", "?integer"),
+            ("cursor", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "TurnPage",
+        fields: &[("items", "[TurnSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TurnSummary",
+        fields: &[
+            ("snapshot_id", "string"),
+            ("turn_index", "integer"),
+            ("parent_snapshot_id", "string|null"),
+            ("created_utc", "string"),
+            ("model_id", "string"),
+            ("git_branch", "string|null"),
+            ("git_head_sha", "string|null"),
+            ("context_budget", "any"),
+            ("hooks", "integer"),
+            ("is_compacted", "boolean"),
+        ],
+    },
+    Shape {
+        name: "UndoRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("reason", "string"),
+            ("with_later", "?boolean"),
+            ("edited_sha256", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "WayBack",
+        fields: &[("parts", "[RestoredPart]"), ("left", "[LeftPart]")],
+    },
+    Shape {
+        name: "CriticQuestion",
+        fields: &[("goal", "string")],
+    },
+    Shape {
+        name: "EndOfRun",
+        fields: &[
+            ("arena_run_id", "string"),
+            ("finished_utc", "string"),
+            ("journal_sha256", "string"),
+            ("report", "?any"),
+        ],
+    },
+    Shape {
+        name: "EvaluateRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("experiment_id", "string"),
+            ("is_last", "?boolean"),
+        ],
+    },
+    Shape {
+        name: "Evaluated",
+        fields: &[("decision", "GateDecision"), ("proposal", "Proposal")],
+    },
+    Shape {
         name: "JudgeRequest",
         fields: &[("exam_id", "string"), ("run_id", "string")],
+    },
+    Shape {
+        name: "Look",
+        fields: &[
+            ("experiment_id", "string"),
+            ("split", "string"),
+            ("candidate_sha256", "string"),
+            ("suite_sha256", "string"),
+        ],
+    },
+    Shape {
+        name: "LookRequest",
+        fields: &[
+            ("candidate_id", "string"),
+            ("experiment_id", "string"),
+            ("split", "string"),
+            ("suite_sha256", "string"),
+        ],
     },
     Shape {
         name: "OwnerBudget",
@@ -1272,7 +1897,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CandidateRejection",
-        fields: &[("candidate_id", "string"), ("reason", "string")],
+        fields: &[
+            ("candidate_id", "string"),
+            ("reason", "string"),
+            ("is_untried", "?boolean"),
+        ],
     },
     Shape {
         name: "CandidatesRequest",
@@ -1712,7 +2341,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "FinishRequest",
-        fields: &[("run_id", "string"), ("receipt", "ResultReceipt")],
+        fields: &[
+            ("run_id", "string"),
+            ("receipt", "ResultReceipt"),
+            ("used", "?UsedInRun"),
+        ],
     },
     Shape {
         name: "FlagPage",
@@ -1816,6 +2449,16 @@ pub const SHAPES: &[Shape] = &[
             ("instance_id", "string"),
             ("server_version", "string"),
             ("clients", "integer"),
+            ("troubles", "[Trouble]"),
+        ],
+    },
+    Shape {
+        name: "Trouble",
+        fields: &[
+            ("code", "string"),
+            ("artifact_id", "string|null"),
+            ("candidate_id", "string|null"),
+            ("detail", "string"),
         ],
     },
     Shape {
@@ -2030,6 +2673,7 @@ pub const SHAPES: &[Shape] = &[
             ("text", "string"),
             ("held_by", "[string]"),
             ("evidence", "LevelEvidence|null"),
+            ("failed_in_a_row", "[string]"),
             ("newest", "ModelNewest|null"),
             ("rules", "AbilityRules|null"),
         ],
@@ -2256,6 +2900,7 @@ pub const SHAPES: &[Shape] = &[
             ("retries", "[CountedCode]"),
             ("refused_answers", "[CountedCode]"),
             ("steps", "[ObservedStep]"),
+            ("used", "UsedParts|null"),
             ("same_request_as", "string|null"),
             ("same_work_as", "string|null"),
         ],
@@ -2301,7 +2946,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "OrganPage",
-        fields: &[("items", "[string]"), ("next_cursor", "string|null")],
+        fields: &[
+            ("items", "[string]"),
+            ("disabled", "[string]"),
+            ("next_cursor", "string|null"),
+        ],
     },
     Shape {
         name: "OrganPin",
@@ -2344,6 +2993,7 @@ pub const SHAPES: &[Shape] = &[
             ("errors", "integer"),
             ("wrong", "integer"),
             ("missed", "integer"),
+            ("offered", "integer"),
             ("avg_prompt_tokens", "integer|null"),
             ("avg_wall_ms", "integer|null"),
             ("last_used_utc", "string|null"),
@@ -2418,6 +3068,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "PartAnswer",
+        fields: &[
+            ("end", "string"),
+            ("answer", "any"),
+            ("refusal", "PartRefusal|null"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "PartQuestion",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("artifact_id", "string"),
+            ("sha256", "string"),
+            ("input", "any"),
+            ("wall_ms", "?integer"),
+        ],
+    },
+    Shape {
+        name: "PartRefusal",
+        fields: &[("code", "string"), ("message", "string")],
+    },
+    Shape {
         name: "PatchProposal",
         fields: &[
             ("before_sha256", "string"),
@@ -2466,6 +3140,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "ManyTexts",
+        fields: &[("texts", "[string]"), ("pieces", "[TextPiece]")],
+    },
+    Shape {
+        name: "ManyTextsShown",
+        fields: &[
+            ("changed", "[TextShown]"),
+            ("pieces", "[TextPieceShown]"),
+            ("settled", "integer"),
+        ],
+    },
+    Shape {
+        name: "TextPiece",
+        fields: &[("text", "string"), ("is_awaited", "boolean")],
+    },
+    Shape {
+        name: "TextPieceShown",
+        fields: &[("text", "string"), ("is_holding", "boolean")],
+    },
+    Shape {
+        name: "TextShown",
+        fields: &[("at", "integer"), ("text", "string")],
+    },
+    Shape {
         name: "PlainText",
         fields: &[("text", "string")],
     },
@@ -2488,6 +3186,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "ProfilePage",
         fields: &[("items", "[ModelProfile]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "ProfileProof",
+        fields: &[("profile_id", "string"), ("candidate_id", "string")],
     },
     Shape {
         name: "ProfileRef",
@@ -2521,6 +3223,7 @@ pub const SHAPES: &[Shape] = &[
             ("change_key", "string"),
             ("authors", "[ChangeAuthor]"),
             ("reason", "string|null"),
+            ("is_untried", "boolean"),
         ],
     },
     Shape {
@@ -2542,6 +3245,20 @@ pub const SHAPES: &[Shape] = &[
             ("authors", "[ChangeAuthor]"),
             ("contract", "ChangeContract"),
             ("economics", "EvolutionEconomics"),
+        ],
+    },
+    Shape {
+        name: "Proposed",
+        fields: &[
+            ("candidate", "EvolutionCandidate"),
+            ("contract", "ChangeContract"),
+            ("economics", "EvolutionEconomics"),
+            ("trial_id", "string"),
+            ("change_key", "string"),
+            ("authors", "[ChangeAuthor]"),
+            ("reason", "string|null"),
+            ("is_untried", "boolean"),
+            ("no_exemption", "string|null"),
         ],
     },
     Shape {
@@ -3123,6 +3840,10 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TrialRef",
+        fields: &[("candidate_id", "string"), ("experiment_id", "string")],
+    },
+    Shape {
         name: "TrialRequest",
         fields: &[
             ("cluster_id", "string"),
@@ -3161,6 +3882,31 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "UsedFlag",
+        fields: &[("flag_id", "string"), ("times", "integer")],
+    },
+    Shape {
+        name: "UsedInRun",
+        fields: &[
+            ("model_id", "string"),
+            ("flags", "[UsedFlag]"),
+            ("parts", "[UsedPart]"),
+            ("offered", "[string]"),
+        ],
+    },
+    Shape {
+        name: "UsedPart",
+        fields: &[("part_id", "string"), ("tokens", "integer|null")],
+    },
+    Shape {
+        name: "UsedParts",
+        fields: &[
+            ("flags", "[UsedFlag]"),
+            ("parts", "[UsedPart]"),
+            ("offered", "[string]"),
+        ],
+    },
+    Shape {
         name: "Version",
         fields: &[("server_version", "string"), ("protocol", "Protocol")],
     },
@@ -3176,6 +3922,10 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "WebhookAnswer",
         fields: &[("is_valid", "boolean")],
+    },
+    Shape {
+        name: "WentOn",
+        fields: &[("ended", "EconomyPause|null")],
     },
     Shape {
         name: "WorkerEvent",

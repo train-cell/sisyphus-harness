@@ -9,6 +9,15 @@ export {
   type Principal,
 } from "./client.ts";
 export {
+  commandLine,
+  commandText,
+  MAX_COMMAND_BYTES,
+  ProgramError,
+  type ProgramErrorCode,
+  SYSTEM_FOLDERS,
+  systemNode,
+} from "./command.ts";
+export {
   DEFAULT_IDLE_EXIT_SECONDS,
   type EnsureOptions,
   ensureKernel,
@@ -25,6 +34,13 @@ export {
 } from "./errors.ts";
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
+export {
+  MAX_OUTPUT_BYTES,
+  type ProgramEnd,
+  ProgramRunner,
+  type ProgramRunnerOptions,
+  type ProgramStart,
+} from "./programs.ts";
 export type {
   AbilityRules,
   AtOnce,
@@ -36,7 +52,32 @@ export type {
   HardwareAnswer,
   ModelLevel,
 } from "./table/ability.ts";
+export type {
+  EconomyPause,
+  EvolutionAccounts,
+  MonthResult,
+  Spent,
+} from "./table/accounts.ts";
 export type { EntryNode, EntryRecord, OutboxRecord } from "./table/ledger.ts";
+export type {
+  Evaluated,
+  Proposal,
+  ProposalPage,
+  UnreadableProposal,
+} from "./table/promotion.ts";
+export type {
+  CanaryLook,
+  Compared,
+  DriftDue,
+  LastGood,
+  LeftPart,
+  RestoreDone,
+  RolloutStory,
+  RolloutWay,
+  ServedVersion,
+  ShadowChoice,
+  ShadowSeen,
+} from "./table/rollout.ts";
 export type { RouteCharged, RouteOutcome, RouteQuery, RouteRecord } from "./table/route.ts";
 export type { EffectRecord, RunSummary } from "./table/run.ts";
 export type { ParitySample, TokenizerReport } from "./table/tokens.ts";
@@ -47,6 +88,8 @@ export type {
   EventReceipt,
   MessageEntry,
   MessageIntent,
+  UsedInRun,
+  UsedParts,
   WorkerEvent,
 } from "./table/work.ts";
 export { readToken, Token, type TokenName } from "./token.ts";

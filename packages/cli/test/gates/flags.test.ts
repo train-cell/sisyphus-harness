@@ -26,8 +26,15 @@ import {
 import { TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VoiceFlags } from "../../../voice/src/flags.ts";
+import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
-import { EVOLVE_FLAGS, type FeatureFlag, KNOWN_FLAGS, storedFlags } from "../../src/work/flags.ts";
+import {
+  EVOLVE_FLAGS,
+  type FeatureFlag,
+  isOn,
+  KNOWN_FLAGS,
+  storedFlags,
+} from "../../src/work/flags.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -78,8 +85,9 @@ function sourcesIn(folders: readonly string[]): string[] {
 const GIVEN = /\bflag_id["']?\s*[:=]\s*["'`]([a-z][a-z0-9_.]*)["'`]/g;
 /** What the functions of Rust and Python that read a flag are asked for: the name itself, or the constant that holds it. */
 const ASKED = /\b(?:enabled|flags::get|is_on)\(\s*[^,()]+,\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))/g;
-/** A constant with a name that has a dot in it. */
-const CONSTANT = /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
+/** A constant with a name that has a dot in it, and is not the name of a file. */
+const CONSTANT =
+  /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"((?![^"]*\.json")[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
 /** A file that reads the rows of the kernel itself. The constants in it are the names that it looks for. */
 const READS_ROWS = /\bcall\(\s*"flags\.(?:get|list)"/;
 
@@ -158,6 +166,7 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 

@@ -41,15 +41,16 @@ const ALLOWED_USD = 5;
 
 /** The files that an owner writes. The played models stand in them like every other server of this computer. */
 export function setUp(
-  home: Home,
-  { models, defaultModel, routing }: SharedSettings,
+  home: Pick<Home, "path">,
+  { models, defaultModel, routing }: Pick<SharedSettings, "models" | "defaultModel" | "routing">,
   servers: Servers,
+  allowedUsd: number = ALLOWED_USD,
 ): void {
   const providers = [...models].map(([id, { context_window, max_output_tokens, price }]) => ({
     ...{ id, dialect: "openai", base_url: `${servers.get(id)?.url}/v1` },
     models: [{ id, context_window, max_output_tokens, price }],
   }));
-  writeConfig(home.path, "limits.json", { day: { max_cost_usd: ALLOWED_USD } });
+  writeConfig(home.path, "limits.json", { day: { max_cost_usd: allowedUsd } });
   writeConfig(home.path, "models.json", {
     default: nameOf(defaultModel),
     providers,

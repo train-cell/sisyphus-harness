@@ -40,6 +40,8 @@ export interface PlayedCall {
   readonly is_recorded: boolean;
   /** The names of the tools that came with their definitions. */
   readonly offered: readonly string[];
+  /** Something that this model heeds stood in the request. */
+  readonly is_told: boolean;
 }
 
 /** In the words of the provider whose dialect it speaks. */
@@ -52,6 +54,8 @@ export interface PlayedUsage {
 export interface ModelServer {
   readonly url: string;
   readonly calls: readonly PlayedCall[];
+  /** All that the newest request said to the model. Empty before the first one. */
+  last(): string;
   /** The recording begins anew, for the same task once more. The cache keeps what it has, so this time it is warm. */
   again(): Promise<void>;
   close(): Promise<void>;
@@ -64,6 +68,8 @@ export interface ModelServerOptions {
   readonly pace?: Pace;
   /** The server says that it hands the words on to this computer. */
   readonly sentTo?: string;
+  /** Words of the harness that this model heeds. The recording can ask whether one of them stands in the request. */
+  readonly heeds?: readonly string[];
 }
 
 /** Four bytes are one token. Real models count in other ways, and all arms are counted in this one. */
@@ -75,9 +81,10 @@ const CACHE_BLOCK = 128;
 export const tokensOf = (bytes: number): number => Math.ceil(bytes / BYTES_PER_TOKEN);
 
 export async function startModelServer(options: ModelServerOptions): Promise<ModelServer> {
-  const { model, cassette, contextWindow, pace = AT_ONCE, sentTo } = options;
+  const { model, cassette, contextWindow, pace = AT_ONCE, sentTo, heeds = [] } = options;
   let replay = await startReplayServer(cassette);
   const calls: PlayedCall[] = [];
+  let newest = "";
   const asked: Buffer[] = [];
   const line = new Slots(pace.at_once);
   // One after the other, so that the replay server sees the requests in the order in which they are counted here.
@@ -87,7 +94,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
       const said = await fetch(`${replay.url}/v1/chat/completions`, {
         method: "POST",
         headers: { "content-type": "application/json" },
-        body: withOffered(body),
+        body: withOffered(body, heeds),
       });
       return { said, text: await said.text(), isRecorded: isMatched(replay) };
     });
@@ -103,8 +110,10 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
     const words = wordsOf(body);
     const cached = cachedOf(words, asked);
     asked.push(words);
+    newest = saidIn(parsed(body));
     const offered = offeredIn(body);
-    const at = calls.push({ ...OPEN, offered }) - 1;
+    const is_told = isToldIn(body, heeds);
+    const at = calls.push({ ...OPEN, offered, is_told }) - 1;
     try {
       const { said, text, isRecorded } = await play(body);
       const usage = said.ok
@@ -119,7 +128,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
       const own = pace.answer_ms + pace.token_ms * (usage?.completion_tokens ?? 0);
       if (own > 0) await sleep(own * share);
       calls[at] = {
-        ...{ model, status: said.status, usage, is_recorded: isRecorded, offered },
+        ...{ model, status: said.status, usage, is_recorded: isRecorded, offered, is_told },
         waited_ms: Math.round(startedAt - cameAt),
         answer_ms: Math.round(performance.now() - startedAt),
       };
@@ -138,7 +147,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
 
   const OPEN: PlayedCall = {
     ...{ model, status: 0, usage: null, waited_ms: 0, answer_ms: 0 },
-    ...{ is_recorded: true, offered: [] },
+    ...{ is_recorded: true, offered: [], is_told: false },
   };
   const server = createServer((request, response) => {
     const path = (request.url ?? "").split("?")[0] ?? "";
@@ -160,6 +169,7 @@ export async function startModelServer(options: ModelServerOptions): Promise<Mod
   return {
     url: `http://127.0.0.1:${port}`,
     calls,
+    last: () => newest,
     async again() {
       await last;
       await replay.close();
@@ -240,6 +250,13 @@ const textOf = ({ content }: { readonly content?: unknown }): string =>
       ? content
       : "";
 
+const saidIn = ({ messages = [] }: Asked): string => messages.map(textOf).join("\n");
+
+const isToldIn = (body: Buffer, heeds: readonly string[]): boolean => {
+  const said = heeds.length === 0 ? "" : saidIn(parsed(body));
+  return heeds.some((words) => said.includes(words));
+};
+
 const offeredIn = (body: Buffer): readonly string[] =>
   (parsed(body).tools ?? []).map((tool) => tool.function?.name ?? "");
 
@@ -250,16 +267,19 @@ const REST = "Several agents have worked on this in parts, and now you do the re
 /**
  * What a model does depends on the tools that it has and on the part that is its own. A recording can only ask for words in the last message
  * and in results of tools, so it finds both in one message more: `[offered] NAME` for each tool, and `[part] WHAT`, `[rest]` or `[alone]`.
- * Only the recording sees it, and it is not counted.
+ * `[told]` or `[untold]` says whether something that this model heeds stands anywhere in the request. Only the recording sees that message,
+ * and it is not counted.
  */
-function withOffered(body: Buffer): string {
+function withOffered(body: Buffer, heeds: readonly string[]): string {
   const request = parsed(body);
-  const told = (request.messages ?? []).map(textOf).join("\n");
+  const told = saidIn(request);
   const errand = told.match(ERRAND);
   const whole = told.includes(REST) ? "[rest]\n" : "[alone]\n";
   const part = errand === null ? whole : `[part] ${errand[1]}\n`;
   const lines = offeredIn(body).map((name) => `[offered] ${name}\n`);
-  const about = { role: "tool", tool_call_id: "offered", content: [part, ...lines].join("") };
+  const heard = heeds.length === 0 ? "" : isToldIn(body, heeds) ? "[told]\n" : "[untold]\n";
+  const content = [part, heard, ...lines].join("");
+  const about = { role: "tool", tool_call_id: "offered", content };
   return JSON.stringify({ ...request, messages: [about, ...(request.messages ?? [])] });
 }
 

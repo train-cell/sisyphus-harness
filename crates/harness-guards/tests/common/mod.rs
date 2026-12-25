@@ -1,6 +1,8 @@
 //! A private app home for one test.
 #![allow(dead_code, reason = "each test program uses a part of this")]
 
+pub mod checkout;
+
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};

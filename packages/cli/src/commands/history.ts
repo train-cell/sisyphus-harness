@@ -1,40 +1,83 @@
-/** `history` and `sessions`: what was done on this computer, the newest first. */
+/** `history` and `sessions`: what was done on this computer, and what the harness has changed in itself, the newest first. */
 import { BRAND, type MethodResults, type RunSummary } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { changesText } from "../history/changes.ts";
+import { newest } from "../history/commands.ts";
+import { languageOf } from "../history/language.ts";
+import { wordsIn } from "../history/words.ts";
 import { shortId } from "../runs.ts";
 import { type Look, localTime, table } from "../show/look.ts";
 
 const USUAL = 20;
 const MOST = 500;
+/** What is or was in use, or can still come. The rest shows `--changes`. */
+const SEEN = new Set([
+  "awaiting_approval",
+  "approved",
+  "shadow",
+  "canary",
+  "promoted",
+  "rolled_back",
+]);
 const LIST = { limit: { type: "string" }, project: { type: "string" } } as const;
 
 export const history: Command = {
   name: "history",
   places: [],
-  options: { ...LIST, open: { type: "boolean" }, all: { type: "boolean" } },
-  summary: "the runs of this computer, the newest first",
+  options: {
+    ...LIST,
+    open: { type: "boolean" },
+    all: { type: "boolean" },
+    changes: { type: "boolean" },
+  },
+  summary: "the runs of this computer and what the harness changed in itself, the newest first",
   help: `  --open          only runs that have not ended
   --all           also jobs and trials of the harness itself
   --project ID    only this project
-  --limit N       at most N runs (${USUAL})`,
+  --changes       only what the harness has changed in itself, also what did not come into use
+  --limit N       at most N of each (${USUAL})
+Look closer: ${BRAND.command} explain RUN, or ${BRAND.command} evolve show CHANGE. Take a change back: ${BRAND.command} undo CHANGE`,
   async run(invocation) {
-    const { given, output, kernel, look } = invocation;
+    const { given, io, output, kernel, look } = invocation;
     const limit = limitOf(invocation);
-    if (!kernel.hasHome) return empty(invocation, { runs: [] });
+    const onlyChanges = given.options.changes === true;
     const project_id = textOf(given, "project");
+    const isAboutRuns = [project_id, given.options.open, given.options.all].some(Boolean);
+    if (onlyChanges && isAboutRuns)
+      throw new UsageError("--open, --all and --project are about runs, and --changes shows none");
+    if (!kernel.hasHome)
+      return empty(invocation, onlyChanges ? { changes: [] } : { runs: [], changes: [] });
+    const system = await kernel.system();
+    const language = languageOf(io.env);
+    const words = wordsIn(language);
+    if (onlyChanges) {
+      const changes = await newest(system, limit, () => true);
+      output.result({ changes }, () =>
+        changes.length === 0 ? words.noChanges : changesText(changes, language, look),
+      );
+      return EXIT.success;
+    }
     const asked = {
       ...(project_id === undefined ? {} : { project_id }),
       ...(given.options.open === true ? { open: true } : {}),
       limit: MOST,
     };
-    const { runs } = await (await kernel.system()).call("run.list", asked);
+    const { runs } = await system.call("run.list", asked);
     const own = given.options.all === true ? runs : runs.filter((run) => run.origin_id === "user");
     const shown = own.slice(0, limit);
-    if (shown.length === 0) return empty(invocation, { runs: [] });
-    output.result({ runs: shown }, () => runsText(shown, look));
+    // Whoever asks for some of the runs hears only of them.
+    const changes = isAboutRuns ? null : await newest(system, limit, (status) => SEEN.has(status));
+    const value = { runs: shown, ...(changes === null ? {} : { changes }) };
+    if (shown.length + (changes?.length ?? 0) === 0) return empty(invocation, value);
+    output.result(value, () => {
+      if (changes === null || changes.length === 0) return runsText(shown, look);
+      const own = `${look.strong(words.changes)}\n${changesText(changes, language, look)}`;
+      if (shown.length === 0) return own;
+      return `${look.strong(words.runs)}\n${runsText(shown, look)}\n\n${own}`;
+    });
     return EXIT.success;
   },
 };

@@ -3,10 +3,13 @@
 //! own content, such as the project of a submitted contract.
 
 pub mod ability;
+pub mod accounts;
 pub mod artifacts;
 pub mod code;
 pub mod cron;
 pub mod entries;
+pub mod gate;
+pub mod goods;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
@@ -15,9 +18,11 @@ pub mod ledger;
 pub mod memory;
 pub mod organs;
 pub mod outbox;
+mod part_run;
 pub mod promotion;
 mod provider;
 pub mod records;
+pub mod rollout;
 pub mod route;
 pub mod run;
 mod sandbox_settings;
@@ -36,8 +41,8 @@ use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::{Ledger, Space};
 use harness_protocol::error::{Code, ContractError};
 use harness_protocol::validate;
-use serde::Serialize;
 use serde::de::DeserializeOwned;
+use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::Value;
 use std::sync::{Arc, PoisonError};
 
@@ -91,6 +96,7 @@ pub fn command_key(
 /// the act again. `plan` runs only for a new command, so a repeat never needs the store to be in the state before
 /// the act. Without a command ID the act runs once and nothing is recorded.
 pub fn act<P, F>(
+    space: Space,
     context: &Context<'_>,
     method: &str,
     params: &Value,
@@ -101,19 +107,19 @@ where
     P: FnOnce() -> Result<Value, KernelError>,
     F: FnOnce() -> Result<Value, KernelError>,
 {
-    let Some(command_id) = context.command_id.as_deref() else {
-        return act();
-    };
-    let key = command_key(context, method, params, command_id);
-    let ledger = context.app.ledger.as_ref();
-    // One act at a time. A repeat that comes while the first call still acts waits for its answer, and the state that
-    // `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves
-    // nothing half-changed behind it.
+    // One act at a time, also one without a command. A repeat that comes while the first call still acts waits for its answer, and the
+    // state that `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves nothing
+    // half-changed behind it.
     let _one_at_a_time = context
         .app
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let Some(command_id) = context.command_id.as_deref() else {
+        return act();
+    };
+    let key = command_key(context, method, params, command_id);
+    let ledger = context.app.ledger.as_ref();
     // No act runs now, so an open intent is one whose last write failed, on a full disk for example. It is decided as
     // a start decides it.
     if !ledger.open_intents().map_err(KernelError::from)?.is_empty() {
@@ -128,7 +134,7 @@ where
     }
     let decision = plan()?;
     if let Begun::Replayed(answer) = ledger
-        .command_begin(&key, params, &decision)
+        .command_begin(space, &key, params, &decision)
         .map_err(KernelError::from)?
     {
         return Ok(answer);
@@ -213,6 +219,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ability.end_exam" => Some(ability::end_exam),
         "ability.level" => Some(ability::level),
         "ability.lower" => Some(ability::lower),
+        "ability.brake" => Some(goods::brake_now),
+        "ability.release_brake" => Some(goods::release_brake),
         "codeidx.build_graph" => Some(code::build_graph),
         "codeidx.changes" => Some(code::changes),
         "codeidx.impact" => Some(code::impact),
@@ -230,10 +238,34 @@ pub fn handler(name: &str) -> Option<Handler> {
         "ledger.keep_findings" => Some(ledger::keep_findings),
         "promotion.propose" => Some(promotion::propose),
         "promotion.candidates" => Some(promotion::candidates),
+        "promotion.accounts" => Some(accounts::accounts),
+        "promotion.go_on" => Some(accounts::go_on),
         "promotion.reject" => Some(promotion::reject),
+        "promotion.check_part" => Some(gate::check_part),
+        "promotion.evaluate" => Some(gate::evaluate),
+        "promotion.decision" => Some(gate::decision),
+        "promotion.ask_critic" => Some(gate::ask_critic),
+        "promotion.approve" => Some(rollout::approve),
+        "promotion.start_shadow" => Some(rollout::start_shadow),
+        "promotion.start_canary" => Some(rollout::start_canary),
+        "promotion.promote" => Some(rollout::promote),
+        "promotion.roll_back" => Some(rollout::roll_back),
+        "promotion.rollout" => Some(rollout::rollout_of),
+        "promotion.versions" => Some(rollout::versions),
+        "promotion.note_shadow" => Some(rollout::note_shadow),
+        "promotion.drift_check" => Some(goods::drift_check),
+        "promotion.settle_drift" => Some(goods::settle_drift),
+        "store.last_good" => Some(goods::last_good),
+        "store.restore_good" => Some(goods::restore_good),
+        "store.keep_good" => Some(goods::keep_good),
+        "arena.look" => Some(gate::look),
+        "arena.finish_run" => Some(records::arena_finish_run),
+        "profiles.verify" => Some(gate::verify_profile),
         "ledger.query_gaps" => Some(ledger::query_gaps),
         "ledger.write_span" => Some(ledger::write_span),
         "ledger.query_trace" => Some(ledger::query_trace),
+        "ledger.list_traces" => Some(ledger::list_traces),
+        "ledger.session_turns" => Some(ledger::session_turns),
         "ledger.save_turn_snapshot" => Some(ledger::save_turn_snapshot),
         "ledger.get_turn_snapshots" => Some(ledger::get_turn_snapshots),
         "ledger.fork_session" => Some(ledger::fork_session),
@@ -272,6 +304,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "profiles.get" => Some(records::profiles_get),
         "profiles.stage" => Some(records::profiles_stage),
         "memory.get_note" => Some(memory::get_note),
+        "memory.graph" => Some(memory::graph),
         "memory.fts_search" => Some(memory::fts_search),
         "memory.approve_probation" => Some(memory::approve_probation),
         "memory.reject_probation" => Some(memory::reject_probation),
@@ -279,6 +312,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "arena.record_run" => Some(records::arena_record_run),
         "arena.record_result" => Some(records::arena_record_result),
         "arena.report" => Some(records::arena_report),
+        "arena.list_runs" => Some(records::arena_list_runs),
+        "arena.get_run" => Some(records::arena_get_run),
         "ideas.add" => Some(records::ideas_add),
         "ideas.resolve" => Some(records::ideas_resolve),
         "kernel.ping" => Some(kernel::ping),
@@ -297,6 +332,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),
+        "trust.redact_many" => Some(trust::redact_many),
+        "trust.run_part" => Some(part_run::run_part),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),
@@ -316,6 +353,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "guards.settle" => Some(guards::settle),
         "guards.killswitch_status" => Some(guards::killswitch_status),
         "guards.set_killswitch" => Some(guards::set_killswitch),
+        "guards.set_autopromote" => Some(guards::set_autopromote),
         "run.submit" => Some(run::submit),
         "run.get" => Some(run::get),
         "run.cancel" => Some(run::cancel),
@@ -337,10 +375,12 @@ pub fn handler(name: &str) -> Option<Handler> {
         "store.list_organs" => Some(artifacts::list_organs),
         "store.get_manifest" => Some(artifacts::get_manifest),
         "store.stage_candidate" => Some(artifacts::stage_candidate),
-        "store.approve_and_promote" => Some(artifacts::approve_and_promote),
+        "store.approve_and_promote" => Some(rollout::approve_and_promote),
         "store.rollback" => Some(artifacts::rollback),
         "store.check_drift" => Some(artifacts::check_drift),
         "store.archive_organ" => Some(artifacts::archive_organ),
+        "store.disable_organ" => Some(artifacts::disable_organ),
+        "store.enable_organ" => Some(artifacts::enable_organ),
         "store.restore_organ" => Some(artifacts::restore_organ),
         "tokenizer.count" => Some(token_count::count),
         "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
@@ -386,6 +426,11 @@ pub fn only_keys(params: &Value, allowed: &[&str]) -> Result<(), KernelError> {
         }
     }
     Ok(())
+}
+
+/// Tells `null` from a member that was left out.
+pub fn given<'de, D: Deserializer<'de>>(value: D) -> Result<Option<Option<String>>, D::Error> {
+    Option::deserialize(value).map(Some)
 }
 
 /// Decodes the parameters of a method into the ledger's own input type. A key that the type does not have

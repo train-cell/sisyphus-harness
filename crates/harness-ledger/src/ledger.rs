@@ -4,10 +4,12 @@
 
 use crate::clock::{Clock, utc_text};
 use crate::error::{LedgerError, Result};
+use crate::evolution::look::Steps;
 use crate::fault;
 use crate::ids::IdSource;
 use crate::open::BUSY_TIMEOUT;
 use rusqlite::{Connection, OpenFlags, Transaction, TransactionBehavior};
+use std::collections::BTreeSet;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -55,6 +57,11 @@ pub struct Ledger {
     min_free_bytes: AtomicU64,
     /// Whether a commit that is not a diagnostic waits for the drive: always in a release build.
     full_flush: bool,
+    /// The switches of a live version that this program works on now, by their row in the journal. It is gone with the program, so a row that
+    /// is open and not in here was cut off, and nobody goes on with it.
+    switching: Mutex<BTreeSet<String>>,
+    /// What the runs of the sessions in a canary have said, for the next look at them.
+    steps: Mutex<Steps>,
 }
 
 impl Ledger {
@@ -79,6 +86,8 @@ impl Ledger {
             ids,
             min_free_bytes: AtomicU64::new(DEFAULT_MIN_FREE_BYTES),
             full_flush,
+            switching: Mutex::default(),
+            steps: Mutex::default(),
         })
     }
 
@@ -180,7 +189,7 @@ impl Ledger {
 
     /// Runs `read` in one transaction of the reading connection, so all its statements see the same commit: the last one
     /// before the first statement. Reads never change anything.
-    pub(crate) fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
+    pub fn read<T>(&self, read: impl FnOnce(&Connection) -> Result<T>) -> Result<T> {
         let mut connection = self.reader.lock().unwrap_or_else(PoisonError::into_inner);
         let snapshot = connection.transaction()?;
         read(&snapshot)
@@ -217,6 +226,18 @@ impl Ledger {
                 |row| row.get(0),
             )?)
         })
+    }
+
+    /// The rows of the journal that this program works on now.
+    pub(crate) fn switching(&self) -> MutexGuard<'_, BTreeSet<String>> {
+        self.switching
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Only for a transaction that writes no event: an event that is rolled back would stay in here.
+    pub(crate) fn steps(&self) -> MutexGuard<'_, Steps> {
+        self.steps.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     /// The connection. A panic in the work of another caller does not take the ledger from everybody else: its

@@ -1,8 +1,9 @@
-//! A finished measurement for the tests that need a model with a level. A whole one has 40 exercises and takes minutes, and only the
-//! kernel holds one (decision 0002, "What a model may do"). No package has this program: whoever can start it can write the file anyway.
+//! A finished measurement for the tests that need a model with a level. A whole measurement has 40 exercises and takes minutes, and only the
+//! kernel makes it (decision 0002, "What a model may do"). No package has this program: whoever can start it can write the file anyway.
 //!
 //! Usage: `exam-probe <ledger file>`, with one JSON object on stdin: `model` (an `AbilityModel`), `suite` (version, sha256, seed) and
-//! `attempts` (`run_id`, `family`, `exercise`, `why`), and if the test needs one a `speed` (an `AbilitySpeed`). The runs are there already. Exit status: 0 done, 2 bad words, 3 refused.
+//! `attempts` (`run_id`, `family`, `exercise`, `why`), and if the test needs one a `speed` (an `AbilitySpeed`). The runs are there already.
+//! Exit status: 0 done, 2 bad words, 3 refused.
 
 use harness_ledger::ability::{self, Attempt, NewExam, Outcome};
 use harness_ledger::{Ledger, LedgerError, RandomIds, SystemClock};
@@ -47,13 +48,20 @@ struct Wish {
 
 fn main() -> ExitCode {
     let mut text = String::new();
-    let path = std::env::args().nth(1);
+    let words: Vec<String> = std::env::args().skip(1).collect();
     let is_read = std::io::stdin().read_to_string(&mut text).is_ok();
-    let (Some(path), true, Ok(wish)) = (path, is_read, serde_json::from_str::<Wish>(&text)) else {
-        eprintln!("usage: exam-probe <ledger file>, with a measurement as JSON on stdin");
+    let ([path], true) = (words.as_slice(), is_read) else {
+        eprintln!("usage: exam-probe <ledger file>, with JSON on stdin");
         return ExitCode::from(2);
     };
-    match keep(Path::new(&path), wish) {
+    let wish = match serde_json::from_str(&text) {
+        Ok(wish) => wish,
+        Err(error) => {
+            eprintln!("this is no measurement: {error}");
+            return ExitCode::from(2);
+        }
+    };
+    match keep(Path::new(path), wish) {
         Ok(()) => ExitCode::SUCCESS,
         Err(error) => {
             eprintln!("{}: {error}", error.code());

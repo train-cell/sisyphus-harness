@@ -1,0 +1,188 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "image": "library/node:latest",
+        "command": ["node", "--version"],
+        "minutes": 5
+      },
+      "refuse": "ERR_IMAGE"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "command": ["node"],
+        "minutes": 5
+      },
+      "refuse": "ERR_IMAGE"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "image": "library/../node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "--version"],
+        "minutes": 5
+      },
+      "refuse": "ERR_PATH_TRAVERSAL"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "image": "--privileged@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "--version"],
+        "minutes": 5
+      },
+      "refuse": "ERR_IMAGE"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": "node --version",
+        "minutes": 5
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["--entrypoint=sh"],
+        "minutes": 5
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": [
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node",
+          "node"
+        ],
+        "minutes": 5
+      },
+      "refuse": "ERR_TOO_MANY"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "a\u0007b"],
+        "minutes": 5
+      },
+      "refuse": "ERR_CONTROL"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "network": "host"
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-10",
+      "input": "docker run node",
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "--version"],
+        "minutes": 0
+      },
+      "refuse": "ERR_TIME"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "--version"],
+        "minutes": 5
+      },
+      "answer": {
+        "words": [
+          "docker",
+          "run",
+          "--rm",
+          "--network=none",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--pids-limit=128",
+          "--security-opt=no-new-privileges",
+          "--memory=1g",
+          "--user=65534:65534",
+          "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "node",
+          "--version"
+        ],
+        "timeout_ms": 300000
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "image": "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "command": ["node", "-p", "'Γεια σου'"],
+        "minutes": 1
+      },
+      "answer": {
+        "words": [
+          "docker",
+          "run",
+          "--rm",
+          "--network=none",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--pids-limit=128",
+          "--security-opt=no-new-privileges",
+          "--memory=1g",
+          "--user=65534:65534",
+          "library/node@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+          "node",
+          "-p",
+          "'Γεια σου'"
+        ],
+        "timeout_ms": 60000
+      }
+    }
+  ]
+}

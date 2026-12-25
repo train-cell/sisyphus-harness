@@ -9,14 +9,14 @@ import {
   int,
   list,
   literal,
-  never,
   nullable,
   object,
   oneOf,
   optional,
   str,
 } from "../checks.ts";
-import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
+import { type RolloutStory, rolloutStory } from "./rollout.ts";
+import { OWNER, OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
 type ArtifactManifest = ContractTypes["ArtifactManifest"];
 type RollbackReceipt = ContractTypes["RollbackReceipt"];
@@ -34,7 +34,14 @@ export interface StoreMethods {
     result: { sha256: string; bytes: number; project_id: string; retention_class: RetentionClass };
   };
   "store.get_blob": {
-    params: { sha256: string; project_id: string; offset?: number; length?: number };
+    /** `redacted`: each byte of a stored secret is a `*`, and every other byte stays at its place. */
+    params: {
+      sha256: string;
+      project_id: string;
+      offset?: number;
+      length?: number;
+      redacted?: boolean;
+    };
     result: {
       sha256: string;
       project_id: string;
@@ -42,6 +49,8 @@ export interface StoreMethods {
       offset: number;
       length: number;
       data_hex: string;
+      /** Whether something was hidden. Only when it was asked for. */
+      redacted?: boolean;
     };
   };
   "store.list_artifacts": {
@@ -51,7 +60,11 @@ export interface StoreMethods {
       next_cursor: string | null;
     };
   };
-  "store.list_organs": { params: Listing; result: { items: string[]; next_cursor: string | null } };
+  /** The parts in the archive, and which of them the owner turned off. */
+  "store.list_organs": {
+    params: Listing;
+    result: { items: string[]; disabled: string[]; next_cursor: string | null };
+  };
   "store.get_manifest": {
     params: { artifact_id: string; sha256: string };
     result: ArtifactManifest;
@@ -60,8 +73,11 @@ export interface StoreMethods {
     params: { candidate: string; manifest: ArtifactManifest };
     result: { artifact_id: string; sha256: string };
   };
-  /** Every call is refused: a promotion needs the receipt of the promotion gate (M4.4). It never answers. */
-  "store.approve_and_promote": { params: { artifact_id: string; sha256: string }; result: never };
+  /** Takes the next step of the accepted change that brings this version. Any other version is refused. */
+  "store.approve_and_promote": {
+    params: { artifact_id: string; sha256: string };
+    result: RolloutStory;
+  };
   "store.rollback": { params: { artifact_id: string; sha256: string }; result: RollbackReceipt };
   "store.check_drift": {
     params: { artifact_id: string };
@@ -81,6 +97,9 @@ export interface StoreMethods {
     params: { artifact_id: string };
     result: { artifact_id: string; restored: true };
   };
+  /** The part goes to the archive, and only `store.enable_organ` brings it back. */
+  "store.disable_organ": StoreMethods["store.archive_organ"];
+  "store.enable_organ": StoreMethods["store.restore_organ"];
 }
 
 const RETENTION = ["temporary", "session", "evidence", "permanent"] as const;
@@ -120,6 +139,7 @@ export const storeSpecs: Specs<StoreMethods> = {
       project_id: contract("Id"),
       offset: optional(int),
       length: optional(int),
+      redacted: optional(bool),
     }),
     result: object<StoreMethods["store.get_blob"]["result"]>({
       sha256: contract("Sha256"),
@@ -128,6 +148,7 @@ export const storeSpecs: Specs<StoreMethods> = {
       offset: int,
       length: int,
       data_hex: str,
+      redacted: optional(bool),
     }),
   },
   "store.list_artifacts": {
@@ -154,6 +175,7 @@ export const storeSpecs: Specs<StoreMethods> = {
     params: listing,
     result: object<StoreMethods["store.list_organs"]["result"]>({
       items: list(contract("Id")),
+      disabled: list(contract("Id")),
       next_cursor: nullable(str),
     }),
   },
@@ -183,9 +205,9 @@ export const storeSpecs: Specs<StoreMethods> = {
     principals: OWNER_SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "ArtifactRef", result: "none" },
+    types: { params: "ArtifactRef", result: "RolloutStory" },
     params: artifactRef,
-    result: never,
+    result: rolloutStory,
   },
   "store.rollback": {
     principals: OWNER_SYSTEM,
@@ -227,6 +249,28 @@ export const storeSpecs: Specs<StoreMethods> = {
     types: { params: "ArtifactId", result: "OrganRestored" },
     params: artifactOnly,
     result: object<StoreMethods["store.restore_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      restored: literal(true),
+    }),
+  },
+  "store.disable_organ": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganArchived" },
+    params: artifactOnly,
+    result: object<StoreMethods["store.disable_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      archived_sha256: contract("Sha256"),
+    }),
+  },
+  "store.enable_organ": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganRestored" },
+    params: artifactOnly,
+    result: object<StoreMethods["store.enable_organ"]["result"]>({
       artifact_id: contract("Id"),
       restored: literal(true),
     }),

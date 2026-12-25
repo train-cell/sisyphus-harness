@@ -6,17 +6,16 @@
 
 pub mod examiner;
 pub mod order;
-pub mod place;
 
-use crate::ability::{Evidence, Policy};
+use crate::ability::{Evidence, Policy, judge};
 use crate::app::App;
 use crate::errors::KernelError;
 use examiner::{Question, ask, unmeasured};
-use harness_ledger::ability::runs::{Shown, Wanted, newest_run, shown};
-use harness_ledger::ability::{
-    Attempt, ModelRef, NewExam, Outcome, Recorded, begin_in, finish_in, judged_in, measurements,
-};
-use harness_ledger::{Space, ability::Began};
+use harness_ledger::Space;
+use harness_ledger::ability::runs::{Wanted, newest_run, shown};
+use harness_ledger::ability::{Attempt, Began, ModelRef, NewExam, Outcome, Recorded};
+use harness_ledger::ability::{begin_in, finish_in, judged_in, measurements, standing_in};
+use harness_ledger::evolution::brake;
 use order::{Family, Step};
 use rand::random;
 use serde::{Deserialize, Serialize};
@@ -411,7 +410,7 @@ impl Exam {
         };
         let work = json!({
             "family": given.family, "index": given.number, "work": folder,
-            "final_text": last_text(app, &seen)?, "ended": ended, "calls_together": seen.calls_together,
+            "final_text": last_text(app, &seen.last_answer, &seen.project_id)?, "ended": ended, "calls_together": seen.calls_together,
         });
         let said = ask(app, policy, &self.seed, Question::Grade, work)?;
         let Some(is_good) = said["passed"].as_bool() else {
@@ -450,8 +449,22 @@ impl Exam {
             counted_days: policy.counted_days,
         };
         let ledger = &app.ledger;
-        let write =
-            |tx: &harness_ledger::Transaction<'_>| finish_in(ledger, tx, &self.exam_id, &outcome);
+        let model = ModelRef {
+            provider_id: &self.model.provider_id,
+            model_id: &self.model.model_id,
+            version: &self.model.version,
+            quantization: self.model.quantization.as_deref(),
+        };
+        let write = |tx: &harness_ledger::Transaction<'_>| {
+            let recorded = finish_in(ledger, tx, &self.exam_id, &outcome)?;
+            // Whoever passes anew goes on, whatever has failed before (J4).
+            let standing = standing_in(tx, &model)?;
+            if judge(Some(policy), &standing, ledger.now_ms()).level > 0 {
+                let who = (model.provider_id, model.model_id);
+                brake::release_in(ledger, tx, Some(who), brake::Why::Measured)?;
+            }
+            Ok(recorded)
+        };
         Ok(ledger.write_with(Space::Normal, write)?)
     }
 }
@@ -489,12 +502,12 @@ impl Given {
     }
 }
 
-/// The words of the last answer of a run, as its record has them.
-fn last_text(app: &App, seen: &Shown) -> Result<String, KernelError> {
+/// The words of the last answer of a run, as its record has them: the pieces of one message.
+pub fn last_text(app: &App, pieces: &[String], project_id: &str) -> Result<String, KernelError> {
     let mut whole = Vec::new();
-    for piece in &seen.last_answer {
+    for piece in pieces {
         let digest = piece.strip_prefix("evidence://").unwrap_or(piece);
-        whole.extend(app.store.blobs.get(digest, &seen.project_id)?);
+        whole.extend(app.store.blobs.get(digest, project_id)?);
     }
     if whole.is_empty() {
         return Ok(String::new());

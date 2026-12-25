@@ -1,0 +1,225 @@
+# Plugins: write one, check it, take in one of a stranger
+
+This guide is for whoever writes a plugin (an "organ") for the harness, and for the owner who takes one in. It covers the SDK
+(`packages/organ-sdk`), the eight templates (`templates/organs`) and the check (`organ-sdk check`). It says what the program does today.
+What does not work yet stands at the end, with the card of the plan that brings it, or with the word that no card has it.
+
+## Begin with a template
+
+```sh
+cp -R templates/organs/toolpack_template my-tools
+node packages/organ-sdk/src/cli.ts check my-tools
+```
+
+Change `organ_id`, `owner` and `purpose` in `organ.json`, then the program, its cases and its texts. Run the check after each step.
+
+| Template | What it does |
+| --- | --- |
+| `skill_hook_template` | A skill (`SKILL.md`), and a hook that stops a message with signs that nobody sees |
+| `tokenizer_template` | Estimates the tokens of a text, with its own rule for Greek |
+| `toolpack_template` | Two tools with strict arguments |
+| `automation_template` | Makes a reminder for the scheduler: a cron expression and a `cron_blueprint/1` |
+| `gateway_template` | Checks an outgoing message and cuts it into parts that the channel takes |
+| `backend_template` | Makes the command that runs a program in a container without a network and without rights |
+| `surface_template` | Checks a command of the user before the program gets it |
+| `memory_context_template` | Finds the notes that fit a question, whatever the accents and capitals |
+
+A gateway, a backend, a surface and a search are host code in the end (Ring 1). Their templates hold the part that decides, because the kit
+can run that. The part that opens a connection, starts a container or draws on the screen is not in them.
+
+## The folder
+
+| File | What it is |
+| --- | --- |
+| `organ.json` | The manifest: ID, owner, purpose, kind, ring, version, rights, prompt cost, tests, versions of the protocol, steps to remove it |
+| `entry.mjs` | The program. The kit always starts this one |
+| `cases.json` | What the plugin must refuse and what it must accept. No model reads it |
+| `checksums.json` | Written when the folder is packed: the SHA-256 of each file, of all files together, and of the whole plugin |
+| other files | `SKILL.md`, `hook.json`, a README, a file for a test |
+
+The folder is refused before anything of it runs when
+
+- a file is not UTF-8 text (`ERR_ENCODING`), or there is a link, a device or an empty folder in it. This holds for `organ.json` too;
+- it has more than 256 files or more than 4 MiB (`ERR_TOO_LARGE`);
+- a name has a backslash, a line break or a sign that nobody sees, or two names differ only by capitals (`ERR_FILE_NAME`);
+- a line looks like a key, a password, a home folder, a mail address or a telephone number, or has a sign that nobody sees. The answer
+  names the file and the line and never the text (`ERR_SECRET`, `ERR_PERSONAL_DATA`, `ERR_HIDDEN_CHARACTER`);
+- the versions in `compatibility` do not hold the version of the protocol that this harness speaks (`ERR_COMPATIBILITY`).
+
+Greek and English are both fine, also in names of files and in answers.
+
+## Kinds and rings
+
+The kind says what a plugin is for. The ring says how much trust its content needs (plan, Appendix H3).
+
+| Kind | Rings |
+| --- | --- |
+| `skill_hook` | 2A (text), 2B (script) |
+| `tokenizer` | 2A (data), 2B (script), 1 (host code) |
+| `toolpack` | 2B, 1 |
+| `automation` | 2B |
+| `gateway`, `backend`, `surface` | 1 |
+| `memory_context` | 2A, 1 |
+
+How a page gets into the Studio stands in [STUDIO.md](STUDIO.md#add-a-page).
+
+Ring 2A is a short list of what is allowed: text with the ending `md`, `json`, `toml`, `yaml`, `yml` or `txt`, or a file named `LICENSE` or
+`NOTICE`, that is not executable and does not begin with `#!`. Everything else is 2B at least: a script, an HTML page, an archive, a CSV table. A
+`hook.json` is 2B too, because the harness starts its command. Host code (`rs`, `go`, `swift` and so on) is Ring 1. A right that acts
+outside the plugin, such as `fs_write`, makes it 2B as well.
+
+So a script that is renamed to `notes.txt` is still 2B when it begins with `#!`. Without that line it is a text, and nothing in the harness starts
+a text. A manifest that names a lower ring than the content needs is refused (`ERR_RING_TOO_LOW`).
+
+## Rights
+
+`organ.json` lists the rights, each with its scope. Nothing else gives a right: not the text of a file, not the name of the plugin.
+
+- `process_exec` names the programs that may be started: `entry.mjs`, a test, or `"."` for all of them. A program that no scope names is not
+  started, and the kernel is not even asked (`ERR_RIGHT_NOT_DECLARED`).
+- `fs_write` with `"."` lets the program write in its own folder. Without it, it writes nowhere.
+- `fs_read` and `fs_write` know no smaller scope than `"."`, because the sandbox cannot give one (`ERR_SCOPE_UNSUPPORTED`).
+- `network_connect` cannot be declared: the sandbox can only give the whole network or none.
+- The other rights, such as `memory_read` or `gateway_send`, can be declared. **They give a program nothing today.** It runs in a sandbox
+  without a connection to the kernel, so it has no way to use them.
+
+Two walls stand around a program. Node starts it with its permissions, so it reads and writes only its folder and starts no other program. The
+sandbox of the kernel stands around that: no network, no files of other projects, no secrets, none of your environment variables. The tests
+in `packages/organ-sdk/test/refusals.test.ts` try eleven ways out, once through both walls and once with the sandbox alone.
+
+## How a plugin works in a run
+
+When a change with a tool pack is in use, the kernel runs its program for a run that asks (`trust.run_part`). Each question starts the program once:
+`run(input, { project })` gets the input and gives back one JSON value, or throws a refusal that the model reads.
+
+- It runs the version with which the run began. A version that was taken back, a part that you put away, and one that
+  reads your project while you change your rules end at once.
+- It has the rights of `organ.json` and nothing more: no network, no home folder, no key, no other program.
+- `project` is the folder of the project when the manifest has `fs_read` for `.`, and null otherwise. It can only be read, and what your rules close stays closed.
+  So does what your rules want you to be asked about, because nobody asks you while a plugin works.
+- `fs_write` for `.` is the plugin's own copy of its files. That copy goes with the answer, so nothing is remembered between two questions.
+- It finds the files of its version without `cases.json`, as it does in the check. A program that wants to can still tell the two apart, for example
+  by the name of its folder, and answer differently in a run. No check sees that. What holds it then are its rights, which are the same in both, and
+  whoever reads it before the yes.
+- It has 10 seconds unless the run gives it more, and at most two minutes. Its answer may be up to one megabyte and 62 levels deep.
+
+## The program
+
+It exports `run(input)`. What it returns is the answer, as JSON. To refuse, it throws an error with a code:
+
+```js
+const refuse = (code) => Object.assign(new Error(code), { code });
+export async function run(input) {
+  if (typeof input.text !== "string") throw refuse("ERR_SHAPE");
+  return { accepted: true };
+}
+```
+
+It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
+answer, whatever it had printed before. The input and the list of the files can have about 60 KiB together, and an answer 64 KiB.
+
+A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
+the hook, when its first argument is `hook`.
+
+## The cases
+
+```json
+{
+  "negative": [{ "case_id": "n-1", "input": { "text": 7 }, "refuse": "ERR_SHAPE" }],
+  "positive": [{ "case_id": "p-1", "input": { "text": "Γεια" }, "answer": { "accepted": true } }]
+}
+```
+
+- At least **ten** negative cases have to count, and the program must refuse each with exactly that code.
+- The same input counts once.
+- A case counts for nothing when an empty program gives the same code, when a program that refuses everything does (`ERR_PLUGIN`, `ERR_PROBE`), or
+  when the code stands in the input.
+- Every positive case must be accepted. When it states an `answer`, the answer has to be that one. State it: without it, any answer passes.
+- There are at most 100 cases. One has a minute, all together three. The first one that does not end stops the check.
+
+The program is judged from a copy without `cases.json`, so it cannot look the answers up. **The kit cannot see whether a program has learned
+its cases by heart.** Ten inputs in a list, each with its code, pass the check. Whoever reviews the change has to read the program: the critic
+of the gate, and the person who approves it.
+
+A plugin of plain text has no program, so its cases cannot run and it does not pass the kit. It needs no kit: a change of Ring 2A goes through
+the gate without one ([PROMOTION.md](PROMOTION.md)).
+
+## Tests of the plugin
+
+`organ.json` names at least one test, and there are two kinds:
+
+- `["organ-sdk", "text-test", "text-test.json"]` looks at texts. The JSON file names the `files`, what they `must_contain` and what they
+  `must_not_contain`.
+- `["node", "my-test.mjs"]` is a program of the plugin. `process_exec` has to name it. It passes when it ends with 0.
+
+Each test must also be able to fail. The kit runs a text test beside empty texts, and any other test beside empty programs. A test that
+still passes there tests nothing, and it is named (`own_tests_not_trivial`).
+
+## The check
+
+```sh
+node packages/organ-sdk/src/cli.ts check <folder> [--out <file>]
+```
+
+It starts a kernel of its own in a temporary folder and stops it again. Your home, your rules and your keychain are not touched, and your
+folder is only read. `HARNESS_KERNEL_BIN` names another kernel. The report is JSON. The exit code is 0 when everything has passed, 1 when
+something has not, and 2 when the check could not run.
+
+| Check | What has to be true |
+| --- | --- |
+| `manifest`, `content_scan` | The folder can be read, and no secret is in it |
+| `ring_allowed`, `ring_kernel` | The kind has this ring, and the kernel says the same of the content |
+| `prompt_cost` | The texts cost no more than `prompt_cost_tokens` says, and at most 2000 tokens |
+| `package`, `restore_bytes` | It can be packed, and comes back byte for byte |
+| `cases_file`, `cases_run`, `negative_minimum`, `negative_battery`, `positive_accepted` | The cases, as above |
+| `own_tests`, `own_tests_not_trivial` | The tests, as above |
+| `host_errors_stay`, `host_hang_stopped`, `host_flood_bounded` | On this computer a program that fails, hangs or writes too much is held |
+
+The prompt cost counts every text but `organ.json`, `checksums.json` and `cases.json`, and no program. It is the upper bound of the kernel, so it is
+more than a model will see.
+
+This report is for you. Nobody can hand it in. When the harness has proposed a part, the kernel starts the same check itself, on the version
+in its own store, and keeps the receipt that the gate reads (`promotion.check_part`). So the kit is Ring 0, like everything that it loads
+(`@harness/protocol` and zod): no run of the harness writes it, and it takes no other package.
+
+## A plugin of a stranger
+
+`admitStranger(folder, { pin, origin, license })` takes one in:
+
+1. The folder is scanned, like every plugin.
+2. The `pin` is a digest of everything that the plugin says and holds, its rights and tests included. When it is another one, the plugin is
+   refused (`ERR_DIGEST`). A packed plugin has it in `checksums.json`, as `plugin_sha256`, and `loadSource(folder).pin` gives it for a folder.
+3. An imported plugin has to come with its license (`ERR_LICENSE`).
+4. It has no right yet. A clean scan approves nothing.
+
+`approveRights` gives the rights that the owner names, and only ones that the plugin declares. `renew` takes a new version, with a new pin. When
+it asks for another right, another scope or another ring, the owner has to approve it again (`ERR_RIGHT_CHANGED`). A plugin with another ID,
+owner or kind is no new version (`ERR_OTHER_PLUGIN`).
+
+Nothing here needs an account or a server. The SDK opens no connection.
+
+## A plugin that nobody uses
+
+The harness keeps an account of 30 days for each plugin: the runs that used it and how they ended, the runs that had it at hand, its time, its
+tokens in every prompt, and what it costs. From these numbers and fixed rules follows whether it stays. The rules stand in
+`python/harness_evolve/homeostasis/rules.py`, and `docs/guides/CLI.md` ("Plugins that nobody needs") tells what the owner sees and does. What
+that means for you who write one:
+
+- Say honestly in `organ.json` what it is for. Two plugins of one kind that say nearly the same are shown to the owner together.
+- What a plugin says about itself gives it no advantage. Only the kernel's ring says whether it runs code, and only its granted right
+  (`secret_use`) that it may use a secret. The tokens that `organ.json` states for the prompt count until a run has measured them.
+- A new version has 30 days again, like a new plugin.
+- When it is archived, all versions, modes and rights stay, and `plugins restore` brings them back byte for byte.
+
+## What does not work yet
+
+| What | Today | Card |
+| --- | --- | --- |
+| The program of a plugin in a conversation | The kernel runs it for a run that asks (see above). No model is offered the tools of a plugin yet | M5.2 |
+| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
+| Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
+| The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
+| Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
+| Plugins of strangers from a command, and bundles | Only the functions above | M8.6 |
+| A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
+| The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |

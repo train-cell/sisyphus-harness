@@ -1,6 +1,7 @@
 //! Economics of a candidate: what its trial costs, what it is expected to save and what it has saved over 30 days, in dollars, in tokens
-//! and in minutes of a person. The three stand side by side: they are never added and never converted. Promotion needs either an exempt
-//! reason (safety or correctness) or measured savings that are more than the cost (plan §10.5, H10 "Rank").
+//! and in minutes of a person. The three stand side by side: they are never added and never converted. A change on which nobody decides
+//! needs either an exempt reason (safety or correctness) or an expected saving that is more than the cost (plan §10.5, H10 "Rank"). What it
+//! has really saved is measured later, and stands beside it.
 
 use crate::codec::{check_contract, to_json};
 use crate::error::{LedgerError, Result};
@@ -28,16 +29,29 @@ pub struct Economics {
 }
 
 impl Economics {
-    /// Whether the measured saving is more than the cost. Money decides when some was spent. Tokens decide when the price is not known or
-    /// nothing was paid, as with a model on this computer.
+    /// Whether the saving that is expected is more than the cost (plan §10.5). Money decides when some was spent. Tokens decide when the
+    /// price is not known or nothing was paid, as with a model on this computer.
+    #[must_use]
+    pub fn expects_to_pay(&self) -> bool {
+        self.pays(
+            self.expected_saving_30d_usd,
+            self.expected_saving_30d_tokens,
+        )
+    }
+
+    /// Whether the saving that was measured is more than the cost.
     #[must_use]
     pub fn has_paid_back(&self) -> bool {
+        self.pays(
+            self.measured_saving_30d_usd,
+            self.measured_saving_30d_tokens,
+        )
+    }
+
+    fn pays(&self, saving_usd: Option<f64>, saving_tokens: Option<i64>) -> bool {
         match self.trial_cost_usd {
-            Some(cost) if cost > 0.0 => self
-                .measured_saving_30d_usd
-                .is_some_and(|saving| saving > cost),
-            _ => self
-                .measured_saving_30d_tokens
+            Some(cost) if cost > 0.0 => saving_usd.is_some_and(|saving| saving > cost),
+            _ => saving_tokens
                 .zip(self.trial_cost_tokens)
                 .is_some_and(|(saving, cost)| saving > cost),
         }

@@ -2,9 +2,10 @@
 import { mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { commandText } from "@harness/protocol";
 import { afterEach, describe, expect, it } from "vitest";
 import { fitsTool, patternProblem } from "../src/pattern.ts";
-import { commandText, MAX_COMMAND_BYTES, quoted, systemNode, wordsOf } from "../src/program.ts";
+import { systemNode, wordsOf } from "../src/program.ts";
 import { MAX_SCRIPT_BYTES, readHook } from "../src/source.ts";
 import { newFolder, removeFolders, SCRIPT, writeHook } from "./support/folder.ts";
 
@@ -166,20 +167,18 @@ describe("the text for the kernel", () => {
     // Without its quoted words nothing is left that a shell could read as an order.
     const bare = text.replaceAll(/'[^']*'(?:\\''[^']*')*/g, "Q");
     expect(bare).toBe("printf %s Q | Q Q Q Q Q Q Q Q");
-    expect(quoted("")).toBe("''");
-  });
-
-  it("is refused when the kernel would not read all of it", () => {
-    const words = ["/usr/bin/true"];
-    const room = MAX_COMMAND_BYTES - commandText(words, "").length;
-    expect(Buffer.byteLength(commandText(words, "a".repeat(room)))).toBe(MAX_COMMAND_BYTES);
-    expect(() => commandText(words, "a".repeat(room + 1))).toThrow("1 bytes longer");
-    expect(() => commandText(words, "ω".repeat(room / 2 + 1))).toThrow("smaller steps");
   });
 
   it("starts the node that runs us, by a name in a folder of the system", () => {
     expect(systemNode()).toMatch(/^\/(?:usr|opt)\//);
-    expect(() => systemNode("/Users/example/.nvm/node")).toThrow("the sandbox starts no program");
+    expect(() => systemNode("/Users/example/.nvm/node")).toThrow(
+      expect.objectContaining({
+        name: "HookError",
+        code: "ERR_HOOK_PROGRAM",
+        message:
+          "/Users/example/.nvm/node lies where the sandbox starts no program, so no script can be a hook",
+      }),
+    );
   });
 });
 

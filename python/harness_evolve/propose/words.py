@@ -39,6 +39,7 @@ REASONS: Final[dict[str, Say]] = {
         "The rules have no more changes for this cause. {more}",
         "Δεν υπάρχει άλλη έτοιμη αλλαγή για αυτή την αιτία. {more}",
     ),
+    "nothing_found": ("{more}", "{more}"),
     "waits": ("{more}", "{more}"),
     "queued": (
         "The whole comparison does not fit into the budget now, so nothing was begun: {more}",
@@ -103,6 +104,8 @@ RISK: Final[Say] = (
 
 # A person said it once, and once is enough for them.
 LESSON: Final = "lesson"
+# Nobody knows yet how something of the program does with a model.
+UNMEASURED: Final = "unmeasured"
 BY_HAND: Final[Say] = (
     "{name} was changed by hand, so it is left alone",
     "το {name} άλλαξε με το χέρι, οπότε μένει όπως είναι",
@@ -119,7 +122,25 @@ _TAUGHT: Final[Say] = (
 )
 
 
+BEGAN_AS_REPORT: Final[Say] = (
+    "This search began with --report-only, so nothing was set aside for the comparison of the "
+    "gate, and nothing is proposed.",
+    "Αυτή η αναζήτηση ξεκίνησε με --report-only, οπότε δεν κρατήθηκε τίποτα για τη σύγκριση του "
+    "ελέγχου και δεν προτείνεται τίποτα.",
+)
+CHEAPER: Final[Say] = (
+    "solved as before, with fewer tokens",
+    "λύνεται όπως πριν, με λιγότερα tokens",
+)
+_SWITCHES: Final[Say] = (
+    "Nobody had measured which switches of the program help this model",
+    "Κανείς δεν είχε μετρήσει ποιοι διακόπτες του προγράμματος βοηθούν αυτό το μοντέλο",
+)
+
+
 def weakness(case: Case) -> str:
+    if case.cause == UNMEASURED:
+        return say(_SWITCHES, case.language)
     if case.cause == LESSON:
         return say(_TAUGHT, case.language)
     cause = say(_CAUSES[case.cause], case.language)

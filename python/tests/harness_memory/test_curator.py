@@ -4,6 +4,7 @@ brought back. The clock of these tests is moved by the test."""
 from __future__ import annotations
 
 import json
+from collections.abc import Iterator
 from datetime import UTC, datetime, timedelta
 from functools import partial
 from pathlib import Path
@@ -14,24 +15,21 @@ from harness_memory.curator import Catalog, Curator, Review, Sources
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault.index import Json
 from harness_protocol.client import KernelError
-from tests.harness_memory.memory_support import Lab
+from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_memory.skill_support import made_skill, promoted, words_in
 
 START = datetime.now(UTC).replace(microsecond=0)
 DAY = timedelta(days=1)
 
 
-# stands in: the one answer that the owner has turned automatic changes on. The real switch needs a
-# sealed Ring 0, which only a person can make. Everything else goes to the real kernel.
-class Switched:
-    def __init__(self, lab: Lab) -> None:
-        self._system = lab.system
+@pytest.fixture
+def lab() -> Iterator[Lab]:
+    """The owner of this kernel can turn automatic changes on."""
+    yield from a_lab(sealed=True)
 
-    def call(self, method: str, params: Json | None = None, *, deadline_ms: int = 30_000) -> Any:
-        answer = self._system.call(method, params, deadline_ms=deadline_ms)
-        if method == "guards.killswitch_status":
-            answer["autopromote"]["may_promote"] = True
-        return answer
+
+def _use(skill: str, tokens: int) -> Json:
+    return {"part_id": skill, "tokens": tokens}
 
 
 class Bench:
@@ -39,9 +37,9 @@ class Bench:
 
     def __init__(self, lab: Lab, defaults: Path, *, is_on: bool = True) -> None:
         self.lab = lab
-        self.system = Switched(lab) if is_on else lab.system
-        self.sources = Sources(lab.home, defaults, self.system)
-        self.curator = Curator(self.sources, self.system, lab.owner)
+        lab.automatic(is_on)
+        self.sources = Sources(lab.home, defaults, lab.system)
+        self.curator = Curator(self.sources, lab.system, lab.owner)
 
     def after(self, days: float) -> Review:
         return self.curator.review(START + days * DAY)
@@ -53,7 +51,7 @@ class Bench:
         return Catalog(self.sources.read(), self.curator.accounts(), self.curator.put_away())
 
     def used(self, *skills: str, origin: str = "user", **more: Any) -> None:
-        organs: Json = {"used": {skill: 100 for skill in skills}, **more}
+        organs: Json = {"used": [_use(skill, 100) for skill in skills], **more}
         self.happened("task_done", organs, origin)
 
     def happened(self, kind: str, organs: Json, origin: str = "user") -> None:
@@ -87,7 +85,7 @@ def test_the_account_has_use_errors_and_cost_of_real_work_only(lab: Lab, tmp_pat
     made_skill(tmp_path, "two", "Writes invoices.", "Read the numbers.")
     bench = Bench(lab, tmp_path)
     bench.used("skill.one", "skill.two")
-    bench.happened("task_fail", {"used": {"skill.one": 301}})
+    bench.happened("task_fail", {"used": [_use("skill.one", 301)]})
     bench.happened("user_correction", {"wrong": ["skill.one"], "missed": ["skill.two"]})
     for origin in ("eval_run", "evolve_trial", "growth_trial", "curator_job", "replay", "test"):
         bench.used("skill.one", origin=origin)
@@ -212,7 +210,7 @@ def test_what_is_pinned_is_left_alone(lab: Lab, tmp_path: Path) -> None:
         bench.curator.archive("skill.two", START)
     assert caught.value.code == "ERR_SKILL_PINNED"
     with pytest.raises(KernelError) as by_kernel:
-        lab.system.call("store.archive_organ", {"artifact_id": "skill.two"})
+        lab.owner.call("store.archive_organ", {"artifact_id": "skill.two"})
     assert by_kernel.value.code == "ERR_CONTRACT_RULE"
     bench.curator.pin("skill.one", False, START)
     assert steps(bench.after(400)) == [("skill.one", "active", "stale")]
@@ -336,7 +334,7 @@ def test_a_skill_of_the_store_comes_back_with_every_byte(lab: Lab, tmp_path: Pat
     before = everything_in(live.parent)
     bench.curator.archive("skill.one", START + 15 * DAY)
     assert not live.exists()
-    assert bench.curator.put_away() == ["skill.one"]
+    assert bench.curator.put_away() == {"skill.one": "archived"}
     with pytest.raises(MemoryFailure) as caught:
         bench.catalog().find("skill.one")
     assert caught.value.code == "ERR_SKILL_AWAY"
@@ -404,7 +402,7 @@ def test_only_a_person_pins_and_puts_away_and_a_wrong_name_changes_nothing(
 ) -> None:
     made_skill(tmp_path, "one")
     bench = Bench(lab, tmp_path)
-    alone = Curator(bench.sources, bench.system)
+    alone = Curator(bench.sources, lab.system)
     for alone_act in (partial(alone.pin, pinned=True), alone.archive, alone.restore):
         with pytest.raises(MemoryFailure) as caught:
             alone_act("skill.one", now=START)
@@ -430,6 +428,25 @@ def test_the_store_is_believed_when_the_account_is_behind(lab: Lab, tmp_path: Pa
     assert bench.catalog().find("one").id == "skill.one"
     assert bench.after(40).accounts[0].state == "active"
     assert bench.state("skill.one") == "active"
+
+
+def test_what_the_owner_turned_off_is_off_until_the_owner_turns_it_on(
+    lab: Lab, tmp_path: Path
+) -> None:
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    assert steps(bench.after(1)) == [("skill.one", "active", "disabled")]
+    assert steps(bench.after(1)) == []
+    assert bench.catalog().skills == []
+    assert bench.curator.restore("skill.one", START + DAY)["state"] == "active"
+    assert bench.catalog().find("one").id == "skill.one"
+    # The same at the store itself.
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    bench.after(2)
+    lab.owner.call("store.enable_organ", {"artifact_id": "skill.one"})
+    assert bench.after(3).accounts[0].state == "active"
 
 
 # Nearly the same

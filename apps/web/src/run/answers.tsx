@@ -3,8 +3,8 @@
  * takes a yes only when it could be read before. A press that came too early counts for nothing, and the page says so.
  */
 import { type ReactNode, useEffect, useId, useRef, useState } from "react";
-import { Button } from "./parts.tsx";
-import { useWords } from "./words/index.ts";
+import { Button } from "../ui/parts.tsx";
+import { useWords } from "../words/index.ts";
 
 /** So long everything that can be allowed stands still on the screen before a press counts. */
 const QUIET_MS = 1_000;
