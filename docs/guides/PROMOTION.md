@@ -203,7 +203,8 @@ it), or that has a file which is no text, waits until its time is over. Then it 
 | 1: the code of the harness | the owner merges it. The same checks | 2 |
 | 0: the judge, the kernel, the policies | is never changed this way | |
 
-The checks of a part come with the parts that grow (M5.1). Until then changes of Ring 2B and Ring 1 stay undecided.
+The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
+checks yet, so a change of it stays undecided until the growth of host code is built (M5.3).
 
 A lesson that you have taught with a correction is not compared, as long as it is a line for the model in its own project. It has one
 example, and one example proves nothing. You read its lines and decide. When a lesson becomes a part of a skill it goes the whole way of

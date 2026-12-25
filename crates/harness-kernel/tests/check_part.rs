@@ -19,10 +19,14 @@ use std::time::{Duration, Instant};
 const METHOD: &str = "promotion.check_part";
 /// A check starts a kernel and some thirty programs, and other tests run beside it.
 const LONG: Duration = Duration::from_secs(600);
-const TEMPLATE: [(&str, &str); 5] = [
+const TEMPLATE: [(&str, &str); 7] = [
     (
         "README.md",
         include_str!("../../../templates/organs/skill_hook_template/README.md"),
+    ),
+    (
+        "SKILL.md",
+        include_str!("../../../templates/organs/skill_hook_template/SKILL.md"),
     ),
     (
         "cases.json",
@@ -31,6 +35,10 @@ const TEMPLATE: [(&str, &str); 5] = [
     (
         "entry.mjs",
         include_str!("../../../templates/organs/skill_hook_template/entry.mjs"),
+    ),
+    (
+        "hook.json",
+        include_str!("../../../templates/organs/skill_hook_template/hook.json"),
     ),
     (
         "organ.json",
@@ -45,7 +53,7 @@ const TEMPLATE: [(&str, &str); 5] = [
 /// Proposes a new part of these files, and gives the digest of its version.
 fn proposed(lab: &mut Lab, id: &str, ring: &str, files: &[(&str, &str)]) -> String {
     lab.pass(DAY_MS + 1_000);
-    let manifest = written(&lab.home, id, "skill", ring, files);
+    let manifest = written(&lab.home, id, "hook", ring, files);
     let digest = manifest["sha256"].as_str().unwrap().to_owned();
     let staged = json!({"candidate": id, "manifest": manifest});
     ok(&mut lab.system, "store.stage_candidate", staged);
@@ -158,10 +166,12 @@ fn the_kernel_checks_a_part_itself_and_keeps_the_receipt() {
 fn a_part_that_does_not_pass_has_a_receipt_that_says_why() {
     let mut lab = lab_with_kit();
     // It takes a text with hidden letters, which its own cases say that it refuses.
-    let blind = TEMPLATE[2]
-        .1
-        .replace("if (unseen !== null) throw refuse(unseen);", "");
-    assert_ne!(blind, TEMPLATE[2].1);
+    let (_, entry) = TEMPLATE
+        .into_iter()
+        .find(|(path, _)| *path == "entry.mjs")
+        .unwrap();
+    let blind = entry.replace("if (unseen !== null) throw refuse(unseen);", "");
+    assert_ne!(blind, entry);
     proposed(&mut lab, "blind", "ring_2b", &changed("entry.mjs", &blind));
     let receipt = ok(&mut lab.system, METHOD, of("blind"));
     assert_eq!(receipt["passed"], false, "{receipt}");

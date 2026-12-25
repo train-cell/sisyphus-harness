@@ -47,7 +47,6 @@ export {
   contentRing,
   DATA_EXTENSIONS,
   effectiveRing,
-  HOOK_FILE,
   HOST_EXTENSIONS,
   isText,
   type RingFile,
