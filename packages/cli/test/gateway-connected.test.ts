@@ -4,7 +4,8 @@
  * command does not connect shows here as nothing happening.
  */
 import { mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+import { VOICE_FLAGS } from "@harness/gateways";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -48,6 +49,18 @@ const from = (text: string) => ({
   received_at: "2026-12-25T07:00:00Z",
 });
 
+const voiceFrom = (media_ref: string) => ({
+  channel: "whatsapp",
+  account: ASSISTANT,
+  message_id: `WA-${Math.random().toString(36).slice(2)}`,
+  sender_id: OWNER_ID,
+  chat_id: OWNER_ID,
+  chat_kind: "private",
+  kind: "voice",
+  media_ref,
+  received_at: "2026-12-25T07:00:00Z",
+});
+
 describe("the ports of the channel, from the gateway command", () => {
   it("the owner's alert limits are read from the owner's file: a destination it names can be subscribed", async () => {
     // The owner's file of rules, in the folder of the plugin (mode 0600 in the real setup): one destination, for at most two days.
@@ -75,6 +88,57 @@ describe("the ports of the channel, from the gateway command", () => {
       await gateway.stop();
     } finally {
       await subscriber.close();
+    }
+  });
+});
+
+/** The stand-in of the speech program: it hears the words that the test gives it, as the owner's program would hear the note. */
+const SPEECH_STAND_IN = resolve(
+  import.meta.dirname,
+  "../../gateways/test/support/speech-stand-in.mjs",
+);
+
+describe("the voice of the owner, from the gateway command", () => {
+  it("a voice note of the owner is heard by the speech program, and the words it hears are answered", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    await shop.at.owner.call("flags.set", {
+      flag_id: VOICE_FLAGS.hear.flag_id,
+      model_id: "*",
+      value: { kind: "switch", value: true },
+      default_value: { kind: "switch", value: false },
+      proven_benefit: false,
+    });
+    const voice = await startFakeChannel();
+    try {
+      voice.media("note-1", new Uint8Array([1, 2, 3]));
+      const gateway = await startGatewayProcess(shop, {
+        APP_GATEWAY_MODE: "mock",
+        APP_WHATSAPP_MOCK_URL: voice.url,
+        // stands in: the speech program that the owner installs with its model (python/harness_voice). The stand-in hears the word that it is given.
+        APP_VOICE_PROGRAM: JSON.stringify({
+          command: [process.execPath, SPEECH_STAND_IN],
+          env: {
+            STAND_IN_MODE: "hear",
+            STAND_IN_TEXT: "tell me the time",
+            STAND_IN_LANGUAGE: "en",
+          },
+        }),
+        ...NUMBERS,
+      });
+      await gateway.first;
+      voice.push(voiceFrom("note-1"));
+      await expect
+        .poll(
+          () =>
+            voice.arrived().some((message) => message.text.includes("I heard: “tell me the time”")),
+          {
+            timeout: 60_000,
+          },
+        )
+        .toBe(true);
+      await gateway.stop();
+    } finally {
+      await voice.close();
     }
   });
 });

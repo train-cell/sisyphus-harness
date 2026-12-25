@@ -47,6 +47,8 @@ export interface FakeChannel {
   countOf(key: string): number;
   /** An inbound message from the channel, as the owner sends it. */
   push(message: Record<string, unknown>): number;
+  /** The bytes of a voice note, by its reference: what the channel's `/media` route gives back. */
+  media(ref: string, bytes: Uint8Array): void;
   /** The next inbound polls answer 503. */
   failNextPolls(count: number): void;
   /** The next inbound poll hands over what it has in reverse order. */
@@ -58,6 +60,7 @@ export interface FakeChannel {
 export async function startFakeChannel(): Promise<FakeChannel> {
   const arrivals: Delivery[] = [];
   const sounds: Sound[] = [];
+  const mediaByRef = new Map<string, Uint8Array>();
   let refusingSounds = false;
   const outcomes: SendOutcome[] = [];
   const late: Delivery[] = [];
@@ -124,6 +127,13 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       });
       return reply(response, 200, { result: "delivered" });
     }
+    if (request.method === "GET" && url.pathname === "/media") {
+      const bytes = mediaByRef.get(url.searchParams.get("ref") ?? "");
+      if (bytes === undefined) return reply(response, 404, { error: "no such media" });
+      response.writeHead(200, { "content-type": "application/octet-stream" });
+      response.end(Buffer.from(bytes));
+      return;
+    }
     if (request.method === "GET" && url.pathname === "/lookup") {
       const key = url.searchParams.get("key") ?? "";
       if (unknown) return reply(response, 200, { state: "unknown" });
@@ -178,6 +188,9 @@ export async function startFakeChannel(): Promise<FakeChannel> {
     },
     countOf(key) {
       return arrivals.filter((item) => item.key === key).length;
+    },
+    media(ref, bytes) {
+      mediaByRef.set(ref, bytes);
     },
     push(message) {
       seq += 1;

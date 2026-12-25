@@ -21,6 +21,7 @@ import {
   startWebhooks,
   startWhatsapp,
   type Trouble,
+  VoiceProgram,
   WHATSAPP_FLAG,
   type WhatsAppChannel,
 } from "@harness/gateways";
@@ -38,6 +39,7 @@ import { readHooks } from "../gateway/hooks-file.ts";
 import { keepKernel } from "../gateway/keep-kernel.ts";
 import { phoneTasks } from "../gateway/phone-task.ts";
 import { reviewPort } from "../gateway/review.ts";
+import { soundOf, speechSettingOf, voiceFlagsOf } from "../gateway/voice.ts";
 import type { Io } from "../io.ts";
 import { memoryProgram } from "../parts/skill.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
@@ -270,6 +272,13 @@ async function connectWhatsapp(
   } catch (error) {
     throw new NotAvailable(messageOf(error));
   }
+  // The speech program hears the notes; its switches and the sound of a note come from the owner and from the transport.
+  const speech = speechSettingOf(io.env, appHome);
+  const voice = {
+    program: new VoiceProgram({ command: speech.command, env: speech.env }),
+    flags: await voiceFlagsOf(system),
+    fetchSound: (mediaRef: string) => soundOf(url, mediaRef),
+  };
   return startWhatsapp({
     kernel: system,
     appHome,
@@ -298,6 +307,7 @@ async function connectWhatsapp(
       }),
     ),
     review: reviewPort(system, appHome),
+    voice,
     ...(task.memory === null ? {} : { memory: memoryPortOf(task.memory) }),
     projects: async () => [{ project_id: project.project_id, name: basename(task.root) }],
     note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
