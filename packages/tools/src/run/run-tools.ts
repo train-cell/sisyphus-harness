@@ -107,7 +107,7 @@ export class RunTools implements ToolHost, ToolGate {
       throw new ToolError("ERR_TOOL_HOST", `${name} is no tool of this run`, "none");
     }
     const tool = this.#callers.get(name) ?? this.shelf.find(name);
-    const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal);
+    const prepared = await this.#pipeline.prepare(tool, call.values, "model", signal, call.callId);
     this.#waiting.set(call.values, prepared);
     const { summary, effects } = prepared.action;
     return { summary: oneLine(summary, MAX_SUMMARY), effects };

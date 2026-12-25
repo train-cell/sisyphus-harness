@@ -243,6 +243,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     modelId: model.info.id,
     providerId: model.provider.id,
     flags: rows,
+    // A hook of a call hangs below the call's span, and a hook of a turn below its turn. Before the first request there is no turn.
+    parentOf: (turn, callId) => (turn < 1 ? null : trace.idOf(turn, callId)),
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
