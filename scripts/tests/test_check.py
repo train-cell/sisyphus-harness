@@ -511,6 +511,15 @@ def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Co
     assert program.stat().st_ino == before
 
 
+def test_a_program_that_does_not_build_fails_the_step(rust_project: steps.Context) -> None:
+    """`cargo check` looks at the product alone, so here only the build itself can say it."""
+    test = rust_project.root / "crates" / "prog" / "tests" / "runs.rs"
+    test.write_text("#[test]\nfn runs() {\n    gone();\n}\n", encoding="utf-8")
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "do not build" in outcome.note
+
+
 def test_programs_that_are_built_somewhere_else_are_no_new_programs(
     rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch
 ) -> None:
