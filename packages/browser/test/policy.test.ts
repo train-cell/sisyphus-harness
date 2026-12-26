@@ -21,6 +21,7 @@ describe("refusals of the address policy", () => {
     ["http://[fc00::1]/", "private"],
     ["http://printer.local/", "private"],
     ["http://someone@example.com/", "credentials"],
+    ["http://:pw@example.com/", "credentials"],
     ["file:///etc/hosts", "scheme"],
     ["data:text/html,<p>x</p>", "scheme"],
     ["javascript:alert(1)", "scheme"],
