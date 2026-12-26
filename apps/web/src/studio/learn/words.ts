@@ -1,0 +1,115 @@
+/**
+ * The words of the pages of "Learn", a block for each page. What a change is called, its states, its checks and its reasons are not here:
+ * they come from the terminal (`change-words.ts`), so nothing has two names.
+ */
+import { wordsOf } from "../../words/index.ts";
+
+export const useLearnWords = wordsOf(
+  {
+    /** The head that the pages share (`head.tsx`). */
+    ways: "Pages about learning",
+    notBuilt: {
+      title: "This page is not built yet",
+      nowhere: "Nothing in the terminal shows this today either.",
+      inTerminal: "Until then the terminal shows it:",
+    },
+
+    /** A change in one line (`change-line.tsx`). */
+    line: {
+      size: (files: number, added: string, removed: string) =>
+        `${files === 1 ? "1 file" : `${files} files`}: ${added} lines come, ${removed} go`,
+      noSize: "size not known",
+      by: (who: string) => `written by ${who}`,
+      byLesson: "from a correction of yours",
+      byNobody: "no model wrote it",
+      noTime: "nobody can read any more when it was made",
+    },
+    list: {
+      more: "Show older ones",
+      damaged: "The record of this one is damaged. It goes no further.",
+    },
+
+    /** /learn */
+    changes: {},
+
+    /** /learn/approve */
+    approve: {},
+
+    /** /learn/change */
+    change: {
+      about: "What a change does, and what the tests say with it and without it.",
+      choose: "Choose a change",
+      chooseAbout: "The newest one stands first, also when it was refused or is not decided.",
+      none: "There is no change to look at",
+      noneAbout:
+        "The harness looks for improvements of itself only when you switch that on. What it finds stands here.",
+    },
+
+    /** /learn/refused */
+    refused: {},
+
+    /** /learn/gaps */
+    gaps: {},
+
+    /** /learn/ideas */
+    ideas: {},
+
+    /** /learn/money */
+    money: {},
+
+    /** /learn/parts */
+    parts: {},
+
+    /** /learn/safety */
+    safety: {},
+  },
+  {
+    ways: "Σελίδες για τη μάθηση",
+    notBuilt: {
+      title: "Αυτή η σελίδα δεν έχει φτιαχτεί ακόμη",
+      nowhere: "Σήμερα δεν το δείχνει ούτε το τερματικό.",
+      inTerminal: "Μέχρι τότε το δείχνει το τερματικό:",
+    },
+
+    line: {
+      size: (files, added, removed) =>
+        `${files === 1 ? "1 αρχείο" : `${files} αρχεία`}: μπαίνουν ${added} γραμμές, φεύγουν ${removed}`,
+      noSize: "άγνωστο μέγεθος",
+      by: (who) => `την έγραψε το ${who}`,
+      byLesson: "από δική σου διόρθωση",
+      byNobody: "δεν την έγραψε μοντέλο",
+      noTime: "δεν διαβάζεται πια πότε έγινε",
+    },
+    list: {
+      more: "Δείξε παλιότερες",
+      damaged: "Η καταγραφή αυτής της αλλαγής είναι χαλασμένη. Δεν προχωρά.",
+    },
+
+    changes: {},
+
+    approve: {},
+
+    change: {
+      about: "Τι κάνει μια αλλαγή, και τι λένε οι δοκιμές με αυτήν και χωρίς αυτήν.",
+      choose: "Διάλεξε μια αλλαγή",
+      chooseAbout: "Πρώτη στέκει η πιο νέα, ακόμη και αν απορρίφθηκε ή δεν έχει κριθεί.",
+      none: "Δεν υπάρχει αλλαγή για να δεις",
+      noneAbout:
+        "Το harness ψάχνει βελτιώσεις για τον εαυτό του μόνο όταν το ανοίξεις. Ό,τι βρει στέκει εδώ.",
+    },
+
+    refused: {},
+
+    gaps: {},
+
+    ideas: {},
+
+    money: {},
+
+    parts: {},
+
+    safety: {},
+  },
+);
+
+export type LearnWords = ReturnType<typeof useLearnWords>;

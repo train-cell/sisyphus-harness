@@ -14,7 +14,7 @@ export type Area = (typeof AREAS)[number];
 export type Named = Readonly<Record<Language, string>>;
 
 export interface PageProps {
-  /** What stands in the address after the page: `/learn/changes/ID` gives the page `/learn/changes` the word `ID`. */
+  /** What stands in the address after the page: `/learn/change/ID` gives the page `/learn/change` the word `ID`. */
   readonly rest: readonly string[];
 }
 

@@ -40,8 +40,14 @@ type ListPage<Item> = {
   readonly projects?: Readonly<Record<string, string>>;
 } & Partial<Record<"items" | "runs", readonly Item[]>>;
 
-/** A list that comes in pages. `more` reads the next one, and `isMore` says whether there is one. */
-export function useList<Item>(path: string | null, rows: "items" | "runs" = "items") {
+/**
+ * A list that comes in pages. `more` reads the next one, and `isMore` says whether there is one. `Beside` is what an answer has next to its
+ * rows, for whoever needs that as well: `pages` are the answers as they came.
+ */
+export function useList<Item, Beside = object>(
+  path: string | null,
+  rows: "items" | "runs" = "items",
+) {
   const found = useInfiniteQuery({
     queryKey: [READ, path, "pages"],
     initialPageParam: null as string | null,
@@ -49,7 +55,7 @@ export function useList<Item>(path: string | null, rows: "items" | "runs" = "ite
       const cursor = pageParam === null ? "" : `cursor=${encodeURIComponent(pageParam)}`;
       const address = path ?? "";
       const joint = cursor === "" ? "" : address.includes("?") ? "&" : "?";
-      return get<ListPage<Item>>(`${address}${joint}${cursor}`, { signal });
+      return get<ListPage<Item> & Beside>(`${address}${joint}${cursor}`, { signal });
     },
     getNextPageParam: (last) => last.next_cursor ?? null,
     enabled: path !== null,
@@ -58,6 +64,7 @@ export function useList<Item>(path: string | null, rows: "items" | "runs" = "ite
   useOver(found.error);
   return {
     data: found.data?.pages.flatMap((page) => page[rows] ?? []),
+    pages: found.data?.pages,
     projects: Object.assign(
       {},
       ...(found.data?.pages ?? []).map(({ projects }) => projects),
