@@ -1067,10 +1067,11 @@ export const TABLE: readonly Entry[] = [
     via: ["store.last_good", "store.restore_good"],
   }),
   row("GET", "/api/v1/evolve/candidates/:id/change", "evolution", "session", {
+    query: ["lines"],
     scope: "person",
     inPlan: false,
     answer:
-      "The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out; a file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT)",
+      "The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out. With lines=false the same files and numbers come without any line, for a list of many changes. A file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT)",
     needs: ["site"],
     via: ["promotion.rollout", "promotion.candidates", "store.get_manifest"],
   }),

@@ -225,7 +225,8 @@ export function evolveRoutes(app: App, server: Server): void {
   // a file that is not what the manifest says is refused, and the answer says so.
   route(app, server, "GET", "/api/v1/evolve/candidates/:id/change", async (c) => {
     const candidate_id = idOf(idIn(c));
-    const found = await of(server, "linesOfChange")(candidate_id);
+    const onlyNumbers = oneOf(c, "lines", ["true", "false"]) === "false";
+    const found = await of(server, "linesOfChange")(candidate_id, onlyNumbers);
     if (found === null) throw new ApiError(404, "ERR_NOT_FOUND", "there is no such change");
     if (found.kind === "damaged") throw new ApiError(409, "ERR_LEARN_DRIFT", found.reason);
     return answer(c, { candidate_id, files: found.files });

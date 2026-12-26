@@ -117,6 +117,15 @@ export const fileOf = (file: FileChange): SiteChangeFile => ({
   missing: file.missing ?? 0,
 });
 
+/** A file of a change for a list: its numbers, and every line of it left out. */
+const withoutLines = (file: SiteChangeFile): SiteChangeFile => ({
+  ...file,
+  lines: [],
+  missing: file.missing + file.lines.length,
+});
+/** So many changes are remembered. A list shows a few dozen, and the oldest one is forgotten first. */
+const MOST_COUNTED = 1_000;
+
 export function setupSiteOf(given: {
   readonly appHome: string;
   readonly env: Env;
@@ -128,6 +137,8 @@ export function setupSiteOf(given: {
 }): SetupSite {
   const { appHome, env, root, program, oneAtATime } = given;
   const withKernel = kernelFor(env);
+  /** The versions of a change are what their digests say, for good, so its numbers are counted once. */
+  const counted = new Map<string, readonly SiteChangeFile[]>();
   const serversInTurn = (change: () => Promise<void>): Promise<void> =>
     oneAtATime(() => withKernel((kernel) => inTurn(kernel, OWN_SERVERS, change)));
   return {
@@ -154,8 +165,10 @@ export function setupSiteOf(given: {
         throw error;
       }
     },
-    linesOfChange: (candidate_id) =>
-      withKernel(async (door): Promise<SiteChangeLines | null> => {
+    linesOfChange: async (candidate_id, onlyNumbers = false) => {
+      const known = onlyNumbers ? counted.get(candidate_id) : undefined;
+      if (known !== undefined) return { kind: "answered", files: known };
+      const found = await withKernel(async (door): Promise<SiteChangeLines | null> => {
         // The program's side reads the candidates and the store, as the terminal does.
         const system = await door.system();
         const proposal = await proposalOf(system, candidate_id);
@@ -173,7 +186,14 @@ export function setupSiteOf(given: {
             };
           throw error;
         }
-      }),
+      });
+      if (!onlyNumbers || found?.kind !== "answered") return found;
+      const files = found.files.map(withoutLines);
+      counted.set(candidate_id, files);
+      const [oldest] = counted.keys();
+      if (counted.size > MOST_COUNTED && oldest !== undefined) counted.delete(oldest);
+      return { kind: "answered", files };
+    },
     skills: () =>
       asked(program, async (client) =>
         skillsOf(await client.ask("skills", { project_root: root ?? "" })),

@@ -43,8 +43,8 @@ export function ChangeState({ status }: { status: string }) {
   );
 }
 
-/** The lines of a change, file by file (`GET /evolve/candidates/ID/change`), as far as the size needs them. */
-interface Lines {
+/** The numbers of a change, file by file (`GET /evolve/candidates/ID/change?lines=false`). A list never asks for the lines themselves. */
+interface Numbers {
   readonly files: readonly { readonly added: number; readonly removed: number }[];
 }
 export const linesPath = (id: string): string =>
@@ -64,7 +64,7 @@ export function useAuthors(): (one: AnyChange) => string {
 function Size({ id }: { id: string }) {
   const words = useLearnWords();
   const format = useFormat();
-  const { data, error } = useRead<Lines>(linesPath(id));
+  const { data, error } = useRead<Numbers>(`${linesPath(id)}?lines=false`);
   if (data === undefined) return error === null ? null : words.line.noSize;
   const sum = (side: "added" | "removed") =>
     format.number(data.files.reduce((all, file) => all + file[side], 0));

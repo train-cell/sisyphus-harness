@@ -17,7 +17,7 @@ export const useLearnWords = wordsOf(
     /** A change in one line (`change-line.tsx`). */
     line: {
       size: (files: number, added: string, removed: string) =>
-        `${files === 1 ? "1 file" : `${files} files`}: ${added} lines come, ${removed} go`,
+        `${files === 1 ? "1 file" : `${files} files`}, lines: +${added} −${removed}`,
       noSize: "size not known",
       by: (who: string) => `written by ${who}`,
       byLesson: "from a correction of yours",
@@ -73,7 +73,7 @@ export const useLearnWords = wordsOf(
 
     line: {
       size: (files, added, removed) =>
-        `${files === 1 ? "1 αρχείο" : `${files} αρχεία`}: μπαίνουν ${added} γραμμές, φεύγουν ${removed}`,
+        `${files === 1 ? "1 αρχείο" : `${files} αρχεία`}, γραμμές: +${added} −${removed}`,
       noSize: "άγνωστο μέγεθος",
       by: (who) => `την έγραψε το ${who}`,
       byLesson: "από δική σου διόρθωση",

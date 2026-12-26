@@ -420,9 +420,13 @@ export interface Site {
   /**
    * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
    * many lines are left out. Reading only. `null`: the kernel has no such candidate. `damaged`: a file of the store is not what its
-   * manifest says, so no line of it is shown.
+   * manifest says, so no line of it is shown. With `onlyNumbers` the same files come without their lines, for a list of many changes: a
+   * version never changes, so its numbers are counted once.
    */
-  readonly linesOfChange?: (candidate_id: string) => Promise<SiteChangeLines | null>;
+  readonly linesOfChange?: (
+    candidate_id: string,
+    onlyNumbers?: boolean,
+  ) => Promise<SiteChangeLines | null>;
   /** The edits of a person in the files of one part, in both versions. Reading only. */
   readonly editsOfPart?: (artifact_id: string) => Promise<SitePartEdits>;
   /** The level of every model that is set up. The servers of this computer are asked for the version of their models, and nobody else is. */
