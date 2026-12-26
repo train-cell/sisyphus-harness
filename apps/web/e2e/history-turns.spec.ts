@@ -209,3 +209,16 @@ test.describe("the change from the turn before", () => {
     await expect(main.locator("li").filter({ hasText: /: .*tokens$/ }).first()).toBeVisible();
   });
 });
+
+test.describe("run again starts a real run", () => {
+  test("said yes, it starts one more run in the history, and the page says so", async ({ page }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    // The kernel is asked directly, as the setup of this file does: the runs before and after the yes.
+    const countRuns = async () => (await stage.shop.at.system.call("run.list", { limit: 200 })).runs.length;
+    const before = await countRuns();
+    await page.getByRole("main").getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ }).click();
+    await page.getByRole("dialog").getByRole("button", { name: /^Start the new run$|^Ξεκίνα τη νέα εκτέλεση$/ }).click();
+    await expect(page.getByText(/^The new run has begun|^Η νέα εκτέλεση ξεκίνησε/)).toBeVisible();
+    expect(await countRuns()).toBe(before + 1);
+  });
+});
