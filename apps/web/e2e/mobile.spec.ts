@@ -238,6 +238,41 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("a question that changes while the phone asks is not answered, and the phone says why", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Changing phone");
+    await lab.run("run-phone-change");
+    const question = await lab.question("run-phone-change", "touch phone-change.txt");
+    await expect(phone.getByText(question.summary)).toBeVisible({ timeout: 15_000 });
+
+    const sent: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST") sent.push(new URL(request.url()).pathname);
+    });
+    await phone.getByRole("button", { name: "Open details" }).click();
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    await expect(phone.getByText("Approve this? The run goes on with it.")).toBeVisible();
+    // The owner answers the same question in another window while the phone is asking.
+    const studio = await Signed.signIn(server);
+    await studio.change("POST", `/approvals/${question.approval_id}/deny`, {
+      command_id: "changing-question-owner",
+      expected_revision: question.decision_revision,
+      payload_sha256: question.payload_sha256,
+    });
+    // The next look of the phone brings the change: the confirmation goes away and the page says why.
+    await expect(phone.getByRole("button", { name: "Yes, approve" })).toHaveCount(0, {
+      timeout: 15_000,
+    });
+    await expect(
+      phone.getByRole("status").filter({ hasText: "changed or was answered somewhere else" }),
+    ).toBeVisible();
+    expect(sent.filter((path) => path.endsWith("/approve"))).toHaveLength(0);
+    await phone.close();
+  });
+
   test("the words of a model reach the phone with their hidden signs named, never as they look", async ({
     context,
   }) => {

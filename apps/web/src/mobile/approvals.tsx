@@ -4,7 +4,7 @@
  * out, so an answer is never given to a question that changed. The answer is sent once: while it is on its way no button works.
  */
 import type { Decided, OpenApprovals, Question } from "@harness/bff/wire";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { exposed } from "../ui/text.ts";
 import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { useLive } from "./context.ts";
@@ -21,6 +21,9 @@ interface Confirm {
   readonly decision: Decision;
   /** Made once for this one press, so a sent answer cannot be sent again as a new one. */
   readonly command: string;
+  /** The revision and the digest of the question as it was shown at the first press. The answer is about these, and no other. */
+  readonly revision: number;
+  readonly digest: string;
 }
 
 export function Approvals() {
@@ -37,6 +40,20 @@ export function Approvals() {
   const questions = data?.questions ?? [];
   const current = questions.find((one) => one.approval_id === open) ?? null;
 
+  // A question that changes while the person is asked to confirm takes the confirmation away, and the page says why.
+  useEffect(() => {
+    if (confirm === null || data === undefined) return;
+    const now = data.questions.find((one) => one.approval_id === confirm.id);
+    if (
+      now !== undefined &&
+      now.decision_revision === confirm.revision &&
+      now.payload_sha256 === confirm.digest
+    )
+      return;
+    setConfirm(null);
+    setNotice(words.answerChanged);
+  }, [data, confirm, words.answerChanged]);
+
   async function decide(sure: Confirm) {
     if (inFlight.current) return;
     inFlight.current = true;
@@ -46,13 +63,11 @@ export function Approvals() {
       // The question is read again first: what was shown must still be what is asked.
       const fresh = await call<OpenApprovals>("GET", "/approvals");
       const now = fresh.questions.find((one) => one.approval_id === sure.id);
-      const shown = questions.find((one) => one.approval_id === sure.id);
       if (
         now === undefined ||
-        shown === undefined ||
         now.status !== "pending" ||
-        now.decision_revision !== shown.decision_revision ||
-        now.payload_sha256 !== shown.payload_sha256
+        now.decision_revision !== sure.revision ||
+        now.payload_sha256 !== sure.digest
       ) {
         setNotice(words.answerChanged);
         setConfirm(null);
@@ -62,8 +77,8 @@ export function Approvals() {
       }
       await call<Decided>("POST", `/approvals/${encodeURIComponent(sure.id)}/${sure.decision}`, {
         command_id: sure.command,
-        expected_revision: now.decision_revision,
-        payload_sha256: now.payload_sha256,
+        expected_revision: sure.revision,
+        payload_sha256: sure.digest,
       });
       setNotice(words.answerSent);
       setOpen(null);
@@ -150,7 +165,13 @@ export function Approvals() {
             setOpen(null);
           }}
           onAsk={(decision) => {
-            setConfirm({ id: current.approval_id, decision, command: newCommand() });
+            setConfirm({
+              id: current.approval_id,
+              decision,
+              command: newCommand(),
+              revision: current.decision_revision,
+              digest: current.payload_sha256,
+            });
           }}
           onCancel={() => setConfirm(null)}
           onSure={() => {
