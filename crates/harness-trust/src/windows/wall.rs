@@ -154,9 +154,14 @@ fn place_of(path: &Path) -> Result<Place> {
         .and_then(Place::new)
 }
 
-/// Whether one of them holds this place.
+/// Whether one of them holds this place, or one that only looks like it. For what is closed.
 fn is_in(place: &Place, others: &[Place]) -> bool {
     others.iter().any(|other| other.holds(place))
+}
+
+/// Whether one of them holds exactly this place. For what is opened: nobody looks at the disk once more after it.
+fn is_surely_in(place: &Place, others: &[Place]) -> bool {
+    others.iter().any(|other| other.surely_holds(place))
 }
 
 impl Wall {
@@ -187,7 +192,7 @@ impl Wall {
         let (project, tools) = (all(&spec.project)?, all(&spec.tools)?);
         let results = spec.results.as_deref().map(there).transpose()?;
         let folder = there(&spec.folder)?;
-        if !is_in(&folder, &project) {
+        if !is_surely_in(&folder, &project) {
             return Err(refuse("the command must start in the project"));
         }
         if let Some(results) = &results
@@ -209,7 +214,7 @@ impl Wall {
         let read: Vec<&Place> = project
             .iter()
             .chain(&tools)
-            .filter(|place| !is_in(place, &of_system))
+            .filter(|place| !is_surely_in(place, &of_system))
             .collect();
         for place in read.iter().copied().chain(&results) {
             check_opened(place, machine, &of_system, &keys)?;
@@ -252,8 +257,8 @@ impl Wall {
         }
 
         let program = program_of(spec, disk)?;
-        let can_start = is_in(&program, &of_system)
-            || (read.iter().any(|place| place.holds(&program)) && !is_in(&program, &shut));
+        let can_start = is_surely_in(&program, &of_system)
+            || (read.iter().any(|place| place.surely_holds(&program)) && !is_in(&program, &shut));
         if !can_start {
             return Err(refuse(
                 "the program of the command does not lie in a place that it can read",
@@ -300,8 +305,8 @@ struct Keys {
     places: Vec<Place>,
     /// Where those of them lie that are there. A usual name can be a link to somewhere else.
     real: Vec<Place>,
-    /// Where Windows puts the programs that a person has installed for themself. It lies in a closed place.
-    programs: Place,
+    /// Where Windows puts the programs that a person has installed for themself, when it is there. It lies in a closed place.
+    programs: Option<Place>,
 }
 
 impl Keys {
@@ -315,12 +320,14 @@ impl Keys {
         Ok(Self {
             real: real.collect::<Result<Vec<Place>>>()?,
             places,
-            programs: machine.home.below(OWN_PROGRAMS)?,
+            programs: disk.real(&machine.home.below(OWN_PROGRAMS)?)?,
         })
     }
 
     fn hold(&self, place: &Place) -> bool {
-        let is_own_program = self.programs.holds(place) && *place != self.programs;
+        let programs = self.programs.as_ref();
+        let is_own_program =
+            programs.is_some_and(|programs| programs.surely_holds(place) && programs != place);
         (is_in(place, &self.places) || is_in(place, &self.real)) && !is_own_program
     }
 }

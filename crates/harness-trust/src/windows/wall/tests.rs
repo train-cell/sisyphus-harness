@@ -23,22 +23,33 @@ impl Files {
     }
 }
 
+/// The beginning of a file's path that is this folder, in the letters of the disk. The disk knows small and capital letters for the same,
+/// and nothing else: `ı` is no `i` there.
+fn part(file: &Place, folder: &Place) -> Option<Place> {
+    let (file, folder) = (file.text(), folder.text());
+    let folder = folder.trim_end_matches('\\');
+    let depth = folder.split('\\').count();
+    let names: Vec<&str> = file.split('\\').take(depth).collect();
+    let part = names.join(r"\");
+    let is_same = part.to_lowercase() == folder.to_lowercase();
+    is_same.then(|| place(&if depth == 1 { part + r"\" } else { part }))
+}
+
 impl Disk for Files {
     fn real(&self, place: &Place) -> Result<Option<Place>> {
         if let Some((_, there)) = self.links.iter().find(|(link, _)| link == place) {
             return Ok(Some(there.clone()));
         }
-        Ok(self
-            .names
-            .iter()
-            .any(|name| place.holds(name))
-            .then(|| place.clone()))
+        Ok(self.names.iter().find_map(|name| part(name, place)))
     }
 
     fn fitting(&self, folder: &Place, patterns: &[Pattern]) -> Result<Vec<Place>> {
         let patterns = Folded::of(patterns);
         let top = folder.text();
-        let inside = self.names.iter().filter(|name| folder.holds(name));
+        let inside = self
+            .names
+            .iter()
+            .filter(|name| part(name, folder).is_some());
         Ok(inside
             .filter(|name| {
                 let below = name.text()[top.len()..]
@@ -55,7 +66,7 @@ impl Disk for Files {
         let mut found: Vec<Place> = self
             .names
             .iter()
-            .filter(|name| folder.holds(name))
+            .filter(|name| part(name, folder).is_some())
             .filter_map(|name| {
                 let text = name.text();
                 let names: Vec<&str> = text.split('\\').take(depth + 1).collect();
@@ -125,10 +136,11 @@ fn refused(spec: &SandboxSpec) -> Code {
 fn may(wall: &Wall, file: &str) -> u32 {
     let file = place(file);
     let counts = |rule: &&Rule| {
-        let is_itself = rule.place.holds(&file) && file.holds(&rule.place);
+        let is_in = part(&file, &rule.place).is_some();
+        let is_itself = is_in && part(&rule.place, &file).is_some();
         match rule.reach {
-            Reach::Whole => rule.place.holds(&file),
-            Reach::Below => rule.place.holds(&file) && !is_itself,
+            Reach::Whole => is_in,
+            Reach::Below => is_in && !is_itself,
             Reach::Itself => is_itself,
         }
     };
@@ -323,6 +335,62 @@ fn a_link_with_a_harmless_name_changes_nothing() {
     let wall = new(&keys).unwrap();
     assert_eq!(may(&wall, r"D:\secrets\aws\work\a"), 0);
     assert_eq!(may(&wall, r"D:\secrets\tool\a"), rights::READ);
+}
+
+#[test]
+fn a_folder_with_letters_that_only_look_the_same_is_another_folder() {
+    // `ı` and `ſ` have the capital letters `I` and `S`, and the disk can keep the files apart. Whoever closes a place takes them for the
+    // same. Whoever opens one may not.
+    let own = r"C:\People\Μαρία\AppData\Local\Programs";
+    let mut files = files();
+    let more = [
+        r"C:\work\files\tool.exe",
+        r"C:\work\fıles\tool.exe",
+        r"C:\work\fileſ\tool.exe",
+        r"C:\Wındows\tool.exe",
+        r"C:\Windowſ\tool.exe",
+        r"C:\People\Μαρία\AppData\Local\Programſ\Python\python.exe",
+    ];
+    files.names.extend(more.map(place));
+    let new = |spec: &SandboxSpec| Wall::new(spec, &machine(), &files, &private());
+    let project = Path::new(r"C:\work\files");
+    let spec = |program: &str| SandboxSpec::new(vec![program.to_owned()], project);
+    new(&spec(more[0])).unwrap();
+    new(&spec(r"c:\WORK\Files\TOOL.exe")).unwrap();
+    for program in &more[1..] {
+        let refused = new(&spec(program)).unwrap_err();
+        assert_eq!(refused.code(), Code::SandboxSpec, "{program}");
+        assert!(refused.to_string().contains("program"), "{refused}");
+    }
+    for folder in [r"C:\work\fıles", r"C:\work\fileſ"] {
+        let mut start = spec(NODE);
+        start.folder = PathBuf::from(folder);
+        let refused = new(&start).unwrap_err();
+        assert_eq!(refused.code(), Code::SandboxSpec, "{folder}");
+    }
+    let mut tool = spec(NODE);
+    tool.tools = vec![PathBuf::from(own.replace("Programs", r"Programſ\Python"))];
+    assert_eq!(new(&tool).unwrap_err().code(), Code::SandboxSpec);
+}
+
+#[test]
+fn own_programs_are_known_in_the_letters_of_the_disk() {
+    let mut files = files();
+    let own = r"C:\People\Μαρία\AppData\Local\programs";
+    files
+        .names
+        .retain(|name| !name.text().contains(r"Local\Programs"));
+    files
+        .names
+        .push(place(&format!(r"{own}\Python\python.exe")));
+    let is_open = |tool: &str| {
+        let mut spec = request(&[NODE]);
+        spec.tools = vec![PathBuf::from(tool)];
+        Wall::new(&spec, &machine(), &files, &private()).is_ok()
+    };
+    assert!(is_open(&format!(r"{own}\Python")));
+    assert!(!is_open(own));
+    assert!(!is_open(&own.replace("programs", "Programs")));
 }
 
 #[test]

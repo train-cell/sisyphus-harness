@@ -109,7 +109,8 @@ impl Place {
         Ok(())
     }
 
-    /// True for the folder itself and everything in it. Two names that a person could take for the same count as the same.
+    /// True for the folder itself and everything in it. Two names that a person could take for the same count as the same, also some that
+    /// Windows can keep apart, like `ı` and `i`. So this may only close a place. Whoever opens one asks `surely_holds`.
     #[must_use]
     pub fn holds(&self, other: &Self) -> bool {
         self.drive == other.drive
@@ -119,6 +120,12 @@ impl Place {
                 .iter()
                 .zip(&other.names)
                 .all(|(ours, theirs)| fold(ours) == fold(theirs))
+    }
+
+    /// The same letter by letter, for two places as the disk has said them (`Disk::real`).
+    #[must_use]
+    pub fn surely_holds(&self, other: &Self) -> bool {
+        self.drive == other.drive && other.names.starts_with(&self.names)
     }
 
     /// A whole drive. Nothing opens one.
