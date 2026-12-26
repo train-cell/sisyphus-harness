@@ -23,7 +23,7 @@ const spec = (name: string, changes: boolean): ToolSpec => ({
 const READ = spec("read", false);
 const WRITE = spec("write", true);
 
-function desk() {
+function desk(now?: () => number) {
   const root = mkdtempSync(join(tmpdir(), "cli-look-"));
   folders.push(root);
   execFileSync("git", ["init", "-q", "-b", "main", root]);
@@ -34,7 +34,7 @@ function desk() {
     if (args.includes("status")) asked += 1;
     return ask(args);
   };
-  const look = new SharedLook(runner);
+  const look = new SharedLook(runner, now);
   /** What each call does and waits for. */
   const works = new Map<PlannedCall, () => Promise<void>>();
   // stands in: the tools of the program. What they do is given by the test, because only the time at which they end counts here.
@@ -82,6 +82,20 @@ describe("the look at the repository", () => {
     // The person works there too, and the next answer comes within the second for which a look is good.
     change("a.md");
     await makes(READ, 2);
+    expect((await look.read())?.changed).toEqual(["a.md"]);
+    expect(asked()).toBe(2);
+  });
+
+  it("is there for the next request too when the call that only read took long", async () => {
+    let now = 0;
+    const { look, asked, makes, change } = desk(() => now);
+    await makes(READ, 1, async () => {
+      await look.read();
+      change("a.md");
+      now += 1_000;
+    });
+    // Nobody has asked for it yet.
+    expect(asked()).toBe(2);
     expect((await look.read())?.changed).toEqual(["a.md"]);
     expect(asked()).toBe(2);
   });
