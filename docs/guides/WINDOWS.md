@@ -32,7 +32,9 @@ before the command starts, and takes them away after it:
 
 Everything else is closed without a rule. A file like `.env` that is made while a command runs is closed when it comes to lie beside
 another one of its kind, and open to this command everywhere else in the project. There is no network at all. All processes of a command are in one job, with a limit for their
-number and for their time, and the job ends all of them with the command.
+number and for their time, and the job ends all of them with the command. It also keeps the command from the clipboard, from the windows
+of other programs and from signing the person out. By the page of Microsoft such a job cannot lie inside of another one, so when the
+harness itself was started in a job of another program, no command starts. The tests leave this part out there.
 
 When the harness dies in the middle, its rules stay on the disk. They are for a container that nobody has any more, so they open nothing.
 A note says where they are, and the next start takes them away.

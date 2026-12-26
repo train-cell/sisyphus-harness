@@ -41,17 +41,18 @@ pub struct Sandbox {
     machine: Machine,
     /// The private folders of the runs, and the notes about what they have opened.
     own: PathBuf,
+    is_screen_closed: bool,
 }
 
 impl Sandbox {
     /// `home` is the folder of the harness. What earlier runs have left behind is taken away first; when that fails, nothing runs.
     pub fn of_this_machine(home: &Path) -> Result<Self> {
         may_run(&account::ours()?)?;
-        Self::new(home)
+        Self::new(home, true)
     }
 
-    /// The same without the question who has started this program. Only the tests may leave it out.
-    pub(super) fn new(home: &Path) -> Result<Self> {
+    /// The same without the question who has started this program, and perhaps with an open screen. Only the tests may do that.
+    pub(super) fn new(home: &Path, is_screen_closed: bool) -> Result<Self> {
         let closed = real(home)?;
         let person = std::env::home_dir().ok_or_else(|| {
             TrustError::new(
@@ -74,6 +75,7 @@ impl Sandbox {
                 closed: vec![closed],
             },
             own: home.join("runs"),
+            is_screen_closed,
         };
         clean(&sandbox.notes())?;
         Ok(sandbox)
@@ -102,7 +104,8 @@ impl Sandbox {
         check_shut(&wall.shut)?;
         let mut container = Container::new(&self.notes())?;
         container.give(&wall.rules)?;
-        let outcome = watch(&wall, &container, stop);
+        let outcome = Job::new(&wall.job, self.is_screen_closed)
+            .and_then(|job| watch(&wall, &container, &job, stop));
         let ended = container.end();
         let outcome = outcome?;
         ended.map(|()| outcome)
@@ -160,7 +163,7 @@ fn listen(
     })
 }
 
-fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
+fn watch(wall: &Wall, container: &Container, job: &Job, stop: &Stop) -> Result<Outcome> {
     let unmade = |error: std::io::Error| {
         io_error(
             Code::SandboxUnavailable,
@@ -168,7 +171,6 @@ fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
             &error,
         )
     };
-    let job = Job::new(&wall.job)?;
     let (input, mut to_input) = pipe().map_err(unmade)?;
     let (from_output, output) = pipe().map_err(unmade)?;
     let (from_errors, errors) = pipe().map_err(unmade)?;
@@ -178,7 +180,7 @@ fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
         OwnedHandle::from(output),
         OwnedHandle::from(errors),
     ];
-    let process = start(wall, container, &job, &streams)?;
+    let process = start(wall, container, job, &streams)?;
     // Our copies go, so that the streams end with the command.
     drop(streams);
     let heard = Arc::new(Mutex::new(Heard::default()));

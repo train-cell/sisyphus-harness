@@ -18,6 +18,8 @@ use windows_sys::Win32::System::JobObjects::{
     JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, QueryInformationJobObject,
     SetInformationJobObject, TerminateJobObject,
 };
+#[cfg(test)]
+use windows_sys::Win32::System::{JobObjects::IsProcessInJob, Threading::GetCurrentProcess};
 
 /// After this time a process that does not end is reported.
 const TEARDOWN: Duration = Duration::from_secs(15);
@@ -25,9 +27,19 @@ const PAUSE: Duration = Duration::from_millis(10);
 
 pub(super) struct Job(OwnedHandle);
 
+/// Whether this program is in a job of somebody else. Windows puts a command of ours into that one too, and it takes no job inside of
+/// another one when either of them closes the screen.
+#[cfg(test)]
+pub fn is_inside() -> bool {
+    let mut is_inside = 0;
+    // SAFETY: the handle of this program needs no closing, and `is_inside` is a place for one number.
+    let is_read = unsafe { IsProcessInJob(GetCurrentProcess(), null_mut(), &raw mut is_inside) };
+    is_read == 0 || is_inside != 0
+}
+
 impl Job {
-    /// No window of another program, no clipboard, no settings of the screen, and nobody signs the person out.
-    pub fn new(limits: &Limits) -> Result<Self> {
+    /// With `is_screen_closed`: no window of another program, no clipboard, no settings of the screen, and nobody signs the person out.
+    pub fn new(limits: &Limits, is_screen_closed: bool) -> Result<Self> {
         // SAFETY: a job without a name and with the usual rules; nobody else gets its handle.
         let job = unsafe { CreateJobObjectW(null(), null()) };
         let job = Self(taken(job, "Windows makes no job for the command")?);
@@ -39,6 +51,9 @@ impl Job {
         quotas.BasicLimitInformation.ActiveProcessLimit = limits.processes;
         quotas.BasicLimitInformation.PerProcessUserTimeLimit = limits.cpu;
         job.set(JobObjectExtendedLimitInformation, &quotas)?;
+        if !is_screen_closed {
+            return Ok(job);
+        }
         let screen = JOBOBJECT_BASIC_UI_RESTRICTIONS {
             UIRestrictionsClass: JOB_OBJECT_UILIMIT_DESKTOP
                 | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS

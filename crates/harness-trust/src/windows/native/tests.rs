@@ -5,13 +5,14 @@
 
 use super::container::{Container, clean};
 use super::disk::ThisDisk;
+use super::job::{Job, is_inside};
 use super::link::{Listener, connect};
 use super::run::Sandbox;
 use crate::error::Code;
 use crate::sandbox::spec::{End, Outcome, SandboxSpec, Stop};
 use crate::windows::names::Place;
 use crate::windows::pipe::{Account, name_of};
-use crate::windows::wall::{Disk, Reach, Rule, rights};
+use crate::windows::wall::{Disk, Job as Limits, Reach, Rule, rights};
 use std::fs;
 use std::io::{Read, Write};
 use std::net::TcpListener;
@@ -65,9 +66,15 @@ impl Shop {
         spec
     }
 
+    /// `cargo test` puts its programs into a job, and a command can only be started inside of that one when the screen stays open.
+    fn sandbox(&self) -> Sandbox {
+        Sandbox::new(&self.path("home"), !is_inside()).unwrap()
+    }
+
     fn run(&self, words: &[&str]) -> Outcome {
-        let sandbox = Sandbox::new(&self.path("home")).unwrap();
-        sandbox.run(&self.request(words), &Stop::default()).unwrap()
+        self.sandbox()
+            .run(&self.request(words), &Stop::default())
+            .unwrap()
     }
 
     /// The rules of everything here, as Windows shows them. An `(I)` stands before one that comes from a folder above.
@@ -122,6 +129,18 @@ fn a_command_fills_the_results_and_changes_nothing_else() {
 }
 
 #[test]
+fn a_job_takes_the_rules_for_the_screen() {
+    let limits = Limits {
+        processes: 7,
+        cpu: 30_000_000,
+    };
+    let job = Job::new(&limits, true).unwrap();
+    assert_eq!(job.count().unwrap(), 0);
+    // Nobody is in it, and that is no fault.
+    job.end().unwrap();
+}
+
+#[test]
 fn a_command_reaches_no_port_of_this_computer() {
     let shop = Shop::new();
     let door = TcpListener::bind("127.0.0.1:0").unwrap();
@@ -161,7 +180,7 @@ fn a_place_that_takes_no_rule_from_above_stays_like_that() {
 fn runs_at_the_same_time_lose_no_rule_of_each_other() {
     let shop = Shop::new();
     let before = shop.rules();
-    let sandbox = Sandbox::new(&shop.path("home")).unwrap();
+    let sandbox = shop.sandbox();
     thread::scope(|scope| {
         for _ in 0..8 {
             scope.spawn(|| {
@@ -207,7 +226,7 @@ fn a_command_ends_with_everything_that_it_started() {
     assert!(matches!(left.end, End::Exited(_)), "{left:?}");
     assert!(left.left_behind > 0, "{left:?}");
 
-    let sandbox = Sandbox::new(&shop.path("home")).unwrap();
+    let sandbox = shop.sandbox();
     let mut slow = shop.request(&[endless]);
     slow.limits.wall = Duration::from_secs(2);
     let slow = sandbox.run(&slow, &Stop::default()).unwrap();
