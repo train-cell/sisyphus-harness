@@ -698,6 +698,32 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("the branch of a session is text of others: a direction mark in its name is shown made visible, never as a mark", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const worker = await lab.run("run-branch-mark");
+    const { session_id } = await lab.at.system.call("run.get", { run_id: "run-branch-mark" });
+    // stands in: a branch name that someone typed with a direction mark in it, set in the row of its session as the ledger would keep it.
+    lab.ledger(
+      "UPDATE sessions SET git_branch = ? WHERE session_id = ?",
+      "feature\u202Eabc",
+      session_id,
+    );
+    await worker.says("Branch check.");
+    await worker.ends();
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Branch phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    const row = phone.getByRole("button", { name: /demo/ }).first();
+    await expect(row).toBeVisible({ timeout: 15_000 });
+    await expect(row).toContainText("feature");
+    const text = (await row.textContent()) ?? "";
+    expect(text).not.toContain("\u202E");
+    expect(text).toContain("abc");
+    await phone.close();
+  });
+
   test("a run that stopped and goes on again shows its new end, and what was read before is not read twice", async ({
     context,
   }) => {

@@ -4,6 +4,7 @@
  */
 import type { SessionList } from "@harness/bff/wire";
 import { useEffect, useRef, useState } from "react";
+import { exposed } from "../ui/text.ts";
 import { call, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
 import { Conversation } from "./conversation.tsx";
@@ -92,8 +93,7 @@ export function Chat() {
                 {new Date(one.created_at).toLocaleString(language === "el" ? "el-GR" : "en-GB")}
               </time>{" "}
               <span className="help">
-                {one.project_id}
-                {one.git_branch ? ` · ${one.git_branch}` : ""}
+                {exposed(`${one.project_id}${one.git_branch ? ` · ${one.git_branch}` : ""}`)}
               </span>
             </button>
           </li>
