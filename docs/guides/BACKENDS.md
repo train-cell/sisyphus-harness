@@ -16,8 +16,8 @@ says how to switch them on, what they hold and what they do not hold. The editor
 - **Only a run that you lead has a way there.** A plan, a trial, a job of the clock, a job in the background and a helper of another run have
   none.
 - **It is off twice.** The kernel refuses a place while its flag is off, and a run gets the tool only when the flag is on and a place of this
-  kind is stored. The text that a model reads at the beginning is the same in every case: it finds the tool with `tool_search`. That
-  search comes with the flag `tools.deferral`. Without that flag the tool stands beside the others in the list of tools.
+  kind is stored. With the flag `tools.deferral` the beginning of a run stays the same byte for byte, and the model finds the tool
+  with `tool_search`. Without that flag there is no search, so the tool stands beside the others in the list of tools that a model gets at once.
 - The output goes the way of every command: secrets are taken out, it is stored, and the record of the run has the command with its outcome.
 
 ```bash
