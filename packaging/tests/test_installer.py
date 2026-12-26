@@ -333,3 +333,27 @@ def test_the_python_of_the_installation_imports_the_libraries_of_the_program(
     )
     assert done.returncode == 0, done.stderr
     assert done.stdout.strip()
+
+
+def test_workspace_links_point_at_the_package_beside_them(tmp_path: Path) -> None:
+    from installer import link_workspaces
+
+    folder = tmp_path / "versions" / "0.1.0"
+    source = folder / "packages" / "cli" / "src"
+    source.mkdir(parents=True)
+    (source / "bin.ts").write_text("export {};\n", encoding="utf-8")
+    assert link_workspaces(folder, {"@harness/cli": "packages/cli"}) == 1
+    link = folder / "node_modules" / "@harness" / "cli"
+    assert link.is_symlink()
+    assert (link / "src" / "bin.ts").read_text(encoding="utf-8") == "export {};\n"
+    assert link.resolve() == (folder / "packages" / "cli").resolve()
+
+
+def test_a_workspace_link_outside_the_packages_is_refused(tmp_path: Path) -> None:
+    from contents import Refused
+    from installer import link_workspaces
+
+    with pytest.raises(Refused) as caught:
+        link_workspaces(tmp_path, {"@harness/x": "../../etc"})
+    assert caught.value.code == "ERR_UNSAFE"
+    assert not (tmp_path / "node_modules").exists()

@@ -117,8 +117,10 @@ def test_the_production_dependencies_are_real_files_without_tests(production_fol
     assert all(member.source is not None and member.source.is_file() for member in modules)
     assert all(not member.source.is_symlink() for member in modules if member.source)  # type: ignore[union-attr]
     names = {member.arcname for member in modules}
-    assert "node_modules/@harness/runtime/package.json" in names
-    assert "node_modules/@harness/runtime/src/index.ts" in names
+    assert not [name for name in names if name.startswith("node_modules/@harness/")]
+    everything = {member.arcname for member in members}
+    assert "packages/runtime/package.json" in everything
+    assert "packages/runtime/src/index.ts" in everything
     assert not [name for name in names if "/test/" in name or "/tests/" in name]
     assert [name for name in names if name.startswith("node_modules/mermaid/")] == []
 
@@ -183,3 +185,25 @@ def test_the_helper_of_the_code_index_is_executable_in_the_archive(tmp_path: Pat
     }
     assert planned["bin/harness-code"].executable is True
     assert planned["bin/harness-kernel"].executable is True
+
+
+def test_workspace_packages_are_not_copied_under_node_modules(tmp_path: Path) -> None:
+    # Node refuses to strip the types of a file under node_modules: each package of the program is
+    # planned at its own place, and the installer links it from node_modules.
+    import json
+
+    modules = tmp_path / "prod"
+    scope = modules / "node_modules" / "@harness"
+    scope.mkdir(parents=True)
+    # The production folder holds the manifests of the packages; the links point at them.
+    for where in ("packages/cli", "vendor/pi-agent"):
+        (modules / where).mkdir(parents=True)
+        (modules / where / "package.json").write_text("{}", encoding="utf-8")
+    (scope / "cli").symlink_to("../../packages/cli")
+    (scope / "pi-agent").symlink_to("../../vendor/pi-agent")
+    members = {member.arcname: member for member in plan(ROOT, kernel_binary(), modules=modules)}
+    assert not [name for name in members if name.startswith("node_modules/@harness/")]
+    assert "packages/cli/src/bin.ts" in members
+    assert "vendor/pi-agent/package.json" in members
+    mapping = json.loads(members["workspaces.json"].bytes())
+    assert mapping == {"@harness/cli": "packages/cli", "@harness/pi-agent": "vendor/pi-agent"}

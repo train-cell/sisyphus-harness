@@ -124,6 +124,27 @@ def link_current(place: Path, version: str) -> Path:
     return place / "current"
 
 
+def link_workspaces(folder: Path, mapping: dict[str, str]) -> int:
+    """Makes `node_modules/@harness/<name>` in the version folder point at the package beside it.
+    The links are made here, after the check: the archive carries no link."""
+    linked = 0
+    for name, where in sorted(mapping.items()):
+        parts = Path(where).parts
+        known = bool(parts) and parts[0] in ("packages", "vendor")
+        if not name.startswith("@harness/") or len(parts) != 2 or not known:
+            raise Refused("ERR_UNSAFE", f"{name} is not a package of the program: {where}")
+        if ".." in parts or Path(where).is_absolute():
+            raise Refused("ERR_UNSAFE", f"{name} points outside the program: {where}")
+        if not (folder / where).is_dir():
+            raise Refused("ERR_UNSAFE", f"the package {where} of {name} is not in the archive")
+        link = folder / "node_modules" / name
+        link.parent.mkdir(parents=True, exist_ok=True)
+        back = Path(*([".."] * len(link.parent.relative_to(folder).parts)))
+        link.symlink_to(back / where)
+        linked += 1
+    return linked
+
+
 def unpack_version(archive: Path, folder: Path, node: Path, python: Path) -> None:
     """Writes one version folder: the checked files, the Node and Python links, and the `pyvenv.cfg`
     beside `bin/`, which makes the Python of the links see the libraries of the program and no
@@ -131,6 +152,9 @@ def unpack_version(archive: Path, folder: Path, node: Path, python: Path) -> Non
     staging = folder.parent / f".staging-{uuid.uuid4().hex}"
     try:
         extract(archive, staging)
+        workspaces = staging / "workspaces.json"
+        if workspaces.is_file():
+            link_workspaces(staging, json.loads(workspaces.read_text(encoding="utf-8")))
         venv = staging / ".venv"
         (venv / "bin").mkdir(parents=True)
         (venv / "bin" / "python").symlink_to(python)

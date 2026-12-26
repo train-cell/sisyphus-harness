@@ -48,8 +48,9 @@ forbidden_names = ["word-probe", "trust-probe", "HANDOFF.md", "MASTER-PLAN.local
 forbidden_suffixes = [".local.md", ".pyc", ".pyo", ".env", ".log", ".key", ".pem", ".p12", ".sqlite", ".db"]
 # Trees that are never shipped whole (documents and sources of other parts are added by their own chunks).
 forbidden_prefixes = ["docs/", "apps/", "evals/", "crates/", "scripts/", "reuse/", "vendor/"]
-# Below these prefixes the forbidden prefix above does not apply: the demo data only.
-allowed_prefixes = ["evals/dev/demo/"]
+# Below these prefixes no forbidden prefix applies: the demo data, and the vendored package the
+# program runs from its own folder (its tests and fixtures are still refused by name).
+allowed_prefixes = ["evals/dev/demo/", "vendor/pi-agent/"]
 # Below this prefix a folder named as a test folder is the demo world that a candidate runs.
 demo_templates = "evals/dev/demo/templates/"
 

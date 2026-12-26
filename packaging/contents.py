@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import re
 import subprocess
@@ -77,8 +78,8 @@ def forbidden_reason(name: str) -> str | None:
             return f"files ending in {suffix} are not shipped"
     allowed = any(name.startswith(prefix) for prefix in data["allowed_prefixes"])
     for prefix in data["forbidden_prefixes"]:
-        if allowed and prefix == "evals/":
-            continue
+        if allowed:
+            break
         if name.startswith(prefix):
             return f"nothing below {prefix} is shipped by this release"
     if base in data["forbidden_parts"]:
@@ -169,6 +170,8 @@ def plan(
     if modules is not None:
         for member in _modules_members(root, modules, skip):
             add(member)
+        mapping = workspace_links(modules)
+        add(Member("workspaces.json", False, data=_json_bytes(mapping)))
     if (root / data["contents"]["library"]).is_dir():
         for member in runtime_members(root, skip):
             add(member)
@@ -249,7 +252,7 @@ def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
                 continue
             if (here / name).is_symlink():
                 if here.relative_to(tree).as_posix() == "@harness":
-                    found += _workspace_copy(root, here / name, skip)
+                    found += _workspace_members(root, here / name, skip)
                 continue
             kept.append(name)
         dirnames[:] = kept
@@ -262,22 +265,45 @@ def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
     return found
 
 
-def _workspace_copy(root: Path, link: Path, skip: set[str]) -> list[Member]:
-    """One workspace package, as it is read at run time: its manifest and its source.
+def _json_bytes(value: object) -> bytes:
+    return (json.dumps(value, indent=2, sort_keys=True) + "\n").encode("utf-8")
 
-    The link points at `packages/<name>` (or `vendor/<name>`) of the production folder, which
-    holds manifests only. The package itself is taken from the checkout at the same place.
-    """
-    parts = link.readlink().parts
-    target = root.joinpath(*parts[-2:])
+
+def workspace_links(modules: Path) -> dict[str, str]:
+    """The workspace packages of the production folder: `@harness/<name>` -> `packages/<name>` or
+    `vendor/<name>`, as the links of node_modules/@harness point at them. Node refuses the types
+    of a file under node_modules, so the archive keeps each package at its own place, and the
+    installer makes the link."""
+    found: dict[str, str] = {}
+    folder = modules / "node_modules" / "@harness"
+    if not folder.is_dir():
+        return found
+    for link in sorted(folder.iterdir()):
+        if not link.is_symlink():
+            continue
+        where = "/".join(link.readlink().parts[-2:])
+        if not re.fullmatch(r"(packages|vendor)/[A-Za-z0-9._-]+", where):
+            raise Refused(
+                "ERR_WORKSPACE", f"{link.name} links to {where}, not to packages/ or vendor/"
+            )
+        found[f"@harness/{link.name}"] = where
+    return found
+
+
+def _workspace_members(root: Path, link: Path, skip: set[str]) -> list[Member]:
+    """The files of a workspace package that lies outside `packages/`: its manifest and its source,
+    at the place it has in the checkout. A package under `packages/` is planned with that folder."""
+    where = "/".join(link.readlink().parts[-2:])
+    if where.startswith("packages/"):
+        return []
+    target = root / where
     if not target.is_dir() or not (target / "package.json").is_file():
         return []
     if target.name == "web" or not (target / "src").is_dir():
         return []
-    prefix = "node_modules/@harness/" + link.name
-    found = [Member(prefix + "/package.json", False, source=target / "package.json")]
+    found = [Member(f"{where}/package.json", False, source=target / "package.json")]
     for path in _walk(target / "src", skip):
-        found.append(Member(prefix + "/" + path.relative_to(target).as_posix(), False, source=path))
+        found.append(Member(path.relative_to(root).as_posix(), False, source=path))
     return found
 
 
