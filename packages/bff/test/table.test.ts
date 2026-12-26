@@ -113,6 +113,9 @@ describe("Appendix C", () => {
             entry.path === `${PREFIX}/health` ||
             // The counts are the server's own: it answers them without the kernel, and says nothing of a name, a path or a text.
             entry.path === "/metrics" ||
+            // The numbers of the record come from the program that starts the server. The cleaner asks the system's line before it writes a
+            // text, and a record number is written with its words, so the row needs the system and names no kernel method.
+            entry.path === `${PREFIX}/record-numbers` ||
             // The text of a preview comes from the page and goes back to it. It says nothing that the page did not have.
             entry.path.startsWith(`${PREFIX}/files/preview`) ||
             // The setup of the person (models, providers, persona) is read and written by the command line's own functions, behind the
@@ -256,8 +259,6 @@ describe("the routes", () => {
       "POST /api/v1/evolve/rollback/:artifactId",
       "POST /api/v1/organs/:id/enable",
       "POST /api/v1/organs/:id/disable",
-      "POST /api/v1/organs/:id/archive",
-      "POST /api/v1/organs/:id/restore",
       "POST /api/v1/secrets",
       "DELETE /api/v1/secrets/:name",
       "POST /api/v1/memory/probation/:id/approve",

@@ -258,6 +258,7 @@ export const TABLE: readonly Entry[] = [
   row("GET", "/api/v1/record-numbers", "system", "session", {
     scope: "person",
     inPlan: false,
+    needs: ["system"],
     why: "the numbers that this computer has recorded of its runs and changes (RecordedNumbers), or null when nothing is read; the page changes nothing",
     answer: "{ recorded: RecordedNumbers | null }",
     via: ["run.list", "run.get", "kernel.resource_status", "promotion.candidates"],
@@ -569,7 +570,7 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     answer:
       "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now",
-    via: ["store.list_organs", "homeostasis accounts"],
+    via: ["store.list_organs"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
     scope: "person",
@@ -592,7 +593,7 @@ export const TABLE: readonly Entry[] = [
     answer:
       "ArchivedOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
     needs: ["site"],
-    via: ["store.archive_organ", "homeostasis accounts"],
+    via: ["store.archive_organ"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
     scope: "person",
@@ -601,7 +602,7 @@ export const TABLE: readonly Entry[] = [
     answer:
       "RestoredOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
     needs: ["site"],
-    via: ["store.restore_organ", "homeostasis accounts"],
+    via: ["store.restore_organ"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     scope: "person",
