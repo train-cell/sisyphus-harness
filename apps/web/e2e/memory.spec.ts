@@ -65,8 +65,8 @@ test.afterAll(() => stage.close());
 const origin = () => new URL(web.url).origin;
 
 /**
- * The inbox lists the index, and the memory program fills the index when it reads the files, which a search does. A page that has not
- * searched sees nothing waiting (open finding, see docs/trace/M7.5.md). So a search comes first, as the person does it in practice.
+ * The inbox lists the index, and the memory program fills the index when it reads the files. The probation route reads them first now
+ * (R12), so a fresh start lists what waits; this helper is still used by the tests that set up their notes with a search first.
  */
 async function readFiles(page: Page): Promise<void> {
   const token = await page.evaluate(() => localStorage.getItem("token") ?? "");
@@ -143,19 +143,6 @@ test.describe("the memory explorer", () => {
     // The name and the value of each fact are two elements of a list: the value is checked on its own.
     await expect(note.locator("dd", { hasText: "a program (cron_run)" })).toHaveCount(1);
     await expect(note.locator("dd", { hasText: /\byou\b/ })).toHaveCount(0);
-  });
-
-  test("correct, forget and rebuild are not on the server yet, and are not buttons", async ({
-    page,
-    context,
-  }) => {
-    await prefers(context, { language: "en" });
-    await signIn(page, `${origin()}/learn/memory`, await web.anotherCode());
-    await expect(main(page).getByText("Not on the server yet")).toBeVisible();
-    await expect(main(page)).toContainText("Correcting, forgetting and rebuilding a note");
-    await expect(main(page).getByRole("button", { name: /correct|forget|rebuild/i })).toHaveCount(
-      0,
-    );
   });
 });
 

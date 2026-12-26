@@ -80,9 +80,43 @@ export const useMemoryWords = wordsOf(
     program: (origin: string) => `a program (${origin})`,
     change: "Change a note",
     notUsed: "not used",
-    notYet: "Not on the server yet",
-    notYetAbout:
-      "Correcting, forgetting and rebuilding a note need a way on the server that does not exist yet. Until it does, a note changes only by its file, and the index is rebuilt when the program starts.",
+    act: {
+      correct: "Correct this note",
+      correctAbout:
+        "The corrected text is kept as a note of its own. The old note ends when the new one is in force, and what was made from it ends too. A fact or a way of doing something waits for your yes in the inbox first.",
+      correctTitle: "Title",
+      correctText: "The text",
+      correctSend: "Send the correction",
+      correctStop: "Leave it as it is",
+      correctEmpty: "Write something here.",
+      corrected: "Corrected",
+      inForce: "The corrected note is in force now.",
+      waitsNow: "The corrected note waits for your yes in the inbox.",
+      forget: "Forget this note",
+      forgetTitle: "Forget this note?",
+      forgetAbout:
+        "The note file goes, with its entry in the index and its vector. It leaves every answer at once. Notes that were made from it may still repeat it: how many, you see after the forgetting.",
+      forgetStays:
+        "Copies of the database that the harness made earlier stay in its backups folder. The harness does not delete them by itself: delete them yourself when you no longer need them.",
+      forgetYes: "Yes, forget this note",
+      forgotten: "Forgotten. The note is no longer in any answer.",
+      forgottenCopies: (n: number) =>
+        n === 1
+          ? "1 copy of the database still has it."
+          : `${n} copies of the database still have it.`,
+      forgottenMade: (n: number) =>
+        n === 1 ? "1 note was made from it and may repeat it." : `${n} notes were made from it.`,
+      cannotUndo: "It cannot be undone here: the file is removed.",
+      rebuild: "Rebuild the index",
+      rebuildTitle: "Rebuild the index?",
+      rebuildAbout:
+        "The index is made again from the note files. The notes do not change, and what you confirmed or refused stays decided.",
+      rebuildYes: "Yes, rebuild the index",
+      rebuilt: "Rebuilt.",
+      rebuiltProblems: (n: number) =>
+        n === 1 ? "1 file could not be taken in." : `${n} files could not be taken in.`,
+      changed: "This note changed since you looked at it. Read it again before you decide.",
+    },
     waitingLink: (n: number) => {
       if (n === 0) return "No note waits for your yes";
       return n === 1 ? "1 note waits for your yes" : `${n} notes wait for your yes`;
@@ -197,9 +231,46 @@ export const useMemoryWords = wordsOf(
     program: (origin: string) => `ένα πρόγραμμα (${origin})`,
     change: "Αλλαγή σημείωσης",
     notUsed: "δεν χρησιμοποιήθηκε",
-    notYet: "Δεν υπάρχει ακόμη στον διακομιστή",
-    notYetAbout:
-      "Η διόρθωση, η λήθη και η αναδημιουργία μιας σημείωσης θέλουν τρόπο στον διακομιστή που δεν υπάρχει ακόμη. Ως τότε μια σημείωση αλλάζει μόνο από το αρχείο της, και ο κατάλογος ξαναφτιάχνεται όταν ξεκινά το πρόγραμμα της μνήμης.",
+    act: {
+      correct: "Διόρθωσε αυτή τη σημείωση",
+      correctAbout:
+        "Το διορθωμένο κείμενο μπαίνει ως σημείωση δική του. Η παλιά σημείωση τελειώνει όταν η νέα ισχύει, και ό,τι βγήκε από εκείνη τελειώνει μαζί της. Ένα γεγονός ή ένας τρόπος δουλειάς περιμένει πρώτα το ναι σου στα εισερχόμενα.",
+      correctTitle: "Τίτλος",
+      correctText: "Το κείμενο",
+      correctSend: "Στείλε τη διόρθωση",
+      correctStop: "Άσ' το όπως είναι",
+      correctEmpty: "Γράψε κάτι εδώ.",
+      corrected: "Διορθώθηκε",
+      inForce: "Η διορθωμένη σημείωση ισχύει τώρα.",
+      waitsNow: "Η διορθωμένη σημείωση περιμένει το ναι σου στα εισερχόμενα.",
+      forget: "Ξέχνα αυτή τη σημείωση",
+      forgetTitle: "Να ξεχαστεί αυτή η σημείωση;",
+      forgetAbout:
+        "Το αρχείο της σημείωσης φεύγει, μαζί με την εγγραφή της στο ευρετήριο και το διάνυσμά της. Φεύγει αμέσως από κάθε απάντηση. Σημειώσεις που βγήκαν από αυτήν μπορεί να την επαναλάβουν: θα τις δεις μετά τη λήθη.",
+      forgetStays:
+        "Αντίγραφα της βάσης που έφτιαξε ο βοηθός νωρίτερα μένουν στον φάκελο των αντιγράφων της. Ο βοηθός δεν τα σβήνει μόνος του: σβήσ' τα εσύ όταν δεν τα χρειάζεσαι.",
+      forgetYes: "Ναι, ξέχνα αυτή τη σημείωση",
+      forgotten: "Ξεχάστηκε. Η σημείωση δεν είναι πια σε καμία απάντηση.",
+      forgottenCopies: (n: number) =>
+        n === 1
+          ? "1 αντίγραφο της βάσης την έχει ακόμη."
+          : `${n} αντίγραφα της βάσης την έχουν ακόμη.`,
+      forgottenMade: (n: number) =>
+        n === 1
+          ? "1 σημείωση βγήκε από αυτήν και μπορεί να την επαναλάβει."
+          : `${n} σημειώσεις βγήκαν από αυτήν.`,
+      cannotUndo: "Δεν γυρίζει πίσω από εδώ: το αρχείο φεύγει.",
+      rebuild: "Ξαναχτίσε τον κατάλογο",
+      rebuildTitle: "Να ξαναχτιστεί ο κατάλογος;",
+      rebuildAbout:
+        "Ο κατάλογος ξαναφτιάχνεται από τα αρχεία των σημειώσεων. Οι σημειώσεις δεν αλλάζουν, και ό,τι επιβεβαίωσες ή απέρριψες μένει αποφασισμένο.",
+      rebuildYes: "Ναι, ξαναχτίσε τον κατάλογο",
+      rebuilt: "Ξαναχτίστηκε.",
+      rebuiltProblems: (n: number) =>
+        n === 1 ? "1 αρχείο δεν μπόρεσε να μπει." : `${n} αρχεία δεν μπόρεσαν να μπουν.`,
+      changed:
+        "Αυτή η σημείωση άλλαξε από τότε που την διάβασες. Διάβασέ την ξανά πριν αποφασίσεις.",
+    },
     waitingLink: (n: number) => {
       if (n === 0) return "Καμία σημείωση δεν περιμένει το ναι σου";
       return n === 1 ? "1 σημείωση περιμένει το ναι σου" : `${n} σημειώσεις περιμένουν το ναι σου`;

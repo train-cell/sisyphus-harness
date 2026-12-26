@@ -161,9 +161,9 @@ function paintOf(
   context.setTransform(ratio, 0, 0, ratio, 0, 0);
   context.fillStyle = ink.label;
   context.font = `12px ${getComputedStyle(canvas).fontFamily}`;
-  labels.forEach((label, column) =>
-    context.fillText(label, view.x + (PAD + column * COLUMN) * view.scale, 22),
-  );
+  labels.forEach((label, column) => {
+    context.fillText(label, view.x + (PAD + column * COLUMN) * view.scale, 22);
+  });
   if (chosen !== null) {
     context.setTransform(
       ratio * view.scale,

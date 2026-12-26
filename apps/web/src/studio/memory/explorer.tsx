@@ -1,14 +1,19 @@
 /**
  * The memory explorer (plan §9.1, H7, §14). It searches the notes of this project in three ways, says why each hit ranked, and shows the
- * note with its source. Nothing here changes a note: a correction, a forgetting and a rebuild have no way on the server yet, and the page
- * says so instead of showing a button that does nothing.
+ * note with its source. A note can be corrected or forgotten, and the index can be rebuilt; each of these says what goes and what stays,
+ * asks once, and says how it went only when the server has said so.
  */
+
+import type { Forgotten, RebuildAnswer, Remembered } from "@harness/bff/wire";
 import type { ContractTypes } from "@harness/protocol";
 import { type FormEvent, useState } from "react";
+import { type Sent, useChange } from "../../api/change.ts";
+import { ApiFailed } from "../../api/client.ts";
 import { useList, useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { Choice, TextField } from "../../ui/fields.tsx";
+import { ConsequenceButton, Outcome } from "../../ui/consequence.tsx";
+import { Choice, TextArea, TextField } from "../../ui/fields.tsx";
 import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
@@ -35,6 +40,8 @@ export default function Memory(_: PageProps) {
   const [asked, setAsked] = useState<{ readonly query: string; readonly mode: Mode } | null>(null);
   const [isEmpty, setEmpty] = useState(false);
   const [opened, setOpened] = useState<string | null>(null);
+  // What a change said, kept here: the row of the note goes away with a forgetting.
+  const [told, setTold] = useState("");
 
   const projectId = project?.id ?? null;
   const found = useRead<Answer>(
@@ -94,18 +101,24 @@ export default function Memory(_: PageProps) {
         </form>
       </Part>
 
+      {told !== "" && (
+        <p role="status" className="empty:hidden">
+          {told}
+        </p>
+      )}
+
       {asked !== null && projectId !== null && (
         <Loaded found={found}>
           {(answer) => <Results answer={answer} asked={asked} onOpen={setOpened} />}
         </Loaded>
       )}
 
-      {opened !== null && projectId !== null && <NoteOf projectId={projectId} path={opened} />}
+      {opened !== null && projectId !== null && (
+        <NoteOf projectId={projectId} path={opened} tell={setTold} onGone={() => setOpened(null)} />
+      )}
 
-      <Part title={words.change}>
-        <Notice tone="quiet" sign="skip" title={words.notYet}>
-          <p>{words.notYetAbout}</p>
-        </Notice>
+      <Part title={words.act.rebuild} about={words.act.rebuildAbout}>
+        <RebuildIndex tell={setTold} />
       </Part>
 
       <p className="flex flex-wrap items-center gap-3">
@@ -197,8 +210,18 @@ function HitRow({ hit, onOpen }: { hit: Hit; onOpen: (path: string) => void }) {
   );
 }
 
-/** The note that was opened, from its file: its text and where it came from. */
-function NoteOf({ projectId, path }: { projectId: string; path: string }) {
+/** The note that was opened, from its file: its text, where it came from, and what may be done with it. */
+function NoteOf({
+  projectId,
+  path,
+  tell,
+  onGone,
+}: {
+  projectId: string;
+  path: string;
+  tell: (said: string) => void;
+  onGone: () => void;
+}) {
   const words = useMemoryWords();
   const found = useRead<NoteView>(
     `/memory/note?${new URLSearchParams({ project_id: projectId, path })}`,
@@ -208,22 +231,228 @@ function NoteOf({ projectId, path }: { projectId: string; path: string }) {
       {(view) => {
         const origin = typeof view.note.origin_id === "string" ? view.note.origin_id : "user";
         return (
-          <Part title={words.noteTitle}>
-            <article className="space-y-3 rounded-md border border-strong bg-surface p-4">
-              <h3 className="font-semibold">{exposedName(String(view.note.title ?? ""))}</h3>
-              <Facts>
-                <Fact name={words.writtenBy}>
-                  {origin === "user" ? words.you : words.program(exposedName(origin))}
-                </Fact>
-                <Fact name={words.source}>
-                  <code className="break-all">{exposedName(view.rel_path)}</code>
-                </Fact>
-              </Facts>
-              <p className="whitespace-pre-wrap">{exposed(view.body)}</p>
-            </article>
-          </Part>
+          <>
+            <Part title={words.noteTitle}>
+              <article className="space-y-3 rounded-md border border-strong bg-surface p-4">
+                <h3 className="font-semibold">{exposedName(String(view.note.title ?? ""))}</h3>
+                <Facts>
+                  <Fact name={words.writtenBy}>
+                    {origin === "user" ? words.you : words.program(exposedName(origin))}
+                  </Fact>
+                  <Fact name={words.source}>
+                    <code className="break-all">{exposedName(view.rel_path)}</code>
+                  </Fact>
+                </Facts>
+                <p className="whitespace-pre-wrap">{exposed(view.body)}</p>
+              </article>
+            </Part>
+            <Part title={words.change}>
+              <NoteActions view={view} tell={tell} onGone={onGone} />
+            </Part>
+          </>
         );
       }}
     </Loaded>
   );
+}
+
+/** The changes of one note: correct it, or forget it. Each is sent with the digest of the text that the page shows. */
+function NoteActions({
+  view,
+  tell,
+  onGone,
+}: {
+  view: NoteView;
+  tell: (said: string) => void;
+  onGone: () => void;
+}) {
+  const words = useMemoryWords();
+  const [isCorrecting, setCorrecting] = useState(false);
+  const id = typeof view.note.note_id === "string" ? view.note.note_id : "";
+  const digest = typeof view.note.content_sha256 === "string" ? view.note.content_sha256 : "";
+  const forget = useChange<{ content_sha256: string }, Forgotten>({
+    method: "POST",
+    path: `/memory/notes/${encodeURIComponent(id)}/forget`,
+    touches: ["/memory/probation", "/memory/note"],
+    onDone: (answer) => {
+      tell(
+        [
+          words.act.forgotten,
+          words.act.forgottenCopies(answer.backups.length),
+          answer.made_from_it.length === 0
+            ? ""
+            : words.act.forgottenMade(answer.made_from_it.length),
+        ]
+          .filter((line) => line !== "")
+          .join(" "),
+      );
+      onGone();
+    },
+  });
+  return (
+    <div className="space-y-4">
+      <div className="flex flex-wrap gap-2">
+        <Button isSmall aria-expanded={isCorrecting} onClick={() => setCorrecting(!isCorrecting)}>
+          {words.act.correct}
+        </Button>
+        <ConsequenceButton
+          change={forget}
+          body={{ content_sha256: digest }}
+          look="danger"
+          isSmall
+          title={words.act.forgetTitle}
+          about={
+            <>
+              <p>{words.act.forgetAbout}</p>
+              <p>{words.act.forgetStays}</p>
+              <p>{words.act.cannotUndo}</p>
+            </>
+          }
+          yes={words.act.forgetYes}
+        >
+          {words.act.forget}
+        </ConsequenceButton>
+      </div>
+      <ChangeOutcome state={forget.state} />
+      {isCorrecting && (
+        <CorrectForm
+          view={view}
+          digest={digest}
+          id={id}
+          tell={tell}
+          onClose={() => setCorrecting(false)}
+        />
+      )}
+    </div>
+  );
+}
+
+/** The corrected text, sent as a note of its own. The answer says whether the new note is in force or waits for the person's yes. */
+function CorrectForm({
+  view,
+  digest,
+  id,
+  tell,
+  onClose,
+}: {
+  view: NoteView;
+  digest: string;
+  id: string;
+  tell: (said: string) => void;
+  onClose: () => void;
+}) {
+  const words = useMemoryWords();
+  const [title, setTitle] = useState(String(view.note.title ?? ""));
+  // The text of the note as it is kept, without the newline at its end: that newline is not part of what the person wrote.
+  const [body, setBody] = useState(view.body.trimEnd());
+  const [isEmpty, setEmpty] = useState(false);
+  const layer = view.rel_path.split("/")[0] ?? "";
+  const tags = Array.isArray(view.members.tags)
+    ? view.members.tags.filter((tag): tag is string => typeof tag === "string")
+    : [];
+  const correct = useChange<
+    { content_sha256: string; layer: string; title: string; body: string; tags: string[] },
+    Remembered
+  >({
+    method: "POST",
+    path: `/memory/notes/${encodeURIComponent(id)}/correct`,
+    touches: ["/memory/probation", "/memory/note", "/memory/search"],
+    onDone: (answer) => {
+      tell(
+        [words.act.corrected, answer.waits === "" ? words.act.inForce : words.act.waitsNow].join(
+          " ",
+        ),
+      );
+      onClose();
+    },
+  });
+
+  const submit = (event: FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    const clean = { title: title.trim(), body: body.trim() };
+    setEmpty(clean.title === "" || clean.body === "");
+    if (clean.title === "" || clean.body === "") return;
+    void correct.send({
+      content_sha256: digest,
+      layer,
+      title: clean.title,
+      body: clean.body,
+      tags,
+    });
+  };
+
+  return (
+    <form
+      aria-label={words.act.correct}
+      onSubmit={submit}
+      className="space-y-4 rounded-md border border-strong bg-surface p-4"
+    >
+      <p className="text-secondary">{words.act.correctAbout}</p>
+      <TextField
+        label={words.act.correctTitle}
+        value={title}
+        onChange={setTitle}
+        most={200}
+        problem={isEmpty && title.trim() === "" ? words.act.correctEmpty : null}
+      />
+      <TextArea
+        label={words.act.correctText}
+        value={body}
+        onChange={setBody}
+        rows={6}
+        problem={isEmpty && body.trim() === "" ? words.act.correctEmpty : null}
+      />
+      <div className="flex flex-wrap gap-3">
+        <Button look="main" type="submit" isBusy={correct.state.at === "sending"}>
+          {words.act.correctSend}
+        </Button>
+        <Button onClick={onClose}>{words.act.correctStop}</Button>
+      </div>
+      <ChangeOutcome state={correct.state} />
+    </form>
+  );
+}
+
+/** Rebuilds the index from the files. The decisions stay; a file that could not be taken in is named, not explained. */
+function RebuildIndex({ tell }: { tell: (said: string) => void }) {
+  const words = useMemoryWords();
+  const rebuild = useChange<Record<string, never>, RebuildAnswer>({
+    method: "POST",
+    path: "/memory/rebuild",
+    touches: ["/memory/probation"],
+    onDone: (answer) =>
+      tell(
+        [
+          words.act.rebuilt,
+          answer.items.length === 0 ? "" : words.act.rebuiltProblems(answer.items.length),
+        ]
+          .filter((line) => line !== "")
+          .join(" "),
+      ),
+  });
+  return (
+    <ConsequenceButton
+      change={rebuild}
+      body={{}}
+      look="usual"
+      title={words.act.rebuildTitle}
+      about={<p>{words.act.rebuildAbout}</p>}
+      yes={words.act.rebuildYes}
+    >
+      {words.act.rebuild}
+    </ConsequenceButton>
+  );
+}
+
+/** A note that changed meanwhile is not decided on: the page says so and shows the note again. */
+/** What a change said when it was refused or could not be told: the note changed (its own words), or the shared words for the rest. */
+function ChangeOutcome<T>({ state }: { state: Sent<T> }) {
+  const words = useMemoryWords();
+  if (
+    state.at === "refused" &&
+    state.error instanceof ApiFailed &&
+    state.error.code === "ERR_STALE_BASE"
+  )
+    return <Notice role="alert" tone="warn" sign="ask" title={words.act.changed} />;
+  return <Outcome state={state} />;
 }

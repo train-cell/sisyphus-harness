@@ -7,6 +7,8 @@ import { exposed } from "../../ui/text.ts";
 export interface NoteView {
   readonly rel_path: string;
   readonly note: Readonly<Record<string, unknown>>;
+  /** The members of the note's header as its file says them: its tags among them. */
+  readonly members: Readonly<Record<string, unknown>>;
   readonly body: string;
 }
 
