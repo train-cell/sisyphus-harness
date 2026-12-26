@@ -77,6 +77,8 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 - Of the week before the first question only the newest 200 runs are read. When there were more, the `HELP` line says so.
 - One reading serves everybody for 30 seconds. A question never starts a kernel: while none works, the last reading
   stands, and `harness_web_record_read_timestamp_seconds` says how old it is.
+- A program writes the last turn of its run when the run has ended already. So a run is read again until a minute after its
+  end, and only then its numbers stand.
 - What nobody measured has no line. It is never written as `0`.
 - No label holds an ID, a name, a path or a word.
 
@@ -101,7 +103,8 @@ of the receipt.
 
 No span holds a word of the person: not the goal, a file name, an argument, a path, a command, an answer, a
 reason, or a search query. Spans hold metrics, IDs, digests and sizes. The tests of the program put marks in all of
-these and look for them in the stored rows.
+these and look for them in the stored rows. A tool that the harness has grown gives the code of its refusal itself: it is
+kept only when it has the form of a code (`ERR_` and capital letters), and it is `ERR_TOOL_FAILED` otherwise.
 
 ## Where a run comes from
 
