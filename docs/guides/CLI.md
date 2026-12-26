@@ -77,6 +77,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sandbox close FOLDER...` | takes them away again |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
+| `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
+| `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
@@ -463,6 +465,9 @@ The next task of the conversation goes on with the scope, the limits and the che
 The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows"), and its files are not touched.
 
 ### Models
+
+`sisyphus models find`, `models add` and `models use` write this file, and you can write it by hand. [Model servers and providers](PROVIDERS.md)
+says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRouter or any other one.
 
 ```json config/models.json
 {
