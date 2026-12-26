@@ -284,16 +284,9 @@ importers:
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol
-      '@harness/runtime':
-        specifier: workspace:*
-        version: link:../runtime
       '@harness/tools':
         specifier: workspace:*
         version: link:../tools
-    devDependencies:
-      '@harness/testkit':
-        specifier: workspace:*
-        version: link:../testkit
 
   packages/backends:
     dependencies:
