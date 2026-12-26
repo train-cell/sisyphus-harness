@@ -38,6 +38,51 @@ fn what_the_tries_of_a_lesson_have_used_is_shown_and_no_month_counts_it() {
 }
 
 #[test]
+fn the_word_of_the_owner_about_a_pause_hides_nothing_that_the_lessons_used() {
+    let books = Books::new();
+    books.tries("first", 10_000, None);
+    books.days(29);
+    tries(&books, "before");
+    books.pays("before", 1, 900, None);
+    books.days(1);
+    assert!(books.is_paused());
+    assert!(books.goes_on());
+    books.0.clock.advance(1);
+    // The month of the trials begins anew. That of the lessons decides nothing, so it shows what was used.
+    let seen = books.read();
+    assert_eq!(seen.last_30_days.spent.tokens, 0);
+    assert_eq!(seen.lessons.last_30_days.tokens, 900);
+}
+
+#[test]
+fn only_the_try_of_a_lesson_is_called_one() {
+    let books = Books::new();
+    for (number, origin) in [
+        None,
+        Some(OriginId::User),
+        Some(OriginId::CronRun),
+        Some(OriginId::EvalRun),
+        Some(OriginId::EvolveTrial),
+        Some(OriginId::GrowthTrial),
+        Some(OriginId::CuratorJob),
+        Some(OriginId::Test),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let run = format!("other-{number}");
+        books.0.submit(SESSION, PILOT, &run, None, origin);
+        books.0.starts(&run);
+        books.pays(&run, 1, 1_000, None);
+    }
+    assert_eq!(books.read().lessons.last_30_days.tokens, 0);
+    // One that a task of the person has asked for is one all the same.
+    books.below("before", "other-1", Some(OriginId::Replay));
+    books.pays("before", 1, 30, None);
+    assert_eq!(books.read().lessons.last_30_days.tokens, 30);
+}
+
+#[test]
 fn a_price_that_nobody_knows_and_an_end_that_nobody_knows_are_not_nothing() {
     let books = Books::new();
     tries(&books, "before");
@@ -64,15 +109,26 @@ fn each_run_stands_in_one_place_only() {
     books.pays("helper", 1, 20, None);
     // A trial of the engine that plays something again is in the bill of the trial already.
     books.asks("ask");
-    books.begins("ask", "case-one", "rule.one");
+    let trial = books.begins("ask", "case-one", "rule.one");
+    books.0.propose("cand", "rule.one", "one", |new| {
+        new.trial_id = trial;
+        new.candidate.cluster_id = "case-one".into();
+    });
     books.below("again", "ask", Some(OriginId::Replay));
     books.pays("again", 1, 3_000, None);
     books.reserves("again", 2, 4_000, None);
     let seen = books.read();
     assert_eq!(seen.lessons.last_30_days.tokens, 120);
     assert_eq!(seen.lessons.set_aside_tokens, 0);
-    assert_eq!(seen.accounts[0].cost.tokens, 3_000);
+    assert_eq!(books.account_of("cand").cost.tokens, 3_000);
     assert_eq!(seen.last_30_days.spent.tokens, 3_000);
+    // Also when that trial repairs something, so that no month counts it.
+    books.0.raw(
+        "UPDATE evolution_economics SET exempt_reason = 'correctness' WHERE candidate_id = 'cand'",
+    );
+    let seen = books.read();
+    assert_eq!(seen.last_30_days.spent.tokens, 0);
+    assert_eq!(seen.lessons.last_30_days.tokens, 120);
 }
 
 #[test]
