@@ -4,7 +4,7 @@
  * removal that asks first. A real kernel is used, and the played transport runs on this computer: nothing leaves it.
  */
 import { spawn } from "node:child_process";
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
@@ -169,6 +169,31 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     expect(channel.arrived()[0]?.text.startsWith(REPLY_PREFIX)).toBe(true);
     expect(await gateway.stop()).toBe(0);
     expect(gateway.said()).toContain("it is closed");
+  });
+
+  it("what the channel refuses is a line in the log of the plugin, for the owner alone, without a word or a number of the person", async () => {
+    await setWhatsApp(shop.at.owner, true);
+    channel = await startFakeChannel();
+    onTestFinished(() => channel.close());
+    const gateway = await startGatewayProcess(shop, {
+      APP_GATEWAY_MODE: "mock",
+      APP_WHATSAPP_MOCK_URL: channel.url,
+      ...NUMBERS,
+    });
+    await gateway.first;
+    const stranger = "15555550177@s.whatsapp.net";
+    channel.push({
+      ...from("καλημέρα από άγνωστο"),
+      message_id: "WA-stranger",
+      sender_id: stranger,
+      chat_id: stranger,
+    });
+    const log = join(shop.at.home, "gateways", "whatsapp", "whatsapp.log");
+    const written = () => (existsSync(log) ? readFileSync(log, "utf8") : "");
+    await expect.poll(written, { timeout: 30_000 }).toContain("message_refused unknown_sender");
+    expect(written()).not.toMatch(/καλημέρα|15555550177/);
+    expect(statSync(log).mode & 0o777).toBe(0o600);
+    expect(await gateway.stop()).toBe(0);
   });
 
   it("in the library mode without the library, the gateway says what is missing, with the next step, and ends with exit 6", async () => {

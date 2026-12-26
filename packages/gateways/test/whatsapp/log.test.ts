@@ -1,5 +1,17 @@
 /** The log of the plugin: it rotates past its size, keeps the number of files it says, and holds no word of a person (plan H15, R37). */
-import { existsSync, mkdtempSync, readFileSync, rmSync, statSync } from "node:fs";
+import { execFileSync } from "node:child_process";
+import {
+  closeSync,
+  constants,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  openSync,
+  readFileSync,
+  readSync,
+  rmSync,
+  statSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
@@ -32,6 +44,29 @@ describe("the plugin log", () => {
       expect(readFileSync(name, "utf8")).not.toContain("Γιάννης");
       expect(readFileSync(name, "utf8")).not.toContain("καλημέρα");
     }
+  });
+
+  it("a pipe in the place of the log gets nothing: a pipe that nobody reads would hold the whole channel", () => {
+    const log = new PluginLog(appHome);
+    execFileSync("mkfifo", [log.file]);
+    // The test reads the pipe without waiting, so a writer is not held here either: it would be seen by what it has written.
+    const reader = openSync(log.file, constants.O_RDONLY | constants.O_NONBLOCK);
+    try {
+      loggedNote(
+        log,
+        new SimClock("2026-12-25T07:00:00Z"),
+      )({ what: "message_refused", code: "ERR_REFUSED", detail: "" });
+      expect(readSync(reader, Buffer.alloc(100))).toBe(0);
+    } finally {
+      closeSync(reader);
+    }
+  });
+
+  it("a log that cannot be written stops nothing: the channel notes and goes on", () => {
+    const log = new PluginLog(appHome);
+    mkdirSync(log.file);
+    const note = loggedNote(log, new SimClock("2026-12-25T07:00:00Z"));
+    expect(() => note({ what: "message_refused", code: "ERR_REFUSED", detail: "x" })).not.toThrow();
   });
 
   it("the newest line is in the file being written, and a line is the time, what happened and its code", () => {

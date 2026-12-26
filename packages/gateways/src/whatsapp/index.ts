@@ -29,6 +29,7 @@ export {
   SOCKET_VERSION,
   WHATSAPP_FLAG,
 } from "./loader.ts";
+export { loggedNote, PluginLog } from "./log.ts";
 export {
   type MemoryClient,
   type MemoryHit,

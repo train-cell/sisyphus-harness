@@ -3,7 +3,7 @@
  * when the next line would take it past its size, and only so many files are kept. A line holds the time, what happened and its code. The
  * detail of an event can hold the words of a person, so it is never written.
  */
-import { appendFileSync, existsSync, renameSync, rmSync, statSync } from "node:fs";
+import { appendFileSync, existsSync, lstatSync, renameSync, rmSync } from "node:fs";
 import type { Clock } from "@harness/cron";
 import type { GatewayEvent } from "../core/gateway.ts";
 import { ensurePluginFolder, inside } from "./paths.ts";
@@ -31,10 +31,11 @@ export class PluginLog {
 
   write(line: string): void {
     const text = `${line}\n`;
-    if (
-      existsSync(this.#file) &&
-      statSync(this.#file).size + Buffer.byteLength(text) > LOG_LIMIT_BYTES
-    )
+    const there = lstatSync(this.#file, { throwIfNoEntry: false });
+    // A pipe that nobody reads would hold the whole program at this line, and a link would lead out of the folder.
+    if (there !== undefined && !there.isFile())
+      throw new Error("ERR_LOG_FILE: the log of the plugin is not a file");
+    if (there !== undefined && there.size + Buffer.byteLength(text) > LOG_LIMIT_BYTES)
       this.#rotate();
     appendFileSync(this.#file, text, { mode: LOG_MODE });
   }
@@ -50,7 +51,16 @@ export class PluginLog {
   }
 }
 
-/** The note of the channel as a line of the log: the time, what happened and its code. The detail is left out. */
+/**
+ * The note of the channel as a line of the log: the time, what happened and its code. The detail is left out. A log that cannot be written
+ * stops nothing: the channel notes in the middle of its work, also about a disk that is full.
+ */
 export function loggedNote(log: PluginLog, clock: Clock): (event: GatewayEvent) => void {
-  return (event) => log.write(`${clock.now().toISOString()} ${event.what} ${event.code}`);
+  return (event) => {
+    try {
+      log.write(`${clock.now().toISOString()} ${event.what} ${event.code}`);
+    } catch {
+      // intentionally ignored: the terminal of the gateway has the same event, and an answer is worth more than its line.
+    }
+  };
 }

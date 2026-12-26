@@ -18,10 +18,12 @@ import {
   type LibraryModule,
   librarySocket,
   loadSocketLibrary,
+  loggedNote,
   memoryPortOf,
   type OptionalPort,
   type OwnerRules,
   ownerRulesOf,
+  PluginLog,
   pairedNumberAt,
   pairedSessionAt,
   pluginFolder,
@@ -153,6 +155,8 @@ export async function connectWhatsapp(
     voice,
   };
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
+  // The terminal has each event with its detail; the file that stays has no word and no number of a person.
+  const logged = loggedNote(new PluginLog(appHome), clock);
   const channel = await startWhatsapp({
     kernel: system,
     appHome,
@@ -179,7 +183,10 @@ export async function connectWhatsapp(
         closing: io.interrupted,
       }),
     ),
-    note: (event) => note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`),
+    note: (event) => {
+      logged(event);
+      note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`);
+    },
     ...ports,
   });
   return { channel, ports: Object.keys(ports) };
