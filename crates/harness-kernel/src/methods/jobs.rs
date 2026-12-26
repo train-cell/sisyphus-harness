@@ -51,6 +51,10 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         Err(refused) => {
             return match app.ledger.command_replay(&key, params) {
                 Ok(Some(answer)) => Ok(answer),
+                // Nobody has to wait for the end of the job to hear this. It stays so.
+                Err(last @ (LedgerError::CommandConflict | LedgerError::NeedsReview)) => {
+                    Err(last.into())
+                }
                 Ok(None) | Err(_) => Err(refused),
             };
         }
