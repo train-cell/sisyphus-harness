@@ -149,3 +149,25 @@ test("a run opens with the keys alone, and the place that has the focus is seen"
   await page.keyboard.press("Enter");
   await expect(page).toHaveURL(/\/history\/run\//);
 });
+
+test("the text of the list is twice as large and still fits, with no side scrolling", async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, historyUrl(), await web.anotherCode());
+  await expect(endsField(page)).toBeVisible();
+  // The root text size is set in the page itself: the policy of the page forbids a stylesheet that the test would add.
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  const size = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
+  expect(size).toBeGreaterThanOrEqual(30);
+  await fitsIn(page);
+  await picture(page, "list-200-light-en");
+});
+
+test("with reduced motion nothing on the list is moving", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await signIn(page, historyUrl(), await web.anotherCode());
+  await expect(endsField(page)).toBeVisible();
+  const moving = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").length);
+  expect(moving).toBe(0);
+});

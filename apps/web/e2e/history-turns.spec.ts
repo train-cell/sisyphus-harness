@@ -232,3 +232,20 @@ test("a turn is opened with the keys alone", async ({ page }) => {
   await page.keyboard.press("Enter");
   await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
 });
+
+test("the turn is read at twice its text size, and nothing on it moves when reduced motion is asked", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+  await expect(page.getByRole("main").getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
+  const moving = await page.evaluate(() => document.getAnimations().filter((one) => one.playState === "running").length);
+  expect(moving).toBe(0);
+  // The root text size is set in the page itself: the policy of the page forbids a stylesheet that the test would add.
+  // The figures are read from the record after the page is shown: the table is measured once it is there.
+  await expect(page.getByRole("region", { name: /^Tokens by part$|^Τι είχε το μοντέλο$/ })).toBeVisible();
+  await page.evaluate(() => {
+    document.documentElement.style.fontSize = "200%";
+  });
+  await fitsIn(page);
+  await picture(page, "turn-200-light-en");
+});

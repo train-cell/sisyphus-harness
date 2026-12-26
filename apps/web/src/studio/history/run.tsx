@@ -46,7 +46,10 @@ export default function RunTurns({ rest }: PageProps) {
 }
 
 /** The record of the run, read from its first event as the events come in. A reset starts it again. */
-function useRecord(runId: string): { readonly events: readonly RunEvent[]; readonly line: Line | "failed" } {
+function useRecord(runId: string): {
+  readonly events: readonly RunEvent[];
+  readonly line: Line | "failed";
+} {
   const [events, setEvents] = useState<readonly RunEvent[]>([]);
   const [line, setLine] = useState<Line | "failed">("opening");
   useEffect(() => {
@@ -121,65 +124,68 @@ function Turns({ runId }: { runId: string }) {
           </p>
         )
       ) : (
-        <div className="grid gap-8 lg:grid-cols-[12rem_minmax(0,1fr)]">
-          <Part title={words.turns}>
-            <nav aria-label={words.turns}>
-              <ol className="space-y-1">
-                {numbers.map((number) => (
-                  <li key={number}>
-                    <a
-                      {...linkTo(`${runPath}#turn=${number}`)}
-                      aria-current={number === turn ? "true" : undefined}
-                      className={`block rounded-md border px-3 py-2 ${
-                        number === turn
-                          ? "border-control bg-elevated font-semibold"
-                          : "border-transparent"
-                      }`}
-                    >
-                      {words.turnTitle(number)}
-                    </a>
-                  </li>
-                ))}
-              </ol>
-            </nav>
-            <a
-              {...linkTo(`/runs/${encodeURIComponent(runId)}`)}
-              className="mt-4 inline-block text-sm underline"
-            >
-              {words.openRun}
-            </a>
-          </Part>
+        // The turns stand beside the turn only when the space is wide enough at the text size that is set: a rem threshold grows with the text.
+        <div className="@container">
+          <div className="grid gap-8 @min-[48rem]:grid-cols-[12rem_minmax(0,1fr)]">
+            <Part title={words.turns}>
+              <nav aria-label={words.turns}>
+                <ol className="space-y-1">
+                  {numbers.map((number) => (
+                    <li key={number}>
+                      <a
+                        {...linkTo(`${runPath}#turn=${number}`)}
+                        aria-current={number === turn ? "true" : undefined}
+                        className={`block rounded-md border px-3 py-2 ${
+                          number === turn
+                            ? "border-control bg-elevated font-semibold"
+                            : "border-transparent"
+                        }`}
+                      >
+                        {words.turnTitle(number)}
+                      </a>
+                    </li>
+                  ))}
+                </ol>
+              </nav>
+              <a
+                {...linkTo(`/runs/${encodeURIComponent(runId)}`)}
+                className="mt-4 inline-block text-sm underline"
+              >
+                {words.openRun}
+              </a>
+            </Part>
 
-          <div className="min-w-0">
-            {missingTurn || turn === null ? (
-              <Empty sign="find" title={words.noTurn(String(asked))} />
-            ) : (
-              <Part title={words.turnTitle(turn)}>
-                <p className="text-secondary">{words.lookAt}</p>
-                {view.data !== undefined && sessionId !== null && turn !== null && (
-                  <FourActions
+            <div className="min-w-0">
+              {missingTurn || turn === null ? (
+                <Empty sign="find" title={words.noTurn(String(asked))} />
+              ) : (
+                <Part title={words.turnTitle(turn)}>
+                  <p className="text-secondary">{words.lookAt}</p>
+                  {view.data !== undefined && sessionId !== null && turn !== null && (
+                    <FourActions
+                      runId={runId}
+                      sessionId={sessionId}
+                      sessionTurn={sessionTurnOf(follows, turn)}
+                      goal={view.data.run.contract.goal}
+                      mode={view.data.run.contract.mode}
+                      hasEffects={view.data.effects.length > 0}
+                      events={events}
+                    />
+                  )}
+                  <TurnBody
+                    turn={turn}
                     runId={runId}
-                    sessionId={sessionId}
-                    sessionTurn={sessionTurnOf(follows, turn)}
-                    goal={view.data.run.contract.goal}
-                    mode={view.data.run.contract.mode}
-                    hasEffects={view.data.effects.length > 0}
-                    events={events}
+                    now={now}
+                    before={before}
+                    common={common.loading}
                   />
-                )}
-                <TurnBody
-                  turn={turn}
-                  runId={runId}
-                  now={now}
-                  before={before}
-                  common={common.loading}
-                />
-                <Section title={words.routes}>
-                  <p className="text-secondary">{words.routesAbout}</p>
-                  <RoutesList routes={routes} loading={common.loading} />
-                </Section>
-              </Part>
-            )}
+                  <Section title={words.routes}>
+                    <p className="text-secondary">{words.routesAbout}</p>
+                    <RoutesList routes={routes} loading={common.loading} />
+                  </Section>
+                </Part>
+              )}
+            </div>
           </div>
         </div>
       )}
@@ -243,58 +249,61 @@ function Figures({
   const pinned = usage.pinned_state;
   return (
     <>
-      <table className="mt-4 w-full text-sm">
-        <caption className="mb-2 text-left font-semibold">{words.tokens}</caption>
-        <thead>
-          <tr className="text-left text-secondary">
-            <th scope="col" className="font-normal">
-              {words.part}
-            </th>
-            <th scope="col" className="whitespace-nowrap pl-4 text-right font-normal">
-              {words.tokensOf}
-            </th>
-            <th scope="col" className="whitespace-nowrap pl-4 font-normal">
-              {words.share}
-            </th>
-          </tr>
-        </thead>
-        <tbody>
-          {parts.map((part) => (
-            <tr key={part.slot}>
-              <th scope="row" className="py-1 text-left font-normal">
-                {words.slot[part.slot]}
+      {/* The table scrolls inside its own box when the text is large, so the page itself does not scroll sideways. */}
+      <div className="mt-4 overflow-x-auto" role="region" aria-label={words.tokens} tabIndex={0}>
+        <table className="w-full text-sm">
+          <caption className="mb-2 text-left font-semibold">{words.tokens}</caption>
+          <thead>
+            <tr className="text-left text-secondary">
+              <th scope="col" className="font-normal">
+                {words.part}
               </th>
-              <td className="py-1 pl-4 text-right tabular-nums">{format.number(part.tokens)}</td>
-              <td className="py-1 pl-4">
-                <div className="flex items-center gap-3">
-                  <span className="block h-2 w-16 shrink-0 rounded bg-elevated sm:w-28">
-                    <span
-                      aria-hidden="true"
-                      className="block h-2 rounded bg-amber"
-                      style={{
-                        width: `${Math.round(part.share * 100)}%`,
-                        minWidth: part.tokens > 0 ? "2px" : "0",
-                      }}
-                    />
-                  </span>
-                  <span className="whitespace-nowrap text-right tabular-nums">
-                    {format.percent(part.share)}
-                  </span>
-                </div>
-              </td>
+              <th scope="col" className="whitespace-nowrap pl-4 text-right font-normal">
+                {words.tokensOf}
+              </th>
+              <th scope="col" className="whitespace-nowrap pl-4 font-normal">
+                {words.share}
+              </th>
             </tr>
-          ))}
-        </tbody>
-        <tfoot>
-          <tr>
-            <th scope="row" className="pt-2 text-left font-semibold">
-              {words.total}
-            </th>
-            <td className="pt-2 text-right font-semibold tabular-nums">{format.number(total)}</td>
-            <td />
-          </tr>
-        </tfoot>
-      </table>
+          </thead>
+          <tbody>
+            {parts.map((part) => (
+              <tr key={part.slot}>
+                <th scope="row" className="py-1 text-left font-normal">
+                  {words.slot[part.slot]}
+                </th>
+                <td className="py-1 pl-4 text-right tabular-nums">{format.number(part.tokens)}</td>
+                <td className="py-1 pl-4">
+                  <div className="flex items-center gap-3">
+                    <span className="block h-2 w-16 shrink-0 rounded bg-elevated sm:w-28">
+                      <span
+                        aria-hidden="true"
+                        className="block h-2 rounded bg-amber"
+                        style={{
+                          width: `${Math.round(part.share * 100)}%`,
+                          minWidth: part.tokens > 0 ? "2px" : "0",
+                        }}
+                      />
+                    </span>
+                    <span className="whitespace-nowrap text-right tabular-nums">
+                      {format.percent(part.share)}
+                    </span>
+                  </div>
+                </td>
+              </tr>
+            ))}
+          </tbody>
+          <tfoot>
+            <tr>
+              <th scope="row" className="pt-2 text-left font-semibold">
+                {words.total}
+              </th>
+              <td className="pt-2 text-right font-semibold tabular-nums">{format.number(total)}</td>
+              <td />
+            </tr>
+          </tfoot>
+        </table>
+      </div>
 
       <Section title={words.hooks}>
         {hooks.length === 0 ? (
@@ -326,7 +335,10 @@ function Figures({
                 : words.pinnedChanged(oneLine(compacted.mismatched.join(", "), 300))}
             </p>
             <p>
-              {words.shortened(format.number(compacted.dropped), format.number(compacted.summarized))}
+              {words.shortened(
+                format.number(compacted.dropped),
+                format.number(compacted.summarized),
+              )}
             </p>
           </>
         )}
@@ -375,8 +387,7 @@ function ChangeFromBefore({
   loading: string;
 }) {
   const words = useTurnWords();
-  if (before.data === undefined && isMissing(before.error))
-    return <p>{words.beforeNotKept}</p>;
+  if (before.data === undefined && isMissing(before.error)) return <p>{words.beforeNotKept}</p>;
   if (before.data === undefined && before.error !== null)
     return <Wrong error={before.error} onAgain={() => void before.refetch()} />;
   if (before.data === undefined)
