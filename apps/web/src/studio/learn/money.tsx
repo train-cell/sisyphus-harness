@@ -110,7 +110,7 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
 function Limits({ rows }: { rows: readonly BudgetRow[] }) {
   const words = useLearnWords();
   return (
-    <div className="overflow-x-auto">
+    <div className="overflow-x-auto" role="region" tabIndex={0} aria-label={words.money.month}>
       <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-subtle">
