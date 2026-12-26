@@ -4,7 +4,7 @@ import { BRAND, type KernelClient, type MethodResults, type RouteRecord } from "
 import { type CostRow, costReport } from "@harness/router";
 import type { Command } from "../command.ts";
 import { EXIT } from "../exit.ts";
-import { leaderOf } from "../runs.ts";
+import { leaderOf, lessonTries } from "../runs.ts";
 import { type CostsTold, costsText } from "../show/costs.ts";
 import { setupOfRun } from "../work/story.ts";
 
@@ -92,7 +92,8 @@ export function sharedOf(
 
 async function monthOf(system: Pick<KernelClient, "call">, since: string) {
   const records: RouteRecord[] = [];
-  const seen = new Set<string>();
+  // What the tries of a lesson have used is in the month, and stands there as work that belongs to no task.
+  const seen = new Set(await lessonTries(system));
   let cursor: string | null = null;
   do {
     const page: { items: RouteRecord[]; next_cursor?: string | null } = await system.call(

@@ -140,6 +140,22 @@ def test_a_session_has_the_version_that_it_is_given(lab: Lab) -> None:
     assert program.end() == (0, "")
 
 
+def test_a_trial_reads_its_skill_from_its_own_folder(program: Program, tmp_path: Path) -> None:
+    """What is tried is in no store yet, and the skill in use has to stay as it is beside it."""
+    name = "skill.slow-command"
+    parts = tmp_path / "δοκιμή.parts"
+    made_skill(parts, name, body="Μέτρα με `hyperfine`.", header="metadata: {triggers-el: αργεί}\n")
+    ask = {"request": "Το build αργεί πολύ.", "versions": {name: "a" * 64}, "parts": str(parts)}
+    assert program.ok("choose_skill", **ask)["skill"] == name
+    of_it = {"skill": name, "versions": {name: "a" * 64}}
+    opened = program.ok("open_skill", **of_it, parts=str(parts))
+    assert (opened["text"], opened["folder"]) == ("Μέτρα με `hyperfine`.", str(parts / name))
+    # No store has that version, and the next session reads the skill as it was.
+    assert "hyperfine" not in program.ok("open_skill", skill=name)["text"]
+    assert program.code("open_skill", **of_it, parts="δοκιμή.parts") == "ERR_SCHEMA_PATTERN"
+    assert "hyperfine" not in program.ok("open_skill", **of_it)["text"]
+
+
 @pytest.mark.parametrize(
     "versions",
     [{"skill.a/../../b": "a" * 64}, {"skill.a": "../live"}, {"rule.a": ""}, {"skill.a": 3}],

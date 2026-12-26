@@ -181,7 +181,7 @@ export async function leadTask(
     if (answer !== "") journal.text(answer);
     if (words?.isSaid === false) {
       const goal = { role: "user", content: contract.goal, timestamp: clock.now() } as const;
-      await journal.input(goal, 1, "user");
+      await journal.input(goal, 1, "user", { below: run.parent_run_id !== undefined });
       handles = await journal.answer(saidBy(answer, clock.now()), 1, NOTHING_USED, null);
     }
     await journal.flush();

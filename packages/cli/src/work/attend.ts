@@ -11,14 +11,18 @@ import { EventLines } from "../show/events.ts";
 import { receiptText } from "../show/receipt.ts";
 import { secondLookText } from "../show/team.ts";
 import type { Around } from "../team/hands.ts";
+import { Helpers } from "../team/helpers.ts";
 import { lead } from "../team/lead.ts";
 import { type LookOptions, oneLook } from "../team/one-look.ts";
 import { type SecondLook, secondLook } from "../team/second-look.ts";
+import { inTurn } from "../team/sitting.ts";
 import { historyOf, pause } from "./again.ts";
 import { PersonsWord, type Sitting } from "./approver.ts";
 import { type WorkOptions, type WorkResult, work } from "./assemble.ts";
 import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
+import { type LearnPlace, learnAfter } from "./learn.ts";
+import { quietly } from "./learn-lines.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -31,8 +35,12 @@ export interface Stage extends Lines {
   begins(job: Job): Promise<void>;
   /** The run has ended, and another model goes on with the task. */
   goesOver(notice: string): Promise<void>;
+  /** The task has its result, and this is what the harness still does of its own. Whatever the person does next ends it. */
+  afterwards(work: Afterwards): void;
   readonly sitting: Sitting;
 }
+
+export type Afterwards = (signal: AbortSignal) => Promise<void>;
 
 /** `run` and `resume` hand on what they were called with, so a stage reaches this place through them. */
 type Surface = Pick<Invocation, "io" | "output" | "kernel" | "look"> & {
@@ -62,7 +70,10 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
       const seen = await secondLook({
         ...{ around, env: io.env, system, job, model, receipt, signal: io.interrupted },
       });
-      return tell(surface, job.grant.run.run_id, result, seen);
+      const exit = await tell(surface, job.grant.run.run_id, result, seen);
+      // The task has its result and its exit code now, and nothing that follows changes them.
+      if (!io.interrupted.aborted) await learnFrom(surface, first, model);
+      return exit;
     }
     // The receipt of a run that is not the last one is no result of the command, and its record keeps it.
     if (stage !== undefined) await stage.goesOver(next.notice);
@@ -73,6 +84,22 @@ export async function attend(surface: Surface, first: Job): Promise<ExitCode> {
     await pause(next.waitMs, io.interrupted);
     job = next.job;
   }
+}
+
+/** The words with which the task began are looked at once, when it is over: another model that took it over brought none of the person. */
+async function learnFrom(surface: Surface, first: Job, model: KnownModel): Promise<void> {
+  const { io, output, kernel, look, stage } = surface;
+  const { session_id, project, goal } = first.grant.run.contract;
+  const place: LearnPlace = {
+    appHome: kernel.appHome,
+    project: { project_id: project.project_id, root: project.root },
+    model: { model_id: model.info.id, provider_id: model.provider.id },
+    trial: { env: io.env, look, note: quietly(output, look) },
+  };
+  const task = { session_id, goal, undone: first.undone };
+  const learn: Afterwards = (signal) => learnAfter(kernel, place, task, signal);
+  if (stage === undefined) await learn(io.interrupted);
+  else stage.afterwards(learn);
 }
 
 /** What a run and every agent below it get from this surface. */
@@ -128,7 +155,10 @@ async function oneRun(
 
   // The run is there already. Whoever stops now waits for a moment, and then the run is cancelled and has its record.
   const lines = stage ?? new EventLines(output, look, false);
-  const around = await aroundOf(surface, job, word, lines);
+  const plain = await aroundOf(surface, job, word, lines);
+  // The run and its helpers can ask at the same time, and one person sits here.
+  const asking = { ...plain.asking, sitting: inTurn(plain.asking.sitting) };
+  const around = { ...plain, asking };
   const { note } = around;
   const asked = new AbortController().signal;
   const model = await meet(chooseModel(await readModels(appHome), job.model), asked);
@@ -158,6 +188,8 @@ async function oneRun(
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
+      snapshots: job.snapshots !== false,
+      helpers: (own) => new Helpers(own, { around, env: io.env, worker: model.name }),
       goal: goalOf({ around, env: io.env, system, job }, model.name),
       ...(history === null ? {} : { history }),
       ...(job.goalMessage === undefined ? {} : { goalMessage: job.goalMessage }),

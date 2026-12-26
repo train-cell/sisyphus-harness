@@ -44,16 +44,16 @@ export function manifestOf(draft: ToStore, reference: string, ring: Manifest["ri
 }
 
 /**
- * True when the owner lets the harness write such a version. The kernel asks again when it is stored: for growth when the store
- * has no version in use, and otherwise for evolution. It does not know that a skill which comes with the harness is in use too.
+ * Which switch of the owner keeps the harness from writing such a version, or null. The kernel asks again when it is stored: for growth
+ * when the store has no version in use, and otherwise for evolution. It does not know that a skill which comes with the harness is in use too.
  */
-export async function mayWrite(
+export async function closedFor(
   system: KernelClient,
   change: { readonly ofLiveVersion: boolean; readonly ofWhatIsInUse: boolean },
-): Promise<boolean> {
+): Promise<"changes_are_off" | "switched_off" | null> {
   const status = await system.call("guards.killswitch_status", {});
-  if (change.ofWhatIsInUse && !status.evolution_enabled) return false;
-  return change.ofLiveVersion || status.growth_enabled;
+  if (change.ofWhatIsInUse && !status.evolution_enabled) return "changes_are_off";
+  return change.ofLiveVersion || status.growth_enabled ? null : "switched_off";
 }
 
 /** Folders that a stopped program has left behind. Ask only while no other learner can be at work here. */

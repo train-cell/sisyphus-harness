@@ -334,3 +334,53 @@ fn a_command_whose_outcome_could_not_be_written_down_is_for_a_person() {
     assert_eq!(count, "once\n");
     assert_ne!(effects(&mut system)[0]["state"], json!("confirmed"));
 }
+
+#[test]
+fn a_stop_of_one_command_ends_only_that_command() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let mut system = home.system();
+    let submitted = submitted_in(&mut system, RUN, &root, "ask");
+    let lease = submitted["run"]["lease_epoch"].as_i64().unwrap();
+    let state_before = submitted["run"]["state"].clone();
+    let first = "touch began-a; sleep 50; touch ended-a";
+    let second = "touch began-b; sleep 50; touch ended-b";
+    let mut request_a = wish("cmd-a", lease, first);
+    request_a["approval_id"] = approved(&home, "cmd-qa", lease, first);
+    let mut request_b = wish("cmd-b", lease, second);
+    request_b["approval_id"] = approved(&home, "cmd-qb", lease, second);
+    let (ended_a, ended_b) = std::thread::scope(|scope| {
+        let mut one = home.system();
+        let mut two = home.system();
+        let (request_a, request_b) = (&request_a, &request_b);
+        let running_a = scope.spawn(move || one.call("trust.run_sandboxed", request_a.clone()));
+        let running_b = scope.spawn(move || two.call("trust.run_sandboxed", request_b.clone()));
+        wait_for(&root.join("began-a"));
+        wait_for(&root.join("began-b"));
+        // The stop names the command of the first call only. The run stays open and the other command goes on.
+        let stopped = ok(
+            &mut home.owner(),
+            "trust.kill_sandbox",
+            json!({"command_id": "stop-a", "run_id": RUN, "call_id": "cmd-a"}),
+        );
+        assert_eq!(stopped["stopped"], json!(1), "{stopped}");
+        let ended_a = running_a.join().unwrap();
+        assert!(!root.join("ended-b").exists(), "the other command went on");
+        assert!(!root.join("ended-a").exists(), "the stopped command ended");
+        let rest = ok(
+            &mut home.owner(),
+            "trust.kill_sandbox",
+            json!({"command_id": "stop-all", "run_id": RUN}),
+        );
+        assert_eq!(rest["stopped"], json!(1), "{rest}");
+        (ended_a, running_b.join().unwrap())
+    });
+    assert_eq!(ended_a["result"]["end"], json!("stopped"), "{ended_a}");
+    assert_eq!(ended_b["result"]["end"], json!("stopped"), "{ended_b}");
+    assert_eq!(
+        ok(&mut system, "run.get", json!({"run_id": RUN}))["state"],
+        state_before,
+        "the run is as open as it was"
+    );
+}

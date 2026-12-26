@@ -219,6 +219,33 @@ describe("the writes of a turn", () => {
     await way.cut();
   });
 
+  it("are one for the same content, and a content that nobody has answered for is written again", async () => {
+    const at = await Place.make();
+    const way = await proxyTo((await sharedKernel()).home);
+    const store = await storeOver(way.home, at);
+    const writes = () => way.asked.splice(0).filter((method) => method === "store.put_blob").length;
+    const [one] = await store.keep("ίδιο");
+    expect(await store.keep("ίδιο")).toEqual([one]);
+    await store.keep("άλλο");
+    expect(writes()).toBe(2);
+    expect(await store.read([one ?? ""])).toBe("ίδιο");
+    await store.close();
+
+    // The kernel gets it, and the run never hears whether it is on the disk.
+    const deaf = await storeOver(way.home, at, 500);
+    way.keepAnswersTo("store.put_blob");
+    await expect(deaf.keep("χωρίς απάντηση")).rejects.toMatchObject({ code: expect.any(String) });
+    way.keepAnswersTo("nothing any more");
+    await way.cut();
+    await way.mend();
+    way.asked.splice(0);
+    const [again] = await deaf.keep("χωρίς απάντηση");
+    expect(writes()).toBe(1);
+    expect(await at.store.read([again ?? ""])).toBe("χωρίς απάντηση");
+    await deaf.close();
+    await way.cut();
+  });
+
   it("keep a message of any length, and none of it when the event is refused", async () => {
     const at = await Place.make();
     const { contract, store } = at;

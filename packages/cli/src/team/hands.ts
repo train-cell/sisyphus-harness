@@ -21,6 +21,7 @@ import { followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
+import type { Caps } from "../work/budget.ts";
 import { checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
 import { projectAt } from "../work/project.ts";
@@ -54,6 +55,8 @@ export interface HandsOptions {
   readonly route?: Job["route"];
   /** No agent works longer than this. Null without a limit. */
   readonly until: number | null;
+  /** Less than the run that leads the task has, for each agent. */
+  readonly caps?: Partial<Caps>;
   readonly guard: Pick<HelperGuard, "start" | "stop">;
   readonly rooms: Pick<Rooms, "at">;
   /** The last entry of the conversation before the task, or null when the task has begun it. */
@@ -209,7 +212,7 @@ export class KernelHands implements Hands {
       checks: checksFor(own, done, null),
       // Tokens and money are held by the kernel for all agents of the task together. The turns are for each one.
       caps: {
-        ...caps,
+        ...{ ...caps, ...this.#options.caps },
         ...(until === null ? {} : { max_wall_ms: Math.max(SHORTEST_MS, until - Date.now()) }),
       },
       hasServers: !isPlan,
@@ -217,7 +220,10 @@ export class KernelHands implements Hands {
     return {
       ...contract,
       mode: modeFor(scope, mode),
-      tool_classes: contract.tool_classes.filter((one) => tool_classes.includes(one)),
+      // An agent asks no other agent.
+      tool_classes: contract.tool_classes.filter(
+        (one) => one !== "agent" && tool_classes.includes(one),
+      ),
       ...(deadline_utc === undefined ? {} : { deadline_utc }),
     };
   }

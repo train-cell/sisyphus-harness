@@ -50,6 +50,23 @@ describe("the sessions of the page", () => {
     expect([one.status, codeOf(one)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
+  it("are those in which somebody has talked: the session of a trial takes no place among them", async () => {
+    await lab.run("run-before-the-trial");
+    const { session_id } = await lab.at.system.call("ledger.session_create", {
+      ...{ command_id: "a-trial", surface: "eval", mode: "accept_edits" },
+      ...{ model_profile: "replay", project_id: "demo" },
+    });
+    const browser = await Browser.signIn(await withPort());
+    const listed = await browser.read<{ sessions: Shown[] }>("/sessions");
+    expect(listed.sessions.map((one) => one.session_id)).not.toContain(session_id);
+    const newest = await browser.read<{ sessions: Shown[]; has_more: boolean }>(
+      "/sessions?limit=1",
+    );
+    expect(newest.sessions.map((one) => one.session_id)).toEqual([
+      await sessionOf(browser, "run-before-the-trial"),
+    ]);
+  });
+
   it("makes one session for one command, and not in a project that the person may not see", async () => {
     const server = await withPort();
     const browser = await Browser.signIn(server);

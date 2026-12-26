@@ -14,7 +14,7 @@ const owner = await KernelClient.connect({ appHome, as: "owner" });
 let gone = 0;
 const hold = async ({ payload }: NewEvent, isWritten: boolean): Promise<void> => {
   if (holdAt === null || isWritten !== (holdAt.isWritten ?? false)) return;
-  if (payload.change !== holdAt.change || payload.card !== holdAt.card) return;
+  if ((payload.change ?? payload.phase) !== holdAt.change || payload.card !== holdAt.card) return;
   gone += 1;
   if (gone <= (holdAt.after ?? 0)) return;
   process.stdout.write(`${HOLDS}\n`);

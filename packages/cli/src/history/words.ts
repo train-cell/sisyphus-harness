@@ -1,6 +1,7 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { Language } from "./language.ts";
+import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
 type Kind = ContractTypes["ArtifactManifest"]["kind"];
@@ -168,6 +169,7 @@ const EN = {
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
+  learn: LEARN_EN,
 };
 
 export type Words = typeof EN;
@@ -332,6 +334,7 @@ const EL: Words = {
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",
+  learn: LEARN_EL,
 };
 
 export const wordsIn = (language: Language): Words => (language === "el" ? EL : EN);

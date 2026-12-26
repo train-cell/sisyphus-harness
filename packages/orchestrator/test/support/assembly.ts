@@ -1,6 +1,6 @@
 /** What the program puts together for the agents of a task. A test uses it in its own process, or in one that it can kill. */
 import type { KernelClient } from "@harness/protocol";
-import { KernelRunStore, type NewEvent, type RunGrant } from "@harness/runtime";
+import { JoinLog, KernelRunStore, type NewEvent, type RunGrant } from "@harness/runtime";
 import { KernelTools } from "@harness/tools";
 import { readModels } from "../../../cli/src/models/settings.ts";
 import { lookOf } from "../../../cli/src/show/look.ts";
@@ -39,10 +39,13 @@ export interface CrewOrder {
   readonly given?: Given;
 }
 export type Given = NonNullable<LeadOptions["given"]>;
-/** Where it stands still: right before the board writes this change of this part, or right after it. */
+/**
+ * Where it stands still: right before the board writes this change of this part, or right after it. A line about a join has a phase and no
+ * part.
+ */
 export interface Hold {
   readonly change: string;
-  readonly card: string;
+  readonly card?: string;
   readonly isWritten?: boolean;
   /** So many of these changes go by before. */
   readonly after?: number;
@@ -63,6 +66,7 @@ export class Leader {
   readonly board: Board;
   readonly #clients: Clients;
   readonly #note: (text: string) => void;
+  readonly #joins: JoinLog;
   readonly #open: (() => unknown)[] = [];
 
   private constructor(
@@ -70,6 +74,7 @@ export class Leader {
     clients: Clients,
     store: KernelRunStore,
     board: Board,
+    joins: JoinLog,
     note: (text: string) => void,
   ) {
     this.desk = desk;
@@ -77,11 +82,12 @@ export class Leader {
     this.board = board;
     this.stage = new Stage(desk.grant.run.contract.project.root, desk.branch);
     this.#clients = clients;
+    this.#joins = joins;
     this.#note = note;
     this.#open.push(() => store.close());
   }
 
-  /** `at` hears of each change of the board, right before it is written and right after it. */
+  /** `at` hears of each change of the board and of each line about a join, right before it is written and right after it. */
   static async begin(
     desk: Desk,
     clients: Clients,
@@ -94,13 +100,16 @@ export class Leader {
       await store.append({
         ...{ type: "status", payload: { phase: "started" }, nextState: "running" },
       });
-    const board = new Board(async (event) => {
+    const append = async (event: NewEvent) => {
       await at(event, false);
       const written = await store.append(event);
       await at(event, true);
       return written;
-    }, events);
-    return new Leader(desk, clients, store, board, note);
+    };
+    const board = new Board(append, events);
+    const keep = (content: string | Uint8Array) => store.keep(content);
+    const joins = new JoinLog({ append, keep }, run.contract.project.root);
+    return new Leader(desk, clients, store, board, joins, note);
   }
 
   /** What the agents get from the surface of the person. */
@@ -168,6 +177,7 @@ export class Leader {
       ...{ board, stage, hands, width, signal, note: this.#note },
       goal: this.desk.grant.run.contract.goal,
       judge: stageJudge(stage, whole, command),
+      journal: this.#joins,
       // Asked only about a part of a program that is not ours, and `packages/cli/test/external-*.test.ts` has those.
       look: async (now) => `nobody reads ${now.card.id} here`,
     });
