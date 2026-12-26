@@ -899,9 +899,9 @@ const TABLE: readonly Case[] = [
   {
     fn: 6,
     lang: "en",
-    case: "/help is not a command of this build",
+    case: "/help shows the commands",
     send: "/help",
-    expect: { words: "unknown_command" },
+    expect: { words: "help_title" },
   },
   {
     fn: 6,
@@ -937,6 +937,13 @@ const TABLE: readonly Case[] = [
     case: "/away off με ελληνική λέξη δεν είναι εντολή",
     send: "/away off ναι",
     expect: { words: "unknown_command" },
+  },
+  {
+    fn: 6,
+    lang: "el",
+    case: "/βοήθεια δείχνει τις εντολές",
+    send: "/βοήθεια",
+    expect: { words: "help_title" },
   },
   {
     fn: 6,
