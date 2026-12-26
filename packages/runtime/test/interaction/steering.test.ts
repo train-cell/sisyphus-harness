@@ -322,12 +322,12 @@ describe("a message", () => {
     expect((await at.said("program")).filter(isJobReport)).toHaveLength(1);
   });
 
-  it("of a job that ends after its run has ended comes to the next run of the conversation, once", async () => {
+  it("of a job that ends together with its run comes to the next run of the conversation, once", async () => {
     const first = await replay("openai", [startsJob, done]);
     const a = await Place.make();
     allowWaitingJob(a);
     await a.run(first.adapter, inboxOf(a));
-    // The run has ended with the job still running: the job goes on, and its report waits for the conversation.
+    // The run has ended with the job still running. No job outlives its run: the kernel has stopped it, and its report waits.
     await jobEnds(a);
     const next = (contract: Partial<TaskContract>) => ({
       contract: { session_id: a.contract.session_id, project: a.contract.project, ...contract },
@@ -335,7 +335,9 @@ describe("a message", () => {
     const second = await replay("openai", [done]);
     const b = await Place.make(next({}));
     await b.run(second.adapter, inboxOf(b));
-    expect(told(second.bodies[0]).filter(isJobReport)).toHaveLength(1);
+    expect(told(second.bodies[0]).filter(isJobReport)).toEqual([
+      expect.stringContaining("was stopped after"),
+    ]);
     expect(await waiting(b)).toEqual([]);
     // The report has been told once: a later run of the conversation does not hear it again.
     const third = await replay("openai", [done]);
