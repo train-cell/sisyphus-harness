@@ -40,6 +40,8 @@ export const WORDS = {
     refused_code: "This code is not the one of that question. Check the card and try again.",
     refused_code_tries:
       "This code cannot be read as the code of that question: wrong tries on it so far: {tries}. Check the card and try again.",
+    refused_too_many_codes:
+      "There were too many wrong codes, so no code from here counts for fifteen minutes. Wait, or answer at the computer.",
     refused_short_only: "A code alone is not an answer. Send the whole command from the card.",
     refused_unknown: "There is no open question with that number.",
     refused_closed: "This question is closed: answered, or out of time. Ask again on the computer.",
@@ -251,6 +253,8 @@ export const WORDS = {
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
     refused_code_tries:
       "Ο κωδικός δεν διαβάζεται ως κωδικός εκείνης της ερώτησης: λάθος προσπάθειες μέχρι τώρα: {tries}. Κοίταξε την κάρτα και ξαναδοκίμασε.",
+    refused_too_many_codes:
+      "Ήρθαν πάρα πολλοί λάθος κωδικοί, γι' αυτό για δεκαπέντε λεπτά δεν μετράει κανένας κωδικός από εδώ. Περίμενε, ή απάντησε στον υπολογιστή.",
     refused_short_only:
       "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
     refused_unknown: "Δεν υπάρχει ανοιχτή ερώτηση με αυτόν τον αριθμό.",

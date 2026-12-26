@@ -257,15 +257,11 @@ export async function answerCard(
   if (message.reply_to !== undefined && (command.kind === "approve" || command.kind === "reject"))
     return say("refused_quote", language);
   if (isBeforeCard(message, entry)) return say("refused_before_card", language);
-  if (command.kind === "approve" && command.code !== question.short_code) {
-    if (command.code === "") return say("refused_code", language);
-    return say("refused_code_tries", language, {
-      tries: String(book.wrongTry(entry.n)),
-    });
-  }
   const approve = command.kind === "approve";
+  if (approve && command.code === "") return say("refused_code", language);
   try {
-    // The kernel decides. The caller names the device that answers; the kernel refuses any device that the owner did not let act.
+    // The kernel decides, also about a wrong code: it counts them, and after five it takes no code of this device for fifteen minutes. The
+    // caller names the device that answers; the kernel refuses any device that the owner did not let act.
     await resolve({
       approval_id: entry.approval_id,
       decision: approve ? "approved" : "denied",
@@ -280,7 +276,10 @@ export async function answerCard(
       return say("answer_at_computer", language, {
         command: `${BRAND.command} approve ${question.short_code}`,
       });
-    if (error instanceof KernelError) return say("approval_kernel_refused", language);
-    throw error;
+    if (!(error instanceof KernelError)) throw error;
+    if (error.code === "ERR_TOO_MANY_TRIES") return say("refused_too_many_codes", language);
+    if (approve && command.code !== question.short_code)
+      return say("refused_code_tries", language, { tries: String(book.wrongTry(entry.n)) });
+    return say("approval_kernel_refused", language);
   }
 }

@@ -254,6 +254,26 @@ describe("approvals", () => {
     expect(await waitingIds()).not.toContain(card.approval_id);
   });
 
+  it("after five wrong codes no code of the chat counts for a while, not even the right one, and the owner hears it", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    for (let tries = 1; tries <= 5; tries += 1) {
+      channel.push(owner(`approve SIS-1 ZZZZ-ZZZ${tries}`));
+      await arrivals(2 + tries);
+      expect(sentTexts().at(-1)).toContain(
+        say("refused_code_tries", "en", { tries: String(tries) }),
+      );
+    }
+    channel.push(owner(`approve SIS-1 ${card.short_code}`));
+    await arrivals(8);
+    expect(sentTexts().at(-1)).toContain("There were too many wrong codes");
+    expect(await waitingIds()).toContain(card.approval_id);
+    // A no needs no code, so nobody who guesses can keep the owner from saying it.
+    channel.push(owner("reject SIS-1 not now"));
+    await arrivals(9);
+    expect(sentTexts().at(-1)).toContain(say("approval_rejected", "en"));
+  });
+
   it("a quoted message is refused as an answer", async () => {
     const card = await makeCard(home);
     await cardOut(card);
