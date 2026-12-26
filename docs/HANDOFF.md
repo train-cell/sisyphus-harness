@@ -20,7 +20,7 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M1.5 | Tools | §7.2, §7.4, H4 | done | 9d7a7c43fef9 |
 | M1.6 | Edits and code intelligence | §7.5, H4 | done | 3b4ca767f3f1 |
 | M1.7 | Hooks | H5 | done | a2aadd2a6fbe |
-| M1.8 | Interaction | §7.6 | building | - |
+| M1.8 | Interaction | §7.6 | done | 748bc1872bb2 |
 | M1.9 | Entry points | §7.7, H12 | done | fbe172761300 |
 | M2.1 | Model profiles | §8.1 | done | cc6f31fbd6eb |
 | M2.2 | Router | §8.2, §8.5, H8 | done | 5e341d3c63ed |
