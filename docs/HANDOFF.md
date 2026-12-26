@@ -40,14 +40,14 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M4.2 | Change contracts | §10.1, H10 | done | cfff3f069b6d |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | done | 9159d5e6e404 |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | done | ec2641c805e2 |
-| M4.5 | Flag lab | §10.2 | not started | - |
-| M4.6 | Radar | §10.2 | not started | - |
-| M4.7 | Economics | §10.5, H10 | not started | - |
-| M4.8 | Pilot | §11.5, §11.6 | not started | - |
-| M5.1 | Plugin SDK | §12, H3 | not started | - |
+| M4.5 | Flag lab | §10.2 | done | 35aced4d39b3 |
+| M4.6 | Radar | §10.2 | done | 38c57faa0dad |
+| M4.7 | Economics | §10.5, H10 | done | ffa9eb5eff01 |
+| M4.8 | Pilot | §11.5, §11.6 | done | 49b87985768a |
+| M5.1 | Plugin SDK | §12, H3 | done | 0648f9cf369d |
 | M5.2 | Gap detector | §10.7, H3 | not started | - |
 | M5.3 | Core code pipeline | §10.8, H10 | not started | - |
-| M5.4 | Homeostasis | §10.7 | not started | - |
+| M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
@@ -55,8 +55,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M6.3 | Voice | §13, H9 | done | dbdac319c799 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
-| M7.1 | Full local API and replayable stream | C | not started | - |
-| M7.2 | Studio shell | §14, D, H13 | not started | - |
+| M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
+| M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
 | M7.3 | History, time travel and traces | §14, §15, H13 | not started | - |
 | M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
 | M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | not started | - |
