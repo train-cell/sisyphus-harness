@@ -129,8 +129,11 @@ describe("the look at the repository", () => {
     const { look, tools } = desk();
     const effect = { effectId: "e-1" } as unknown as Parameters<NonNullable<ToolHost["probe"]>>[0];
     const { signal } = new AbortController();
+    // stands in: the answer of the tools to what became of a change. Only that the question reaches them counts here.
     const probe: ToolHost["probe"] = async (asked) => (asked === effect ? "applied" : "unknown");
-    expect(await withLook(look, { ...tools, probe }).probe?.(effect, signal)).toBe("applied");
+    // stands in: the same tools, which can answer it now.
+    const answering: ToolHost = { ...tools, probe };
+    expect(await withLook(look, answering).probe?.(effect, signal)).toBe("applied");
     expect(withLook(look, tools).probe).toBeUndefined();
   });
 
