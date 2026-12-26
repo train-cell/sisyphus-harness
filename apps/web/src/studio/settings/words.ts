@@ -747,6 +747,34 @@ export const useSettingsWords = wordsOf(
       saveYes: "Yes, save this job",
       saved: "Saved. The job is in the list.",
     },
+    devices: {
+      title: "Devices",
+      about:
+        "The phones that are paired with this computer. A phone sees and answers only what its pairing allows, and you can withdraw a pairing here.",
+      listTitle: "Paired devices",
+      none: "No device is paired with this computer.",
+      acts: "It can answer for you",
+      reads: "It only reads",
+      paired: (time: string) => `Paired ${time}`,
+      withdraw: "Withdraw",
+      withdrawTitle: (name: string) => `Withdraw "${name}"?`,
+      withdrawAbout:
+        "The device sees nothing more and answers nothing from now on, within seconds. It can be paired again with a new code.",
+      withdrawYes: "Yes, withdraw it",
+      withdrawn: (name: string) => `${name} is withdrawn.`,
+      pairTitle: "Pair a phone",
+      pairAbout:
+        "The page makes four words. Type them in the phone at the address on your home network. They count for two minutes.",
+      acting: "Let it answer for me",
+      actingAbout: "Off: the phone only reads. It cannot answer questions unless you turn this on.",
+      make: "Make the words",
+      wordsOnce: "Type these words in the phone. They are shown once.",
+      wordsOver: "The time of these words is over. Make new ones.",
+      until: (time: string) => `They count until ${time}.`,
+      noHome:
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan --cert FILE --key FILE.",
+      refresh: "Look again",
+    },
     channels: {
       title: "Channels and webhooks",
       about:
@@ -1772,6 +1800,35 @@ export const useSettingsWords = wordsOf(
         "Η δουλειά αποθηκεύεται με τις φορές που βλέπεις εδώ. Αν αλλάξουν πριν πεις ναι, δεν αποθηκεύεται τίποτα και τις βλέπεις ξανά.",
       saveYes: "Ναι, αποθήκευσε τη δουλειά",
       saved: "Αποθηκεύτηκε. Η δουλειά είναι στη λίστα.",
+    },
+    devices: {
+      title: "Συσκευές",
+      about:
+        "Τα τηλέφωνα που είναι συνδεδεμένα με αυτόν τον υπολογιστή. Ένα τηλέφωνο βλέπει και απαντά μόνο όσα επιτρέπει η σύνδεσή του, και εδώ μπορείς να την ανακαλέσεις.",
+      listTitle: "Συνδεδεμένες συσκευές",
+      none: "Δεν είναι συνδεδεμένη συσκευή με αυτόν τον υπολογιστή.",
+      acts: "Μπορεί να απαντά για σένα",
+      reads: "Μόνο διαβάζει",
+      paired: (time: string) => `Συνδέθηκε ${time}`,
+      withdraw: "Ανάκληση",
+      withdrawTitle: (name: string) => `Ανάκληση της «${name}»;`,
+      withdrawAbout:
+        "Η συσκευή δεν βλέπει τίποτα άλλο και δεν απαντά τίποτα από εδώ και πέρα, μέσα σε λίγα δευτερόλεπτα. Μπορεί να συνδεθεί ξανά με νέο κωδικό.",
+      withdrawYes: "Ναι, ανάκληση",
+      withdrawn: (name: string) => `Η «${name}» ανακλήθηκε.`,
+      pairTitle: "Σύνδεση τηλεφώνου",
+      pairAbout:
+        "Η σελίδα φτιάχνει τέσσερις λέξεις. Γράψε τις στο τηλέφωνο, στη διεύθυνση του σπιτικού σου δικτύου. Ισχύουν για δύο λεπτά.",
+      acting: "Να απαντά για μένα",
+      actingAbout:
+        "Ανενεργό: το τηλέφωνο μόνο διαβάζει. Δεν απαντά σε ερωτήσεις αν δεν το ενεργοποιήσεις.",
+      make: "Φτιάξε τις λέξεις",
+      wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
+      wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
+      until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      noHome:
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan --cert ΑΡΧΕΙΟ --key ΑΡΧΕΙΟ.",
+      refresh: "Κοίταξε ξανά",
     },
     channels: {
       title: "Κανάλια και webhooks",
