@@ -150,6 +150,7 @@ export class Lab {
           this.problems.push(error);
           resolve({ code: 1 });
         });
+      // stands in: the program of a worker, whose run is a real one of the kernel, because the test says when and how the program ends.
       return { done: promise, stop: () => resolve({ code: null }), letGo: () => undefined };
     },
   };
