@@ -7,6 +7,7 @@ the new lines with one small mistake (`harness_eval.graders.mutants`).
 from __future__ import annotations
 
 import difflib
+import secrets
 from collections.abc import Iterator
 from functools import lru_cache
 from typing import Final
@@ -29,15 +30,12 @@ FUNCTIONS: Final = {
     "function_expression",
     "function_item",
 }
-# What a version says that is the same one in other words.
-REMARK: Final = "said once more"
-# What stands in the place of a body. Rust has no value that fits everywhere.
-EMPTY: Final = {
-    "python": "return None",
-    "typescript": "{}",
-    "tsx": "{}",
-    "rust": '{ unimplemented!("nothing is in here") }',
-}
+# What stands in the place of a body.
+EMPTY: Final = {"python": b"return None", "typescript": b"{}", "tsx": b"{}"}
+# Rust has no value that fits everywhere, so there the function ends its test. The old body stays
+# behind the end, where nothing reaches it: only from it Rust knows which type a result like
+# `impl Iterator` is, and without one the version does not build.
+ENDS: Final = b'{ if true { panic!("nothing is in here") } '
 
 
 @lru_cache(maxsize=1)
@@ -75,33 +73,39 @@ def emptied(path: str, before: str, after: str) -> str | None:
     source = after.encode("utf-8")
     bodies = list(_bodies(parser.parse(source).root_node, _new_lines(before, after)))
     for body in reversed(bodies):
-        put = EMPTY[language]
-        if body.type not in ("block", "statement_block"):
+        old = source[body.start_byte : body.end_byte]
+        if language == "rust":
+            put = ENDS + old + b" }"
+        elif body.type in ("block", "statement_block"):
+            put = EMPTY[language]
+        else:
             # `(x) => x + 1`
-            put = "undefined"
-        source = source[: body.start_byte] + put.encode() + source[body.end_byte :]
+            put = b"undefined"
+        source = source[: body.start_byte] + put + source[body.end_byte :]
     return source.decode("utf-8") if bodies else None
 
 
 def same(path: str, after: str) -> str | None:
     """`after` with other words for a reader only, in each function and at the end. It does what it
-    did, so a test that says no to it has read the code instead of asking it."""
+    did, so a test that says no to it has read the code instead of asking it. The words are new
+    ones each time, or a test could take them out before it reads."""
     language = language_of(path)
     if language is None:
         return None
+    remark = " ".join(secrets.token_hex(4) for _ in range(3))
     source = after.encode("utf-8")
     parser = _python() if language == "python" else parser_for(language)
     root = parser.parse(source).root_node
     everywhere = set(range(1, root.end_point[0] + 2))
     for body in reversed(list(_bodies(root, everywhere))):
         if language == "python":
-            place, words = body.start_byte, f"# {REMARK}\n{' ' * body.start_point[1]}"
+            place, words = body.start_byte, f"# {remark}\n{' ' * body.start_point[1]}"
         else:
             is_block = source[body.start_byte : body.start_byte + 1] == b"{"
-            place, words = body.start_byte + is_block, f"/* {REMARK} */"
+            place, words = body.start_byte + is_block, f"/* {remark} */"
         source = source[:place] + words.encode() + source[place:]
     end = "#" if language == "python" else "//"
-    return f"{source.decode('utf-8')}\n{end} {REMARK}\n"
+    return f"{source.decode('utf-8')}\n{end} {remark}\n"
 
 
 def mistakes(path: str, before: str, after: str) -> list[Mutant]:

@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import subprocess
+from pathlib import Path
+
 import pytest
 from harness_eval.core.variants import MOST_MISTAKES, emptied, mistakes
 
@@ -63,11 +66,103 @@ def test_every_form_of_a_function_of_typescript(after: str, hollow: str) -> None
     assert emptied("packages/a/src/b.ts", "", after) == hollow
 
 
-def test_a_function_of_rust_ends_the_program() -> None:
-    after = "impl A {\n    pub fn new(a: u8) -> Self {\n        Self(a)\n    }\n}\n"
-    text = emptied("crates/a/src/b.rs", "", after)
+# Every kind of result, and each function is asked in `main`. Rust knows what stands behind an
+# `impl` only from the body itself, so a body without a value does not build there.
+RUST = """use std::future::Future;
+
+struct Box2(Vec<(String, String)>);
+
+trait Names {
+    fn names(&self) -> impl Iterator<Item = &str>;
+    fn first(&self) -> Option<&str> {
+        self.names().next()
+    }
+}
+
+impl Names for Box2 {
+    fn names(&self) -> impl Iterator<Item = &str> {
+        self.0.iter().map(|(name, _)| name.as_str())
+    }
+}
+
+impl Box2 {
+    pub fn new(name: &str) -> Self {
+        Self(vec![(name.to_owned(), String::new())])
+    }
+    fn pairs(&self) -> impl Iterator<Item = (&str, &str)> {
+        #![allow(unused_variables)]
+        let nobody = 1;
+        self.0.iter().map(|(name, value)| (name.as_str(), value.as_str()))
+    }
+}
+
+async fn later(count: u8) -> impl Iterator<Item = u8> {
+    (0..count).filter(|number| number % 2 == 0)
+}
+
+fn adds(more: u8) -> impl Fn(u8) -> u8 {
+    move |number| number + more
+}
+
+fn no_value(names: &mut Vec<u8>) {
+    names.clear();
+}
+
+const fn double(number: u8) -> u8 {
+    number * 2
+}
+
+fn never() -> ! {
+    std::process::exit(7)
+}
+
+fn ready<T>(work: impl Future<Output = T>) -> T {
+    let mut work = std::pin::pin!(work);
+    let mut told = std::task::Context::from_waker(std::task::Waker::noop());
+    loop {
+        if let std::task::Poll::Ready(value) = work.as_mut().poll(&mut told) {
+            return value;
+        }
+    }
+}
+"""
+ASKED = """
+fn main() {
+    let all: [(&str, fn()); 9] = [
+        ("new", || drop(Box2::new("a"))),
+        ("pairs", || drop(Box2(vec![]).pairs().count())),
+        ("names", || drop(Box2(vec![]).names().count())),
+        ("first", || drop(Box2(vec![]).first().map(str::len))),
+        ("later", || drop(ready(later(3)).count())),
+        ("adds", || drop(adds(1)(2))),
+        ("no_value", || no_value(&mut vec![1])),
+        ("double", || drop(double(3))),
+        ("never", || never()),
+    ];
+    for (name, ask) in all {
+        let said = std::panic::catch_unwind(ask).err().map(|why| *why.downcast::<&str>().unwrap());
+        println!("{name}: {}", said.unwrap_or("nothing"));
+    }
+}
+"""
+
+
+def test_every_form_of_a_function_of_rust_builds_and_ends_the_program(tmp_path: Path) -> None:
+    """With the rules of this repository for Rust, and with `ready`, which only asks, as it is."""
+    asks = RUST[RUST.index("fn ready") :]
+    text = emptied("crates/a/src/b.rs", asks, RUST)
     assert text is not None
-    assert 'pub fn new(a: u8) -> Self { unimplemented!("nothing is in here") }' in text
+    file = tmp_path / "b.rs"
+    file.write_text(text + ASKED, encoding="utf-8")
+    rules = ["-D", "unsafe_code", "-D", "unused_must_use", "-A", "warnings"]
+    words = ["rustc", "--edition", "2024", *rules, "-o", str(tmp_path / "b"), str(file)]
+    built = subprocess.run(words, capture_output=True, text=True, check=False)
+    assert built.returncode == 0, built.stderr[-3000:]
+    said = subprocess.run([str(tmp_path / "b")], capture_output=True, text=True, check=True)
+    names = ("new", "pairs", "names", "first", "later", "adds", "no_value", "double", "never")
+    assert said.stdout.splitlines() == [f"{name}: nothing is in here" for name in names]
+    # No line has moved.
+    assert text.count("\n") == RUST.count("\n")
 
 
 @pytest.mark.parametrize("path", ["docs/a.md", "packages/a/src/b.ts"])
