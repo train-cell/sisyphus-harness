@@ -214,6 +214,7 @@ test.describe("the four actions of a run", () => {
     await expect(
       page.getByRole("dialog").getByText(/costs money or time|Κοστίζει χρήματα ή χρόνο/),
     ).toBeVisible();
+    await picture(page, "again-question-1440-dark-en");
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
     // The page asks for a ticket to follow the run when it connects; only a new run counts here.
