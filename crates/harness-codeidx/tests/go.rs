@@ -130,6 +130,10 @@ fn never_blind_for_a_name_in_a_text() {
     assert_eq!(callers("Job.start", main).0, ["main.go main?"]);
     let plugin = "package main\n\nfunc main() {\n\topened.Lookup(`Run`)\n}\n";
     assert_eq!(callers("Run", plugin).0, ["main.go main?"]);
+    // A type without a name in another one is a field with the name of the type.
+    let field = main.replace("MethodByName(\"start\")", "FieldByName(\"Job\")");
+    let found = callers("Job", &field).0;
+    assert_eq!(found, ["jobs/job.go Job.start", "main.go main?"]);
 }
 
 #[test]
@@ -478,4 +482,24 @@ fn a_type_with_fields_is_another_kind_than_the_others() {
     let found = Graph::of(&project.index).search("one", 9);
     let kinds: Vec<Kind> = found.iter().map(|(_, symbol)| symbol.kind).collect();
     assert_eq!(kinds, [Kind::Class, Kind::Type, Kind::Type]);
+}
+
+#[test]
+fn never_silent_about_a_name_that_a_package_of_the_project_does_not_have() {
+    // Nothing names a module here, so the package looks like one of the language.
+    let main = "package main\n\nimport \"bank/jobs\"\n\nfunc main() { jobs.Stop() }\n";
+    let files = [
+        ("src/bank/jobs/jobs.go", RUN.1),
+        ("src/bank/made/made.go", "package made\n\nfunc Stop() {}\n"),
+        ("src/main/main.go", main),
+    ];
+    let (found, is_complete, _) = of(&files, "Stop");
+    assert!(!is_complete || !found.is_empty(), "{found:?}");
+}
+
+#[test]
+fn a_field_with_the_name_of_a_type_brings_none_of_its_methods() {
+    let text = "package main\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n\ntype Big struct {\n\tJob int\n}\n\nfunc main() { Big.start(made()) }\n";
+    let found = of(&[MODULE, ("main.go", text)], "Job.start").0;
+    assert!(!found.contains(&"main.go main".to_owned()), "{found:?}");
 }

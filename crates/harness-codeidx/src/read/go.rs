@@ -164,7 +164,8 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             names(reader, node, "left");
             true
         }
-        "parameter_declaration" | "variadic_parameter_declaration" => {
+        // One for several values is none of them: it has no method, and no name stands behind it.
+        "parameter_declaration" => {
             let own = reader.own;
             names(reader, node, "name");
             // The receiver is one of them, and only a function inside of the method can hide it.
