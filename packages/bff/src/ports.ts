@@ -370,10 +370,6 @@ export interface SiteMemoryNote {
   readonly body: string;
 }
 
-/**
- * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
- * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
- */
 /** A line of a file as a change makes it: `+` comes, `-` goes away, a space stays, and `~` marks lines left out between two parts. */
 export interface SiteChangeLine {
   readonly sign: " " | "+" | "-" | "~";
@@ -486,6 +482,10 @@ export interface SiteCosts {
   readonly adds: readonly unknown[] | null;
 }
 
+/**
+ * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
+ * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
+ */
 export interface Site {
   /** The plugins as the terminal's `plugins` command accounts them, in the language asked. Reading only. */
   readonly organsView?: (language: "en" | "el") => Promise<SiteOrgansView>;

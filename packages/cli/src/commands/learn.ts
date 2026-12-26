@@ -10,9 +10,10 @@ import { BRAND, type ContractTypes, type KernelClient, type Proposal } from "@ha
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { afterYes, readable, sayYes } from "../history/approval.ts";
+import { afterYes, shortChange, whatOf } from "../history/about.ts";
+import { readable, sayYes } from "../history/approval.ts";
 import { mustAgree } from "../history/ask.ts";
-import { allChanges, changeText, shortChange, whatOf } from "../history/changes.ts";
+import { allChanges, changeText } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import type { LearnWords } from "../history/learn-words.ts";
 import { countedLines } from "../history/lines.ts";

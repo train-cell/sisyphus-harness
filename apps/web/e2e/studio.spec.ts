@@ -246,7 +246,7 @@ test.describe("the keys and the palette", () => {
     expect(await page.evaluate(() => navigator.clipboard.readText())).toMatch(/ bench hardware$/);
     // `approve` has a page of its own, so nothing is copied.
     await field.fill("approve");
-    await page.getByRole("option", { name: /^\S+ approve / }).click();
+    await page.getByRole("option", { name: /^\S+ approve ID / }).click();
     await expect(page.getByRole("heading", { level: 1 })).toHaveText("Review");
   });
 });
@@ -264,10 +264,10 @@ test.describe("everything that waits", () => {
     await expect(entries.nth(0)).toContainText("date");
     await expect(entries.nth(0)).toContainText(/Holds until .+ left\)/);
     await expect(entries.nth(1)).toContainText("A change of instructions or settings");
-    // The page of the changes is not built yet, so the terminal is named.
-    await expect(entries.nth(1).getByRole("code").or(entries.nth(1).locator("code"))).toContainText(
-      "evolve show ch-review",
-    );
+    // A change of the harness has a page of its own, where all that a yes needs stands.
+    await expect(
+      entries.nth(1).getByRole("link", { name: /^Look at it and decide/ }),
+    ).toHaveAttribute("href", "/learn/change/ch-review");
     await isAccessible(page);
     // The palette says the same of this run, and not that it works.
     await page.getByRole("button", { name: /^Find or do/ }).click();
@@ -349,14 +349,15 @@ test("a change that went out as a question stands once in the list, and also whe
 }) => {
   await signIn(page, origin(), await web.anotherCode());
   const wish = { command_id: randomUUID(), candidate_id: "ch-review" };
-  const { short_code } = await stage.shop.at.system.call("promotion.ask_owner", wish);
+  await stage.shop.at.system.call("promotion.ask_owner", wish);
   const entries = page
     .getByRole("region", { name: "Waiting for your decision" })
     .getByRole("listitem");
   await page.goto(`${origin()}/review`);
   await expect(entries).toHaveCount(2);
   await expect(entries.nth(1)).toContainText("A change of instructions or settings");
-  await expect(entries.nth(1)).toContainText("evolve show ch-review");
+  const evidence = page.locator('a[href="/learn/change/ch-review"]');
+  await expect(entries.nth(1).locator(evidence)).toBeVisible();
 
   // stands in: a line to the server that breaks, for this one list.
   await page.route(/\/api\/v1\/evolve\/queue/, (route) => route.abort());
@@ -365,6 +366,6 @@ test("a change that went out as a question stands once in the list, and also whe
   await expect(entries).toHaveCount(2);
   const change = entries.filter({ hasText: "A change of the harness" });
   await expect(change).toContainText(RULE);
-  await expect(change).toContainText(`approve ${short_code}`);
+  await expect(change.locator(evidence)).toBeVisible();
   await isAccessible(page);
 });

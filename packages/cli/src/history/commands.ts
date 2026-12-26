@@ -11,18 +11,10 @@ import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT } from "../exit.ts";
 import { fit, wrapped } from "../show/look.ts";
-import { afterYes, readable, sayNo, sayYes, waiting } from "./approval.ts";
+import { aboutOf, afterYes, idOf, shortChange, whatOf } from "./about.ts";
+import { readable, sayNo, sayYes, waiting } from "./approval.ts";
 import { mustAgree, YES } from "./ask.ts";
-import {
-  aboutOf,
-  allChanges,
-  changeOf,
-  changeText,
-  findChange,
-  idOf,
-  shortChange,
-  whatOf,
-} from "./changes.ts";
+import { allChanges, changeOf, changeText, findChange } from "./changes.ts";
 import { accountsText } from "./costs.ts";
 import { languageOf } from "./language.ts";
 import { goodText, restoredText } from "./restore.ts";
