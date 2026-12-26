@@ -669,7 +669,7 @@ REPAIRS: dict[str, tuple[Change, str]] = {
     "four examples of twelve get better": (
         with_rows(
             REPAIR,
-            lambda row: row.arm == BASELINE and int(row.task.split("-")[1]) >= 4,
+            lambda row: row.arm != CANDIDATE and int(row.task.split("-")[1]) >= 4,
             outcome="solved",
         ),
         "DEFER_UNDECIDED",
