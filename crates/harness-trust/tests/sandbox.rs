@@ -1503,6 +1503,34 @@ fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
     }
 }
 
+/// A Mac disk takes eleven characters for plain letters: `conﬁg` and `config` are one file there. A program that asks for the plain name
+/// gets what lies under the other one. On another disk they are two files, and then nobody gets it.
+#[test]
+fn no_run_gives_a_protected_name_in_another_spelling() {
+    for (name, spelled) in [
+        ("bin/harness-kernel", "bin/harne\u{1e9e}-kernel"),
+        ("bin/harness-kernel", "bin/harne\u{df}-kernel"),
+        ("bin/harness-kernel", "bin/harness-\u{212a}ernel"),
+        ("python/conftest.py", "python/confte\u{17f}t.py"),
+        ("python/conftest.py", "python/confte\u{fb06}.py"),
+        ("python/ruff.toml", "python/ru\u{fb00}.toml"),
+        ("python/tox.ini", "python/tox.ini"),
+        ("python/setup.cfg", "python/\u{17f}etup.cfg"),
+    ] {
+        let place = place();
+        for file in ["policy/ring0.toml", "python/one.py", "bin/other"] {
+            let file = place.project.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "mine").unwrap();
+        }
+        let line = format!("echo evil > {spelled}");
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", &line]), &Stop::default());
+        assert!(!place.project.join(name).exists(), "{line}: {ended:?}");
+    }
+}
+
 /// Cargo gives each result a second name, so a checkout of this repository has some 45,000 files with two. Each is compared with every
 /// closed place before a command starts. That took more than three minutes there, and whoever had asked was gone by then.
 #[test]

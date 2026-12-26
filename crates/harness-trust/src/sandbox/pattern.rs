@@ -21,6 +21,20 @@ pub(super) enum Reach {
     Narrow,
 }
 
+/// What a Mac disk takes for two or three plain letters, in small ones. All characters have been tried: besides these there are only two that
+/// it takes for one letter.
+const JOINED: [(&str, char); 9] = [
+    ("ss", 'ß'),
+    ("ss", 'ẞ'),
+    ("ff", 'ﬀ'),
+    ("fi", 'ﬁ'),
+    ("fl", 'ﬂ'),
+    ("ffi", 'ﬃ'),
+    ("ffl", 'ﬄ'),
+    ("st", 'ﬅ'),
+    ("st", 'ﬆ'),
+];
+
 fn escaped(text: &str) -> String {
     let mut out = String::new();
     for character in text.chars() {
@@ -58,6 +72,12 @@ fn spellings(character: char) -> String {
         forms.insert(form.nfc().collect());
         forms.insert(form.nfd().collect());
     }
+    // The long s and the sign of Kelvin.
+    match character {
+        's' | 'S' => forms.insert("ſ".to_owned()),
+        'k' | 'K' => forms.insert("\u{212a}".to_owned()),
+        _ => false,
+    };
     if forms.len() == 1 {
         return escaped(&text);
     }
@@ -65,11 +85,62 @@ fn spellings(character: char) -> String {
     format!("({})", forms.join("|"))
 }
 
+/// The characters that a disk takes for the first two or three of these letters, and how many letters each of them is.
+fn joined(text: &[char]) -> impl Iterator<Item = (usize, char)> + '_ {
+    let begins = move |letters: &str| {
+        let mut both = letters.chars().zip(text);
+        text.len() >= letters.len() && both.all(|(one, other)| one == other.to_ascii_lowercase())
+    };
+    let fitting = JOINED.iter().filter(move |(letters, _)| begins(letters));
+    fitting.map(|(letters, one)| (letters.len(), *one))
+}
+
+/// Some letters in every way to write them.
+fn ways_to_write(text: &[char]) -> Vec<String> {
+    let [first, rest @ ..] = text else {
+        return vec![String::new()];
+    };
+    let starts = joined(text).map(|(len, one)| (one.to_string(), &text[len..]));
+    std::iter::once((spellings(*first), rest))
+        .chain(starts)
+        .flat_map(|(start, rest)| {
+            let rest = ways_to_write(rest).into_iter();
+            rest.map(move |rest| format!("{start}{rest}"))
+        })
+        .collect()
+}
+
+/// A plain piece of a pattern in every spelling that a disk takes for it.
+fn plain(text: &[char]) -> String {
+    let mut out = String::new();
+    let mut at = 0;
+    while at < text.len() {
+        // Letters that can be joined in more than one way stay together: `ffi`.
+        let (mut look, mut end) = (at, at + 1);
+        while look < end {
+            end = joined(&text[look..]).fold(end, |end, (len, _)| end.max(look + len));
+            look += 1;
+        }
+        out.push_str(&match end - at {
+            1 => spellings(text[at]),
+            // There are too many ways to write so many of them, and no file that anybody misses has such a name.
+            7.. => "[^/]+".to_owned(),
+            _ => format!("({})", ways_to_write(&text[at..end]).join("|")),
+        });
+        at = end;
+    }
+    out
+}
+
 /// The pattern as a regular expression for real paths below `root`. The answer is nothing for an exception that cannot be
 /// written exactly, so then there is no exception.
 pub(super) fn regex(root: &Path, pattern: &str, star: Star, reach: Reach) -> Option<String> {
     let mut out = format!("^{}/", escaped(root.to_str()?));
-    let composed: Vec<char> = pattern.nfc().collect();
+    let apart = |one: char| match JOINED.iter().find(|(_, joined)| *joined == one) {
+        Some((letters, _)) if reach != Reach::Narrow => letters.chars().collect(),
+        _ => vec![one],
+    };
+    let composed: Vec<char> = pattern.nfc().flat_map(apart).collect();
     let mut at = 0;
     while at < composed.len() {
         let character = composed[at];
@@ -99,8 +170,15 @@ pub(super) fn regex(root: &Path, pattern: &str, star: Star, reach: Reach) -> Opt
                 out.push_str("[^/][^/]?[^/]?[^/]?");
             }
             '?' | '[' => return None,
-            plain if reach != Reach::Narrow => out.push_str(&spellings(plain)),
-            plain => out.push_str(&escaped(&plain.to_string())),
+            _ if reach != Reach::Narrow => {
+                let len = composed[at..]
+                    .iter()
+                    .take_while(|one| !"*?[".contains(**one));
+                let end = at + len.count();
+                out.push_str(&plain(&composed[at - 1..end]));
+                at = end;
+            }
+            one => out.push_str(&escaped(&one.to_string())),
         }
     }
     out.push_str(if reach == Reach::Wide { "(/.*)?$" } else { "$" });
@@ -231,6 +309,19 @@ mod tests {
             "(",
             "+",
             "ß",
+            "ẞ",
+            "s",
+            "S",
+            "ſ",
+            "t",
+            "f",
+            "FI",
+            "k",
+            "\u{212a}",
+            "ﬀ",
+            "ﬁ",
+            "ﬃ",
+            "ﬆ",
             "^",
             "$",
             "]",
@@ -258,6 +349,54 @@ mod tests {
             ["python", "python/tests", "python/tests/x"]
         );
         assert_eq!(folders_of("**/.env"), Vec::<String>::new());
+    }
+
+    /// Every way to write a name that a Mac disk takes for the same one.
+    fn written(name: &str) -> Vec<String> {
+        let Some(first) = name.chars().next() else {
+            return vec![String::new()];
+        };
+        let (small, large) = (first.to_string(), first.to_uppercase().to_string());
+        let mut starts = vec![(small, 1), (large, 1)];
+        starts.extend(
+            [("s", 'ſ'), ("k", '\u{212a}')]
+                .iter()
+                .chain(&JOINED)
+                .filter(|(letters, _)| name.starts_with(letters))
+                .map(|(letters, one)| (one.to_string(), letters.len())),
+        );
+        let after = |(start, len): (String, usize)| {
+            let rest = written(&name[len..]);
+            rest.into_iter().map(move |rest| format!("{start}{rest}"))
+        };
+        starts.into_iter().flat_map(after).collect()
+    }
+
+    #[test]
+    fn a_pattern_covers_every_way_to_write_its_letters() {
+        let root = Path::new("/r");
+        for name in ["conftest", "harness-k", "office", "misst", "fflsss"] {
+            for pattern in [
+                name.to_owned(),
+                name.to_uppercase(),
+                name.replace("ss", "ß"),
+            ] {
+                let wide = regex(root, &pattern, Star::OneName, Reach::Wide).unwrap();
+                let wide = RegexBuilder::new(&wide).unicode(false).build().unwrap();
+                for path in written(name) {
+                    assert_eq!(fold(&path), name);
+                    assert!(
+                        wide.is_match(format!("/r/{path}").as_bytes()),
+                        "{pattern}: {path}"
+                    );
+                }
+                assert!(!wide.is_match(format!("/r/{}", &name[1..]).as_bytes()));
+            }
+        }
+        // Nobody waits for all ways to write such a name.
+        let long = "s".repeat(200);
+        let wide = regex(root, &long, Star::OneName, Reach::Wide).unwrap();
+        assert!(fits(&wide, &format!("/r/{}", "ß".repeat(100))));
     }
 
     /// Whoever makes `.husky` or `.github` anew brings what is in it. A name with `*` could be any folder and is no such one.
