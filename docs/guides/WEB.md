@@ -5,10 +5,10 @@ browser: see [USE.md](USE.md). The app itself is in `apps/web/`, and its build a
 
 ## How the page starts
 
-`sisyphus web` opens the page at this run, or at the newest one. The page listens on this computer only, on the
+`sisyphus web` opens the page, and `sisyphus web RUN` opens it at that run. It listens on this computer only, on the
 address 127.0.0.1 and port 7420 (`packages/bff/src/server.ts`). Port 0 takes a free port that the system chooses.
 
-<!-- check: help -->
+<!-- check: help each of these serves a page until you stop it -->
 ```bash
 sisyphus web
 sisyphus web last
@@ -27,7 +27,7 @@ The page loads only from its own server: its security policy allows no other sou
 A phone comes in only over HTTPS, on one private address of this computer, and only after it has been paired
 (`packages/bff/src/server.ts`, `packages/bff/src/table.ts`). A phone is not served on the local address (`packages/bff/src/table.ts`, checked by `packages/bff/test/table.test.ts`).
 
-<!-- check: help -->
+<!-- check: help it needs an address, a certificate and a phone of yours -->
 ```bash
 sisyphus web --home-lan 192.168.1.20 --cert FILE --key FILE
 sisyphus devices
@@ -37,7 +37,7 @@ sisyphus devices allow ID
 The server refuses an address that belongs to a VPN or a tunnel, because such a tunnel leads outside the house
 (`packages/bff/src/home-address.ts`). It also refuses any request that came through a proxy or a tunnel, since then the
 real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). No tunnel is used by the harness. Access from outside the home
-network is not part of this page: WhatsApp is the only way planned from outside, and it is not built on this branch.
+network is not part of this page: WhatsApp is the only way planned from outside, and it is not built yet.
 
 ## The API
 

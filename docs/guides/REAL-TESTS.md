@@ -70,7 +70,7 @@ these by hand:
 `scripts/check.sh` runs all tests at once: 16,619 in the last full check (M8.4 in
 `docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
 slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
-once more, alone, when everything else has ended (D53). It counts as passed only when every test of the
+once more, alone, when everything else has ended. It counts as passed only when every test of the
 file is there again and passes; only one that was skipped at first may be skipped again. A hook that
 fails (`beforeAll`, `afterAll`) is a failure of its file, also when no test failed. Nobody looks again
 when more than three files failed, when a test file did not run, when a program crashed, hung or could
@@ -146,12 +146,12 @@ the real command in `packages/cli/test/route-proof.test.ts`.
 `LATER` in `scripts/harness_dev/doubles.py` has the files whose stand-ins have no reason yet. A line
 that nothing needs any more makes the step red, so the list can only get shorter.
 
-- `packages/runtime/test/learning/` and `support/made-up.ts` (M3.3). The kernel, the store and the
+- `packages/runtime/test/learning/` and `support/made-up.ts`. The kernel, the store and the
   memory program are real there. The folder in which a request is played again, and the commands in
   it, are not: they do not go through the sandbox of the kernel. The product has no such folder yet
-  (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
-- The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
+  (`ReplayPlace` has no implementation), so playing a request again after a correction, and what is learned from it, are shown only with the stand-in.
+- The switch for automatic changes. It needs a sealed Ring 0, and only a person can seal
   it. One answer of the real kernel is changed there.
-- Every provider on the internet, and every model server of a person (M8.3-R7). Seven kinds of servers are played as their own pages and
+- Every provider on the internet, and every model server of a person. Seven kinds of servers are played as their own pages and
   sources describe them (`packages/runtime/test/support/played-servers.ts`). A real request costs money, or needs a server that is not ours.
   `models check` asks a real server on this computer, and [PROVIDERS.md](PROVIDERS.md) says how to try one on the internet.

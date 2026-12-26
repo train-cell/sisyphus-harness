@@ -157,8 +157,14 @@ While it works, the assistant can use the memory by itself. Each way has a switc
 | `tools.past` | `past` | Searches earlier conversations about the project, and opens one place |
 | `tools.note` | `note` | Keeps a note |
 
-```console
+<!-- check: run -->
+```bash
 sisyphus flags set tools.recall on
+```
+
+<!-- check: shows -->
+```text
+✓ tools.recall is on for every model, from the next run on
 ```
 
 - It sees one project, the one in which it works. Private, hidden and expired notes and notes that wait for you stay away from it.
@@ -183,6 +189,7 @@ finishes it.
 
 ## For programs
 
+<!-- check: reason it waits for requests on its input, and it needs the Python packages of the checkout -->
 ```console
 python -m harness_memory --app-home "$APP_HOME"
 ```

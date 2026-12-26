@@ -1,7 +1,7 @@
 # Test kit (`@harness/testkit`)
 
 The test kit runs the harness without a real model, a real channel or the network. It is the tool
-that tests, evaluations and the demo use. Built in M0.3 (plan §11, §13, H14:P0). Its code is in
+that tests, evaluations and the demo use. Its code is in
 `packages/testkit/src/`, and its public exports are in `packages/testkit/src/index.ts`.
 
 Every run the kit makes is labelled **REPLAY, not a real model**. A passing replay proves that the

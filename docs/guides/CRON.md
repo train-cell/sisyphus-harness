@@ -44,7 +44,7 @@ lie (`new Worktrees(folder)`): outside of the app home, because the kernel refus
 What a task may do is said by its task contract: the mode, the kinds of tools, the folders and the limits. **The `permissions` of a job are
 stored and not applied yet.** They add nothing to the contract, and they take nothing away from it. Every answer of the kernel about a job
 says so with `permissions_applied: false`, and the proposal and the list have a note when a job has any. The service
-that starts the jobs by itself (M6.5) will apply them, as a limit that can only make the contract narrower.
+that will start the jobs by itself is not there yet. It will apply them as a limit that can only make the contract narrower.
 
 ## Say when
 

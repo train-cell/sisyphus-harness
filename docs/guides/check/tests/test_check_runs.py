@@ -4,11 +4,13 @@ import tomllib
 from dataclasses import replace
 from pathlib import Path
 
+from doc_check.brand import BRAND
 from doc_check.home import new_home, remove_home
 from doc_check.model import Block
 from doc_check.runs import run_block, run_script
 
 REPO = Path(__file__).resolve().parents[4]
+NAME = BRAND["command"]
 PROGRAM = ["node", str(REPO / "packages/cli/src/bin.ts")]
 
 
@@ -53,23 +55,23 @@ def test_a_block_may_name_the_exit_code_it_expects(tmp_path):
 
 
 def test_the_program_is_run_under_its_own_command_name(tmp_path):
-    result = run_script("sisyphus --version", program=PROGRAM, cache=tmp_path)
+    result = run_script(f"{NAME} --version", program=PROGRAM, cache=tmp_path)
 
     assert result.exit_code == 0
-    assert result.output.startswith("sisyphus ")
+    assert result.output.startswith(f"{NAME} ")
 
 
 def test_the_command_name_works_at_every_place_of_a_line(tmp_path):
     """As in a shell: after `&&`, in a pipe, in `$(...)`, and in a script that the block starts."""
     lines = (
-        "cd tmp && sisyphus --version",
-        "true | sisyphus --version | cat",
-        'echo "$(sisyphus --version)"',
-        "bash -c 'sisyphus --version'",
+        f"cd tmp && {NAME} --version",
+        f"true | {NAME} --version | cat",
+        f'echo "$({NAME} --version)"',
+        f"bash -c '{NAME} --version'",
     )
     for line in lines:
         result = run_script(line, program=PROGRAM, cache=tmp_path)
-        assert result.output.startswith("sisyphus "), f"{line}: {result.output}"
+        assert result.output.startswith(f"{NAME} "), f"{line}: {result.output}"
 
 
 def test_no_variable_of_the_owner_reaches_the_block(tmp_path, monkeypatch):

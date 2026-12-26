@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from doc_check.brand import BRAND
+
 GUIDES = Path(__file__).resolve().parents[2].parent / "guides"
 ENGLISH = GUIDES / "USE.md"
 GREEK = GUIDES / "GREEK.md"
@@ -23,14 +25,17 @@ SECTIONS = [
     ("6. Read the first screen", "6. Τι βλέπεις στην οθόνη"),
     ("7. Undo", "7. Αναίρεση"),
     ("8. Where things are", "8. Πού μένουν τα δεδομένα σου"),
-    ("Not on this branch yet", "Τι δεν υπάρχει ακόμα"),
+    ("What does not exist yet", "Τι δεν υπάρχει ακόμα"),
 ]
 ADDED = [
-    "Τι ζητά το Sisyphus, και γιατί",
+    "Τι χρειάζεσαι",
+    f"Τι ζητά το {BRAND['name']}, και γιατί",
+    "Πώς βελτιώνει τον εαυτό του",
     "Σημειώσεις",
     "Μάθηση",
     "Η σελίδα",
     "Φωνή",
+    "WhatsApp",
     "Αντίγραφα",
     "Συχνά προβλήματα",
     "Πώς σβήνεις τα πάντα",

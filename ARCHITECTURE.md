@@ -47,8 +47,8 @@ flowchart LR
   (`sandbox-exec` on macOS, `bwrap` on Linux); a process that counts tokens; and the Python of the gate and of the examiner.
 - **What the runtime starts:** MCP servers that are programs. They run **outside** the sandbox, with the rights of the person, so a person
   at the terminal has to say yes to each one.
-- **What a person starts by hand:** `python -m harness_evolve` and the arena. A plain coding run starts no Python; with the flag
-  `skills.fitting` it asks the memory program for a skill.
+- **What a person starts by hand:** `python -m harness_evolve` and the arena. A plain coding run starts no Python. With the flag
+  `skills.fitting`, or with one of the memory tools on, it asks the memory program.
 
 **How they talk.** Every client sends JSON-RPC 2.0, one message in a line, over the socket `run/kernel.sock` in the home. The methods and
 who may call each one stand in [table.rs](crates/harness-kernel/src/table.rs). A caller is the owner, the system, the worker of one run or a
@@ -139,8 +139,8 @@ flowchart LR
 
 The numbers of the gate and of the stages are in [policy/promotion.json](policy/promotion.json); the levels that a model needs are in
 [policy/ability.json](policy/ability.json). The engine is off until `sisyphus evolve on`, and nothing schedules it: a person starts each
-step ([EVOLVE.md](docs/guides/EVOLVE.md), [PROMOTION.md](docs/guides/PROMOTION.md)). Only Ring 2A can go the whole way today. Changes of
-Ring 2B and Ring 1 stay undecided, because their checks are not built.
+step ([EVOLVE.md](docs/guides/EVOLVE.md), [PROMOTION.md](docs/guides/PROMOTION.md)). Changes of Ring 1 stay
+undecided today, because the checks of host code are not built.
 
 ## Folders
 
@@ -172,6 +172,7 @@ Ring 2B and Ring 1 stay undecided, because their checks are not built.
 | [gateways](packages/gateways) | The local API, signed webhooks, and the core for message channels |
 | [cron](packages/cron) | Scheduled jobs |
 | [voice](packages/voice) | Voice notes in, sound out |
+| [organ-sdk](packages/organ-sdk), [templates](templates) | The kit that checks a plugin (Ring 0), and eight plugins to begin with |
 | [testkit](packages/testkit) | Played providers, faults and the offline demo, for tests |
 | [apps/web](apps/web) | The page in the browser (React) |
 | [python/harness_eval](python/harness_eval) | The judge: arena, graders, statistics, gate, examiner of models (Ring 0) |
@@ -189,21 +190,23 @@ Ring 2B and Ring 1 stay undecided, because their checks are not built.
 
 ## Built, but no command uses it yet
 
-These have code and tests, and a person cannot reach them through `sisyphus`: learning from corrections
-([runtime/src/learning](packages/runtime/src/learning)) and from a recorded screen ([runtime/src/record](packages/runtime/src/record)); notes
-and the search in old sessions, because a run does not hand notes to a model; the scheduler of jobs, so a job that is due does not start;
-voice; message channels, of which there is only a mock one; and the review of old skills.
+These have code and tests, and a person cannot reach them through `sisyphus`:
+
+- learning from a recorded screen ([runtime/src/record](packages/runtime/src/record));
+- the scheduler of jobs, so a job that is due does not start ([CRON.md](docs/guides/CRON.md));
+- the daily look at skills that nobody uses, and the tidying of notes ([SKILLS.md](docs/guides/SKILLS.md));
+- voice, which is a program of its own ([VOICE.md](docs/guides/VOICE.md));
+- message channels, of which there is only a played one ([GATEWAYS.md](docs/guides/GATEWAYS.md)).
+
 Features that change how a run works are flags, and all of them are off by default (`sisyphus flags`).
 
 ## Planned, not there yet
 
-None of this works yet. The names in brackets are the parts of the plan.
+None of this works yet. The [road](README.md#the-road-to-10) says how far each stage is.
 
-- Going back in a conversation together with its files, and jobs inside a run (M1.8; it is being built, and first pieces are on `main`)
-- Measuring flags one by one, watching for new releases, a budget for the engine, a pilot (M4.5–M4.8)
-- An SDK for plugins; finding a missing ability and building it; changes of the core code through the same gate; upkeep; export (M5.1–M5.6)
-- WhatsApp; long work while the person is away (M6.4, M6.5)
-- The full web interface, a mobile page, a desktop app (M7.1–M7.7). Today the page follows and answers runs, and every other route says
-  `ERR_UNAVAILABLE`
-- Installers and releases, extra organs, Windows, a hub for plugins (M8.1–M8.6)
-- Linux: it is configured in the public check and has not run there. All this was tested on macOS on Apple Silicon
+- The harness builds an ability that it lacks, and changes the code of the program through the same gate
+- WhatsApp, and long work while the person is away
+- The pages for what the harness has learned and changed, a page for the phone, a desktop app. A route of the page that is not there yet
+  answers `ERR_UNAVAILABLE` with its reason ([API.md](docs/guides/API.md))
+- Installers and releases, Windows, a place to share plugins
+- Linux: it is configured in the public check and has not run there. All this was tested on macOS on Apple silicon

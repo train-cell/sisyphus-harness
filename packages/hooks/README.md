@@ -39,6 +39,7 @@ A folder with the name of the hook, with `hook.json` (the contract `HookManifest
 Without `timeout_ms` a security hook has 2 seconds and any other one 10. The script reads one JSON text from its standard input
 (`HookInput`) and writes one JSON text to its standard output (`HookDecision`), and nothing else:
 
+<!-- check: reason the harness starts it and gives it its input on standard input -->
 ```js
 import { readFileSync } from "node:fs";
 const { arguments: values } = JSON.parse(readFileSync(0, "utf8"));

@@ -1,6 +1,6 @@
 # The command line (`sisyphus`)
 
-How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
+How to work with the harness from a terminal, a script or a CI job. The program is
 `packages/cli/src/bin.ts`. It needs Node 26, the packages (`scripts/setup.sh`) and the built kernel (`cargo build --locked --workspace`
 after `source scripts/env.sh`). `packages/cli/test/guide.test.ts` reads this
 guide: every command, option, exit code and example in it is checked against the program.
@@ -9,10 +9,16 @@ Each command explains itself with `--help`.
 
 ## The first ten minutes
 
-<!-- check: help -->
+<!-- check: run timeout=600 -->
 ```bash
 sisyphus doctor                     # what works here, what is missing, and the next step
 sisyphus demo --offline             # a whole task on made-up projects, without a model, an account or a network
+```
+
+A task of your own needs a model:
+
+<!-- check: help each of these needs a model server -->
+```bash
 sisyphus models find                # ask this computer for model servers
 sisyphus models use ollama/NAME     # choose one of them
 sisyphus run --mode plan "Explain what this project does"
@@ -118,7 +124,7 @@ RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
 ## A task
 
-<!-- check: help -->
+<!-- check: help each of these needs a model -->
 ```bash
 sisyphus run --mode accept-edits --check "npm test" --scope src "Διόρθωσε τις ημερομηνίες"
 sisyphus run --mode worktree --budget small "Try another parser"
@@ -145,7 +151,7 @@ a success.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
-<!-- check: help -->
+<!-- check: help both need a model -->
 ```bash
 sisyphus run --mode accept-edits --until "the tests pass and docs/guide.md exists" "Explain --quick"
 sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και ο οδηγός εξηγεί το --quick" "Εξήγησε το --quick"
@@ -197,7 +203,7 @@ says what kind of task it is when the program would see it otherwise, and `--loc
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
 60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)):
 
-<!-- check: help -->
+<!-- check: help it needs a model, and a question of a run that waits -->
 ```bash
 sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
 sisyphus review last
@@ -211,7 +217,7 @@ An approval is for exactly one action: this command, these files, these settings
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus flags set trust.auto_review on
 ```
@@ -256,7 +262,7 @@ read and can change after the yes.
 One agent does most work, and that is what you get when you say nothing. There are three other ways. Each one has a flag, and all flags
 are off:
 
-<!-- check: help -->
+<!-- check: help it needs a model; the test packages/cli/test/team-scripted.test.ts plays such a task -->
 ```bash
 sisyphus flags set orchestration.planned on
 sisyphus run --plan-first "Rewrite the parser without a change of what it accepts"
@@ -314,6 +320,7 @@ computer goes to a planner on another one only when you name it.
 | `tools.check(command)` | `{ ok, text }` of a command in the project, with everything that was accepted so far |
 | `tools.say(text)` | shows you a line |
 
+<!-- check: reason a task starts it (run --script lead.js), and its agents ask a model -->
 ```js lead.js
 const found = await tools.agent("Which files in docs name --fast? Answer with one path in each line.");
 const files = found.text.split("\n").filter((line) => line.endsWith(".md"));
@@ -339,7 +346,7 @@ covers it. It has seen nothing of the work, and may change nothing. You read wha
 command in the sandbox has no network and does not see your home folder, so they reach neither their servers nor their own sign-in. The
 part then goes to an agent of ours. What is here is the whole way around such a program, and it was tried with stand-ins only.
 
-<!-- check: help -->
+<!-- check: help it needs a program of somebody else, and only a person can say yes -->
 ```bash
 sisyphus external on claude            # shows the notice, and asks. Only you can answer, at a terminal
 sisyphus sandbox open /opt/agents/bin  # only when the program lies where a command cannot read
@@ -373,7 +380,7 @@ way.
 
 ## The interface
 
-<!-- check: help -->
+<!-- check: help the interface needs a terminal and a person -->
 ```bash
 sisyphus tui
 sisyphus tui --project DIR --session ID     # go on with a conversation
@@ -421,7 +428,7 @@ sisyphus history --json
 - A message about a failure writes your home folder as `~`, so it can be pasted into a report.
 - A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
 
-<!-- check: help -->
+<!-- check: help it needs a model and a run that is there -->
 ```bash
 sisyphus run --json --mode plan "List the TODO comments" > result.json
 sisyphus watch last --jsonl --after 0
@@ -631,7 +638,7 @@ request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.
 A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that
 did not pass, may not propose any. This measures it:
 
-<!-- check: help -->
+<!-- check: help it asks a model, and that can cost money -->
 ```sh
 sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
@@ -726,7 +733,7 @@ the model that its server gave.
 A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
 another place have to be opened once:
 
-<!-- check: help -->
+<!-- check: help it asks about folders of your computer -->
 ```bash
 sisyphus sandbox open               # asks about the folders in the PATH of this terminal
 sisyphus sandbox open /opt/tools/bin
@@ -753,11 +760,22 @@ Those in `node_modules`, in the folders of other tools and in what git ignores a
 was the only one to touch a file.
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
-<!-- check: help -->
+<!-- check: help it needs a model, and a command of the project with this name -->
 ```bash
-sisyphus import
-sisyphus import home --list
 sisyphus run "/release-notes since the last tag"
+```
+
+<!-- check: run -->
+```bash
+mkdir notes && cd notes && git init --quiet && echo "Use pnpm, not npm." > AGENTS.md
+sisyphus import                     # what this project has for agents
+sisyphus import home --list         # what your home folder has for them
+```
+
+<!-- check: shows -->
+```text
+…AGENTS.md…
+Nothing to take over.
 ```
 
 What lies in your home folder for other programs is read only by `sisyphus import home`. It shows each item, copies the ones that you
@@ -821,7 +839,7 @@ off  context.compaction               Compacts a session when the window fills�
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
@@ -832,12 +850,24 @@ sisyphus flags set context.compaction on --model qwen3-coder
 
 When you correct a task ("no, use pnpm, not npm"), the harness can keep that as a rule. It is off at the beginning, and then nobody looks at your words.
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus learn on                    # look at what I correct, and propose a lesson
 sisyphus learn                       # what is on, and what a lesson may do
-sisyphus learn "use pnpm, not npm"   # a lesson from my last correction, or from these words
 sisyphus learn off                   # nothing is looked at any more. What I said yes to stays
+```
+
+<!-- check: shows -->
+```text
+Learning is on.
+  on   a rule from what you correct in a conversation (learning.corrections)
+Learning is on.
+Learning is off. …
+```
+
+<!-- check: help it needs a conversation with a correction; the tests packages/cli/test/learn-*.test.ts have one -->
+```bash
+sisyphus learn "use pnpm, not npm"   # a lesson from my last correction, or from these words
 ```
 
 A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the interface it is `/learn yes ARTIFACT DIGEST`.
@@ -870,18 +900,32 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 
 ## What the harness changes in itself
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus evolve on                 # it may look for improvements. It is off until you say so
 sisyphus evolve                    # what is on its way, and what waits for you
-sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
-sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
-sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
-meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
+<!-- check: shows -->
+```text
+The harness looks for what goes wrong in its work  on
+Harmless changes come into use without your yes    off
+No change is on its way.
+There is no good state yet. …
+```
+
+Each change has an ID, here `0a1b`:
+
+<!-- check: help the ID is made up: a new home has no change -->
+```bash
+sisyphus evolve show 0a1b          # the lines that would change, why, and how it was tested
+sisyphus evolve approve 0a1b       # yes to exactly these lines. Or: evolve reject 0a1b
+sisyphus undo 0a1b                 # back to the version before
+```
+
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. What you
+correct yourself can become one too, while `learn on` is set ([above](#what-the-harness-learns-from-your-words)). No change comes
 into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
 change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
@@ -1026,6 +1070,7 @@ It answers with one JSON object on standard output, and `action` and `reason` ar
 
 The whole script for that:
 
+<!-- check: reason the harness starts it and gives it the input above; the test packages/cli/test/guide.test.ts does the same -->
 ```js guard.mjs
 import { readFileSync } from "node:fs";
 
@@ -1046,7 +1091,7 @@ process.stdout.write(JSON.stringify(answer));
   whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
-<!-- check: help -->
+<!-- check: help the hook of this example is not in a new home; the test packages/cli/test/guide.test.ts puts it there and runs it -->
 ```bash
 sisyphus hooks
 sisyphus hooks approve no-lock-files
@@ -1059,7 +1104,7 @@ Two hooks come with the program and are off as well: `protected-path` and `secre
 
 The arena runs the same tasks through several arms (`docs/guides/ARENA.md`). Two arms of finished runs stand side by side with:
 
-<!-- check: help -->
+<!-- check: help it needs the results of two trials -->
 ```bash
 sisyphus eval compare runs/today:baseline runs/today:candidate
 sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
@@ -1071,7 +1116,7 @@ of the difference. It names no winner: that takes a claim and a margin that were
 Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
 tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
 
-<!-- check: help -->
+<!-- check: help it plays an experiment, which takes from minutes to hours; docs/EXPERIMENTS.md has the results -->
 ```bash
 sisyphus eval experiment e1 --quick
 sisyphus eval experiment all --out runs/experiments --json
@@ -1084,7 +1129,7 @@ in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
 
 How the harness changes itself can be played as well, from the first failure of a person to the end:
 
-<!-- check: help -->
+<!-- check: help it plays the whole way of a change, which takes from minutes to hours; docs/PILOT.md has the results -->
 ```bash
 sisyphus eval pilot a1
 sisyphus eval pilot a4 --quick

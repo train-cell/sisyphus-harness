@@ -2,7 +2,7 @@
 
 The arena runs the same tasks through several arms (ways of running an agent) and records every
 attempt, so that a claim about one arm can be checked against the others. This guide covers the
-runner (M0.4). Statistics and comparisons across runs belong to M0.6.
+runner. How two arms are compared stands in [BENCHMARKS.md](../BENCHMARKS.md) and [PROMOTION.md](PROMOTION.md).
 
 ## Run it
 
@@ -114,7 +114,7 @@ processes. Its exit code counts only together with the receipt that says the sam
 Every attempt is kept. The reasons are the incidents, in the journal and in
 `evidence/<attempt>/incidents.json`; each begins with a stable `ERR_…` code.
 
-**One rule for a failed attempt and an incident** (decision D16). What the arm left behind is its
+**One rule for a failed attempt and an incident.** What the arm left behind is its
 own doing. These are failed attempts with a verdict, and never a reason to have none:
 
 - work that cannot be read as it was left (`ERR_WORKSPACE_UNREADABLE`): missing rights, a path that
@@ -174,7 +174,7 @@ again. The arm does not run again:
 ### The wall
 
 The grader runs the judged code behind a sandbox of the system and names it in its receipt as
-`isolation` (decision D15; `docs/guides/TASKS.md` says what each name means). The journal keeps it
+`isolation` (`docs/guides/TASKS.md` says what each name means). The journal keeps it
 with each attempt, `evidence/<attempt>/grader-stdout` holds the whole receipt, and `report.json`
 counts the names for each arm. `null` means that no judged code ran, for example because the work
 broke a rule that is checked first.
@@ -192,7 +192,7 @@ run without a wall (`REJECT_NO_WALL`); each attempt in `arena-runs.json` names i
 ### Limits
 
 The limits of a task file are wide enough for every arm. A comparison of cost needs more: its bounds
-hold only where no attempt uses more than a few times what its task usually takes (decision D17). A
+hold only where no attempt uses more than a few times what its task usually takes. A
 file for `--limits` names every task of the suite and can only tighten its limits:
 
 <!-- check: parse -->
@@ -344,7 +344,7 @@ models are played, so they say how the harness behaves and nothing about a model
 
 ## What an arm can still do
 
-An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run (M1.2),
+An attempt folder is not a sandbox. A program runs as you. The kernel has a sandbox for the commands of a run,
 but the arena starts no arm in it. So an arm is not held back by the arena:
 
 - it can read everything that you can read. It can search the disk for the tasks and their answers,

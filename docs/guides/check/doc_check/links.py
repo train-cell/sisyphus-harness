@@ -16,6 +16,7 @@ from doc_check.blocks import CLOSE, OPEN
 from doc_check.model import Problem
 
 LINK = re.compile(r"!?\[[^\]]*\]\(([^)\s]+)(?:\s+\"[^\"]*\")?\)")
+HTML_LINK = re.compile(r"<(?:a|img)\b[^>]*?\b(?:href|src)=\"([^\"]+)\"")
 INLINE_CODE = re.compile(r"`[^`]*`")
 HEADING = re.compile(r"^#{1,6}\s+(.*?)\s*#*\s*$")
 HTML_ANCHOR = re.compile(r"<a\s+(?:name|id)=\"([^\"]+)\"")
@@ -60,11 +61,19 @@ def anchors(text: str) -> set[str]:
 
 
 def links_in(text: str) -> list[tuple[int, str]]:
-    """Every link target of a page with its line, inside the text but not in code."""
-    found: list[tuple[int, str]] = []
-    for number, line in _outside_code(text):
-        found.extend((number, target) for target in LINK.findall(line))
-    return found
+    """Every link target of a page with its line, inside the text but not in code.
+
+    The words of a link may go on in the next line, so the lines are read as one text. The line of
+    a link is the one with its target.
+    """
+    lines = _outside_code(text)
+    whole = "\n".join(line for _, line in lines)
+    places = sorted(
+        (match.start(1), match.group(1))
+        for pattern in (LINK, HTML_LINK)
+        for match in pattern.finditer(whole)
+    )
+    return [(lines[whole.count("\n", 0, at)][0], target) for at, target in places]
 
 
 def check_links(root: Path, path: str, text: str) -> list[Problem]:

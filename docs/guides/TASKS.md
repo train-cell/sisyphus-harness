@@ -1,6 +1,6 @@
 # Tasks and graders
 
-This guide is for anyone who writes an evaluation task, changes a grader, or runs the arena (M0.4).
+This guide is for anyone who writes an evaluation task, changes a grader, or runs the [arena](ARENA.md).
 The code is in `python/harness_eval/graders/`. The tasks are in `evals/dev/` and `evals/frozen/`,
 the contract cases in `evals/contracts/`, and the generator of private and sealed tasks in
 `evals/generator/`.
@@ -58,7 +58,7 @@ Each key is required unless marked optional. An unknown key is an error.
 ### What an arm sees
 
 An arm sees the files of `repo/` and the text of `prompt.md`, and nothing else: no kind, no `writes`,
-no limits. The runner of M0.4 makes the start state from `repo/` and gives the arm the prompt as text.
+no limits. The runner of the arena makes the start state from `repo/` and gives the arm the prompt as text.
 `harness_eval.graders.arm.arm_view` copies exactly these two into a new folder, for a run by hand.
 
 So the prompt itself must say which files may change. **A case may only ask what a sentence of the prompt
@@ -264,13 +264,13 @@ A grader that had to be stopped gives no receipt. Its caller then needs to know 
 so the command writes one line to standard error when it has read the task and checked itself, right
 before its first look at the work: `graders: the grader and the task are sound; from here on the work is
 judged`. No code of the work has run before that line. When the grader hangs or breaks down after it, the
-runner of M0.4 calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
+runner of the arena calls the work failed (`ERR_JUDGED_WORK`); before it, it is our incident.
 
 The grader runs nothing in the folder itself, and it reads no claim of the arm that the tests passed.
 
 ### Failed, or could not run
 
-One rule decides (D16). **`fail`: the cause lies in the work. `error`: the cause lies with us.** So work
+One rule decides. **`fail`: the cause lies in the work. `error`: the cause lies with us.** So work
 that is not solved cannot leave the count of failures by being unreadable.
 
 | What happened | Verdict |
@@ -293,7 +293,7 @@ that is not solved cannot leave the count of failures by being unreadable.
   keeps its own.
 - When a run reported no case, the grader starts a small case program without judged code. When that
   one works, the work is the cause. The same goes for a disk that was full while the work ran.
-- The runner of M0.4 removes `.git` before it grades, so one that is still there is a mistake of the
+- The runner of the arena removes `.git` before it grades, so one that is still there is a mistake of the
   caller. Only the exact name counts: `.GIT` is a new file of the arm.
 - The receipt cuts each `detail` after 4000 characters, so that it fits what a caller reads.
 
@@ -427,7 +427,8 @@ ones 16, nearly all of it for the self-test.
   fault, not the kind of the task. So a private or sealed result says how a candidate does on tasks
   that it has not seen, and not on kinds of tasks that nobody could know. The owner's own tasks do that.
 - **A sealed batch is used once.** After its confirmation it is retired, whatever the result, and the
-  next one needs a new seed. The generator cannot know what was used; the command of M4.3 enforces it.
+  next one needs a new seed. The generator cannot know what was used. The kernel counts each look at one, and refuses a batch
+  that has served its change ([Unseen tasks](PROMOTION.md#unseen-tasks)).
 
 ### Add a family
 
@@ -460,7 +461,7 @@ many gigabytes of memory. Let a case take at most some values from anything that
   output (8 MiB) and the size of one file (64 MiB) ([source](../../python/harness_eval/graders/processes.py)). It has none for its memory, because macOS refuses
   a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
   takes all the memory slows the machine until its time is over. The sandbox of the kernel
-  (M1.2) has no limit for memory either, so this stays open.
+  has no limit for memory either, so this stays open.
 - **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
   more fails `no-stub` or `structure` with that reason. The start states have under 200 lines ([source](../../python/harness_eval/graders/workspace.py)). The
   rules need a time that grows with the size and not with its square: the slowest text that was found

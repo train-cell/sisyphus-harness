@@ -71,3 +71,17 @@ def test_a_link_out_of_the_repository_is_a_problem(tmp_path):
 
 def test_repeated_headings_get_their_own_anchor():
     assert anchors("## Note\n\n## Note\n") == {"note", "note-1"}
+
+
+def test_a_link_whose_words_go_on_in_the_next_line_is_read_too(tmp_path):
+    problems = check_links(tmp_path, "docs/a.md", "Words\n\n> see [this\n> page](nope.md) now\n")
+
+    assert [(p.line, "does not exist" in p.text) for p in problems] == [(4, True)]
+
+
+def test_a_link_and_a_picture_in_html_are_read_too(tmp_path):
+    text = '# A\n\n<a href="#a">ok</a> <a href="#b">no</a>\n<img src="no.svg" alt="x">\n'
+
+    problems = check_links(tmp_path, "docs/a.md", text)
+
+    assert [p.line for p in problems] == [3, 4]

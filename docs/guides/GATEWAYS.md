@@ -6,10 +6,14 @@ Other programs can give work to this computer in two ways: over an API in the fo
 
 ## Start
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus flags set gateway.api on
 sisyphus gateway token editor
+```
+
+<!-- check: help it works until you stop it -->
+```bash
 sisyphus gateway -C my-project
 ```
 
@@ -100,7 +104,7 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 
 ## Webhooks
 
-<!-- check: help -->
+<!-- check: help the second one keeps a secret in the keychain of this computer, and the third works until you stop it -->
 ```bash
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret

@@ -126,7 +126,7 @@ def _with_file(name: str, body: str, interpreter: str) -> Callable[[Path], list[
     return prepare
 
 
-def _terms(arg: str) -> Terms | str:
+def terms_of(arg: str) -> Terms | str:
     """The words of the marker, separated by spaces. A word that it does not know comes back."""
     terms = Terms()
     for word in arg.split():
@@ -156,7 +156,7 @@ def _contains(actual: object, expected: object) -> bool:
     return actual == expected
 
 
-def _shows_problems(output: str, shown: str, language: str) -> list[str]:
+def shows_problems(output: str, shown: str, language: str) -> list[str]:
     """The lines of a shows block must come in the output, in order. JSON must be a part of it."""
     if language == "json":
         try:
@@ -181,6 +181,19 @@ def _shows_problems(output: str, shown: str, language: str) -> list[str]:
     return []
 
 
+def result_problems(block: Block, terms: Terms, result: RunResult, limit: float) -> list[str]:
+    """What is wrong with a run: its time, its exit code, or the lines that it does not show."""
+    if result.timed_out:
+        return [f"timed out after {limit:g} s"]
+    if result.exit_code != terms.exit_code:
+        lines = [line.strip() for line in result.output.splitlines() if line.strip()]
+        last = f": {lines[-1][:200]}" if lines else ""
+        return [f"exit {result.exit_code}, expected exit {terms.exit_code}{last}"]
+    if block.shows is not None:
+        return shows_problems(result.output, block.shows, block.shows_language)
+    return []
+
+
 def run_block(
     block: Block,
     program: list[str],
@@ -201,7 +214,7 @@ def run_block(
             return check_help(block.body, program, home, command)
         finally:
             remove_home(home)
-    terms = _terms(block.arg)
+    terms = terms_of(block.arg)
     if isinstance(terms, str):
         return [f"the marker knows exit=N, timeout=S and {IN_CHECKOUT}, and not {terms}"]
     limit = terms.timeout if terms.timeout is not None else timeout
@@ -213,12 +226,4 @@ def run_block(
     else:
         name = "block.mjs" if block.language in JAVASCRIPT else "block.ts"
         result = _in_home(cache, _with_file(name, block.body, "node"), limit, terms.at)
-    if result.timed_out:
-        return [f"timed out after {limit:g} s"]
-    if result.exit_code != terms.exit_code:
-        lines = [line.strip() for line in result.output.splitlines() if line.strip()]
-        last = f": {lines[-1][:200]}" if lines else ""
-        return [f"exit {result.exit_code}, expected exit {terms.exit_code}{last}"]
-    if block.shows is not None:
-        return _shows_problems(result.output, block.shows, block.shows_language)
-    return []
+    return result_problems(block, terms, result, limit)

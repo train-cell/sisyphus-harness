@@ -22,6 +22,7 @@ No test needs an account, a key, a graphics card or a paid model.
 | Linux                  | Configured in the public check; untested until that has run  |
 | Windows                | Not supported yet; optional, planned after the first release |
 
+How to build, test and write a guide stands in [docs/guides/CONTRIBUTE.md](docs/guides/CONTRIBUTE.md).
 [GOVERNANCE.md](GOVERNANCE.md) lists the roles and what each may decide.
 
 ## The path of a change

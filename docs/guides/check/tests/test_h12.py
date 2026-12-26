@@ -11,6 +11,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from doc_check.brand import BRAND
 from doc_check.home import execute, new_home, remove_home
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -39,7 +40,7 @@ def h12_commands() -> list[str]:
         for snippet in re.findall(r"`([^`]+)`", cells[2]):
             for syntax in snippet.split(" · "):
                 words = syntax.split()
-                if words[:1] != ["sisyphus"]:
+                if words[:1] != [BRAND["command"]]:
                     continue
                 command: list[str] = []
                 for word in words[1:]:
@@ -109,7 +110,7 @@ def test_every_command_of_the_program_is_named_in_the_cli_guide():
     missing = [
         command
         for command in listed
-        if f"`{command}" not in guide and f"`sisyphus {command}" not in guide
+        if f"`{command}" not in guide and f"`{BRAND['command']} {command}" not in guide
     ]
     assert missing == []
 

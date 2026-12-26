@@ -122,6 +122,7 @@ seal. `scripts/env.sh` also sets `HARNESS_KERNEL_BIN` to the debug kernel, so us
 
 **Which files are covered.** These two commands only read. Their real output of today, shortened:
 
+<!-- check: reason the output is the one of the day of writing, and it is shortened -->
 ```console
 $ scripts/seal_ring0.sh --verify        # exit code 1
 Ring 0 is not sealed

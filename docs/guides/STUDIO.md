@@ -1,12 +1,11 @@
 # The page in the browser (`sisyphus web`)
 
 The Studio: the pages on this computer in which you begin a task, follow it, see what it changed and what proves it, and take your decisions.
-The view of one run was built in M2.7, the frame around it, the panes, the previews and the comments in M7.2 (plan §14, Appendix C, Appendix D,
-H13, H15). The server is `packages/bff`, the page is `apps/web`, and the command is `packages/cli/src/commands/web.ts`.
+The server is `packages/bff`, the page is `apps/web`, and the command is `packages/cli/src/commands/web.ts`.
 
 ## Open it
 
-<!-- check: help -->
+<!-- check: help each of these serves a page until you stop it -->
 ```bash
 sisyphus web              # the page at http://127.0.0.1:7420, with the code for signing in
 sisyphus web last         # the same, at the newest run
@@ -38,7 +37,7 @@ keyboard alone.
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
-each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.
+each one is told in both languages. The pages about what the harness has learned and changed are not built yet.
 
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
@@ -95,7 +94,7 @@ What it cannot do yet:
 
 ## A phone
 
-<!-- check: help -->
+<!-- check: help it needs an address, a certificate and a phone of yours -->
 ```bash
 sisyphus web --home-lan ADDRESS --cert FILE --key FILE    # also an HTTPS way in for phones, at an address of your home network
 sisyphus devices                                          # the paired phones, and whether one may answer for you

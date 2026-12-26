@@ -5,7 +5,7 @@ this computer is ever exchanged for one on the internet without your word.
 
 ## On this computer
 
-<!-- check: help -->
+<!-- check: help it needs a model server -->
 ```bash
 sisyphus models find                          # asks the usual ports
 sisyphus models check ollama/NAME             # does this server do all that a run needs?
@@ -36,11 +36,24 @@ names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-t
 
 ## On the internet
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus models add openai MODEL --price 2.50,0.25,15
-sisyphus key set openai-key
 sisyphus models use openai/MODEL
+```
+
+<!-- check: shows -->
+```text
+✓ openai/MODEL is set up: …
+  It is not on this computer: what a run with it reads is sent to api.openai.com
+  Its key is not stored yet: sisyphus key set openai-key
+  It cannot work yet (today: no money is left). Write how much money you allow into config/limits.json
+✓ openai/MODEL works from the next run on
+```
+
+<!-- check: help the first keeps a key in the keychain of this computer, and the second asks a provider and costs money -->
+```bash
+sisyphus key set openai-key
 sisyphus run --mode ask --max-cost 0.50 "What is in this folder?"
 ```
 
@@ -65,7 +78,7 @@ programs and the history of the shell see it there. `--key` takes only the name 
 Any other server that speaks one of the two forms works with a name of your own, in small letters from a to z, digits and dashes. Its address
 is all that stands before `/chat/completions`, or before `/v1/messages` with `--form anthropic`:
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus models add office MODEL --address https://models.example/v1 --key office-key --price 1,1,4
 ```

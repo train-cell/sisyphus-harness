@@ -7,6 +7,7 @@ the project are in [CONTRIBUTING.md](../../CONTRIBUTING.md). The review of the c
 ## Prerequisites
 
 Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. The versions are those of [`Cargo.toml`](../../Cargo.toml), [`package.json`](../../package.json) and [`pyproject.toml`](../../pyproject.toml). The tested system is macOS on Apple silicon.
+No test needs an account, a key, a graphics card or a paid model.
 
 ## Set up the checkout
 
@@ -28,6 +29,10 @@ source scripts/env.sh
 cargo build --locked --workspace
 ```
 
+This is the kernel for tests. It keeps keys only in memory, so no test can touch your keychain, and it can be told to fail at one place.
+`scripts/env.sh` names it for its terminal. To use the harness for your own work, build the other one with `--release`, in a terminal
+without `scripts/env.sh` ([USE.md](USE.md#1-install-the-base)).
+
 ## Run the checks
 
 `scripts/check.sh` is the one check command. Its options:
@@ -42,19 +47,32 @@ scripts/check.sh --changed
 scripts/check.sh --only codegen,private-data
 ```
 
-The documentation check is the runner in `docs/guides/check/`. It checks the links and the anchors of the Markdown files,
-that every code block has its end, and the blocks that carry a marker (`help`, `parse`, `schema` or `reason`). A command
-line marked `help` is compared with the real `--help` of the program.
+The check of the documentation is a program of its own. It reads every Markdown file of the repository, follows each link inside it, and looks at
+each code block. It takes some minutes, and it needs no network:
 
-<!-- check: reason the runner is run by hand; it exits with a problem while two blocks of the root README are still open -->
+<!-- check: reason this is the runner itself, and it would start itself without an end -->
 ```bash
 uv run --locked --offline python docs/guides/check/run.py
 ```
 
-## The commands of the program
+## Write a guide
 
-The command lines of the guides that carry the `help` marker are checked against the help of the program. A new command
-is added to the guides only when its help says it.
+Each code block says in a comment above it how it is checked:
+
+| Comment | What happens |
+| --- | --- |
+| `<!-- check: run -->` | The block runs in an empty temporary home. `exit=N` names the exit code that it has to give, `timeout=S` the seconds that it may take, and `at=checkout` starts it in the folder of the repository |
+| `<!-- check: shows -->` | The output that the block before it has to give, line by line. A `…` stands for what is different each time |
+| `<!-- check: help WHY -->` | The commands are compared with the help of the program. WHY says why they are not run |
+| `<!-- check: parse -->`, `<!-- check: schema NAME -->` | JSON or TOML is read, or compared with one of our schemas |
+| `<!-- check: reason WHY -->` | Nothing is done with it, and WHY says why |
+
+A block without such a comment is an error. A block that runs may never ask a model or store a key: whoever runs the check has real ones.
+A number in the text needs a link to the place it comes from. A text for people names no part of our plan and no number of a decision.
+
+## Try the commands of the program
+
+These two show whether your build works:
 
 <!-- check: run -->
 ```bash
@@ -67,9 +85,14 @@ sisyphus doctor
 ✓ Learning          off until you switch it on
 ```
 
-<!-- check: help -->
+<!-- check: run timeout=600 -->
 ```bash
 sisyphus demo --offline
+```
+
+<!-- check: shows -->
+```text
+✓ The demo passed
 ```
 
 ## Before you hand a change on
@@ -83,18 +106,20 @@ sisyphus demo --offline
 
 | Who | Needs | Read |
 | --- | --- | --- |
-| Users of the binary | Python 3.12, uv and git for the base install; the extras only when you want them | [USE.md](USE.md), sections 1 and 2 |
+| Users of the binary | Nothing but the archive, when there is a release. There is none yet, so today they build it from a clone | [USE.md](USE.md), section 1 |
 | Core contributors | The prerequisites above, the build, the checks | this guide |
-| Web developers | The local page and its API table | [WEB.md](WEB.md) |
-| Optional ML contributors | uv and Python 3.12 for the Python tools in `python/` (see `pyproject.toml`) | [CONTRIBUTE.md](CONTRIBUTE.md), Run the checks |
+| Web developers | Node 26 and pnpm 12, and for the tests in the browser Chromium for Playwright | [WEB.md](WEB.md), [STUDIO.md](STUDIO.md) |
+| Optional ML contributors | uv and Python 3.12, and a model server on their computer. No test needs one | [ARENA.md](ARENA.md), [DISTILLATION.md](DISTILLATION.md) |
 
 ## Support matrix
 
 | System | Status |
 | --- | --- |
-| macOS 15 on Apple silicon | Tested: the checks run in CI (`.github/workflows/ci.yml`) |
-| Ubuntu 24.04 | Built in CI; marked untested until its CI run passes |
-| Windows | Optional. Not in the CI matrix (`docs/PLAN.md`, O7) |
+| macOS on Apple silicon | Tested, on one computer |
+| Linux (Ubuntu 24.04) | Prepared in the public check, and untested until that check has run (`.github/workflows/ci.yml`) |
+| Windows | Not supported yet. Optional, after the first release (`docs/PLAN.md`, O7) |
+
+The public check (CI) is written and switched off as long as the repository is private.
 
 ## First contribution
 

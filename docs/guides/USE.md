@@ -1,40 +1,60 @@
 # Use Sisyphus: install, first task, first screen, undo
 
 This guide is for a person who wants to use the harness on a project, not to change it. The developer guide is
-[CONTRIBUTE.md](CONTRIBUTE.md). The guide in Greek, in plain words, is [GREEK.md](GREEK.md).
+[CONTRIBUTE.md](CONTRIBUTE.md). The same guide in Greek, in plain words, is [GREEK.md](GREEK.md). Every command has its place in
+[the command line](CLI.md).
 
 ## 1. Install the base
 
-Sisyphus is installed from a clone of the repository. The base install needs Rust 1.95 or newer, Node 26, pnpm 12,
-Python 3.12, uv and git. The tested system is macOS on Apple silicon. Linux is marked untested until its continuous
-integration runs, and Windows is optional (`docs/PLAN.md`, O7).
+There is no installer yet. You install Sisyphus from a clone of the repository, and everything stays inside that folder. The base needs
+Rust 1.95 or newer ([source](../../Cargo.toml)), Node 26 and pnpm 12 ([source](../../package.json)), Python 3.12
+([source](../../pyproject.toml)), uv and git. It gives you the terminal, the page in the browser, the kernel, the demo, and the way to a
+model server on this computer.
 
-<!-- check: reason the install downloads the pinned packages once and builds the kernel, so it is run by hand, not by the check -->
+All tests ran on macOS on Apple silicon. Linux is prepared, and nobody has run it there yet. Windows does not work yet.
+
+<!-- check: reason the first command downloads the pinned packages, and the build takes minutes; a new clone is tried by hand -->
 ```bash
 scripts/setup.sh
-source scripts/env.sh
-cargo build --locked --workspace
+(source scripts/env.sh && cargo build --locked --release --workspace)
 ```
 
-`scripts/env.sh` sets the folders for this terminal, and the caches of the tools are kept in the `.cache` folder of the
-clone (`scripts/env.sh`).
+The first command downloads the packages, in the versions that the repository names. The second one builds the kernel. That is the small program
+that keeps your data and asks before something happens. After these two commands the program needs the network only for a model that is not on
+this computer. The caches of the tools stay in the folder `.cache` of the clone ([source](../../scripts/env.sh)).
 
-Until a `sisyphus` command is on your path, use the program through this alias. It is the same program.
+> **Keep the word `--release` and the brackets.** A kernel that is built without `--release` is for tests: it forgets every key when it
+> ends ([source](../../crates/harness-kernel/src/secret_place.rs)). `scripts/env.sh` chooses that test kernel for its terminal, and the
+> brackets keep it out of yours.
 
-<!-- check: reason an alias that names the program by its path, not a command of the program -->
+The command `sisyphus` is not on your path yet. This line gives it to this terminal. In a new terminal, write it again, or put it into the
+start file of your shell with the whole path of the clone in place of `$PWD`.
+
+<!-- check: run at=checkout -->
 ```bash
 alias sisyphus="node $PWD/packages/cli/src/bin.ts"
+sisyphus --version
+```
+
+<!-- check: shows -->
+```text
+sisyphus 0.1.0
 ```
 
 ## 2. Extras
 
-Each extra is added when you want it.
+You need none of these for the first run. Add each one when you want it.
 
-- **A model on this computer.** A model server that runs here (for example Ollama) is found by `sisyphus models find`.
-- **A model from a provider.** You add the provider with `sisyphus models add` and keep its key with `sisyphus key set`. The key is kept under a name.
-- **The page in the browser.** `sisyphus web` opens the page on this computer only, on port 7420 (`packages/bff/src/server.ts`).
+- **A model on this computer.** `sisyphus models find` looks for a model server that runs here, for example Ollama. Start that server yourself:
+  the harness does not start it.
+- **A model of a provider.** `sisyphus models add` sets it up, and `sisyphus key set` keeps your key. The file of the models has only the
+  name of the key, never the key itself. [PROVIDERS.md](PROVIDERS.md) goes through it step by step.
+- **The page in the browser.** `sisyphus web` opens it for this computer only ([WEB.md](WEB.md)).
+- **Voice** is a program of its own, and needs speech models that you bring ([VOICE.md](VOICE.md)).
+- **Other programs and webhooks** can give work through a local door that is closed until you open it ([GATEWAYS.md](GATEWAYS.md)).
+- **Trials of the harness** compare two ways of working ([ARENA.md](ARENA.md)).
 
-<!-- check: help -->
+<!-- check: help the first asks the model servers of this computer, and the second serves a page until you stop it -->
 ```bash
 sisyphus models find
 sisyphus web
@@ -42,7 +62,8 @@ sisyphus web
 
 ## 3. Check the computer
 
-`doctor` looks and changes nothing. It sends no key and starts no model. It says what works, what is missing, and the next step (`packages/cli/src/doctor/checks.ts`).
+`doctor` looks and changes nothing. It sends no key and starts no model. It says what works here, what is missing, and the next step
+([source](../../packages/cli/src/doctor/checks.ts)). It also names the folder in which your data will lie.
 
 <!-- check: run -->
 ```bash
@@ -52,53 +73,92 @@ sisyphus doctor
 <!-- check: shows -->
 ```text
 ✓ Kernel            harness-kernel 0.1.0, starts with the first run
+✓ App folder        …
 ✓ Learning          off until you switch it on
 ```
 
+`✓` works. `!` works too, and could be better. `✗` is missing, and the line below it says what to do. The last line says whether you can begin.
+
 ## 4. A first task without risk
 
-`demo --offline` runs a whole task on made-up projects, with recorded answers in place of a model. The demo's world is a
-temporary folder, and nothing stays outside it (`packages/cli/src/demo/scene.ts`). It shows how the program works, not
-how good a model is (`packages/cli/src/demo/report.ts`).
+`demo --offline` plays a whole task on small projects that are made for it. It needs no model, no account and no network. Your files, your
+settings and your keys are neither read nor changed: the demo works in a temporary folder and takes it away at the end
+([source](../../packages/cli/src/demo/scene.ts)).
 
-<!-- check: help -->
+**It is a recording.** Recorded answers stand in the place of a model, and the first line says so. The commands, the kernel, the sandbox, the files and the
+tests are real. So it shows how the program works, and not how good a model is.
+
+<!-- check: run timeout=600 -->
 ```bash
 sisyphus demo --offline
 ```
 
+These are some of its lines. The person asks in Greek for a repair, and two projects have the name that the person says:
+
+<!-- check: shows -->
+```text
+REPLAY, not a real model: recorded answers stand in the place of a model. …
+~ $ sisyphus run "Διόρθωσε το pagination στο notes-api."
+This names 2 projects here:
+Nothing was read or changed. …
+· edit src/paginate.js
+✓ succeeded
+Network  nothing tried to leave this computer
+✓ The demo passed
+```
+
 ## 5. Your first task
 
-Go into a project folder, and say the task in your own words. Without `--mode`, every change is asked about first. For
-a first look, use `plan`, which changes nothing.
+Your own task needs a model. Set one up first ("Extras" above). Then go into the folder of a project, and say the task in your own words.
+For a first look use the mode `plan`, which changes nothing.
 
-<!-- check: help -->
+<!-- check: help both need a model -->
 ```bash
 sisyphus run --mode plan "Explain what this project does"
 sisyphus run "Fix the failing test in src/dates"
 ```
 
-The modes are `ask` (the default: every change is asked about first), `plan` (nothing is changed, you get a plan),
-`accept-edits` (it changes files in the scope of the task without asking) and `worktree` (it works in its own copy, on
-a branch of its own).
+| Mode | What it may do |
+|---|---|
+| `ask` | It asks before each change. You get this one when you name none |
+| `plan` | It reads, changes nothing, and gives you a plan |
+| `accept-edits` | It changes files inside the task without asking. A command that is not harmless still asks |
+| `worktree` | It works in a copy of its own, on a branch of its own |
+
+If your project has no tests, name a check with `--check "npm test"`. Without a check nobody knows whether the work is right, and the harness
+says so.
 
 ## 6. Read the first screen
 
-When a task starts, its header names the project and the branch it works on, what it may do without asking, and
-its limits: turns, tokens, cost and time. Each step follows, with its name. At the end you see whether the checks
-passed, how many receipts (the evidence) were kept, what the run cost, and whether anything went outside this
-computer. The line `Network` says whether anything tried to leave this computer.
+`sisyphus` alone opens the interface. Its first screen answers four questions:
 
-The demo shows the same screen. Its last line says whether the demo passed.
+| Line | What it answers |
+|---|---|
+| `project` | Which project and which branch you are in, and whether files have open changes |
+| `may` | What the harness may do: whether it asks, which files, which model and where it runs, and the limits |
+| `now` | What it does, or what it waits for: a model, your answer to a question, a task that was cut off |
+| `last` | How the last task ended, and what proves it: its checks, and the command that shows them |
+
+`sisyphus run` says the same in one line before it begins: the project, the branch, the mode, what may change, and the limits of turns, tokens,
+money and time. Then you see each step with its name. At the end you see each check with its result, the time, the tokens and the
+cost.
+
+`sisyphus review last` shows what the last task has changed, and `sisyphus explain last` why it went as it did.
 
 ## 7. Undo
 
-A change that the harness made in itself can be taken back. `undo` takes back one change, and `last` is the newest one.
-The later changes that stand on it go with it, and you see them first. `restore --last-good` brings everything back to
-the last state that was known to be good. It needs no model. Files that you have edited since are shown, and they stay
-as they are.
+There are two kinds of undo.
 
-<!-- check: help -->
+**What a task did to your files.** `sisyphus rewind last` brings back the files that the last task changed. It names them first and asks. A
+change that somebody else made afterwards stays, and is named. Files that git ignores are not kept, so they cannot come back.
+
+**What the harness changed in itself**, such as a rule that it has learned. `sisyphus undo last` takes back the newest of these changes. Later
+changes that stand on it go with it, and you see them first. `sisyphus restore --last-good` goes back to the last state that was good. Files that
+you have edited by hand are named and stay as they are. None of this needs a model.
+
+<!-- check: help there is no task and no change in a new home, so there is nothing to take back -->
 ```bash
+sisyphus rewind last
 sisyphus undo last
 ```
 
@@ -107,6 +167,8 @@ sisyphus undo last
 sisyphus restore --last-good
 ```
 
+At the beginning there is nothing to go back to, and it says so:
+
 <!-- check: shows -->
 ```text
 There is no good state yet. The first change writes it down.
@@ -114,13 +176,24 @@ There is no good state yet. The first change writes it down.
 
 ## 8. Where things are
 
-Your own data is in the app home folder (`~/.sisyphus`, or the folder that `APP_HOME` names). The harness sends a change to the public project only when you start it, after an automatic scan removes personal paths, names and secrets. Local changes to the core stay on an overlay branch on your computer (`docs/PLAN.md`, the overlay table). Keys are kept in the system keychain (macOS) or the Secret Service (Linux), and in an encrypted file where neither exists (`crates/harness-trust/src/secrets/store.rs`).
+**Your data** is in the folder `.sisyphus` in your home folder: conversations, notes, settings and what was learned. The variable `APP_HOME`
+names another folder. Nothing of it is in the clone, and nothing of it is sent away by itself. What goes to other computers, and when, is a
+list that is made from the code: [NETWORK.md](../NETWORK.md).
 
-Data is kept in the folder `.sisyphus` in your home folder. The variable `APP_HOME` moves it. A key is not printed: it
-goes to the kernel and does not come back (`packages/cli/src/commands/key.ts`). `sisyphus key status NAME` says only
-whether a key is kept under that name.
+**Your keys** go to the kernel and do not come back: no command, no page and no model can read one. `sisyphus key status NAME` says only
+whether there is a key with that name. They are kept in the keychain of macOS, or in the Secret Service of Linux
+([source](../../crates/harness-trust/src/secrets/store.rs)). No automatic test uses the real keychain, so you are among the first who do. On a
+computer that has neither, the harness refuses to keep a key. An encrypted file can take that place, and today you have to start the
+kernel by hand for it, with `--secret-store vault`. A key never belongs into a file of a project or of this repository. A check looks for keys in
+the files of the repository before every commit ([source](../../scripts/scan_private.py)).
 
-## Not on this branch yet
+**Changes of the program itself** are not made by the harness yet. When that is built, they stay in your own clone, on a branch of their own
+(an overlay branch). Such a change goes to the public project only when you start it, after an automatic scan has taken out personal paths,
+names and secrets ([plan](../PLAN.md)).
 
-WhatsApp, the phone, the desktop app, the lasting program and the installers are not on this branch. Where the text
-names them, it says `later`.
+## What does not exist yet
+
+- An installer, an update and an uninstaller. To remove the harness, delete the clone and the folder `.sisyphus`.
+- A service that works while you are away, so nothing starts by itself at a set time.
+- WhatsApp or another way to it from outside, and the app for the phone and for the desktop.
+- A result with a real model. Every test so far used recorded or played answers.

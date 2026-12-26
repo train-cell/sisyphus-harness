@@ -13,7 +13,7 @@
 
 ## Μέτρηση του υπολογιστή
 
-<!-- check: help -->
+<!-- check: help it measures this computer for almost a minute, and each one gives other numbers -->
 ```bash
 sisyphus bench hardware
 ```
@@ -34,7 +34,7 @@ sisyphus bench hardware
 
 ## Μέτρηση ενός μοντέλου
 
-<!-- check: help -->
+<!-- check: help it asks a model, and that can cost money -->
 ```bash
 sisyphus bench model PROVIDER/MODEL --max-cost 5 --yes
 ```
@@ -99,7 +99,7 @@ sisyphus bench model PROVIDER/MODEL --max-cost 5 --yes
 
 Έτσι ελευθερώνεις ένα μοντέλο, ή το σταμάτημα για όλα:
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus evolve release PROVIDER/MODEL
 sisyphus evolve release all

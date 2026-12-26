@@ -13,7 +13,7 @@ them with that file.
 
 ## Measure the computer
 
-<!-- check: help -->
+<!-- check: help it measures this computer for almost a minute, and each one gives other numbers -->
 ```bash
 sisyphus bench hardware
 ```
@@ -34,7 +34,7 @@ read before and after.
 
 ## Measure a model
 
-<!-- check: help -->
+<!-- check: help it asks a model, and that can cost money -->
 ```bash
 sisyphus bench model PROVIDER/MODEL --max-cost 5 --yes
 ```
@@ -96,7 +96,7 @@ A model that goes round in circles must not damage the harness a little more wit
 
 This releases one model, or the stop for all of them:
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus evolve release PROVIDER/MODEL
 sisyphus evolve release all

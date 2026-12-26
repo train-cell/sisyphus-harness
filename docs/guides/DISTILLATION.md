@@ -3,6 +3,7 @@
 A strong model has solved a task. The distillation writes down how, and tries whether a cheaper model can do the same with
 that text. Only then there is a proposal for a skill. It takes the same way as any other change: the gate of its ring.
 
+<!-- check: reason each step needs a finished run, a model, and a person who reads the draft in between -->
 ```console
 python -m harness_memory.distill draft --app-home "$APP_HOME" --run run-7 --task sum-one --model big --out draft.json
 # Read draft.json, shorten it, and say yes to exactly this text with the digest that `draft` has printed.

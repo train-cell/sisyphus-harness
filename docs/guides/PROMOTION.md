@@ -125,7 +125,7 @@ written down is a no (`REJECT_EVIDENCE_CHANGED`).
 ## Protected tasks
 
 Six of the open tasks are protected: no change may lose one. But a version that solves 95 of 100 attempts fails now and then without any
-reason. So one attempt less is a question and not an answer (D45).
+reason. So one attempt less is a question and not an answer.
 
 - **Lost at once**: the new version never solves the task and the old one always does, or the numbers are so far apart that chance gives them
   in fewer than 5 of 100 cases ([source](../../policy/promotion.json)).
@@ -217,7 +217,7 @@ tools), and everything of Ring 1 wait for you here. Such a phone may say no to e
 The page of the Studio shows a phone no line of a change, so there it can only say no ([STUDIO.md](STUDIO.md)).
 
 The kernel makes the checks of a part with a program itself (`promotion.check_part`, see `PLUGINS.md`). Host code (Ring 1) has no such
-checks yet, so a change of it stays undecided until the growth of host code is built (M5.3).
+checks yet, so a change of it stays undecided until that is built.
 
 A lesson that you have taught with a correction is not compared, as long as it is a line for the model in its own project. It has one
 example, and one example proves nothing. You read its lines and decide. When a lesson becomes a part of a skill it goes the whole way of

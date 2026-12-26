@@ -2,14 +2,17 @@
 
 This guide is for whoever writes a plugin (an "organ") for the harness, and for the owner who takes one in. It covers the SDK
 (`packages/organ-sdk`), the eight templates (`templates/organs`) and the check (`organ-sdk check`). It says what the program does today.
-What does not work yet stands at the end, with the card of the plan that brings it, or with the word that no card has it.
+What does not work yet stands at the end.
 
 ## Begin with a template
 
-<!-- check: reason it copies a template and checks it; the folder names are a template and it needs a checkout -->
+Do this in the folder of the checkout. The check starts a kernel for tests, so build it first ([CONTRIBUTE.md](CONTRIBUTE.md#build-the-kernel)).
+
+<!-- check: run at=checkout timeout=600 -->
 ```sh
-cp -R templates/organs/toolpack_template my-tools
-node packages/organ-sdk/src/cli.ts check my-tools
+source scripts/env.sh                                   # names the kernel for tests
+cp -R templates/organs/toolpack_template ~/my-tools
+node packages/organ-sdk/src/cli.ts check ~/my-tools
 ```
 
 Change `organ_id`, `owner` and `purpose` in `organ.json`, then the program, its cases and its texts. Run the check after each step.
@@ -52,7 +55,7 @@ Greek and English are both fine, also in names of files and in answers.
 
 ## Kinds and rings
 
-The kind says what a plugin is for. The ring says how much trust its content needs (plan, Appendix H3).
+The kind says what a plugin is for. The ring says how much trust its content needs.
 
 | Kind ([source](../../policy/promotion.json)) | Rings |
 | --- | --- |
@@ -109,6 +112,7 @@ When a change with a tool pack is in use, the kernel runs its program for a run 
 
 It exports `run(input)`. What it returns is the answer, as JSON. To refuse, it throws an error with a code:
 
+<!-- check: run -->
 ```js
 const refuse = (code) => Object.assign(new Error(code), { code });
 export async function run(input) {
@@ -297,18 +301,18 @@ that means for you who write one:
 
 ## What does not work yet
 
-| What | Today | Card |
-| --- | --- | --- |
-| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
-| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) | M5.2 |
-| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
-| Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
-| The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |
-| Host code (gateway, backend, surface, search) | A person merges it | M5.3, M8.2 |
-| A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet | M5.1 §12, step 4 |
-| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made | M8.6 |
-| A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
-| The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |
+| What | Today |
+| --- | --- |
+| The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) |
+| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) |
+| Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart |
+| Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person |
+| The rights other than files and programs | They can be declared and give nothing (see "Rights") |
+| Host code (gateway, backend, surface, search) | A person merges it |
+| A cron blueprint that the store has live, shown to you | The cron service lists it as an offer, and no command calls the service's list yet |
+| Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made |
+| A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The kernel has a list of what is refused, and none of what may run |
+| The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change |
 
 ## Sharing a plugin
 

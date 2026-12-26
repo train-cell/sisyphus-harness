@@ -10,6 +10,8 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+from doc_check.brand import BRAND
+
 ROOT = Path(__file__).resolve().parents[4]
 
 
@@ -139,7 +141,7 @@ def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_not_built():
     body = text("docs/guides/WEB.md")
     assert "No tunnel is used by the harness" in body
     assert "A phone is not served on the local address" in body
-    assert "WhatsApp is the only way planned" in body and "not built on this branch" in body
+    assert "WhatsApp is the only way planned" in body and "it is not built yet" in body
 
 
 def test_r84_contribute_has_its_build_test_and_checks_sections():
@@ -152,5 +154,5 @@ def test_r84_contribute_has_its_build_test_and_checks_sections():
 
 def test_r85_web_has_the_start_the_api_table_and_the_commands():
     body = text("docs/guides/WEB.md")
-    assert "sisyphus web" in body
+    assert f"{BRAND['command']} web" in body
     assert "API" in body
