@@ -345,7 +345,7 @@ uv run --locked --offline python -m harness_eval.graders self-test --root . --ta
 
 <!-- check: shows -->
 ```text
-passed  py-invoice-rounding          good pass  refused 22/22, … of them only by the task itself (cases …)
+passed  py-invoice-rounding          good pass  refused 23/23, 17 of them only by the task itself (cases 20, …)
 ```
 
 `--split dev` or `--split frozen` takes one of the two suites, and `--json` writes the result for a program. Without any of them all tasks are tested.
