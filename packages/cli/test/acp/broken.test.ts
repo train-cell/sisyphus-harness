@@ -74,17 +74,21 @@ describe("an editor that is broken", () => {
     expect(await mine.says(sessionId, "Συνέχισε")).toBe("end_turn");
   });
 
-  it("reads nothing any more and closes: the run has its end, and the program does not wait for ever", async () => {
-    await at.shop.modelSays([says(text("Πολλά λόγια. ".repeat(70_000))), DONE]);
+  it("reads nothing any more and closes: its run ends, and the program does not wait for ever", async () => {
+    await at.shop.modelSays([bash(`sleep ${NAP}`), DONE]);
     const mine = await at.one();
     const sessionId = await mine.opens(at.shop.root);
     const exit = once(mine.child, "exit");
+    void mine.says(sessionId, "Δούλεψε").catch(() => "gone");
+    await until("the command", () => sleepers(NAP).length > 0);
     mine.child.stdout.pause();
-    void mine.says(sessionId, "Πες πολλά").catch(() => "gone");
-    // All of it is written now, and far more than what lies between two programs.
-    await until("its end", async () => (await newest(sessionId))?.state === "succeeded");
-    mine.child.stdin.end();
+    // Their answers are far more than what lies between two programs, so the rest of them stays unwritten.
+    const asked = Array.from({ length: 5_000 }, (_, at) =>
+      JSON.stringify({ jsonrpc: "2.0", id: 10_000 + at, method: "no/such_thing", params: {} }),
+    );
+    mine.child.stdin.end(`${asked.join("\n")}\n`);
     expect((await exit)[0]).toBe(0);
     mine.child.stdout.resume();
+    expect(await newest(sessionId)).toMatchObject({ state: "cancelled" });
   });
 });
