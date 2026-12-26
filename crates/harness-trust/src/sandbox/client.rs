@@ -35,6 +35,8 @@ const HELLO: Duration = Duration::from_secs(5);
 pub(super) const CALL: Duration = Duration::from_secs(20);
 /// What a short answer can have.
 const ANSWER: usize = 64 << 10;
+/// No system follows more links than about so many.
+const MOST_LINKS: usize = 40;
 /// So much of a complaint is shown.
 const SHOWN: usize = 300;
 
@@ -63,23 +65,40 @@ fn is_outside(path: &Path, project: &Path) -> bool {
 }
 
 /// Root or this user. Whoever else has the program or the socket would have this computer with the rights of this user.
-fn has_a_good_owner(meta: &Metadata) -> bool {
-    [0, getuid().as_raw()].contains(&meta.uid())
+fn is_trusted(owner: u32) -> bool {
+    [0, getuid().as_raw()].contains(&owner)
+}
+
+/// Nobody else can take a name out of this folder or put another one in its place. With the sticky bit everybody can add a name, and take
+/// only their own. A group may write to it: Homebrew and `/Applications` have that for the administrators, who can do everything here anyway.
+fn keeps_its_names(folder: &Metadata) -> bool {
+    let mode = folder.mode();
+    is_trusted(folder.uid()) && (mode & 0o002 == 0 || mode & 0o1000 != 0)
 }
 
 /// The program is asked for again by its name for as long as a container may be there. So nobody else may be able to change it or to put
-/// another one in its place.
+/// another one in its place: not in its folder, not in one above it, and not in those of the links that lead to it.
 fn is_safe_program(path: &Path) -> bool {
-    let is_kept = |folder: Option<&Path>| {
-        // With the sticky bit everybody can add a name there, and nobody can take the one of somebody else.
-        let is_kept = |meta: Metadata| meta.mode() & 0o002 == 0 || meta.mode() & 0o1000 != 0;
-        folder.is_some_and(|folder| fs::metadata(folder).is_ok_and(is_kept))
+    let is_kept = |way: &Path| {
+        let mut above = way.ancestors().skip(1);
+        above.all(|folder| fs::metadata(folder).is_ok_and(|meta| keeps_its_names(&meta)))
     };
-    let Ok(real) = path.canonicalize() else {
-        return false;
-    };
-    let is_own = |meta: Metadata| has_a_good_owner(&meta) && meta.mode() & 0o022 == 0;
-    fs::metadata(&real).is_ok_and(is_own) && is_kept(real.parent()) && is_kept(path.parent())
+    let mut way = path.to_path_buf();
+    for _ in 0..MOST_LINKS {
+        if !is_kept(&way) {
+            return false;
+        }
+        let Ok(next) = fs::read_link(&way) else {
+            // One of the folders can be a link too.
+            let Ok(real) = way.canonicalize() else {
+                return false;
+            };
+            let is_own = |meta: Metadata| is_trusted(meta.uid()) && meta.mode() & 0o022 == 0;
+            return is_kept(&real) && fs::metadata(&real).is_ok_and(is_own);
+        };
+        way = way.parent().unwrap_or(Path::new("/")).join(next);
+    }
+    false
 }
 
 impl Client {
@@ -123,7 +142,7 @@ impl Client {
             let why = "others can change the program of Docker, or put another one in its place";
             return Err(Refusal::new("ERR_PROGRAM", why).into());
         }
-        if !fs::metadata(&socket).is_ok_and(|meta| has_a_good_owner(&meta)) {
+        if !fs::metadata(&socket).is_ok_and(|meta| is_trusted(meta.uid())) {
             let why = "the socket of Docker belongs to somebody else";
             return Err(Refusal::new("ERR_PROGRAM", why).into());
         }
@@ -264,4 +283,71 @@ fn one_line(bytes: &[u8]) -> String {
         .filter(|sign| !sign.is_control())
         .take(SHOWN)
         .collect()
+}
+
+#[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+mod tests {
+    use super::*;
+    use std::fs::Permissions;
+    use std::os::unix::fs::{PermissionsExt, symlink};
+
+    /// `docker` in `of/tools/bin`, and a link `usual/docker` that leads there by the link `middle/docker`.
+    struct Tools(tempfile::TempDir);
+
+    impl Tools {
+        fn new() -> Self {
+            let own = Self(tempfile::tempdir().unwrap());
+            for folder in ["of/tools/bin", "usual", "middle"] {
+                fs::create_dir_all(own.at(folder)).unwrap();
+            }
+            let program = own.at("of/tools/bin/docker");
+            fs::write(&program, "").unwrap();
+            fs::set_permissions(&program, Permissions::from_mode(0o755)).unwrap();
+            symlink("../of/tools/bin/docker", own.at("middle/docker")).unwrap();
+            symlink(own.at("middle/docker"), own.at("usual/docker")).unwrap();
+            own
+        }
+
+        fn at(&self, name: &str) -> PathBuf {
+            self.0.path().join(name)
+        }
+
+        fn is_safe(&self, name: &str) -> bool {
+            is_safe_program(&self.at(name))
+        }
+    }
+
+    #[test]
+    fn only_root_and_this_user_are_trusted() {
+        let own = getuid().as_raw();
+        assert!(is_trusted(0) && is_trusted(own));
+        assert!(!is_trusted(own + 1) && !is_trusted(u32::MAX));
+    }
+
+    /// Whoever can write a folder on the way can lead the whole rest of the way to another place.
+    #[test]
+    fn every_folder_on_the_way_to_the_program_counts() {
+        let tools = Tools::new();
+        let names = ["of/tools/bin/docker", "usual/docker"];
+        assert!(names.iter().all(|name| tools.is_safe(name)));
+        for (folder, by_name, by_link) in [
+            ("of", false, false),
+            ("of/tools", false, false),
+            ("of/tools/bin", false, false),
+            ("usual", true, false),
+            ("middle", true, false),
+        ] {
+            let mode = |mode| fs::set_permissions(tools.at(folder), Permissions::from_mode(mode));
+            mode(0o777).unwrap();
+            let found = names.map(|name| tools.is_safe(name));
+            assert_eq!(found, [by_name, by_link], "{folder}");
+            // Everybody may add a name to it, and take only their own. Or a group may write to it, as to the folders of Homebrew.
+            for good in [0o1777, 0o775] {
+                mode(good).unwrap();
+                assert!(names.iter().all(|name| tools.is_safe(name)), "{folder}");
+            }
+            mode(0o755).unwrap();
+        }
+    }
 }
