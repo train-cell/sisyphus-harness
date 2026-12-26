@@ -199,6 +199,10 @@ impl Growth {
         if !(was_made && is_possible) && !was_too_long {
             return;
         }
+        // What the disk still has is for the settlement itself. A row that finds no space would take the settlement with it.
+        if ledger.disk_is_low().unwrap_or(true) {
+            return;
+        }
         let pair = TokenPair {
             guesses: sent.guesses,
             bound: sent.bound,

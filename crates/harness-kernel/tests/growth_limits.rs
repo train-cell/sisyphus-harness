@@ -161,3 +161,20 @@ fn nothing_of_an_answer_stays_in_memory_for_a_row() {
     settled(&world, &first, 40);
     assert_eq!(rows(&world).len(), 1);
 }
+
+/// The reserve of the disk is for the end of what has begun (Appendix A, "Storage limits"). The settlement is that, and the row is not.
+#[test]
+fn on_a_full_disk_the_money_is_settled_and_no_row_is_written() {
+    let world = World::new();
+    let mut worker = begun(&world);
+    let entry = reserved(&world, 1, "cloud", "big");
+    assert!(shown(&mut worker, &entry, "cloud", "big"));
+    world.app.ledger.set_min_free_bytes(u64::MAX);
+    assert_eq!(settled(&world, &entry, 40)["kind"], json!("settled"));
+    assert_eq!(rows(&world), []);
+    world.app.ledger.set_min_free_bytes(0);
+    let entry = reserved(&world, 2, "cloud", "big");
+    assert!(shown(&mut worker, &entry, "cloud", "big"));
+    settled(&world, &entry, 40);
+    assert_eq!(rows(&world).len(), 1);
+}
