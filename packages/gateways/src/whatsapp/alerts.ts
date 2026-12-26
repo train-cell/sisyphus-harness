@@ -39,6 +39,12 @@ export interface AlertsOptions {
   readonly channel: string;
   readonly clock: Clock;
   readonly note: (event: GatewayEvent) => void;
+  /** The owner's own chat, in its one spelling. Only this one gets what is the owner's own: reminders, the briefing and the digest. */
+  readonly ownerChat: string;
+  /** Whether the owner's file still allows this destination. It is asked at each pass: a number that was taken out gets nothing more. */
+  readonly allows: (destination: string) => boolean;
+  /** The jobs of the owner's reminders. */
+  readonly reminderJobs: () => readonly string[];
   /** The owner's time zone: the morning comes at its 07:00. Without it, the zone of this computer. */
   readonly zone?: string;
   /** The changes of the kernel, for the digest of the morning. Without it there is no digest. */
@@ -87,24 +93,39 @@ interface Held {
  * Sends the alerts that the kernel releases to the subscribed destination. The urgent ones (cron writes them to be sent at once, as
  * `cron_paused`) go as they come. The ones that the quiet hours held go together, in the morning message, once the hold has ended, with the
  * digest of the morning when it is due. A reply is written under a key of its own before its rows are closed, so a pass that stops in between
- * writes no second reply. Without a subscription, or after its end, the message is closed and told as not wanted, and nothing is sent.
+ * writes no second reply. Without a subscription, or after its end, the message is closed and told as not wanted, and nothing is sent. The
+ * same holds for a number that the owner's file does not allow any more, and for the owner's own reminders and briefing when the alerts go to
+ * the number of somebody else.
  */
 export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   const { kernel, appHome, channel, clock, note } = options;
   const zone = options.zone ?? computerZone();
   const morning = MorningBook.open(appHome);
-  const subscription = alertsSubscription(appHome);
+  const kept = alertsSubscription(appHome);
+  const subscription = kept !== undefined && options.allows(kept.destination) ? kept : undefined;
+  const isOwners = subscription?.destination === options.ownerChat;
   const now = clock.now().getTime();
   let sent = 0;
   let dropped = 0;
-  // A morning message that was written and not closed yet is finished first: the same key, the same parts, the same rows.
-  if (morning.state.sending !== undefined) await finishSending(kernel, morning, channel, clock);
+  // A morning message that was written and not closed yet is finished first: the same key, the same parts, the same rows. When its chat is
+  // not subscribed any more it is put away unsent, and its rows are judged below like any others: they are closed there as not wanted.
+  const { sending } = morning.state;
+  if (sending !== undefined) {
+    const isWanted =
+      subscription?.destination === sending.chat_id && isSubscribedAt(subscription, now);
+    if (isWanted) await finishSending(kernel, morning, channel, clock);
+    else morning.change({ sending: undefined });
+  }
   const held: Held[] = [];
   const briefingRows: Row[] = [];
   const briefingJob = morning.state.briefing?.job_id;
+  const ownJobs = new Set([...options.reminderJobs(), ...(briefingJob ? [briefingJob] : [])]);
   for (const row of await dueRows(kernel, ALERT_TARGET, clock)) {
-    if (subscription === undefined || !isSubscribedAt(subscription, now)) {
-      const code = subscription === undefined ? "ERR_NOT_SUBSCRIBED" : "ERR_SUBSCRIPTION_ENDED";
+    // The owner's own reminder is not for the other number that gets the alerts: this chat is not subscribed, as the owner was told.
+    const isForOther = !isOwners && ownJobs.has(jobOf(row.payload) ?? "");
+    if (subscription === undefined || isForOther || !isSubscribedAt(subscription, now)) {
+      const isEnded = subscription !== undefined && !isForOther;
+      const code = isEnded ? "ERR_SUBSCRIPTION_ENDED" : "ERR_NOT_SUBSCRIBED";
       note({ what: "message_refused", code, detail: row.idempotency_key });
       await closeRow(kernel, row.outbox_id);
       dropped += 1;
@@ -145,10 +166,13 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
   const isBriefingDue = briefingRows.length > 0;
   // With a kept briefing its job is the clock of the morning message, and nothing is written before the job is due or plainly does not come.
   const isWithoutBriefing =
-    briefingJob === undefined || (!isBriefingDue && isLate(morning, day, zone, now));
+    briefingJob === undefined || !isOwners || (!isBriefingDue && isLate(morning, day, zone, now));
   const isMorning = isBriefingDue || (isWithoutBriefing && now >= morningAt(day, zone));
   const digestDue =
-    options.review !== undefined && isMorning && (isBriefingDue || morning.state.done_day !== day);
+    options.review !== undefined &&
+    isOwners &&
+    isMorning &&
+    (isBriefingDue || morning.state.done_day !== day);
   const composing = isBriefingDue || (isWithoutBriefing && (held.length > 0 || digestDue));
   if (composing && subscription !== undefined && isSubscribedAt(subscription, now)) {
     const digest =

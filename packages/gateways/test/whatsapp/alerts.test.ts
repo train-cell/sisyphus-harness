@@ -48,7 +48,20 @@ const options = () => ({
   note: (event: GatewayEvent) => {
     events.push(event);
   },
+  ownerChat: DESTINATION,
+  allows: () => true,
+  reminderJobs: () => [] as string[],
 });
+
+/** One message of cron about a job, which waits to be sent. */
+async function rowOf(key: string, text: string, job_id: string): Promise<void> {
+  await home.system.call("ledger.outbox_enqueue", {
+    target: ALERT_TARGET,
+    key,
+    payload: { text, job_id },
+    next_retry_utc: clock.now().toISOString(),
+  });
+}
 
 /** A job of cron that cannot be read: cron writes a message about it, as it does for every job with a problem. */
 const job = (quiet: boolean) => ({
@@ -336,5 +349,69 @@ describe("alerts", () => {
     expect(state.briefing).toBeUndefined();
     expect(state).toMatchObject({ language: "el", done_day: "2026-12-25" });
     expect(state.sending).toBeUndefined();
+  });
+
+  it("another person's number gets the alerts and nothing that is the owner's own: no reminder, no briefing, no digest", async () => {
+    const OTHER = "15555550101";
+    subscribeAlerts(home.home, OTHER, UNTIL);
+    MorningBook.open(home.home).setBriefing({ job_id: "job-briefing", time: "08:00" });
+    await rowOf("reminder", "see the doctor", "job-reminder");
+    await rowOf("briefing", "assistant briefing", "job-briefing");
+    await rowOf("alert", "the nightly job has paused", "job-1");
+    const asked: string[] = [];
+    const pass = () =>
+      passAlerts({
+        ...options(),
+        reminderJobs: () => ["job-reminder"],
+        briefing: async () => {
+          asked.push("briefing");
+          return ["what waits for the owner"];
+        },
+        review: {
+          waiting: async () => [],
+          present: async () => null,
+          diff: async () => ({ kind: "lines", lines: [] }),
+          moved: async () => {
+            asked.push("digest");
+            return [];
+          },
+        },
+      });
+    expect(await pass()).toEqual({ sent: 1, dropped: 2 });
+    const replies = await repliesOf();
+    expect(replies.map(({ chat_id }) => chat_id)).toEqual([OTHER]);
+    expect(replies[0]?.parts.join()).toContain("the nightly job has paused");
+    expect(asked).toEqual([]);
+    expect(events.map(({ code }) => code)).toEqual(["ERR_NOT_SUBSCRIBED", "ERR_NOT_SUBSCRIBED"]);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+  });
+
+  it("a number that the owner has taken out of the file gets nothing more, also when its days are not over", async () => {
+    subscribeAlerts(home.home, "15555550101", UNTIL);
+    await cronWrites();
+    const allows = (destination: string) => destination !== "15555550101";
+    expect(await passAlerts({ ...options(), allows })).toEqual({ sent: 0, dropped: 1 });
+    expect(await repliesOf()).toEqual([]);
+    expect(events.map(({ code }) => code)).toEqual(["ERR_NOT_SUBSCRIBED"]);
+  });
+
+  it("a morning message that a kill has left before the outbox is not sent after the owner has unsubscribed, and its rows are closed", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    await rowOf("held", "held in the night", "job-1");
+    const [row] = await waitingRows(home.system, ALERT_TARGET);
+    MorningBook.open(home.home).change({
+      sending: {
+        ...{ day: "2026-12-25", key: "hx-morning", chat_id: DESTINATION, parts: ["words"] },
+        ...{ rows: [row?.outbox_id ?? ""], digest: true, window_until_ms: 1 },
+      },
+    });
+    unsubscribeAlerts(home.home);
+    expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 1 });
+    expect(await repliesOf()).toEqual([]);
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+    const { state } = MorningBook.open(home.home);
+    expect(state.sending).toBeUndefined();
+    // Nobody has read this digest, so its changes are in the next one.
+    expect(state.done_day).toBeUndefined();
   });
 });

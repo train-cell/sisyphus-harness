@@ -49,7 +49,7 @@ import { computerZone } from "./owner-rules.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { isForReminders, ReminderBook, type ReminderOptions, reminderAnswer } from "./reminders.ts";
 import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
-import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
+import { answerSubscribe, isDestination, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { VoiceBook } from "./voice-book.ts";
 import { languageOf, say } from "./words.ts";
@@ -397,6 +397,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
         channel: CHANNEL,
         clock,
         note,
+        ownerChat,
+        allows: (destination) => isDestination(options.subscriptions, destination, aliases),
+        reminderJobs: () => reminders.saved.map((item) => item.job_id),
         zone: zoneName,
         ...(options.review === undefined ? {} : { review: options.review }),
         // The lines of the kept briefing, read from the kernel and the store when its job is due (R5).

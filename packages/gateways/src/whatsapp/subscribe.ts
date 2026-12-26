@@ -31,6 +31,13 @@ export interface SubscribeOptions {
   readonly zone: string;
 }
 
+/** Whether the owner's file allows alerts for this number, in whatever spelling it has there. */
+export const isDestination = (
+  limits: SubscriptionLimits | undefined,
+  destination: string,
+  aliases: ReadonlyMap<string, string>,
+): boolean => limits?.destinations.some((id) => canonicalId(id, aliases) === destination) === true;
+
 /** The answer to `/subscribe` or `/unsubscribe`, in the language of the message. Nothing is changed when the answer is a refusal. */
 export function answerSubscribe(
   options: SubscribeOptions,
@@ -44,8 +51,7 @@ export function answerSubscribe(
   }
   if (limits === undefined) return say("subscribe_off", language);
   const destination = canonicalId(command.destination, aliases);
-  const allowed = limits.destinations.map((id) => canonicalId(id, aliases));
-  if (destination === undefined || !allowed.includes(destination))
+  if (destination === undefined || !isDestination(limits, destination, aliases))
     return say("subscribe_destination", language);
   const days = Number(command.days);
   if (!Number.isInteger(days) || days < 1 || days > limits.max_days)

@@ -167,4 +167,43 @@ describe("subscription to the alerts", () => {
     // The refusal itself is an answer to the other device, and its chat is that number: no alert went there.
     expect(deliveredTo(LISTED).filter((text) => text.includes("«Συνέχεια»"))).toEqual([]);
   });
+
+  it("a number that the owner takes out of the file gets nothing more after the next start", async () => {
+    await start(LIMITS);
+    channel.push(from(`/subscribe ${LISTED} 2`));
+    await expect
+      .poll(() => texts().some((text) => text.includes("Alerts go to")), { timeout: 30_000 })
+      .toBe(true);
+    await running?.close();
+    await start({ destinations: [], max_days: 3 });
+    await urgentAlert();
+    await expect.poll(() => refusedAlerts()).toBe(1);
+    expect(deliveredTo(LISTED)).toEqual([]);
+  });
+
+  it("the owner's reminder does not go to the other number that gets the alerts", async () => {
+    await start(LIMITS);
+    channel.push(from(`/subscribe ${LISTED} 3`));
+    channel.push(from("remind me tomorrow at 9 to see the doctor"));
+    await expect
+      .poll(() => texts().some((text) => text.includes("I understood")), { timeout: 30_000 })
+      .toBe(true);
+    channel.push(from("yes"));
+    await expect
+      .poll(() => texts().some((text) => text.includes("Kept.")), { timeout: 30_000 })
+      .toBe(true);
+    const { items } = (await home.system.call("cron.list", { limit: 10, cursor: null })) as {
+      items: readonly { job_id: string; name: string }[];
+    };
+    const reminder = items.find(({ name }) => name.includes("see the doctor"));
+    // The words of cron when the job is due, as `Messages.result` writes them.
+    await home.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "cron-exec-1",
+      payload: { kind: "cron_result", job_id: reminder?.job_id ?? "", text: "see the doctor" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    await expect.poll(() => refusedAlerts(), { timeout: 30_000 }).toBe(1);
+    expect(deliveredTo(LISTED)).toEqual([]);
+  });
 });
