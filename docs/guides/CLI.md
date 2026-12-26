@@ -63,6 +63,11 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
+| `learn` | says whether learning from your words is on, and what it may write |
+| `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
+| `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
+| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
+| `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
@@ -729,6 +734,12 @@ number is a candidate for going away.
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
+| `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
+| `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
+| `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
+| `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
+| `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
@@ -736,6 +747,45 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## What the harness learns from your words
+
+When you correct a task ("no, use pnpm, not npm"), the harness can keep that as a rule. It is off at the beginning, and then nobody looks at your words.
+
+```bash
+sisyphus learn on                    # look at what I correct, and propose a lesson
+sisyphus learn                       # what is on, and what a lesson may do
+sisyphus learn "use pnpm, not npm"   # a lesson from my last correction, or from these words
+sisyphus learn off                   # nothing is looked at any more. What I said yes to stays
+```
+
+A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the interface it is `/learn yes ARTIFACT DIGEST`.
+
+- **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
+  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
+  can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
+- **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
+  that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
+  without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
+- **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
+  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.
+  Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.
+  What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
+- **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
+  `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
+  to you, and `learn yes` says how to switch it on.
+- **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
+  home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
+  proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
+  opposite of a rule in use replaces its line, after your yes like every other one.
+- **Skills.** While `skills.fitting` is on, a lesson goes into the skill of the harness for that kind of task, when that skill speaks of the same thing, and a
+  hard task can become a skill of its own. While it is off no task reads a skill, so a correction becomes a rule and a hard task teaches nothing. `learn yes`
+  only hands a skill over: it has to be compared on other tasks before you are asked. That does not begin by itself, and it needs `evolve.propose`
+  (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
+  enough to write it.
+- **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
+  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
+  git does not work in a copy yet: the sandbox does not open what a copy shares with the project.
 
 ## What the harness changes in itself
 

@@ -46,10 +46,12 @@ export class Paper {
   /** What the command is called with. Nobody sits at its keyboard, because the keys belong to the interface. */
   invocation(given: Given = NOTHING_GIVEN): Invocation {
     const { form, io, kernel, look, cwd, stop, onNote } = this.#options;
+    let tone: Tone = "warn";
     const stderr = new Sheet((line) => {
       const text = plainOf(line);
-      // This is how a command marks what is only good to know.
-      onNote(text.replace(/^· /, ""), text.startsWith("· ") ? "quiet" : "warn");
+      // This is how a command marks what is only good to know. What stands below the words of a line belongs to it.
+      if (!text.startsWith("  ")) tone = text.startsWith("· ") ? "quiet" : "warn";
+      onNote(text.replace(/^· /, ""), tone);
     });
     const stdin = new PassThrough();
     stdin.end();

@@ -14,6 +14,7 @@ from harness_evolve.observe.reproduce import Reproduction
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.operators import Draft
 from harness_evolve.propose.part import Part
+from harness_evolve.switches import PROPOSE
 from tests.harness_eval.gate.own_tree import Tree
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, held_tokens
@@ -41,7 +42,7 @@ def a_part(entry_without: bytes = b"") -> Change:
 
     def change(desk: Desk, case: Case, shown: Reproduction) -> Proposal | NoProposal:
         draft = Draft(Part(PART, "skill", "0.1.0", None, {}), files, "Ένα νέο κομμάτι")
-        return desk.proposer().keep_one(case, shown, draft, [], is_staged=False)
+        return desk.proposer().keep_one(case, shown, draft, [], is_staged=False, switch=PROPOSE)
 
     return change
 

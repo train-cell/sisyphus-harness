@@ -20,7 +20,7 @@ import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
 import type { OriginOf } from "../../src/learning/origin.ts";
 import { MemoryProgram } from "../../src/learning/skill-desk.ts";
-import { replayIn } from "../../src/learning/trial.ts";
+import { type ReplayPlace, replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { runTask } from "../../src/loop/run-task.ts";
 import { switchRow } from "../support/flag-row.ts";
@@ -161,6 +161,15 @@ export function learnerFor(
   more: Partial<LearnerDeps> = {},
 ): { learner: Learner; deps: LearnerDeps; prompts: readonly string[]; left: () => number } {
   const place = rooms(habit);
+  // A room is a copy of the project that the lesson is about, so its contract has that project's ID.
+  const ofProject: ReplayPlace = {
+    root: place.root,
+    open: async (signal) => {
+      const room = await place.open(signal);
+      const { project } = room.contract;
+      return { ...room, contract: { ...room.contract, project: { ...project, project_id } } };
+    },
+  };
   const deps: LearnerDeps = {
     system: at.system,
     appHome: at.home,
@@ -168,7 +177,7 @@ export function learnerFor(
     model: MODEL,
     originOf: originIn(at.home),
     redact: (text) => text.replaceAll(/sk-live-A+/g, "[secret]"),
-    replay: replayIn(place),
+    replay: replayIn(ofProject),
     skills: null,
     digestNow: async () => undefined,
     flags: ON,

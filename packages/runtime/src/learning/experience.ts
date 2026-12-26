@@ -36,7 +36,9 @@ const NO_STEP =
 export function experienceIn(round: Round): Experience | null {
   if (round.ended !== "succeeded" || !round.checked || round.failures < HARD) return null;
   const { acts } = round;
-  const isFailure = (act: Act) => !act.ok && (act.kind === "command" || act.kind === "check");
+  // What the person has refused did not fail.
+  const isFailure = (act: Act) =>
+    !act.ok && act.refused !== true && (act.kind === "command" || act.kind === "check");
   const failed = [...new Set(acts.filter(isFailure).map((act) => act.target))];
   const last = acts.findLastIndex(isFailure);
   if (acts.filter(isFailure).length < HARD) return null;

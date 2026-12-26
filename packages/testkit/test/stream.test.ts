@@ -381,4 +381,22 @@ describe("replay stream: choosing turns and recording requests", () => {
     expect(replay.player.requests[0]?.request.messages.at(-1)?.text).toBe("Σύνοψη τώρα");
     expect(replay.player.requests[0]?.request.messages[0]).toMatchObject({ role: "system" });
   });
+
+  it("tells the words of the system prompt apart from the words of the conversation", async () => {
+    const says = (text: string) => ({ chunks: [{ type: "text", text }], finish: "stop" });
+    const replay = createReplayStream(
+      cassetteOf([
+        { when: { contains: "κανόνας" }, ...says("said") },
+        { when: { system_contains: "κανόνας".normalize("NFD") }, ...says("learned") },
+        says("neither"),
+      ]),
+    );
+    const asked = async (systemPrompt: string, text: string) => {
+      await collect(replay(testModel, userContext(text, systemPrompt)));
+      return replay.player.requests.at(-1)?.turnIndex;
+    };
+    expect(await asked("Ένας κανόνας.", "άλλο")).toBe(1);
+    expect(await asked("τίποτα", "Ποιος κανόνας;")).toBe(0);
+    expect(await asked("Ένας κανόνας.", "άλλο")).toBe(2);
+  });
 });

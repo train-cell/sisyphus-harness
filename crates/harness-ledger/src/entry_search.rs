@@ -27,6 +27,28 @@ pub const HOME: &str = "home";
 /// The project of an entry: its own, else the one of its session, else `home`. Its text is stored for the same project.
 const PROJECT: &str = "coalesce(nullif(f.project_id, ''), s.project_id, 'home')";
 
+/// True for a conversation of which every run was free to leave this computer and worked with a model somewhere else. So must be each
+/// conversation that it was forked from, because it holds their words. A run can go on with another model, and says so each time it begins,
+/// so all its events count. What nobody can tell stays here: a conversation without a run, a run of which an event is missing, one that has
+/// asked a model and never says where that is, a setup that does not say it, and a damaged row.
+const MAY_LEAVE: &str = "EXISTS (SELECT 1 FROM runs r WHERE r.session_id = s.session_id)
+    AND NOT EXISTS (
+      WITH RECURSIVE line(session_id) AS (
+        SELECT s.session_id
+        UNION SELECT p.parent_session_id FROM line JOIN sessions p ON p.session_id = line.session_id
+              WHERE p.parent_session_id IS NOT NULL)
+      SELECT 1 FROM line JOIN runs r ON r.session_id = line.session_id WHERE
+        CASE WHEN json_valid(r.contract_json) THEN r.contract_json ->> '$.privacy.local_only' END IS NOT 0
+        OR (SELECT count(*) IS NOT max(v.run_seq) FROM stream_events v WHERE v.run_id = r.run_id)
+        OR EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
+             WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup'
+                                              AND v.payload_json ->> '$.payload.is_local' IS NOT 0
+             ELSE TRUE END)
+        OR (EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
+              WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'request' END)
+            AND NOT EXISTS (SELECT 1 FROM stream_events v WHERE v.run_id = r.run_id AND v.event_type = 'status' AND CASE
+              WHEN json_valid(v.payload_json) THEN v.payload_json ->> '$.payload.phase' IS 'setup' END)))";
+
 /// Where to look.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Scope<'a> {
@@ -41,6 +63,10 @@ pub struct EntrySearch<'a> {
     pub scope: Scope<'a>,
     /// Only this conversation.
     pub session_id: Option<&'a str>,
+    /// Every conversation but this one.
+    pub except_session: Option<&'a str>,
+    /// Only what may go to a model on another computer (`MAY_LEAVE`).
+    pub may_leave: bool,
     /// The question as it was typed.
     pub query: &'a str,
     /// The words of the question.
@@ -106,14 +132,20 @@ pub struct EntryPlace {
     pub created_at: String,
 }
 
-/// One entry of the scope. One outside of it is as unknown as one that never was.
-pub fn place(ledger: &Ledger, scope: Scope<'_>, entry_id: &str) -> Result<EntryPlace> {
+/// One entry of the scope. One outside of it, or with `may_leave` one that stays on this computer, is as unknown as one that never was.
+pub fn place(
+    ledger: &Ledger,
+    scope: Scope<'_>,
+    entry_id: &str,
+    may_leave: bool,
+) -> Result<EntryPlace> {
+    let only = if may_leave { MAY_LEAVE } else { "TRUE" };
     let found = ledger.read(|connection| {
         let sql = format!(
             "SELECT e.entry_id, e.session_id, {PROJECT}, e.turn_index, e.role, e.content_sha256, e.created_at, s.surface
              FROM session_entries e JOIN sessions s ON s.session_id = e.session_id
                                     JOIN session_fts f ON f.rowid = {SEARCH_ROW}
-             WHERE e.entry_id = ?1"
+             WHERE e.entry_id = ?1 AND {only}"
         );
         Ok(connection
             .query_row(&sql, [entry_id], |row| {
@@ -365,6 +397,14 @@ impl Conversations<'_> {
             self.question.plain_order("f.body", first)
         };
         let only = self.only(&mut given)?;
+        // Each conversation is asked about once, however many of its entries have the words.
+        let leaves = if self.asked.may_leave {
+            format!(
+                "session_id IN (SELECT s.session_id FROM (SELECT DISTINCT session_id FROM found) s WHERE {MAY_LEAVE})"
+            )
+        } else {
+            "TRUE".to_owned()
+        };
         let sql = format!(
             "WITH found AS MATERIALIZED (
                SELECT e.entry_id, e.session_id, {PROJECT} AS project_id, s.git_branch, e.turn_index, e.role, e.content_sha256,
@@ -375,7 +415,7 @@ impl Conversations<'_> {
                WHERE session_fts MATCH ?1 AND {only})
              SELECT entry_id, session_id, project_id, git_branch, turn_index, role, content_sha256, created_at, place,
                     surface, json_group_array(json_array(written, entry_id, session_id)), min(written)
-             FROM found GROUP BY project_id, content_sha256, turn_index, role, created_at
+             FROM found WHERE {leaves} GROUP BY project_id, content_sha256, turn_index, role, created_at
              ORDER BY typed DESC, words DESC, size, created_at DESC, entry_id LIMIT {CANDIDATES}"
         );
         let mut statement = connection.prepare(&sql)?;
@@ -404,6 +444,9 @@ impl Conversations<'_> {
         }
         if let Some(session) = asked.session_id {
             add("e.session_id = ?", session);
+        }
+        if let Some(session) = asked.except_session {
+            add("e.session_id <> ?", session);
         }
         if let Some(branch) = asked.git_branch {
             add("s.git_branch = ?", branch);

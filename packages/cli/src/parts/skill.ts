@@ -57,9 +57,10 @@ export async function fittingSkill(question: SkillQuestion): Promise<FittingSkil
   const { desk, shelf, goal, projectId, projectRoot, note } = question;
   try {
     const versions = await otherVersions(shelf, note);
-    const id = await desk.choose(goal, projectRoot, versions);
+    const { folder } = shelf;
+    const id = await desk.choose(goal, projectRoot, versions, folder);
     if (id === null) return null;
-    const opened = await desk.open(id, projectRoot, versions);
+    const opened = await desk.open(id, projectRoot, versions, folder);
     if (opened.source === "project") return { id, text: null, used: null };
     const part = await shelf.read(id);
     const files = hasVersion(part) ? part.files : await builtIn(opened.folder);

@@ -34,7 +34,9 @@ const MOST_NAMES = 5;
 
 export async function planFacts(system: KernelClient, contract: TaskContract): Promise<PlanFacts> {
   const { project_id, root } = contract.project;
-  const { runs } = await system.call("run.list", { project_id, limit: 200 });
+  // What the harness tries for itself is no work like this one.
+  const mine = { project_id, origin_id: "user" } as const;
+  const { runs } = await system.call("run.list", { ...mine, limit: 200 });
   const good = runs.filter(({ state }) => state === "succeeded");
   const of = async (isPlan: boolean) => {
     const like = good.filter(({ mode }) => (mode === "plan") === isPlan).slice(0, MOST_RUNS);

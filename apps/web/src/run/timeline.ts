@@ -39,6 +39,8 @@ type Remark =
   | "resumed"
   | "retry"
   | "refused"
+  | "message_refused"
+  | "run_refused"
   | "repair"
   | "reconciled"
   | "waiting_input"
@@ -267,6 +269,14 @@ class Draft {
           this.#closeText();
           this.#items.push({ kind: "person", id, message: firstHandle(payload.message) });
         }
+        break;
+      case "prompt_refused":
+        // Without a message that waited it was a note of the harness, and nobody misses it.
+        if (textOf(payload.delivers) !== "")
+          this.#say(id, "message_refused", plain(textOf(payload.reason)));
+        break;
+      case "run_refused":
+        this.#say(id, "run_refused", plain(textOf(payload.reason)));
         break;
       case "inside_call":
         this.#starts(id, `${payload.parent}/${payload.inside}`, payload, true, at);

@@ -42,9 +42,12 @@ export function cassetteOf(turns: unknown[], name = "test"): Cassette {
   });
 }
 
-export function userContext(text: string): TranscriptContext {
+export function userContext(
+  text: string,
+  systemPrompt = "Απάντησε στα ελληνικά.",
+): TranscriptContext {
   const messages: Message[] = [{ role: "user", content: text, timestamp: 1 }];
-  return normalizeContext({ systemPrompt: "Απάντησε στα ελληνικά.", messages });
+  return normalizeContext({ systemPrompt, messages });
 }
 
 export async function collect(

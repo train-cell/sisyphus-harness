@@ -38,6 +38,8 @@ import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { takenBack } from "../work/learn.ts";
+import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -246,6 +248,20 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (text !== null) output.note(look.warn(hung(text, look.width)));
     return held;
   };
+  // What the person took back since the run before this one is looked at before this run changes a file (plan §9.2).
+  const undone =
+    before === null
+      ? []
+      : await takenBack(
+          system,
+          {
+            appHome: kernel.appHome,
+            project: { project_id: kept.ref.project_id, root: kept.ref.root },
+            model: { model_id: model.info.id, provider_id: model.provider.id },
+            trial: { env: io.env, look, note: quietly(output, look) },
+          },
+          { runId: before.contract.run_id, goal: words },
+        );
   const beginning = async () => {
     const { root } = project.ref;
     const checks = await checksIn(root);
@@ -280,6 +296,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const job: Job = {
     ...begun,
     model: model.name,
+    ...(undone.length === 0 ? {} : { undone }),
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
     patienceMs,

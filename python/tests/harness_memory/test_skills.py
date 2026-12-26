@@ -460,6 +460,22 @@ def test_a_skill_without_phrases_is_found_by_its_description(lab: Lab, tmp_path:
     assert choose("open the PDF files").skill == ""
 
 
+def test_a_request_of_two_words_finds_the_skill_that_was_learned_from_it(
+    lab: Lab, tmp_path: Path
+) -> None:
+    """The learner writes its request into the description. It has no more to say than that."""
+    ask = "Χτίσε το project."
+    made_skill(tmp_path, "learned-1", f'"Για το project demo, σε ένα αίτημα όπως «{ask}»."')
+    made_skill(tmp_path, "poems", "Writes poems.")
+    choose = chooser_of(lab, tmp_path).choose
+    assert choose(ask).skill == "skill.learned-1"
+    assert choose("χτισε το PROJECT").skill == "skill.learned-1"
+    assert choose("Write poems").skill == "skill.poems"
+    # One word alone, or two of which it has only one, say too little.
+    for other in ("project", "Χτίσε.", "Χτίσε το σπίτι", "poems", "read poems"):
+        assert choose(other).skill == "", other
+
+
 def test_a_person_names_a_skill_with_a_slash(lab: Lab, tmp_path: Path) -> None:
     made_skill(tmp_path, "tests", header="metadata: {triggers-en: failing test}\n")
     made_skill(tmp_path, "deploy", header="disable-model-invocation: true\n")

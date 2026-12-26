@@ -9,6 +9,7 @@ import {
   EVOLVE_FLAGS,
   HOMEOSTASIS,
   isOn,
+  type KnownFlag,
   OBSERVE,
   PROPOSE,
   RADAR,
@@ -64,22 +65,28 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
  * kill switch goes off first and on last, so a command that is cut off leaves nothing on that is only half switched.
  */
 export async function switchAll(owner: KernelClient, on: boolean): Promise<void> {
-  const flags = async () => {
-    const rows = await storedFlags(owner);
-    for (const flag of EVOLVE_FLAGS) {
-      // It reads pages of other people in the network, so a person turns it on by its own name.
-      if (on && flag.flag_id === RADAR) continue;
-      const before = rows.find(
-        ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
-      );
-      if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
-        await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
-    }
-  };
+  // `evolve.radar` reads pages of other people in the network, so a person turns it on by its own name.
+  const flags = EVOLVE_FLAGS.filter(({ flag_id }) => !(on && flag_id === RADAR));
   const wish = { command_id: randomUUID(), evolution_enabled: on, growth_enabled: on };
-  if (on) await flags();
+  if (on) await setFlagsAll(owner, flags, on);
   await owner.call("guards.set_killswitch", wish);
-  if (!on) await flags();
+  if (!on) await setFlagsAll(owner, flags, on);
+}
+
+/** Stores one value for every model for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
+export async function setFlagsAll(
+  owner: KernelClient,
+  flags: readonly KnownFlag[],
+  on: boolean,
+): Promise<void> {
+  const rows = await storedFlags(owner);
+  for (const flag of flags) {
+    const before = rows.find(
+      ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
+    );
+    if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
+      await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
+  }
 }
 
 export function statusText(
