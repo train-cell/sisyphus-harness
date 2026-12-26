@@ -2,7 +2,7 @@
  * The waterfall of one run (plan §15 "Live waterfall trace explorer"): its spans in time, drawn as bars that the keys can zoom and
  * move, with a table of the same numbers beside them. A run that still goes on says so. What was not kept is said, never shown as 0.
  */
-import { type KeyboardEvent, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { isRunId } from "../../ui/address.ts";
@@ -60,6 +60,10 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
   const layout = layoutOf(spans);
   const names = new Map(spans.map((span) => [span.span_id, span.name] as const));
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
+  // The table is a box of its own that scrolls: it has a name and takes the focus, and says so when there is more to see.
+  const [box, setBox] = useState<HTMLElement | null>(null);
+  const more = useOverflowing(box);
+  const sideways = useId();
   if (spans.length === 0)
     return (
       <Empty sign="history" title={words.none}>
@@ -131,7 +135,19 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
         </div>
       </Part>
       <Part title={words.column.name}>
-        <div className="overflow-x-auto">
+        {more && (
+          <p id={sideways} className="mb-2 text-sm text-secondary">
+            {words.sideways}
+          </p>
+        )}
+        <section
+          ref={setBox}
+          className="overflow-x-auto"
+          aria-label={words.table}
+          aria-describedby={more ? sideways : undefined}
+          // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the focus, so that the keys can scroll it; it has no control of its own
+          tabIndex={0}
+        >
           <table className="w-full min-w-[40rem] border-collapse text-start text-sm">
             <thead>
               <tr className="border-b border-control text-start text-secondary">
@@ -162,10 +178,25 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
               ))}
             </tbody>
           </table>
-        </div>
+        </section>
       </Part>
     </>
   );
+}
+
+/** True while the table is wider than its box, so that more of it lies to the side. */
+function useOverflowing(box: HTMLElement | null): boolean {
+  const [more, setMore] = useState(false);
+  useEffect(() => {
+    if (box === null) return;
+    const measure = () => setMore(box.scrollWidth > box.clientWidth);
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(box);
+    for (const child of box.children) watcher.observe(child);
+    return () => watcher.disconnect();
+  }, [box]);
+  return more;
 }
 
 function Bar({ row, view }: { row: Row; view: { from: number; to: number } }) {

@@ -4,7 +4,16 @@
  */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import {
+  expect,
+  fitsIn,
+  isAccessible,
+  picture,
+  prefers,
+  signIn,
+  tabTo,
+  test,
+} from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -126,6 +135,48 @@ test("the waterfall fits and is accessible at every size", async ({ browser }) =
     await fitsIn(page);
     await isAccessible(page);
     await picture(page, `waterfall-${width}-${theme}-${language}`, true);
+    await context.close();
+  }
+});
+
+test("the table of the spans is a named place that the keys reach, and says that it goes on to the side when it does", async ({
+  browser,
+}) => {
+  const runId = await stage.begins("Ένα βήμα για τον πίνακα");
+  const sizes = [
+    { width: 320, theme: "dark", language: "en", narrow: true },
+    { width: 390, theme: "light", language: "el", narrow: true },
+    { width: 1440, theme: "light", language: "en", narrow: false },
+  ] as const;
+  for (const { width, theme, language, narrow } of sizes) {
+    const context = await browser.newContext();
+    await prefers(context, { theme, language });
+    const page = await context.newPage();
+    await page.setViewportSize({ width, height: 900 });
+    await withSpans(page);
+    await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+    const main = page.getByRole("main");
+    const table = main.getByRole("region", {
+      name: /^(?:Table of the spans|Πίνακας των βημάτων)$/,
+    });
+    await expect(table).toBeVisible();
+    await tabTo(page, table);
+    const sign = main.getByText(
+      /^(?:The table goes on to the side|Ο πίνακας συνεχίζεται στο πλάι)/,
+    );
+    if (narrow) {
+      await expect(sign).toBeVisible();
+      // The table is cut in its box here, and the keys move it to the side.
+      const before = await table.evaluate((box) => box.scrollLeft);
+      // The arrow keys move a box that scrolls sideways; End would move it up and down.
+      await page.keyboard.press("ArrowRight");
+      await expect.poll(() => table.evaluate((box) => box.scrollLeft)).toBeGreaterThan(before);
+    } else {
+      await expect(sign).toBeHidden();
+    }
+    await fitsIn(page);
+    await isAccessible(page);
+    await picture(page, `waterfall-table-${width}-${theme}-${language}`);
     await context.close();
   }
 });
