@@ -51,6 +51,7 @@ describe("config/models.json", () => {
     ["an unknown name", file({}, { modles: [] }), "modles"],
     ["a default that is not there", file({}, { default: "home/other" }), "home/other"],
     ["a key in place of its name", file({ secret: "Not A Name!" }), "name of a secret"],
+    ["a key that could be a name", file({ secret: "3f7a90b1c2".repeat(3) }), "name of a secret"],
     [
       "a key in the address",
       file({ base_url: `https://${["user", "word"].join(":")}@models.example/v1` }),

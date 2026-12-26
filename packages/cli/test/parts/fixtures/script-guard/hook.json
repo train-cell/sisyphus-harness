@@ -1,0 +1,8 @@
+{
+  "hook_id": "script-guard",
+  "event": "PreToolUse",
+  "priority": 10,
+  "security": true,
+  "timeout_ms": 20000,
+  "command": ["./guard.sh"]
+}

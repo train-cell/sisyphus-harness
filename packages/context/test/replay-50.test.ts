@@ -66,6 +66,10 @@ function headOf(body: string): string {
     .digest("hex");
 }
 
+/** The messages of a request, without the marks of a cache, which go along with the end of the conversation. */
+const saidIn = (body: string): unknown[] =>
+  JSON.parse(body, (name, value) => (name === "cache_control" ? undefined : value)).messages;
+
 const turns = Array.from({ length: TURNS - 1 }, (_, at) =>
   calls(
     text(`Βήμα ${at}`),
@@ -98,6 +102,13 @@ describe.each(DIALECTS)("fifty turns through %s", (dialect) => {
     // Every fifth call has written a file, by the record of the kernel.
     expect(await at.effects()).toHaveLength(9);
     expect(bodies).toHaveLength(TURNS);
+    // Each request says again what the one before it has said, and only adds to its end.
+    let before: unknown[] = [];
+    for (const now of bodies.map(saidIn)) {
+      expect(now.slice(0, before.length)).toEqual(before);
+      expect(now.length).toBeGreaterThan(before.length);
+      before = now;
+    }
     const messages: ContextMessage[] = [];
     for (const { payload } of events) {
       const handles = (payload as { message?: string[] }).message;

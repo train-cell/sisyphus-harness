@@ -1,0 +1,56 @@
+{
+  "machine": {
+    "processor": "Apple M5 Max",
+    "cores": 18,
+    "memory_gb": 128,
+    "system": "darwin arm64",
+    "node": "v26.14.0",
+    "load_before": 3.8
+  },
+  "starts": 15,
+  "turns": 60,
+  "checks": 400,
+  "lines": [
+    {
+      "name": "Start of a command that asks nobody",
+      "target": "at most 500 ms",
+      "p50": 107.54654200000004,
+      "p95": 163.837584,
+      "unit": "ms",
+      "held": true
+    },
+    {
+      "name": "Start of a command that asks the kernel",
+      "target": "at most 500 ms",
+      "p50": 202.96745800000008,
+      "p95": 371.35941600000024,
+      "unit": "ms",
+      "held": true
+    },
+    {
+      "name": "Permission check in the kernel",
+      "target": "at most 5 ms",
+      "p50": 0.30437499999970896,
+      "p95": 0.6514999999999418,
+      "unit": "ms",
+      "held": true
+    },
+    {
+      "name": "Overhead of a turn",
+      "target": "at most 50 ms",
+      "p50": 58.47925000000032,
+      "p95": 90.77908399999978,
+      "unit": "ms",
+      "held": false
+    },
+    {
+      "name": "Python programs in a plain session",
+      "target": "none",
+      "p50": 0,
+      "p95": 0,
+      "unit": "programs",
+      "held": true
+    }
+  ],
+  "held": false
+}

@@ -4,6 +4,7 @@
  * harness are real. stands in: the replay server, for a real model, which would cost money.
  */
 
+import { randomUUID } from "node:crypto";
 import { COMMANDS } from "../../../packages/cli/src/commands.ts";
 import { Changes, RULE, ruleOf } from "../../../packages/cli/test/support/changes.ts";
 import { bash, Workshop } from "../../../packages/cli/test/support/workshop.ts";
@@ -342,3 +343,28 @@ for (const language of ["el", "en"])
       }
     }
   });
+
+test("a change that went out as a question stands once in the list, and also when only its question has come", async ({
+  page,
+}) => {
+  await signIn(page, origin(), await web.anotherCode());
+  const wish = { command_id: randomUUID(), candidate_id: "ch-review" };
+  const { short_code } = await stage.shop.at.system.call("promotion.ask_owner", wish);
+  const entries = page
+    .getByRole("region", { name: "Waiting for your decision" })
+    .getByRole("listitem");
+  await page.goto(`${origin()}/review`);
+  await expect(entries).toHaveCount(2);
+  await expect(entries.nth(1)).toContainText("A change of instructions or settings");
+  await expect(entries.nth(1)).toContainText("evolve show ch-review");
+
+  // stands in: a line to the server that breaks, for this one list.
+  await page.route(/\/api\/v1\/evolve\/queue/, (route) => route.abort());
+  await page.reload();
+  await expect(page.getByText("The changes of the harness did not come")).toBeVisible();
+  await expect(entries).toHaveCount(2);
+  const change = entries.filter({ hasText: "A change of the harness" });
+  await expect(change).toContainText(RULE);
+  await expect(change).toContainText(`approve ${short_code}`);
+  await isAccessible(page);
+});

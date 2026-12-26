@@ -2,10 +2,11 @@
  * The model of a run, from `config/models.json`. It is the one that the person has chosen, and nothing changes it on the way: when it
  * cannot be used, the run does not begin (plan §1.4, D21).
  */
-import type { ContractTypes } from "@harness/protocol";
+import { BRAND, type ContractTypes, type KernelClient } from "@harness/protocol";
 import { type ModelFacts, readFacts } from "@harness/router";
 import {
   anthropicCompatible,
+  type Carrier,
   kernelCarrier,
   type ModelInfo,
   openAiCompatible,
@@ -124,6 +125,16 @@ function infoOf(model: ModelSettings, contextWindow: number): ModelInfo {
   };
 }
 
+/** What is said before a run whose key nobody has stored. The kernel refuses its first request, and cannot say to the run why. */
+export async function keyMissing(
+  { name, provider: { secret } }: ChosenModel,
+  system: Pick<KernelClient, "call">,
+): Promise<string | null> {
+  if (secret === null || (await system.call("trust.secret_status", { name: secret })).is_set)
+    return null;
+  return `the key of ${name} is not stored yet, so nobody will answer: ${BRAND.command} key set ${secret}`;
+}
+
 /** Refuses a model that cannot be asked, before a run begins with it. */
 export function mustBeUsable({ name, provider, info }: ChosenModel): void {
   if (!isLoopback(new URL(provider.base_url)) && info.price === null)
@@ -141,11 +152,28 @@ export function adapterOf(
   run: { readonly appHome: string; readonly grant: RunGrant },
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
+  return adapterFor(
+    provider,
+    info,
+    isDirect ? undefined : kernelCarrier({ ...run, providerId: provider.id }),
+  );
+}
+
+/** For a server on this computer that wants no key, outside of a run. */
+export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): ProviderAdapter {
+  if (provider.secret !== null || !isLoopback(new URL(provider.base_url)))
+    throw new TypeError(`${provider.id} is asked by the kernel alone`);
+  return adapterFor(provider, info, undefined);
+}
+
+function adapterFor(
+  { id, base_url: baseUrl, dialect }: ProviderSettings,
+  info: ModelInfo,
+  carrier: Carrier | undefined,
+): ProviderAdapter {
   const options = {
-    id: provider.id,
-    baseUrl: provider.base_url,
-    models: [info],
-    ...(isDirect ? {} : { carrier: kernelCarrier({ ...run, providerId: provider.id }) }),
+    ...{ id, baseUrl, models: [info] },
+    ...(carrier === undefined ? {} : { carrier }),
   };
-  return provider.dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
+  return dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

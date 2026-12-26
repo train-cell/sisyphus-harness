@@ -9,6 +9,7 @@ import type { Output } from "../output.ts";
 import { lessonTries } from "../runs.ts";
 import type { Look } from "../show/look.ts";
 import type { Job } from "./begin.ts";
+import { originOf } from "./learn.ts";
 
 /** How many earlier decisions are looked at for tasks of the same kind. */
 const LOOKED_AT = 200;
@@ -29,10 +30,13 @@ export async function tellOfRise(
     const before = items.filter((one) => isTask(one) && isLike(one, mine)).map(spentIn);
     const rise = spikeIn(before, spentIn(mine));
     if (rise === null) return;
+    // A job of the clock and a trial are not the person, and nobody may learn from them as if they were.
+    const origin_id = await originOf(system, run_id);
+    if (origin_id === null) return;
     const { what, now, usual } = rise;
     const { provider_id, model_id } = routeIn(mine);
     await system.call("ledger.record_telemetry", {
-      origin_id: "user",
+      origin_id,
       session_hash: createHash("sha256").update(session_id).digest("hex"),
       project_id: contract.project.project_id,
       model_id,

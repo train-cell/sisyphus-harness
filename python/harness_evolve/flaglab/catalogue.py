@@ -31,6 +31,10 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "it is decided before a run begins, and it can bring other models into the task",
         "αποφασίζεται πριν αρχίσει η εκτέλεση, και μπορεί να φέρει κι άλλα μοντέλα στη δουλειά",
     ),
+    "tools.grown": (
+        "it lets the model use parts that you have added, and the tasks of the lab have none",
+        "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες, και το εργαστήριο δεν έχει κανένα",
+    ),
     "tools.helper": (
         "it calls another agent into the task, and the lab compares one agent with itself",
         "φέρνει κι άλλον agent στη δουλειά, ενώ το εργαστήριο συγκρίνει έναν με τον εαυτό του",

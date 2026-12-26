@@ -43,7 +43,7 @@ export const devicesAllow: Command = {
   places: ["ID"],
   options: {},
   summary: "let a paired phone answer questions for you",
-  help: "It answers those that are asked from now on. A program of somebody else is allowed at a terminal alone, never by a phone.",
+  help: "It answers those that are asked from now on. A program of somebody else is allowed at a terminal alone, never by a phone. To a change of the harness it can say no at the page, and you say yes at this computer.",
   run: (invocation) => mark(invocation, true),
 };
 

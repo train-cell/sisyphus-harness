@@ -25,7 +25,7 @@ use rand::random;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
 /// Shared by every connection of one process.
@@ -69,6 +69,13 @@ pub struct App {
 }
 
 impl App {
+    /// While somebody holds this no live version moves. The lock guards no data, so a panic in an act leaves nothing half-changed behind it.
+    pub fn hold_store(&self) -> MutexGuard<'_, ()> {
+        self.store_acts
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Opens the app with the store of secrets that this build has by itself.
     pub fn open(home: Home) -> io::Result<Self> {
         Self::open_with(home, secret_place::Kind::of_this_build(), None)

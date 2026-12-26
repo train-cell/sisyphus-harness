@@ -45,7 +45,7 @@ export {
   type SnapshotInput,
   type SnapshotStore,
 } from "./compaction/snapshots.ts";
-export { readStateMessage } from "./compaction/state-message.ts";
+export { heldFields, readStateMessage } from "./compaction/state-message.ts";
 export { extractSummary, type SummaryInput, type SummaryWriter } from "./compaction/summary.ts";
 export { compactWhenFull, type WhenFull } from "./compaction/when-full.ts";
 export { Conversation, type ConversationStart } from "./conversation.ts";

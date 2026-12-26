@@ -18,7 +18,15 @@ import {
   optional,
   str,
 } from "../checks.ts";
-import { type NoParams, OWNER, OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
+import {
+  type NoParams,
+  OWNER,
+  OWNER_SYSTEM,
+  OWNER_SYSTEM_DEVICE,
+  type Specs,
+  SYSTEM,
+} from "./shape.ts";
+import { type ApprovalQuestion, approvalQuestion } from "./trust.ts";
 
 /** What the sessions with one version have shown. */
 export interface CanaryArm {
@@ -201,6 +209,12 @@ type CandidateRef = { readonly candidate_id: string };
 type StateRef = { readonly state_id: string };
 
 export interface RolloutMethods {
+  /**
+   * The question to the owner about a change that waits for them. The owner, or a device that acts for the owner, answers it with
+   * `trust.approval_resolve`, and the change goes on or ends with the answer. A change that asks for new rights is refused here
+   * (`ERR_ASKS_FOR_RIGHTS`): the owner decides it at the computer.
+   */
+  "promotion.ask_owner": { params: CandidateRef; result: ApprovalQuestion };
   /** The digest is that of the version which the owner has read. */
   "promotion.approve": {
     params: { readonly candidate_id: string; readonly candidate_sha256: string };
@@ -346,6 +360,11 @@ const step = {
 } as const;
 
 export const rolloutSpecs: Specs<RolloutMethods> = {
+  "promotion.ask_owner": {
+    ...step,
+    types: { params: "CandidateRef", result: "ApprovalQuestion" },
+    result: approvalQuestion,
+  },
   "promotion.approve": {
     ...step,
     principals: OWNER,
@@ -367,7 +386,7 @@ export const rolloutSpecs: Specs<RolloutMethods> = {
   "promotion.promote": step,
   "promotion.roll_back": {
     ...step,
-    principals: OWNER_SYSTEM,
+    principals: OWNER_SYSTEM_DEVICE,
     types: { params: "UndoRequest", result: "RolloutStory" },
     params: object<UndoRequest>({
       candidate_id: str,

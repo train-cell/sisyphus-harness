@@ -2,10 +2,13 @@
 import { isOutside } from "@harness/orchestrator";
 import { BRAND, type KernelClient, type MethodResults, type RouteRecord } from "@harness/protocol";
 import { type CostRow, costReport } from "@harness/router";
+import { textOf } from "../arguments.ts";
 import type { Command } from "../command.ts";
 import { EXIT } from "../exit.ts";
-import { leaderOf, lessonTries } from "../runs.ts";
+import { findRun, leaderOf, lessonTries } from "../runs.ts";
 import { type CostsTold, costsText } from "../show/costs.ts";
+import { runCostsText } from "../show/run-costs.ts";
+import { costsOfRun } from "../work/split.ts";
 import { setupOfRun } from "../work/story.ts";
 
 const PAGE = 100;
@@ -15,12 +18,20 @@ const MOST = 2_000;
 export const costs: Command = {
   name: "costs",
   places: [],
-  options: {},
+  options: { run: { type: "string" } },
   summary: "what the tasks of this month have cost, by kind of task",
-  help: `Every try counts, also a failed one. A task is finished when one of its checks has passed.
+  help: `  --run RUN       one task: what its requests were for. RUN is an ID, the beginning of one, or "last"
+Every try counts, also a failed one. A task is finished when one of its checks has passed.
 What nobody knows is shown as unknown, and never as zero. Prices are in config/models.json, and the limits in config/limits.json of the app folder.
-One task: ${BRAND.command} explain RUN`,
-  async run({ output, kernel, look }) {
+Why a task went as it did: ${BRAND.command} explain RUN`,
+  async run({ given, output, kernel, look }) {
+    const typed = textOf(given, "run");
+    if (typed !== undefined) {
+      const system = await kernel.system();
+      const spent = await costsOfRun(system, await findRun(system, typed));
+      output.result(spent, () => runCostsText(spent, look));
+      return EXIT.success;
+    }
     const told = kernel.hasHome ? await costsOf(await kernel.system()) : NOTHING;
     output.result(told, () => costsText(told, look));
     return EXIT.success;

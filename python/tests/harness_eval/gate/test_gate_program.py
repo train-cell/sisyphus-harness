@@ -6,6 +6,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -13,7 +14,7 @@ from typing import Any
 
 import pytest
 from harness_eval.gate.decide import decide
-from harness_eval.gate.trial import PRIVATE, REGRESSION, SEALED
+from harness_eval.gate.trial import FILE, PRIVATE, REGRESSION, SEALED
 from tests.harness_eval.gate.gate_kit import POLICY
 from tests.harness_eval.gate.own_tree import FLAGS, Tree
 from tests.harness_eval.gate.runs_kit import Bench, suite_in
@@ -137,3 +138,32 @@ def test_a_wrong_request_is_an_error_and_never_a_decision(
     ):  # fmt: skip
         said = ask(tree, wrong)
         assert (said.get("error"), "ok" in said) == ("ERR_GATE_REQUEST", False), wrong
+
+
+def test_a_fault_of_the_gate_itself_is_named_by_its_kind_and_place_and_never_by_its_words(
+    tree: Tree,
+) -> None:
+    """The kernel throws away what a program says on stderr, so a fault that nobody expected has to
+    say in the answer where it was. Its words could hold a task or a solution."""
+    said = ask(tree, '{"do": "SECRET-OF-A-TASK", "facts": ' + "[" * 200_000)
+    assert (said["error"], "ok" in said) == ("ERR_GATE_FAULT", False)
+    kind, place = said["detail"].split(", ")
+    file, line = place.split(":")
+    assert (kind, file) == ("RecursionError", "__main__.py")
+    assert int(line) > 0
+
+
+def test_a_name_that_no_text_can_hold_does_not_silence_the_gate(
+    tree: Tree, whole: Bench, request_for: dict[str, Any], tmp_path: Path
+) -> None:
+    """Half a sign can stand in the JSON of a file, and nobody can write it down. The answer goes
+    out with a mark in its place, because a gate that says nothing leaves no trace of the reason."""
+    folder = tmp_path / "trial"
+    shutil.copytree(whole.folder, folder)
+    text = (folder / FILE).read_text(encoding="utf-8")
+    assert text.count('"family":') > 1
+    for half in ("\\ud800", "\\udc80"):
+        (folder / FILE).write_text(text.replace('"family":', f'"{half}":', 1), encoding="utf-8")
+        said = ask(tree, request_for | {"folder": str(folder)})
+        assert (said["error"], "ok" in said) == ("ERR_TRIAL", False)
+        assert f"<U+{half[2:].upper()}>" in said["detail"]

@@ -20,6 +20,11 @@ export interface PrefixSource {
   /** The version of the prompt, for example `policy-3.1`. */
   readonly version: string;
   readonly system: string;
+  /**
+   * The persona of the person, framed already (`framePersona` in the cli). It goes after the system text, which ends with the rules, and
+   * before the project files. Absent or empty, the prefix is the same bytes as without it.
+   */
+  readonly persona?: string;
   /** In the order of the catalog, which is the order in which they are sent. */
   readonly tools?: readonly PrefixTool[];
   readonly projectFiles?: readonly { readonly path: string; readonly text: string }[];
@@ -27,7 +32,7 @@ export interface PrefixSource {
 }
 
 export interface PrefixPart {
-  readonly kind: "tools" | "system" | "project_file" | "memory";
+  readonly kind: "tools" | "system" | "persona" | "project_file" | "memory";
   readonly name: string;
   readonly sha256: string;
   readonly bytes: number;
@@ -64,7 +69,12 @@ export function buildPrefix(source: PrefixSource): StablePrefix {
     .sort((a, b) => byName(a.id, b.id))
     .map(({ id, text }) => ["memory", id, framed("memory", "id", id, text)]);
   const after = [...files, ...notes] as [PrefixPart["kind"], string, string][];
-  const text = [source.system, ...after.map(([, , part]) => part)].join("\n\n");
+  const persona = source.persona ?? "";
+  const text = [
+    source.system,
+    ...(persona === "" ? [] : [persona]),
+    ...after.map(([, , part]) => part),
+  ].join("\n\n");
   const version = `${source.version}/${PREFIX_FORMAT}`;
   const part = (kind: PrefixPart["kind"], name: string, content: string): PrefixPart => ({
     kind,
@@ -81,6 +91,7 @@ export function buildPrefix(source: PrefixSource): StablePrefix {
     parts: Object.freeze([
       ...(toolsText === "" ? [] : [part("tools", `${tools.length} tools`, toolsText)]),
       part("system", source.version, source.system),
+      ...(persona === "" ? [] : [part("persona", "persona", persona)]),
       ...after.map(([kind, name, content]) => part(kind, name, content)),
     ]),
   });

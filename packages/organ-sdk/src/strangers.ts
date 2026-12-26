@@ -3,7 +3,9 @@
  * with no rights at all. Only the owner approves rights, and only rights that the plugin declares. A clean scan approves nothing. A new
  * version that asks for other rights is never taken over by itself: the owner approves it again.
  */
+import { canonicalSha256 } from "@harness/protocol";
 import { OrganError } from "./errors.ts";
+import { sha256Of } from "./files.ts";
 import type { PermissionName } from "./kinds.ts";
 import { loadSource, type OrganManifest, type Plugin } from "./plugin.ts";
 
@@ -61,14 +63,21 @@ export function approveRights(admission: Admission, rights: readonly PermissionN
 
 /**
  * The plugin as a run may see it: only the approved rights are declared. A right that was not approved is then refused by the run
- * as undeclared, so the least rights are enforced by the same check as for every plugin.
+ * as undeclared, so the least rights are enforced by the same check as for every plugin. Its pin and its manifest digest are those of this
+ * manifest, because that is what the version is: the pin that the owner saw belongs to the plugin as it was written.
  */
 export function runnable(admission: Admission): Plugin {
   const permissions = admission.plugin.manifest.permissions.filter((grant) =>
     admission.granted.includes(grant.permission),
   );
   const manifest: OrganManifest = { ...admission.plugin.manifest, permissions };
-  return { ...admission.plugin, manifest };
+  const text = `${JSON.stringify(manifest, null, 2)}\n`;
+  return {
+    ...admission.plugin,
+    manifest,
+    pin: canonicalSha256(manifest),
+    manifestSha256: sha256Of(new TextEncoder().encode(text)),
+  };
 }
 
 /**

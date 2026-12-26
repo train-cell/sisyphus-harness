@@ -19,6 +19,12 @@ const CHANGES: readonly SkillChange[] = ["pin", "unpin", "archive", "restore"];
 export function setupRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/doctor", async (c) => answer(c, await of(server, "doctor")()));
 
+  route(app, server, "GET", "/api/v1/voice", async (c) => {
+    const found = await of(server, "voiceStatus")();
+    if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
+    return answer(c, found.value);
+  });
+
   route(app, server, "GET", "/api/v1/skills", async (c) => {
     const found = await of(server, "skills")();
     if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
@@ -77,6 +83,19 @@ export function setupRoutes(app: App, server: Server): void {
     answer(c, await of(server, "toolServers")()),
   );
 
+  route(app, server, "GET", "/api/v1/network", async (c) => {
+    const { rows } = await of(server, "network")();
+    // Whether phones can come in is known only here: the address was given with the command of this server.
+    const hasHome = server.ports.hasHome;
+    return answer(c, {
+      rows: rows.map((row) => (row.id === "home_network" ? { ...row, on_now: hasHome } : row)),
+    });
+  });
+
+  route(app, server, "GET", "/api/v1/storage", async (c) =>
+    answer(c, await of(server, "storage")()),
+  );
+
   route(app, server, "POST", "/api/v1/mcp", async (c, session, input) => {
     const name = textIn(input.fields, "name", LONGEST_NAME);
     const { settings } = input.fields;
@@ -114,7 +133,7 @@ export function setupRoutes(app: App, server: Server): void {
 }
 
 /** One function of the port. A command that gives a port without it says so in the answer. */
-function of<Name extends keyof Site>(server: Server, name: Name): NonNullable<Site[Name]> {
+export function of<Name extends keyof Site>(server: Server, name: Name): NonNullable<Site[Name]> {
   const found = server.ports.site?.[name];
   if (found === undefined || found === null) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
   return found;

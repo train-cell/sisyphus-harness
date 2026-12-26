@@ -18,15 +18,19 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-/** The path with each parameter filled: the session of the other project for a session, and a name that is nobody's otherwise. */
+/** What the other project has: a session, and a run whose spans have the same ID. */
+const RUN = "run-of-the-other-project";
+
+/** The path with each parameter filled: the session or the run of the other project where one is asked for, and a name that is nobody's otherwise. */
 function concrete(entry: Entry, elsewhere: string): string {
   return entry.path
     .replace("/api/v1", "")
-    .replace(":id", entry.path.includes("/sessions/:id") ? elsewhere : "none-id-1")
+    .replace("/sessions/:id", `/sessions/${elsewhere}`)
+    .replace("/runs/:id", `/runs/${RUN}`)
+    .replace(":traceId", RUN)
     .replace(":turn", "0")
     .replace(":sha256", "0".repeat(64))
     .replace(":artifactId", "artifact-none-1")
-    .replace(":traceId", "trace-none-1")
     .replace(":name", "name-none-1")
     .replace(/:\w+/g, "none-id-1");
 }
@@ -39,8 +43,20 @@ describe("a session for some projects", () => {
       model_profile: "replay",
       project_id: PROJECT,
     });
+    await lab.run(RUN, PROJECT);
     const server = await lab.serve({
-      ports: { ...lab.ports, project: { id: PROJECT, name: PROJECT, branch: async () => "main" } },
+      ports: {
+        ...lab.ports,
+        project: { id: PROJECT, name: PROJECT, branch: async () => "main" },
+        // stands in: the readings of the program that starts the server. They ask nobody who may see the answer: the route has done that.
+        costsOf: async (run_id) => ({ run_id }) as never,
+        talk: { unread: async () => [], compact: async () => {} } as never,
+        // stands in: the same program, which would give what it has of any conversation that it is asked for.
+        forks: {
+          look: async () => ({ words: elsewhere }) as never,
+          withFiles: async () => ({}) as never,
+        },
+      },
     });
     const browser = await Browser.signIn(server, OWN);
     const refused: string[] = [];
@@ -69,7 +85,14 @@ describe("a session for some projects", () => {
         continue;
       }
       // Nothing of another project, whatever the row answers, and a row of the projects changes nothing of it.
-      expect([key, answer.text.includes(elsewhere)]).toEqual([key, false]);
+      expect([key, answer.text.includes(elsewhere), answer.text.includes(RUN)]).toEqual([
+        ...[key, false, false],
+      ]);
+      // What is there and belongs to somebody else looks the same as what is not there.
+      if (/\/(?:runs|sessions)\/:id|:traceId/.test(entry.path) && entry.method === "GET")
+        expect([key, answer.status, code]).toEqual(
+          entry.missing === null ? [key, 404, "ERR_NOT_FOUND"] : [key, 501, code],
+        );
       expect([key, answer.status < 500 || answer.status === 501]).toEqual([key, true]);
       expect([key, code === "ERR_NOT_FOR_PROJECT"]).toEqual([key, false]);
       if (entry.scope === "project" && entry.method !== "GET")

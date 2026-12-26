@@ -69,9 +69,17 @@ export const NO_MODELS: ModelsFile = {
 };
 
 const ID = /^[a-z0-9][a-z0-9_-]{0,63}$/;
-const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,127}$/;
+/** As the kernel takes it. */
+const SECRET_NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+/** Twenty signs without a break, and digits among them: nobody calls a key so, and many keys look so. */
+const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
+
+export const isProviderId = (text: string): boolean => ID.test(text);
+export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
+/** Whether somebody has typed a key where its name belongs. It is never repeated: the answer to that is seen by more than the person. */
+export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text);
 
 export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
 
@@ -167,22 +175,28 @@ function providerIn(value: unknown): ProviderSettings {
   if (typeof id !== "string" || !ID.test(id)) throw wrong("a provider has no good id");
   if (dialect !== "openai" && dialect !== "anthropic")
     throw wrong(`${id}: dialect is "openai" or "anthropic"`);
-  if (secret !== null && (typeof secret !== "string" || !SECRET_NAME.test(secret)))
+  if (
+    secret !== null &&
+    (typeof secret !== "string" || !isSecretName(secret) || looksLikeKey(secret))
+  )
     throw wrong(`${id}: secret is the name of a secret, never the key itself`);
   const models = list(given.models ?? [], `${id}: models`).map((model) => modelIn(model, id));
   if (new Set(models.map((model) => model.id)).size !== models.length)
     throw wrong(`${id}: two models have the same id`);
-  return { id, dialect, base_url: addressIn(base_url, id), secret, models };
+  const address = addressIn(base_url, `${MODELS_FILE}: ${id}: base_url`);
+  return { id, dialect, base_url: address, secret, models };
 }
 
-function addressIn(value: unknown, id: string): string {
+/** The address of a server in the one form in which two of them can be compared. `name` says where it was read. */
+export function addressIn(value: unknown, name: string): string {
   const url = typeof value === "string" && URL.canParse(value) ? new URL(value) : null;
-  if (url === null) throw wrong(`${id}: base_url is no address`);
+  if (url === null || url.host === "")
+    throw new UsageError(`${name} has no address like https://models.example/v1`);
   if (url.username !== "" || url.password !== "" || url.search !== "" || url.hash !== "")
-    throw wrong(`${id}: base_url has more than host and path. A key does not belong there`);
+    throw new UsageError(`${name} has more than host and path. A key does not belong there`);
   // Only on this computer nobody can listen to it on the way.
   if (url.protocol !== "https:" && !(url.protocol === "http:" && isLoopback(url)))
-    throw wrong(`${id}: base_url needs https`);
+    throw new UsageError(`${name} needs https`);
   return url.href.replace(/\/$/, "");
 }
 

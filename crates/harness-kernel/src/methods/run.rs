@@ -353,8 +353,8 @@ pub fn list(context: &Context<'_>, params: &Value) -> Result<Value, KernelError>
         ..query
     };
     let found =
-        runs::list(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
-    Ok(json!({"runs": to_value(&found)?}))
+        runs::page(&context.app.ledger, &of_caller, DEFAULT_RUNS).map_err(KernelError::from)?;
+    Ok(json!({"runs": to_value(&found.runs)?, "next_cursor": found.next_cursor}))
 }
 
 /// `run.review`: what a person needs to decide: the run, its receipt if any, and its effects.

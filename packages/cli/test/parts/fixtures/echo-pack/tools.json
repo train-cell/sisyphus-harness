@@ -1,0 +1,15 @@
+[
+  {
+    "name": "echo",
+    "description": "Επιστρέφει το κείμενο που δίνεις, όπως είναι. (Gives back the text that you give, as it is.)",
+    "input_schema": {
+      "type": "object",
+      "properties": {
+        "text": { "type": "string", "maxLength": 200 }
+      },
+      "required": ["text"],
+      "additionalProperties": false
+    },
+    "reads_only": true
+  }
+]
