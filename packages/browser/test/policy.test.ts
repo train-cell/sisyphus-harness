@@ -1,0 +1,82 @@
+/**
+ * The address policy of the browser, as pure decisions: which addresses a page may reach. Each refusal is one case. Nothing here
+ * opens a connection; the browser tests show that the same decisions hold inside a real page.
+ */
+import { describe, expect, it } from "vitest";
+import { decide, NOTHING_ALLOWED } from "../src/policy.ts";
+
+describe("refusals of the address policy", () => {
+  const refused: [string, string][] = [
+    ["http://127.0.0.1:8080/", "loopback"],
+    ["http://localhost:8080/", "loopback"],
+    ["http://app.localhost/", "loopback"],
+    ["http://[::1]/", "loopback"],
+    ["http://[::ffff:127.0.0.1]/", "loopback"],
+    ["http://10.1.2.3/", "private"],
+    ["http://172.16.0.1/", "private"],
+    ["http://192.168.1.1/", "private"],
+    ["http://169.254.169.254/latest/meta-data/", "link-local"],
+    ["http://0.0.0.0/", "unspecified"],
+    ["http://[fe80::1]/", "link-local"],
+    ["http://[fc00::1]/", "private"],
+    ["http://printer.local/", "private"],
+    ["http://someone@example.com/", "credentials"],
+    ["file:///etc/hosts", "scheme"],
+    ["data:text/html,<p>x</p>", "scheme"],
+    ["javascript:alert(1)", "scheme"],
+    ["ftp://example.com/", "scheme"],
+    ["blob:https://example.com/0000", "scheme"],
+  ];
+
+  for (const [url, why] of refused) {
+    it(`refuses ${url} by default (${why})`, () => {
+      const answer = decide(url, NOTHING_ALLOWED);
+      expect(answer.allowed).toBe(false);
+      if (!answer.allowed) expect(answer.reason).toContain(why);
+    });
+  }
+
+  it("refuses a loopback address that a project did not allow, even with the other kinds allowed", () => {
+    const answer = decide("http://127.0.0.1/", { loopback: false, privateNetworks: true });
+    expect(answer.allowed).toBe(false);
+  });
+
+  it("refuses a private address that a project did not allow, even with loopback allowed", () => {
+    const answer = decide("http://10.0.0.5/", { loopback: true, privateNetworks: false });
+    expect(answer.allowed).toBe(false);
+  });
+});
+
+describe("what is allowed", () => {
+  it("allows a public address by its number", () => {
+    expect(decide("https://93.184.216.34/", NOTHING_ALLOWED)).toEqual({ allowed: true });
+  });
+
+  it("allows about:blank, which loads nothing", () => {
+    expect(decide("about:blank", NOTHING_ALLOWED)).toEqual({ allowed: true });
+  });
+
+  it("allows loopback once the project allows it", () => {
+    expect(decide("http://127.0.0.1:4000/", { loopback: true, privateNetworks: false })).toEqual({
+      allowed: true,
+    });
+    expect(decide("http://localhost:4000/", { loopback: true, privateNetworks: false })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it("allows a private address once the project allows private networks", () => {
+    expect(decide("http://192.168.1.20/", { loopback: false, privateNetworks: true })).toEqual({
+      allowed: true,
+    });
+  });
+
+  it("allows a name that is not a number, and leaves its address to the check at connect time", () => {
+    expect(decide("https://example.com/path?q=1", NOTHING_ALLOWED)).toEqual({ allowed: true });
+  });
+
+  it("refuses text that is not an address", () => {
+    const answer = decide("not a url", NOTHING_ALLOWED);
+    expect(answer.allowed).toBe(false);
+  });
+});

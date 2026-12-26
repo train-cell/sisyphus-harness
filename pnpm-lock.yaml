@@ -311,6 +311,12 @@ importers:
         specifier: workspace:*
         version: link:../testkit
 
+  packages/browser:
+    dependencies:
+      playwright-core:
+        specifier: 1.66.1
+        version: 1.66.1
+
   packages/bff:
     dependencies:
       '@harness/importers':

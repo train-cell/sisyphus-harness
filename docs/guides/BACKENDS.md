@@ -1,8 +1,7 @@
 # Backends: a command in a container, or on another computer
 
 This guide covers the two backends that M8.2 builds first: Docker (`packages/backends`, organ `docker-backend`) and SSH (organ
-`ssh-backend`). It says what runs today, what was tested and how, and what is open with its reason. ACP is built in the same run (`docs/guides/ACP.md`). The browser is the
-next row; its guide, `BROWSER.md`, is not written yet.
+`ssh-backend`). It says what runs today, what was tested and how, and what is open with its reason. ACP is built in the same run (`docs/guides/ACP.md`). The browser is row 17, built and tested in `packages/browser`; its guide is `BROWSER.md`, and its open items are written there.
 
 ## What a backend is
 
