@@ -6,7 +6,7 @@
  */
 import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { KernelClient, KernelError, Token } from "@harness/protocol";
+import { BRAND, KernelClient, KernelError, Token } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
 import { isObject } from "./kept.ts";
 import { OwnerFileError, readOwnerOnly } from "./owner-only.ts";
@@ -36,7 +36,10 @@ export async function allowApprovals(
 ): Promise<string> {
   ensurePluginFolder(appHome);
   if (existsSync(deviceFileOf(appHome)))
-    throw new GatewayError("ERR_DEVICE_EXISTS", "the WhatsApp account already acts for the owner");
+    throw new GatewayError(
+      "ERR_DEVICE_EXISTS",
+      `the file of the device is there already. Take the device back first: ${BRAND.command} gateway whatsapp deny-approvals`,
+    );
   const { invitation } = await owner.call("trust.device_pair", { acts_for_owner: true });
   if (invitation === null)
     throw new GatewayError("ERR_DEVICE", "the kernel has given no invitation");

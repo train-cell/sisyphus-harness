@@ -238,6 +238,16 @@ describe("the owner's yes through the paired device", () => {
     expect(existsSync(deviceFileOf(home.home))).toBe(false);
   });
 
+  it("with a damaged file nothing acts for the owner, so a second allow names the way out and does not say that it acts", async () => {
+    await allowApprovals(home.owner, home.system, home.home);
+    writeFileSync(deviceFileOf(home.home), "");
+    const again = allowApprovals(home.owner, home.system, home.home);
+    await expect(again).rejects.toThrow(`${BRAND.command} gateway whatsapp deny-approvals`);
+    await denyApprovals(home.owner, home.home);
+    await allowApprovals(home.owner, home.system, home.home);
+    expect((await home.system.call("trust.device_list", {})).devices).toHaveLength(1);
+  });
+
   it("an answer that is given twice is taken once: the second is refused as closed", async () => {
     await allowApprovals(home.owner, home.system, home.home);
     const card = await makeCard(home);
