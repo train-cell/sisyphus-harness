@@ -3,11 +3,19 @@
  * different"). Each one has its own word, its own sign, its own sentence about what it does NOT do, and its own confirmation. Looking at
  * a turn and replaying the recording change nothing and send nothing; forking and running again make new conversations and runs.
  */
-import { type Gap, type Look, type Pins, RUN_MODES, type RunMode } from "@harness/bff/wire";
-import { type ReactNode, useEffect, useState } from "react";
+import {
+  type Begun,
+  type Gap,
+  type Look,
+  type Pins,
+  RUN_MODES,
+  type RunMode,
+} from "@harness/bff/wire";
+import { type ReactNode, useEffect, useId, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
+import { TextArea } from "../../ui/fields.tsx";
 import { Icon, type Sign } from "../../ui/icons.tsx";
 import { Button } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
@@ -167,9 +175,46 @@ function Fork({ sessionId, sessionTurn }: { sessionId: string; sessionTurn: numb
               {words.fork.done(made.session_id)}
             </p>
           )}
+          {made !== null && <NextTask sessionId={made.session_id} />}
         </>
       )}
     </Card>
+  );
+}
+
+/** The next task of a fork, in a copy of its own: it begins in the new conversation with the mode worktree, and nothing starts before it is said yes. */
+function NextTask({ sessionId }: { sessionId: string }) {
+  const words = useTurnWords();
+  const headingId = useId();
+  const [goal, setGoal] = useState("");
+  const change = useChange<{ text: string; mode: "worktree" }, Begun>({
+    method: "POST",
+    path: `/sessions/${encodeURIComponent(sessionId)}/messages`,
+    touches: ["/runs"],
+  });
+  return (
+    <section aria-labelledby={headingId} className="mt-5 space-y-2 border-t border-control pt-4">
+      <h4 id={headingId} className="font-semibold">
+        {words.fork.nextTitle}
+      </h4>
+      <p className="text-secondary">{words.fork.nextAbout}</p>
+      <TextArea label={words.fork.nextGoal} value={goal} onChange={setGoal} rows={3} />
+      {goal.trim() === "" ? (
+        <p className="text-sm text-secondary">{words.fork.nextEmpty}</p>
+      ) : (
+        <ConsequenceButton
+          change={change}
+          body={{ text: goal, mode: "worktree" }}
+          look="usual"
+          title={words.fork.nextQuestion}
+          about={words.fork.nextDialog}
+          yes={words.fork.nextYes}
+          done={words.fork.nextDone}
+        >
+          {words.fork.nextButton}
+        </ConsequenceButton>
+      )}
+    </section>
   );
 }
 

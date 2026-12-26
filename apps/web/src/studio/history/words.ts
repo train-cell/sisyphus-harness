@@ -256,6 +256,17 @@ export const useTurnWords = wordsOf(
         "No approval of this run comes along, and the new conversation has its own budget. Every action is asked again.",
       button: "Fork from this turn…",
       yes: "Make the new conversation",
+      nextTitle: "The next task in a copy of its own",
+      nextAbout:
+        "The task begins in the new conversation and works in a copy of the project, on a branch of its own. The project itself is not changed.",
+      nextGoal: "The task",
+      nextEmpty: "Write the task first. Then the button for it appears.",
+      nextQuestion: "Begin this task in a copy of its own?",
+      nextDialog:
+        "The task works in a copy of the project. Its approvals and its budget are its own, and every action is asked again.",
+      nextButton: "Begin in a copy of its own…",
+      nextYes: "Begin the task in a copy of its own",
+      nextDone: "The task has begun in a copy of its own, in the new conversation.",
       done: (id: string) =>
         `The new conversation is made: ${id}. It has its own budget, and every action is asked again.`,
     },
@@ -391,6 +402,17 @@ export const useTurnWords = wordsOf(
         "Καμία έγκριση από αυτή την εκτέλεση δεν έρχεται μαζί, και η νέα συνομιλία έχει δικό της όριο κόστους. Κάθε ενέργεια ζητιέται ξανά.",
       button: "Διακλάδωσε από αυτόν τον γύρο…",
       yes: "Φτιάξε τη νέα συνομιλία",
+      nextTitle: "Η επόμενη εργασία σε δικό της αντίγραφο",
+      nextAbout:
+        "Η εργασία αρχίζει στη νέα συνομιλία και δουλεύει σε αντίγραφο του έργου, σε κλάδο δικό της. Το ίδιο το έργο δεν αλλάζει.",
+      nextGoal: "Η εργασία",
+      nextEmpty: "Γράψε πρώτα την εργασία. Μετά εμφανίζεται το κουμπί της.",
+      nextQuestion: "Να ξεκινήσει αυτή η εργασία σε δικό της αντίγραφο;",
+      nextDialog:
+        "Η εργασία δουλεύει σε αντίγραφο του έργου. Οι εγκρίσεις και το όριο κόστους της είναι δικά της, και κάθε ενέργεια ζητείται ξανά.",
+      nextButton: "Ξεκίνα σε δικό της αντίγραφο…",
+      nextYes: "Ξεκίνα την εργασία σε δικό της αντίγραφο",
+      nextDone: "Η εργασία ξεκίνησε σε δικό της αντίγραφο, στη νέα συνομιλία.",
       done: (id: string) =>
         `Η νέα συνομιλία φτιάχτηκε: ${id}. Έχει δικό της όριο κόστους, και κάθε ενέργεια ζητιέται ξανά.`,
     },

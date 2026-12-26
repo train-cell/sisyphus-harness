@@ -251,6 +251,106 @@ test.describe("the fork from a turn", () => {
       page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/),
     ).toBeVisible();
   });
+
+  test("the next task of the fork begins in a copy of its own, in the new conversation", async ({
+    page,
+  }) => {
+    const { system } = stage.shop.at;
+    const original = (await system.call("run.get", { run_id: run })).session_id;
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const main = page.getByRole("main");
+    await main
+      .getByRole("button", { name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/ })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", { name: /^Make the new conversation$|^Φτιάξε τη νέα συνομιλία$/ })
+      .click();
+    await expect(
+      page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/),
+    ).toBeVisible();
+
+    // The fork card offers the next task in a copy of its own, and says what it does not change.
+    await expect(
+      main.getByRole("heading", {
+        level: 4,
+        name: /^The next task in a copy of its own$|^Η επόμενη εργασία σε δικό της αντίγραφο$/,
+      }),
+    ).toBeVisible();
+    const goal = main.getByLabel(/^The task$|^Η εργασία$/);
+    await goal.fill("Κάνε το αλλιώς σε αντίγραφο");
+    await main
+      .getByRole("button", {
+        name: /^Begin in a copy of its own…$|^Ξεκίνα σε δικό της αντίγραφο…$/,
+      })
+      .click();
+    await page
+      .getByRole("dialog")
+      .getByRole("button", {
+        name: /^Begin the task in a copy of its own$|^Ξεκίνα την εργασία σε δικό της αντίγραφο$/,
+      })
+      .click();
+    await expect(
+      page.getByText(
+        /^The task has begun in a copy of its own|^Η εργασία ξεκίνησε σε δικό της αντίγραφο/,
+      ),
+    ).toBeVisible();
+
+    // The task is a run of the new conversation, and it works in a copy of its own: its mode says so.
+    const runs = (await system.call("run.list", { limit: 50 })).runs as {
+      run_id: string;
+      session_id: string;
+    }[];
+    // The conversation that the fork made is the one that the page names, and the task is in it.
+    const made = /session-[0-9a-f]+/.exec(
+      await page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/).innerText(),
+    )?.[0];
+    expect(made).toBeDefined();
+    expect(made).not.toBe(original);
+    const fresh = runs.filter((one) => one.session_id === made);
+    expect(fresh).toHaveLength(1);
+    const { contract } = await system.call("run.get", { run_id: fresh[0]?.run_id ?? "" });
+    expect(contract.mode).toBe("worktree");
+    await picture(page, "fork-worktree-1440-dark-en");
+  });
+
+  test("the next task of a fork fits and is accessible at every size", async ({ browser }) => {
+    for (const { width, theme, language } of [
+      { width: 320, theme: "dark", language: "en" },
+      { width: 390, theme: "light", language: "el" },
+      { width: 768, theme: "light", language: "en" },
+    ] as const) {
+      const context = await browser.newContext();
+      await prefers(context, { theme, language });
+      const page = await context.newPage();
+      await page.setViewportSize({ width, height: 900 });
+      await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+      const main = page.getByRole("main");
+      await main
+        .getByRole("button", { name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/ })
+        .click();
+      await page
+        .getByRole("dialog")
+        .getByRole("button", { name: /^Make the new conversation$|^Φτιάξε τη νέα συνομιλία$/ })
+        .click();
+      await expect(
+        main.getByRole("heading", {
+          level: 4,
+          name: /^The next task in a copy of its own$|^Η επόμενη εργασία σε δικό της αντίγραφο$/,
+        }),
+      ).toBeVisible();
+      await main.getByLabel(/^The task$|^Η εργασία$/).fill("Κάνε το αλλιώς");
+      await expect(
+        main.getByRole("button", {
+          name: /^Begin in a copy of its own…$|^Ξεκίνα σε δικό της αντίγραφο…$/,
+        }),
+      ).toBeVisible();
+      await fitsIn(page);
+      await isAccessible(page);
+      await picture(page, `fork-task-${width}-${theme}-${language}`, true);
+      await context.close();
+    }
+  });
 });
 
 test.describe("the change from the turn before", () => {
