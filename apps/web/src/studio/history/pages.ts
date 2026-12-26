@@ -9,4 +9,12 @@ export const pages: readonly PageEntry[] = [
     commands: ["inspect", "fork"],
     load: () => import("./history.tsx"),
   },
+  {
+    path: "/history/trace",
+    area: "history",
+    title: { en: "Waterfall", el: "Καταρράκτης" },
+    sign: "history",
+    most: 1,
+    load: () => import("./waterfall.tsx"),
+  },
 ];

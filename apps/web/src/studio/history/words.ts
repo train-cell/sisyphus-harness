@@ -69,6 +69,7 @@ export const useHistoryWords = wordsOf(
 export const useWaterfallWords = wordsOf(
   {
     title: "Waterfall",
+    bars: "Bars in time",
     about:
       "The spans of one run, in time. Each bar is one step, and the steps below another belong to the step above them. The table beside it has the same numbers.",
     figure:
@@ -100,6 +101,7 @@ export const useWaterfallWords = wordsOf(
   },
   {
     title: "Καταρράκτης",
+    bars: "Μπάρες με τον χρόνο",
     about:
       "Τα βήματα μιας εκτέλεσης, με τον χρόνο. Κάθε μπάρα είναι ένα βήμα, και τα βήματα από κάτω ανήκουν σε αυτό που βρίσκεται από πάνω τους. Ο πίνακας δίπλα έχει τους ίδιους αριθμούς.",
     figure:
