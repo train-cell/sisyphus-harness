@@ -6,6 +6,7 @@
  * answer to that card. Every other check, and the decision itself, is the kernel's: this layer passes the full answer on and says yes to
  * nothing. A short code alone is never enough.
  */
+import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
 import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
@@ -149,7 +150,10 @@ export interface CardDesk {
 /** Puts a card into the outbox and says so in the book. The number is in the key, so that a card is sent once and a new number is a new card. */
 async function send({ kernel, book, channel, traits, clock }: CardDesk, card: CardEntry) {
   const { n, approval_id, chat_id, change, text = "" } = card;
-  const key = replyKey(`card-${n}-${approval_id}-${change?.candidate_sha256 ?? ""}`);
+  // The names of the question and of the change are not ours, and a key takes only some signs and only so many: their digest stands for them.
+  const about = JSON.stringify([approval_id, change?.candidate_sha256 ?? null]);
+  const digest = createHash("sha256").update(about).digest("hex").slice(0, 32);
+  const key = replyKey(`card-${n}-${digest}`);
   await replyOnce(kernel, { channel, chat_id, text, key }, traits, clock);
   book.sent(n);
 }
