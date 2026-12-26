@@ -391,6 +391,9 @@ class _Growth:
         self._system.call("promotion.reject", wish)
         if asks is not None:
             self._over(asks, "ERR_KIT")
+        else:
+            # A call that was stopped has begun this trial. It is found by its candidate.
+            tidy(self._system, self._home, self._clock, self._candidates)
         return self._none("ERR_KIT", words.FAILED, why=why)
 
     def _over(self, asks: str, why: str) -> None:

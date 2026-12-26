@@ -25,6 +25,7 @@ from tests.harness_evolve.grow.grow_support import (
     gap_named,
     grow,
     staged,
+    without_check,
 )
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, used_tokens
@@ -33,14 +34,16 @@ from tests.harness_memory.memory_support import PATIENCE_S
 __all__ = ["desk"]
 PYTHON_FOLDER = Path(__file__).parents[3]
 
-# It counts how often it was asked, and answers a pack each time, as a model does.
+# It counts how often it was asked, and answers a pack each time, as a model does. With a program of
+# the test in its folder it answers that one.
 ANSWERS = """
     import json, pathlib, sys
-    from tests.harness_evolve.grow.grow_support import played_answer
+    from tests.harness_evolve.grow.grow_support import played_answer, played_files
     folder = pathlib.Path(sys.argv[1])
     asked = len(list(folder.glob("asked-*"))) + 1
     (folder / f"asked-{asked}").write_text(sys.stdin.read())
-    print(json.dumps(played_answer(tokens=900)))
+    other = {one.stem: one.read_text() for one in folder.glob("entry.mjs")}
+    print(json.dumps(played_answer(played_files(**other), tokens=900)))
 """
 # A model that does not answer: it writes its process id, and waits to be stopped.
 WAITS = """
@@ -129,6 +132,21 @@ def test_after_a_kill_the_same_command_goes_on_and_the_model_is_asked_once(
     assert asked(tmp_path) == ["asked-1"]
     assert [one["candidate_id"] for one in staged(desk)] == [outcome.candidate_id]
     assert used_tokens(desk) == 900
+
+
+def test_a_pack_that_fails_after_a_stop_gives_its_money_back(desk: Desk, tmp_path: Path) -> None:
+    """The stop came before the kit. The next call has no trial in its hand, and the kit refuses the
+    pack: what was set aside for its comparison goes back at once all the same."""
+    able(desk)
+    (tmp_path / "entry.mjs").write_text(without_check("shape"))
+    killed(desk.home, tmp_path, "promotion.check_part", "before")
+    assert held_tokens(desk)[0] > 0
+    outcome = again(desk, tmp_path)
+    assert isinstance(outcome, NoGrowth) and outcome.code == "ERR_KIT", outcome
+    assert asked(tmp_path) == ["asked-1"]
+    assert held_tokens(desk) == (0, 0) and used_tokens(desk) == 900
+    runs = desk.system.call("run.list", {"open": True, "limit": 100})["runs"]
+    assert [run["run_id"] for run in runs if run["run_id"].startswith("evolve-")] == []
 
 
 class Command:
