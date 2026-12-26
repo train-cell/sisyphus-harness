@@ -111,6 +111,36 @@ export const useSettingsWords = wordsOf(
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
     },
+    hooks: {
+      title: "Hooks",
+      about:
+        "Small programs that look at each step of a run and may stop it. Only a hook that you have approved runs. This page shows which hooks are here and what state each is in. It starts none of them.",
+      switch: "Hooks are",
+      on: "On",
+      off: "Off",
+      defaultText: "Off. Nothing runs at a step until you switch them on.",
+      cost: "A hook adds the time of its program at each of its steps. Not measured yet.",
+      back: "Not on this page yet: the switch is set in the terminal.",
+      list: "Hooks here",
+      none: "No hook is here yet.",
+      noneAbout:
+        "A hook is a folder with a file hook.json. The hooks that come with the harness are listed as well.",
+      states: {
+        off: "Off",
+        ready: "Approved, ready to run",
+        blocked: "Waits for your approval",
+        broken: "Broken",
+      } as Readonly<Record<string, string>>,
+      runsAt: "Runs at",
+      kind: "What it is",
+      security: "A security check: it can stop a step",
+      notSecurity: "A check of the work",
+      approve: "To approve it, type this in the terminal:",
+      problem: "What is wrong",
+      lately: "What it said lately",
+      latelyAbout: "What the hooks said lately is not on the server yet.",
+      startsNone: "This page starts no hook.",
+    },
     skills: {
       title: "Skills",
       about:
@@ -380,6 +410,36 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί ακόμη πάροχος.",
       noProvidersAbout:
         "Τα μοντέλα προστίθενται στο αρχείο μοντέλων σε αυτόν τον υπολογιστή. Ώσπου να υπάρχει ένα, καμία εκτέλεση δεν μπορεί να καλέσει μοντέλο.",
+    },
+    hooks: {
+      title: "Έλεγχοι (hooks)",
+      about:
+        "Μικρά προγράμματα που κοιτούν κάθε βήμα μιας εκτέλεσης και μπορούν να τη σταματήσουν. Τρέχει μόνο ένας έλεγχος που έχεις εγκρίνει. Αυτή η σελίδα δείχνει ποιοι έλεγχοι υπάρχουν και σε τι κατάσταση είναι. Δεν ξεκινά κανέναν.",
+      switch: "Οι έλεγχοι είναι",
+      on: "Ενεργοί",
+      off: "Ανενεργοί",
+      defaultText: "Ανενεργοί. Τίποτα δεν τρέχει σε βήμα ώσπου να τους ενεργοποιήσεις.",
+      cost: "Κάθε έλεγχος προσθέτει τον χρόνο του προγράμματός του σε καθένα από τα βήματά του. Δεν έχει μετρηθεί ακόμη.",
+      back: "Δεν είναι ακόμη σε αυτή τη σελίδα: ο διακόπτης ρυθμίζεται στο τερματικό.",
+      list: "Έλεγχοι εδώ",
+      none: "Δεν υπάρχει ακόμη έλεγχος.",
+      noneAbout:
+        "Ένας έλεγχος είναι ένας φάκελος με αρχείο hook.json. Εμφανίζονται και όσοι έρχονται μαζί με το harness.",
+      states: {
+        off: "Ανενεργός",
+        ready: "Εγκεκριμένος, έτοιμος για εκτέλεση",
+        blocked: "Περιμένει τη συγκατάθεσή σου",
+        broken: "Χαλασμένος",
+      } as Readonly<Record<string, string>>,
+      runsAt: "Τρέχει στο",
+      kind: "Τι είναι",
+      security: "Έλεγχος ασφάλειας: μπορεί να σταματήσει ένα βήμα",
+      notSecurity: "Έλεγχος της δουλειάς",
+      approve: "Για να τον εγκρίνεις, γράψε αυτό στο τερματικό:",
+      problem: "Τι δεν πάει καλά",
+      lately: "Τι είπε τελευταία",
+      latelyAbout: "Τι είπαν τελευταία οι έλεγχοι δεν είναι ακόμη στον διακομιστή.",
+      startsNone: "Αυτή η σελίδα δεν ξεκινά κανέναν έλεγχο.",
     },
     skills: {
       title: "Δεξιότητες",
