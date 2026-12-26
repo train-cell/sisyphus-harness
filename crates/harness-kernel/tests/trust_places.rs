@@ -337,7 +337,7 @@ fn many_commands_can_wait_and_only_the_one_that_runs_has_a_warden() {
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", common::machine::KEEPS_AWAKE),
     ];
     let kernel = spawn_by(few, &home.path(), &[], &env);
     wait_for_socket(&home.socket());

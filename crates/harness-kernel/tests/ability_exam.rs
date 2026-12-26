@@ -267,7 +267,7 @@ fn kernel_at(home: &Home, kernel: &Path) -> Kernel {
     let machine = home.machine_folder();
     let env = [
         ("HARNESS_SENSORS", machine.to_str().unwrap()),
-        ("HARNESS_KEEP_AWAKE", "/bin/sleep"),
+        ("HARNESS_KEEP_AWAKE", common::machine::KEEPS_AWAKE),
     ];
     let kernel = spawn_program(kernel, &home.path(), &[], &env);
     wait_for_socket(&home.socket());

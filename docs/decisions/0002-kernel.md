@@ -1557,3 +1557,8 @@ A part that is only put away takes no new version either: it would have two fold
 
 **`kernel.away_mode_set` takes a `reason`** (Appendix C, `{ enabled, reason }`): one line of up to 200 characters in the words of the owner, which
 `kernel.away_mode_status` shows until the end.
+
+**Away mode ends with its kernel (M6.5).** The kernel starts `caffeinate -di -w <its own pid>`, one program for as long as away mode is on. The `-w`
+is for a kernel that is killed: nobody is left to stop the program, and macOS lets it end with the pid. Away mode itself is only in the memory of
+the kernel, so the next one begins with it off, and the owner turns it on again. A computer that stays awake because of a yes from before a crash
+would be a surprise. Tests give a debug build another program for it by `HARNESS_KEEP_AWAKE`; a release build never reads this.

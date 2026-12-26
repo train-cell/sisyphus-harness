@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+const CAFFEINATE: &str = "/usr/bin/caffeinate";
 const LONGEST_REASON: usize = 200;
 /// Whoever is away for longer says it again.
 const LONGEST_MS: i64 = 7 * 24 * 3600 * 1000;
@@ -78,18 +79,21 @@ pub enum Keeper {
 }
 
 impl Keeper {
-    /// `caffeinate -di` on macOS. `-w` ends it with this process, also when this process is killed.
+    /// `caffeinate -di` on macOS.
     #[must_use]
     pub fn of_this_machine() -> Self {
         if cfg!(target_os = "macos") {
-            let own = std::process::id().to_string();
-            Self::Program(
-                "/usr/bin/caffeinate".into(),
-                vec!["-di".into(), "-w".into(), own.into()],
-            )
+            Self::called(CAFFEINATE)
         } else {
             Self::NotSupported
         }
+    }
+
+    /// A program that is called as `caffeinate` is. `-w` ends it with this process, also when this process is killed.
+    #[must_use]
+    pub fn called(program: impl Into<PathBuf>) -> Self {
+        let own = std::process::id().to_string();
+        Self::Program(program.into(), vec!["-di".into(), "-w".into(), own.into()])
     }
 
     fn start(&self) -> Result<Option<Child>> {

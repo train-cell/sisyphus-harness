@@ -98,14 +98,13 @@ pub struct Guards {
     pub places: Places,
 }
 
-/// The program that keeps this machine awake. A debug build has none unless it is told one, so that no test keeps a screen on.
+/// The program that keeps this machine awake. A debug build has none unless it is told one, so that no test keeps a screen on, and it calls
+/// that one as a release build calls the real one. A release build never asks the environment.
 fn keeper() -> Keeper {
     if !cfg!(debug_assertions) {
         return Keeper::of_this_machine();
     }
-    std::env::var_os("HARNESS_KEEP_AWAKE").map_or(Keeper::NotSupported, |program| {
-        Keeper::Program(program.into(), vec!["600".into()])
-    })
+    std::env::var_os("HARNESS_KEEP_AWAKE").map_or(Keeper::NotSupported, Keeper::called)
 }
 
 /// The sensors of this machine. For a debug build a test can describe another one, in the files that Linux has.
