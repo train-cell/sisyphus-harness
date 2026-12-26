@@ -16,11 +16,11 @@ const ONE = "cand-one";
 const SMALL = settingOf(0.6, 900);
 
 /** A phone that answers for the owner, with one small change that waits, and the channel that shows its card. */
-async function withCard() {
+async function withCard(perMinute?: number) {
   const phone = await OwnerPhone.open();
   const device = await phone.pairs();
   await phone.waits(ONE, SETTING, SMALL);
-  await phone.starts();
+  await phone.starts(undefined, perMinute);
   return { phone, device, card: await phone.card() };
 }
 
@@ -169,6 +169,26 @@ describe("a yes of the owner", () => {
     await expect.poll(() => phone.repliesTo(yes).length, { timeout: 60_000 }).toBe(1);
     expect(await phone.asks(`approve ${card.id} ${card.code}`)).toContain("Approved: ");
     expect(await phone.status(ONE)).toBe("approved");
+  });
+
+  it("does not count when it was there before the lines, also when it is read after them", async () => {
+    const { phone, card } = await withCard(1);
+    const yes = `approve ${card.id} ${card.code}`;
+    expect(await phone.sendsAtOnce(`diff ${card.id}`, yes)).toContain(
+      say("change_lines_first", "en"),
+    );
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
+    expect(await phone.asks(yes)).toContain(say("change_approved", "en", { id: card.id }));
+    expect(await phone.status(ONE)).toBe("approved");
+  });
+
+  it("does not count when the phone had sent it before the lines came, while nobody listened here", async () => {
+    const { phone, card } = await withCard();
+    const early = phone.message(`approve ${card.id} ${card.code}`);
+    phone.clock.advance(5 * 60_000);
+    await phone.asks(`diff ${card.id}`);
+    expect(await phone.sends(early)).toContain(say("change_lines_first", "en"));
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
   });
 
   it("a wrong code, no code, more words, a quote, a forwarded text, an edit and an old message change nothing", async () => {

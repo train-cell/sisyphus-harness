@@ -46,6 +46,8 @@ export interface ChangeDesk {
 interface Asked {
   readonly desk: ChangeDesk;
   readonly message: InboundMessage;
+  /** When the message was written down on this computer. */
+  readonly keptMs: number;
   readonly entry: CardEntry;
   readonly change: NonNullable<CardEntry["change"]>;
   readonly id: string;
@@ -55,6 +57,7 @@ interface Asked {
 export async function answerChange(
   desk: ChangeDesk,
   message: InboundMessage,
+  keptMs: number,
   command: AnswerCommand,
   entry: CardEntry,
   language: Language,
@@ -66,7 +69,7 @@ export async function answerChange(
   const { port } = desk;
   if (port === undefined) return say("review_off", language);
   const id = `SIS-${entry.n}`;
-  const asked: Asked = { desk, message, entry, change, id, language };
+  const asked: Asked = { desk, message, keptMs, entry, change, id, language };
   if (command.kind !== "diff") {
     if (message.reply_to !== undefined) return say("refused_quote", language);
     if (isBeforeCard(message, entry)) return say("refused_before_card", language);
@@ -113,7 +116,7 @@ async function approve(
   command: Extract<AnswerCommand, { kind: "approve" }>,
   port: ReviewPort,
 ): Promise<string | BoundReply> {
-  const { desk, entry, change, id, language } = asked;
+  const { desk, message, keptMs, entry, change, id, language } = asked;
   const values = { id, command: commandFor("approve", change) };
   if (entry.why === "core") return say("change_owner_merges_reply", language, values);
   if (entry.why === "rights") return say("change_rights", language, values);
@@ -123,8 +126,8 @@ async function approve(
   if (command.code === "") return say("refused_code", language);
   if (command.code.includes(" ")) return say("refused_more_words", language, { id });
   // A message that was answered with the lines came before them, also when it is handled again after a stop. It is no yes to them.
-  const gotLines = entry.lines?.some(({ to }) => to === messageKey(asked.message)) === true;
-  if (gotLines || !desk.book.hasShown(change, entry.chat_id)) {
+  const gotLines = entry.lines?.some(({ to }) => to === messageKey(message)) === true;
+  if (gotLines || !desk.book.hadShown(change, message, keptMs)) {
     const lines = await linesOf(asked, port, "change_lines_first");
     if (typeof lines !== "string") return lines;
     return `${lines} ${say("change_at_computer", language, values)}`;

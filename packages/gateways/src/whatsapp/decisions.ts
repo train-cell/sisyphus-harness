@@ -60,6 +60,7 @@ export class Decisions {
   /** The answer to `diff`, `approve` or `reject`. A number that names a change is answered from the change, any other card from its question. */
   answer(
     message: InboundMessage,
+    keptMs: number,
     command: AnswerCommand,
     language: Language,
   ): Promise<string | BoundReply> {
@@ -71,6 +72,7 @@ export class Decisions {
       return answerChange(
         { kernel, book, port, act: this.#act },
         message,
+        keptMs,
         command,
         entry,
         language,
@@ -99,10 +101,11 @@ export class Decisions {
   /** The answer to such a word. Undefined: something came after the question, and the word is about that. */
   answerWord(
     message: InboundMessage,
+    keptMs: number,
     text: string,
     language: Language,
   ): Promise<string | BoundReply | undefined> {
-    return undoAnswer(this.#undoDesk, message, wordOf(text) === "yes", language);
+    return undoAnswer(this.#undoDesk, message, keptMs, wordOf(text) === "yes", language);
   }
 
   /** The owner has asked for something else that a yes belongs to, so no change waits for one any more. */
@@ -113,8 +116,9 @@ export class Decisions {
   /** The channel has a part of a reply. A yes can stand on it from now on, and one to an earlier question cannot. */
   arrived(part: string, chatId?: string): void {
     const key = replyKeyOf(part);
-    this.#desk.book.arrived(key);
-    this.#undo.arrived(key, chatId);
+    const now_ms = this.#options.clock.now().getTime();
+    this.#desk.book.arrived(key, now_ms);
+    this.#undo.arrived(key, now_ms, chatId);
   }
 
   get #undoDesk(): Omit<UndoDesk, "canAct"> {

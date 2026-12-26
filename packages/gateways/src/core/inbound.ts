@@ -46,6 +46,8 @@ export async function keepMessage(
 export interface WaitingMessage {
   readonly outbox_id: string;
   readonly message: InboundMessage;
+  /** When it was written down, on the clock of this computer. */
+  readonly kept_ms: number;
 }
 
 /**
@@ -58,12 +60,13 @@ export async function waitingMessages(
   unreadable: (outboxId: string, error: GatewayError) => void,
   lane?: string,
 ): Promise<WaitingMessage[]> {
-  return (await waitingRows(kernel, inboundOf(channel, lane))).flatMap(({ outbox_id, payload }) => {
+  return (await waitingRows(kernel, inboundOf(channel, lane))).flatMap((row) => {
     try {
-      return [{ outbox_id, message: parseInbound(payload) }];
+      const kept_ms = Date.parse(row.next_retry_utc);
+      return [{ outbox_id: row.outbox_id, message: parseInbound(row.payload), kept_ms }];
     } catch (error) {
       if (!(error instanceof GatewayError)) throw error;
-      unreadable(outbox_id, error);
+      unreadable(row.outbox_id, error);
       return [];
     }
   });

@@ -105,9 +105,9 @@ export class OwnerPhone {
 
   /**
    * The channel, in the process of the test, on the clock of this phone. `between` is what happens at the computer right after an answer has looked
-   * at its change and before the kernel is asked.
+   * at its change and before the kernel is asked. `perMinute` is the owner's limit of replies.
    */
-  async starts(between?: () => Promise<unknown>): Promise<void> {
+  async starts(between?: () => Promise<unknown>, perMinute = 500): Promise<void> {
     const { shop, channel, clock } = this;
     const port = reviewPort(shop.at.system, shop.at.home);
     const present: typeof port.present = async (id) => {
@@ -122,7 +122,7 @@ export class OwnerPhone {
       ...{ account: ASSISTANT, ownerChat: OWNER_ID },
       rules: {
         ...{ allowed_senders: [`+${OWNER}`], groups_enabled: false, allowed_groups: [] },
-        ...{ mention: "@assistant", max_replies_per_minute: 500 },
+        ...{ mention: "@assistant", max_replies_per_minute: perMinute },
       },
       // stands in: the core's answer to a free text, which has a run behind it. These tests only see that a text went there.
       answer: async () => CORE_ANSWER,
@@ -172,9 +172,36 @@ export class OwnerPhone {
       .map(({ text: said }) => said);
   }
 
-  /** Sends a message and waits for the reply to it. */
-  async asks(words: string, over: Record<string, unknown> = {}): Promise<string> {
-    const message = this.message(words, over);
+  /**
+   * Two messages of the owner that were sent at once, where the limit of one reply for each minute holds the second one back. It is read when the
+   * reply to the first one has come, one minute later.
+   */
+  async sendsAtOnce(first: string, second: string): Promise<string> {
+    this.channel.script(["late"]);
+    const [one, two] = [this.message(first), this.message(second)];
+    this.channel.push(one);
+    this.channel.push(two);
+    await expect.poll(() => this.noted, WAIT).toContain("limit_reached ERR_REPLY_LIMIT");
+    this.clock.advance(1_000);
+    this.channel.arriveLate();
+    // The channel has it when no reply waits any more.
+    const wish = { target: "gateway/whatsapp", limit: 50 };
+    const rows = () => this.shop.at.system.call("ledger.outbox_pending", wish);
+    await expect.poll(rows, WAIT).toEqual([]);
+    expect(this.repliesTo(two)).toEqual([]);
+    this.clock.advance(60_000);
+    await expect.poll(() => this.repliesTo(two).length, WAIT).toBe(1);
+    this.clock.advance(60_000);
+    return this.repliesTo(two)[0] ?? "";
+  }
+
+  /** Writes a message, sends it and waits for the reply to it. */
+  asks(words: string, over: Record<string, unknown> = {}): Promise<string> {
+    return this.sends(this.message(words, over));
+  }
+
+  /** Sends a message that was written before, and waits for the reply to it. */
+  async sends(message: Record<string, unknown>): Promise<string> {
     this.channel.push(message);
     await expect.poll(() => this.repliesTo(message).length, WAIT).toBeGreaterThan(0);
     return this.repliesTo(message).at(-1) ?? "";

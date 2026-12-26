@@ -59,7 +59,7 @@ After a yes the change goes the same way as after a yes at the computer: it is w
 
 **When something moves.** A new version of the change, another word of the gate, another live version of the part, a day, or a second device that may decide ends the question. You get a new card with a new code, and the old card says which one counts now. A yes to an old card decides nothing.
 
-**A yes to a rollback** belongs to one change, one chat and ten minutes. When another message has come after the question, or a later change would go back that the question did not name, it is asked once more. The `yes` that keeps a reminder takes no change back.
+**A yes to a rollback** belongs to one change, one chat and ten minutes. A `yes` that was sent before its question had come does not count. When another message has come after the question, or a later change would go back that the question did not name, it is asked once more. The `yes` that keeps a reminder takes no change back.
 
 ### If your phone is lost or stolen
 

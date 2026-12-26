@@ -20,11 +20,11 @@ const ASKS = { en: say("undo_say_yes", "en"), el: say("undo_say_yes", "el") } as
 const shortOf = (id: string): { id: string } => ({ id: shortChange(id) });
 
 /** A phone that answers for the owner, with one change that is in use, and the channel. */
-async function inUse() {
+async function inUse(perMinute?: number) {
   const phone = await OwnerPhone.open();
   const device = await phone.pairs();
   await phone.changes.tried(ONE, SETTING, settingOf(0.6, 900));
-  await phone.starts();
+  await phone.starts(undefined, perMinute);
   return { phone, device };
 }
 
@@ -183,6 +183,13 @@ describe("a yes to a rollback", () => {
     expect(await phone.status(ONE)).toBe("promoted");
     phone.channel.arriveLate();
     await expect.poll(() => phone.repliesTo(yes).length, { timeout: 60_000 }).toBe(1);
+    expect(await phone.asks("yes")).toContain(say("undo_done", "en", shortOf(ONE)));
+  });
+
+  it("does not count when it was there before the question, also when it is read after it", async () => {
+    const { phone } = await inUse(1);
+    expect(await phone.sendsAtOnce(`rollback ${ONE}`, "yes")).toContain(say("undo_again", "en"));
+    expect(await phone.status(ONE)).toBe("promoted");
     expect(await phone.asks("yes")).toContain(say("undo_done", "en", shortOf(ONE)));
   });
 

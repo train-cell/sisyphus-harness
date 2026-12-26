@@ -456,6 +456,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
   const answerFor = async (
     message: InboundMessage,
+    keptMs: number,
     command: Command,
     language: ReturnType<typeof languageOf>,
   ): Promise<string | BoundReply> => {
@@ -465,7 +466,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (OWNER_ONLY.has(command.kind) && (isCard ? message.sender_id !== ownerChat : !isOwnersChat))
       return Promise.resolve(say("refused_owner_only", language));
     if (command.kind === "diff" || command.kind === "approve" || command.kind === "reject")
-      return decisions.answer(message, command, language);
+      return decisions.answer(message, keptMs, command, language);
     if (command.kind === "rollback") return decisions.rollback(message, command.change, language);
     if (command.kind === "subscribe" || command.kind === "unsubscribe")
       return answerSubscribe(
@@ -565,7 +566,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    * Answers one typed command of the owner. False when the message is not one for this function, and the core takes it. A failure goes to the
    * lane, which tries the message again and says so at the end: each command may be carried out twice without harm.
    */
-  const answerCommandOf = async (message: InboundMessage): Promise<boolean> => {
+  const answerCommandOf = async (message: InboundMessage, keptMs: number): Promise<boolean> => {
     // The words of an edit are not read: what came first counts, and the core says so.
     if (message.kind !== "text") return false;
     const text = (message.text ?? "").trim();
@@ -574,7 +575,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       // A yes to a change that goes back is one to nothing else, so it is looked at before the reminders.
       if (decisions.isWord(message, text)) {
         takeSlot(message);
-        const decided = await decisions.answerWord(message, text, language);
+        const decided = await decisions.answerWord(message, keptMs, text, language);
         if (decided !== undefined) {
           await replyTo(message, decided);
           return true;
@@ -607,7 +608,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     const answer =
       command === undefined
         ? say("refused_short_only", language)
-        : await answerFor(message, command, language);
+        : await answerFor(message, keptMs, command, language);
     await replyTo(message, answer);
     return true;
   };
@@ -639,7 +640,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /** One message of the lane: a voice note and a typed command are answered here, and everything else goes to the core, which answers it. */
-  const handleMessage = async (message: InboundMessage): Promise<void> => {
+  const handleMessage = async (message: InboundMessage, keptMs: number): Promise<void> => {
     // The owner may have taken somebody off the list since the message came: the core refuses and counts it.
     if (!allow.decide(message).answer) return wrapped.passOn(message);
     // The owner's words set the language of the digest, so that the morning message is said in the chat's language.
@@ -657,7 +658,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const heard = await answerVoice(message);
       return heard === undefined ? undefined : wrapped.passOn(heard);
     }
-    if (!(await answerCommandOf(message))) await wrapped.passOn(message);
+    if (!(await answerCommandOf(message, keptMs))) await wrapped.passOn(message);
   };
 
   const lane = new Lane({
@@ -667,8 +668,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     clock,
     note,
     pauseMs: options.pauseMs ?? 1_000,
-    handle: async (message) => {
-      await handleMessage(message);
+    handle: async (message, keptMs) => {
+      await handleMessage(message, keptMs);
       placed.delete(messageKey(message));
     },
     giveUp: async (message) => {

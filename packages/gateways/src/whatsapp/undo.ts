@@ -11,7 +11,7 @@ import { BRAND } from "@harness/protocol";
 import { messageKey } from "../core/inbound.ts";
 import { lengthOf } from "../core/split.ts";
 import type { InboundMessage } from "../core/types.ts";
-import type { CardBook } from "./approvals.ts";
+import { type CardBook, isAfter } from "./approvals.ts";
 import { cardNumber } from "./commands.ts";
 import type { DeviceAct } from "./device.ts";
 import { isObject, KeptFile } from "./kept.ts";
@@ -40,8 +40,8 @@ export interface UndoOffer {
   /** When the owner sent the command, on the clock of the phone. */
   readonly asked_at: string;
   readonly offered_ms: number;
-  /** The channel has the question. */
-  readonly arrived?: true;
+  /** Since when the channel has the question. */
+  readonly arrived_ms?: number;
   /** Something else came to the chat after the question. */
   readonly interrupted?: true;
   /** The message that has answered it. No other one does any more. */
@@ -93,15 +93,16 @@ export class UndoBook {
   }
 
   /**
-   * The channel has a reply. When it is the question, a yes can count from now on. Any other one in the same chat stands after a question that
+   * The channel has a reply since `now_ms`. When it is the question, a yes can count from now on. Any other one in the same chat stands after a question that
    * has come, so nobody knows any more what a yes is about. Without a chat it is a reply from before a stop, and it could be of any chat.
    */
-  arrived(key: string, chatId?: string): void {
+  arrived(key: string, now_ms: number, chatId?: string): void {
     const seen = (offer: UndoOffer): UndoOffer => {
       if (offer.taken_by !== undefined) return offer;
-      if (offer.key === key) return offer.arrived === true ? offer : { ...offer, arrived: true };
-      const isAfter = offer.arrived === true && (chatId ?? offer.chat_id) === offer.chat_id;
-      return isAfter && offer.interrupted !== true ? { ...offer, interrupted: true } : offer;
+      const hasCome = offer.arrived_ms !== undefined;
+      if (offer.key === key) return hasCome ? offer : { ...offer, arrived_ms: now_ms };
+      const isBehind = hasCome && (chatId ?? offer.chat_id) === offer.chat_id;
+      return isBehind && offer.interrupted !== true ? { ...offer, interrupted: true } : offer;
     };
     if (this.#kept.read().some((offer) => seen(offer) !== offer)) this.#change(seen);
   }
@@ -225,6 +226,7 @@ export function waitsForWord(book: UndoBook, message: InboundMessage): boolean {
 export async function undoAnswer(
   desk: Omit<UndoDesk, "canAct">,
   message: InboundMessage,
+  keptMs: number,
   isYes: boolean,
   language: Language,
 ): Promise<string | BoundReply | undefined> {
@@ -252,7 +254,7 @@ export async function undoAnswer(
   const view = await port.undoable(offer.candidate_id);
   if (view.kind !== "goes_back") return end("undo_over");
   const isAsked =
-    offer.arrived === true &&
+    isAfter(message, keptMs, offer.arrived_ms) &&
     offer.interrupted !== true &&
     view.later.every(({ candidate_id }) => offer.later.includes(candidate_id));
   if (!isAsked) return ask(desk, message, view, language, true);

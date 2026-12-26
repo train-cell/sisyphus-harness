@@ -64,11 +64,11 @@ export interface CardEntry {
   readonly lines?: readonly ShownLines[];
 }
 
-/** One reply with every line of a change: its key, the message that it answers, and whether the channel has it. */
+/** One reply with every line of a change: its key, the message that it answers, and since when the channel has it. */
 export interface ShownLines {
   readonly key: string;
   readonly to: string;
-  readonly arrived?: true;
+  readonly arrived_ms?: number;
 }
 
 function entriesOf(value: unknown): readonly CardEntry[] | undefined {
@@ -149,11 +149,12 @@ export class CardBook {
     return this.#entries().findLast(({ change }) => change?.candidate_id === candidateId);
   }
 
-  /** Whether every line of this version has come to this chat. */
-  hasShown(version: ChangeVersion, chatId: string): boolean {
+  /** Whether every line of this version had come to the chat of this message before it. */
+  hadShown(version: ChangeVersion, message: InboundMessage, keptMs: number): boolean {
     return this.ofChange(version).some(
       ({ chat_id, lines = [] }) =>
-        chat_id === chatId && lines.some(({ arrived }) => arrived === true),
+        chat_id === message.chat_id &&
+        lines.some(({ arrived_ms }) => isAfter(message, keptMs, arrived_ms)),
     );
   }
 
@@ -163,14 +164,14 @@ export class CardBook {
     this.#change(n, (entry) => ({ ...entry, lines: [...(entry.lines ?? []), reply] }));
   }
 
-  /** The channel has the reply with this key. */
-  arrived(key: string): void {
-    const isNews = (one: ShownLines): boolean => one.key === key && one.arrived === undefined;
+  /** The channel has the reply with this key, and `now_ms` is when this computer has heard it. */
+  arrived(key: string, now_ms: number): void {
+    const isNews = (one: ShownLines): boolean => one.key === key && one.arrived_ms === undefined;
     const card = this.#entries().find(({ lines = [] }) => lines.some(isNews));
     if (card === undefined) return;
     this.#change(card.n, ({ lines = [], ...entry }) => ({
       ...entry,
-      lines: lines.map((one) => (isNews(one) ? { ...one, arrived: true } : one)),
+      lines: lines.map((one) => (isNews(one) ? { ...one, arrived_ms: now_ms } : one)),
     }));
   }
 
@@ -312,6 +313,19 @@ const CLOCK_ROOM_MS = 2 * 60_000;
 /** Whether a message is older than the card that it answers. The code of the card, which nobody knows before it, stands behind this check. */
 export const isBeforeCard = (message: InboundMessage, card: CardEntry): boolean =>
   timeOf(message.received_at) < card.sent_ms - CLOCK_ROOM_MS;
+
+/**
+ * Whether a message came after something that had come to its chat. A message can wait here for its turn, so the moment in which it was written
+ * down counts, and not the one in which it is read. One that the phone sent long before, while nobody listened here, came before it too.
+ */
+export const isAfter = (
+  message: InboundMessage,
+  keptMs: number,
+  arrivedMs: number | undefined,
+): boolean =>
+  arrivedMs !== undefined &&
+  keptMs >= arrivedMs &&
+  timeOf(message.received_at) >= arrivedMs - CLOCK_ROOM_MS;
 
 /**
  * The owner's answer to a card, as far as this layer can judge it: the number and the chat of the card, the time of the answer against the
