@@ -311,6 +311,8 @@ export async function answerCard(
   if (isBeforeCard(message, entry)) return say("refused_before_card", language);
   const approve = command.kind === "approve";
   if (approve && command.code === "") return say("refused_code", language);
+  if (approve && command.code.includes(" "))
+    return say("refused_more_words", language, { id: command.id });
   book.asked(entry.n, { message: name, decision_revision });
   try {
     // The kernel decides, also about a wrong code: it counts them, and after five it takes no code of this device for fifteen minutes. The

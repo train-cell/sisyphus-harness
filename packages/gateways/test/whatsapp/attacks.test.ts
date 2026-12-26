@@ -156,6 +156,10 @@ describe("the owner's words where they do not belong", () => {
     await handled();
     expect(await isOpen(card.approval_id)).toBe(true);
     expect(heard(say("approval_allowed", "en")) + heard(say("approval_allowed", "el"))).toBe(0);
+    // The owner hears the reason, not that a right code is wrong, and the same with a wrong code: the reply says nothing about the code.
+    channel.push(owner("approve SIS-1 ZZZZ-ZZZZ but only the first file"));
+    await hears(say("refused_more_words", "en", { id: "SIS-1" }), 3);
+    expect(heard(say("refused_more_words", "el", { id: "SIS-1" }))).toBe(1);
   });
 
   it("a code in letters that only look like its own is not the code", async () => {

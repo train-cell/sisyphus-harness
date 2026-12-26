@@ -60,6 +60,7 @@ async function start(
     note: (event: GatewayEvent) => void;
     answer: () => Promise<string>;
     projects: () => Promise<{ project_id: string; name: string }[]>;
+    subscriptions: { destinations: string[]; max_days: number };
   }> = {},
 ) {
   running = await startWhatsapp({
@@ -74,6 +75,7 @@ async function start(
     rules: over.rules ?? RULES,
     answer: over.answer ?? (async () => "unused"),
     ...(over.projects === undefined ? {} : { projects: over.projects }),
+    ...(over.subscriptions === undefined ? {} : { subscriptions: over.subscriptions }),
     note: over.note ?? (() => undefined),
     pauseMs: 20,
   });
@@ -280,7 +282,7 @@ describe("channel", () => {
     subscribeAlerts(home.home, "15555550100", "2027-01-31T00:00:00Z");
     const other = new Lease({ kernel: home.system, channel: "whatsapp", owner: "another program" });
     expect(await other.take()).not.toBeNull();
-    await start();
+    await start({ subscriptions: { destinations: ["15555550100"], max_days: 60 } });
     await makeCard(home);
     await home.system.call("ledger.outbox_enqueue", {
       target: ALERT_TARGET,

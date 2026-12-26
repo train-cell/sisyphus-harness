@@ -38,6 +38,8 @@ export const WORDS = {
     refused_before_card:
       "This answer is older than its question. If you have read the card, send the answer again. If that does not help either, the clock of the computer is wrong: answer there.",
     refused_code: "This code is not the one of that question. Check the card and try again.",
+    refused_more_words:
+      "Nothing may stand behind the code, so this was no yes and nothing was approved: nobody would read a condition. Send only the command of the card for {id}.",
     refused_code_tries:
       "This code cannot be read as the code of that question: wrong tries on it so far: {tries}. Check the card and try again.",
     refused_too_many_codes:
@@ -253,6 +255,8 @@ export const WORDS = {
     refused_before_card:
       "Αυτή η απάντηση είναι παλιότερη από την ερώτησή της. Αν έχεις διαβάσει την κάρτα, στείλε την ξανά. Αν ούτε αυτό βοηθήσει, το ρολόι του υπολογιστή είναι λάθος: απάντησε εκεί.",
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
+    refused_more_words:
+      "Μετά τον κωδικό δεν μπαίνει τίποτα, γι' αυτό δεν ήταν ναι και δεν εγκρίθηκε τίποτα: έναν όρο δεν θα τον διάβαζε κανείς. Στείλε μόνο την εντολή της κάρτας για το {id}.",
     refused_code_tries:
       "Ο κωδικός δεν διαβάζεται ως κωδικός εκείνης της ερώτησης: λάθος προσπάθειες μέχρι τώρα: {tries}. Κοίταξε την κάρτα και ξαναδοκίμασε.",
     refused_too_many_codes:

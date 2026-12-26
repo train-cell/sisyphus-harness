@@ -198,6 +198,7 @@ export async function answerChange(
     return say("change_closed", language, { id: command.id });
   if (command.kind === "approve" && command.code !== codeOf(candidate_sha256)) {
     if (command.code === "") return say("refused_code", language);
+    if (command.code.includes(" ")) return say("refused_more_words", language, { id: command.id });
     return say("change_code_wrong", language, { id: command.id });
   }
   if (command.kind === "reject" && command.reason.trim() === "")

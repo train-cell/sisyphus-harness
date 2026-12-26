@@ -538,9 +538,9 @@ const TABLE: readonly Case[] = [
   {
     fn: 3,
     lang: "el",
-    case: "λέξη μετά τον κωδικό δεν αλλάζει την απάντηση",
+    case: "με λέξη μετά τον κωδικό το ναι δεν γίνεται δεκτό, και λέει γιατί",
     send: "ενέκρινε SIS-$N $CODE ναι",
-    expect: { words: "change_at_computer" },
+    expect: { words: "refused_more_words" },
   },
 
   // 4. Alerts: the subscription of the owner's alerts to a number that the owner allowed.
