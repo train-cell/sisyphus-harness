@@ -180,3 +180,14 @@ test("the table of the spans is a named place that the keys reach, and says that
     await context.close();
   }
 });
+
+test("the waterfall leads to the monitor of this computer, and the page may stay open when everything ends", async ({
+  page,
+}) => {
+  const runId = await stage.begins("Ένα βήμα για το μόνιτορ");
+  await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+  const name = /^(?:This computer|Αυτός ο υπολογιστής)$/;
+  await page.getByRole("main").getByRole("button", { name }).click();
+  // It stays open: the stage closes with a monitor that asks, and with a run that has only begun.
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+});
