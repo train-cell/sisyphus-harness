@@ -115,6 +115,7 @@ export const daemonStop: Command = {
         return EXIT.unavailable;
       }
     } finally {
+      // intentionally ignored: the kernel frees a lock with its connection, which ends with the command, so a failed release loses nothing.
       await freeLock(system, STOP_LOCK, "daemon-stop").catch(() => undefined);
       looks.close();
     }

@@ -16,6 +16,7 @@ function accountSocket(timeoutsFirst: number) {
   const calls: string[] = [];
   let open = false;
   let timeouts = timeoutsFirst;
+  // stands in: the WhatsApp account socket, which refuses a lookup until it is connected, and whose first connect times out.
   const transport = {
     async connect() {
       calls.push("connect");
@@ -73,6 +74,7 @@ describe("reconnect after a sleep", () => {
   });
 
   it("an error that is not a wait is thrown, and is not hidden as a channel that is down", async () => {
+    // stands in: an account socket whose connect fails with a credential error, so that the error is seen to pass through, not hidden.
     const transport = {
       async connect() {
         throw new GatewayError("ERR_SOMETHING_ELSE", "the credentials cannot be read");

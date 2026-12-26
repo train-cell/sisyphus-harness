@@ -25,6 +25,7 @@ const alive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch {
+    // intentionally ignored: process.kill with signal 0 throws when no process has that pid, which is the answer "not alive".
     return false;
   }
 };

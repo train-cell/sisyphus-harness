@@ -48,6 +48,7 @@ describe("a look at the lasting program", () => {
       letGo = done;
     });
     // The first look is paused once it holds the home's lease, as a slow look would be.
+    // stands in: the kernel client of the first look, whose call is paused once it holds the home lock; every other call goes to the real client.
     const paused = {
       async call(method: string, params: unknown) {
         const answer = await first.call(method as never, params as never);

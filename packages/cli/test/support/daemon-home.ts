@@ -14,6 +14,7 @@ export async function programEnded(appHome: string, withinMs = 20_000): Promise<
     try {
       process.kill(pid, 0);
     } catch {
+      // intentionally ignored: signal 0 throws once the program has exited, which is what this waits for.
       return;
     }
     if (Date.now() > deadline) throw new Error(`the program ${pid} of this test is still there`);

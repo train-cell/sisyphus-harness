@@ -128,6 +128,7 @@ export async function nightPass(appHome: string, options: NightOptions): Promise
     try {
       return await nightWithLock(kernel, appHome, options);
     } finally {
+      // intentionally ignored: the kernel frees this lock with its connection, which closes right after this block, so a failed release loses nothing.
       await freeLock(kernel, NIGHT_LOCK, OWNER).catch(() => undefined);
     }
   } finally {
@@ -277,6 +278,7 @@ function parsed(book: Book, flag_id: string): Record<string, unknown> | null {
       ? (data as Record<string, unknown>)
       : null;
   } catch {
+    // intentionally ignored: text that is not a JSON object is read as no record at all, as a row that was never written.
     return null;
   }
 }

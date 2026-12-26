@@ -40,6 +40,7 @@ export function readState(appHome: string): DaemonState | null {
   try {
     return JSON.parse(readFileSync(fileOf(appHome), "utf8")) as DaemonState;
   } catch {
+    // intentionally ignored: no state file means that no program has written one; the file is replaced whole by rename, so no half-written state is read.
     return null;
   }
 }
