@@ -211,7 +211,8 @@ type StateRef = { readonly state_id: string };
 export interface RolloutMethods {
   /**
    * The question to the owner about a change that waits for them. The owner, or a device that acts for the owner, answers it with
-   * `trust.approval_resolve`, and the change goes on or ends with the answer.
+   * `trust.approval_resolve`, and the change goes on or ends with the answer. A change that asks for new rights is refused here
+   * (`ERR_ASKS_FOR_RIGHTS`): the owner decides it at the computer.
    */
   "promotion.ask_owner": { params: CandidateRef; result: ApprovalQuestion };
   /** The digest is that of the version which the owner has read. */

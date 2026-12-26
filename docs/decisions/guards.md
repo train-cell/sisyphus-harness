@@ -83,9 +83,16 @@ share a lock. The end of the connection ends all of them.
   answer without what it does. What has moved since the question ends it: `ERR_APPROVAL_DRIFT`, `ERR_STALE_BASE`, or
   `ERR_INVALID_TRANSITION` when somebody has decided it elsewhere. A switch that is off refuses the yes and leaves the question open; a no always
   works, also on a full disk. Whether it is a change of the core says the word of the gate, which has the mark of the kernel, and not only the
-  ring in a row. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, and `promotion.roll_back`, for
-  every change but one of the core. It never lets edited files go. The mark is looked at in the moment in which the call acts, under the lock
-  that takes a mark back, so a call that has waited does nothing any more.
+  ring in a row. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, also one of the core, and
+  `promotion.roll_back`, for one that waits for the owner, is on its way into use or is in use, and never for one of the core. A change that is
+  still tested, and a lesson that waits for its yes, end at the computer. A device never lets edited files go. The mark is looked at in the
+  moment in which the call acts, under the lock that takes a mark back, so a call that has waited does nothing any more.
+- **New rights are decided at the computer** (D67). A change that asks for a right which the live version does not have is no question for a
+  device: `promotion.ask_owner` answers `ERR_ASKS_FOR_RIGHTS`, and so does the yes of a device to a question that an older kernel has made. Its
+  no and its undo work, and the owner says yes in the Studio or with `evolve approve`. The kernel compares the files of both versions each time
+  (`rights.rs`): tools, network, files, commands, secrets and the programs that a part starts. A setting of which it does not know that it is
+  harmless counts too. No word of the engine and no row does. What a program does with the rights that it has already is not measured here: the
+  gate, the checks of its kind and whoever reads the change look at that.
 - An answer of a device is looked at again when it is used: a device that has lost its mark, or was removed, has given nothing.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.

@@ -52,6 +52,13 @@ export function approvalRoutes(app: App, server: Server): void {
             "ERR_NEEDS_TERMINAL",
             `only you can say yes to a program of somebody else, at a terminal: ${server.ports.command} approve ${short_code}`,
           );
+        // No route shows a device the lines of a change, and nobody says yes to what they cannot read (plan §13).
+        if (isYes && session.device !== null && askedChange(approval) !== null)
+          throw new ApiError(
+            403,
+            "ERR_NEEDS_TERMINAL",
+            `a phone cannot show the whole change here, so you say yes at your computer: ${server.ports.command} approve ${short_code}`,
+          );
         const { status, decision_revision } = await change(answeringLine(session), (kernel) =>
           kernel.call("trust.approval_resolve", {
             command_id,
