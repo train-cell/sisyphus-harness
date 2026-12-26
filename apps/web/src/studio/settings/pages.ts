@@ -22,4 +22,11 @@ export const pages: readonly PageEntry[] = [
     sign: "settings",
     load: () => import("./profiles.tsx"),
   },
+  {
+    path: "/settings/tools",
+    area: "settings",
+    title: { en: "Tool servers", el: "Διακομιστές εργαλείων" },
+    sign: "settings",
+    load: () => import("./tools.tsx"),
+  },
 ];
