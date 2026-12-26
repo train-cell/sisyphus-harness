@@ -4,7 +4,7 @@
 
 mod common;
 
-use common::books::Books;
+use common::books::{Books, TEXT};
 use common::rollouts::PILOT;
 use common::runs::SESSION;
 use harness_ledger::budget::{self, AtMost};
@@ -85,4 +85,22 @@ fn a_trial_below_a_try_is_in_the_month_and_not_with_the_lessons() {
     let seen = books.read();
     assert_eq!(seen.lessons.last_30_days.tokens, 100);
     assert_eq!(seen.last_30_days.spent.tokens, 900);
+}
+
+#[test]
+fn no_pause_lasts_or_begins_because_of_a_lesson() {
+    let books = Books::new();
+    books.tries("first", 10_000, None);
+    books.days(30);
+    assert!(books.is_paused());
+    let tasks = books.in_use("cand", TEXT, (10_000, 7_000));
+    assert!(tasks * 3_000 > 10_000, "{tasks} tasks pay for the trial");
+    // The tries of a lesson use far more than the change has saved.
+    tries(&books, "before");
+    books.pays("before", 1, 5_000_000, Some(9.0));
+    assert!(!books.is_paused(), "the change has paid for its trial");
+    assert!(!books.is_paused(), "and the next look begins no new pause");
+    let seen = books.read();
+    assert_eq!(seen.lessons.last_30_days.tokens, 5_000_000);
+    assert!(seen.last_30_days.result > 0.0, "{seen:?}");
 }
