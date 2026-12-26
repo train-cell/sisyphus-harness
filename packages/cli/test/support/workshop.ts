@@ -18,6 +18,7 @@ import {
   replay,
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
+import { endWorkers } from "./workers.ts";
 
 /** The files that the kernel reads for the sensors of a machine: its memory and its load. */
 function writeSensors(folder: string, busy: boolean): string {
@@ -80,6 +81,7 @@ export class Workshop {
   }
 
   async close(): Promise<void> {
+    await endWorkers(this.at.home, join(this.at.home, ".."));
     this.at.system.close();
     this.at.owner.close();
     await stopKernelAt(this.at.home);

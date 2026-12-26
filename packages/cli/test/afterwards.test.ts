@@ -199,9 +199,10 @@ describe("fork", () => {
     expect(first.exit).toBe(0);
     const made = await shop.cli(["fork", "last", "--turn", "1", "--json"]);
     expect(made.exit).toBe(0);
-    const fork = made.json() as { session_id: string; is_partial: boolean; gaps: string[] };
+    const fork = made.json() as { session_id: string; is_partial: boolean; gaps: unknown[] };
     expect(fork.is_partial).toBe(true);
-    expect(fork.gaps).toEqual([expect.stringContaining("The files are the ones of now")]);
+    // One file had changes then, and two have them now: the numbers are the values of the gap.
+    expect(fork.gaps).toEqual([{ code: "files_moved", was: 1, now: 2 }]);
 
     const server = await shop.modelSays([writes("δ.txt", "τέσσερα\n"), says(text("Αλλιώς."))]);
     const words = ["run", "Κάνε το αλλιώς", "--session", fork.session_id, "-m", "worktree"];

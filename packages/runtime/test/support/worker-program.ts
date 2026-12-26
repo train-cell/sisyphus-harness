@@ -13,6 +13,7 @@ import { leadTask } from "../../src/loop/lead-task.ts";
 import type { History } from "../../src/loop/ports.ts";
 import type { RunSettings } from "../../src/loop/settings.ts";
 import { NO_USE } from "../../src/loop/spend.ts";
+import { KernelTrace } from "../../src/trace/kernel.ts";
 import { adapterFor, type TestDialect } from "./replay.ts";
 import { Place } from "./task.ts";
 import { EXTRAS, type Extra, repairsOf } from "./worker-extras.ts";
@@ -90,6 +91,14 @@ store.settleCharge = (id, end) => counted(() => settleCharge.call(store, id, end
 store.finish = (receipt) => counted(() => finish.call(store, receipt));
 
 const extras = EXTRAS[order.extra](at);
+// The trace of this worker, under the lease epoch of its grant: a worker that takes the run over writes its own rows.
+const trace = new KernelTrace({
+  client: system,
+  runId: order.grant.run.run_id,
+  epoch: order.grant.run.lease_epoch,
+  sessionId: order.grant.run.session_id,
+  startedMs: Date.parse(order.grant.run.created_at),
+});
 async function hold(point: Hold): Promise<void> {
   if (holdAt?.point !== point) return;
   if (order.leavesChild === true) {
@@ -115,6 +124,7 @@ if (order.leads === true) {
 } else
   await at.run(adapterFor(order.dialect, order.modelUrl), {
     ...extras,
+    trace,
     ...(history === undefined ? {} : { history }),
     ...(order.settings === undefined ? {} : { settings: order.settings }),
     ...(order.repairs === undefined ? {} : { flags: repairsOf(order.repairs) }),
@@ -128,6 +138,7 @@ if (order.leads === true) {
     },
   });
 await at.close();
+await trace.close();
 system.close();
 owner.close();
 process.stdout.write(JSON.stringify({ writes } satisfies WorkerEnd));
