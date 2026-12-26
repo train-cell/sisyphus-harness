@@ -297,9 +297,10 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /sessions/:id/steer": () => ({
     ...{ at: `/sessions/${WORD}/steer`, body: { text: WORD }, status: 404, repeats: true },
   }),
+  // The run that waits for an answer holds the project, so no files are taken out of it. The look at the fork names them (above).
   "POST /sessions/:id/fork": () => ({
     at: `/sessions/${placed.session_id}/fork`,
-    ...{ body: { turn: 1, files: true }, status: 201, repeats: true },
+    ...{ body: { turn: 1, files: true }, status: 409 },
   }),
   "POST /approvals/:id/approve": () => ({
     at: `/approvals/${WORD}/approve`,

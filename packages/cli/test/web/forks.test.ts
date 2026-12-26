@@ -9,7 +9,7 @@ import type { ForkedFiles, Look } from "@harness/bff";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
-import { Workshop, writes } from "../support/workshop.ts";
+import { bash, Workshop, writes } from "../support/workshop.ts";
 
 let shop: Workshop;
 let ask: Awaited<ReturnType<typeof signedIn>>;
@@ -96,6 +96,22 @@ describe("a fork from the page", () => {
         { code: "others_changed", paths: ["δικό μου.txt"] },
       ],
     });
+  });
+
+  it("takes no files out of a project in which a run is open, and makes nothing", async () => {
+    await shop.modelSays([bash("touch hold", "c1"), says(text("Εντάξει."))]);
+    const words = ["-m", "accept-edits", "--wait-minutes", "5"];
+    const going = shop.cli(["run", "Άφησε ένα σημάδι", ...words]);
+    const code = await shop.questionCode();
+    const before = shop.git("worktree", "list");
+    const refused = await fork("cmd-forks-busy", 1, true);
+    expect(refused).toMatchObject({
+      ...{ status: 409, error: { code: "ERR_IN_USE" } },
+    });
+    expect(shop.git("worktree", "list")).toBe(before);
+    expect((await shop.cli(["approve", code, "--yes"])).exit).toBe(0);
+    expect((await going).exit).toBe(0);
+    expect((await fork("cmd-forks-free", 1, true)).status).toBe(201);
   });
 
   it("has the words and says that the folder is gone, when the project is not there any more", async () => {
