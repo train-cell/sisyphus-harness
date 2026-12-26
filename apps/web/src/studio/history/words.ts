@@ -29,6 +29,7 @@ export const useHistoryWords = wordsOf(
     noWords: "No conversation has these words in the project you chose.",
     day: (day: string) => `The day of ${day}`,
     more: "Show more",
+    moreLeft: "There are more runs. Show more to see them.",
     turn: (turn: number) => `turn ${turn}`,
     passed: (count: number) => (count === 1 ? "1 hit" : `${count} hits`),
     sessionFor: "A conversation",
@@ -63,6 +64,7 @@ export const useHistoryWords = wordsOf(
     noWords: "Καμία συνομιλία δεν έχει αυτές τις λέξεις στο έργο που διάλεξες.",
     day: (day: string) => `Η μέρα ${day}`,
     more: "Δείξε περισσότερες",
+    moreLeft: "Υπάρχουν κι άλλες εκτελέσεις. Δείξε περισσότερες για να τις δεις.",
     turn: (turn: number) => `σειρά ${turn}`,
     passed: (count: number) => (count === 1 ? "1 εύρημα" : `${count} εύρημα`),
     sessionFor: "Μια συνομιλία",
@@ -191,7 +193,8 @@ export const useTurnWords = wordsOf(
     changedFiles: (files: string) => `Changed files: ${files}`,
     noFiles: "No changed file is kept for this turn.",
     notKept: "Nothing was kept of this turn. It is not shown as 0.",
-    notOwn: "This turn of the conversation belongs to another run, so it is not shown as this run's.",
+    notOwn:
+      "This turn of the conversation belongs to another run, so it is not shown as this run's.",
     noTurn: (turn: string) => `This run has no turn ${turn}.`,
     noTurns: "This run has no recorded turn yet.",
     noRun: "This address names no run.",
@@ -222,7 +225,8 @@ export const useTurnWords = wordsOf(
       pinsTitle: "What the fork keeps",
       gap: {
         baseNotKept: "The commit of the project was not kept at this turn.",
-        baseMoved: (then: string, now: string) => `The project was at ${then} then and is at ${now} now.`,
+        baseMoved: (then: string, now: string) =>
+          `The project was at ${then} then and is at ${now} now.`,
         fileListNotKept: "The list of files that had changes was not kept.",
         filesMoved: (then: number, now: number) => `${then} files had changes then, ${now} now.`,
         patchNotKept: (files: number) =>
@@ -255,7 +259,8 @@ export const useTurnWords = wordsOf(
       title: "Run again",
       about: "Starts a new run with the same goal. It is a new run, not this one going on.",
       button: "Run again…",
-      noMode: "This run used a mode that this page cannot start again, so no run is started from here.",
+      noMode:
+        "This run used a mode that this page cannot start again, so no run is started from here.",
       question: "Run this goal again?",
       modeLine: (mode: string) => `Mode: ${mode}.`,
       mayDiffer: "A model may answer differently this time.",
@@ -299,7 +304,8 @@ export const useTurnWords = wordsOf(
     shortened: (dropped: string, summarized: string) =>
       `Αφαιρέθηκαν: ${dropped}. Συνοψίστηκαν: ${summarized}.`,
     compared: (turn: number) => `Σε σύγκριση με τον γύρο ${turn}`,
-    firstTurn: "Αυτός είναι ο πρώτος γύρος αυτής της εκτέλεσης, οπότε δεν υπάρχει γύρος πριν από αυτόν.",
+    firstTurn:
+      "Αυτός είναι ο πρώτος γύρος αυτής της εκτέλεσης, οπότε δεν υπάρχει γύρος πριν από αυτόν.",
     beforeNotKept: "Ο γύρος πριν δεν κρατήθηκε, οπότε δεν υπάρχει τι να συγκριθεί.",
     changedPart: (slot: string, delta: string) => `${slot}: ${delta} tokens`,
     hooksChanged: (delta: string) => `Hooks που έτρεξαν: ${delta}`,
@@ -319,7 +325,8 @@ export const useTurnWords = wordsOf(
     changedFiles: (files: string) => `Αλλαγμένα αρχεία: ${files}`,
     noFiles: "Δεν κρατείται αλλαγμένο αρχείο για αυτόν τον γύρο.",
     notKept: "Δεν κρατήθηκε τίποτα από αυτόν τον γύρο. Δεν δείχνεται ως 0.",
-    notOwn: "Αυτός ο γύρος της συνομιλίας ανήκει σε άλλη εκτέλεση, οπότε δεν δείχνεται ως γύρος αυτής.",
+    notOwn:
+      "Αυτός ο γύρος της συνομιλίας ανήκει σε άλλη εκτέλεση, οπότε δεν δείχνεται ως γύρος αυτής.",
     noTurn: (turn: string) => `Αυτή η εκτέλεση δεν έχει γύρο ${turn}.`,
     noTurns: "Αυτή η εκτέλεση δεν έχει ακόμη καταγεγραμμένο γύρο.",
     noRun: "Η διεύθυνση δεν δείχνει σε εκτέλεση.",
@@ -327,7 +334,8 @@ export const useTurnWords = wordsOf(
     actionsTitle: "Τι μπορείς να κάνεις με αυτή την εκτέλεση",
     look: {
       title: "Κοίτα",
-      about: "Αυτή η σελίδα δείχνει μόνο τι έκανε η εκτέλεση. Δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
+      about:
+        "Αυτή η σελίδα δείχνει μόνο τι έκανε η εκτέλεση. Δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
     },
     replay: {
       title: "Ξαναπαίξε την καταγραφή",
@@ -350,13 +358,16 @@ export const useTurnWords = wordsOf(
       pinsTitle: "Τι κρατά η διακλάδωση",
       gap: {
         baseNotKept: "Το commit του έργου δεν κρατήθηκε σε αυτόν τον γύρο.",
-        baseMoved: (then: string, now: string) => `Το έργο ήταν στο ${then} τότε και είναι στο ${now} τώρα.`,
+        baseMoved: (then: string, now: string) =>
+          `Το έργο ήταν στο ${then} τότε και είναι στο ${now} τώρα.`,
         fileListNotKept: "Η λίστα με τα αρχεία που είχαν αλλαγές δεν κρατήθηκε.",
-        filesMoved: (then: number, now: number) => `Τότε είχαν αλλαγές ${then} αρχεία, τώρα ${now}.`,
+        filesMoved: (then: number, now: number) =>
+          `Τότε είχαν αλλαγές ${then} αρχεία, τώρα ${now}.`,
         patchNotKept: (files: number) =>
           `Οι αλλαγές σε ${files} αρχεία που δεν έχουν commit δεν κρατήθηκαν. Κρατήθηκαν μόνο τα ονόματά τους.`,
         contractNotKept: "Το συμβόλαιο της εκτέλεσης δεν κρατήθηκε σε αυτόν τον γύρο.",
-        toolVersionsNotKept: "Οι εκδόσεις των εργαλείων δεν κρατήθηκαν, άρα δεν μπορούν να καρφιτσωθούν.",
+        toolVersionsNotKept:
+          "Οι εκδόσεις των εργαλείων δεν κρατήθηκαν, άρα δεν μπορούν να καρφιτσωθούν.",
       },
       pin: {
         base: (sha: string) => `Το commit: ${sha}`,
@@ -381,9 +392,11 @@ export const useTurnWords = wordsOf(
     },
     again: {
       title: "Τρέξ' το ξανά",
-      about: "Ξεκινά νέα εκτέλεση με τον ίδιο στόχο. Είναι νέα εκτέλεση, όχι η ίδια που συνεχίζεται.",
+      about:
+        "Ξεκινά νέα εκτέλεση με τον ίδιο στόχο. Είναι νέα εκτέλεση, όχι η ίδια που συνεχίζεται.",
       button: "Τρέξ' το ξανά…",
-      noMode: "Αυτή η εκτέλεση είχε λειτουργία που δεν ξεκινά από αυτή τη σελίδα, οπότε δεν ξεκινά νέα από εδώ.",
+      noMode:
+        "Αυτή η εκτέλεση είχε λειτουργία που δεν ξεκινά από αυτή τη σελίδα, οπότε δεν ξεκινά νέα από εδώ.",
       question: "Να τρέξει ξανά αυτός ο στόχος;",
       modeLine: (mode: string) => `Λειτουργία: ${mode}.`,
       mayDiffer: "Ένα μοντέλο μπορεί να απαντήσει αλλιώς αυτή τη φορά.",

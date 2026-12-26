@@ -178,6 +178,7 @@ export default function History() {
                       </ul>
                     </section>
                   ))}
+                  {runs.isMore && <p className="mb-2">{words.moreLeft}</p>}
                   {runs.isMore && (
                     <Button isBusy={runs.isReadingMore} onClick={runs.more}>
                       {words.more}
