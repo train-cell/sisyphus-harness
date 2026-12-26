@@ -9,7 +9,7 @@ import { describe, expect, it } from "vitest";
 import { enqueueReply } from "../../gateways/src/core/outbox.ts";
 import { QUESTIONS } from "../../gateways/src/core/questions.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
-import { libraryScene, OWNER, sentWith } from "./support/library-scene.ts";
+import { libraryScene, NUMBERS, OWNER, sentWith } from "./support/library-scene.ts";
 import type { Workshop } from "./support/workshop.ts";
 
 const STATUS = "Connections";
@@ -66,6 +66,15 @@ describe("the connection of the library mode", () => {
     // The library puts the old file beside as `.bak` before it puts the new one in its place: a kill between the two leaves only that one.
     renameSync(join(session, "creds.json"), join(session, "creds.json.bak"));
     const gateway = await startGatewayProcess(shop, env);
+    expect(gateway.first).toMatchObject({ channels: ["whatsapp"] });
+    server.receive("/status");
+    await expect.poll(() => sentWith(server, STATUS), { timeout: 60_000 }).toBe(1);
+    await gateway.stop();
+  });
+
+  it("with a paired session and no word about the mode, the library is used, and the program does not speak of a mock mode", async () => {
+    const { shop, server } = await libraryScene();
+    const gateway = await startGatewayProcess(shop, { APP_GATEWAY_MODE: "", ...NUMBERS });
     expect(gateway.first).toMatchObject({ channels: ["whatsapp"] });
     server.receive("/status");
     await expect.poll(() => sentWith(server, STATUS), { timeout: 60_000 }).toBe(1);

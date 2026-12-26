@@ -94,7 +94,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   // `mock` is the played transport, `library` the real one. Without the variable, the library is used when a session is paired here.
   const mode = gatewayModeOf(
     io.env,
-    pairedSessionAt(join(pluginFolder(kernel.appHome), "session", "creds.json")),
+    pairedSessionAt(join(pluginFolder(kernel.appHome), "session")),
   );
   // What is wrong in the words is said before anything listens.
   const [port, hooksPort] = [
@@ -177,7 +177,9 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
           ...(api === null ? [] : [`${look.good("✓")} the local API is at ${look.strong(api)}`]),
           ...(whatsapp === null
             ? []
-            : [`${look.good("✓")} the WhatsApp channel is connected (mock mode)`]),
+            : [
+                `${look.good("✓")} the WhatsApp channel is connected${mode === "mock" ? " (mock mode: a played transport)" : ""}`,
+              ]),
           ...(webhooks === null
             ? []
             : [`${look.good("✓")} webhooks are taken at ${look.strong(`${webhooks}NAME`)}`]),
@@ -257,7 +259,9 @@ async function libraryTransport(
     folder: join(pluginFolder(appHome), "session"),
     note,
   });
-  return new SocketTransport({ socket, account, traits: TRAITS, aliases });
+  const transport = new SocketTransport({ socket, account, traits: TRAITS, aliases });
+  transport.onFailure((error) => note(`! ${oneLine(messageOf(error), 400)}`));
+  return transport;
 }
 
 /** Where the owner's free text runs: the project of the gateway, and the options of `run` that the owner chose for it. */
