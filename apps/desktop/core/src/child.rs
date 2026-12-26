@@ -1,9 +1,11 @@
 //! The child: the real `web` command started the way the window starts it, and the strict reading of the lines it answers with.
 use crate::address::{AddressError, Origin, child_origin};
+use nix::sys::signal::{Signal, kill};
+use nix::unistd::Pid;
 use serde_json::{Map, Value};
 use std::ffi::OsString;
-use std::io::{self, BufRead, BufReader, Write};
-use std::path::PathBuf;
+use std::io::{self, BufRead, BufReader, Read, Write};
+use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
@@ -12,7 +14,7 @@ use std::time::{Duration, Instant};
 /// The longest line the window reads from the child. A longer one is a fault, not an answer.
 pub const MAX_LINE: usize = 4096;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Start {
     pub origin: Origin,
     pub code: Option<String>,
@@ -111,11 +113,36 @@ pub struct Launch {
     pub env: Vec<(OsString, OsString)>,
 }
 
+impl Launch {
+    /// The command `web` of `program`, as the window needs it: a free port, its answers as lines, and its end with the window.
+    pub fn web(program: &Path, folder: &Path, app_home: &Path) -> Launch {
+        let words = [
+            "web",
+            "--port",
+            "0",
+            "--json",
+            "--print-code",
+            "--stop-when-stdin-closes",
+        ];
+        Launch {
+            program: program.to_path_buf(),
+            args: words.iter().map(OsString::from).collect(),
+            cwd: folder.to_path_buf(),
+            env: vec![(OsString::from("APP_HOME"), app_home.as_os_str().to_owned())],
+        }
+    }
+}
+
+/// So long the child has for its own end when its stdin is closed. It says goodbye to its browsers and looks at what goes on.
+const OWN_END: Duration = Duration::from_secs(5);
+/// And so long after it was asked with a signal.
+const ASKED_END: Duration = Duration::from_secs(2);
+
 /// A running child that answers with lines. Dropping it ends the child when it still runs, because the child is ours.
 pub struct Web {
     child: Child,
     stdin: Option<ChildStdin>,
-    lines: Receiver<io::Result<String>>,
+    lines: Receiver<Result<String, ChildError>>,
     start: Start,
 }
 
@@ -144,27 +171,28 @@ impl Web {
         };
         let (sender, lines) = mpsc::channel();
         thread::spawn(move || {
-            for line in BufReader::new(stdout).lines() {
-                if sender.send(line).is_err() {
+            let mut stdout = BufReader::new(stdout);
+            loop {
+                let line = one_line(&mut stdout);
+                let is_last = !matches!(line, Ok(Some(_)));
+                // intentionally ignored: when nobody listens any more, the window has closed, and this thread ends with it
+                let is_heard = line
+                    .transpose()
+                    .is_none_or(|line| sender.send(line).is_ok());
+                if is_last || !is_heard {
                     break;
                 }
             }
         });
-        match recv(&lines, timeout).and_then(|line| read_start(&line)) {
-            Ok(start) => Ok(Web {
-                child,
-                stdin,
-                lines,
-                start,
-            }),
-            Err(error) => {
-                // intentionally ignored: the child did not answer as it should, so it is ended; the error that is returned is the reason
-                let _ = child.kill();
-                // intentionally ignored: the same child, ended above; its status is not needed for the error that is returned
-                let _ = child.wait();
-                Err(error)
-            }
-        }
+        // From here on the child ends in its own way whatever comes: `Web` is dropped.
+        let mut web = Web {
+            child,
+            stdin,
+            lines,
+            start: Start::default(),
+        };
+        web.start = web.recv(timeout).and_then(|line| read_start(&line))?;
+        Ok(web)
     }
 
     pub fn start_line(&self) -> &Start {
@@ -173,6 +201,8 @@ impl Web {
 
     /// Asks for one more code: one line on stdin, one line back.
     pub fn next_code(&mut self, timeout: Duration) -> Result<String, ChildError> {
+        // An answer that came too late for an earlier question is a code that is worth nothing any more.
+        while self.lines.try_recv().is_ok() {}
         let stdin = self
             .stdin
             .as_mut()
@@ -181,8 +211,39 @@ impl Web {
             .write_all(b"\n")
             .and_then(|()| stdin.flush())
             .map_err(|error| ChildError::Io(error.to_string()))?;
-        let line = recv(&self.lines, timeout)?;
+        let line = self.recv(timeout)?;
         read_code(&line)
+    }
+
+    fn recv(&self, timeout: Duration) -> Result<String, ChildError> {
+        match self.lines.recv_timeout(timeout) {
+            Ok(line) => line,
+            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
+                Err(ChildError::Silent)
+            }
+        }
+    }
+
+    pub fn is_running(&mut self) -> bool {
+        matches!(self.child.try_wait(), Ok(None))
+    }
+
+    /// Ends the child the way that leaves it the most: the end of its stdin, then a signal to exactly this process, then the hard one.
+    pub fn end(&mut self) -> Option<ExitStatus> {
+        self.close_stdin();
+        if let Some(status) = self.wait(OWN_END) {
+            return Some(status);
+        }
+        if let Ok(pid) = i32::try_from(self.child.id()) {
+            // intentionally ignored: nobody has waited for this child, so the number is still its own; one that has just ended is what this wants
+            let _ = kill(Pid::from_raw(pid), Signal::SIGTERM);
+        }
+        if let Some(status) = self.wait(ASKED_END) {
+            return Some(status);
+        }
+        // intentionally ignored: the same child; whether it ended by itself in between makes no difference
+        let _ = self.child.kill();
+        self.child.wait().ok()
     }
 
     /// Closing stdin is the end the child sees: with `--stop-when-stdin-closes` it ends by itself.
@@ -210,20 +271,30 @@ impl Web {
 
 impl Drop for Web {
     fn drop(&mut self) {
-        if matches!(self.child.try_wait(), Ok(None)) {
-            // intentionally ignored: the child is ours and still runs; at the end of the window nothing more can be done about a failure here
-            let _ = self.child.kill();
-            // intentionally ignored: the same child, ended above; its status is not needed at the end of the window
-            let _ = self.child.wait();
+        if self.is_running() {
+            self.end();
         }
     }
 }
 
-fn recv(lines: &Receiver<io::Result<String>>, timeout: Duration) -> Result<String, ChildError> {
-    match lines.recv_timeout(timeout) {
-        Ok(Ok(line)) if line.len() > MAX_LINE => Err(ChildError::TooLong),
-        Ok(Ok(line)) => Ok(line),
-        Ok(Err(error)) => Err(ChildError::Io(error.to_string())),
-        Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => Err(ChildError::Silent),
+/// One line without its end, or `None` when there is no more. No more is read than a line may have, so a child that never ends its line
+/// fills no memory.
+fn one_line(from: &mut impl BufRead) -> Result<Option<String>, ChildError> {
+    let mut bytes = Vec::new();
+    let most = MAX_LINE as u64 + 1;
+    let count = from
+        .take(most)
+        .read_until(b'\n', &mut bytes)
+        .map_err(|error| ChildError::Io(error.to_string()))?;
+    if count == 0 {
+        return Ok(None);
     }
+    if bytes.last() == Some(&b'\n') {
+        bytes.pop();
+    } else if bytes.len() > MAX_LINE {
+        return Err(ChildError::TooLong);
+    }
+    String::from_utf8(bytes)
+        .map(Some)
+        .map_err(|_| ChildError::Malformed)
 }

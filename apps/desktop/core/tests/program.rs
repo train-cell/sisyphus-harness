@@ -1,4 +1,4 @@
-use desktop_core::program::{ENV_NAME, ProgramError, Sources, resolve};
+use desktop_core::program::{ENV_NAME, ProgramError, Sources, path_for_child, resolve};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -131,4 +131,28 @@ fn nothing_found_is_said_as_nothing_found() {
         app_home: Some(root.path().join("empty")),
     };
     assert_eq!(resolve(&sources), Err(ProgramError::NoneFound));
+}
+
+#[test]
+fn a_window_from_the_finder_finds_the_programs_that_a_terminal_finds() {
+    let etc = tempfile::tempdir().expect("a folder");
+    fs::write(
+        etc.path().join("paths"),
+        "/usr/local/bin\n/usr/bin\n\nrelative\n/a:b\n",
+    )
+    .expect("the list");
+    fs::create_dir(etc.path().join("paths.d")).expect("the folder");
+    fs::write(
+        etc.path().join("paths.d/10-more"),
+        "/opt/tools/bin\n/usr/bin",
+    )
+    .expect("one more");
+    let finder = "/usr/bin:/bin:/usr/sbin:/sbin";
+    let expected = "/usr/local/bin:/usr/bin:/opt/tools/bin:/bin:/usr/sbin:/sbin";
+    assert_eq!(path_for_child(Some(finder), etc.path()), expected);
+    assert_eq!(path_for_child(None, etc.path()), expected);
+    // A terminal has said already where the programs of the person lie.
+    let own = "/Users/example/bin:/usr/bin";
+    assert_eq!(path_for_child(Some(own), etc.path()), own);
+    assert_eq!(path_for_child(None, Path::new("/no/such/folder")), finder);
 }

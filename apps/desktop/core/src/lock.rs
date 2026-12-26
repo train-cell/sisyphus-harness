@@ -1,4 +1,5 @@
-//! One window per home: an exclusive lock on a file in the run folder of the home. It is free again when its window ends.
+//! One window per home: an exclusive lock on a file in the run folder of the home. It is free again when its window ends. A second start
+//! asks the first one to show itself, with a file beside the lock, because it is told nothing about whose process that is.
 use nix::errno::Errno;
 use nix::fcntl::{Flock, FlockArg};
 use std::fs::{self, File, OpenOptions};
@@ -33,4 +34,18 @@ pub fn take(app_home: &Path) -> Result<Lock, LockError> {
         Err((_, Errno::EWOULDBLOCK)) => Err(LockError::AlreadyRunning),
         Err((_, error)) => Err(LockError::Io(error.to_string())),
     }
+}
+
+fn wish_of(app_home: &Path) -> std::path::PathBuf {
+    app_home.join("run").join("desktop.show")
+}
+
+/// The second start says that the person wants to see the window.
+pub fn ask_to_show(app_home: &Path) -> std::io::Result<()> {
+    File::create(wish_of(app_home)).map(|_| ())
+}
+
+/// Whether somebody has asked since the last look.
+pub fn was_asked_to_show(app_home: &Path) -> bool {
+    fs::remove_file(wish_of(app_home)).is_ok()
 }

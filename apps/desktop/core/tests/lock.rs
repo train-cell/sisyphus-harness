@@ -1,4 +1,4 @@
-use desktop_core::lock::{LockError, take};
+use desktop_core::lock::{LockError, ask_to_show, take, was_asked_to_show};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
@@ -35,4 +35,15 @@ fn a_home_that_is_a_file_is_refused_without_a_lock() {
     let not_a_folder = root.path().join("home");
     fs::write(&not_a_folder, "x").expect("a file");
     assert!(matches!(take(&not_a_folder), Err(LockError::Io(_))));
+}
+
+#[test]
+fn a_second_start_asks_the_first_one_to_show_itself_once() {
+    let home = tempfile::tempdir().expect("a home");
+    let _first = take(home.path()).expect("the first window");
+    assert!(!was_asked_to_show(home.path()));
+    assert!(take(home.path()).is_err());
+    ask_to_show(home.path()).expect("the wish");
+    assert!(was_asked_to_show(home.path()));
+    assert!(!was_asked_to_show(home.path()), "one wish is one look");
 }

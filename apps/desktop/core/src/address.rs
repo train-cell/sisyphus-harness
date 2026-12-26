@@ -6,7 +6,8 @@ use std::fmt::Write as _;
 
 const MAX_URL: usize = 2048;
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+/// The first value is the port 0, at which nothing ever listens.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct Origin {
     port: u16,
 }

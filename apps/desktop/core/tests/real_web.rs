@@ -1,51 +1,11 @@
 //! The real `web` command of this checkout, started the way the window starts it. Needs HARNESS_KERNEL_BIN.
-use desktop_core::child::{ChildError, Launch, Web};
-use desktop_core::refusal::{Reason, reason};
-use std::ffi::OsString;
+use desktop_core::child::{ChildError, Web};
+use desktop_core::refusal::{Reason, of_child};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
-use std::path::{Path, PathBuf};
-use std::time::Duration;
 
-const WAIT: Duration = Duration::from_secs(60);
-
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../..")
-        .canonicalize()
-        .expect("the repository root")
-}
-
-fn fresh_home(root: &Path) -> (PathBuf, PathBuf) {
-    let home = root.join("home");
-    let project = root.join("project");
-    fs::create_dir(&home).expect("a home");
-    fs::set_permissions(&home, fs::Permissions::from_mode(0o700)).expect("a private home");
-    fs::create_dir(&project).expect("a project");
-    (home, project)
-}
-
-fn launch(home: &Path, project: &Path) -> Launch {
-    assert!(
-        std::env::var_os("HARNESS_KERNEL_BIN").is_some(),
-        "HARNESS_KERNEL_BIN must name the kernel of this checkout"
-    );
-    Launch {
-        program: PathBuf::from(std::env::var_os("NODE").unwrap_or_else(|| OsString::from("node"))),
-        args: [
-            repo_root().join("packages/cli/src/bin.ts").into_os_string(),
-            "web".into(),
-            "--port".into(),
-            "0".into(),
-            "--json".into(),
-            "--print-code".into(),
-            "--stop-when-stdin-closes".into(),
-        ]
-        .to_vec(),
-        cwd: project.to_path_buf(),
-        env: vec![(OsString::from("APP_HOME"), home.as_os_str().to_owned())],
-    }
-}
+mod support;
+use support::{WAIT, desk};
 
 fn agent() -> ureq::Agent {
     ureq::Agent::new_with_config(
@@ -79,10 +39,8 @@ fn health(url: &str) -> u16 {
 
 #[test]
 fn the_real_web_answers_its_address_and_a_code_and_the_code_signs_the_page_in() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (home, project) = fresh_home(root.path());
-    let web =
-        Web::start(&launch(&home, &project), WAIT).expect("the real web answers its first line");
+    let desk = desk();
+    let web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
     let start = web.start_line().clone();
     let url = start.origin.url();
     assert!(url.starts_with("http://127.0.0.1:"), "{url}");
@@ -94,10 +52,8 @@ fn the_real_web_answers_its_address_and_a_code_and_the_code_signs_the_page_in() 
 
 #[test]
 fn each_line_on_stdin_gives_one_more_code_and_the_older_code_stops_working() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (home, project) = fresh_home(root.path());
-    let mut web =
-        Web::start(&launch(&home, &project), WAIT).expect("the real web answers its first line");
+    let desk = desk();
+    let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
     let url = web.start_line().origin.url();
     let first = web.start_line().code.clone().expect("the code of the page");
     let second = web
@@ -110,10 +66,8 @@ fn each_line_on_stdin_gives_one_more_code_and_the_older_code_stops_working() {
 
 #[test]
 fn closing_its_stdin_ends_the_real_web_by_itself_with_status_zero() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (home, project) = fresh_home(root.path());
-    let mut web =
-        Web::start(&launch(&home, &project), WAIT).expect("the real web answers its first line");
+    let desk = desk();
+    let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
     web.close_stdin();
     let status = web.wait(WAIT).expect("the web ends after its stdin closed");
     assert_eq!(status.code(), Some(0));
@@ -121,10 +75,8 @@ fn closing_its_stdin_ends_the_real_web_by_itself_with_status_zero() {
 
 #[test]
 fn a_killed_real_web_is_seen_as_ended_and_answers_no_more() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (home, project) = fresh_home(root.path());
-    let mut web =
-        Web::start(&launch(&home, &project), WAIT).expect("the real web answers its first line");
+    let desk = desk();
+    let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
     let url = web.start_line().origin.url();
     web.kill()
         .expect("the web is our own child and can be killed");
@@ -137,21 +89,25 @@ fn a_killed_real_web_is_seen_as_ended_and_answers_no_more() {
 }
 
 #[test]
-fn a_home_that_anyone_else_can_write_is_refused_and_the_refusal_has_words() {
-    let root = tempfile::tempdir().expect("a folder");
-    let (home, project) = fresh_home(root.path());
-    fs::set_permissions(&home, fs::Permissions::from_mode(0o777))
+fn a_dropped_web_ends_in_its_own_way_and_not_by_a_signal() {
+    let desk = desk();
+    let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
+    assert_eq!(web.end().and_then(|status| status.code()), Some(0));
+}
+
+#[test]
+fn a_home_that_anyone_else_can_write_is_refused_and_the_refusal_names_the_home() {
+    let mut desk = desk();
+    desk.kill_kernel();
+    fs::set_permissions(&desk.home, fs::Permissions::from_mode(0o777))
         .expect("a home that others can write");
-    let error = match Web::start(&launch(&home, &project), WAIT) {
+    let error = match Web::start(&desk.launch(), WAIT) {
         Ok(_) => panic!("the real web started with a home that others can write"),
         Err(error) => error,
     };
-    match error {
-        ChildError::Refused { code, exit_code } => {
-            assert_eq!(code, "ERR_KERNEL_START");
-            assert_eq!(exit_code, 6);
-            assert_eq!(reason(exit_code, Some(&code)), Reason::NoEngine);
-        }
-        other => panic!("expected the refusal of the web, got {other:?}"),
-    }
+    assert!(
+        matches!(&error, ChildError::Refused { code, exit_code: 6 } if code == "ERR_KERNEL_START"),
+        "{error:?}"
+    );
+    assert_eq!(of_child(&error, &desk.home), Reason::HomeOfOthers);
 }

@@ -84,3 +84,41 @@ fn usable(path: &Path) -> Result<PathBuf, String> {
     }
     Ok(path.to_path_buf())
 }
+
+/// Where the programs of the person lie. A window that the Finder starts gets only the four folders of the system, and a task could then find
+/// neither `git` of a package manager nor `node`. So the lists of the system are read, as each terminal of this computer does it.
+pub fn path_for_child(given: Option<&str>, etc: &Path) -> String {
+    const OF_THE_FINDER: [&str; 4] = ["/usr/bin", "/bin", "/usr/sbin", "/sbin"];
+    let given: Vec<&str> = given
+        .unwrap_or_default()
+        .split(':')
+        .filter(|folder| !folder.is_empty())
+        .collect();
+    if given.iter().any(|folder| !OF_THE_FINDER.contains(folder)) {
+        return given.join(":");
+    }
+    let mut files = vec![etc.join("paths")];
+    let mut more: Vec<PathBuf> = fs::read_dir(etc.join("paths.d"))
+        .map(|found| found.filter_map(Result::ok).map(|one| one.path()).collect())
+        .unwrap_or_default();
+    more.sort();
+    files.extend(more);
+    let mut folders: Vec<String> = Vec::new();
+    for file in files {
+        for line in fs::read_to_string(file).unwrap_or_default().lines() {
+            let folder = line.trim();
+            if folder.starts_with('/')
+                && !folder.contains(':')
+                && !folders.iter().any(|one| one == folder)
+            {
+                folders.push(folder.to_string());
+            }
+        }
+    }
+    for folder in OF_THE_FINDER {
+        if !folders.iter().any(|one| one == folder) {
+            folders.push(folder.to_string());
+        }
+    }
+    folders.join(":")
+}
