@@ -21,10 +21,20 @@ const HARMLESS: &[(&str, &str)] = &[
     ("compaction.json", "/procedural_allowance_tokens"),
     ("compaction.json", "/template_id"),
     ("compaction.json", "/trigger_ratio"),
+    (PLUGIN, "/purpose"),
+    (PLUGIN, "/version"),
     ("", "/description"),
     ("", "/title"),
 ];
-/// The same for the head of a skill. The phrases say for which requests it is offered.
+/// What a plugin says of each of its files. The store holds a list of its own, taken from the bytes, and what can run is read from there. Whoever
+/// reads a plugin makes this list new, and a digest in it changes with every word of the plugin.
+///
+/// Every other member of [`PLUGIN`] counts. `permissions`, `kind`, `ring` and `entry` are what the plugin may do and where it starts. Another
+/// `organ_id` or `owner` is the plugin of somebody else. `tests` names programs that are started, and somebody carries `uninstall` out.
+/// `inputs` and `outputs` say what comes to it and from it. `flags` are switches that hold it back, and one could be missing. `compatibility` and
+/// `prompt_cost_tokens` are limits to which the kit holds it: a wider one takes a refusal away, and more tokens go into every request.
+const OF_A_FILE: &[&str] = &["bytes", "executable", "path", "sha256"];
+/// The same as in [`HARMLESS`], for the head of a skill. The phrases say for which requests it is offered.
 const HARMLESS_IN_A_HEAD: &[&str] = &[
     "/description",
     "/metadata/not-for",
@@ -122,12 +132,19 @@ fn in_json(path: &str, old: &str, new: &str, found: &mut BTreeSet<String>) {
         found.insert(format!("{path}: unreadable"));
         return;
     };
-    let is_harmless = |place: &str, _| {
+    let is_harmless = |place: &str, steps: &[Step], _| {
         HARMLESS
             .iter()
             .any(|(file, member)| (file.is_empty() || *file == path) && *member == place)
+            || (path == PLUGIN && is_of_a_file(steps))
     };
     changed(path, &old, &new, is_harmless, found);
+}
+
+/// Whether the place is one plain member of one item in the list of files.
+fn is_of_a_file(steps: &[Step]) -> bool {
+    matches!(steps, [Step::Name(list), Step::Item(_), Step::Name(member)]
+        if list == "files" && OF_A_FILE.contains(&member.as_str()))
 }
 
 /// The tools that a skill names are a set. Everything else in its head is compared as a setting.
@@ -156,7 +173,7 @@ fn in_head(path: &str, old: &str, new: &str, found: &mut BTreeSet<String>) {
             .map(|tool| format!("{TOOLS}: {}", shown(tool))),
     );
     // Each new part has a name. Another name for an old one could be the name of something else.
-    let is_harmless = |place: &str, is_new: bool| {
+    let is_harmless = |place: &str, _: &[Step], is_new: bool| {
         HARMLESS_IN_A_HEAD.contains(&place) || (place == "/name" && is_new)
     };
     changed(path, &old, &new, is_harmless, found);
@@ -167,7 +184,7 @@ fn changed(
     path: &str,
     old: &Value,
     new: &Value,
-    is_harmless: impl Fn(&str, bool) -> bool,
+    is_harmless: impl Fn(&str, &[Step], bool) -> bool,
     found: &mut BTreeSet<String>,
 ) {
     let (mut before, mut after) = (BTreeMap::new(), BTreeMap::new());
@@ -178,7 +195,7 @@ fn changed(
         let (was, is) = (before.get(steps), after.get(steps));
         let place = place_of(steps);
         let is_plain = was.is_none_or(is_one) && is.is_none_or(is_one);
-        if was == is || (is_plain && is_harmless(&place, was.is_none())) {
+        if was == is || (is_plain && is_harmless(&place, steps, was.is_none())) {
             continue;
         }
         let is_private = steps

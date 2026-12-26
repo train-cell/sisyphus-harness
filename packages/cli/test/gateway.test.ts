@@ -160,6 +160,37 @@ describe("the doors", () => {
     expect(await open.stop()).toBe(0);
   });
 
+  it("a webhook makes its jobs due also when the offers of the store cannot be copied: a look at the line needs none of them", async () => {
+    // The place of the live blueprints is taken by a file, so nobody can write a copy there.
+    const place = join(shop.at.home, "blueprints-live");
+    rmSync(place, { recursive: true, force: true });
+    writeFileSync(place, "x");
+    onTestFinished(() => rmSync(place, { force: true }));
+    await turnOn("gateway.api", "off");
+    await turnOn("gateway.webhooks");
+    const made = await shop.cli([
+      ...["gateway", "hook", "offers", "--event", "offers_changed", "--new-secret"],
+    ]);
+    const open = await gateway();
+    const owner = shop.at.owner;
+    const calendar = new CronService({ call: owner.call.bind(owner), clock: new SystemClock() });
+    const does = parseBlueprint({ format: "cron_blueprint/1", kind: "remind", text: "Δες το" });
+    const trigger = { kind: "event", event: "offers_changed" } as const;
+    const wish = { name: "προτάσεις", trigger, timezone: "Europe/Athens", does };
+    const { job_id } = await calendar.save(calendar.propose(wish));
+    const isDue = async () =>
+      (await shop.at.system.call("cron.list", {})).items.some(
+        (job) => job.job_id === job_id && job.next_run_utc !== null,
+      );
+    expect(await isDue()).toBe(false);
+    const address = `${open.webhooks}offers`;
+    expect(await send(address, made.out.trim(), "evt-offers", { text: "Άλλαξε" })).toBe(200);
+    await expect.poll(isDue, { timeout: 10_000 }).toBe(true);
+    expect(open.said()).not.toContain("ERR_WEBHOOK_LOOK");
+    expect((await shop.cli(["gateway", "unhook", "offers"])).exit).toBe(0);
+    expect(await open.stop()).toBe(0);
+  });
+
   it("no mode of a real channel is there, and wrong words are told before anything listens", async () => {
     const env = { ...shop.env, APP_GATEWAY_MODE: "real" };
     expect((await shop.cli(["gateway"], { env })).err).toContain("ERR_GATEWAY_MODE");
