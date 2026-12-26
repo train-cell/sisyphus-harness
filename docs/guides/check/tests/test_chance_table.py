@@ -22,7 +22,7 @@ def at_least(trials: int, need: int, chance: float) -> float:
     )
 
 
-def test_the_chance_table_is_the_binomial_sum():
+def test_the_chance_table_is_the_binomial_sum() -> None:
     rows = ROW.findall(CLI.read_text(encoding="utf-8"))
     assert len(rows) == 6, rows
     for right, one, level1, level2 in rows:

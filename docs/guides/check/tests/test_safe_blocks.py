@@ -51,7 +51,7 @@ def reaches(block: Block) -> list[str]:
     ]
 
 
-def test_no_block_that_runs_reaches_the_keys_the_models_or_the_money_of_a_person():
+def test_no_block_that_runs_reaches_the_keys_the_models_or_the_money_of_a_person() -> None:
     blocks = [
         block
         for path in markdown_files(ROOT)
@@ -63,7 +63,7 @@ def test_no_block_that_runs_reaches_the_keys_the_models_or_the_money_of_a_person
 
 
 @pytest.mark.parametrize("command", NEVER_RUN)
-def test_such_a_command_is_seen_wherever_it_stands(command: str):
+def test_such_a_command_is_seen_wherever_it_stands(command: str) -> None:
     body = f"cd x && printf k | {BRAND['command']} {command} NAME"
     block = Block("docs/a.md", 3, "bash", body, "run")
 
@@ -72,13 +72,13 @@ def test_such_a_command_is_seen_wherever_it_stands(command: str):
 
 
 @pytest.mark.parametrize("command", OWNER_ONLY)
-def test_a_step_of_the_owner_is_seen_too(command: str):
+def test_a_step_of_the_owner_is_seen_too(command: str) -> None:
     block = Block("docs/a.md", 3, "bash", f"true && {command} --now", "run")
 
     assert reaches(block) == [f"docs/a.md:3: {command}: {OWNER_ONLY[command]}"]
 
 
-def test_the_page_about_the_seal_says_that_its_command_is_for_the_owner():
+def test_the_page_about_the_seal_says_that_its_command_is_for_the_owner() -> None:
     text = (ROOT / "docs/guides/RING0-REVIEW.md").read_text(encoding="utf-8")
     seals = [
         block

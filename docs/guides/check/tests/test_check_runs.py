@@ -4,6 +4,7 @@ import tomllib
 from dataclasses import replace
 from pathlib import Path
 
+import pytest
 from doc_check.brand import BRAND
 from doc_check.home import new_home, remove_home
 from doc_check.model import Block
@@ -14,15 +15,15 @@ NAME = BRAND["command"]
 PROGRAM = ["node", str(REPO / "packages/cli/src/bin.ts")]
 
 
-def make(body, kind="run", arg="", language="bash"):
+def make(body: str, kind: str = "run", arg: str = "", language: str = "bash") -> Block:
     return Block(path="docs/guide.md", line=1, language=language, body=body, kind=kind, arg=arg)
 
 
-def test_a_block_that_exits_with_zero_passes(tmp_path):
+def test_a_block_that_exits_with_zero_passes(tmp_path: Path) -> None:
     assert run_block(make("echo hello"), program=PROGRAM, cache=tmp_path) == []
 
 
-def test_the_block_runs_in_a_temporary_home_that_is_removed_afterwards(tmp_path):
+def test_the_block_runs_in_a_temporary_home_that_is_removed_afterwards(tmp_path: Path) -> None:
     result = run_script('echo "$HOME"', program=PROGRAM, cache=tmp_path)
 
     assert result.exit_code == 0
@@ -32,21 +33,21 @@ def test_the_block_runs_in_a_temporary_home_that_is_removed_afterwards(tmp_path)
     assert not result.home.exists()
 
 
-def test_a_block_that_exits_with_one_is_a_problem(tmp_path):
+def test_a_block_that_exits_with_one_is_a_problem(tmp_path: Path) -> None:
     problems = run_block(make("false"), program=PROGRAM, cache=tmp_path)
 
     assert len(problems) == 1
     assert "exit 1" in problems[0]
 
 
-def test_the_first_line_that_fails_ends_the_block(tmp_path):
+def test_the_first_line_that_fails_ends_the_block(tmp_path: Path) -> None:
     result = run_script("false\necho after", program=PROGRAM, cache=tmp_path)
 
     assert result.exit_code == 1
     assert "after" not in result.output
 
 
-def test_a_block_may_name_the_exit_code_it_expects(tmp_path):
+def test_a_block_may_name_the_exit_code_it_expects(tmp_path: Path) -> None:
     assert run_block(make("exit 3", arg="exit=3"), program=PROGRAM, cache=tmp_path) == []
 
     problems = run_block(make("exit 1", arg="exit=3"), program=PROGRAM, cache=tmp_path)
@@ -54,14 +55,14 @@ def test_a_block_may_name_the_exit_code_it_expects(tmp_path):
     assert "exit 1" in problems[0]
 
 
-def test_the_program_is_run_under_its_own_command_name(tmp_path):
+def test_the_program_is_run_under_its_own_command_name(tmp_path: Path) -> None:
     result = run_script(f"{NAME} --version", program=PROGRAM, cache=tmp_path)
 
     assert result.exit_code == 0
     assert result.output.startswith(f"{NAME} ")
 
 
-def test_the_command_name_works_at_every_place_of_a_line(tmp_path):
+def test_the_command_name_works_at_every_place_of_a_line(tmp_path: Path) -> None:
     """As in a shell: after `&&`, in a pipe, in `$(...)`, and in a script that the block starts."""
     lines = (
         f"cd tmp && {NAME} --version",
@@ -74,7 +75,9 @@ def test_the_command_name_works_at_every_place_of_a_line(tmp_path):
         assert result.output.startswith(f"{NAME} "), f"{line}: {result.output}"
 
 
-def test_no_variable_of_the_owner_reaches_the_block(tmp_path, monkeypatch):
+def test_no_variable_of_the_owner_reaches_the_block(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     monkeypatch.setenv("DOC_CHECK_TEST_SECRET", "value-that-must-not-leak")
 
     result = run_script('echo "[${DOC_CHECK_TEST_SECRET:-none}]"', program=PROGRAM, cache=tmp_path)
@@ -82,14 +85,14 @@ def test_no_variable_of_the_owner_reaches_the_block(tmp_path, monkeypatch):
     assert result.output.strip() == "[none]"
 
 
-def test_a_block_that_runs_too_long_is_stopped(tmp_path):
+def test_a_block_that_runs_too_long_is_stopped(tmp_path: Path) -> None:
     problems = run_block(make("sleep 30"), program=PROGRAM, cache=tmp_path, timeout=1.0)
 
     assert len(problems) == 1
     assert "timed out" in problems[0]
 
 
-def test_a_json_block_must_parse(tmp_path):
+def test_a_json_block_must_parse(tmp_path: Path) -> None:
     good = make('{"a": 1}', kind="parse", language="json")
     broken = make('{"a": ', kind="parse", language="json")
 
@@ -99,14 +102,14 @@ def test_a_json_block_must_parse(tmp_path):
     assert "JSON" in problems[0]
 
 
-def test_a_toml_block_must_parse(tmp_path):
+def test_a_toml_block_must_parse(tmp_path: Path) -> None:
     problems = run_block(make("name = ", kind="parse", language="toml"), PROGRAM, tmp_path)
 
     assert len(problems) == 1
     assert "TOML" in problems[0]
 
 
-def test_a_settings_block_is_checked_against_its_type(tmp_path):
+def test_a_settings_block_is_checked_against_its_type(tmp_path: Path) -> None:
     good = '{ "action": "deny", "reason": "Lock files are written by their own program." }'
 
     assert run_block(make(good, "schema", "HookDecision", "json"), PROGRAM, tmp_path) == []
@@ -114,14 +117,14 @@ def test_a_settings_block_is_checked_against_its_type(tmp_path):
     assert len(problems) == 1
 
 
-def test_a_schema_block_names_a_type_that_does_not_exist(tmp_path):
+def test_a_schema_block_names_a_type_that_does_not_exist(tmp_path: Path) -> None:
     problems = run_block(make("{}", "schema", "NoSuchType", "json"), PROGRAM, tmp_path)
 
     assert len(problems) == 1
     assert "NoSuchType" in problems[0]
 
 
-def test_python_and_typescript_blocks_run_as_their_language(tmp_path):
+def test_python_and_typescript_blocks_run_as_their_language(tmp_path: Path) -> None:
     assert run_block(make("print('ok')", language="py"), PROGRAM, tmp_path) == []
     assert run_block(make('console.log("ok");', language="ts"), PROGRAM, tmp_path) == []
     problems = run_block(make("raise SystemExit(4)", language="py"), PROGRAM, tmp_path)
@@ -129,13 +132,13 @@ def test_python_and_typescript_blocks_run_as_their_language(tmp_path):
     assert "exit 4" in problems[0]
 
 
-def test_json_lines_each_parse_as_one_value(tmp_path):
+def test_json_lines_each_parse_as_one_value(tmp_path: Path) -> None:
     text = '{"a": 1}\n{"b": 2}\n'
 
     assert run_block(make(text, kind="parse", language="json"), PROGRAM, tmp_path) == []
 
 
-def test_json_lines_with_a_broken_line_are_a_problem(tmp_path):
+def test_json_lines_with_a_broken_line_are_a_problem(tmp_path: Path) -> None:
     problems = run_block(
         make('{"a": 1}\n{"b": \n', kind="parse", language="json"), PROGRAM, tmp_path
     )
@@ -144,7 +147,9 @@ def test_json_lines_with_a_broken_line_are_a_problem(tmp_path):
     assert "JSON" in problems[0]
 
 
-def run_with(body, shown, shown_language="text", arg="exit=0"):
+def run_with(
+    body: str, shown: str | None, shown_language: str = "text", arg: str = "exit=0"
+) -> Block:
     return Block(
         path="docs/guide.md",
         line=1,
@@ -157,7 +162,7 @@ def run_with(body, shown, shown_language="text", arg="exit=0"):
     )
 
 
-def test_the_lines_shown_must_appear_in_the_output_in_order(tmp_path):
+def test_the_lines_shown_must_appear_in_the_output_in_order(tmp_path: Path) -> None:
     run = run_with("printf 'x\\na\\ny\\nb\\n'", "a\nb")
     assert run_block(run, program=PROGRAM, cache=tmp_path) == []
 
@@ -166,13 +171,13 @@ def test_the_lines_shown_must_appear_in_the_output_in_order(tmp_path):
     assert problems and "does not show the line" in problems[0]
 
 
-def test_a_shown_line_that_the_output_lacks_is_a_problem(tmp_path):
+def test_a_shown_line_that_the_output_lacks_is_a_problem(tmp_path: Path) -> None:
     problems = run_block(run_with("echo hello", "goodbye"), program=PROGRAM, cache=tmp_path)
 
     assert problems == ["the output does not show the line: goodbye"]
 
 
-def test_a_json_block_shown_must_be_a_part_of_the_json_output(tmp_path):
+def test_a_json_block_shown_must_be_a_part_of_the_json_output(tmp_path: Path) -> None:
     right = run_with(
         'printf \'{"a": 1, "b": {"c": 2, "d": 3}}\'',
         '{"a": 1, "b": {"c": 2}}',
@@ -185,7 +190,7 @@ def test_a_json_block_shown_must_be_a_part_of_the_json_output(tmp_path):
     assert problems and "does not show" in problems[0]
 
 
-def test_a_block_may_set_its_own_time_limit(tmp_path):
+def test_a_block_may_set_its_own_time_limit(tmp_path: Path) -> None:
     slow = run_with("sleep 3", None, arg="exit=0 timeout=1")
     assert run_block(slow, program=PROGRAM, cache=tmp_path) == ["timed out after 1 s"]
 
@@ -197,7 +202,7 @@ def shown(body: str, lines: str) -> Block:
     return replace(make(body), shows=lines)
 
 
-def test_dots_in_a_shown_line_stand_for_what_differs_from_run_to_run(tmp_path):
+def test_dots_in_a_shown_line_stand_for_what_differs_from_run_to_run(tmp_path: Path) -> None:
     body = "echo 'Run run-7f3a: done in 4.2 s'"
 
     assert run_block(shown(body, "Run …: done in … s"), PROGRAM, tmp_path) == []
@@ -205,26 +210,26 @@ def test_dots_in_a_shown_line_stand_for_what_differs_from_run_to_run(tmp_path):
     assert problems == ["the output does not show the line: Run …: failed in … s"]
 
 
-def test_a_shown_line_without_dots_has_to_be_the_whole_line(tmp_path):
+def test_a_shown_line_without_dots_has_to_be_the_whole_line(tmp_path: Path) -> None:
     problems = run_block(shown("echo 'done, or not (.*)'", "done"), PROGRAM, tmp_path)
 
     assert problems == ["the output does not show the line: done"]
 
 
-def test_a_line_of_dots_alone_leaves_lines_out(tmp_path):
+def test_a_line_of_dots_alone_leaves_lines_out(tmp_path: Path) -> None:
     body = "printf 'one\\ntwo\\nthree\\n'"
 
     assert run_block(shown(body, "one\n…\nthree"), PROGRAM, tmp_path) == []
     assert run_block(shown(body, "three\n…\none"), PROGRAM, tmp_path) != []
 
 
-def test_a_javascript_block_runs_as_a_module(tmp_path):
+def test_a_javascript_block_runs_as_a_module(tmp_path: Path) -> None:
     block = make("export const two = 2;\nprocess.exit(two);", language="js", arg="exit=2")
 
     assert run_block(block, PROGRAM, tmp_path) == []
 
 
-def test_the_home_has_the_folder_name_of_the_brand(tmp_path):
+def test_the_home_has_the_folder_name_of_the_brand(tmp_path: Path) -> None:
     """The name of the folder is in brand.toml alone, so a new name needs no change here."""
     brand = tomllib.loads((REPO / "brand.toml").read_text(encoding="utf-8"))
 
@@ -233,7 +238,7 @@ def test_the_home_has_the_folder_name_of_the_brand(tmp_path):
     assert result.output.strip() == str(result.home / brand["home_dir"])
 
 
-def test_a_block_may_run_in_the_checkout_with_a_home_of_its_own(tmp_path):
+def test_a_block_may_run_in_the_checkout_with_a_home_of_its_own(tmp_path: Path) -> None:
     """For a command that only reads the repository. The home stays a temporary one."""
     block = make('test -f brand.toml && test "$HOME" != "$PWD"', arg="at=checkout")
 
@@ -245,7 +250,7 @@ def test_a_block_may_run_in_the_checkout_with_a_home_of_its_own(tmp_path):
     assert run_block(script, PROGRAM, tmp_path) == []
 
 
-def test_a_home_has_a_short_path_so_that_the_program_can_open_its_socket():
+def test_a_home_has_a_short_path_so_that_the_program_can_open_its_socket() -> None:
     """A socket may have a path of 103 bytes, and the demo adds 40 to the folder for short files."""
     home = new_home()
     try:
@@ -255,7 +260,7 @@ def test_a_home_has_a_short_path_so_that_the_program_can_open_its_socket():
         remove_home(home)
 
 
-def test_a_word_that_the_marker_does_not_know_is_a_problem(tmp_path):
+def test_a_word_that_the_marker_does_not_know_is_a_problem(tmp_path: Path) -> None:
     problems = run_block(make("true", arg="at=home"), PROGRAM, tmp_path)
 
     assert problems == ["the marker knows exit=N, timeout=S and at=checkout, and not at=home"]

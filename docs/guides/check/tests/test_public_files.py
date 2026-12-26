@@ -23,13 +23,13 @@ def text(path: str) -> str:
     return (ROOT / path).read_text(encoding="utf-8")
 
 
-def test_r26_security_names_a_placeholder_for_the_owner_address():
+def test_r26_security_names_a_placeholder_for_the_owner_address() -> None:
     body = text("SECURITY.md")
     assert "OWNER_CONTACT" in body
     assert not re.search(r"[\w.+-]+@[\w-]+\.[\w.]+", body), "no address is made up"
 
 
-def test_r27_the_public_files_exist():
+def test_r27_the_public_files_exist() -> None:
     for name in [
         "CONTRIBUTING.md",
         "GOVERNANCE.md",
@@ -41,13 +41,13 @@ def test_r27_the_public_files_exist():
         assert (ROOT / name).exists(), name
 
 
-def test_r28_contributing_says_dco_and_no_agreement():
+def test_r28_contributing_says_dco_and_no_agreement() -> None:
     body = text("CONTRIBUTING.md")
     assert "Developer Certificate of Origin" in body
     assert "no contributor agreement" in body.lower() or "contributor\nagreement" in body.lower()
 
 
-def test_r29_the_deprecation_rule_is_in_changelog_and_contributing():
+def test_r29_the_deprecation_rule_is_in_changelog_and_contributing() -> None:
     for name in ["CHANGELOG.md", "CONTRIBUTING.md"]:
         body = text(name)
         assert "## Deprecations" in body, name
@@ -55,7 +55,7 @@ def test_r29_the_deprecation_rule_is_in_changelog_and_contributing():
         assert "public contracts" in body, name
 
 
-def test_r30_fine_tuning_boundary_is_in_evolve_with_the_plan_link():
+def test_r30_fine_tuning_boundary_is_in_evolve_with_the_plan_link() -> None:
     body = text("docs/guides/EVOLVE.md")
     section = body.split("## Fine-tuning", 1)[1]
     assert "stays outside autonomous execution" in section
@@ -63,7 +63,7 @@ def test_r30_fine_tuning_boundary_is_in_evolve_with_the_plan_link():
     assert "../PLAN.md" in section and "H10" in section
 
 
-def test_r31_the_guides_list_the_requirements_apart():
+def test_r31_the_guides_list_the_requirements_apart() -> None:
     body = text("docs/guides/CONTRIBUTE.md")
     table = body.split("## Who needs what", 1)[1].split("## ", 1)[0]
     for who in [
@@ -75,25 +75,25 @@ def test_r31_the_guides_list_the_requirements_apart():
         assert who in table, who
 
 
-def test_r32_the_support_matrix_names_tested_ci_untested_and_optional():
+def test_r32_the_support_matrix_names_tested_ci_untested_and_optional() -> None:
     body = text("docs/guides/CONTRIBUTE.md")
     matrix = body.split("## Support matrix", 1)[1].split("## ", 1)[0]
     assert "Tested" in matrix and "CI" in matrix and "untested" in matrix and "Optional" in matrix
 
 
-def test_r33_the_governance_roles_are_public():
+def test_r33_the_governance_roles_are_public() -> None:
     body = text("GOVERNANCE.md")
     assert "| Owner" in body and "| Maintainer" in body
 
 
-def test_r35_the_data_place_and_the_overlay_are_named():
+def test_r35_the_data_place_and_the_overlay_are_named() -> None:
     section = text("docs/guides/USE.md").split("## 8. Where things are", 1)[1].split("\n## ", 1)[0]
     assert "APP_HOME" in section
     assert "overlay branch" in section
     assert "only when you start it" in section and "automatic scan" in section
 
 
-def test_r36_the_first_contribution_has_its_five_steps():
+def test_r36_the_first_contribution_has_its_five_steps() -> None:
     section = (
         text("docs/guides/CONTRIBUTE.md").split("## First contribution", 1)[1].split("## ", 1)[0]
     )
@@ -102,53 +102,53 @@ def test_r36_the_first_contribution_has_its_five_steps():
     assert "demo --offline" in section and "doctor" in section
 
 
-def test_r39_the_problem_template_has_a_cleaned_diagnostics_field():
+def test_r39_the_problem_template_has_a_cleaned_diagnostics_field() -> None:
     body = text(".github/ISSUE_TEMPLATE/problem.yml")
     assert "id: diagnostics" in body
     assert "cleaned" in body
 
 
-def test_r40_sharing_asks_for_evidence_and_ci_repeats_the_tests():
+def test_r40_sharing_asks_for_evidence_and_ci_repeats_the_tests() -> None:
     section = text("docs/guides/PLUGINS.md").split("## Sharing a plugin", 1)[1]
     assert "evidence" in section and "CI repeats the tests" in section
     assert "never trusted" in section
     assert "scripts/check.sh --full" in text(".github/workflows/ci.yml")
 
 
-def test_r41_the_plugin_guide_has_contract_rights_sandbox_and_the_conformance_kit():
+def test_r41_the_plugin_guide_has_contract_rights_sandbox_and_the_conformance_kit() -> None:
     body = text("docs/guides/PLUGINS.md")
     assert "## Rights" in body and "## Begin with a template" in body
     assert "sandbox" in body
     assert "conformance kit" in body
 
 
-def test_r70_the_use_guide_has_install_first_task_first_screen_and_undo():
+def test_r70_the_use_guide_has_install_first_task_first_screen_and_undo() -> None:
     headings = " ".join(re.findall(r"^## .*$", text("docs/guides/USE.md"), re.MULTILINE)).lower()
     for word in ["install", "base", "extras", "first task", "first screen", "undo"]:
         assert word in headings, word
 
 
-def test_r74_the_terminal_rules_are_in_the_cli_guide():
+def test_r74_the_terminal_rules_are_in_the_cli_guide() -> None:
     body = text("docs/guides/CLI.md")
     for rule in ["NO_COLOR", "--json", "--jsonl", "--plain", "standard error", "`CI`"]:
         assert rule in body, rule
 
 
-def test_r80_the_release_channels_and_the_owner_signing_are_named():
+def test_r80_the_release_channels_and_the_owner_signing_are_named() -> None:
     body = text("docs/guides/CONTRIBUTE.md")
     section = body.split("## Releases", 1)[1]
     assert "`stable`" in section and "`preview`" in section
     assert "owner" in section
 
 
-def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_not_built():
+def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_not_built() -> None:
     body = text("docs/guides/WEB.md")
     assert "No tunnel is used by the harness" in body
     assert "A phone is not served on the local address" in body
     assert "WhatsApp is the only way planned" in body and "it is not built yet" in body
 
 
-def test_r84_contribute_has_its_build_test_and_checks_sections():
+def test_r84_contribute_has_its_build_test_and_checks_sections() -> None:
     headings = " ".join(
         re.findall(r"^## .*$", text("docs/guides/CONTRIBUTE.md"), re.MULTILINE)
     ).lower()
@@ -156,7 +156,7 @@ def test_r84_contribute_has_its_build_test_and_checks_sections():
         assert word in headings, word
 
 
-def test_r85_web_has_the_start_the_api_table_and_the_commands():
+def test_r85_web_has_the_start_the_api_table_and_the_commands() -> None:
     body = text("docs/guides/WEB.md")
     assert f"{BRAND['command']} web" in body
     assert "API" in body
@@ -166,14 +166,14 @@ def section(path: str, heading: str) -> str:
     return text(path).split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
 
 
-def test_r27_the_readme_leads_to_every_public_file():
+def test_r27_the_readme_leads_to_every_public_file() -> None:
     for name in ["CONTRIBUTING", "GOVERNANCE", "SECURITY", "CODE_OF_CONDUCT", "CHANGELOG"]:
         for readme in ["README.md", "README.el.md"]:
             assert f"]({name}.md)" in text(readme), (readme, name)
     assert "](ARCHITECTURE.md)" in text("README.md")
 
 
-def test_r34_the_base_and_the_extras_are_named_apart():
+def test_r34_the_base_and_the_extras_are_named_apart() -> None:
     base = re.sub(r"\s+", " ", section("docs/guides/USE.md", "1. Install the base"))
     for word in ["the terminal", "the page in the browser", "the kernel", "the demo"]:
         assert word in base, word
@@ -215,14 +215,14 @@ GREEK_GUIDE = {
 
 
 @pytest.mark.parametrize("row", GREEK_GUIDE)
-def test_the_greek_guide_covers_what_its_rows_name(row: str):
+def test_the_greek_guide_covers_what_its_rows_name(row: str) -> None:
     for heading, words in GREEK_GUIDE[row].items():
         found = re.sub(r"\s+", " ", section("docs/guides/GREEK.md", heading.format(**BRAND)))
         for word in words:
             assert word.format(**BRAND) in found, (heading, word)
 
 
-def test_r51_each_message_in_the_table_of_problems_is_one_of_the_program():
+def test_r51_each_message_in_the_table_of_problems_is_one_of_the_program() -> None:
     table = section("docs/guides/GREEK.md", "Συχνά προβλήματα")
     messages = re.findall(r"^\| `([^`]+)`", table, re.MULTILINE)
     code = "\n".join(
@@ -238,7 +238,7 @@ def test_r51_each_message_in_the_table_of_problems_is_one_of_the_program():
     assert missing == []
 
 
-def test_r44_only_the_named_pages_would_lose_a_link_with_the_papers_of_the_build():
+def test_r44_only_the_named_pages_would_lose_a_link_with_the_papers_of_the_build() -> None:
     papers = ("docs/HANDOFF.md", "docs/trace", "docs/MORNING-REPORT.md")
     named = section("docs/guides/CONTRIBUTE.md", "The papers of the build")
     lose = set()
@@ -284,14 +284,14 @@ MISSING = {
 
 
 @pytest.mark.parametrize(("path", "mark"), MISSING, ids=lambda value: value)
-def test_r76_what_nobody_has_built_yet_is_named_as_missing(path: str, mark: str):
+def test_r76_what_nobody_has_built_yet_is_named_as_missing(path: str, mark: str) -> None:
     after = re.sub(r"\s+", " ", text(path).split(mark, 1)[1].split("\n## ", 1)[0])
 
     for thing in MISSING[(path, mark)]:
         assert thing in after, thing
 
 
-def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one():
+def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one() -> None:
     english = section("docs/guides/USE.md", "8. Where things are")
     assert "keychain of macOS" in english and "Secret Service of Linux" in english
     assert "An encrypted file can take that place" in english
@@ -300,7 +300,7 @@ def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one():
     assert "Keychain" in greek and "Μην γράψεις ποτέ κλειδί μέσα σε αρχείο" in greek
 
 
-def test_r86_the_tasks_to_copy_from_are_there_and_the_steps_name_their_tests():
+def test_r86_the_tasks_to_copy_from_are_there_and_the_steps_name_their_tests() -> None:
     steps = section("docs/guides/TASKS.md", "Add a task")
     assert "self-test --root . --task" in steps and "mutants --root . --task" in steps
     copy = steps.split("Four tasks to copy from:", 1)[1].split("\n\n", 1)[0]

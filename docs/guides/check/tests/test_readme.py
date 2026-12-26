@@ -54,14 +54,14 @@ def numbers(name: str) -> list[str]:
     return sorted(set(re.findall(r"\d+(?:[.,]\d+)*", body)))
 
 
-def test_both_have_the_same_sections_in_the_same_order():
+def test_both_have_the_same_sections_in_the_same_order() -> None:
     found = [re.findall(r"^## (.+)$", text(name), re.MULTILINE) for name in (ENGLISH, GREEK)]
 
     assert found[0] == [english for english, _ in SECTIONS]
     assert found[1] == [greek for _, greek in SECTIONS]
 
 
-def test_both_show_the_same_commands_and_the_same_output():
+def test_both_show_the_same_commands_and_the_same_output() -> None:
     shown = [
         [(b.language, b.kind, b.arg, b.body, b.shows) for b in find_blocks(name, text(name))[0]]
         for name in (ENGLISH, GREEK)
@@ -71,7 +71,7 @@ def test_both_show_the_same_commands_and_the_same_output():
     assert shown[0] == shown[1]
 
 
-def test_both_lead_to_the_same_pages():
+def test_both_lead_to_the_same_pages() -> None:
     pages = [
         {
             target.replace(".el.md", ".md").split("#")[0]
@@ -85,12 +85,12 @@ def test_both_lead_to_the_same_pages():
     assert pages[0] == pages[1]
 
 
-def test_both_have_the_same_numbers():
+def test_both_have_the_same_numbers() -> None:
     assert numbers(ENGLISH) == numbers(GREEK)
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])
-def test_the_first_words_say_in_five_sentences_what_it_is_and_for_whom(name: str):
+def test_the_first_words_say_in_five_sentences_what_it_is_and_for_whom(name: str) -> None:
     first = text(name).split("\n# ", 1)[1].split("\n\n", 2)[1]
     sentences = re.findall(r"[^.]+\.(?=\s|\*|$)", first)
 
@@ -124,7 +124,7 @@ SAID = [
 
 
 @pytest.mark.parametrize(("row", "english", "greek"), SAID)
-def test_both_say_what_the_plan_asks(row: str, english: str, greek: str):
+def test_both_say_what_the_plan_asks(row: str, english: str, greek: str) -> None:
     assert english in words(ENGLISH), row
     assert greek in words(GREEK), row
 
@@ -144,13 +144,13 @@ OFF = {
 
 
 @pytest.mark.parametrize("thing", OFF)
-def test_both_name_what_is_off_in_a_new_home(thing: str):
+def test_both_name_what_is_off_in_a_new_home(thing: str) -> None:
     english, greek = OFF[thing]
     assert english in words(ENGLISH)
     assert greek in words(GREEK)
 
 
-def test_the_program_itself_shows_the_switches_of_these_things_as_off():
+def test_the_program_itself_shows_the_switches_of_these_things_as_off() -> None:
     guide = "docs/guides/CLI.md"
     shown = [
         block.shows
@@ -160,11 +160,11 @@ def test_the_program_itself_shows_the_switches_of_these_things_as_off():
 
     assert len(shown) == 1
     for flag in ("evolve.propose", "evolve.radar", "gateway.api", "gateway.webhooks"):
-        assert f"off  {flag} " in shown[0], flag
+        assert f"off  {flag} " in (shown[0] or ""), flag
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])
-def test_no_text_promises_a_gain_or_compares_with_another_product(name: str):
+def test_no_text_promises_a_gain_or_compares_with_another_product(name: str) -> None:
     body = words(name)
 
     assert "%" not in body, "the percentages of the plan are wishes, and no result"
@@ -172,7 +172,7 @@ def test_no_text_promises_a_gain_or_compares_with_another_product(name: str):
     assert re.findall(better, body) == []
 
 
-def test_other_products_are_only_references_and_never_a_part_of_our_name():
+def test_other_products_are_only_references_and_never_a_part_of_our_name() -> None:
     others = ("claude", "anthropic", "openai", "codex", "gemini", "ollama", "cursor")
     brand = tomllib.loads(text("brand.toml"))
 
@@ -181,7 +181,7 @@ def test_other_products_are_only_references_and_never_a_part_of_our_name():
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])
-def test_each_result_leads_to_the_file_that_holds_it(name: str):
+def test_each_result_leads_to_the_file_that_holds_it(name: str) -> None:
     heading = SECTIONS[6][name == GREEK]
     table = text(name).split(f"\n## {heading}\n", 1)[1].strip().split("\n\n")[0]
     rows = table.splitlines()[2:]
@@ -195,14 +195,14 @@ def test_each_result_leads_to_the_file_that_holds_it(name: str):
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])
-def test_the_licence_is_named_with_its_file(name: str):
+def test_the_licence_is_named_with_its_file(name: str) -> None:
     assert "[MIT license](LICENSE)" in text(name) or "[άδεια MIT](LICENSE)" in text(name)
     licence = text("LICENSE")
     assert "MIT License" in licence and "The project contributors" in licence
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])
-def test_the_only_picture_is_our_banner_and_the_diagrams_are_text(name: str):
+def test_the_only_picture_is_our_banner_and_the_diagrams_are_text(name: str) -> None:
     pictures = re.findall(r'src="([^"]+)"|!\[[^\]]*\]\(([^)]+)\)', text(name))
     ours = [one or two for one, two in pictures if "img.shields.io" not in (one or two)]
 

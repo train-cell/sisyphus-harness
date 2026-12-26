@@ -48,7 +48,7 @@ def headings(path: Path) -> list[str]:
     return [h.strip() for h in HEADING.findall(path.read_text(encoding="utf-8"))]
 
 
-def test_the_greek_guide_has_the_sections_of_use_in_the_same_order():
+def test_the_greek_guide_has_the_sections_of_use_in_the_same_order() -> None:
     english = [h for h in headings(ENGLISH)]
     assert [h for h, _ in SECTIONS] == [h for h in english if h in dict(SECTIONS)]
     greek = headings(GREEK)
@@ -56,19 +56,19 @@ def test_the_greek_guide_has_the_sections_of_use_in_the_same_order():
     assert positions == sorted(positions), "the Greek sections are not in the order of USE.md"
 
 
-def test_each_english_section_of_use_has_its_greek_section():
+def test_each_english_section_of_use_has_its_greek_section() -> None:
     greek = headings(GREEK)
     missing = [g for _, g in SECTIONS if g not in greek]
     assert missing == []
 
 
-def test_the_added_sections_are_in_the_greek_guide():
+def test_the_added_sections_are_in_the_greek_guide() -> None:
     greek = headings(GREEK)
     missing = [h for h in ADDED if h not in greek]
     assert missing == []
 
 
-def test_the_greek_guide_has_no_word_people_do_not_understand():
+def test_the_greek_guide_has_no_word_people_do_not_understand() -> None:
     text = GREEK.read_text(encoding="utf-8")
     found = [word for word in FORBIDDEN if word in text]
     assert found == [], f"the Greek guide still has: {found}"

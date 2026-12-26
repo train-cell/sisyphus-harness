@@ -19,7 +19,7 @@ ROW_IDS = {
 }  # fmt: skip
 
 
-def test_the_words_have_a_title_and_sends_for_every_row_and_an_off_where_it_can_be_off():
+def test_the_words_have_a_title_and_sends_for_every_row_and_an_off_where_it_can_be_off() -> None:
     words = words_of(WORDS.read_text(encoding="utf-8"))
     can_be_off = {row["id"]: row["canBeOff"] for row in rows_of(ROOT, CACHE)}
 
@@ -31,20 +31,20 @@ def test_the_words_have_a_title_and_sends_for_every_row_and_an_off_where_it_can_
             assert row["off"], row_id
 
 
-def test_the_table_has_the_rows_of_the_words_and_no_others():
+def test_the_table_has_the_rows_of_the_words_and_no_others() -> None:
     rows = rows_of(ROOT, CACHE)
 
     assert {row["id"] for row in rows} == ROW_IDS
 
 
-def test_the_page_says_what_the_table_and_the_words_say():
+def test_the_page_says_what_the_table_and_the_words_say() -> None:
     rows = rows_of(ROOT, CACHE)
     words = words_of(WORDS.read_text(encoding="utf-8"))
 
     assert PAGE.read_text(encoding="utf-8") == render(rows, words)
 
 
-def test_the_page_names_every_file_of_every_row():
+def test_the_page_names_every_file_of_every_row() -> None:
     rows = rows_of(ROOT, CACHE)
     text = PAGE.read_text(encoding="utf-8")
 

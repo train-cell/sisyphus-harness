@@ -50,26 +50,26 @@ def policy_numbers() -> set[float]:
     return {float(value) for value in values}
 
 
-def test_the_english_guide_has_no_number_that_the_policy_does_not_have():
+def test_the_english_guide_has_no_number_that_the_policy_does_not_have() -> None:
     found = numbers_of(ENGLISH.read_text(encoding="utf-8"))
 
     assert found - policy_numbers() - LEVELS == set()
 
 
-def test_the_english_guide_has_every_number_of_the_policy():
+def test_the_english_guide_has_every_number_of_the_policy() -> None:
     found = numbers_of(ENGLISH.read_text(encoding="utf-8"))
 
     assert policy_numbers() - found == set()
 
 
-def test_the_greek_guide_has_the_same_numbers_as_the_english_one():
+def test_the_greek_guide_has_the_same_numbers_as_the_english_one() -> None:
     english = numbers_of(ENGLISH.read_text(encoding="utf-8"))
     greek = numbers_of(GREEK.read_text(encoding="utf-8"))
 
     assert greek == english
 
 
-def test_every_command_line_of_the_ability_guides_is_in_the_real_help():
+def test_every_command_line_of_the_ability_guides_is_in_the_real_help() -> None:
     """A characterization test: the runner's command check, over the two guides, on the real CLI."""
     program = ["node", str(ROOT / "packages" / "cli" / "src" / "bin.ts")]
     home = new_home(ROOT / ".cache" / "check")
@@ -110,7 +110,7 @@ def help_of(*command: str) -> str:
     return " ".join(done.output.split())
 
 
-def test_the_levels_say_what_each_one_may_change_and_what_no_level_replaces():
+def test_the_levels_say_what_each_one_may_change_and_what_no_level_replaces() -> None:
     """A ring stands in the row of the level that the policy asks of its authors."""
     policy = json.loads((ROOT / "policy" / "promotion.json").read_text(encoding="utf-8"))
     needed = {ring: str(rules["author_level"]) for ring, rules in policy["rings"].items()}
@@ -129,7 +129,7 @@ def test_the_levels_say_what_each_one_may_change_and_what_no_level_replaces():
     assert greek in words_of(GREEK)
 
 
-def test_the_guides_say_why_a_small_model_may_not_change_the_program():
+def test_the_guides_say_why_a_small_model_may_not_change_the_program() -> None:
     for path, heading, ends in (
         (
             ENGLISH,
@@ -147,7 +147,7 @@ def test_the_guides_say_why_a_small_model_may_not_change_the_program():
         assert ends in section, path.name
 
 
-def test_the_brake_and_the_way_back_are_told_whole():
+def test_the_brake_and_the_way_back_are_told_whole() -> None:
     """Two ways lead out of the brake: a new measurement, and the word of the owner."""
     row = json.loads(POLICY.read_text(encoding="utf-8"))["in_a_row"]
     one, everybody = IN_WORDS[row["model"]], IN_WORDS[row["all"]]
@@ -172,7 +172,7 @@ def test_the_brake_and_the_way_back_are_told_whole():
     assert "Βλέπεις πρώτα τι θα αλλάξει, και το πρόγραμμα ρωτά πριν το κάνει" in greek
 
 
-def test_the_promises_about_a_measurement_are_those_of_the_program():
+def test_the_promises_about_a_measurement_are_those_of_the_program() -> None:
     """The words stand in the help of the program too, so a guide cannot promise more than it."""
     english = words_of(ENGLISH)
     promised = {

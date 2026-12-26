@@ -97,7 +97,7 @@ def texts_left_behind(brand: dict[str, str]) -> list[str]:
     return found
 
 
-def test_the_renamed_brand_is_in_all_three_constants(tmp_path):
+def test_the_renamed_brand_is_in_all_three_constants(tmp_path: Path) -> None:
     outputs = codegen.brand_outputs(renamed_root(tmp_path))
 
     assert set(outputs) == {path for path, why in KNOWN.items() if why == "made from brand.toml"}
@@ -107,11 +107,11 @@ def test_the_renamed_brand_is_in_all_three_constants(tmp_path):
         assert old_names().findall(text) == [], path
 
 
-def test_the_check_of_the_guides_reads_the_renamed_command(tmp_path):
+def test_the_check_of_the_guides_reads_the_renamed_command(tmp_path: Path) -> None:
     assert brand_of(renamed_root(tmp_path)) == RENAMED
 
 
-def test_no_code_has_the_name_by_hand():
+def test_no_code_has_the_name_by_hand() -> None:
     files = subprocess.run(
         ["git", "-C", str(REPO), "ls-files", "--cached", "--others", "--exclude-standard"],
         capture_output=True,
@@ -131,6 +131,6 @@ def test_no_code_has_the_name_by_hand():
     assert named == set(KNOWN)
 
 
-def test_the_texts_have_the_name_of_today_and_a_rename_that_forgets_them_is_seen():
+def test_the_texts_have_the_name_of_today_and_a_rename_that_forgets_them_is_seen() -> None:
     assert texts_left_behind(BRAND) == []
     assert {path.split(":")[0] for path in texts_left_behind(RENAMED)} == set(TITLES)

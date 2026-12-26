@@ -52,11 +52,11 @@ def build_words(name: str, text: str) -> list[str]:
 
 
 @pytest.mark.parametrize("path", for_people(), ids=lambda path: path.name)
-def test_a_text_for_people_names_no_part_of_the_build(path: Path):
+def test_a_text_for_people_names_no_part_of_the_build(path: Path) -> None:
     assert build_words(path.name, path.read_text(encoding="utf-8")) == []
 
 
-def test_a_word_of_the_build_is_seen_and_code_is_left_alone():
+def test_a_word_of_the_build_is_seen_and_code_is_left_alone() -> None:
     text = "Built in M1.9 (D45).\n\n`M1.9` and [why](../DECISIONS.md#D45)\n\nNot on this branch.\n"
 
     found = build_words("X.md", text)
@@ -68,7 +68,7 @@ def test_a_word_of_the_build_is_seen_and_code_is_left_alone():
     ]
 
 
-def test_every_exception_is_still_needed():
+def test_every_exception_is_still_needed() -> None:
     left = [
         f"{name}: {word}"
         for name, word in ALLOWED

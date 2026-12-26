@@ -95,7 +95,7 @@ def cli_guide_codes() -> set[int]:
     return {int(code) for code in found}
 
 
-def test_every_command_of_the_h12_table_is_a_command_of_the_program():
+def test_every_command_of_the_h12_table_is_a_command_of_the_program() -> None:
     table = h12_commands()
     assert len(table) == 16, table
     commands = set(program_commands(program_help()))
@@ -103,7 +103,7 @@ def test_every_command_of_the_h12_table_is_a_command_of_the_program():
     assert missing == []
 
 
-def test_every_command_of_the_program_is_named_in_the_cli_guide():
+def test_every_command_of_the_program_is_named_in_the_cli_guide() -> None:
     guide = CLI_GUIDE.read_text(encoding="utf-8")
     listed = program_commands(program_help())
     assert len(listed) > 80, listed
@@ -115,7 +115,7 @@ def test_every_command_of_the_program_is_named_in_the_cli_guide():
     assert missing == []
 
 
-def test_the_exit_codes_of_h12_are_the_codes_of_the_program_its_help_and_the_guide():
+def test_the_exit_codes_of_h12_are_the_codes_of_the_program_its_help_and_the_guide() -> None:
     published = h12_exit_codes()
     assert published == {0, 1, 2, 3, 4, 5, 6, 7, 130}
     assert exit_ts_codes() == published

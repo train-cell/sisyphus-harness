@@ -112,10 +112,10 @@ def _schema_problems(block: Block) -> list[str]:
         sys.path.insert(0, str(PYTHON_PACKAGES))
     from harness_protocol.validate import validate
 
-    error = validate(block.arg, value)
-    if error is None:
+    problem = validate(block.arg, value)
+    if problem is None:
         return []
-    return [f"not valid as {block.arg}: {error}"]
+    return [f"not valid as {block.arg}: {problem}"]
 
 
 def _with_file(name: str, body: str, interpreter: str) -> Callable[[Path], list[str]]:

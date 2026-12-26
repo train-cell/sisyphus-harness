@@ -48,6 +48,7 @@ EVERY = {RUST, SCRIPT, PYTHON}
 NETWORK_PROBE = [sys.executable, "-I", str(Path(__file__).with_name("network_probe.py"))]
 # Where a change can do harm. The first match counts; an unknown place can break everything.
 PLACES: tuple[tuple[str, set[str]], ...] = (
+    ("docs/guides/check/", {PYTHON}),
     ("docs/", set()),
     ("crates/", {RUST}),
     ("apps/desktop/", {RUST, SCRIPT}),

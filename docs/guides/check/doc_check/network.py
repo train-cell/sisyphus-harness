@@ -16,6 +16,7 @@ import json
 import re
 import sys
 from pathlib import Path
+from typing import Any
 
 from doc_check.home import execute, new_home, remove_home
 
@@ -52,7 +53,7 @@ def _strings(text: str) -> dict[str, str]:
     return {key: value for key, value in re.findall(rf"(\w+):\s*{STRING}", text)}
 
 
-def words_of(text: str) -> dict:
+def words_of(text: str) -> dict[str, Any]:
     """The English words of the network part of the privacy page: its own words and its rows."""
     network = _section(text, "network")
     rows = _section(network, "rows")
@@ -73,7 +74,7 @@ def words_of(text: str) -> dict:
     }
 
 
-def rows_of(root: Path, cache: Path) -> list[dict]:
+def rows_of(root: Path, cache: Path) -> list[dict[str, Any]]:
     """The rows of the table, as node reads them in a temporary home that is removed after."""
     home = new_home(cache)
     try:
@@ -82,10 +83,11 @@ def rows_of(root: Path, cache: Path) -> list[dict]:
         remove_home(home)
     if result.timed_out or result.exit_code != 0:
         raise RuntimeError(f"the table of the network does not read: {result.output[-400:]}")
-    return json.loads(result.output)
+    rows: list[dict[str, Any]] = json.loads(result.output)
+    return rows
 
 
-def render(rows: list[dict], words: dict) -> str:
+def render(rows: list[dict[str, Any]], words: dict[str, Any]) -> str:
     """The page as text, from the rows and the English words."""
     about = words["about"]
     lines = [

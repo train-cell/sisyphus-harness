@@ -19,6 +19,7 @@ from __future__ import annotations
 import re
 import tomllib
 from pathlib import Path
+from typing import Any
 
 ROOT = Path(__file__).resolve().parents[4]
 GUIDES = ROOT / "docs" / "guides"
@@ -133,15 +134,16 @@ def guide_files() -> list[Path]:
     return sorted(GUIDES.glob("*.md"))
 
 
-def entries() -> list[dict]:
-    return tomllib.loads(LIST.read_text(encoding="utf-8")).get("entry", [])
+def entries() -> list[dict[str, Any]]:
+    found: list[dict[str, Any]] = tomllib.loads(LIST.read_text("utf-8")).get("entry", [])
+    return found
 
 
 def covered() -> set[tuple[str, str, str]]:
     return {(e["guide"], e["heading"], n) for e in entries() for n in e.get("numbers", [])}
 
 
-def test_every_number_has_a_source_or_a_listed_way_it_was_made():
+def test_every_number_has_a_source_or_a_listed_way_it_was_made() -> None:
     have = covered()
     unlisted = []
     for path in guide_files():
@@ -151,7 +153,7 @@ def test_every_number_has_a_source_or_a_listed_way_it_was_made():
     assert unlisted == [], "\n".join(unlisted[:80]) + f"\n({len(unlisted)} numbers in all)"
 
 
-def test_each_entry_names_a_real_heading_and_says_how_the_number_was_made():
+def test_each_entry_names_a_real_heading_and_says_how_the_number_was_made() -> None:
     problems = []
     for e in entries():
         path = GUIDES / e["guide"]
@@ -177,7 +179,7 @@ def test_each_entry_names_a_real_heading_and_says_how_the_number_was_made():
     assert problems == [], "\n".join(problems)
 
 
-def test_an_entry_is_used_by_a_number():
+def test_an_entry_is_used_by_a_number() -> None:
     used = set()
     for path in guide_files():
         for _, number, heading, _ in numbers_without_source(path):
@@ -188,14 +190,14 @@ def test_an_entry_is_used_by_a_number():
     )
 
 
-def test_a_link_to_a_file_of_the_repository_is_a_source():
+def test_a_link_to_a_file_of_the_repository_is_a_source() -> None:
     document = GUIDES / "CLI.md"
     assert has_source("The limit is 5 in [the policy](../../policy/ability.json).", document)
     assert has_source("The limit is 5 in `policy/ability.json`.", document)
     assert not has_source("The limit is 5, as the owner chose.", document)
 
 
-def test_a_number_in_a_long_list_item_has_its_reason(tmp_path):
+def test_a_number_in_a_long_list_item_has_its_reason(tmp_path: Path) -> None:
     probe = tmp_path / "probe.md"
     probe.write_text(
         "# Head\n\n- **Port 7420.** The page listens on this port for the local browser.\n",
@@ -204,7 +206,7 @@ def test_a_number_in_a_long_list_item_has_its_reason(tmp_path):
     assert numbers_without_source(probe) == []
 
 
-def test_a_bare_number_in_prose_needs_its_entry(tmp_path):
+def test_a_bare_number_in_prose_needs_its_entry(tmp_path: Path) -> None:
     probe = tmp_path / "probe.md"
     probe.write_text("# Head\n\nThe page keeps 30 days of runs.\n", encoding="utf-8")
     assert [(number, heading) for _, number, heading, _ in numbers_without_source(probe)] == [

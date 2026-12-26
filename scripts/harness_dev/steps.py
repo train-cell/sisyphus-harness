@@ -11,6 +11,7 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import threading
 import time
 from collections.abc import Callable, Iterable
@@ -29,7 +30,9 @@ RUST, SCRIPT, PYTHON = "rust", "typescript", "python"
 TEST_FILES = {
     RUST: re.compile(r"crates/[^/]+/tests/[^/]+\.rs"),
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
-    PYTHON: re.compile(r"(?:python|scripts)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"),
+    PYTHON: re.compile(
+        r"(?:python|scripts|docs/guides/check)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"
+    ),
 }
 
 
@@ -38,6 +41,7 @@ TEST_FILES = {
 PYTHON_FILE_LIMIT_S = 3600
 # How long each of them took last time. Only their order hangs on it.
 PYTHON_TIMES = "python-times.json"
+GUIDES_CHECK = Path("docs/guides/check/run.py")
 # The program, the path of its main source file and the folder of its package.
 RustProgram = tuple[Path, str, Path]
 
@@ -183,7 +187,7 @@ def step_lint_python(context: Context) -> Outcome:
 
 
 def step_types_python(context: Context) -> Outcome:
-    return command(context, "types-python", tool("mypy", "python", "scripts"))
+    return command(context, "types-python", tool("mypy", "python", "scripts", "docs/guides/check"))
 
 
 def step_types_typescript(context: Context) -> Outcome:
@@ -510,6 +514,15 @@ def step_demo(context: Context) -> Outcome:
     return command(context, "demo", ["bash", str(script), "--blocked-network"])
 
 
+def step_docs(context: Context) -> Outcome:
+    """Runs the commands of the guides and of the README, and follows their links. No command of a
+    guide needs a network, so on a Mac none is there; elsewhere nothing closes it for a command."""
+    guides = tool("python", str(GUIDES_CHECK), "--root", ".")
+    is_closed = os.environ.get("HARNESS_NO_NETWORK") == "1"
+    wall = [] if is_closed or sys.platform != "darwin" else ["bash", "scripts/no-network.sh"]
+    return command(context, "docs", [*wall, *guides])
+
+
 def arrives_with(chunk: str, path: str, what: str) -> Callable[[Context], str | None]:
     """A part that a later chunk brings. Once that chunk is done, a missing part is a failure."""
 
@@ -577,5 +590,12 @@ STEPS = (
         needs=("build-rust",),
         full_only=True,
         applies=arrives_with("M0.3", "scripts/demo.sh", "demo"),
+    ),
+    Step(
+        "docs",
+        step_docs,
+        needs=("build-rust",),
+        full_only=True,
+        applies=arrives_with("M8.3", str(GUIDES_CHECK), "check of the guides"),
     ),
 )

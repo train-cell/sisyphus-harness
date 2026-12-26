@@ -41,7 +41,7 @@ def row(seconds: str) -> str:
     return found.group(1).strip()
 
 
-def test_the_table_has_the_time_of_every_attempt_with_the_second_that_judges_it():
+def test_the_table_has_the_time_of_every_attempt_with_the_second_that_judges_it() -> None:
     assert "about a second more" in section("How long it takes")
     assert row("1") == "a little more than an hour"
     assert 1 < whole_trial(1) / HOUR < 1.25
@@ -49,7 +49,7 @@ def test_the_table_has_the_time_of_every_attempt_with_the_second_that_judges_it(
     assert row("300") == f"{whole_trial(300) / DAY:.1f} days"
 
 
-def test_the_longest_attempt_of_14_and_of_60_days_holds_also_for_the_larger_trial():
+def test_the_longest_attempt_of_14_and_of_60_days_holds_also_for_the_larger_trial() -> None:
     """A trial about a repair has more attempts, so its attempts have to be shorter."""
     longest = {days: (days * DAY / A_REPAIR - JUDGING_S) / 60 for days in (14, 60)}
     text = section("How long it takes")
@@ -59,7 +59,7 @@ def test_the_longest_attempt_of_14_and_of_60_days_holds_also_for_the_larger_tria
     assert f"with 60 days {int(longest[60])} minutes" in text
 
 
-def test_the_attempts_and_the_tokens_of_a_trial_are_those_of_the_program():
+def test_the_attempts_and_the_tokens_of_a_trial_are_those_of_the_program() -> None:
     text = section("What it costs")
     second_look = protected_in() * POLICY.protected.repetitions * 2
 
@@ -69,7 +69,7 @@ def test_the_attempts_and_the_tokens_of_a_trial_are_those_of_the_program():
     assert f"about {SAVING * A_TASK_TOKENS / 1e6:.0f} million tokens" in text
 
 
-def test_the_comparison_of_all_changes_has_about_as_many_attempts_as_the_guide_says():
+def test_the_comparison_of_all_changes_has_about_as_many_attempts_as_the_guide_says() -> None:
     tasks = tasks_in() + POLICY.private.families
 
     assert "about 2,000 attempts" in section("All changes together")
