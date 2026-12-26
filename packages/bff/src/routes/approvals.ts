@@ -2,7 +2,7 @@
  * Questions to the person, and the answers (plan Appendix B and C). The page sends back what it has shown: the revision and the digest of
  * the question. The kernel has the last word. It looks at the record itself and takes one answer only, whichever page or terminal is first.
  */
-import type { ApprovalQuestion } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
@@ -131,5 +131,5 @@ export function openQuestions(
 
 function shown(approval: ApprovalQuestion["approval"], short_code: string): Question {
   const { nonce: _nonce, receipt_mac: _mac, ...rest } = approval;
-  return { ...rest, short_code };
+  return { ...rest, short_code, change_id: askedChange(approval) };
 }
