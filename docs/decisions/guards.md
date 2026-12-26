@@ -78,6 +78,12 @@ share a lock. The end of the connection ends all of them.
   two surfaces answer at once.
 - **For the owner alone**, whatever the mark says: actions of Ring 0 and Ring 3 and actions outside this computer have an empty list. Automatic
   promotion, secrets, the pairing and the mark are methods that a device cannot call.
+- **A change of the harness** (D67) is a question like the others, with the scope `harness_change` and no run. It binds the change, its base, the
+  word of the gate and the critic. A yes is used in the moment in which it is given, in one transaction with the change, so there is never an
+  answer without what it does. What has moved since the question ends it: `ERR_APPROVAL_DRIFT`, `ERR_STALE_BASE`, or
+  `ERR_INVALID_TRANSITION` when somebody has decided it elsewhere. A switch that is off refuses the yes and leaves the question open; a no always
+  works. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, and `promotion.roll_back`, for every
+  change but one of the core. It never lets edited files go.
 - An answer of a device is looked at again when it is used: a device that has lost its mark, or was removed, has given nothing.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.

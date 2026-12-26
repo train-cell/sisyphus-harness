@@ -136,7 +136,7 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
-the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. A device that
+the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. With that mark it may also refuse a change of the harness that waits for the owner and take one back (D67). A device that
 was removed loses its open connection at once: the kernel says why and closes it, also when nothing was asked. The files change at every start: a client whose token of a
 file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
@@ -1132,15 +1132,16 @@ as something cheaper is open (`ERR_LOOK_TOO_EARLY`): the private tasks before th
 ## The way of a change into use and back
 
 Steps 10 and 11 of the cycle (plan §10.1, §10.4, Appendix J3 and J4). Appendix B has `promotion.start_shadow`, `start_canary`, `promote` and `roll_back`, and
-`store.approve_and_promote` and `store.rollback`. M4.4 makes them and adds twelve.
+`store.approve_and_promote` and `store.rollback`. M4.4 makes them and adds twelve, and M6.4 one more (`promotion.ask_owner`).
 
 | Method | What it does |
 |---|---|
+| `promotion.ask_owner` | Makes a question to the owner out of a change that waits for them (D67), which a device that acts for the owner may answer. The caller gives the name of the change and nothing else. While the question is open and still says what is so, a repeat gives the same one; one that is old ends, and a new one takes its place. The answer comes to `trust.approval_resolve`, which writes it together with what it does to the change |
 | `promotion.approve` | The owner says yes to a change that the gate has left to them, or to a lesson. The yes names the version that they have read, and it carries a mark that only this kernel can make |
 | `promotion.start_shadow` | The change is watched beside the live version in one project. It decides nothing |
 | `promotion.start_canary` | New sessions of that project get the new version, one in five. The others stay the comparison |
 | `promotion.promote` | Looks at the sessions of the canary. They let it into use, take it back, or it waits for more of them |
-| `promotion.roll_back` | Takes a change back wherever it is, with a reason. Later changes of the same part stand on it, so the caller is told first and says `with_later`. Files that a person has edited stay (`ERR_HUMAN_DRIFT_DETECTED`). Only the owner can let them go, by `edited_sha256`, which is the `live` of `store.check_drift`: whoever has edited them once more meanwhile is not overwritten. The store keeps a copy of the edited files under `drift/` first |
+| `promotion.roll_back` | Takes a change back wherever it is, with a reason. Later changes of the same part stand on it, so the caller is told first and says `with_later`. Files that a person has edited stay (`ERR_HUMAN_DRIFT_DETECTED`). Only the owner can let them go, by `edited_sha256`, which is the `live` of `store.check_drift`: whoever has edited them once more meanwhile is not overwritten. The store keeps a copy of the edited files under `drift/` first. A device that acts for the owner may call it too, and not for a change of the core |
 | `promotion.rollout` | Where a change stands, what it waits for, what the sessions have shown, and which changes came after it |
 | `promotion.versions` | Which versions a run works with. A session is drawn once, and all its runs have the same answer until the change ends |
 | `promotion.note_shadow` | What the old and the new version would have chosen in the same place of a session |
