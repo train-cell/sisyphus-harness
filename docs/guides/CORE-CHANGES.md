@@ -79,7 +79,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `new_tests` | The new tests pass |
 | `asks_the_code` | The new tests pass on the same code in other words. So they do not know it by its text or its folder |
 | `red_first` | At least one of them fails without the change, in an assertion |
-| `mistakes_noticed` | The new lines with one small mistake each, up to 24 of them: the tests notice 80% or more |
+| `mistakes_noticed` | The new lines with one small mistake each, up to 24 in every file: the new tests notice 80% or more |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
 | `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
 | `report` | The reports of the tests can be believed. See below |
@@ -147,6 +147,9 @@ So read each line of the patch that starts a program, writes a file or knows a t
   nothing that the new tests could ask either, `red_first` says that nobody knows whether they are red. Let one test ask something that the old
   code already does wrongly, or use the function later.
 - A changed file that begins a program when it is loaded is loaded once by a test that has to fail. It has a minute for that.
+- `mistakes_noticed` asks only the new tests. A change that also puts much old code into another form meets it: the old tests know that code, and what
+  they notice does not count here. A real one in Rust with 790 new lines in 15 files had 99 of its 193 mistakes left over. Move the code in one
+  change and add what is new in the next.
 
 ## The bundle
 
