@@ -518,11 +518,8 @@ def test_setup_switches_the_hook_on_for_this_repository_only(
 def test_setup_starts_no_script_of_a_package_of_ours(sandbox_repo: Path, tmp_path: Path) -> None:
     """A landing sets up before it checks, and its setup has all rights. No run of an agent is kept
     from `packages/*/package.json`, and pnpm starts what such a file names as `postinstall`."""
-    files = {
-        "package.json": {"name": "top", "version": "1.0.0", "private": True},
-        "packages/one/package.json": {"name": "one", "version": "1.0.0"},
-    }
-    for name, content in files.items():
+    one = {"name": "one", "version": "1.0.0"}
+    for name, content in (("package.json", {"private": True}), ("packages/one/package.json", one)):
         (sandbox_repo / name).parent.mkdir(parents=True, exist_ok=True)
         (sandbox_repo / name).write_text(json.dumps(content), encoding="utf-8")
     (sandbox_repo / "pnpm-workspace.yaml").write_text("packages: [packages/*]\n", encoding="utf-8")
@@ -540,8 +537,7 @@ def test_setup_starts_no_script_of_a_package_of_ours(sandbox_repo: Path, tmp_pat
     lock = ["pnpm", "install", "--lockfile-only", "--offline"]
     subprocess.run(lock, cwd=sandbox_repo, env=env, check=True, capture_output=True)
     assert set_up() == 0
-    scripts = {"scripts": {"postinstall": "echo ran > ../../ran"}}
-    manifest = files["packages/one/package.json"] | scripts
+    manifest = one | {"scripts": {"postinstall": "echo ran > ../../ran"}}
     (sandbox_repo / "packages/one/package.json").write_text(json.dumps(manifest), encoding="utf-8")
     code = set_up()
     assert not (sandbox_repo / "ran").exists()
