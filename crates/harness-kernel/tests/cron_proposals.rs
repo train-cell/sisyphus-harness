@@ -4,6 +4,7 @@
 
 mod common;
 
+use common::devices::{answer_of, connect, pair_with};
 use common::kills::{armed, assert_proof, killed_at_a_fault_point, wait_death};
 use common::machine::{
     contract, decision, ok, project, refused, session, start_calm, start_with_vault, submit,
@@ -109,6 +110,7 @@ fn a_proposal_registers_nothing_and_the_yes_registers_exactly_the_job_of_the_que
         "Europe/Athens",
         "Πες μου τι άλλαξε χθες",
         "it works in a copy",
+        "at most 1000 tokens and $0.50 each time",
     ] {
         assert!(summary.contains(part), "{part} in {summary}");
     }
@@ -197,6 +199,78 @@ fn a_no_registers_nothing_and_only_the_owner_answers() {
     assert_eq!(waiting(&home), 0);
 }
 
+/// What a job may do and what it costs stay when the phone is gone, and a phone shows only the beginning of its task. So the yes to a job that
+/// works is given at the computer, as D67 says it of a change with new rights. A text that is only sent needs nothing, and a no is always welcome.
+#[test]
+fn a_phone_says_yes_to_a_reminder_and_never_to_a_job_that_works() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    let (device, token) = pair_with(&home, "Το κινητό μου", json!({"acts_for_owner": true}));
+    let mut phone = connect(&home, &token);
+    person(&mut system, "run-one", &root);
+    let resolve = "trust.approval_resolve";
+
+    // One that has no tool and no right still asks a model each time.
+    let mut only_talks = task(&root);
+    only_talks["mode"] = json!("plan");
+    only_talks["editable_scope"] = json!([]);
+    only_talks["tool_classes"] = json!([]);
+    let mut talks = job(&mut system, "Ευχή της μέρας", &only_talks);
+    talks["permissions"] = json!([]);
+    for wanted in [job(&mut system, "Πρωινή ενημέρωση", &task(&root)), talks] {
+        let asked = ok(&mut system, "cron.propose", wish("run-one", &wanted));
+        let said = phone.call(resolve, answer_of(&device, &asked));
+        let code = &said["error"]["data"]["code"];
+        assert_eq!(code, &json!("ERR_ASKS_FOR_RIGHTS"), "{said}");
+        let told = said["error"]["message"].as_str().unwrap();
+        assert!(told.contains("at the computer only"), "{told}");
+        assert!(jobs(&home).is_empty());
+        // The question waits on, and the phone may still say no to it.
+        assert_eq!(waiting(&home), 1);
+        let mut denied = answer_of(&device, &asked);
+        denied["decision"] = json!("denied");
+        ok(&mut phone, resolve, denied);
+        assert_eq!(waiting(&home), 0);
+        assert!(jobs(&home).is_empty());
+    }
+
+    let does = json!({"format": "cron_blueprint/1", "kind": "remind", "text": "Πάρε το φάρμακο"});
+    let mut reminder = job(&mut system, "Φάρμακο", &does);
+    reminder["permissions"] = json!([]);
+    let asked = ok(&mut system, "cron.propose", wish("run-one", &reminder));
+    ok(&mut phone, resolve, answer_of(&device, &asked));
+    assert_eq!(jobs(&home).len(), 1);
+}
+
+/// The owner hears of a job on the day on which it was wanted: a question about one that begins next week does not wait until then. And nobody
+/// proposes in the name of a run that has ended.
+#[test]
+fn a_question_waits_a_day_at_most_and_a_run_that_has_ended_asks_none() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    person(&mut system, "run-one", &root);
+    let mut wanted = job(&mut system, "Του χρόνου", &task(&root));
+    wanted["next_run_utc"] = json!(in_hours(24 * 5));
+    let asked = ok(&mut system, "cron.propose", wish("run-one", &wanted));
+    let until = asked["approval"]["expires_at_utc"].as_str().unwrap();
+    // The same form of a time, so the order of the letters is the order of the moments. An hour is more than any clock here is wrong.
+    assert!(until < in_hours(25).as_str(), "{until}");
+    assert!(until > in_hours(23).as_str(), "{until}");
+
+    let cancel = json!({"command_id": "cmd-stop", "run_id": "run-one", "reason": "user_cancelled"});
+    ok(&mut system, "run.cancel", cancel);
+    let later = job(&mut system, "Αργά", &task(&root));
+    assert_eq!(
+        refused(&mut system, "cron.propose", wish("run-one", &later)),
+        "ERR_INVALID_TRANSITION"
+    );
+    assert_eq!(waiting(&home), 1);
+}
+
 #[test]
 fn a_job_and_whoever_works_for_it_propose_no_job() {
     let home = Home::new();
@@ -216,7 +290,25 @@ fn a_job_and_whoever_works_for_it_propose_no_job() {
     submit(&mut system, helper, json!({"parent_run_id": "run-job"}));
     session(&mut system, "sess-run-trial", "eval");
     submit(&mut system, wide("run-trial", &root), json!({}));
-    for run in ["run-job", "run-helper", "run-trial"] {
+    // Whatever a run says of itself: the session in which it is, and the run above it, say it too.
+    session(&mut system, "sess-run-pretends", "cron");
+    submit(
+        &mut system,
+        wide("run-pretends", &root),
+        json!({"origin_id": "user"}),
+    );
+    session(&mut system, "sess-run-below", "tui");
+    let mut below = wide("run-below", &root);
+    below["editable_scope"] = json!([]);
+    let says_user = json!({"parent_run_id": "run-job", "origin_id": "user"});
+    submit(&mut system, below, says_user);
+    for run in [
+        "run-job",
+        "run-helper",
+        "run-trial",
+        "run-pretends",
+        "run-below",
+    ] {
         let code = refused(&mut system, "cron.propose", wish(run, &wanted));
         assert_eq!(code, "ERR_DENIED", "{run}");
     }

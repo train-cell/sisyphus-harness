@@ -1317,6 +1317,10 @@ registers nothing. The question is an approval of its own kind: its first scope 
 - **A proposed job may do nothing that the run which proposes it may not**: the same project, no wider mode, no more places, kinds of tools,
   providers, tokens or money, and never the kind `cron`. A job that only sends a text has no rights at all.
 - What `cron.register` would refuse is refused before the owner is asked, and so is a job in which a stored secret stands.
+- **The yes to a job that works is given at the computer only.** Such a job keeps its rights and its costs when the phone that has said yes is lost or
+  taken back, and a phone shows the first 160 signs of what it does. So the kernel refuses that yes of a device with `ERR_ASKS_FOR_RIGHTS`, as the
+  one to a change with new rights (D67). A device still says no to it, and yes to a job that only sends a text (`remind`).
+- The one line that every surface shows says how often the job comes, its first moment, what it may do, and its tokens and its price each time.
 
 `ledger.outbox_pending` takes `after`, the last row of the page before (M6.2). A row can wait for long, for example a reply of which nobody can
 say whether it arrived. Without the next page the rows behind 200 of these would never be seen. An `after` that never was is `ERR_NOT_FOUND`: with

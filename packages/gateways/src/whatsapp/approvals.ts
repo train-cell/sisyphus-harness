@@ -9,7 +9,13 @@
 import { createHash } from "node:crypto";
 import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
-import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
+import {
+  type ApprovalQuestion,
+  BRAND,
+  isWorkingJob,
+  type KernelClient,
+  KernelError,
+} from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
 import { messageKey } from "../core/inbound.ts";
 import { replyKey } from "../core/outbox.ts";
@@ -188,12 +194,10 @@ export async function makeCard(
 
 /** A question of the kernel, as `trust.approval_list` gives it. */
 export interface OpenQuestion {
-  readonly approval: {
-    readonly approval_id: string;
-    readonly summary: string;
-    readonly expires_at_utc: string;
-    readonly decision_revision: number;
-  };
+  readonly approval: Pick<
+    ApprovalQuestion["approval"],
+    "approval_id" | "summary" | "expires_at_utc" | "decision_revision" | "scopes" | "payload"
+  >;
   readonly short_code: string;
 }
 
@@ -252,12 +256,14 @@ export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<
     const { approval_id, summary } = approval;
     if (book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
-    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command.
+    // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command. The card of a job that works
+    // goes to the computer always, because it shows only the beginning of what the job does.
     const id = `SIS-${n}`;
     const command = `${BRAND.command} approve ${code}`;
-    const text = viaDevice
-      ? sayAbout("card", "both", summary, { id, code })
-      : sayAbout("card_at_computer", "both", summary, { id, command });
+    const text =
+      viaDevice && !isWorkingJob(approval)
+        ? sayAbout("card", "both", summary, { id, code })
+        : sayAbout("card_at_computer", "both", summary, { id, command });
     await makeCard(desk, { n, approval_id, text });
   }
 }

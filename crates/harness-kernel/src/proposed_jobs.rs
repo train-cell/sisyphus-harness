@@ -17,7 +17,7 @@ use harness_ledger::{Ledger, LedgerError, Space, cron, runs, sessions};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalKind, ApprovalRecord, ApprovalScope,
 };
-use harness_protocol::contracts_generated::rpc_generated::{Id, SemVer};
+use harness_protocol::contracts_generated::rpc_generated::{Id, PrincipalKind, SemVer};
 use harness_protocol::contracts_generated::run_generated::{TaskContract, ToolClass};
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::validate;
@@ -35,6 +35,8 @@ use time::format_description::well_known::Rfc3339;
 
 /// The project under which the descriptions of all jobs are kept (`CRON_PROJECT` in packages/cron/src/execution.ts).
 const CRON_PROJECT: &str = "cron";
+/// The kind of a job that only sends a text.
+const REMIND: &str = "remind";
 /// The form of a description that this kernel reads (`BLUEPRINT_FORMAT` in packages/cron/src/blueprint.ts).
 const FORMAT: &str = "cron_blueprint/1";
 /// A description is a short text. A longer one is refused before it is read.
@@ -130,7 +132,7 @@ fn description(app: &App, sha256: &str) -> Result<Value, KernelError> {
 fn contract_of(does: &Value, run: &TaskContract) -> Result<Option<TaskContract>, KernelError> {
     let wrong = |why: &str| KernelError::contract_rule("/job/blueprint_sha256", why);
     match does["kind"].as_str() {
-        Some("remind") if does["text"].is_string() => return Ok(None),
+        Some(REMIND) if does["text"].is_string() => return Ok(None),
         // Nobody sits before a job, so it reads, or it works in a copy of its own. The scheduler knows no other mode either.
         Some("task") if matches!(does["mode"].as_str(), Some("plan" | "worktree")) => {}
         _ => return Err(wrong("this kernel does not know this kind of job")),
@@ -223,18 +225,35 @@ fn when(wanted: &Wanted) -> String {
     format!("{} in {zone}, first {first}", short(own.unwrap_or("?"), 60))
 }
 
-/// The most that a run of the job does and where its words go, in the one line that every surface shows, also a phone that has no room for the
-/// rights.
+/// The most that a run of the job does and costs, and where its words go, in the one line that every surface shows, also a phone that has no
+/// room for the rights.
 fn reach(does: &Value, channel: Option<&str>) -> String {
     let most = match (does["kind"].as_str(), does["mode"].as_str()) {
-        (Some("remind"), _) => "it only sends this text",
+        (Some(REMIND), _) => "it only sends this text",
         (_, Some("plan")) => "it reads and changes nothing",
         _ => "it works in a copy of the project",
     };
-    channel.map_or_else(
-        || most.to_owned(),
-        |channel| format!("{most}, and what it says goes to {}", short(channel, 60)),
-    )
+    let mut said = most.to_owned();
+    if let Some(channel) = channel {
+        said = format!("{said}, and what it says goes to {}", short(channel, 60));
+    }
+    if works(does) {
+        let caps = &does["caps"];
+        let tokens = caps["max_tokens"].as_i64().map_or_else(
+            || "any number of tokens".to_owned(),
+            |most| format!("at most {most} tokens"),
+        );
+        let money = caps["max_cost_usd"]
+            .as_f64()
+            .map_or_else(|| "any price".to_owned(), |most| format!("${most:.2}"));
+        said = format!("{said}; {tokens} and {money} each time");
+    }
+    said
+}
+
+/// Whether the job works, with rights and costs of its own, each time it comes. The other kind only sends its text.
+fn works(does: &Value) -> bool {
+    does["kind"] != json!(REMIND)
 }
 
 /// One line for each right of the job.
@@ -379,7 +398,9 @@ pub fn ask(context: &Context<'_>, run_id: &str, wanted: &Wanted) -> Result<Quest
     call(|| approvals.create(&action, now_ms, life))
 }
 
-/// The answer to such a question, with what it does.
+/// The answer to such a question, with what it does. A job that works goes on when the phone that has said yes is lost or taken back, and a phone
+/// shows only the beginning of what it does. So the yes to it is given at the computer, as the one to a change with new rights (D67). A device of
+/// the owner still says no to it, and yes to a job that only sends a text.
 pub fn decide(
     context: &Context<'_>,
     approvals: &Approvals,
@@ -393,6 +414,13 @@ pub fn decide(
         let (run_id, wanted) =
             proposal_of(answered.question()).ok_or_else(KernelError::internal)?;
         let now = action_of(context, &run_id, &wanted)?;
+        if decider.principal.kind != PrincipalKind::Owner && works(&now.payload["does"]) {
+            return Err(KernelError::new(
+                -32005,
+                "ERR_ASKS_FOR_RIGHTS",
+                "a job that works by itself keeps its rights, so it is decided at the computer only",
+            ));
+        }
         let job = Box::new(wanted);
         (Some(now), Does::Register { job })
     } else {

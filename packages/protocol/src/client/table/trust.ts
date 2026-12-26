@@ -86,6 +86,18 @@ export function askedChange({ scopes, payload }: ApprovalRecord): string | null 
   return typeof change?.candidate_id === "string" ? change.candidate_id : null;
 }
 
+/** The first scope of the question about a job that a run proposes (`JOB` in the kernel). */
+export const PROPOSED_JOB = "cron_proposal";
+
+/**
+ * Whether a question is about a proposed job that works, with rights and costs of its own, and does not only send a text. Its yes is given at the
+ * computer, where the whole job is shown: the kernel refuses the one of a device (`ERR_ASKS_FOR_RIGHTS`).
+ */
+export function isWorkingJob({ scopes, payload }: Pick<ApprovalRecord, "scopes" | "payload">) {
+  const { does } = payload as { does?: { kind?: unknown } | null };
+  return scopes[0] === PROPOSED_JOB && does?.kind !== "remind";
+}
+
 export const approvalQuestion = object<ApprovalQuestion>({
   approval: contract("ApprovalRecord"),
   short_code: str,
