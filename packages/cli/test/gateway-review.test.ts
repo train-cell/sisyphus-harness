@@ -248,6 +248,21 @@ describe("a change that waits for the owner, from the gateway process (function 
       `[${id}] is a change of the core`,
     );
     expect(reply).toContain("The phone never merges it");
+    expect(reply).toContain("ERR_OWNER_MERGES");
+    expect(await recordOf(shop, CORE, RULE)).toEqual(before);
+  });
+
+  it("a change of the core that the gate decides alone is refused by the kernel with ERR_OWNER_MERGES, and nothing moves", async () => {
+    const shop = await Workshop.open({ keepsSecrets: true });
+    onTestFinished(() => shop.close());
+    const changes = await Changes.in(shop);
+    await changes.propose(CORE, RULE, ruleOf("a line of the core"), `case-${CORE}`, "ring_1");
+    await shop.at.system.call("promotion.check_part", { candidate_id: CORE });
+    await changes.decide(CORE, "accept", "automatic");
+    const before = await recordOf(shop, CORE, RULE);
+    await expect(
+      changes.step("promotion.start_shadow", CORE, projectId(shop.root)),
+    ).rejects.toMatchObject({ code: "ERR_OWNER_MERGES" });
     expect(await recordOf(shop, CORE, RULE)).toEqual(before);
   });
 });
