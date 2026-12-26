@@ -283,21 +283,40 @@ its tests and a program in several files.
   "args": { "html": "<!doctype html>…", "strangers": ["the text of a mail that the page shows"], "works": true } }
 ```
 
-A page that may be shown gives `{ "ok": true, "controls": 3, "reacting": 3 }`. Any other gives a code and one sentence, with no word of the page
-or of a stranger in it, because the answer goes back to a model:
+A page that may be shown gives `{ "ok": true, "controls": 3, "reacting": 3 }`. Any other gives a code and one sentence that says where, for
+example `src of img: the page may load and send nothing in line 12 of the page`. No word of the page or of a stranger is in it, because the answer
+goes back to a model: a name is told only when it is one of HTML or of a browser.
 
 | Code | What is wrong |
 | --- | --- |
-| `ERR_PAGE_BROKEN` | The HTML: an element without its end, one `id` twice, a label or a link to nothing, a button without a name, no language, no title |
+| `ERR_PAGE_BROKEN` | The HTML: an element without its end, one `id` twice, a label or a link to nothing, a button without a name, no language, no title. Also a `<!--` or `-->` in a script, because a browser takes it for a comment |
 | `ERR_PAGE_SCRIPT` | A script does not compile, fails, or wants something that the check does not know |
-| `ERR_PAGE_OUTSIDE` | It loads or sends something, or has a page in it |
+| `ERR_PAGE_OUTSIDE` | It loads or sends something, goes to another address by itself, or has a page in it. A `fetch(` that nothing reaches counts too |
 | `ERR_PAGE_UNSAFE` | A text of a stranger has become an element or a program, or could |
-| `ERR_PAGE_STATIC` | With `works`: a button or a field does nothing. A thing that only looks like one counts too |
+| `ERR_PAGE_STATIC` | With `works`: a button or a field does nothing. A link to `#` counts as a button; `#top` is the way to the top |
 
 `strangers` are the texts that the page shows and that somebody else has written. Without them the check cannot know which words are foreign. It
-plays the scripts against a small document of its own and uses every control: it is no browser. What it does not know it refuses, and it does
-not see how the page looks. `apps/web/e2e/page-check.spec.ts` compares it with Chromium on every sample page
-(`evals/contracts/suite_a/fixtures/pages`). `node:vm` holds nothing in: the sandbox around every program of a pack does.
+plays the scripts against a small document of its own, uses every control, and tells everybody who listens to a mouse, a wheel or a window: it is
+no browser. What it does not know it refuses, and says so. That is so for a canvas, a popover, `localStorage`, the clipboard, a script of the type
+`module`, `<template>`, and signs such as `&star;`. `alert`, `confirm` and `prompt` show nothing, as in the preview; a `<dialog>` works.
+`apps/web/e2e/page-check.spec.ts` compares it with Chromium on the sample pages (`evals/contracts/suite_a/fixtures/pages`).
+
+An `ok` is no promise about what the check cannot know:
+
+- It does not see how the page looks. A `<div>` that is drawn like a button and does nothing is not noticed beside a button that works, and a
+  control counts as one that reacts when it changes something that nobody sees.
+- A page can wait for a day, a fiftieth use or a small window. When it then calls `fetch` or `sendBeacon`, or opens a connection by its name, it
+  is found. When it loads a picture, or hides the name (in pieces, behind a regular expression), it is not.
+- A text of a stranger is known again when the page shows it whole, cuts it, or reads its signs once more (`%3C`, `&lt;`, `\x3c`). Any other way
+  to change it hides it. A program that comes out of it is still refused; a heading is not.
+- It does not say how much memory the page needs.
+
+So the preview has to be a place without network and without the rights of the app, whatever the check has said.
+
+`node:vm` is no wall. The page gets no object of the check, and should it get hold of one, the known ways from there to the answer are closed as
+well; a test takes the first of the two away and sees the second hold. There is no third: the page and the answer live in one program, because a
+pack may start no other, so a page that found a new way to `process` could write `ok` itself. What would still hold it is the sandbox around
+every program of a pack: no network, no other file, no other program.
 
 ## A plugin that nobody uses
 
