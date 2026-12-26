@@ -114,6 +114,8 @@ There is no good state yet. The first change writes it down.
 
 ## 8. Where things are
 
+Your own data is in the app home folder (`~/.sisyphus`, or the folder that `APP_HOME` names). The harness sends a change to the public project only when you start it, after an automatic scan removes personal paths, names and secrets. Local changes to the core stay on an overlay branch on your computer (`docs/PLAN.md`, the overlay table). Keys are kept in the system keychain (macOS) or the Secret Service (Linux), and in an encrypted file where neither exists (`crates/harness-trust/src/secrets/store.rs`).
+
 Data is kept in the folder `.sisyphus` in your home folder. The variable `APP_HOME` moves it. A key is not printed: it
 goes to the kernel and does not come back (`packages/cli/src/commands/key.ts`). `sisyphus key status NAME` says only
 whether a key is kept under that name.

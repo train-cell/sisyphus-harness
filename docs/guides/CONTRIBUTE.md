@@ -78,3 +78,32 @@ sisyphus demo --offline
 - A change of Ring 0, the sealed part of the core, needs a human seal. Read [RING0-REVIEW.md](RING0-REVIEW.md) first.
 - A change of a guide is tested by the documentation runner. A new command line must name a command the program has.
 - A new network connection must be in the table of the network. [NETWORK.md](../NETWORK.md) is written from that table.
+
+## Who needs what
+
+| Who | Needs | Read |
+| --- | --- | --- |
+| Users of the binary | Python 3.12, uv and git for the base install; the extras only when you want them | [USE.md](USE.md), sections 1 and 2 |
+| Core contributors | The prerequisites above, the build, the checks | this guide |
+| Web developers | The local page and its API table | [WEB.md](WEB.md) |
+| Optional ML contributors | uv and Python 3.12 for the Python tools in `python/` (see `pyproject.toml`) | [CONTRIBUTE.md](CONTRIBUTE.md), Run the checks |
+
+## Support matrix
+
+| System | Status |
+| --- | --- |
+| macOS 15 on Apple silicon | Tested: the checks run in CI (`.github/workflows/ci.yml`) |
+| Ubuntu 24.04 | Built in CI; marked untested until its CI run passes |
+| Windows | Optional. Not in the CI matrix (`docs/PLAN.md`, O7) |
+
+## First contribution
+
+1. Repeat a public case offline, with `sisyphus demo --offline`.
+2. Add one failing example for the behaviour you change.
+3. Change the smallest package that holds it.
+4. Run the focused checks of that package.
+5. Attach a cleaned before-and-after receipt: `sisyphus doctor` output with names, paths and keys removed.
+
+## Releases
+
+Two channels are planned: `stable` and `preview` (`docs/PLAN.md`, the release section). Signing keys and publication belong to the owner (`docs/PLAN.md`, the live gate).

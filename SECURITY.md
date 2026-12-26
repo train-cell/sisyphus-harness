@@ -8,6 +8,8 @@ Please do not write a vulnerability into an issue, a pull request or a discussio
 for private reports in public repositories only. So tell the owner directly, in the way in which you
 got your invitation.
 
+The owner's address for private reports is the placeholder `OWNER_CONTACT`. The owner sets it before the repository opens. No address is written here.
+
 **When the repository opens,** the owner switches on GitHub's private vulnerability reporting. From
 then on please use its form: "Security" tab, "Report a vulnerability".
 

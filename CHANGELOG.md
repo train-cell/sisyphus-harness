@@ -31,6 +31,10 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 
+## Deprecations
+
+A feature is deprecated in a release, and the release names its replacement with one example of the form: `old thing` stays for one release and prints `use new thing instead`. Only the next major version removes it. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first.
+
 ## Public contracts
 
 This is the one list of changes for everything that other programs read or write: the CLI JSON, the HTTP

@@ -216,3 +216,7 @@ of the text. You get the five newest of each page at most, no versions for teste
   gives none. `unknown` means: ideas only, no code.
 - **You decide what comes of it.** `propose --case C --arm FILE --idea I` tries a change for a weakness that your own work has shown. The
   change comes from the case and never from the card. The card and the proposal name each other, and the card gets the same end.
+
+## Fine-tuning
+
+Fine-tuning is not built. It stays outside autonomous execution. A proposal needs a repeated weakness on at least 20 independent tasks after cheaper alternatives have been tested ([the boundary in the plan](../PLAN.md), Appendix H10).

@@ -52,3 +52,7 @@ Files listed in `policy/ring0.toml` are protected. A person reviews every change
 
 Pull requests written by a program must say so, link one reproduced problem and stay within the
 limit in [GOVERNANCE.md](GOVERNANCE.md).
+
+## Deprecations
+
+A feature is deprecated in a release, and the release names its replacement with one example of the form: `old thing` stays for one release and prints `use new thing instead`. Only the next major version removes it. Versions are semantic. The plugin SDK and the JSON output of the commands are public contracts, so a change to them is a deprecation first. The rule is also in `CHANGELOG.md`.

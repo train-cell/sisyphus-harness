@@ -37,7 +37,7 @@ sisyphus devices allow ID
 The server refuses an address that belongs to a VPN or a tunnel, because such a tunnel leads outside the house
 (`packages/bff/src/home-address.ts`). It also refuses any request that came through a proxy or a tunnel, since then the
 real address and scheme are not the ones the server sees (`packages/bff/src/guard.ts`). No tunnel is used by the harness. Access from outside the home
-network is not part of this page.
+network is not part of this page: WhatsApp is the only way planned from outside, and it is not built on this branch.
 
 ## The API
 

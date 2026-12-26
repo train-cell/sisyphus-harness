@@ -193,6 +193,8 @@ still passes there tests nothing, and it is named (`own_tests_not_trivial`).
 
 ## The check
 
+The check is the conformance kit of the plugin contract.
+
 <!-- check: reason a pattern with placeholders in angle brackets and brackets for options -->
 ```sh
 node packages/organ-sdk/src/cli.ts check <folder> [--out <file>]
@@ -302,3 +304,7 @@ that means for you who write one:
 | Plugins of strangers from a command, and bundles | `plugin add` stores a candidate and `plugin try` tries one; bundles are not made | M8.6 |
 | A list of the programs that may run | The sandbox alone starts `/usr/bin/curl`, which then reaches no address. Node's permissions refuse it before that. The plan asks for a list of what is refused, and that is what the kernel has (Appendix B) | none needed |
 | The rights in the ring of the kernel | The kernel works out the ring from the content alone, by `evals/contracts/rings.json`. That a right makes a plugin 2B is a rule of the check. A change is refused when `organ.json` names another kind or another ring than the change | none needed |
+
+## Sharing a plugin
+
+A plugin, a skill or a profile that you submit comes with its evidence: the cases that show it, and the output of the check (`node packages/organ-sdk/src/cli.ts check <folder>`). CI repeats the tests (`.github/workflows/ci.yml`). A number that comes with a submission is measured again before it counts, and it is never trusted as it is.
