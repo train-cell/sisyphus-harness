@@ -114,6 +114,7 @@ class Page {
     for (const { at, name, code } of said) this.listen(at, name, code, strangers);
     this.ask("ready");
     this.settle();
+    this.ask("seen");
   }
 
   /** Runs one script in the world of the page. */

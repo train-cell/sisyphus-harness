@@ -82,7 +82,7 @@
     return found;
   };
   const textOf = (node) => (node.name === "#text" ? node.text : node.kids.map(textOf).join(""));
-  const HIDDEN = words("script style template datalist");
+  const HIDDEN = words("script style datalist title");
   const shown = (node) =>
     HIDDEN.has(node.name) || node.attributes.has("hidden")
       ? ""
@@ -142,13 +142,13 @@
       }
       if (isButton(one) && nameOf(one, byId) === "") throw broken(`a ${one.name} without a name`);
     }
-    const body = found.find((one) => one.name === "body");
-    if (
-      shown(body).trim() === "" &&
-      !found.some((one) => one.name === "svg" || one.name === "img" || one.name === "input")
-    )
+  }
+  /** Asked when the scripts have worked, because many pages are drawn by them. */
+  function seen(page) {
+    const isPicture = ({ name }) => name === "svg" || name === "img" || name === "input";
+    if (shown(page).trim() === "" && !all(page).some(isPicture))
       throw broken("nothing can be seen");
   }
 
-  Object.assign(parts, { look, whole, all, textOf, unsafe, outside, strange, missing });
+  Object.assign(parts, { look, whole, seen, all, textOf, unsafe, outside, strange, missing });
 })(globalThis.parts);

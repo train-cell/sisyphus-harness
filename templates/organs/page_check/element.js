@@ -195,7 +195,7 @@
     showModal: (one) => opens(one, true),
     close: (one) => opens(one, false),
     reset(one) {
-      if (tell(one, new Event("reset", { bubbles: true }))) parts.reset(one);
+      if (tell(one, new Event("reset", { bubbles: true, cancelable: true }))) parts.reset(one);
     },
     requestSubmit: (one) => parts.submit(one),
     submit() {
@@ -245,8 +245,8 @@
         if (Object.hasOwn(READ, name)) return guarded(() => READ[name](node));
         if (FLAGS.has(name)) return node.attributes.has(FLAGS.get(name));
         if (attributeOf(name) !== undefined) return at(node, attributeOf(name)) ?? "";
-        if (isOwn(name)) return node.now[name] ?? null;
-        throw strange(`${node.name}.${safe(name)}`);
+        if (isOwn(name)) return node.now[name] ?? (name.startsWith("on") ? null : undefined);
+        throw strange(parts.called(node.name), name);
       },
       set: (_, name, value) =>
         guarded(() => {

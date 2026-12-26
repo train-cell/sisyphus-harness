@@ -11,6 +11,7 @@ import { loadCases, loadSource } from "../src/index.ts";
 import { newFolder, removeFolders } from "./support/folder.ts";
 import { failing, KIT_WAIT, kit } from "./support/kit.ts";
 import { askAll, changed, PAGE_CHECK, questionOf, SAMPLES, wrong } from "./support/pages.ts";
+import { FACTS, FAULTS } from "./support/small-pages.ts";
 
 afterAll(() => removeFolders());
 
@@ -127,6 +128,32 @@ describe("no word of the page and of a stranger is told, because the answer goes
     ]);
     expect(said?.code).toBe("ERR_PAGE_UNSAFE");
     expect(said?.text).not.toMatch(/approve/i);
+  });
+});
+
+describe("small pages, one for each thing that no sample needs", () => {
+  const answers = (pages: typeof FACTS | typeof FAULTS) =>
+    askAll(
+      PAGE_CHECK,
+      pages.map(({ html, strangers }) => questionOf({ html, strangers, works: false })),
+    );
+
+  it("knows of the document, the events, the forms and the hand what a browser does", () => {
+    const said = answers(FACTS).map(({ text }, index) => `${FACTS[index]?.name}: ${text}`);
+    expect(said).toEqual(
+      FACTS.map(
+        ({ name, controls, reacting }) =>
+          `${name}: ${JSON.stringify({ ok: true, controls, reacting })}`,
+      ),
+    );
+  });
+
+  it("refuses each fault with its code, and says which one it is", () => {
+    const other = answers(FAULTS).flatMap(({ code, text }, index) => {
+      const { name, code: wanted, words } = FAULTS[index] as (typeof FAULTS)[number];
+      return code === wanted && text.includes(words) ? [] : [`${name}: ${code} ${text}`];
+    });
+    expect(other).toEqual([]);
   });
 });
 

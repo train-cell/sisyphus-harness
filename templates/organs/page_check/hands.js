@@ -34,7 +34,7 @@
     all(state.page).filter((one) => (isPress(one) || isField(one)) && isReachable(one));
 
   const bubbling = (type, more = {}) =>
-    new Event(type, { bubbles: true, isTrusted: true, ...more });
+    new Event(type, { bubbles: true, cancelable: true, isTrusted: true, ...more });
   const key = (node, name) => {
     const code = { " ": "Space", Enter: "Enter" }[name] ?? `Key${name.toUpperCase()}`;
     const keyCode = name === "Enter" ? 13 : name.toUpperCase().charCodeAt(0);
@@ -155,12 +155,16 @@
   const wheel = { deltaX: 0, deltaY: 100, touches: [{ clientX: 1, clientY: 1 }] };
   const others = { ...wheel, data: "x", state: null, key: "Escape", code: "Escape" };
   Object.assign(others, { dataTransfer: held, clipboardData: held });
-  /** The key that ends a line sends the form, as if somebody had pressed its button. */
+  /** The key that ends a line sends the form, as if somebody had pressed its button. Without a button it does so in a form with one line. */
   function enter(node) {
     const form = parts.formOf(node);
     if (!key(node, "Enter") || form === null) return;
     const first = parts.fieldsOf(form).find((one) => isPress(one) && typeOf(one) === "submit");
     if (first !== undefined) click(first);
+    else if (
+      parts.fieldsOf(form).filter((one) => isWritten(one) && one.name === "input").length === 1
+    )
+      submit(form);
   }
   function use(node) {
     tell(node, bubbling("pointerdown"));
@@ -214,6 +218,7 @@
       (isWhole ? parts.window : found[at].now)[name] = act;
     },
     ready: parts.ready,
+    seen: () => parts.seen(state.page),
     wait: parts.wait,
     tick: parts.tick,
     controls: () => controls().map(keyOf),

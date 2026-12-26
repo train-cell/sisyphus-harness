@@ -30,7 +30,7 @@
       };
       const rest = {
         bubbles: false,
-        cancelable: true,
+        cancelable: false,
         isTrusted: false,
         repeat: false,
         button: 0,
@@ -41,7 +41,7 @@
       this.isOver = false;
     }
     preventDefault() {
-      this.defaultPrevented = true;
+      if (this.cancelable) this.defaultPrevented = true;
     }
     stopPropagation() {
       this.isStopped = true;

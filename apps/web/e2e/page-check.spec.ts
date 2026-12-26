@@ -13,6 +13,7 @@ import {
   SAMPLES,
   type Sample,
 } from "../../../packages/organ-sdk/test/support/pages.ts";
+import { FACTS } from "../../../packages/organ-sdk/test/support/small-pages.ts";
 
 const CONTROLS =
   'button, summary, input:not([type=hidden]), select, textarea, [role=button], [onclick], a[href="#"]';
@@ -230,6 +231,14 @@ class Stage {
     return false;
   }
 }
+
+for (const { name, html, controls, reacting } of FACTS)
+  test(`the browser finds in a small page what the check finds: ${name}`, async ({ stage }) => {
+    const seen = await stage.play({ html });
+    expect(seen.errors).toEqual([]);
+    expect(seen.outside).toEqual([]);
+    expect([seen.controls, seen.reacting]).toEqual([controls, reacting]);
+  });
 
 const said = askAll(PAGE_CHECK, SAMPLES.map(questionOf));
 

@@ -41,7 +41,7 @@
       "input": {
         "tool": "check_page",
         "args": {
-          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n\n<script>\nlet n = 0;\ndocument.querySelector(\"#more\").onclick = () => {\n  n += 1;\n  document.querySelector(\"#n\").textContent = n;\n};\n</script>\n</body>\n</html>\n",
+          "html": "<!doctype html>\n<html lang=\"el\">\n<head><meta charset=\"utf-8\"><title>Μετρητής</title></head>\n<body>\n\n<script>\nlet n = 0;\nconst more = () => {\n  n += 1;\n};\nmore();\n</script>\n</body>\n</html>\n",
           "strangers": [],
           "works": false
         }

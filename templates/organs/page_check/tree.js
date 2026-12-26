@@ -194,7 +194,8 @@
       if (
         one !== node &&
         one.attributes.get("type") === "radio" &&
-        one.attributes.get("name") === node.attributes.get("name")
+        one.attributes.get("name") === node.attributes.get("name") &&
+        formOf(one) === formOf(node)
       )
         one.now.checked = false;
   }

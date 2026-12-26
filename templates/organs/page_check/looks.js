@@ -1,6 +1,6 @@
 // The small parts of an element that a script asks for as things of their own: its style, its classes, its data and the fields of a form.
 ((parts) => {
-  const { words, guarded, mark, element, letters, list, known } = parts;
+  const { words, guarded, mark, element, letters, list, known, strange } = parts;
 
   const kebab = (name) => name.replace(/[A-Z]/g, (one) => `-${one.toLowerCase()}`);
   function styleOf(node) {
@@ -80,14 +80,24 @@
 
   function fieldsIn(form) {
     const fields = parts.fieldsOf(form);
-    const named = (name) =>
-      fields.find(
-        (one) => one.attributes.get("name") === name || one.attributes.get("id") === name,
-      );
+    const isNamed = (one, name) =>
+      one.attributes.get("name") === name || one.attributes.get("id") === name;
+    /** Several circles with one name are a list, and its value is the one of the chosen circle. */
+    const choice = (found) =>
+      new Proxy(list(found, true), {
+        get: (one, name) =>
+          name === "value"
+            ? (found.filter(parts.isChecked).map(parts.valueIn)[0] ?? "")
+            : one[name],
+        set() {
+          throw strange("a list of fields that is written");
+        },
+      });
     return new Proxy(list(fields, false), {
       get: (one, name) => {
-        const field = typeof name === "string" ? named(name) : undefined;
-        return field === undefined ? one[name] : parts.wrap(field);
+        const found = fields.filter((field) => typeof name === "string" && isNamed(field, name));
+        if (found.length > 1) return choice(found);
+        return found.length === 1 ? parts.wrap(found[0]) : one[name];
       },
     });
   }
