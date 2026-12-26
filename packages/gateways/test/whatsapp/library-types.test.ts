@@ -4,6 +4,7 @@
  * module of these shapes: a change to the adapter's types that the library does not satisfy is a type error in this file (the root type check
  * covers it), so the check is in the types, and the test below only states the codes that were read.
  */
+import type { Transform } from "node:stream";
 import { describe, expect, it } from "vitest";
 import type { LibraryModule } from "../../src/whatsapp/library-socket.ts";
 
@@ -41,6 +42,12 @@ interface ReadModule {
     };
     readonly saveCreds: () => Promise<void>;
   }>;
+  // lib/Utils/messages.d.ts:87, with lib/Utils/messages-media.d.ts:116 (`options?: RequestInit`) and a node:stream Transform as the answer
+  readonly downloadMediaMessage: (
+    message: { readonly key: object; readonly message?: object | null },
+    type: "stream",
+    options: { readonly options?: RequestInit },
+  ) => Promise<Transform>;
   // lib/Types/index.d.ts:39: export declare enum DisconnectReason (connectionReplaced = 440 at :48, loggedOut = 401 at :56)
   readonly DisconnectReason: { readonly loggedOut: 401; readonly connectionReplaced: 440 };
 }

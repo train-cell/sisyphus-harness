@@ -59,6 +59,11 @@ export class FakeSocket implements WhatsAppSocket {
     return "delivered";
   }
 
+  /** No test of this stand-in sends a voice note: the ones that do use the played library. */
+  async loadNote(): Promise<Uint8Array> {
+    throw new Error("this account has no sounds");
+  }
+
   async find(messageId: string): Promise<LookupResult> {
     this.looked.push(messageId);
     if (this.down) return "unknown";

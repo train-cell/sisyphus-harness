@@ -13,10 +13,12 @@ import {
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
+import { type Clock, SystemClock } from "@harness/cron";
 import { OWN_ID_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import type { DeliveryResult, LookupResult } from "../core/types.ts";
 import { isObject, readKept, writeKept } from "./kept.ts";
+import { bytesOf, NoteBook } from "./notes.ts";
 import type { OutgoingContent } from "./outgoing.ts";
 import type { RawContent, RawContext, RawMessage, WhatsAppSocket } from "./socket.ts";
 
@@ -24,6 +26,12 @@ import type { RawContent, RawContext, RawMessage, WhatsAppSocket } from "./socke
 export interface LibraryModule {
   readonly default: (config: LibraryConfig) => LibrarySocket;
   readonly useMultiFileAuthState: (folder: string) => Promise<LibraryAuth>;
+  /** lib/Utils/messages.d.ts:87. The address in the message has to be one of WhatsApp's own: the library refuses any other. */
+  readonly downloadMediaMessage: (
+    message: LibraryMessage,
+    type: "stream",
+    options: { readonly options: { readonly signal: AbortSignal } },
+  ) => Promise<AsyncIterable<Uint8Array> & { destroy(error?: Error): unknown }>;
   /** lib/Types/index.d.ts:39. Only the two codes that the plugin reads. */
   readonly DisconnectReason: { readonly loggedOut: number; readonly connectionReplaced: number };
 }
@@ -88,7 +96,7 @@ interface UpsertEvent {
   readonly messages: readonly LibraryMessage[];
 }
 
-interface LibraryMessage {
+export interface LibraryMessage {
   readonly key: {
     readonly remoteJid?: string | null;
     readonly id?: string | null;
@@ -116,6 +124,8 @@ const SERVER_ACK_FRAME = "CB:ack,class:message";
 const SERVER_ACK = 2;
 /** So long a send waits for the word of the server. After it nobody knows, and the message is not counted as sent. */
 const ACK_WAIT_MS = 10_000;
+/** So long the sound of a voice note may take to come. */
+const SOUND_WAIT_MS = 60_000;
 /** The longest pause between two tries to connect again. */
 const MOST_PAUSE_MS = 60_000;
 const FIRST_PAUSE_MS = 1_000;
@@ -145,6 +155,7 @@ export interface LibrarySocketOptions {
   readonly openWaitMs?: number;
   /** How long a send waits for the word of the server. */
   readonly ackWaitMs?: number;
+  readonly clock?: Pick<Clock, "now">;
 }
 
 /**
@@ -395,6 +406,10 @@ export function librarySocket(
   checkSessionFolder(options.folder);
   const { folder, note } = options;
   const confirmed = new Confirmed(join(dirname(folder), "confirmed.json"), note);
+  const notes = new NoteBook(
+    join(dirname(folder), "notes.json"),
+    options.clock ?? new SystemClock(),
+  );
   let handler: ((raw: RawMessage) => void) | undefined;
   let current: LibrarySocket | undefined;
   let isOpen = false;
@@ -467,9 +482,10 @@ export function librarySocket(
 
   const onUpsert = (upsert: UpsertEvent): void => {
     for (const message of upsert.messages) {
+      const { id } = message.key;
+      if (id && message.message) notes.keep(id, unwrapped(message.message).audioMessage);
       // Our own message as `append` is the library's copy of what it is sending (lib/Socket/messages-send.js:1882): it proves nothing.
-      if (message.key.fromMe === true && upsert.type === "notify" && message.key.id)
-        confirm(message.key.id);
+      if (message.key.fromMe === true && upsert.type === "notify" && id) confirm(id);
       // Both types are taken: `append` is what waited on the server while nobody was connected, and the echo of our own parts, which are known
       // by their IDs. Old history comes with an event of its own (`messaging-history.set`), and nobody listens to that one.
       const raw = rawOf(message);
@@ -620,6 +636,12 @@ export function librarySocket(
 
     onRawMessage(next: (raw: RawMessage) => void): void {
       handler = next;
+    },
+
+    async loadNote(id: string, most: number): Promise<Uint8Array> {
+      const options = { signal: AbortSignal.timeout(SOUND_WAIT_MS) };
+      const message = notes.messageOf(id);
+      return bytesOf(await library.downloadMediaMessage(message, "stream", { options }), most);
     },
 
     async find(messageId: string): Promise<LookupResult> {

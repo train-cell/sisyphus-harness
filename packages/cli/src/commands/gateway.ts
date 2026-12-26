@@ -18,6 +18,7 @@ import {
   librarySocket,
   listTokens,
   loadSocketLibrary,
+  MOST_VOICE_BYTES,
   MockTransport,
   memoryPortOf,
   type OptionalPort,
@@ -316,12 +317,19 @@ async function connectWhatsapp(
     throw new NotAvailable(
       `the WhatsApp channel is on but has no numbers: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT. Next: ${BRAND.command} gateway whatsapp status`,
     );
+  const transport: ChannelTransport =
+    task.mode === "library"
+      ? await libraryTransport(system, appHome, account, rules.aliases, note)
+      : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   // The speech program hears the notes; its switches and the sound of a note come from the owner and from the transport.
   const speech = speechSettingOf(io.env, appHome);
   const voice = {
     program: new VoiceProgram({ command: speech.command, env: speech.env }),
     flags: await voiceFlagsOf(system),
-    fetchSound: (mediaRef: string) => soundOf(url, mediaRef),
+    fetchSound: (mediaRef: string) =>
+      transport instanceof SocketTransport
+        ? transport.loadNote(mediaRef, MOST_VOICE_BYTES)
+        : soundOf(url, mediaRef),
   };
   const ownerChat = `${owner}@s.whatsapp.net`;
   // Every optional port that this command connects. The report of the gateway names them, and a test compares them with the package's list.
@@ -338,10 +346,6 @@ async function connectWhatsapp(
     voice,
   };
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
-  const transport: ChannelTransport =
-    task.mode === "library"
-      ? await libraryTransport(system, appHome, account, rules.aliases, note)
-      : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   const channel = await startWhatsapp({
     kernel: system,
     appHome,

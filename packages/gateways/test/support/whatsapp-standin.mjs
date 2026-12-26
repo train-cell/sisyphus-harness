@@ -7,6 +7,7 @@ import { EventEmitter } from "node:events";
 import { readFileSync, renameSync, writeFileSync } from "node:fs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
+import { Readable } from "node:stream";
 
 // The address of the test's server: a data file next to this file, so that the program that starts the stand-in passes nothing on.
 const { server: base } = JSON.parse(
@@ -46,6 +47,16 @@ function writeAsLibrary(file, value) {
     if (error.code !== "ENOENT") throw error;
   }
   renameSync(`${file}.tmp`, file);
+}
+
+/** The sound of a message: the library loads it from the address in the message and opens it with its key (lib/Utils/messages.js:1075). */
+export async function downloadMediaMessage(message, type, { options }) {
+  const { url, mediaKey } = message.message.audioMessage;
+  if (type !== "stream" || !(mediaKey instanceof Uint8Array) || mediaKey.length !== 32)
+    throw new Error("the key of the sound is not here");
+  const response = await fetch(url, options);
+  if (!response.ok) throw new Error(`the server gave no sound (${response.status})`);
+  return Readable.fromWeb(response.body);
 }
 
 export default function makeWASocket(config) {
@@ -89,6 +100,11 @@ export default function makeWASocket(config) {
     if (name === "ack") {
       frames.emit("CB:ack,class:message", { attrs: value });
       return;
+    }
+    // The key of a sound is bytes in the library, and a text on the way from the test's server.
+    for (const one of value?.messages ?? []) {
+      const audio = one.message?.audioMessage;
+      if (audio?.mediaKey) audio.mediaKey = Buffer.from(audio.mediaKey, "base64");
     }
     // Each message moves the keys of its sender on, and the library keeps them in a file of the session.
     if (name === "messages.upsert") config.auth.keys.save?.("session-15555550100.0.json");

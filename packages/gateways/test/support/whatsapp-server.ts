@@ -126,6 +126,26 @@ export class StandInServer {
     return id;
   }
 
+  readonly #sounds = new Map<string, Uint8Array>();
+  /** How many times a sound was loaded. */
+  loads = 0;
+
+  /** A voice note of the owner, whose sound lies on the server. A note without `bytes` has none there any more. */
+  receiveNote(bytes: Uint8Array | null): string {
+    const name = randomUUID();
+    if (bytes !== null) this.#sounds.set(name, bytes);
+    return this.bring({
+      audioMessage: {
+        ptt: true,
+        seconds: 2,
+        mimetype: "audio/ogg; codecs=opus",
+        url: `${this.url}/sounds/${name}`,
+        directPath: `/sounds/${name}`,
+        mediaKey: Buffer.alloc(32, 7).toString("base64"),
+      },
+    });
+  }
+
   /** The phone shows the account's own message back, as an echo (`fromMe`): the text and the ID are the ones the account sent. */
   echo(id: string, text: string): void {
     this.#push("messages.upsert", {
@@ -196,6 +216,14 @@ export class StandInServer {
       if (request.socket.destroyed) return;
       this.#got = Math.max(this.#got, answer.next);
       return reply(response, 200, answer);
+    }
+    if (request.method === "GET" && url.pathname.startsWith("/sounds/")) {
+      this.loads += 1;
+      const bytes = this.#sounds.get(url.pathname.slice("/sounds/".length));
+      if (bytes === undefined) return reply(response, 410, { error: "the sound is gone" });
+      response.writeHead(200, { "content-type": "application/octet-stream" });
+      response.end(bytes);
+      return;
     }
     if (request.method === "POST" && url.pathname === "/send") {
       if (this.refuseSends) {

@@ -16,7 +16,7 @@ import {
   parseInbound,
 } from "../core/types.ts";
 import { canonicalId, chatKindOf } from "./identity.ts";
-import { markedText, type OutgoingContent, ownIdOf } from "./outgoing.ts";
+import { markedText, markedVoice, type OutgoingContent, ownIdOf } from "./outgoing.ts";
 
 /** The calls of the library that the plugin makes. */
 export interface WhatsAppSocket {
@@ -39,6 +39,8 @@ export interface WhatsAppSocket {
    * Without a connection it throws `ERR_CHANNEL_DOWN`, so that nothing is begun.
    */
   find(messageId: string): Promise<LookupResult>;
+  /** The sound of the voice note with this ID, at most `most` bytes. Throws when it cannot be loaded. */
+  loadNote(id: string, most: number): Promise<Uint8Array>;
 }
 
 /** What the library gives for one message, as the plugin reads it. Plain data: the fields it reads, and no others. */
@@ -209,6 +211,28 @@ export class SocketTransport implements ChannelTransport {
     return this.#options.socket.sendMessage(jidOf(message.chat_id), part.content, {
       messageId: part.messageId,
     });
+  }
+
+  /**
+   * Sends the sound of an answer as a voice note, under the ID of its own key. WhatsApp plays only Opus in Ogg as one: another form is refused
+   * here, and the caller sends the text.
+   */
+  async sendSound(
+    _channel: string,
+    chatId: string,
+    key: string,
+    audio: Uint8Array,
+    mimetype: string,
+  ): Promise<DeliveryResult> {
+    if (!mimetype.startsWith("audio/ogg")) return "refused";
+    // The library takes the sound as a Buffer and as no other kind of bytes.
+    const { content, messageId } = markedVoice(key, Buffer.from(audio), mimetype);
+    return this.#options.socket.sendMessage(jidOf(chatId), content, { messageId });
+  }
+
+  /** The sound of a voice note, by the reference that its message has. */
+  loadNote(reference: string, most: number): Promise<Uint8Array> {
+    return this.#options.socket.loadNote(reference, most);
   }
 
   /** Whether the message with this key is there. The echo of the account is the answer when it came; else the account is asked. */
