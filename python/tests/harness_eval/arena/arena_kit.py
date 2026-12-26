@@ -24,7 +24,9 @@ from typing import Any
 import pytest
 from harness_eval.arena import grade as grade_module
 from harness_eval.arena import processes as processes_module
-from harness_eval.arena.adapters import load_arms
+from harness_eval.arena.adapters import FOREIGN, load_arms
+from harness_eval.arena.adapters.base import Adapter
+from harness_eval.arena.adapters.ours import OursAdapter, OursAllOffAdapter
 from harness_eval.arena.journal import JOURNAL
 from harness_eval.arena.plan import RunLabels, RunSettings
 from harness_eval.arena.processes import Family, process_table
@@ -56,6 +58,17 @@ WITHOUT_A_WALL = (
     "runpy.run_module('harness_eval.arena.judge', run_name='__main__')\n"
 )
 CRASH = READ + "sys.exit(3)\n"
+# The settings of an arm of ours, by their place in the app home.
+PLACED = {"config/models.json": "{}"}
+
+
+def adapter_named(name: str) -> Adapter:
+    """Our own arms need their model and their settings; the others are the same for everybody."""
+    if name in FOREIGN:
+        return FOREIGN[name]()
+    return (OursAllOffAdapter if name == "ours-all-off" else OursAdapter)("m", True, PLACED)
+
+
 HANG = READ + "time.sleep(60)\n"
 
 

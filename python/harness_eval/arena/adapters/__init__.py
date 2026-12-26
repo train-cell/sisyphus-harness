@@ -130,7 +130,7 @@ def _arm(entry: object, base: Path) -> Arm:
         if not GENERIC_FIELDS.isdisjoint(entry):
             fields = ", ".join(sorted(GENERIC_FIELDS))
             raise ArenaError("ERR_ARM_FIELD", f"arm {name}: {fields} belong to generic only")
-        adapter = ours(kind, name, entry, base) if kind in OURS else FOREIGN[kind]()
+        adapter = ours(kind, name, entry, base) if kind in OURS else ADAPTERS[kind]()
     else:
         raise ArenaError("ERR_ARM_ADAPTER_UNKNOWN", f"arm {name}: unknown adapter {kind!r}")
     return Arm(name, version, adapter, _route(name, entry.get("permitted_route")), model, local)
