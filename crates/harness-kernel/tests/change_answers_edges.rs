@@ -298,6 +298,32 @@ fn whoever_takes_a_mark_back_waits_for_what_the_device_has_begun() {
     );
 }
 
+/// A row says that the change is no change of the core, and the word of the gate, which has the mark of the kernel, says that it is one.
+#[test]
+fn the_ring_in_a_row_does_not_make_a_change_of_the_core_one_for_the_phone() {
+    let mut lab = Lab::in_its_first_state();
+    let ask = lab.wish_as("cand-1", "core.words", "core_code", "ring_1", OLD);
+    ok(&mut lab.system, "promotion.propose", ask);
+    // The kit gives this receipt to a real one.
+    let receipt = "d".repeat(64);
+    lab.raw(&format!(
+        "UPDATE evolution_candidates SET conformance_receipt_sha256 = '{receipt}'"
+    ));
+    lab.decide("cand-1", "accept", "owner_merge", 0.0);
+    lab.step("promotion.start_shadow", "cand-1");
+    let (id, token) = phone(&lab);
+    assert_eq!(lab.step_refused(ASK, "cand-1"), "ERR_OWNER_MERGES");
+    lab.raw("UPDATE evolution_candidates SET trust_ring = 'ring_2b' WHERE candidate_id = 'cand-1'");
+    let asked = lab.try_step(ASK, "cand-1");
+    if asked.get("result").is_some() {
+        let mut device = connect(&lab.home, &token);
+        let answer = device.call(RESOLVE, says(&id, &asked["result"], true));
+        panic!("asked, and the phone has said yes: {answer}");
+    }
+    assert_eq!(code_of(&asked), "ERR_OWNER_MERGES", "{asked}");
+    assert_eq!(lab.count("SELECT count(*) FROM pending_approvals"), 0);
+}
+
 /// A lesson and a change that nobody decides have no question, and neither has one that is decided.
 #[test]
 fn a_lesson_asks_nobody_from_far_away() {

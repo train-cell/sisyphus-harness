@@ -189,6 +189,11 @@ impl<'a> Way<'a> {
             return Err(owner_merges());
         }
         self.check_word()?;
+        // The ring above is what a row says. The word of the gate has the mark of this kernel, and it says who decides too.
+        let said = kept::latest(&self.app.ledger, &self.candidate.candidate_id)?;
+        if said.is_none_or(|said| said["decides"] != "owner") {
+            return Err(owner_merges());
+        }
         let live = self
             .app
             .store
