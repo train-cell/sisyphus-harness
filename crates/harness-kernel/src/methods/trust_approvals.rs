@@ -5,6 +5,7 @@ use super::guarded::once;
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
 use super::{Context, decode, id_param, only_keys};
+use crate::change_answers;
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::trust::{call, owner};
@@ -30,7 +31,7 @@ const LONGEST_LIFE_MS: u64 = 7 * 24 * 3600 * 1000;
 
 /// A question, with the devices that may answer it now instead of the owner: they were in the list when it was asked, and they still act for
 /// the owner (`acting`). A server shows a phone the questions that name it, so one whose right was taken back is named no more.
-fn question(question: &Question, acting: &[Id]) -> Result<Value, KernelError> {
+pub(super) fn question(question: &Question, acting: &[Id]) -> Result<Value, KernelError> {
     let named = question.record.owner_devices().iter();
     let able: Vec<&Id> = named.filter(|device| acting.contains(device)).collect();
     Ok(json!({
@@ -340,7 +341,15 @@ fn check_device(ledger: &Ledger, device_id: &str) -> Result<(), KernelError> {
     Ok(())
 }
 
-/// `trust.approval_resolve`: the answer of a person, over the connection of that person. The system can ask and cannot answer.
+/// Whether this approval asks about a change of the harness, as far as its row tells. Its seal is checked when it is answered, and a row that
+/// says something else than its seal is refused there.
+fn is_about_a_change(ledger: &Ledger, approval_id: &str) -> bool {
+    let stored = sealed_approvals::load(ledger, approval_id).ok().flatten();
+    stored.is_some_and(|stored| change_answers::change_of(&stored.row.record).is_some())
+}
+
+/// `trust.approval_resolve`: the answer of a person, over the connection of that person. The system can ask and cannot answer. The answer to a
+/// change of the harness is written together with what it does to the change (D67).
 pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     validate("ApprovalDecision", params).map_err(|error| KernelError::params(&error))?;
     let decision: ApprovalDecision =
@@ -355,6 +364,9 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
             return Err(KernelError::denied());
         }
     };
+    // No live version moves while a change has its answer. This lock always comes before the one of `once`.
+    let is_a_change = is_about_a_change(&context.app.ledger, &decision.approval_id.0);
+    let _store_waits = is_a_change.then(|| context.app.hold_store());
     let answer = |status: &Value, revision: i64| {
         json!({
             "approval_id": decision.approval_id.0,
@@ -376,8 +388,12 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
         },
         || {
             let approvals = context.app.trust.approvals()?;
-            let now_ms = context.app.ledger.now_ms();
-            let decided = call(|| approvals.decide(&decider, &decision, now_ms))?;
+            let decided = if is_a_change {
+                change_answers::decide(context.app, &approvals, &decider, &decision)?
+            } else {
+                let now_ms = context.app.ledger.now_ms();
+                call(|| approvals.decide(&decider, &decision, now_ms))?
+            };
             Ok(answer(
                 &value_of(&decided.status)?,
                 decided.decision_revision,
@@ -399,9 +415,12 @@ fn given(sealed: &Sealed) -> Result<Value, KernelError> {
     }))
 }
 
-/// Whether an answer could still change something. A run that has ended asks for nothing any more, although its question has time left.
-/// When nobody can say how the run stands, the question is shown.
+/// Whether an answer could still change something. A run that has ended asks for nothing any more, although its question has time left, and
+/// neither does a change that somebody has decided elsewhere. When nobody can say how the run stands, the question is shown.
 fn still_waits(ledger: &Ledger, record: &ApprovalRecord) -> bool {
+    if let Some(change) = change_answers::change_of(record) {
+        return change_answers::still_waits(ledger, change);
+    }
     record
         .run_id
         .as_ref()
@@ -593,6 +612,23 @@ pub fn device_pair(context: &Context<'_>, params: &Value) -> Result<Value, Kerne
                 "a device comes in with its invitation and a name; the owner marks one with its ID and acts_for_owner",
             ))
         }
+    }
+}
+
+/// Whether this caller speaks for the owner about the changes of the harness: the owner, the harness itself, or a device whose mark is one now.
+pub(super) fn check_speaks_for_owner(context: &Context<'_>) -> Result<(), KernelError> {
+    match context.principal {
+        Principal::Owner | Principal::System => Ok(()),
+        Principal::Device(id) => {
+            let approvals = context.app.trust.approvals()?;
+            let acting = call(|| approvals.owner_devices())?;
+            if acting.iter().any(|device| device.0 == *id) {
+                Ok(())
+            } else {
+                Err(KernelError::denied())
+            }
+        }
+        Principal::Anonymous | Principal::Worker(_) => Err(KernelError::denied()),
     }
 }
 

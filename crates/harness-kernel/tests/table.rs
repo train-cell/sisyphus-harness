@@ -57,6 +57,7 @@ const ADDED: &[(&str, &str)] = &[
     ("promotion.check_part", "M5.1"),
     ("promotion.accounts", "M4.7"),
     ("promotion.approve", "M4.4"),
+    ("promotion.ask_owner", "M6.4"),
     ("promotion.ask_critic", "M4.3"),
     ("promotion.candidates", "M4.2"),
     ("promotion.decision", "M4.3"),

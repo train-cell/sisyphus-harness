@@ -1,6 +1,7 @@
 //! The rows behind `harness-trust` (M1.2): its approvals and its devices live in the ledger. The key of the seal comes from the
 //! store of secrets when it is needed first.
 
+use crate::change_answers;
 use crate::errors::KernelError;
 use crate::secret_place::SecretPlace;
 use harness_ledger::effects::NewEffect;
@@ -9,8 +10,8 @@ use harness_protocol::contracts_generated::rpc_generated::{
     Id, Principal, PrincipalKind, Sha256, UtcTime,
 };
 use harness_trust::approvals::{
-    ApprovalKey, ApprovalStore, Approvals, Decider, Device, DeviceStore, Devices, Effect, Rows,
-    Sealed,
+    ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Device, DeviceStore, Devices, Effect,
+    Rows, Sealed,
 };
 use harness_trust::permission::Answerer;
 use harness_trust::redact::Redactor;
@@ -143,6 +144,9 @@ impl ApprovalStore for InLedger {
         let Some(effect) = effect else {
             return sealed_approvals::swap(&self.0, &from, &to, None).map_err(kept);
         };
+        if to.record.scopes.iter().any(|scope| scope.0 == CHANGE) {
+            return change_answers::write(&self.0, &from, &to, effect).map_err(kept);
+        }
         let lease_epoch = effect.value["lease_epoch"].as_i64().ok_or_else(|| {
             TrustError::new(Code::Internal, "the use of an approval names no lease")
         })?;

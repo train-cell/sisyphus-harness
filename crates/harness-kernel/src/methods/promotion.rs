@@ -2,7 +2,9 @@
 //! 11, §10.6, H3, J3). The files of the two versions decide what a change is and what it asks for. What the engine or a model says about it
 //! is kept for a person to read and decides nothing.
 
+use super::trust_approvals::check_speaks_for_owner;
 use super::{Context, decode, write, write_with};
+use crate::change_answers;
 use crate::errors::KernelError;
 use crate::proposed::{self, Wish};
 use crate::rollout::{check_brake, check_circle, keys_before};
@@ -171,8 +173,11 @@ struct RejectRequest {
 }
 
 /// `promotion.reject`: ends a candidate for good. Its reason stays, so the same change is not tried again. With `is_untried` it only
-/// makes room, and the same change may come again. It works on a full disk too: a no must not wait for room.
+/// makes room, and the same change may come again. It works on a full disk too: a no must not wait for room. A device that acts for the owner
+/// says no only to a change that waits for the owner, and its no is the one of the owner.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    check_speaks_for_owner(context)?;
+    let is_a_device = matches!(context.principal, Principal::Device(_));
     let is_the_owner = *context.principal == Principal::Owner;
     let ended = write_with(
         Space::Reserve,
@@ -181,6 +186,12 @@ pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
         params,
         |ledger, tx, ask: RejectRequest| {
             let (id, why) = (&ask.candidate_id, &ask.reason);
+            if is_a_device {
+                if ask.is_untried {
+                    return Err(as_ledger(KernelError::denied()));
+                }
+                return to_value(&change_answers::reject_waiting_in(ledger, tx, id, why)?);
+            }
             to_value(&if ask.is_untried {
                 proposals::lapse_in(ledger, tx, id, why)?
             } else {
