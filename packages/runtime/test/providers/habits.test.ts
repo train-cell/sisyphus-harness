@@ -364,6 +364,38 @@ describe("several whole calls at one position", () => {
     expect(empty.map(({ mixed }) => mixed)).toEqual([true]);
   });
 
+  it("are nothing that may run when a careless server could mean one call with them", async () => {
+    // First an empty object as a place for the arguments, and then the arguments under a new ID.
+    const filled = await wireOf(
+      piece(0, "c1", "list", "{}"),
+      piece(0, "c2", "list", '{"path":"b"}'),
+    );
+    expect(filled.map(({ id, mixed }) => [id, mixed])).toEqual([["c1", true]]);
+    const other = await wireOf(piece(0, "c1", "list", "{}"), piece(0, "c2", "read", READ_A));
+    expect(other.map(({ mixed }) => mixed)).toEqual([false, false]);
+    // A new ID with each piece, also with the last one, which says nothing any more.
+    for (const rest of ["", '{"path":']) {
+      const trailing = await wireOf(piece(0, "c1", "list", READ_A), piece(0, "c2", "list", rest));
+      expect(trailing.map(({ id, mixed }) => [id, mixed])).toEqual([
+        ["c1", false],
+        ["c2", true],
+      ]);
+    }
+  });
+
+  it("do not let a call run that the model has not made", async () => {
+    const text = '{"path":"note.md"}';
+    const server = await rawServer(
+      { body: openaiSse([piece(0, "a", "read", text), piece(0, "b", "read", "")], "tool_calls") },
+      { body: openaiSse([{ content: "Εντάξει" }], "stop") },
+    );
+    const ran = await (await placeFor()).run(throughPlayed("http://127.0.0.1:1/v1", server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    const told = sentTo(server, 1).messages.filter(({ role }) => role === "tool");
+    expect(told).toHaveLength(2);
+    for (const { content } of told) expect(content).toContain("ERR_CALL_MIXED");
+  });
+
   it("take a piece without a position and an ID as the rest of the call before it", async () => {
     const loose = (more: object, text: string) => ({
       tool_calls: [{ ...more, function: { name: "read", arguments: text } }],
