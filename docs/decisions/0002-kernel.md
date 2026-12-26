@@ -953,9 +953,12 @@ it has called have to look like names too: the worker writes all of them.
 
 **What a run used** (`used`, D48) comes from its worker, with the receipt: `run.finish {…, "used": {"model_id", "flags": [{"flag_id", "times"}],
 "parts": [{"part_id", "tokens"}], "offered": []}}`. `times` says how often a flag changed what the run did; one that changed nothing is not
-named. `offered` names the parts that it could have worked with and did not. Only IDs fit into it, each once and at most 256 of a kind. The
+named. `offered` names the parts that it could have worked with and did not. Only IDs fit into it, each once and at most 256 of a kind. A name in
+which a stored secret stands is left out, and no run is kept from its end by one: a name can also only begin like a key. When the model has such a
+name, or the secrets cannot be read, nothing is written about the use. The
 kernel writes it as an event (`status`, `phase: "used"`) in the transaction that ends the run, right before the end, and counts the flags of
-real work (origins `user` and `cron_run`) for their model and for all models (migration 18). `flags.list` tells the sum of the last 30 days as
+real work (origins `user` and `cron_run`) for their model and for all models (migration 18), when the run has asked that model or no model at all.
+The cleanup takes away the days that no figure reads any more. `flags.list` tells the sum of the last 30 days as
 `times_fired_30d`, without days that a clock dated ahead and without a count that does not read. For the run with which a task ends, the observer hears what the whole task used, with its helpers and the runs before it;
 another run is told with its own. `null` says that nobody told it: the run was cancelled, its worker is gone, or it is older than this. It
 never means that nothing was used. When one run of a task did not tell it, `offered` is empty, because nobody can say that a part was idle.

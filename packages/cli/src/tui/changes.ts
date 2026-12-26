@@ -289,8 +289,18 @@ function whyNone(diff: string): string | null {
 /** A few at a time: each one starts programs. */
 async function inTurns<T>(all: readonly T[], act: (one: T) => Promise<void>): Promise<void> {
   const rest = [...all];
+  const failures: unknown[] = [];
   const worker = async () => {
-    for (let one = rest.shift(); one !== undefined; one = rest.shift()) await act(one);
+    for (let one = rest.shift(); one !== undefined; one = rest.shift()) {
+      try {
+        await act(one);
+      } catch (error) {
+        failures.push(error);
+        rest.length = 0;
+      }
+    }
   };
+  // Nobody works on when this returns, also after a failure: the caller takes away the folder in which they write.
   await Promise.all(Array.from({ length: AT_ONCE }, worker));
+  if (failures.length > 0) throw failures[0];
 }

@@ -62,6 +62,8 @@ FIELDS: Final = (
     "language_preference",
     "active_constraints",
 )
+# What a handoff also holds in fields of its own, beside the whole state.
+HANDED: Final = ("project_id", "repo_root", "git_branch", CONTRACT, "open_acs")
 
 
 @dataclass(frozen=True, slots=True)
@@ -238,7 +240,7 @@ class FollowUps:
             "epoch": epoch,
             "limits": _limits(contract),
             "missing": [] if held is None else missing(held, truth),
-            "handoff": held is None or _is_handed(kept, epoch, held, said["last"]),
+            "handoff": held is None or is_handed(kept, epoch, held, said["last"]),
             "asked": words in said["last"],
             "begun": long.first in said["last"],
         }
@@ -274,13 +276,15 @@ def _lasting(state: Mapping[str, Any]) -> Json:
     return {**state, CONTRACT: {name: contract.get(name) for name in LASTING}}
 
 
-def _is_handed(kept: Json | None, epoch: int, held: Json, said: str) -> bool:
-    """The handoff that the kernel keeps holds the same state, and its words are in the request."""
+def is_handed(kept: Json | None, epoch: int, held: Json, said: str) -> bool:
+    """The handoff that the kernel keeps holds the same state, in its own fields as well, and its
+    words are in the request."""
     if kept is None:
         return False
     content = kept["content"]
     is_same = content["pinned_state"] == held and content["compaction_epoch"] == epoch
-    return bool(is_same and content["summary_md"].strip() in said)
+    is_named = all(content[name] == held[name] for name in HANDED)
+    return bool(is_same and is_named and content["summary_md"].strip() in said)
 
 
 def _limits(contract: Json) -> Json:

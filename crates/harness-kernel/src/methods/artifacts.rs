@@ -336,7 +336,7 @@ pub fn archive_organ(context: &Context<'_>, params: &Value) -> Result<Value, Ker
     )
 }
 
-/// `store.restore_organ`: restores an archived organ to its live folder (system only).
+/// `store.restore_organ`: restores an archived organ to its live folder. What the owner has turned off only the owner brings back.
 pub fn restore_organ(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let request: IdRef = decode(params)?;
     let id = artifact_id_of(&request.artifact_id)?;

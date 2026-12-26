@@ -2,7 +2,8 @@
 
 stands in: the attempts of a model. Whether a task is solved and how many tokens it needs come from
 a formula with noise, because nobody knows the truth about a real model. The statistics, the words
-and the search are the real ones, and `test_lab.py` has the same with real programs.
+and the search are the real ones, and `test_lab.py` and its neighbours have the same with real
+programs.
 """
 
 from __future__ import annotations

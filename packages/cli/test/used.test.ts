@@ -99,6 +99,23 @@ describe("a run says at its end what it used", () => {
   });
 });
 
+/** A name begins like a stored key of the person, and the kernel cannot know that it is no more than that. */
+it("a skill that is called like the beginning of a stored key keeps no run from its end", async () => {
+  await turned("skills.fitting", "on");
+  const text =
+    "---\nname: github_pr-review\ndescription: About pull requests.\n---\nRead it slowly.\n";
+  await changes.tried("cand-pulls", "skill.github_pr-review", { "SKILL.md": text });
+  const value = ["github", "pat", "11ABCDEFG0123456789abcdefghijklmnop"].join("_");
+  await shop.at.owner.call("trust.secret_set", { name: "github", value });
+  // The run ends, and says everything else.
+  const used = await usedBy("Read the tides table");
+  expect(idsOf(used)).toContain("skill.tides");
+  expect(used?.offered).toContain("skill.stars");
+  expect(JSON.stringify(used)).not.toContain("github");
+  await shop.at.owner.call("trust.secret_delete", { name: "github" });
+  await turned("skills.fitting", "off");
+});
+
 it("a script of the model counts once for each time that it ran", async () => {
   await turned("tools.code_mode", "on");
   const script = (id: string) =>
