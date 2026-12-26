@@ -33,8 +33,9 @@ TEST_FILES = {
 }
 
 
-# The slowest file needs some minutes on a busy machine. One that takes longer hangs.
-PYTHON_FILE_LIMIT_S = 1800
+# The slowest file has a test with some hundred attempts of the arena: 17 minutes alone, and more
+# than twice as long on a busy machine. One that takes longer than this hangs.
+PYTHON_FILE_LIMIT_S = 3600
 # How long each of them took last time. Only their order hangs on it.
 PYTHON_TIMES = "python-times.json"
 # The program, the path of its main source file and the folder of its package.
