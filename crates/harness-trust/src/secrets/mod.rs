@@ -78,6 +78,7 @@ pub struct SecretName(String);
 
 /// Before the names of this crate's own secrets. `SecretName::new` refuses the colon, so nobody outside can name one of them:
 /// not to replace it, not to remove it, and not to send it to a provider.
+#[cfg(unix)]
 const OWN: &str = "own:";
 
 impl SecretName {
@@ -100,11 +101,13 @@ impl SecretName {
     }
 
     /// The name of a secret that only this crate uses.
+    #[cfg(unix)]
     pub(crate) fn own(name: &str) -> Result<Self> {
         Self::new(name).map(|name| Self(format!("{OWN}{}", name.0)))
     }
 
     /// A name as it is in a store: one from outside or one of this crate.
+    #[cfg(unix)]
     pub(crate) fn stored(name: &str) -> Result<Self> {
         name.strip_prefix(OWN)
             .map_or_else(|| Self::new(name), Self::own)

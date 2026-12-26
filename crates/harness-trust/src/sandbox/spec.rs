@@ -1,11 +1,13 @@
-//! The request for a command behind a wall. It is the same on every system; what a system makes of it stands in `plan` and in
-//! `windows::wall`.
+//! The request for a command behind a wall, and the answer. Both are the same on every system; what a system makes of the request stands
+//! in `plan` and in `windows::wall`.
 
 use crate::error::{Code, Result, TrustError};
 use crate::text::Pattern;
 use std::collections::BTreeMap;
 use std::num::NonZeroU16;
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 /// Places in a home that hold keys and settings, on every system. Nothing opens them, not even as a tool folder.
@@ -189,5 +191,44 @@ impl SandboxSpec {
             input: Vec::new(),
             limits: Limits::default(),
         }
+    }
+}
+
+/// Why a run ended.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum End {
+    /// The code of the command itself. 126 and 127 say that it could not start.
+    Exited(i32),
+    /// The number of a signal, for example when a quota was used up.
+    Signal(i32),
+    Deadline,
+    OutputLimit,
+    /// Someone called `Stop::now`.
+    Stopped,
+}
+
+/// What came out of a run. No process of it is left.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Outcome {
+    pub end: End,
+    pub stdout: Vec<u8>,
+    pub stderr: Vec<u8>,
+    /// Processes that were still there when the command had ended by itself. They were stopped.
+    pub left_behind: usize,
+    pub duration: Duration,
+}
+
+/// Ends a run from another thread (`trust.kill_sandbox`).
+#[derive(Debug, Clone, Default)]
+pub struct Stop(Arc<AtomicBool>);
+
+impl Stop {
+    pub fn now(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    #[must_use]
+    pub fn is_set(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
     }
 }

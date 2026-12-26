@@ -1,0 +1,115 @@
+//! What holds all processes of a command together. When the job goes, for whatever reason, every process in it ends.
+
+use super::{fault, taken};
+use crate::error::{Code, Result, TrustError};
+use crate::windows::wall::Job as Limits;
+use std::os::windows::io::{AsRawHandle, OwnedHandle};
+use std::ptr::{null, null_mut};
+use std::thread;
+use std::time::{Duration, Instant};
+use windows_sys::Win32::System::JobObjects::{
+    CreateJobObjectW, JOB_OBJECT_LIMIT_ACTIVE_PROCESS, JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION,
+    JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE, JOB_OBJECT_LIMIT_PROCESS_TIME, JOB_OBJECT_UILIMIT_DESKTOP,
+    JOB_OBJECT_UILIMIT_DISPLAYSETTINGS, JOB_OBJECT_UILIMIT_EXITWINDOWS,
+    JOB_OBJECT_UILIMIT_GLOBALATOMS, JOB_OBJECT_UILIMIT_HANDLES, JOB_OBJECT_UILIMIT_READCLIPBOARD,
+    JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS, JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
+    JOBOBJECT_BASIC_ACCOUNTING_INFORMATION, JOBOBJECT_BASIC_UI_RESTRICTIONS,
+    JOBOBJECT_EXTENDED_LIMIT_INFORMATION, JOBOBJECTINFOCLASS, JobObjectBasicAccountingInformation,
+    JobObjectBasicUIRestrictions, JobObjectExtendedLimitInformation, QueryInformationJobObject,
+    SetInformationJobObject, TerminateJobObject,
+};
+
+/// After this time a process that does not end is reported.
+const TEARDOWN: Duration = Duration::from_secs(15);
+const PAUSE: Duration = Duration::from_millis(10);
+
+pub(super) struct Job(OwnedHandle);
+
+impl Job {
+    /// No window of another program, no clipboard, no settings of the screen, and nobody signs the person out.
+    pub fn new(limits: &Limits) -> Result<Self> {
+        // SAFETY: a job without a name and with the usual rules; nobody else gets its handle.
+        let job = unsafe { CreateJobObjectW(null(), null()) };
+        let job = Self(taken(job, "Windows makes no job for the command")?);
+        let mut quotas = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
+        quotas.BasicLimitInformation.LimitFlags = JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE
+            | JOB_OBJECT_LIMIT_ACTIVE_PROCESS
+            | JOB_OBJECT_LIMIT_PROCESS_TIME
+            | JOB_OBJECT_LIMIT_DIE_ON_UNHANDLED_EXCEPTION;
+        quotas.BasicLimitInformation.ActiveProcessLimit = limits.processes;
+        quotas.BasicLimitInformation.PerProcessUserTimeLimit = limits.cpu;
+        job.set(JobObjectExtendedLimitInformation, &quotas)?;
+        let screen = JOBOBJECT_BASIC_UI_RESTRICTIONS {
+            UIRestrictionsClass: JOB_OBJECT_UILIMIT_DESKTOP
+                | JOB_OBJECT_UILIMIT_DISPLAYSETTINGS
+                | JOB_OBJECT_UILIMIT_EXITWINDOWS
+                | JOB_OBJECT_UILIMIT_GLOBALATOMS
+                | JOB_OBJECT_UILIMIT_HANDLES
+                | JOB_OBJECT_UILIMIT_READCLIPBOARD
+                | JOB_OBJECT_UILIMIT_SYSTEMPARAMETERS
+                | JOB_OBJECT_UILIMIT_WRITECLIPBOARD,
+        };
+        job.set(JobObjectBasicUIRestrictions, &screen)?;
+        Ok(job)
+    }
+
+    fn set<T>(&self, class: JOBOBJECTINFOCLASS, value: &T) -> Result<()> {
+        let length = u32::try_from(size_of::<T>()).unwrap_or(u32::MAX);
+        // SAFETY: the job is open, and `value` is the structure that belongs to this class, with its length.
+        let is_set = unsafe {
+            SetInformationJobObject(
+                self.0.as_raw_handle(),
+                class,
+                (&raw const *value).cast(),
+                length,
+            )
+        };
+        if is_set == 0 {
+            return Err(fault("a limit of the command cannot be set"));
+        }
+        Ok(())
+    }
+
+    pub fn handle(&self) -> &OwnedHandle {
+        &self.0
+    }
+
+    /// How many processes are in it now.
+    pub fn count(&self) -> Result<u32> {
+        let mut found = JOBOBJECT_BASIC_ACCOUNTING_INFORMATION::default();
+        let length = u32::try_from(size_of_val(&found)).unwrap_or(u32::MAX);
+        // SAFETY: the job is open, and `found` is the structure that belongs to this class, with its length.
+        let is_read = unsafe {
+            QueryInformationJobObject(
+                self.0.as_raw_handle(),
+                JobObjectBasicAccountingInformation,
+                (&raw mut found).cast(),
+                length,
+                null_mut(),
+            )
+        };
+        if is_read == 0 {
+            return Err(fault("the processes of the command cannot be counted"));
+        }
+        Ok(found.ActiveProcesses)
+    }
+
+    /// Ends every process and waits until none is left.
+    pub fn end(&self) -> Result<()> {
+        // SAFETY: the job is open. It holds only what this run has started.
+        if unsafe { TerminateJobObject(self.0.as_raw_handle(), 1) } == 0 {
+            return Err(fault("the processes of the command cannot be ended"));
+        }
+        let until = Instant::now() + TEARDOWN;
+        while self.count()? > 0 {
+            if Instant::now() >= until {
+                return Err(TrustError::new(
+                    Code::SandboxTeardown,
+                    "a process of the command does not end",
+                ));
+            }
+            thread::sleep(PAUSE);
+        }
+        Ok(())
+    }
+}

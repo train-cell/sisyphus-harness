@@ -223,6 +223,27 @@ fn what_windows_cannot_hold_is_refused_before_anything_runs() {
 }
 
 #[test]
+fn an_administrator_and_a_locked_in_program_run_nothing() {
+    let ours = |trust, is_contained| Who {
+        sid: "S-1-5-21-1-2-3-1001".to_owned(),
+        is_contained,
+        trust,
+        is_remote: false,
+    };
+    may_run(&ours(USUAL_TRUST, false)).unwrap();
+    may_run(&ours(0x2100, false)).unwrap();
+    for refused in [
+        ours(0x3000, false),
+        ours(0x4000, false),
+        ours(0x1000, false),
+        ours(USUAL_TRUST, true),
+    ] {
+        let code = may_run(&refused).unwrap_err().code();
+        assert_eq!(code, Code::SandboxUnavailable, "{refused:?}");
+    }
+}
+
+#[test]
 fn a_link_with_a_harmless_name_changes_nothing() {
     let mut files = files();
     files.links = vec![

@@ -10,12 +10,14 @@
 //!   editor, would run by itself later, and no rule can name it before it is there. The command may fill the folder for results.
 //! - **a program that is no `.exe`.** For a `.bat` or `.cmd` Windows starts its shell, which reads the words of the command once more.
 //!
-//! Two limits of the request are not held, because Windows has none like them: the size of one file, and the number of open files.
+//! Three limits of the request are not held, because Windows has none like them: the size of one file, the number of open files, and the
+//! time between asking a command to end and ending it. It is ended at once.
 
 use crate::error::{Code, Result, TrustError};
 use crate::sandbox::spec::{KEYS, Limits, SandboxSpec, is_known_variable, refuse};
 use crate::text::Pattern;
 use crate::windows::names::Place;
+use crate::windows::pipe::{USUAL_TRUST, Who};
 use std::collections::BTreeMap;
 use std::path::Path;
 
@@ -112,6 +114,24 @@ pub struct Wall {
 /// Where Windows programs keep the settings of a person, their cookies and their passwords.
 const SETTINGS: [&str; 1] = ["AppData"];
 const OWN_PROGRAMS: &str = "AppData/Local/Programs";
+/// Whether this program may run commands at all. One that an administrator has started has rights that go past every rule of a file, and
+/// nobody knows here whether a container loses them. One that is locked in itself cannot make a container.
+pub fn may_run(ours: &Who) -> Result<()> {
+    if ours.is_contained || ours.trust < USUAL_TRUST {
+        return Err(unavailable(
+            "a program that is locked in cannot lock in a command",
+        ));
+    }
+    if ours.trust >= ADMINISTRATOR {
+        return Err(unavailable(
+            "commands run only when the program was started as usual, and not as administrator",
+        ));
+    }
+    Ok(())
+}
+
+/// The trust of a program that was started as administrator (`SECURITY_MANDATORY_HIGH_RID`).
+pub(crate) const ADMINISTRATOR: u32 = 0x3000;
 /// The longest command line of Windows, without its end.
 const LONGEST_LINE: usize = 32_766;
 /// The longest list of variables that every call takes.

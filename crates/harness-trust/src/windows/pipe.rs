@@ -72,9 +72,9 @@ pub fn rules_of(account: &Account) -> String {
     format!("O:{sid}G:{sid}D:P(D;;GA;;;NU)(A;;GA;;;{sid})S:(ML;;NRNWNX;;;ME)")
 }
 
-/// What Windows says about the program at the other end.
+/// What Windows says about a program.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Other {
+pub struct Who {
     /// As Windows wrote it.
     pub sid: String,
     /// It runs in a container, like a command of a model.
@@ -86,7 +86,7 @@ pub struct Other {
 }
 
 /// The same question on both sides. A client asks it too: whoever took the name first would get everything that the client says.
-pub fn check(ours: &Account, other: &Other) -> Result<()> {
+pub fn check(ours: &Account, other: &Who) -> Result<()> {
     let why = if other.is_remote {
         "the program at the other end is on another computer"
     } else if other.sid != ours.sid() {
@@ -176,40 +176,40 @@ mod tests {
     #[test]
     fn each_side_talks_only_with_a_usual_program_of_the_same_person() {
         let us = person(ONE);
-        let usual = Other {
+        let usual = Who {
             sid: ONE.to_owned(),
             is_contained: false,
             trust: USUAL_TRUST,
             is_remote: false,
         };
         check(&us, &usual).unwrap();
-        let as_administrator = Other {
+        let as_administrator = Who {
             trust: 0x3000,
             ..usual.clone()
         };
         check(&us, &as_administrator).unwrap();
         let rows = [
-            Other {
+            Who {
                 sid: TWO.to_owned(),
                 ..usual.clone()
             },
-            Other {
+            Who {
                 sid: String::new(),
                 ..usual.clone()
             },
-            Other {
+            Who {
                 is_contained: true,
                 ..usual.clone()
             },
-            Other {
+            Who {
                 trust: 0x1000,
                 ..usual.clone()
             },
-            Other {
+            Who {
                 trust: 0,
                 ..usual.clone()
             },
-            Other {
+            Who {
                 is_remote: true,
                 ..usual
             },

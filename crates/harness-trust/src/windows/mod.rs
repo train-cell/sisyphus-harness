@@ -5,5 +5,7 @@
 //! only the workflow `windows.yml` builds and runs it. The kernel itself does not run on Windows yet, so nothing calls these modules there.
 
 pub mod names;
+#[cfg(windows)]
+pub mod native;
 pub mod pipe;
 pub mod wall;

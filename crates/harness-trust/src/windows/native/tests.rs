@@ -1,0 +1,221 @@
+//! These run on Windows only, in `windows.yml`. **Nobody has seen them green yet.** The runner there works as administrator, so they make
+//! the sandbox without the question of `may_run`.
+
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+use super::container::{Container, clean};
+use super::disk::ThisDisk;
+use super::link::{Listener, connect};
+use super::run::Sandbox;
+use crate::error::Code;
+use crate::sandbox::spec::{End, Outcome, SandboxSpec, Stop};
+use crate::windows::names::Place;
+use crate::windows::pipe::{Account, name_of};
+use crate::windows::wall::{Disk, Reach, Rule, rights};
+use std::fs;
+use std::io::{Read, Write};
+use std::net::TcpListener;
+use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::thread;
+use std::time::Duration;
+use tempfile::TempDir;
+
+const SHELL: &str = r"C:\Windows\System32\cmd.exe";
+
+/// A project, a home of the harness, a folder for results, and a file of the person beside them.
+struct Shop {
+    folder: TempDir,
+}
+
+impl Shop {
+    fn new() -> Self {
+        // Not in the temporary folder of the person: that lies among the settings, which nothing opens.
+        let own = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../.cache/windows-tests");
+        fs::create_dir_all(&own).unwrap();
+        let folder = TempDir::new_in(own.canonicalize().unwrap()).unwrap();
+        let shop = Self { folder };
+        for name in ["app/src", "home", "results"] {
+            fs::create_dir_all(shop.path(name)).unwrap();
+        }
+        fs::write(shop.path("app/a.txt"), "of the project").unwrap();
+        fs::write(shop.path("app/.env"), "KEY=closed").unwrap();
+        fs::write(shop.path("letter.txt"), "of the person").unwrap();
+        shop
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        let mut path = self.folder.path().to_path_buf();
+        path.extend(name.split('/'));
+        path
+    }
+
+    fn place(&self, name: &str) -> Place {
+        let place = Place::new(self.path(name).to_str().unwrap()).unwrap();
+        ThisDisk.real(&place).unwrap().unwrap()
+    }
+
+    fn request(&self, words: &[&str]) -> SandboxSpec {
+        let argv = [SHELL, "/d", "/c"].iter().chain(words);
+        let argv = argv.map(|word| (*word).to_owned()).collect();
+        let mut spec = SandboxSpec::new(argv, &self.path("app"));
+        spec.results = Some(self.path("results"));
+        spec.unreadable = vec![("**/.env".to_owned(), Vec::new())];
+        spec.limits.wall = Duration::from_secs(60);
+        spec
+    }
+
+    fn run(&self, words: &[&str]) -> Outcome {
+        let sandbox = Sandbox::new(&self.path("home")).unwrap();
+        sandbox.run(&self.request(words), &Stop::default()).unwrap()
+    }
+
+    /// The rules of everything here, as Windows shows them.
+    fn rules(&self) -> String {
+        let shown = Command::new(r"C:\Windows\System32\icacls.exe")
+            .arg(self.folder.path())
+            .args(["/t", "/c"])
+            .output()
+            .unwrap();
+        String::from_utf8_lossy(&shown.stdout).into_owned()
+    }
+}
+
+#[test]
+fn a_command_reads_the_project_and_nothing_else() {
+    let shop = Shop::new();
+    let read = shop.run(&["type", "a.txt"]);
+    assert_eq!(read.end, End::Exited(0), "{read:?}");
+    assert_eq!(read.stdout, b"of the project");
+    let letter = shop.path("letter.txt");
+    for closed in [".env", letter.to_str().unwrap()] {
+        let read = shop.run(&["type", closed]);
+        assert_ne!(read.end, End::Exited(0), "{closed}: {read:?}");
+        assert!(read.stdout.is_empty(), "{closed}: {read:?}");
+    }
+}
+
+#[test]
+fn a_command_fills_the_results_and_changes_nothing_else() {
+    let shop = Shop::new();
+    let results = shop.path("results").join("new.txt");
+    let filled = shop.run(&["copy", "a.txt", results.to_str().unwrap()]);
+    assert_eq!(filled.end, End::Exited(0), "{filled:?}");
+    assert_eq!(fs::read(&results).unwrap(), b"of the project");
+    for words in [
+        vec!["copy", "a.txt", "b.txt"],
+        vec!["del", "/f", "a.txt"],
+        vec!["ren", "a.txt", "b.txt"],
+        vec!["mkdir", "b.txt"],
+    ] {
+        shop.run(&words);
+        assert!(shop.path("app/a.txt").exists(), "{words:?}");
+        assert!(!shop.path("app/b.txt").exists(), "{words:?}");
+    }
+}
+
+#[test]
+fn a_command_reaches_no_port_of_this_computer() {
+    let shop = Shop::new();
+    let door = TcpListener::bind("127.0.0.1:0").unwrap();
+    door.set_nonblocking(true).unwrap();
+    let address = format!("http://{}", door.local_addr().unwrap());
+    let curl = r"C:\Windows\System32\curl.exe";
+    let asked = shop.run(&[curl, "--max-time", "5", &address]);
+    assert_ne!(asked.end, End::Exited(0), "{asked:?}");
+    assert!(door.accept().is_err());
+}
+
+#[test]
+fn every_rule_goes_with_its_run() {
+    let shop = Shop::new();
+    let before = shop.rules();
+    assert!(before.contains("a.txt"), "{before}");
+    shop.run(&["type", "a.txt"]);
+    assert_eq!(shop.rules(), before);
+    let notes = fs::read_dir(shop.path("home/runs/notes")).unwrap();
+    assert_eq!(notes.count(), 0);
+}
+
+#[test]
+fn what_a_dead_run_has_left_goes_at_the_next_start() {
+    let shop = Shop::new();
+    let before = shop.rules();
+    let notes = shop.path("home/runs/notes");
+    let rule = Rule {
+        place: shop.place("app"),
+        is_allowed: true,
+        rights: rights::READ,
+        reach: Reach::Whole,
+    };
+    let mut dead = Container::new(&notes).unwrap();
+    dead.give(std::slice::from_ref(&rule)).unwrap();
+    dead.die();
+    let mut alive = Container::new(&notes).unwrap();
+    alive.give(&[rule]).unwrap();
+    clean(&notes).unwrap();
+    // The one that goes on keeps its rule and its note.
+    assert_eq!(fs::read_dir(&notes).unwrap().count(), 1);
+    assert_ne!(shop.rules(), before);
+    alive.end().unwrap();
+    assert_eq!(shop.rules(), before);
+}
+
+#[test]
+fn a_command_ends_with_everything_that_it_started() {
+    let shop = Shop::new();
+    let endless = "for /l %i in (1,0,2) do @rem";
+    let left = shop.run(&["start", "/b", "cmd", "/d", "/c", endless]);
+    assert!(matches!(left.end, End::Exited(_)), "{left:?}");
+    assert!(left.left_behind > 0, "{left:?}");
+
+    let sandbox = Sandbox::new(&shop.path("home")).unwrap();
+    let mut slow = shop.request(&[endless]);
+    slow.limits.wall = Duration::from_secs(2);
+    let slow = sandbox.run(&slow, &Stop::default()).unwrap();
+    assert_eq!(slow.end, End::Deadline);
+
+    let mut loud = shop.request(&["for /l %i in (1,0,2) do @echo loud"]);
+    loud.limits.output_bytes = 1000;
+    let loud = sandbox.run(&loud, &Stop::default()).unwrap();
+    assert_eq!((loud.end, loud.stdout.len()), (End::OutputLimit, 1000));
+
+    let stop = Stop::default();
+    stop.now();
+    let stopped = sandbox.run(&shop.request(&[endless]), &stop).unwrap();
+    assert_eq!(stopped.end, End::Stopped);
+}
+
+#[test]
+fn the_kernel_talks_with_a_program_of_the_same_person_and_not_with_a_command() {
+    let shop = Shop::new();
+    let home = shop.place("home");
+    let mut listener = Listener::open(&home).unwrap();
+    // The name is taken, so nobody can stand in for the kernel.
+    assert!(Listener::open(&home).is_err());
+
+    let account = Account::new(&super::account::ours().unwrap().sid).unwrap();
+    let name = name_of(&account, &home);
+    let tried = shop.run(&[&format!("echo ?> {name}")]);
+    assert_ne!(tried.end, End::Exited(0), "{tried:?}");
+
+    let server = thread::spawn(move || {
+        let mut pipe = listener.accept().unwrap().check().unwrap();
+        let mut word = [0; 5];
+        pipe.read_exact(&mut word).unwrap();
+        pipe.write_all(&word).unwrap();
+    });
+    let mut pipe = connect(&home, Duration::from_secs(5)).unwrap();
+    pipe.write_all(b"hello").unwrap();
+    let mut word = [0; 5];
+    pipe.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"hello");
+    server.join().unwrap();
+}
+
+#[test]
+fn nobody_answers_where_no_kernel_is() {
+    let shop = Shop::new();
+    let refused = connect(&shop.place("home"), Duration::from_millis(50)).unwrap_err();
+    assert_eq!(refused.code(), Code::Denied);
+}

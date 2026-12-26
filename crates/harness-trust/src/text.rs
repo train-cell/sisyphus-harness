@@ -30,6 +30,7 @@ pub fn fold(name: &str) -> String {
 }
 
 /// The text of a program as Python reads its names: `ｅval` is `eval` there.
+#[cfg(unix)]
 pub(crate) fn plain(text: &str) -> String {
     text.nfkc().collect()
 }

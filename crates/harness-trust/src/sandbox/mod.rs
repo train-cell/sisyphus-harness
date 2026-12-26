@@ -6,6 +6,13 @@
 //!
 //! On Windows only the request and the patterns of file names are here. What Windows makes of them stands in `windows`.
 
+#[cfg_attr(
+    not(unix),
+    allow(
+        dead_code,
+        reason = "Windows needs only the search, and no pattern for a profile"
+    )
+)]
 pub(crate) mod pattern;
 pub(crate) mod spec;
 

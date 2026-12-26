@@ -1,0 +1,449 @@
+//! The container of one run, and the rules for it on the files of the person.
+//!
+//! The rules stay on the disk when this program dies in the middle of a run. So everything that a run opens is written down before, in a
+//! note, and the next start takes away what an old note names. A note that is still held belongs to a run that goes on.
+
+use super::{Local, done, fault, wide};
+use crate::error::{Code, Result, TrustError, io_error};
+use crate::windows::names::Place;
+use crate::windows::wall::{Reach, Rule};
+use harness_protocol::brand::BUNDLE_ID;
+use rand::RngExt;
+use sha2::{Digest, Sha256};
+use std::ffi::c_void;
+use std::fs::{self, File, OpenOptions};
+use std::io::{Read, Write};
+use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
+use std::os::windows::io::AsRawHandle;
+use std::path::{Path, PathBuf};
+use std::ptr::{null, null_mut};
+use windows_sys::Win32::Security::Authorization::{
+    DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT,
+    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+};
+use windows_sys::Win32::Security::Isolation::{
+    CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
+};
+use windows_sys::Win32::Security::{
+    ACCESS_ALLOWED_ACE, ACE_HEADER, ACL, CONTAINER_INHERIT_ACE, DACL_SECURITY_INFORMATION,
+    DeleteAce, EqualSid, FreeSid, GetAce, INHERIT_ONLY_ACE, INHERITED_ACE, NO_INHERITANCE,
+    OBJECT_INHERIT_ACE, PSID,
+};
+use windows_sys::Win32::Storage::FileSystem::{
+    FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
+    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFinalPathNameByHandleW,
+};
+
+/// The two kinds of rules that a container gets, with the numbers that Windows gives them.
+const ALLOWED: u8 = 0;
+const DENIED: u8 = 1;
+/// `HRESULT` for a name that is taken.
+const EXISTS: i32 = 0x8007_00B7_u32.cast_signed();
+
+/// The number of a container in the form that Windows compares.
+struct Sid(PSID);
+
+impl Drop for Sid {
+    fn drop(&mut self) {
+        // SAFETY: the calls that made it ask for exactly this, and it is given back once.
+        unsafe { FreeSid(self.0) };
+    }
+}
+
+/// A container with its rules. When it goes, they go.
+pub(super) struct Container {
+    name: String,
+    sid: Sid,
+    /// Held, so that nobody else can move or take away what has a rule.
+    held: Vec<(Place, File)>,
+    note: Option<File>,
+    path: PathBuf,
+}
+
+impl Container {
+    /// A new one, with a name that nobody has had.
+    pub fn new(notes: &Path) -> Result<Self> {
+        let name = name_of(rand::rng().random());
+        let path = notes.join(format!("{name}.txt"));
+        let unwritten = |error: std::io::Error| {
+            io_error(
+                Code::SandboxUnavailable,
+                "the note about a run cannot be written",
+                &error,
+            )
+        };
+        fs::create_dir_all(notes).map_err(unwritten)?;
+        // Nobody else opens it while it is held. That is how the next start knows that this run goes on.
+        let note = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .share_mode(0)
+            .open(&path)
+            .map_err(unwritten)?;
+        let sid = create(&name).inspect_err(|_| {
+            // Nothing was opened, so the note has nothing to say. When it stays, the next start reads it.
+            let _ = fs::remove_file(&path);
+        })?;
+        Ok(Self {
+            name,
+            sid,
+            held: Vec::new(),
+            note: Some(note),
+            path,
+        })
+    }
+
+    pub fn sid(&self) -> PSID {
+        self.sid.0
+    }
+
+    /// Sets the rules. What refuses stands before what opens, so nothing is open too early.
+    pub fn give(&mut self, rules: &[Rule]) -> Result<()> {
+        let mut places: Vec<&Place> = Vec::new();
+        for rule in rules {
+            if !places.contains(&&rule.place) {
+                places.push(&rule.place);
+            }
+        }
+        let list: String = places.iter().map(|place| format!("{place}\n")).collect();
+        let note = self.note.as_mut().ok_or_else(|| {
+            TrustError::new(Code::SandboxUnavailable, "the container is closed already")
+        })?;
+        note.write_all(list.as_bytes())
+            .and_then(|()| note.sync_all())
+            .map_err(|error| {
+                io_error(
+                    Code::SandboxUnavailable,
+                    "the note about a run cannot be written",
+                    &error,
+                )
+            })?;
+        places.sort_by_key(|place| {
+            let own = rules.iter().filter(|rule| rule.place == **place);
+            own.clone().any(|rule| rule.is_allowed)
+        });
+        for place in places {
+            let file = hold(place)?;
+            let is_folder = file.metadata().is_ok_and(|meta| meta.is_dir());
+            let own: Vec<&Rule> = rules.iter().filter(|rule| rule.place == *place).collect();
+            // It is in the list first: a rule that was set halfway is taken away too.
+            self.held.push((place.clone(), file));
+            set(place, self.sid.0, &own, is_folder)?;
+        }
+        Ok(())
+    }
+
+    /// What is left when this program dies in the middle of a run.
+    #[cfg(test)]
+    pub fn die(mut self) {
+        self.note = None;
+        self.held.clear();
+    }
+
+    /// Takes every rule away again, the ones that open first. The error says that something is left; the note stays then.
+    pub fn end(mut self) -> Result<()> {
+        self.close()
+    }
+
+    fn close(&mut self) -> Result<()> {
+        let Some(note) = self.note.take() else {
+            return Ok(());
+        };
+        let mut result = Ok(());
+        while let Some((place, file)) = self.held.pop() {
+            result = result.and(take_back(&place, self.sid.0));
+            drop(file);
+        }
+        drop(note);
+        result.and_then(|()| forget(&self.name, &self.path))
+    }
+}
+
+impl Drop for Container {
+    fn drop(&mut self) {
+        // What cannot be taken away now stands in the note, and the next start does it.
+        let _ = self.close();
+    }
+}
+
+/// Takes away what runs have left behind whose program has died. A note of a run that goes on cannot be opened.
+pub(super) fn clean(notes: &Path) -> Result<()> {
+    let Ok(entries) = fs::read_dir(notes) else {
+        return Ok(());
+    };
+    let mut result = Ok(());
+    for path in entries.flatten().map(|entry| entry.path()) {
+        let name = path.file_stem().and_then(|name| name.to_str());
+        let Some(name) = name.filter(|name| is_ours(name)) else {
+            continue;
+        };
+        let opened = OpenOptions::new().read(true).share_mode(0).open(&path);
+        let Ok(mut note) = opened else {
+            continue;
+        };
+        let mut list = String::new();
+        if note.read_to_string(&mut list).is_err() {
+            continue;
+        }
+        drop(note);
+        let sid = derive(name)?;
+        let mut cleaned = Ok(());
+        for place in list.lines().rev() {
+            // What is not there any more has no rule either.
+            let Ok(place) = Place::new(place) else {
+                continue;
+            };
+            if Path::new(&place.verbatim()).symlink_metadata().is_ok() {
+                cleaned = cleaned.and(hold(&place).and_then(|_held| take_back(&place, sid.0)));
+            }
+        }
+        result = result.and(cleaned.and_then(|()| forget(name, &path)));
+    }
+    result
+}
+
+/// The beginning of every name, the same for each run of this product.
+fn beginning() -> String {
+    let digest = Sha256::digest(BUNDLE_ID.as_bytes());
+    let short: String = digest[..6]
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    format!("run-{short}-")
+}
+
+/// Windows takes 64 letters, and only plain ones.
+fn name_of(number: u128) -> String {
+    format!("{}{number:032x}", beginning())
+}
+
+fn is_ours(name: &str) -> bool {
+    name.strip_prefix(&beginning())
+        .is_some_and(|rest| rest.len() == 32 && rest.chars().all(|one| one.is_ascii_hexdigit()))
+}
+
+fn create(name: &str) -> Result<Sid> {
+    let text = wide(name);
+    let mut sid = null_mut();
+    // SAFETY: the texts end with a zero and live longer than the call, there are no capabilities, and `sid` is a place for one pointer.
+    let status = unsafe {
+        CreateAppContainerProfile(
+            text.as_ptr(),
+            text.as_ptr(),
+            text.as_ptr(),
+            null(),
+            0,
+            &raw mut sid,
+        )
+    };
+    if status == 0 && !sid.is_null() {
+        return Ok(Sid(sid));
+    }
+    Err(TrustError::new(
+        Code::SandboxUnavailable,
+        if status == EXISTS {
+            "the container of the run is there already".to_owned()
+        } else {
+            format!("Windows makes no container: {status:#x}")
+        },
+    ))
+}
+
+fn derive(name: &str) -> Result<Sid> {
+    let text = wide(name);
+    let mut sid = null_mut();
+    // SAFETY: the text ends with a zero and lives longer than the call, and `sid` is a place for one pointer.
+    let status = unsafe { DeriveAppContainerSidFromAppContainerName(text.as_ptr(), &raw mut sid) };
+    if status == 0 && !sid.is_null() {
+        Ok(Sid(sid))
+    } else {
+        Err(TrustError::new(
+            Code::SandboxUnavailable,
+            format!("Windows does not name an old container: {status:#x}"),
+        ))
+    }
+}
+
+/// Takes away the container itself and its note.
+fn forget(name: &str, note: &Path) -> Result<()> {
+    let text = wide(name);
+    // SAFETY: the text ends with a zero and lives longer than the call. A container that is gone already is no fault.
+    let status = unsafe { DeleteAppContainerProfile(text.as_ptr()) };
+    if status != 0 {
+        return Err(TrustError::new(
+            Code::SandboxUnavailable,
+            format!("a container stays behind: {status:#x}"),
+        ));
+    }
+    fs::remove_file(note).map_err(|error| {
+        io_error(
+            Code::SandboxUnavailable,
+            "the note about a run stays behind",
+            &error,
+        )
+    })
+}
+
+/// Opens a place so that nobody can move it or put another one there, and looks once more whether it is the one that was checked.
+fn hold(place: &Place) -> Result<File> {
+    let unheld = |error: std::io::Error| {
+        io_error(
+            Code::SandboxUnavailable,
+            "a place of the sandbox cannot be held",
+            &error,
+        )
+    };
+    let file = OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
+        .open(place.verbatim())
+        .map_err(unheld)?;
+    let meta = file.metadata().map_err(unheld)?;
+    let is_link = meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+    if is_link || name_on_disk(&file)? != *place {
+        return Err(TrustError::new(
+            Code::SandboxUnavailable,
+            "a place of the sandbox is another one now",
+        ));
+    }
+    Ok(file)
+}
+
+fn name_on_disk(file: &File) -> Result<Place> {
+    let mut name = vec![0_u16; 32_768];
+    let room = u32::try_from(name.len()).unwrap_or(u32::MAX);
+    // SAFETY: the file is open, and `name` has as many places as `room` says.
+    let length =
+        unsafe { GetFinalPathNameByHandleW(file.as_raw_handle(), name.as_mut_ptr(), room, 0) };
+    if length == 0 || length >= room {
+        return Err(fault("the name of a place cannot be read"));
+    }
+    Place::new(&String::from_utf16_lossy(&name[..length as usize]))
+}
+
+/// The rules of a file, in memory of Windows. They can be missing: then everybody may do everything, and no rule of ours holds.
+struct Rules {
+    list: *mut ACL,
+    _memory: Local,
+}
+
+fn rules_of(place: &Place) -> Result<Rules> {
+    let name = wide(&place.verbatim());
+    let (mut list, mut memory) = (null_mut(), null_mut());
+    // SAFETY: the name ends with a zero and lives longer than the call. What is not asked for is nothing, and the two others are places
+    // for one pointer. `list` points into `memory`, which `Rules` holds.
+    let status = unsafe {
+        GetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            &raw mut list,
+            null_mut(),
+            &raw mut memory,
+        )
+    };
+    done(status, "the rules of a place cannot be read")?;
+    let rules = Rules {
+        list,
+        _memory: Local(memory),
+    };
+    if rules.list.is_null() {
+        return Err(TrustError::new(
+            Code::SandboxUnavailable,
+            "a place of the sandbox has no rules, so nothing in it can be closed",
+        ));
+    }
+    Ok(rules)
+}
+
+/// Writes the rules of a place. Windows hands them down to everything in it, which takes a while in a large folder.
+fn write(place: &Place, list: *const ACL) -> Result<()> {
+    let name = wide(&place.verbatim());
+    // SAFETY: the name ends with a zero, and the list is a valid one that the caller holds. Nothing else is changed.
+    let status = unsafe {
+        SetNamedSecurityInfoW(
+            name.as_ptr(),
+            SE_FILE_OBJECT,
+            DACL_SECURITY_INFORMATION,
+            null_mut(),
+            null_mut(),
+            list,
+            null(),
+        )
+    };
+    done(status, "the rules of a place cannot be written")
+}
+
+fn set(place: &Place, sid: PSID, rules: &[&Rule], is_folder: bool) -> Result<()> {
+    let before = rules_of(place)?;
+    let whom = TRUSTEE_W {
+        TrusteeForm: TRUSTEE_IS_SID,
+        TrusteeType: TRUSTEE_IS_UNKNOWN,
+        ptstrName: sid.cast::<u16>(),
+        ..TRUSTEE_W::default()
+    };
+    let entries: Vec<EXPLICIT_ACCESS_W> = rules
+        .iter()
+        .filter(|rule| is_folder || rule.reach != Reach::Below)
+        .map(|rule| EXPLICIT_ACCESS_W {
+            grfAccessPermissions: rule.rights,
+            grfAccessMode: if rule.is_allowed {
+                GRANT_ACCESS
+            } else {
+                DENY_ACCESS
+            },
+            grfInheritance: match rule.reach {
+                Reach::Whole if is_folder => OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
+                Reach::Below => OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE,
+                Reach::Whole | Reach::Itself => NO_INHERITANCE,
+            },
+            Trustee: whom,
+        })
+        .collect();
+    let count = u32::try_from(entries.len()).unwrap_or(u32::MAX);
+    let mut after: *mut ACL = null_mut();
+    // SAFETY: `entries` has `count` entries whose account the caller holds, the old list is held by `before`, and `after` is a place for
+    // one pointer. Windows puts what refuses before what allows.
+    let status = unsafe { SetEntriesInAclW(count, entries.as_ptr(), before.list, &raw mut after) };
+    let _memory = Local(after.cast::<c_void>());
+    done(status, "the rules of a place cannot be made")?;
+    write(place, after)
+}
+
+/// Takes away the rules of one container, and no other one.
+fn take_back(place: &Place, sid: PSID) -> Result<()> {
+    let rules = rules_of(place)?;
+    // SAFETY: the list is valid and held by `rules`. Each entry is asked for by a number below the count, from the last one on, so
+    // that taking one away moves no entry that is still to come. The account of an entry stands at the same place in both kinds that are
+    // looked at, and the kind is read first.
+    let is_changed = unsafe {
+        let mut is_changed = false;
+        for at in (0..u32::from((*rules.list).AceCount)).rev() {
+            let mut entry = null_mut();
+            if GetAce(rules.list, at, &raw mut entry) == 0 {
+                return Err(fault("the rules of a place cannot be read"));
+            }
+            let head = &*entry.cast::<ACE_HEADER>();
+            let is_own = u32::from(head.AceFlags) & INHERITED_ACE == 0;
+            if !is_own || !matches!(head.AceType, ALLOWED | DENIED) {
+                continue;
+            }
+            let account = &raw mut (*entry.cast::<ACCESS_ALLOWED_ACE>()).SidStart;
+            if EqualSid(account.cast(), sid) != 0 {
+                if DeleteAce(rules.list, at) == 0 {
+                    return Err(fault("a rule of a run cannot be taken away"));
+                }
+                is_changed = true;
+            }
+        }
+        is_changed
+    };
+    if is_changed {
+        write(place, rules.list)
+    } else {
+        Ok(())
+    }
+}

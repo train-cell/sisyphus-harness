@@ -187,7 +187,13 @@ pub(crate) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf
             }
             let path = entry.path();
             let relative = path.strip_prefix(root).ok()?.to_str()?;
-            if patterns.fits(relative) {
+            // Patterns are written with `/`. Windows joins names with `\`, which is a letter like any other elsewhere.
+            let is_closed = if cfg!(windows) {
+                patterns.fits(&relative.replace('\\', "/"))
+            } else {
+                patterns.fits(relative)
+            };
+            if is_closed {
                 found.push(path);
             } else if entry.file_type().ok()?.is_dir() {
                 waiting.push(path);
