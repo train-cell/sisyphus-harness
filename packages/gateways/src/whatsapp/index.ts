@@ -54,15 +54,15 @@ export {
   runPairing,
 } from "./pairing.ts";
 export { pluginFolder } from "./paths.ts";
-export {
-  type ChangeFacts,
-  codeOf,
-  type DiffView,
-  MAX_DIFF_LINES,
-  type MovedChange,
-  type MovedStatus,
-  type ReviewPort,
-  type Ring,
+export type {
+  ChangeFacts,
+  DiffView,
+  MovedChange,
+  MovedStatus,
+  NamedChange,
+  ReviewPort,
+  Ring,
+  UndoView,
 } from "./review.ts";
 export {
   type PairingAsk,

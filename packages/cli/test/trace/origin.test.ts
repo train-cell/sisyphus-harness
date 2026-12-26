@@ -42,11 +42,8 @@ it("a job of the clock says so in every turn, and a run of the person beside it 
     env: shop.env,
   });
   const contract = { project: { root: shop.root } } as never;
-  const work = {
-    ...{ format: "cron_work/1", contract, model_profile: "small", worktree: null },
-    repo_root: shop.root,
-  } as const;
-  expect(await worker.start(work).done).toMatchObject({ code: 0 });
+  const how = { contract, model_profile: "small", worktree: null, repo_root: shop.root };
+  expect(await worker.start({ format: "cron_work/1", ...how }).done).toMatchObject({ code: 0 });
   const [job] = await listed();
   expect(job?.origin_id).toBe("cron_run");
   expect(await rootsOf(job?.run_id ?? "")).toEqual([

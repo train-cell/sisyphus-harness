@@ -3,13 +3,14 @@
  * same blanks: a blank is written `{name}`. A message that has no blank filled is refused, so no half sentence reaches a person.
  */
 
+import { CHANGE_WORDS } from "./change-words.ts";
+
 export type Language = "el" | "en" | "both";
 
 export const WORDS = {
   en: {
     notice:
       "WhatsApp may restrict or close an account that uses an unofficial client. This plugin uses one (Baileys). Pairing your phone is your decision, and this program does not do it.",
-    setup_title: "WhatsApp, step by step",
     setup_switch_on: "1. The channel is on.",
     setup_switch_off: "1. The channel is off. Turn it on yourself with: {command}",
     setup_package:
@@ -17,24 +18,15 @@ export const WORDS = {
     setup_pairing:
       "3. Pairing needs your phone and a code. This program stops here and pairs nothing. You do it yourself, in a separate process (pending-live).",
     cannot_hear: "I cannot listen to voice messages yet. Please write it as text.",
-    no_run:
-      "Tasks are not connected to a run in this build, so nothing was done. Ask on the computer for now.",
     unknown_command:
       "I do not know that command. Free text is a task. Try /status to see the computer.",
-    sensitive_here: "This command works only in your own chat with the assistant.",
     screenshot_off: "Screenshots are off, and this build takes none.",
     away_later: "Away mode comes with the next part of the build.",
-    rights_refused:
-      "A message cannot change rights, senders, rules or a policy. Change them on the computer.",
-    destination_refused:
-      "A new destination, a screenshot, publishing or a changed permission needs your decision on the computer.",
     card: "[{id}] {summary}. Reply `approve {id} {code}`, `diff {id}` or `reject {id} <reason>`.",
     diff_line: "[{id}] {summary}. It waits until {expires}.",
     approval_kernel_refused:
       "This answer was not taken, so nothing was approved. Look at the question on the computer.",
-    refused_group: "An answer in a group is not taken. Answer in your own chat.",
     refused_quote: "An answer that quotes another message is not taken. Send the command again.",
-    refused_forwarded: "A forwarded message is not taken as an answer. Write the command yourself.",
     refused_before_card:
       "This answer is older than its question. If you have read the card, send the answer again. If that does not help either, the clock of the computer is wrong: answer there.",
     refused_code: "This code is not the one of that question. Check the card and try again.",
@@ -47,48 +39,15 @@ export const WORDS = {
     refused_short_only: "A code alone is not an answer. Send the whole command from the card.",
     refused_unknown: "There is no open question with that number.",
     refused_closed: "This question is closed: answered, or out of time. Ask again on the computer.",
-    refused_used: "This answer was used already, and it works once.",
     refused_foreign: "This question is for another person or project.",
-    refused_changed: "The content of this question has changed since the card. Look at it again.",
     unknown_project: "There is no project named {name} here.",
-    paused_job: "The job {name} paused after five failures in a row. To start it again: {command}",
-    digest_title: "Held back by quiet hours",
     status_line:
       "Connections {clients} of {max}, memory free {memory}, load {load} per core, free disk {disk}, sessions {sessions}, models set up {models}, approvals waiting {approvals}.",
     disk_unknown: "not measured",
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
     card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
-    change_head: "[{id}] {ring}, {kind}",
-    fact_cost: "cost {usd}",
-    fact_cost_not: "cost not measured",
-    fact_saving: "saving in 30 days {usd}",
-    fact_saving_not: "saving in 30 days not measured",
-    fact_regression_ok: "regression suite OK",
-    fact_regression_failed: "regression suite FAILED",
-    fact_regression_not: "regression suite not measured",
-    fact_regression_not_needed: "regression suite not needed for this change",
-    fact_critic: "Critic {verdict}",
-    fact_critic_not: "Critic not measured",
-    change_at_computer_card: "Lines: `diff {id}`. Yes or no is said at your computer: `{command}`.",
-    change_owner_merges:
-      "The owner merges this change at the computer: `{command}`. The phone never merges it.",
-    change_diff_head: "The lines of [{id}]:",
-    change_not_shown:
-      "The lines of [{id}] are not shown here ({why}). Look at them at your computer: `{command}`.",
-    why_too_big: "they are too big",
-    why_not_text: "they are not text",
-    why_secret: "a file names a secret",
-    change_gone: "[{id}] is no longer waiting: there is nothing to answer.",
-    change_changed: "[{id}] has changed since its card. Wait for its new card.",
-    change_closed: "[{id}] is already decided. Nothing is changed here.",
-    change_code_wrong: "The code is not the one of [{id}]. Check the card and try again.",
-    change_reason_needed: "Say the reason: `reject {id} <reason>`.",
-    change_owner_merges_reply:
-      "[{id}] is a change of the core: the owner merges it at the computer. The phone never merges it.",
-    change_at_computer: "The phone cannot decide [{id}]. Say it at your computer: `{command}`.",
-    rollback_at_computer:
-      "A rollback is decided at your computer. Find the change of {artifact} in `{history}`, then take it back with `{command}`.",
+    ...CHANGE_WORDS.en,
     review_off: "Changes cannot be shown here: the program is not connected to them.",
     digest_head: "These changed by themselves since the last morning:",
     briefing_head: "Your briefing for today:",
@@ -195,6 +154,7 @@ export const WORDS = {
     question_merge: "the merge of a task",
     question_outside: "something that leaves this computer",
     question_screenshot: "a screenshot",
+    question_change: "a change of the harness itself",
     question_other: "a question on the computer",
     task_checks: "Checks: {passed} passed, {failed} failed, {missing} not run.",
     task_no_checks: "Checks: none, because the project has no test command.",
@@ -219,12 +179,11 @@ export const WORDS = {
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
     help_other:
-      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
+      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
   },
   el: {
     notice:
       "Το WhatsApp μπορεί να περιορίσει ή να κλείσει λογαριασμό που χρησιμοποιεί ανεπίσημο πρόγραμμα πελάτη. Αυτό το πρόσθετο χρησιμοποιεί ένα τέτοιο (Baileys). Τη σύνδεση του τηλεφώνου σου την αποφασίζεις εσύ, και αυτό το πρόγραμμα δεν την κάνει.",
-    setup_title: "WhatsApp, βήμα βήμα",
     setup_switch_on: "1. Το κανάλι είναι ανοιχτό.",
     setup_switch_off: "1. Το κανάλι είναι κλειστό. Άνοιξέ το μόνος σου με: {command}",
     setup_package:
@@ -232,26 +191,16 @@ export const WORDS = {
     setup_pairing:
       "3. Η σύνδεση θέλει το τηλέφωνό σου και έναν κωδικό. Αυτό το πρόγραμμα σταματά εδώ και δεν συνδέει τίποτα. Το κάνεις εσύ, σε χωριστή διεργασία (pending-live).",
     cannot_hear: "Δεν μπορώ ακόμη να ακούσω φωνητικά μηνύματα. Γράψε μου το σε κείμενο.",
-    no_run:
-      "Οι εργασίες δεν είναι συνδεδεμένες με εκτέλεση σε αυτή την έκδοση, οπότε δεν έγινε τίποτα. Κάνε το προς το παρόν στον υπολογιστή.",
     unknown_command:
       "Δεν ξέρω αυτή την εντολή. Το ελεύθερο κείμενο είναι εργασία. Δοκίμασε /status για να δεις τον υπολογιστή.",
-    sensitive_here: "Αυτή η εντολή δουλεύει μόνο στη δική σου συζήτηση με τον βοηθό.",
     screenshot_off: "Τα στιγμιότυπα οθόνης είναι κλειστά, και αυτή η έκδοση δεν παίρνει κανένα.",
     away_later: "Η λειτουργία απουσίας έρχεται με το επόμενο κομμάτι της κατασκευής.",
-    rights_refused:
-      "Ένα μήνυμα δεν μπορεί να αλλάξει δικαιώματα, αποστολείς, κανόνες ή πολιτική. Άλλαξέ τα στον υπολογιστή.",
-    destination_refused:
-      "Νέος προορισμός, στιγμιότυπο οθόνης, δημοσίευση ή αλλαγμένο δικαίωμα θέλει την απόφασή σου στον υπολογιστή.",
     card: "[{id}] {summary}. Απάντησε `approve {id} {code}`, `diff {id}` ή `reject {id} <αιτία>`.",
     diff_line: "[{id}] {summary}. Περιμένει έως {expires}.",
     approval_kernel_refused:
       "Αυτή η απάντηση δεν έγινε δεκτή, οπότε δεν εγκρίθηκε τίποτα. Δες την ερώτηση στον υπολογιστή.",
-    refused_group: "Μια απάντηση σε ομάδα δεν γίνεται δεκτή. Απάντησε στη δική σου συζήτηση.",
     refused_quote:
       "Μια απάντηση που παραθέτει άλλο μήνυμα δεν γίνεται δεκτή. Στείλε ξανά την εντολή.",
-    refused_forwarded:
-      "Ένα προωθημένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Γράψε την εντολή μόνος σου.",
     refused_before_card:
       "Αυτή η απάντηση είναι παλιότερη από την ερώτησή της. Αν έχεις διαβάσει την κάρτα, στείλε την ξανά. Αν ούτε αυτό βοηθήσει, το ρολόι του υπολογιστή είναι λάθος: απάντησε εκεί.",
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
@@ -265,51 +214,15 @@ export const WORDS = {
       "Ένας κωδικός μόνος του δεν είναι απάντηση. Στείλε όλη την εντολή της κάρτας.",
     refused_unknown: "Δεν υπάρχει ανοιχτή ερώτηση με αυτόν τον αριθμό.",
     refused_closed: "Η ερώτηση αυτή είναι κλειστή: απαντήθηκε, ή έληξε. Ρώτα ξανά στον υπολογιστή.",
-    refused_used: "Αυτή η απάντηση έχει ήδη χρησιμοποιηθεί, και ισχύει μία φορά.",
     refused_foreign: "Αυτή η ερώτηση είναι για άλλο πρόσωπο ή έργο.",
-    refused_changed: "Το περιεχόμενο της ερώτησης άλλαξε από την κάρτα. Κοίταξέ το ξανά.",
     unknown_project: "Δεν υπάρχει εδώ έργο με το όνομα {name}.",
-    paused_job:
-      "Η εργασία {name} σταμάτησε μετά από πέντε αποτυχίες στη σειρά. Για να ξαναρχίσει: {command}",
-    digest_title: "Κρατήθηκαν λόγω σιωπηλών ωρών",
     status_line:
       "Συνδέσεις {clients} από {max}, ελεύθερη μνήμη {memory}, φόρτος {load} ανά πυρήνα, ελεύθερος δίσκος {disk}, συνεδρίες {sessions}, μοντέλα που έχουν στηθεί {models}, εγκρίσεις που περιμένουν {approvals}.",
     disk_unknown: "δεν μετράται",
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
     card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
-    change_head: "[{id}] {ring}, {kind}",
-    fact_cost: "κόστος {usd}",
-    fact_cost_not: "κόστος δεν έχει μετρηθεί",
-    fact_saving: "εξοικονόμηση σε 30 ημέρες {usd}",
-    fact_saving_not: "εξοικονόμηση σε 30 ημέρες δεν έχει μετρηθεί",
-    fact_regression_ok: "σουίτα παλινδρόμησης ΟΚ",
-    fact_regression_failed: "σουίτα παλινδρόμησης ΑΠΕΤΥΧΕ",
-    fact_regression_not: "σουίτα παλινδρόμησης δεν έχει μετρηθεί",
-    fact_regression_not_needed: "σουίτα παλινδρόμησης δεν χρειάζεται για αυτή την αλλαγή",
-    fact_critic: "Κριτής {verdict}",
-    fact_critic_not: "Κριτής δεν έχει μετρηθεί",
-    change_at_computer_card:
-      "Οι γραμμές: `diff {id}`. Το ναι ή το όχι λέγεται στον υπολογιστή σου: `{command}`.",
-    change_owner_merges:
-      "Ο ιδιοκτήτης συγχωνεύει αυτή την αλλαγή στον υπολογιστή: `{command}`. Το τηλέφωνο δεν τη συγχωνεύει ποτέ.",
-    change_diff_head: "Οι γραμμές του [{id}]:",
-    change_not_shown:
-      "Οι γραμμές του [{id}] δεν φαίνονται εδώ ({why}). Δες τις στον υπολογιστή σου: `{command}`.",
-    why_too_big: "είναι πολύ μεγάλες",
-    why_not_text: "δεν είναι κείμενο",
-    why_secret: "ένα αρχείο δηλώνει μυστικό",
-    change_gone: "Το [{id}] δεν περιμένει πια: δεν υπάρχει τι να απαντηθεί.",
-    change_changed: "Το [{id}] έχει αλλάξει από την κάρτα του. Περίμενε τη νέα του κάρτα.",
-    change_closed: "Το [{id}] έχει ήδη αποφασιστεί. Δεν αλλάζει τίποτα εδώ.",
-    change_code_wrong: "Ο κωδικός δεν είναι του [{id}]. Κοίταξε την κάρτα και ξαναδοκίμασε.",
-    change_reason_needed: "Γράψε την αιτία: `reject {id} <αιτία>`.",
-    change_owner_merges_reply:
-      "Το [{id}] είναι αλλαγή του πυρήνα: τη συγχωνεύει ο ιδιοκτήτης στον υπολογιστή. Το τηλέφωνο δεν τη συγχωνεύει ποτέ.",
-    change_at_computer:
-      "Το τηλέφωνο δεν αποφασίζει για το [{id}]. Πες το στον υπολογιστή σου: `{command}`.",
-    rollback_at_computer:
-      "Η επαναφορά αποφασίζεται στον υπολογιστή σου. Βρες την αλλαγή του {artifact} στο `{history}` και πάρ' την πίσω με `{command}`.",
+    ...CHANGE_WORDS.el,
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
     digest_head: "Άλλαξαν μόνα τους από το τελευταίο πρωί:",
     briefing_head: "Η ενημέρωσή σου για σήμερα:",
@@ -420,6 +333,7 @@ export const WORDS = {
     question_merge: "η συγχώνευση μιας εργασίας",
     question_outside: "κάτι που φεύγει από τον υπολογιστή",
     question_screenshot: "ένα στιγμιότυπο οθόνης",
+    question_change: "μια αλλαγή του ίδιου του προγράμματος",
     question_other: "μια ερώτηση στον υπολογιστή",
     task_checks: "Έλεγχοι: {passed} πέρασαν, {failed} απέτυχαν, {missing} δεν έτρεξαν.",
     task_no_checks: "Έλεγχοι: κανένας, γιατί το έργο δεν έχει εντολή ελέγχου.",
@@ -447,7 +361,7 @@ export const WORDS = {
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
     help_unsubscribe: "οι ειδοποιήσεις σταματούν",
     help_other:
-      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
+      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
 

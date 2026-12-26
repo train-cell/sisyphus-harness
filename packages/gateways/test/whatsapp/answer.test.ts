@@ -84,7 +84,7 @@ describe("answers", () => {
     expect(await answerCommand(home.system, "en", { kind: "unknown_slash" })).toBe(
       say("unknown_command", "en"),
     );
-    expect(await answerCommand(home.system, "el", { kind: "rollback", artifact: "a1" })).toBe(
+    expect(await answerCommand(home.system, "el", { kind: "rollback", change: "a1" })).toBe(
       say("not_built", "el"),
     );
   });

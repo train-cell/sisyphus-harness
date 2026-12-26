@@ -7,10 +7,12 @@
  * nothing. A short code alone is never enough.
  */
 import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
 import {
   type ApprovalQuestion,
+  askedChange,
   BRAND,
   isWorkingJob,
   type KernelClient,
@@ -26,12 +28,26 @@ import { isObject, KeptFile } from "./kept.ts";
 import { localTimeOf } from "./morning.ts";
 import { OwnerFileError, readPlain } from "./owner-only.ts";
 import { inside } from "./paths.ts";
+import { isRefusal } from "./refusals.ts";
 import { type Language, say } from "./words.ts";
+
+/** A change that waits, in full: its ID, its version by its digest, and the version that it starts from. */
+export interface ChangeVersion {
+  readonly candidate_id: string;
+  readonly candidate_sha256: string;
+  readonly baseline_sha256: string | null;
+}
+
+/**
+ * Why the yes to a change is said at the computer: no device of the owner answers here, the change is one of the core, it asks for new rights,
+ * or the kernel gives no question about it.
+ */
+export type AtComputer = "no_device" | "core" | "rights" | "refused";
 
 export interface CardEntry {
   /** The number that the owner reads: `SIS-n`. */
   readonly n: number;
-  /** The question's approval; for a change card `change:<candidate_id>`, which no kernel question has. */
+  /** The question's approval. The card of a change that has no question has `change:<candidate_id>`, which no question of the kernel has. */
   readonly approval_id: string;
   readonly chat_id: string;
   /** When the card was made, in milliseconds since 1970 on the clock of the program. */
@@ -42,12 +58,19 @@ export interface CardEntry {
   readonly tries?: number;
   /** The last answer that the kernel was asked with: the message that gave it, and the revision of the question at that time. */
   readonly answer?: { readonly message: string; readonly decision_revision: number };
-  /** For a card of a change that waits: the change in full, as the card showed it (ID, digest and base). */
-  readonly change?: {
-    readonly candidate_id: string;
-    readonly candidate_sha256: string;
-    readonly baseline_sha256: string | null;
-  };
+  /** For a card of a change that waits: the change as the card showed it. */
+  readonly change?: ChangeVersion;
+  /** For a card of a change whose yes is said at the computer. */
+  readonly why?: AtComputer;
+  /** The replies with every line of the change that were written for this card. */
+  readonly lines?: readonly ShownLines[];
+}
+
+/** One reply with every line of a change: its key, the message that it answers, and since when the channel has it. */
+export interface ShownLines {
+  readonly key: string;
+  readonly to: string;
+  readonly arrived_ms?: number;
 }
 
 function entriesOf(value: unknown): readonly CardEntry[] | undefined {
@@ -61,9 +84,12 @@ function entriesOf(value: unknown): readonly CardEntry[] | undefined {
       (isObject(one.answer) &&
         typeof one.answer.message === "string" &&
         typeof one.answer.decision_revision === "number")) &&
-    (one.change === undefined || isObject(one.change));
+    (one.change === undefined || isObject(one.change)) &&
+    (one.lines === undefined || (Array.isArray(one.lines) && one.lines.every(isObject)));
   return Array.isArray(value) && value.every(isEntry) ? (value as readonly CardEntry[]) : undefined;
 }
+
+const BOOK = "cards.json";
 
 /** The highest number in what is left of a damaged book: a number that the owner has seen may not name another question. */
 function highestIn(file: string): number {
@@ -94,19 +120,20 @@ export class CardBook {
 
   /** The book of an app home. A missing file is an empty book, and a damaged one is put beside: each open question then gets a new card. */
   static open(appHome: string): CardBook {
-    return new CardBook(inside(appHome, "cards.json"));
+    return new CardBook(inside(appHome, BOOK));
   }
 
   #entries(): readonly CardEntry[] {
     return this.#kept.read();
   }
 
-  /** The number that the next card gets. */
+  /** The number that the next card gets. A damaged book lies beside, and its numbers were seen too, also when the program started again since. */
   next(): number {
-    const { damaged } = this.#kept;
     const most = this.#entries().reduce((highest, entry) => Math.max(highest, entry.n), 0);
-    const before = damaged === undefined ? 0 : highestIn(join(this.#folder, damaged));
-    return Math.max(most, before) + 1;
+    const beside = readdirSync(this.#folder)
+      .filter((name) => name.startsWith(`${BOOK}.damaged-`))
+      .map((name) => highestIn(join(this.#folder, name)));
+    return Math.max(most, ...beside) + 1;
   }
 
   byNumber(n: number): CardEntry | undefined {
@@ -117,13 +144,40 @@ export class CardBook {
     return this.#entries().find((entry) => entry.approval_id === approvalId);
   }
 
-  /** The card of a change, as it was made for this digest. */
-  byChange(candidateId: string, candidateSha256: string): CardEntry | undefined {
-    return this.#entries().find(
-      (entry) =>
-        entry.change?.candidate_id === candidateId &&
-        entry.change.candidate_sha256 === candidateSha256,
+  /** The cards of one version of a change, the oldest first. */
+  ofChange(version: ChangeVersion): readonly CardEntry[] {
+    return this.#entries().filter(({ change }) => change !== undefined && isSame(change, version));
+  }
+
+  /** The newest card of a change, whatever its version. */
+  newestOf(candidateId: string): CardEntry | undefined {
+    return this.#entries().findLast(({ change }) => change?.candidate_id === candidateId);
+  }
+
+  /** Whether every line of this version had come to the chat of this message before it. */
+  hadShown(version: ChangeVersion, message: InboundMessage, keptMs: number): boolean {
+    return this.ofChange(version).some(
+      ({ chat_id, lines = [] }) =>
+        chat_id === message.chat_id &&
+        lines.some(({ arrived_ms }) => isAfter(message, keptMs, arrived_ms)),
     );
+  }
+
+  /** Writes down that this reply has every line of the change of the card. */
+  shows(n: number, reply: Pick<ShownLines, "key" | "to">): void {
+    if (this.byNumber(n)?.lines?.some(({ key }) => key === reply.key) === true) return;
+    this.#change(n, (entry) => ({ ...entry, lines: [...(entry.lines ?? []), reply] }));
+  }
+
+  /** The channel has the reply with this key, and `now_ms` is when this computer has heard it. */
+  arrived(key: string, now_ms: number): void {
+    const isNews = (one: ShownLines): boolean => one.key === key && one.arrived_ms === undefined;
+    const card = this.#entries().find(({ lines = [] }) => lines.some(isNews));
+    if (card === undefined) return;
+    this.#change(card.n, ({ lines = [], ...entry }) => ({
+      ...entry,
+      lines: lines.map((one) => (isNews(one) ? { ...one, arrived_ms: now_ms } : one)),
+    }));
   }
 
   /** The cards whose words may not be in the outbox yet. */
@@ -156,6 +210,12 @@ export class CardBook {
   }
 }
 
+/** Whether both name the same version of the same change, from the same version before it. */
+export const isSame = (one: ChangeVersion, other: ChangeVersion): boolean =>
+  one.candidate_id === other.candidate_id &&
+  one.candidate_sha256 === other.candidate_sha256 &&
+  one.baseline_sha256 === other.baseline_sha256;
+
 /** Where the cards are made, and for whom. */
 export interface CardDesk {
   readonly kernel: KernelClient;
@@ -185,35 +245,19 @@ export async function finishCards(desk: CardDesk): Promise<void> {
 /** Makes one card: first a line in the book, then the words in the outbox. */
 export async function makeCard(
   desk: CardDesk,
-  card: Pick<CardEntry, "n" | "approval_id" | "text" | "change">,
+  card: Pick<CardEntry, "n" | "approval_id" | "text" | "change" | "why">,
 ): Promise<void> {
   const entry = { ...card, chat_id: desk.ownerChat, sent_ms: desk.clock.now().getTime() };
   desk.book.add(entry);
   await send(desk, entry);
 }
 
-/** A question of the kernel, as `trust.approval_list` gives it. */
-export interface OpenQuestion {
-  readonly approval: Pick<
-    ApprovalQuestion["approval"],
-    "approval_id" | "summary" | "expires_at_utc" | "decision_revision" | "scopes" | "payload"
-  >;
-  readonly short_code: string;
-}
-
-/** The questions that wait for a person now, as the kernel lists them. */
-export async function openQuestions(kernel: KernelClient): Promise<OpenQuestion[]> {
-  const reply = (await kernel.call("trust.approval_list", {})) as unknown as {
-    questions: OpenQuestion[];
-    tampered?: boolean;
-    fault?: unknown;
-  };
-  if (reply.tampered === true || (reply.fault !== undefined && reply.fault !== null))
-    throw new GatewayError(
-      "ERR_APPROVALS_UNREADABLE",
-      "the kernel reports its questions as tampered or faulty",
-    );
-  return reply.questions;
+/** The questions that wait for a person now, as the kernel lists them. One that was changed after it was asked is not among them. */
+export async function openQuestions(kernel: KernelClient): Promise<readonly ApprovalQuestion[]> {
+  const { questions, fault } = await kernel.call("trust.approval_list", {});
+  if (fault !== null)
+    throw new GatewayError("ERR_APPROVALS_UNREADABLE", "the kernel cannot read its questions");
+  return questions;
 }
 
 /** The kernel's words about a command: where it runs, then the command, which can be cut. The names are written in quotes. */
@@ -249,12 +293,12 @@ const sayAbout = (
     ? `${sayAbout(key, "el", summary, values)}\n${sayAbout(key, "en", summary, values)}`
     : say(key, language, { ...values, summary: summaryIn(language, summary) });
 
-/** Sends a card for each question that has none yet, to the owner's chat. */
+/** Sends a card for each question that has none yet, to the owner's chat. A change of the harness has a card of its own (`change-cards.ts`). */
 export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<void> {
   const { kernel, book } = desk;
   for (const { approval, short_code: code } of await openQuestions(kernel)) {
     const { approval_id, summary } = approval;
-    if (book.byApproval(approval_id) !== undefined) continue;
+    if (askedChange(approval) !== null || book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
     // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command. The card of a job that works
     // goes to the computer always, because it shows only the beginning of what the job does.
@@ -276,6 +320,19 @@ const CLOCK_ROOM_MS = 2 * 60_000;
 /** Whether a message is older than the card that it answers. The code of the card, which nobody knows before it, stands behind this check. */
 export const isBeforeCard = (message: InboundMessage, card: CardEntry): boolean =>
   timeOf(message.received_at) < card.sent_ms - CLOCK_ROOM_MS;
+
+/**
+ * Whether a message came after something that had come to its chat. A message can wait here for its turn, so the moment in which it was written
+ * down counts, and not the one in which it is read. One that the phone sent long before, while nobody listened here, came before it too.
+ */
+export const isAfter = (
+  message: InboundMessage,
+  keptMs: number,
+  arrivedMs: number | undefined,
+): boolean =>
+  arrivedMs !== undefined &&
+  keptMs >= arrivedMs &&
+  timeOf(message.received_at) >= arrivedMs - CLOCK_ROOM_MS;
 
 /**
  * The owner's answer to a card, as far as this layer can judge it: the number and the chat of the card, the time of the answer against the
@@ -335,8 +392,8 @@ export async function answerCard(
     });
     return say(approve ? "approval_allowed" : "approval_rejected", language);
   } catch (error) {
-    // Nobody knows whether the kernel has the answer, so nothing is said: the message is handled again, with the same command.
-    if (error instanceof KernelError && error.outcome === "unknown_outcome") throw error;
+    // Without a word of the kernel nobody knows what it has decided, now or before a stop. Nothing is said, and the message is handled again.
+    if (error instanceof KernelError && !isRefusal(error)) throw error;
     // The question was closed by somebody else since this message asked for the first time.
     if (question === undefined && (error instanceof GatewayError || error instanceof KernelError))
       return say("refused_closed", language);

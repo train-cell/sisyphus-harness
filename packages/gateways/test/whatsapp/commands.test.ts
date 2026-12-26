@@ -16,7 +16,7 @@ describe("commands", () => {
       id: "SIS-42",
       reason: "δεν μου αρέσει",
     });
-    expect(commandOf("rollback artifact-7")).toEqual({ kind: "rollback", artifact: "artifact-7" });
+    expect(commandOf("rollback artifact-7")).toEqual({ kind: "rollback", change: "artifact-7" });
     expect(commandOf("/recall σύμβαση")).toEqual({ kind: "recall", query: "σύμβαση" });
     expect(commandOf("/recall contract")).toEqual({ kind: "recall", query: "contract" });
     expect(commandOf("/remember Η ραντεβού είναι Τρίτη")).toEqual({
@@ -110,6 +110,10 @@ describe("commands", () => {
       expect(commandOf(`${verb} SIS-42 ABCD-1234`), verb).toMatchObject({ kind: "approve" });
     expect(commandOf("απερριψε SIS-42 όχι τώρα")).toMatchObject({ kind: "reject" });
     expect(commandOf("ΔΕΣ SIS-42")).toMatchObject({ kind: "diff" });
+    for (const verb of ["αναίρεσε", "αναιρεσε", "ΑΝΑΙΡΕΣΕ"])
+      expect(commandOf(`${verb} SIS-42`), verb).toEqual({ kind: "rollback", change: "SIS-42" });
+    // With more words it is a task, and no change is named by a part of a sentence.
+    expect(commandOf("αναίρεσε το τελευταίο commit")).toBeUndefined();
   });
 
   it("what stands behind the code is part of the code, so that a yes with a condition fits no question", () => {

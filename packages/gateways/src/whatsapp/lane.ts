@@ -28,8 +28,11 @@ export interface LaneOptions {
   readonly note: (event: GatewayEvent) => void;
   /** The pause between two looks at what waits. A new message is looked at without a pause. */
   readonly pauseMs: number;
-  /** Does everything for one message. When it is done, the message counts as answered. It may be called again after a stop. */
-  readonly handle: (message: InboundMessage) => Promise<void>;
+  /**
+   * Does everything for one message, which was written down at `keptMs`. When it is done, the message counts as answered. It may be called again
+   * after a stop.
+   */
+  readonly handle: (message: InboundMessage, keptMs: number) => Promise<void>;
   /** The last answer to a message that has failed too often. */
   readonly giveUp: (message: InboundMessage) => Promise<void>;
 }
@@ -104,23 +107,24 @@ export class Lane {
         detail: `${row}: ${error.message}`,
       });
     };
-    for (const { outbox_id, message } of await waitingMessages(kernel, channel, unreadable, LANE)) {
+    const waiting = await waitingMessages(kernel, channel, unreadable, LANE);
+    for (const { outbox_id, message, kept_ms } of waiting) {
       if (this.#isClosed || (await lease.take()) === null) return;
       // The ones behind it wait: a yes means the question before it.
-      if (!(await this.#isDone(message))) return;
+      if (!(await this.#isDone(message, kept_ms))) return;
       await closeRow(kernel, outbox_id);
       this.#failures.delete(messageKey(message));
     }
   }
 
-  async #isDone(message: InboundMessage): Promise<boolean> {
+  async #isDone(message: InboundMessage, keptMs: number): Promise<boolean> {
     const { handle, giveUp, note } = this.#options;
     const key = messageKey(message);
     try {
       if ((this.#failures.get(key) ?? 0) >= MOST_FAILURES) {
         await giveUp(message);
         note({ what: "message_given_up", code: "ERR_ANSWER", detail: key });
-      } else await handle(message);
+      } else await handle(message, keptMs);
       return true;
     } catch (error) {
       if (this.#isClosed) return false;

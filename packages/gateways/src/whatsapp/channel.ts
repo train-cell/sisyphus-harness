@@ -4,7 +4,6 @@
  * answered, keeps the limit of replies per minute and sends each reply through the durable outbox. The commands of H15 are the one part
  * that the core does not route: they need no project, so they are answered here, with the same durable steps.
  */
-import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
 import { answerMode, Voice } from "@harness/voice";
@@ -35,20 +34,25 @@ import {
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
-import { answerCard, CardBook, type CardDesk, finishCards, sendNewCards } from "./approvals.ts";
 import { briefingLines } from "./briefing.ts";
-import { type Command, cardNumber, commandOf } from "./commands.ts";
-import { canAnswerHere, resolveWithDevice } from "./device.ts";
+import { type Command, commandOf } from "./commands.ts";
+import { Decisions } from "./decisions.ts";
 import { canonicalId } from "./identity.ts";
 import { isForLater, Lane } from "./lane.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
 import { localDayOf, MorningBook } from "./morning.ts";
-import { TRAITS } from "./outgoing.ts";
+import { type BoundReply, TRAITS, wordsKey } from "./outgoing.ts";
 import { computerZone } from "./owner-rules.ts";
 import { ensurePluginFolder } from "./paths.ts";
-import { isForReminders, ReminderBook, type ReminderOptions, reminderAnswer } from "./reminders.ts";
-import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
+import {
+  askOf,
+  isForReminders,
+  ReminderBook,
+  type ReminderOptions,
+  reminderAnswer,
+} from "./reminders.ts";
+import type { ReviewPort } from "./review.ts";
 import { answerSubscribe, isDestination, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
 import { VoiceBook } from "./voice-book.ts";
@@ -212,17 +216,20 @@ class CommandTransport implements ChannelTransport {
   readonly #take: (spelled: unknown) => Promise<boolean>;
   #core: (message: InboundMessage) => unknown = () => undefined;
   readonly #sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>;
+  readonly #decisions: Pick<Decisions, "leaves" | "arrived">;
 
   constructor(
     inner: ChannelTransport,
     spell: (raw: unknown) => unknown,
     take: (spelled: unknown) => Promise<boolean>,
     sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>,
+    decisions: Pick<Decisions, "leaves" | "arrived">,
   ) {
     this.#inner = inner;
     this.#spell = spell;
     this.#take = take;
     this.#sendPart = sendPart;
+    this.#decisions = decisions;
   }
 
   get traits(): ChannelTraits {
@@ -234,8 +241,13 @@ class CommandTransport implements ChannelTransport {
   close(): Promise<void> {
     return this.#inner.close();
   }
-  send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
-    return this.#sendPart(message, index);
+  /** What the channel says about a part is written down before the outbox hears it: after a stop between the two the part is asked for again. */
+  async send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
+    const part = partKey(message, index);
+    this.#decisions.leaves(part, message.chat_id);
+    const result = await this.#sendPart(message, index);
+    if (result === "delivered") this.#decisions.arrived(part);
+    return result;
   }
   /**
    * A part that was sent as sound only has its sound under the audio key, and its text is not there: that is not a loss. So when the text
@@ -243,6 +255,7 @@ class CommandTransport implements ChannelTransport {
    */
   async lookup(key: string): Promise<LookupResult> {
     const text = await this.#inner.lookup(key);
+    if (text === "present") this.#decisions.arrived(key);
     if (text !== "absent") return text;
     return this.#inner.lookup(soundKeyOf(key));
   }
@@ -298,7 +311,10 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const rules = checkRules(CHANNEL, canonicalRules(options.rules, aliases));
   const allow = new Allowlist({ [CHANNEL]: rules });
   const limit = new ReplyLimit(rules.max_replies_per_minute, clock);
-  const book = CardBook.open(appHome);
+  const decisions = new Decisions({
+    ...{ kernel, appHome, channel: CHANNEL, ownerChat, traits: TRAITS, clock, note },
+    ...{ zone: zoneName, review: options.review },
+  });
   const transport: ChannelTransport | undefined = options.transport;
   if (transport === undefined)
     throw new GatewayError(
@@ -335,6 +351,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     (raw) => spelledAs(raw, aliases),
     (spelled) => takeMessage(spelled),
     (message, index) => sendPart(message, index),
+    decisions,
   );
   const worker = new OutboxWorker({
     kernel,
@@ -375,7 +392,6 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   // The cards of the open questions, and of the changes that wait for the owner.
-  const desk: CardDesk = { kernel, book, ownerChat, channel: CHANNEL, traits: TRAITS, clock };
   let told: string | undefined;
   const cards = passOf(async () => {
     // A damaged file of the reminders was put beside: the owner hears it once.
@@ -383,9 +399,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     if (name !== undefined && name !== told)
       await tellOwner(say("reminders_damaged", "both", { name }), name);
     told = name;
-    await finishCards(desk);
-    await sendNewCards(desk, canAnswerHere(appHome));
-    if (options.review !== undefined) await sendNewChangeCards(desk, options.review);
+    await decisions.sendCards();
   });
 
   // The alerts that cron wrote go to the subscribed destination.
@@ -444,32 +458,18 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   /** The owner's commands: a card is answered only from the owner's own account; a setting only from the owner's own chat. */
   const answerFor = async (
     message: InboundMessage,
+    keptMs: number,
     command: Command,
     language: ReturnType<typeof languageOf>,
-  ): Promise<string> => {
+  ): Promise<string | BoundReply> => {
     const isOwnersChat = message.chat_id === ownerChat && message.sender_id === ownerChat;
     const isCard =
       command.kind === "diff" || command.kind === "approve" || command.kind === "reject";
     if (OWNER_ONLY.has(command.kind) && (isCard ? message.sender_id !== ownerChat : !isOwnersChat))
       return Promise.resolve(say("refused_owner_only", language));
-    if (command.kind === "diff" || command.kind === "approve" || command.kind === "reject") {
-      // A number that names a change is answered from the change; any other card is a question of the kernel.
-      const number = cardNumber(command.id);
-      const entry = number === undefined ? undefined : book.byNumber(Number(number));
-      if (entry?.change !== undefined)
-        return answerChange(options.review, message, command, entry, language);
-      return answerCard(kernel, book, message, command, language, local, async (params) => {
-        try {
-          return await resolveWithDevice(appHome, params);
-        } catch (error) {
-          // The person hears it in plain words, and the log has the code of the kernel.
-          if (error instanceof KernelError)
-            note({ what: "answer_failed", code: error.code, detail: detailOf(error) });
-          throw error;
-        }
-      });
-    }
-    if (command.kind === "rollback") return rollbackAnswer(command.artifact, language);
+    if (command.kind === "diff" || command.kind === "approve" || command.kind === "reject")
+      return decisions.answer(message, keptMs, command, language);
+    if (command.kind === "rollback") return decisions.rollback(message, command.change, language);
     if (command.kind === "subscribe" || command.kind === "unsubscribe")
       return answerSubscribe(
         { appHome, ...local, limits: options.subscriptions, aliases },
@@ -513,18 +513,15 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
 
   /**
    * Puts a reply to the message into the durable outbox. The one answer of a message has the message in its key and nothing else, so a message
-   * that comes again after a stop gets no second answer in other words: the first one counts, as in the core. What was heard (`heard`) has
-   * its words in the key too: when a voice note is heard again in other words, the owner has to see the words that are used now.
+   * that comes again after a stop gets no second answer in other words: the first one counts, as in the core. What was heard has its words in
+   * the key too: when a voice note is heard again in other words, the owner has to see the words that are used now. So has what a later yes
+   * stands on (`BoundReply`).
    */
-  const replyTo = async (
-    message: InboundMessage,
-    text: string,
-    what: "answer" | "heard" = "answer",
-  ): Promise<void> => {
-    const words = createHash("sha256").update(text).digest("hex").slice(0, 12);
-    const key = replyKey(
-      what === "heard" ? `h${words}${messageKey(message)}` : `a${messageKey(message)}`,
-    );
+  const replyTo = async (message: InboundMessage, answer: string | BoundReply): Promise<void> => {
+    const { text, key } =
+      typeof answer === "string"
+        ? { text: answer, key: replyKey(`a${messageKey(message)}`) }
+        : answer;
     const { chat_id, message_id: reply_to } = message;
     await replyOnce(kernel, { channel: CHANNEL, chat_id, reply_to, text, key }, TRAITS, clock);
   };
@@ -562,7 +559,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       await replyTo(message, say(word, "both"));
       return undefined;
     }
-    await replyTo(message, heard.echo, "heard");
+    const { echo } = heard;
+    await replyTo(message, { text: echo, key: wordsKey("h", message, echo) });
     return { ...message, kind: "text", text: heard.text };
   };
 
@@ -570,10 +568,21 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    * Answers one typed command of the owner. False when the message is not one for this function, and the core takes it. A failure goes to the
    * lane, which tries the message again and says so at the end: each command may be carried out twice without harm.
    */
-  const answerCommandOf = async (message: InboundMessage): Promise<boolean> => {
+  const answerCommandOf = async (message: InboundMessage, keptMs: number): Promise<boolean> => {
+    // The words of an edit are not read: what came first counts, and the core says so.
+    if (message.kind !== "text") return false;
     const text = (message.text ?? "").trim();
     const language = languageOf(text);
     if (message.chat_id === ownerChat && message.sender_id === ownerChat) {
+      // A yes to a change that goes back is one to nothing else, so it is looked at before the reminders.
+      if (decisions.isWord(message, text)) {
+        takeSlot(message);
+        const decided = await decisions.answerWord(message, keptMs, text, language);
+        if (decided !== undefined) {
+          await replyTo(message, decided);
+          return true;
+        }
+      }
       // A reminder, a list, a stop or a yes of the owner, in the owner's own chat: the reminders answer them (R5).
       const asked: ReminderOptions = {
         kernel,
@@ -588,6 +597,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       if (isForReminders(asked, text)) {
         // The place first: a command that is carried out and then has no place for its answer would be carried out again.
         takeSlot(message);
+        // What the owner asks for now has a question of its own, and the next yes is one to that.
+        if (askOf(text)?.kind !== "yes") decisions.forget(message.chat_id);
         await replyTo(message, await reminderAnswer(asked, text, language));
         return true;
       }
@@ -599,7 +610,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     const answer =
       command === undefined
         ? say("refused_short_only", language)
-        : await answerFor(message, command, language);
+        : await answerFor(message, keptMs, command, language);
     await replyTo(message, answer);
     return true;
   };
@@ -631,7 +642,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /** One message of the lane: a voice note and a typed command are answered here, and everything else goes to the core, which answers it. */
-  const handleMessage = async (message: InboundMessage): Promise<void> => {
+  const handleMessage = async (message: InboundMessage, keptMs: number): Promise<void> => {
     // The owner may have taken somebody off the list since the message came: the core refuses and counts it.
     if (!allow.decide(message).answer) return wrapped.passOn(message);
     // The owner's words set the language of the digest, so that the morning message is said in the chat's language.
@@ -649,7 +660,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const heard = await answerVoice(message);
       return heard === undefined ? undefined : wrapped.passOn(heard);
     }
-    if (!(await answerCommandOf(message))) await wrapped.passOn(message);
+    if (!(await answerCommandOf(message, keptMs))) await wrapped.passOn(message);
   };
 
   const lane = new Lane({
@@ -659,8 +670,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     clock,
     note,
     pauseMs: options.pauseMs ?? 1_000,
-    handle: async (message) => {
-      await handleMessage(message);
+    handle: async (message, keptMs) => {
+      await handleMessage(message, keptMs);
       placed.delete(messageKey(message));
     },
     giveUp: async (message) => {
