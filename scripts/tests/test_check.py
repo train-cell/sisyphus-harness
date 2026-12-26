@@ -1,6 +1,7 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -323,6 +324,33 @@ def test_no_folder_hides_a_python_test(
 
 
 @pytest.mark.usefixtures("local_tools")
+def test_the_python_test_file_that_took_longest_last_time_begins_first(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    def order(**files: str) -> list[str]:
+        assert python_tests(**files).status == steps.PASSED
+        # Each report is named after the place of its file in the row.
+        reports = sandbox_repo / ".cache" / "check" / "pytest"
+        count = len(list(reports.glob("*.json")))
+        texts = [(reports / f"{place}.json").read_text(encoding="utf-8") for place in range(count)]
+        found = [re.search(r"python/tests/test_(\w+)\.py", text) for text in texts]
+        return [match[1] for match in found if match]
+
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep(2)\n"
+    large = f"# {'long ' * 100}\n{GOOD}"
+    # Nobody knows yet how long they take, so the size has to do.
+    assert order(slow=slow, large=large) == ["large", "slow"]
+    assert order() == ["slow", "large"]
+    # A new file may need the longest of all.
+    assert order(new=GOOD) == ["new", "slow", "large"]
+    # Only the order hangs on this file, never what runs.
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    for broken in ("", "[1]", '{"python/tests/test_slow.py": "long"}'):
+        times.write_text(broken, encoding="utf-8")
+        assert order() == ["large", "slow", "new"], broken
+
+
+@pytest.mark.usefixtures("local_tools")
 def test_a_python_test_file_that_hangs_is_stopped_and_named(
     python_tests: Callable[..., steps.Outcome],
     sandbox_repo: Path,
@@ -344,7 +372,9 @@ def test_a_python_test_file_speaks_only_for_itself(
     forge = """
 import atexit
 import json
+import re
 import os
+import re
 
 
 def forge():

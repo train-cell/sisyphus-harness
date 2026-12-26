@@ -6,11 +6,13 @@ A step passes only when its tool ran, succeeded and, for tests, really ran every
 from __future__ import annotations
 
 import json
+import math
 import os
 import re
 import shutil
 import subprocess
 import threading
+import time
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass, field
@@ -31,8 +33,11 @@ TEST_FILES = {
 }
 
 
-# The slowest file needs some minutes on a busy machine. One that takes longer hangs.
-PYTHON_FILE_LIMIT_S = 1800
+# The slowest file has a test with some hundred attempts of the arena: 17 minutes alone, and more
+# than twice as long on a busy machine. One that takes longer than this hangs.
+PYTHON_FILE_LIMIT_S = 3600
+# How long each of them took last time. Only their order hangs on it.
+PYTHON_TIMES = "python-times.json"
 # The program, the path of its main source file and the folder of its package.
 RustProgram = tuple[Path, str, Path]
 
@@ -390,23 +395,45 @@ def typescript_file(context: Context, name: str, log: str) -> FileRun:
 
 
 def step_test_python(context: Context) -> Outcome:
-    """Each test file has a pytest of its own, and a few of them run at once, the large ones first.
+    """Each test file has a pytest of its own, and a few of them run at once, the slow ones first.
     The exit code alone proves nothing, because a test can end the program with 0. So every test
     that pytest chose has to be in the results, and a file speaks only for itself."""
     names = forgotten(PYTHON, tracked_and_new_files(context.root), set())
-    names.sort(key=lambda name: (context.root / name).stat().st_size, reverse=True)
+    times_file = context.log_dir / PYTHON_TIMES
+    times = last_times(times_file)
+    # One that nobody has seen yet may be the slowest of all. Among those the large ones begin.
+    names.sort(
+        key=lambda name: (times.get(name, math.inf), (context.root / name).stat().st_size),
+        reverse=True,
+    )
     reports = context.log_dir / "pytest"
     shutil.rmtree(reports, ignore_errors=True)
     reports.mkdir()
     log = context.log_dir / "test-python.log"
 
     def run_one(name: str) -> FileRun:
-        return python_file(context, name, reports / f"{names.index(name)}.json", log)
+        begin = time.monotonic()
+        run = python_file(context, name, reports / f"{names.index(name)}.json", log)
+        times[name] = round(time.monotonic() - begin, 1)
+        return run
 
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(run_one, names))
+    now = {name: times[name] for name in names}
+    times_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
     ran = {run.name for run in runs if run.tests}
     return judge_runs(runs, forgotten(PYTHON, tracked_and_new_files(context.root), ran))
+
+
+def last_times(path: Path) -> dict[str, float]:
+    """Nothing, when somebody has damaged the file: then the size decides."""
+    try:
+        found = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(found, dict):
+        return {}
+    return {name: float(took) for name, took in found.items() if type(took) in (int, float)}
 
 
 def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun:

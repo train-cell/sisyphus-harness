@@ -85,14 +85,15 @@ and the seal still fits.
 ### Why not yet
 
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
-happened, and the protected parts still change. State of 2026-12-25, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
+happened, and the protected parts still change. State of 2026-12-26, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 44 of 61 parts of the plan are on main. Of the build gates M0 to M3 have passed.
-- **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
-  means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
-  `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
-  `build/M5.5` 223\*, `build/M6.4` 284, `build/M7.1` 138, `build/M7.2` 139, `build/parts-in-use` 152\*, `build/after-M2` 18, `build/spans` 124,
-  `build/desktop-ready` 208\*. Many of them hold the same commits.
+- 47 of 61 parts of the plan are on main. Of the build gates M0 to M4 have passed.
+- **20 open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main on
+  2026-12-26, and `*` means that `policy/ring0.toml` is one of them:
+  `build/M5.2` 6, `build/M5.3-judge` 87\*, `build/M5.5` 52, `build/M5.5-export` 52, `build/M5.6` 15,
+  `build/M6.4` 7, `build/M6.5-worker` 56, `build/M7.4` 87\*, `build/M7.7` 7, `build/apps-ring0` 23\*,
+  `build/M8.1` 7, `build/M8.2` 101, `build/M8.2-wired` 1, `build/M8.3` 4, `build/M8.5` 30,
+  `build/after-M2` 20, `build/turn-speed` 6, `build/live-arm` 35, `build/new-structure` 60, `build/A3` 3. Many of them hold the same commits.
 - One step in the judge waits for your yes: judged code that never ends can outlive an examiner that is stopped from outside
   (`python/harness_eval/graders/processes.py`, `python/harness_eval/ability/__main__.py`).
 - The second look at Ring 0 (`build/own-tools-look`) found faults. Nobody has reviewed the four commits that repair them.

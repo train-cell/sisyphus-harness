@@ -14,20 +14,21 @@ scripts/bench_local.sh --tui    # the terminal interface: until it is there, and
 
 ## Measured
 
-Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M1 on 2026-12-26 at 05:18, at d244c3b9, with a load
-average of 10 to 11 on 18 cores: other work went on, but not much. Under heavy load everything is slower: at 32, on 2026-12-23, a start took 422 to 791 ms and a turn 89 to 210 ms.
+Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M4 on 2026-12-26 at 16:22, at 755f19f2, with a load
+average of 4 to 5 on 18 cores: builds and tests of other work went on, but few. Under heavy load everything is slower: at 32, on 2026-12-23, a
+start took 422 to 791 ms and a turn 89 to 210 ms.
 
-| Part | Budget | 2026-12-26, load 11: p50, p95 | |
+| Part | Budget | 2026-12-26, load 4: p50, p95 | |
 |---|---|---|---|
-| Start of a command that asks nobody | 500 ms | 125, 196 ms | kept |
-| Start of a command that asks the kernel | 500 ms | 221, 419 ms | kept |
-| Permission check in the kernel | 5 ms | 0.3, 0.8 ms | kept |
-| Overhead of a turn | 50 ms | 63, 83 ms | **missed** |
+| Start of a command that asks nobody | 500 ms | 108, 164 ms | kept |
+| Start of a command that asks the kernel | 500 ms | 203, 371 ms | kept |
+| Permission check in the kernel | 5 ms | 0.3, 0.7 ms | kept |
+| Overhead of a turn | 50 ms | 58, 91 ms | **missed** |
 | Python programs in a plain session | none | none | kept |
 
-The kernel of that measurement was built two hours earlier, from an older commit. So everything was measured once more at 06:17, at 11a60424, with a
-kernel of that very commit, at a load of 14: 123 and 183 ms, 249 and 454 ms, 0.5 and 1.0 ms, and 74 and 104 ms for a turn. The terminal was ready
-after 298 and 451 ms, and its first screen stood after 384 and 548 ms. The same two budgets are missed.
+Two minutes later everything was measured once more, at a load of 9: 131 and 226 ms, 252 and 552 ms, 0.6 and 1.3 ms, and 94 and 137 ms for a turn.
+So at that load the start of a command that asks the kernel misses its budget too. For build gate M1, on the same morning at a load of 10 to 14, the
+starts took 125 and 196 ms, and 221 and 419 ms, and a turn 63 and 83 ms.
 
 Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
 after a restart, which starts the kernel too.
@@ -48,14 +49,17 @@ three things made it faster. An empty program of Node takes 38 ms.
 The same computer in a pseudo terminal of 80 columns, with the picture and a kernel that runs already. The clock begins when the program is
 started or a key is written, and stops when the terminal has got the picture that shows it.
 
-| Part | Budget | 2026-12-26, load 10: p50, p95 | |
+| Part | Budget | 2026-12-26, load 4: p50, p95 | |
 |---|---|---|---|
-| Terminal ready for input, a new program | 500 ms | 280, 379 ms | kept |
-| The first screen with what the kernel says | 500 ms | 347, 503 ms | **missed** |
-| A letter in the line, also while an answer streams | 200 ms | 1, 3 ms | kept |
+| Terminal ready for input, a new program | 500 ms | 287, 372 ms | kept |
+| The first screen with what the kernel says | 500 ms | 357, 459 ms | kept |
+| A letter in the line, also while an answer streams | 200 ms | 1, 2 ms | kept |
 | Enter: the task is taken | 200 ms | 1, 3 ms | kept |
-| Esc: the task is asked to stop | 200 ms | 13, 15 ms | kept |
-| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 105, 115 ms | kept |
+| Esc: the task is asked to stop | 200 ms | 12, 14 ms | kept |
+| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 105, 106 ms | kept |
+
+At a load of 9 the first screen took 414 and 446 ms. On the same morning, at a load of 10 to 14, it took 347 and 503 ms, and once 384 and 548 ms: above
+the budget. So it is kept with little room.
 
 It begins like every command, so what is said above about the start holds for it too. The same morning, before the start was made faster, the terminal was ready after 528 ms (p50) and its first screen after 613 ms.
 
@@ -89,6 +93,10 @@ turn on average:
 
 What was changed on 2026-12-23: a turn asked git three times for the same state and now asks once, and each message is kept once. Before
 that a turn took 176 ms (p50) at load 25.
+
+The trace of the run (its spans, which the kernel keeps for the waterfall) costs about 3 ms of a turn: 77.3 ms with it and 75.2 ms without it, the
+middle of 16 pairs of runs with 55 turns each, at a load of 11 on 2026-12-26. The pairs differ by 6 ms among themselves, so it may be nothing
+and may be 6 ms.
 
 What could still be saved, and is not done: the four events are four writes to the disk. Two of them could share one, if a crash
 between them is still told apart. The settings of git are read before each look, because a file of the project can name a program that
