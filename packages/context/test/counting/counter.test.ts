@@ -83,10 +83,10 @@ describe("a count", () => {
   });
 
   it("names the exact model only for a caller whose switch is on, and never beside a tokenizer file", async () => {
-    // The real kernel answers. This only writes down what it was asked.
     const asked: unknown[] = [];
+    // watches: what the counter asks the real kernel, which answers every call itself. Nobody can see this from outside.
     const listening: Pick<KernelClient, "call"> = {
-      call: (method, params, options) => {
+      call(method, params, options) {
         if (method === "tokenizer.count") asked.push(params);
         return system.call(method, params, options);
       },
