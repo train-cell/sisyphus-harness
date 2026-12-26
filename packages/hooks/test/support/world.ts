@@ -208,7 +208,23 @@ export async function running(home: string): Promise<number[]> {
   }
 }
 
-/** Kills whoever watches the command that runs now. Then the kernel cannot say how the command ended. */
+/** Whether a process still works. One that has ended and that its parent has not looked at yet does not. */
+function works(pid: number): boolean {
+  const { stdout } = spawnSync("/bin/ps", ["-o", "stat=", "-p", String(pid)], { encoding: "utf8" });
+  return stdout.trim() !== "" && !stdout.trim().startsWith("Z");
+}
+
+/**
+ * Kills whoever watches the command that runs now. Then the kernel cannot say how the command ended. On a busy computer a signal takes a
+ * while: a stop that comes before the end of the warden would find it there, and the kernel would know everything about the command.
+ */
 export async function loseCommand(home: string): Promise<void> {
-  for (const warden of await running(home)) process.kill(warden, "SIGKILL");
+  const until = Date.now() + 60_000;
+  for (const warden of await running(home)) {
+    process.kill(warden, "SIGKILL");
+    while (works(warden)) {
+      if (Date.now() > until) throw new Error("the warden does not end");
+      await pause(5);
+    }
+  }
 }
