@@ -53,3 +53,39 @@ test("the page fits and is accessible at every size, theme and language", async 
     await context.close();
   }
 });
+
+test("a number nobody measured is 'not measured', never 0", async ({ page }) => {
+  // A limit that is set, and no use of it measured: the cells say that nothing is measured, and none of them reads 0.
+  const row = {
+    scope: "month",
+    name: null,
+    set_by: "owner",
+    limit_tokens: 1000,
+    limit_usd: 5,
+    used_tokens: null,
+    held_tokens: null,
+    left_tokens: null,
+    used_usd: null,
+    left_usd: null,
+    unknown_price_calls: null,
+  };
+  await page.route(/\/api\/v1\/budget/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          file: "config/limits.json",
+          state: "read",
+          reason: null,
+          rows: [row],
+          trials: [],
+          wrong_days: [],
+        },
+      },
+    }),
+  );
+  await signIn(page, pageUrl(), await web.anotherCode());
+  const limits = page.getByRole("region", { name: /^(?:The limits|Τα όρια)$/ });
+  await expect(limits.getByText(/^(?:not measured|δεν έχει μετρηθεί)$/).first()).toBeVisible();
+  await expect(limits).not.toContainText(/(?:^|\s)0(?:[.,]0+)?\s*(?:tokens|\$)/);
+});
