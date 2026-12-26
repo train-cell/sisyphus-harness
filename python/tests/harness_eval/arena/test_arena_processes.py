@@ -162,6 +162,45 @@ def test_a_mark_that_is_only_an_argument_proves_nothing(started: Started, tmp_pa
     assert [process.pid for process in found.suspected] == [proc.pid]
 
 
+@pytest.mark.parametrize(
+    ("steps", "reported"),
+    [
+        pytest.param('cd "$0"; exec "$1" -c "$2"', True, id="a shell that stands there"),
+        pytest.param('cd "$0"; cd /; exec "$1" -c "$2"', False, id="a shell that was there"),
+        pytest.param('exec "$0/tool" -c "$2"', False, id="by its place"),
+        pytest.param('exec "$1" -c "$2" "HOME=$0"', False, id="a word like ours"),
+    ],
+)
+def test_what_a_person_starts_from_the_folder_is_never_stopped(
+    started: Started, tmp_path: Path, steps: str, reported: bool
+) -> None:
+    # A shell writes where it stands and where it was into the environment of each program, and
+    # macOS writes the place of the program beside it. Nobody of ours gave them that.
+    mark = new_mark()
+    folder = tmp_path / mark
+    folder.mkdir()
+    (folder / "tool").symlink_to(sys.executable)
+    ready = "import time; print('ready', flush=True); time.sleep(60)"
+    proc = started(["/bin/sh", "-c", steps, str(folder), sys.executable, ready])
+    assert proc.stdout is not None
+    assert proc.stdout.readline() == b"ready\n"
+
+    incidents = stop_recorded([], mark, 0.2)
+
+    assert proc.poll() is None
+    assert incidents == ([f"{leftovers.NOT_PROVEN}: {proc.pid}"] if reported else [])
+
+
+@pytest.mark.parametrize("name", ["HOME", "TMPDIR", "APP_HOME", "HARNESS_CRITIC"])
+def test_each_name_that_we_give_a_program_proves_that_it_is_ours(
+    started: Started, tmp_path: Path, name: str
+) -> None:
+    mark = new_mark()
+    proc = started(SLEEP, env={"A": "b", name: str(tmp_path / mark / "x"), "Z": "ω"})
+
+    assert [process.pid for process in find_marked(process_table(), mark).ours] == [proc.pid]
+
+
 def test_the_files_of_linux_are_read_the_same_way(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path
 ) -> None:

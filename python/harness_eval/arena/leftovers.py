@@ -4,7 +4,8 @@ A process is ours only when one of these holds:
 
 - it was seen as a child of the program that this run started, and it still has its start time;
 - it is in the group whose first process has the recorded start time, in the same system boot;
-- its environment holds the random name of the attempt folder, which only our programs get;
+- a variable that we give our programs, such as its HOME, holds the random name of the attempt
+  folder;
 - it began during the attempt and still has the output of our program open.
 
 Everything else is reported and left alone, also when its current folder is the attempt folder:

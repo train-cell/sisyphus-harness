@@ -35,6 +35,8 @@ _ABOUT = {_FILE: (2, 1200), _SOCKET: (3, 792), _PIPE: (6, 184)}
 _FILE_NAME, _FOLDER_NAME, _SOCKET_FAMILY, _SOCKET_NAME, _OTHER_END = 176, 152, 184, 282, 168
 _IN_FILES = 1
 _LONGEST_PATH = 4096
+# What only we give a program: the folders of an attempt, and the marks of our own helpers.
+_GIVEN = (b"HOME=", b"TMPDIR=", b"APP_HOME=", b"HARNESS_")
 
 
 def rows(proc: Path) -> Iterator[Row]:
@@ -58,18 +60,23 @@ def boot_name(proc: Path) -> str:
 
 
 def is_in_environment(proc: Path, pid: int, mark: str) -> bool:
-    """Whether the environment of this process holds the mark. Nothing of it is kept. One that has
-    ended or belongs to another user shows none."""
+    """Whether this process was given the mark in a variable of ours. Nothing of it is kept. Other
+    variables prove nothing: a shell of a person writes the folder in which it stands into PWD and
+    OLDPWD. One that has ended or belongs to another user shows none."""
+    words = _environment(proc, pid)
+    return any(word.startswith(_GIVEN) and mark.encode() in word for word in words)
+
+
+def _environment(proc: Path, pid: int) -> list[bytes]:
     if proc.is_dir():
         try:
-            return mark.encode() in (proc / str(pid) / "environ").read_bytes()
+            return (proc / str(pid) / "environ").read_bytes().split(b"\0")
         except OSError:
-            return False
+            return []
     raw = _asked(_STARTED_WITH, pid)
     # The number of the arguments, the program, some zeros, the arguments, and then what counts.
     count = int.from_bytes(raw[:4], sys.byteorder)
-    parts = raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0", count)
-    return len(parts) > count and mark.encode() in parts[count]
+    return raw[4:].partition(b"\0")[2].lstrip(b"\0").split(b"\0")[count:]
 
 
 def open_names(proc: Path, pid: int) -> Iterator[tuple[str, str]]:
