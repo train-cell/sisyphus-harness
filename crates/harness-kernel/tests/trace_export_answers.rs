@@ -465,14 +465,41 @@ fn the_first_request_that_fails_ends_it_and_the_answer_says_what_went_before() {
 #[test]
 fn it_stops_when_the_owner_has_gone() {
     let collector = playing(|_| std::thread::sleep(Duration::from_secs(300)));
-    let home = home_of(&collector);
+    let answered = after_the_owner_has_gone(&collector, || until_it_has_got(&collector, 1));
+    assert_outcome(&answered, "unknown", None, Some("stopped"), 0);
+}
+
+/// An answer that does not say how long it is ends with its connection. So a stop looks like the end of an empty answer, and an empty one
+/// says that everything was taken.
+#[test]
+fn a_stop_in_the_middle_of_an_answer_is_no_yes() {
+    let has_begun = Arc::new(AtomicUsize::new(0));
+    let begins = Arc::clone(&has_begun);
+    let collector = playing(move |stream| {
+        stream.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        begins.store(1, Ordering::SeqCst);
+        std::thread::sleep(Duration::from_secs(300));
+    });
+    let answered = after_the_owner_has_gone(&collector, || {
+        while has_begun.load(Ordering::SeqCst) == 0 {
+            std::thread::sleep(Duration::from_millis(20));
+        }
+        // The head has to come to the kernel before the stop does.
+        std::thread::sleep(Duration::from_millis(500));
+    });
+    assert_outcome(&answered, "unknown", Some(200), Some("stopped"), 0);
+}
+
+/// What became of a send whose owner goes away at this moment.
+fn after_the_owner_has_gone(collector: &Provider, moment: impl FnOnce()) -> Value {
+    let home = home_of(collector);
     let _kernel = start(&home);
     with_a_turn(&home);
     let mut asking = owner(&home);
     let seen = preview(&mut asking);
     let envelope = json!({"jsonrpc": "2.0", "id": "last", "method": EXPORT, "params": yes_to(&seen, "export-1")});
     asking.send_raw(&envelope.to_string());
-    until_it_has_got(&collector, 1);
+    moment();
     drop(asking);
     let mut again = owner(&home);
     let begun = Instant::now();
@@ -485,8 +512,8 @@ fn it_stops_when_the_owner_has_gone() {
         assert!(begun.elapsed() < Duration::from_secs(60), "{answered}");
         std::thread::sleep(Duration::from_millis(20));
     };
-    assert_outcome(&answered, "unknown", None, Some("stopped"), 0);
     assert_eq!(collector.got().len(), 1);
+    answered
 }
 
 /// A collector that answers when the test lets it, and the number of requests that it has got.

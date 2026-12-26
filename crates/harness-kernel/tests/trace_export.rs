@@ -662,6 +662,21 @@ fn a_yes_counts_only_for_what_was_shown() {
     );
 }
 
+/// Without one nobody could ask again what became of it, and a second try would send a second time.
+#[test]
+fn a_send_without_an_id_of_its_command_is_refused() {
+    let collector = collector();
+    let home = home_of(&collector);
+    let _kernel = start(&home);
+    with_a_turn(&home);
+    let mut owner = owner(&home);
+    let mut yes = yes_to(&preview(&mut owner), "export-1");
+    yes.as_object_mut().unwrap().remove("command_id");
+    let refused = owner.call(EXPORT, yes);
+    assert_eq!(code_of(&refused), "ERR_SCHEMA_REQUIRED", "{refused}");
+    assert_eq!(collector.got().len(), 0);
+}
+
 #[test]
 fn a_yes_counts_for_every_request_and_not_only_for_the_first() {
     let collector = collector();
