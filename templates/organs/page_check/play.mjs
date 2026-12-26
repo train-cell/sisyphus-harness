@@ -55,12 +55,14 @@ const compiles = (code) => {
   }
 };
 const SIGNS = /[<>"'`\\{}()=;$/]/;
+/** Without a sign nothing is a program, and a smile in a message is none either. */
+const couldRun = (text) => SIGNS.test(text) && (text.length > 9 || /[\p{L}\p{N}]/u.test(text));
 /**
  * Whether a text of somebody else works as a part of this program. A quote in its place shows what it stands in: only the quote of a string
  * breaks the string, and every quote breaks what is no string.
  */
 function isCode(code, text, ends) {
-  if (!SIGNS.test(text)) return false;
+  if (!couldRun(text)) return false;
   for (let at = code.indexOf(text); at !== -1; at = code.indexOf(text, at + text.length)) {
     if (Date.now() > ends) throw tooLong();
     const put = (other) => code.slice(0, at) + other + code.slice(at + text.length);
@@ -205,8 +207,9 @@ class Page {
 }
 
 /**
- * Uses the controls in rounds: some answer only after another one was used. From the second round on the empty fields are filled in before
- * each use, because a button has a right to do nothing beside an empty field.
+ * Uses the controls in rounds: some answer only after another one was used. In the second round the empty fields are filled in before each
+ * use, because a button has a right to do nothing beside an empty field, and in the third one every field gets something else, because it
+ * has a right to say the same about the same.
  */
 function useAll(page) {
   const steps = [];
@@ -215,7 +218,7 @@ function useAll(page) {
     const waiting = page.ask("controls").filter((key) => !known.get(key));
     if (waiting.length === 0) break;
     for (const key of waiting) {
-      if (round > 0) page.ask("fill");
+      if (round > 0) page.ask("fill", [round > 1]);
       const before = page.ask("shown");
       if (!page.ask("use", [key])) continue;
       if (steps.length === MANY.controls)
@@ -230,7 +233,7 @@ function useAll(page) {
 /** A field may count only later, when a button is used. So the page is played once more without it, and it has to end differently. */
 function counts(key, steps, page) {
   return steps.some((one) => {
-    if (one.round > 0) page.ask("fill");
+    if (one.round > 0) page.ask("fill", [one.round > 1]);
     if (one.key !== key && !page.ask("use", [one.key])) return true;
     return page.settle() !== one.after;
   });

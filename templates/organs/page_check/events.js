@@ -21,13 +21,22 @@
       const keys = {
         key: "",
         code: "",
+        keyCode: 0,
+        which: 0,
         ctrlKey: false,
         shiftKey: false,
         altKey: false,
         metaKey: false,
       };
-      const rest = { bubbles: false, cancelable: true, isTrusted: false, repeat: false, button: 0 };
-      Object.assign(this, { type: String(type), ...nothing, ...keys, ...rest, ...more });
+      const rest = {
+        bubbles: false,
+        cancelable: true,
+        isTrusted: false,
+        repeat: false,
+        button: 0,
+      };
+      const place = { clientX: 1, clientY: 1, pageX: 1, pageY: 1, offsetX: 1, offsetY: 1 };
+      Object.assign(this, { type: String(type), ...nothing, ...keys, ...rest, ...place, ...more });
       this.isStopped = false;
       this.isOver = false;
     }
@@ -89,6 +98,9 @@
     if (!isNode || parts.holds(state.page, place)) way.push(parts.window);
     const seen = (one) => (one.kids === undefined ? one : parts.wrap(one));
     event.target = seen(place);
+    // Old pages ask for the event under this name.
+    const before = parts.window.event;
+    Reflect.set(parts.window, "event", view);
     for (const one of event.bubbles ? way : way.slice(0, 1)) {
       event.currentTarget = seen(one);
       const own = one.kids === undefined ? one[`on${event.type}`] : one.now[`on${event.type}`];
@@ -102,6 +114,7 @@
       }
       if (event.isStopped) break;
     }
+    Reflect.set(parts.window, "event", before);
     return !event.defaultPrevented;
   }
 

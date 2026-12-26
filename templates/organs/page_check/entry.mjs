@@ -41,6 +41,9 @@ export async function run(input) {
   if (works && controls === 0)
     throw refuse("ERR_PAGE_STATIC", "the page promises to react and has no control");
   if (works && dead !== null)
-    throw refuse("ERR_PAGE_STATIC", "a control changes nothing in the page when somebody uses it");
+    throw refuse(
+      "ERR_PAGE_STATIC",
+      `control ${dead} changes nothing in the page when somebody uses it; alert, confirm and prompt show nothing here`,
+    );
   return { ok: true, controls, reacting };
 }

@@ -184,6 +184,7 @@
     eval() {
       throw parts.keep(unsafe("eval turns a text into a program"));
     },
+    event: undefined,
     Function: makesProgram,
   };
   for (const name of [
@@ -224,8 +225,13 @@
     },
   });
   Object.defineProperty(window, "location", { get: () => location, set: sending("location =") });
+  // In a browser a page may take every one of these names for itself, but not `top`.
   for (const name of ["parent", "top", "opener", "frames"])
-    Object.defineProperty(window, name, { get: sending(name), set: quiet });
+    Object.defineProperty(window, name, {
+      get: sending(name),
+      set: quiet,
+      configurable: name !== "top",
+    });
 
   /** The page has been read, and then everything in it is there. */
   function ready() {

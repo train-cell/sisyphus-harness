@@ -57,7 +57,10 @@
   /** One element with all its attributes, as it stands now. */
   function look(node) {
     const { name, attributes } = node;
-    if (name === "link" || (name === "meta" && attributes.has("http-equiv"))) throw outside(name);
+    // What these two say is what the check has already asked for: a page of today, in letters of today.
+    const equals = (attributes.get("http-equiv") ?? "x-ua-compatible").trim().toLowerCase();
+    if (name === "link" || (name === "meta" && !/^(?:x-ua-compatible|content-type)$/.test(equals)))
+      throw outside(name);
     if (name === "style") lookAtStyle(textOf(node));
     const isDrawn = parts.isDrawing(node);
     for (const [key, value] of attributes) {
@@ -133,7 +136,9 @@
           : key === "href" && /^#./.test(value)
             ? [value.slice(1)]
             : [];
-        if (ids.some((id) => !byId.has(id))) throw broken(`${key} of ${one.name} leads to nothing`);
+        // Every browser knows this one place without an element.
+        const isThere = (id) => byId.has(id) || (key === "href" && id === "top");
+        if (!ids.every(isThere)) throw broken(`${key} of ${one.name} leads to nothing`);
       }
       if (isButton(one) && nameOf(one, byId) === "") throw broken(`a ${one.name} without a name`);
     }

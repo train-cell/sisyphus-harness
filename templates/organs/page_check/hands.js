@@ -5,8 +5,12 @@
 
   const typeOf = (node) =>
     (node.attributes.get("type") ?? (node.name === "button" ? "submit" : "text")).toLowerCase();
+  /** A link to nowhere is a button that somebody has drawn. */
+  const isNowhere = (node) =>
+    node.name === "a" && /^\s*#?\s*$/.test(node.attributes.get("href") ?? "x");
   const isPress = (node) =>
     /^(?:button|summary)$/.test(node.name) ||
+    isNowhere(node) ||
     node.attributes.get("role") === "button" ||
     (node.attributes.has("onclick") && !/^(?:input|select|textarea)$/.test(node.name)) ||
     (node.name === "input" && /^(?:button|submit|reset)$/.test(typeOf(node)));
@@ -33,8 +37,10 @@
     new Event(type, { bubbles: true, isTrusted: true, ...more });
   const key = (node, name) => {
     const code = { " ": "Space", Enter: "Enter" }[name] ?? `Key${name.toUpperCase()}`;
-    const goesOn = tell(node, bubbling("keydown", { key: name, code }));
-    tell(node, bubbling("keyup", { key: name, code }));
+    const keyCode = name === "Enter" ? 13 : name.toUpperCase().charCodeAt(0);
+    const more = { key: name, code, keyCode, which: keyCode };
+    const goesOn = tell(node, bubbling("keydown", more));
+    tell(node, bubbling("keyup", more));
     return goesOn;
   };
   function submit(form, by = null) {
@@ -175,7 +181,7 @@
    * told to whoever asks, so it is one of ours.
    */
   const keyOf = (node) => {
-    const name = parts.called(node.name);
+    const name = isNowhere(node) ? 'a[href="#"]' : parts.called(node.name);
     if (node.attributes.has("id")) return `${name} #${node.attributes.get("id")}`;
     const way = [];
     for (let one = node; one.name !== "#page"; one = one.up)
@@ -216,9 +222,18 @@
       if (node !== undefined) use(node);
       return node !== undefined;
     },
-    /** Writes something into each field that is still empty, as somebody does before a button is pressed. */
-    fill() {
-      for (const one of controls()) if (isWritten(one) && parts.valueIn(one) === "") fill(one);
+    /** Writes something into each field that is still empty, or something else into each, as somebody does before a button is pressed. */
+    fill(isEach) {
+      const chosen = new Set();
+      for (const one of controls()) {
+        if (isWritten(one) && (isEach || parts.valueIn(one) === "")) fill(one);
+        // Of the circles that belong together another one is chosen, so that the first one can be chosen again.
+        const group = one.attributes.get("name");
+        if (!isEach || typeOf(one) !== "radio" || parts.isChecked(one) || chosen.has(group))
+          continue;
+        chosen.add(group);
+        click(one);
+      }
     },
     /** Tells everybody who listens to anything, once. One that breaks does not keep the next one from hearing. */
     others() {

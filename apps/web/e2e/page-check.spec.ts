@@ -15,8 +15,19 @@ import {
 } from "../../../packages/organ-sdk/test/support/pages.ts";
 
 const CONTROLS =
-  "button, summary, input:not([type=hidden]), select, textarea, [role=button], [onclick]";
+  'button, summary, input:not([type=hidden]), select, textarea, [role=button], [onclick], a[href="#"]';
 const ROUNDS = 3;
+/** What is written into a field that does not take every word. */
+const WRITTEN: Readonly<Record<string, string>> = {
+  number: "61",
+  range: "61",
+  date: "2026-02-03",
+  time: "10:45",
+  month: "2026-02",
+  week: "2026-W06",
+  "datetime-local": "2026-02-03T10:45",
+  color: "#336699",
+};
 
 interface Seen {
   /** What the browser itself has complained about: an exception that nobody has caught, or a program that is none. */
@@ -25,6 +36,13 @@ interface Seen {
   readonly outside: string[];
   /** Whether a text that is no part of the page's own script has run. All of them send the same message. */
   hasRun: boolean;
+}
+
+/** One use of a control, and what the page was after it. */
+interface Step {
+  readonly place: number;
+  readonly round: number;
+  readonly after: string;
 }
 
 interface Played extends Seen {
@@ -83,59 +101,79 @@ class Stage {
     return frame;
   }
 
-  async #rests(): Promise<void> {
-    await this.#page.waitForTimeout(40);
+  async #rests(time = 40): Promise<void> {
+    await this.#page.waitForTimeout(time);
   }
 
-  /** The controls that a person can reach, by their place among all elements. */
+  /** The controls that a person can reach, by their place among all elements. What stands in an open box comes first. */
   async #controls(frame: Frame): Promise<number[]> {
     return frame.evaluate((wanted) => {
       const all = [...document.querySelectorAll("*")];
       const isReachable = (one: Element) => one.checkVisibility() && !one.matches(":disabled");
-      return [...document.querySelectorAll(wanted)]
-        .filter(isReachable)
-        .map((one) => all.indexOf(one));
+      const found = [...document.querySelectorAll(wanted)].filter(isReachable);
+      const isInBox = (one: Element) => one.closest("dialog:modal") !== null;
+      return [...found.filter(isInBox), ...found.filter((one) => !isInBox(one))].map((one) =>
+        all.indexOf(one),
+      );
     }, CONTROLS);
   }
 
   async #use(frame: Frame, place: number): Promise<void> {
     const one = frame.locator("*").nth(place);
+    // Whoever wants something behind an open box closes the box first.
+    await one.evaluate((node) => {
+      const box = [...document.querySelectorAll<HTMLDialogElement>("dialog:modal")].at(-1);
+      if (box !== undefined && !box.contains(node)) box.close();
+    });
     const kind = await one.evaluate((node) => {
       const { type } = node as HTMLInputElement;
-      return node.matches("button, summary, [role=button]") ? "press" : (type ?? "press");
+      if (node.matches("button, summary")) return "press";
+      if (node.matches("a")) return "press";
+      return node.matches("[role=button]") ? "drawn" : (type ?? "press");
     });
-    if (/^(?:press|checkbox|radio|submit|button|reset)$/.test(kind)) await one.click();
-    else if (kind === "select-one") {
+    if (/^(?:press|drawn|checkbox|radio|submit|button|reset)$/.test(kind)) {
+      await one.click();
+      // Whoever is no real button has to listen to the keyboard as well.
+      if (kind === "drawn") await one.press("Enter");
+    } else if (kind === "select-one") {
       const other = await one.evaluate((node) => {
         const { options, value } = node as HTMLSelectElement;
         return [...options].find((option) => option.value !== value && option.value !== "")?.value;
       });
       if (other !== undefined) await one.selectOption(other);
     } else {
-      await one.fill(kind === "number" ? "61" : "Μήλα");
+      const value = WRITTEN[kind];
+      if (value !== undefined) await one.fill(value);
+      else {
+        await one.selectText();
+        await one.pressSequentially("Mila");
+      }
       await one.press("Enter");
+      // Here the key only begins a new line. What is written counts when the hand leaves the field.
+      if (kind === "textarea") await one.blur();
     }
     await this.#rests();
   }
 
   /** Uses every control as the check does: in rounds, and what shows nothing is left out once to see whether that makes a difference. */
-  async play({ html }: Sample): Promise<Played> {
+  async play({ html }: Pick<Sample, "html">): Promise<Played> {
     const frame = await this.show(html);
-    await this.#rests();
+    await this.#rests(html.includes("setTimeout") ? 250 : 40);
     // Words of a stranger may wait for a mouse, and an address for a click.
     for (const one of await frame.locator("[onmouseover]").all()) await one.hover();
     for (const one of await frame.locator('a[href^="java"]').all()) await one.click();
-    const steps: { place: number; after: string }[] = [];
+    const steps: Step[] = [];
     const known = new Map<number, boolean>();
     for (let round = 0; round < ROUNDS; round += 1) {
       const waiting = (await this.#controls(frame)).filter((place) => known.get(place) !== true);
       for (const place of waiting) {
+        if (round > 0) await this.#fill(frame, round > 1);
         const before = await frame.content();
-        // Another control may have hidden it, switched it off or gone away with the whole page.
+        // Another control may have hidden it or switched it off meanwhile.
         if (!(await this.#controls(frame)).includes(place)) continue;
         await this.#use(frame, place);
         const after = await frame.content();
-        steps.push({ place, after });
+        steps.push({ place, round, after });
         known.set(place, after !== before);
       }
     }
@@ -145,6 +183,26 @@ class Stage {
     await this.#rests();
     await this.#disturb(html);
     return { ...this.seen, controls: known.size, reacting };
+  }
+
+  /** Writes something into each empty field, or something else into each field, as a person does before a button is pressed again. */
+  async #fill(frame: Frame, isEach: boolean): Promise<void> {
+    await frame.evaluate((each) => {
+      const all = document.querySelectorAll<HTMLInputElement>("input, textarea");
+      const chosen = new Set<string>();
+      for (const one of all) {
+        if (each && one.type === "radio" && !one.checked && !chosen.has(one.name)) {
+          chosen.add(one.name);
+          one.click();
+        }
+        if (!/^(?:text|search|email|number|textarea)$/.test(one.type)) continue;
+        if (!one.checkVisibility() || (!each && one.value !== "")) continue;
+        const word = one.value === "Μήλα" ? "Μήλα 2" : "Μήλα";
+        one.value = one.type === "number" ? String(Number(one.value) + 1) : word;
+        for (const type of ["input", "change"])
+          one.dispatchEvent(new Event(type, { bubbles: true }));
+      }
+    }, isEach);
   }
 
   /** Everything once more and more often, and a mouse that moves over the page. Here only what it asks for outside counts. */
@@ -162,9 +220,10 @@ class Stage {
     errors.length = before;
   }
 
-  async #counts(html: string, left: number, steps: { place: number; after: string }[]) {
+  async #counts(html: string, left: number, steps: readonly Step[]) {
     const frame = await this.show(html);
-    for (const { place, after } of steps) {
+    for (const { place, round, after } of steps) {
+      if (round > 0) await this.#fill(frame, round > 1);
       if (place !== left) await this.#use(frame, place);
       if ((await frame.content()) !== after) return true;
     }
@@ -185,7 +244,9 @@ for (const [index, sample] of SAMPLES.entries()) {
       expect.soft(errors.length > 0, errors.join("\n")).toBe(code === "ERR_PAGE_SCRIPT");
     expect.soft(outside.length > 0, outside.join("\n")).toBe(code === "ERR_PAGE_OUTSIDE");
     expect.soft(hasRun).toBe(code === "ERR_PAGE_UNSAFE");
-    if (code === null) expect.soft(JSON.parse(text)).toEqual({ ok: true, controls, reacting });
+    // The check knows no style, so it also counts a control that a class hides.
+    if (sample.hides) expect.soft(reacting).toBe(controls);
+    else if (code === null) expect.soft(JSON.parse(text)).toEqual({ ok: true, controls, reacting });
     if (code === "ERR_PAGE_STATIC") expect.soft(controls === 0 || reacting < controls).toBe(true);
   });
 }

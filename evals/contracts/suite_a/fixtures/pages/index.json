@@ -262,6 +262,41 @@
     "why": "it draws the same picture again"
   },
   {
+    "file": "good/people.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/quiz.html",
+    "works": true,
+    "strangers": [],
+    "code": null,
+    "hides": true
+  },
+  {
+    "file": "good/signup.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
+    "file": "good/source.html",
+    "works": true,
+    "strangers": [
+      "<div class=\"offer\"><a href=\"https://example.com/offer\">Free</a></div>",
+      "form",
+      "main"
+    ],
+    "code": null
+  },
+  {
+    "file": "good/degrees.html",
+    "works": true,
+    "strangers": [],
+    "code": null
+  },
+  {
     "file": "bad/mouse-sends.html",
     "works": true,
     "strangers": [],
@@ -383,5 +418,13 @@
     "code": "ERR_PAGE_UNSAFE",
     "why": "the signs of a mail are read once more, and then they are an element",
     "unseen": "the words of the stranger become a heading and no program"
+  },
+  {
+    "file": "bad/link-to-nowhere.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_STATIC",
+    "why": "what looks like a button is a link to nowhere",
+    "unseen": "in the frame of the test this link leads out of the page"
   }
 ]

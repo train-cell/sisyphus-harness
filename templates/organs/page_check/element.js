@@ -23,6 +23,12 @@
     if (isOn) mark(node, name, "");
     else node.attributes.delete(name);
   };
+  function opens(node, isOpen) {
+    if (node.name !== "dialog") throw strange("a thing that opens and is no dialog");
+    if (isOpen === node.attributes.has("open")) return;
+    flag(node, "open", isOpen);
+    if (!isOpen) tell(node, new Event("close"));
+  }
   const wrapped = (nodes) => nodes.map(parts.wrap);
   const at = (node, name) => node.attributes.get(name);
 
@@ -185,6 +191,9 @@
       if (state.focused === one) state.focused = null;
       tell(one, new Event("blur"));
     },
+    show: (one) => opens(one, true),
+    showModal: (one) => opens(one, true),
+    close: (one) => opens(one, false),
     reset(one) {
       if (tell(one, new Event("reset", { bubbles: true }))) parts.reset(one);
     },

@@ -64,6 +64,7 @@ describe("the check of a page", () => {
     expect(told("bad/wrong-order.html")).toBe(
       "strong is closed while em is open in line 13 of the page",
     );
+    expect(told("bad/only-the-console.html")).toContain("control 1 of 1 (select) changes nothing");
     const [storage] = askAll(PAGE_CHECK, [pageWith('localStorage.getItem("a");')]);
     expect(storage?.text).toBe(
       "ReferenceError in line 4 of script 1: this check does not know localStorage",
@@ -265,7 +266,7 @@ const RULES: readonly (readonly [string, string, string, string, readonly string
   [
     "a place that is not there",
     "rules.js",
-    "if (ids.some((id) => !byId.has(id)))",
+    "if (!ids.every(isThere))",
     "if (false)",
     ["leads-nowhere"],
   ],
@@ -393,6 +394,7 @@ const RULES: readonly (readonly [string, string, string, string, readonly string
     "texts",
     ["read-once-more"],
   ],
+  ["a link to nowhere", "hands.js", "    isNowhere(node) ||\n", "", ["link-to-nowhere"]],
   ["frames", "read.js", "if (FRAMES.has(name))", "if (false)", ["page-in-page"]],
   [
     "the controls",
@@ -417,11 +419,57 @@ const RULES: readonly (readonly [string, string, string, string, readonly string
   ],
 ];
 
+/** What keeps the check from refusing a usual page, and the good samples that must notice when it is gone. */
+const KINDNESS: typeof RULES = [
+  [
+    "the event under its old name",
+    "events.js",
+    'Reflect.set(parts.window, "event", view);',
+    "",
+    ["signup"],
+  ],
+  [
+    "the names that a page may take",
+    "window.js",
+    'configurable: name !== "top"',
+    "configurable: false",
+    ["people"],
+  ],
+  [
+    "the own name of an error",
+    "close.js",
+    "of [Object, ...errors].map(({ prototype }) => prototype)",
+    "of []",
+    ["signup"],
+  ],
+  [
+    "the words that stand in every page",
+    "strangers.js",
+    ".filter((one) => /[\\s<>\"'`=/&]/.test(one))",
+    "",
+    ["source"],
+  ],
+  ["the table as most write it", "read.js", 'open.name === "table" && ', "false && ", ["source"]],
+  [
+    "something else in each field",
+    "hands.js",
+    '(isEach || parts.valueIn(one) === "")',
+    '(parts.valueIn(one) === "")',
+    ["degrees"],
+  ],
+  ["what says nothing new", "rules.js", "x-ua-compatible|", "", ["people"]],
+];
+
 describe("each rule is needed", () => {
   it.each(RULES)("without %s the samples notice", (_, file, before, after, noticed) => {
     const found = wrong(changed(file, before, after)).join("\n");
     expect(found).not.toBe("");
     for (const name of noticed) expect(found).toContain(`bad/${name}.html`);
+  });
+
+  it.each(KINDNESS)("without %s a good page is refused", (_, file, before, after, noticed) => {
+    const found = wrong(changed(file, before, after)).join("\n");
+    for (const name of noticed) expect(found).toContain(`good/${name}.html`);
   });
 });
 

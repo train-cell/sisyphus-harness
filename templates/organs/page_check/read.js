@@ -78,7 +78,8 @@
   /** Refuses an element that has no place in a page, wherever it stands. */
   function allowed(name, up) {
     const isDrawn = inside(up, DRAWING);
-    const isKnown = isDrawn ? DRAWN.has(name) : BLOCK.has(name) || OTHER.has(name);
+    // `linearGradient` is written small in the lists.
+    const isKnown = isDrawn ? DRAWN.has(name.toLowerCase()) : BLOCK.has(name) || OTHER.has(name);
     if (FRAMES.has(name))
       throw refuse("ERR_PAGE_OUTSIDE", `${name}: another page has no place here`);
     if (HIDDEN_WAYS.has(name) || (isDrawn && (name === "script" || name === "style")))
@@ -171,6 +172,7 @@
       if (note !== null) continue;
       if (closed !== null) {
         const name = closed[1].toLowerCase();
+        if (open.isImplied && name === "table") open = open.up;
         if (open === top) throw broken(`${called(name)} is closed and was never open`);
         if (open.name !== name)
           throw broken(`${called(name)} is closed while ${called(open.name)} is open`);
@@ -180,6 +182,12 @@
       const tag = find(TAG);
       if (tag === null) throw broken("a < that begins nothing: write &lt; for the letter itself");
       const kind = tag[1].toLowerCase();
+      // The one element that may be left out here, because most tables are written without it: a browser puts it in.
+      if (open.isImplied && kind !== "tr") open = open.up;
+      if (open.name === "table" && kind === "tr") {
+        open.kids.push(Object.assign(element("tbody", open), { isImplied: true }));
+        open = open.kids.at(-1);
+      }
       const made = element(kind, open);
       for (const [, name, ...values] of tag[2].matchAll(PART)) {
         const key = name.toLowerCase();
