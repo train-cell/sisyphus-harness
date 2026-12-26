@@ -60,13 +60,11 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
           )}
         </p>
       ) : (
-        <section aria-labelledby="money-limits" className="space-y-3">
-          <h2 id="money-limits" className="text-lg font-semibold">
-            {words.money.month}
-          </h2>
+        <div className="space-y-3">
+          <h2 className="text-lg font-semibold">{words.money.month}</h2>
           <p className="text-sm text-secondary">{words.money.monthNote}</p>
           <Limits rows={view.rows} />
-        </section>
+        </div>
       )}
 
       <section aria-labelledby="money-held" className="space-y-2">
@@ -110,7 +108,12 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
 function Limits({ rows }: { rows: readonly BudgetRow[] }) {
   const words = useLearnWords();
   return (
-    <div className="overflow-x-auto" role="region" tabIndex={0} aria-label={words.money.month}>
+    <section
+      className="overflow-x-auto"
+      aria-label={words.money.month}
+      // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reached with the keyboard
+      tabIndex={0}
+    >
       <table className="w-full min-w-[32rem] border-collapse text-left text-sm">
         <thead>
           <tr className="border-b border-subtle">
@@ -164,7 +167,7 @@ function Limits({ rows }: { rows: readonly BudgetRow[] }) {
           ))}
         </tbody>
       </table>
-    </div>
+    </section>
   );
 }
 

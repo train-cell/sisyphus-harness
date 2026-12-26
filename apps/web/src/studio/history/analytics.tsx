@@ -100,7 +100,7 @@ function Costs({ view }: { view: CostsView }) {
     unknown: Math.max(group.inputFresh.unknown, group.inputCached.unknown),
   });
   return (
-    <section className="space-y-4" aria-label={words.chart}>
+    <div className="space-y-4">
       {view.since === null ? null : (
         <p className="text-sm">{words.since(view.since.slice(0, 7))}</p>
       )}
@@ -125,7 +125,12 @@ function Costs({ view }: { view: CostsView }) {
           </li>
         ))}
       </ul>
-      <div className="overflow-x-auto" role="region" tabIndex={0} aria-label={words.chart}>
+      <section
+        className="overflow-x-auto"
+        aria-label={words.chart}
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls has to be reached with the keyboard
+        tabIndex={0}
+      >
         <table className="w-full min-w-[40rem] text-sm">
           <thead>
             <tr className="text-left text-secondary">
@@ -182,12 +187,12 @@ function Costs({ view }: { view: CostsView }) {
             )}
           </tbody>
         </table>
-      </div>
+      </section>
       <p className="text-sm text-secondary">{words.finishedMeans}</p>
       <p className="text-sm text-secondary">
         {words.shared}: {view.shared.usd === null ? words.notMeasured : money(view.shared.usd)}
       </p>
-    </section>
+    </div>
   );
 }
 
