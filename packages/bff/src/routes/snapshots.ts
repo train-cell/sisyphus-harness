@@ -3,10 +3,11 @@
  * snapshots, and they are read and forked with the system principal.
  */
 import { numberIn } from "../body.ts";
-import { badRequest } from "../errors.ts";
-import { lookAt } from "../fork.ts";
+import { ApiError, badRequest } from "../errors.ts";
+import type { Forks } from "../fork.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { pageOf } from "../query.ts";
+import { NEEDS } from "../table.ts";
 import { idIn } from "./runs.ts";
 import { sessionFor, systemOf } from "./sessions.ts";
 import { type App, answer, route, type Server } from "./web.ts";
@@ -30,28 +31,46 @@ export function snapshotRoutes(app: App, server: Server): void {
   });
 
   route(app, server, "GET", "/api/v1/sessions/:id/fork", async (c, session) => {
-    const record = await sessionFor(server, session, idOf(idIn(c)));
-    const turn = turnIn(c.req.query("turn"));
-    const look = await read(systemOf(server), (kernel) => lookAt(kernel, record.session_id, turn));
+    const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
+    const look = await forksOf(server).look({ session_id, turn: turnIn(c.req.query("turn")) });
+    if (look === null) throw notKept();
     return answer(c, look);
   });
 
   route(app, server, "POST", "/api/v1/sessions/:id/fork", async (c, session, input) => {
-    const source = await sessionFor(server, session, idOf(idIn(c)));
-    const at_turn = numberIn(input.fields, "turn");
-    // The look is read before the fork is made: what the new conversation does not have is said in the answer.
-    const look = await read(systemOf(server), (kernel) =>
-      lookAt(kernel, source.session_id, at_turn),
-    );
+    const { session_id } = await sessionFor(server, session, idOf(idIn(c)));
+    const turn = numberIn(input.fields, "turn");
+    const { files = false } = input.fields;
+    if (typeof files !== "boolean") throw badRequest("files has to be true or false");
+    const at = { session_id, turn };
+    if (files) {
+      const { withFiles } = forksOf(server);
+      const made = await server.commands.once(
+        session,
+        input.commandId,
+        { act: "fork", ...at, files },
+        "stays",
+        () => withFiles(at),
+      );
+      return answer(c, made, 201);
+    }
+    // What the new conversation lacks is said in the answer. The look comes first: afterwards it would be too late to refuse.
+    const look = await server.ports.forks?.look(at);
+    if (look === null) throw notKept();
     const forked = await change(systemOf(server), (kernel) =>
       kernel.call("ledger.fork_session", {
-        command_id: input.commandId,
-        source_id: source.session_id,
-        at_turn,
+        ...{ command_id: input.commandId, source_id: session_id, at_turn: turn },
       }),
     );
-    return answer(c, { ...(forked as object), ...look }, 201);
+    return answer(c, { ...forked, ...look?.words }, 201);
   });
+}
+
+const notKept = () => new ApiError(404, "ERR_NOT_FOUND", "nothing of this turn was kept");
+
+function forksOf({ ports }: Server): Forks {
+  if (ports.forks === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.forks);
+  return ports.forks;
 }
 
 function turnIn(text: string | undefined): number {

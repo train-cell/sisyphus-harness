@@ -3,8 +3,18 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient } from "@harness/protocol";
+import type { RunCosts } from "./costs.ts";
+import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
-import type { Begun, CommandLine, FileChange, NewRun, Run, RunMode, UnreadWords } from "./wire.ts";
+import type {
+  Begun,
+  CommandLine,
+  FileChange,
+  MessageMode,
+  NewRun,
+  Run,
+  UnreadWords,
+} from "./wire.ts";
 
 export interface Project {
   readonly id: string;
@@ -290,9 +300,13 @@ export interface Ports {
   readonly continueRun?: (wish: {
     readonly session_id: string;
     readonly goal: string;
-    /** The mode of the task, when the person names one; else the conversation goes on in its own mode. */
-    readonly mode?: RunMode;
+    /** The mode of the task, when the person names one. Without it the conversation goes on in its own mode. */
+    readonly mode?: MessageMode;
   }) => Promise<Begun>;
+  /** What the requests of a task were for, over all of its runs. */
+  readonly costsOf?: (run_id: string) => Promise<RunCosts>;
+  /** The look of a fork, and the fork with the files of its turn. Without it a fork has the words only, and nobody says what it lacks. */
+  readonly forks?: Forks;
   /** The way to a session that goes on. Without it those routes answer unavailable. */
   readonly talk?: Talk;
   /** The reading and the writing of the setup of the person (models, providers, persona). Without it those routes answer unavailable. */

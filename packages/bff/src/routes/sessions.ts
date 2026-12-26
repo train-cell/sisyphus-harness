@@ -10,7 +10,7 @@ import { allows, type KernelLine, type Session } from "../sessions.ts";
 import { cursorIn } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
 import type { SessionList } from "../wire.ts";
-import { idIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
+import { idIn, messageModeIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 /** The kernel lists no more. */
@@ -79,8 +79,8 @@ export function sessionRoutes(app: App, server: Server): void {
         "this session has no project, so a message has nowhere to run",
       );
     const goal = textIn(input.fields, "text", LONGEST_TEXT);
-    // The mode is optional: without it the task goes on as the conversation goes on. A fork's next task can name worktree.
-    const mode = input.fields.mode === undefined ? undefined : modeIn(input.fields.mode);
+    // Without a mode the task goes on as the conversation does. The next task of a fork names worktree.
+    const mode = input.fields.mode === undefined ? undefined : messageModeIn(input.fields.mode);
     const { continueRun } = server.ports;
     if (continueRun === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.continue);
     const session_id = record.session_id;

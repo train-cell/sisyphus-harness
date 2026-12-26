@@ -3,7 +3,7 @@
  * the conversation of the fork with the mode worktree, and the run works in a copy of the project. The page, the kernel and the copy are
  * real. stands in: the replay server, for a real model, which would cost money.
  */
-import { existsSync } from "node:fs";
+import { existsSync, rmSync } from "node:fs";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { signedIn, startPage, stopPages } from "../support/web-page.ts";
@@ -61,3 +61,26 @@ it("the next task of a fork begins in a worktree of its own, in the conversation
   expect(contract.project.root).not.toBe(shop.root);
   expect(existsSync(contract.project.root)).toBe(true);
 }, 180_000);
+
+it("a project without git has no copy of its own to work in: the page says why, and no run begins", async () => {
+  const { system } = shop.at;
+  await shop.scene([says(text("Χωρίς git."))]);
+  rmSync(shop.inProject(".git"), { recursive: true });
+  const page = await signedIn(await startPage(shop));
+  const send = async (path: string, body: object) => {
+    const command_id = `cmd-no-git-${++commands}`;
+    const response = await page(`/api/v1${path}`, {
+      method: "POST",
+      body: { command_id, ...body },
+    });
+    return { status: response.status, body: await response.json() };
+  };
+  const first = (await send("/runs", { goal: "Πες κάτι", mode: "ask" })).body as { data: Begun };
+  await ended(first.data.run_id);
+  const { session_id } = first.data;
+  const next = await send(`/sessions/${session_id}/messages`, { text: "Αλλιώς", mode: "worktree" });
+  expect(next.status).toBeGreaterThanOrEqual(400);
+  expect(next.status).toBeLessThan(500);
+  expect(next.body).toMatchObject({ ok: false, error: { message: expect.stringMatching(/git/) } });
+  expect((await system.call("run.list", { session_id, limit: 10 })).runs).toHaveLength(1);
+});

@@ -1,22 +1,14 @@
 /**
- * What a fork from a turn does not have, as the server sees it (plan H13 "fork"): the gaps are codes with their values, and a thing that was
- * not kept is said so, never shown as 0. The ledger is real: the turns are saved by the system principal as the runtime saves them, then
- * the page asks for the look and makes the fork.
+ * The fork from a turn, as the server gives it (plan H13 "fork"): the look before it, the fork with the words only, which the kernel makes,
+ * and the one with the files of the turn. The ledger is real. stands in: the reading of the files of a project, for the program that starts
+ * the server; packages/cli/test/web/forks.test.ts has the real one behind the real page.
  */
-import type { JsonValue } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { ForkedFiles, ForkPlace, Forks } from "../src/fork.ts";
+import { NEEDS } from "../src/table.ts";
+import type { Look } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
-
-interface Gap {
-  readonly code: string;
-  readonly [value: string]: unknown;
-}
-interface Look {
-  readonly is_partial: boolean;
-  readonly gaps: readonly Gap[];
-  readonly pins: Record<string, Record<string, unknown>>;
-}
 
 let lab: Lab;
 beforeAll(async () => {
@@ -24,117 +16,102 @@ beforeAll(async () => {
 });
 afterAll(() => lab.close());
 
-const A = "a".repeat(40);
-const B = "b".repeat(40);
+const LOOK: Look = {
+  words: { is_partial: true, gaps: [{ code: "files_moved", was: 1, now: 2 }] },
+  files: { is_partial: false, gaps: [], back: 1, left: [] },
+  pins: { commit: null, changed: 1, model: "replay/replay-model", tools: ["read"], parts: [] },
+};
 
-/** A conversation whose turns were saved with the given pinned states, in order: turn 0 first. */
-async function sessionWith(pinned: readonly JsonValue[]): Promise<string> {
+async function sessionWithTurn(): Promise<string> {
   const { session_id } = await lab.at.system.call("ledger.session_create", {
-    surface: "studio",
-    mode: "ask",
-    model_profile: "replay",
-    project_id: "demo",
-    git_branch: "main",
+    ...{ surface: "studio", mode: "ask", model_profile: "replay" },
+    ...{ project_id: "demo", git_branch: "main" },
   });
-  for (const [turn_index, pinned_state] of pinned.entries())
-    await lab.at.system.call("ledger.save_turn_snapshot", {
-      session_id,
-      turn_index,
-      model_id: "replay",
-      tokenizer_profile_id: "replay",
-      context_budget: {},
-      messages_manifest: [],
-      hooks_executed: [],
-      pinned_state,
-    });
+  await lab.at.system.call("ledger.save_turn_snapshot", {
+    ...{ session_id, turn_index: 0, model_id: "replay", tokenizer_profile_id: "replay" },
+    ...{ context_budget: {}, messages_manifest: [], hooks_executed: [], pinned_state: {} },
+  });
   return session_id;
 }
 
-async function browserOf(): Promise<Browser> {
-  const server = await lab.serve({
-    ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: async () => "main" } },
-  });
-  return Browser.signIn(server);
+/** A server with a look that knows the turn 0, and what it was asked to do. */
+async function withForks(projects?: ReadonlySet<string>) {
+  const made: ForkPlace[] = [];
+  // stands in: the program that starts the server. Its own look and its own copies are tested in `packages/cli/test/web/forks.test.ts`.
+  const forks: Forks = {
+    look: async ({ turn }) => (turn === 0 ? LOOK : null),
+    withFiles: async (at): Promise<ForkedFiles> => {
+      made.push(at);
+      const copy = { folder: "/copy", branch: "copy", left: [] };
+      return { session_id: `fork-${made.length}`, is_partial: false, gaps: [], copy };
+    },
+  };
+  const project = { id: "demo", name: "demo", branch: async () => "main" };
+  const server = await lab.serve({ ports: { ...lab.ports, project, forks } });
+  const browser = await Browser.signIn(server, projects === undefined ? undefined : { projects });
+  return { browser, made };
 }
 
 describe("the look of a fork from a turn", () => {
-  it("says what the fork does not have, as codes with their values, and pins what it has", async () => {
-    const id = await sessionWith([
-      {},
-      { git_head_sha: A, modified_files: ["x.txt"], active_contract: { run_id: "r1" } },
-      { git_head_sha: B, modified_files: [] },
-    ]);
-    const browser = await browserOf();
-    const look = await browser.read<Look>(`/sessions/${id}/fork?turn=0`);
-    expect(look.is_partial).toBe(true);
-    expect(look.gaps).toEqual([
-      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-      { code: "base_moved", then: A, now: B },
-      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-      { code: "files_moved", then: 1, now: 0 },
-      { code: "patch_not_kept", files: 1 },
-      { code: "tool_versions_not_kept" },
-    ]);
-    expect(look.pins).toMatchObject({
-      base: { kept: true, git_head_sha: A },
-      uncommitted_patch: { kept: false, files: 1 },
-      file_list: { kept: true, files: ["x.txt"] },
-      contract: { kept: true },
-      model: { kept: true, model_id: "replay" },
-      tool_versions: { kept: false },
-    });
-  });
-
-  it("says that a state was not kept, and does not show it as 0 or as empty", async () => {
-    const id = await sessionWith([{}]);
-    const browser = await browserOf();
-    const look = await browser.read<Look>(`/sessions/${id}/fork?turn=0`);
-    expect(look.gaps).toEqual([
-      { code: "base_not_kept" },
-      { code: "file_list_not_kept" },
-      { code: "contract_not_kept" },
-      { code: "tool_versions_not_kept" },
-    ]);
-    expect(look.pins).toMatchObject({
-      base: { kept: false, git_head_sha: null },
-      file_list: { kept: false, files: null },
-      uncommitted_patch: { kept: false, files: null },
-      contract: { kept: false },
-    });
-  });
-
-  it("is refused for a turn that was never kept, and for a turn that is not a number", async () => {
-    const id = await sessionWith([{}]);
-    const browser = await browserOf();
+  it("is given for a turn that was kept, and refused for one that was not and for one that is no number", async () => {
+    const id = await sessionWithTurn();
+    const { browser } = await withForks();
+    expect(await browser.read<Look>(`/sessions/${id}/fork?turn=0`)).toEqual(LOOK);
     const missing = await browser.get(`/sessions/${id}/fork?turn=9`);
     expect([missing.status, codeOf(missing)]).toEqual([404, "ERR_NOT_FOUND"]);
-    expect(JSON.parse(missing.text).error.message).toContain("nothing of this turn was kept");
     const words = await browser.get(`/sessions/${id}/fork?turn=first`);
     expect([words.status, codeOf(words)]).toEqual([400, "ERR_INVALID_REQUEST"]);
   });
 
-  it("makes the fork with the same look in its answer, and once for one command", async () => {
-    const id = await sessionWith([
-      {},
-      { git_head_sha: A, modified_files: ["x.txt"], active_contract: { run_id: "r1" } },
-      { git_head_sha: B, modified_files: [] },
-    ]);
-    const browser = await browserOf();
-    const body = { command_id: "fork-look-1", turn: 0 };
-    const made = dataOf<Look & { session_id: string; parent_session_id: string }>(
-      await browser.post(`/sessions/${id}/fork`, body),
-    );
-    expect(made.session_id).not.toBe(id);
-    expect(made).toMatchObject({ parent_session_id: id, is_partial: true });
-    expect(made.gaps).toEqual([
-      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-      { code: "base_moved", then: A, now: B },
-      // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-      { code: "files_moved", then: 1, now: 0 },
-      { code: "patch_not_kept", files: 1 },
-      { code: "tool_versions_not_kept" },
-    ]);
+  it("and the fork are not found by a session of another project", async () => {
+    const id = await sessionWithTurn();
+    const { browser, made } = await withForks(new Set(["another"]));
+    const look = await browser.get(`/sessions/${id}/fork?turn=0`);
+    const body = { command_id: "fork-stranger", turn: 0, files: true };
+    const fork = await browser.post(`/sessions/${id}/fork`, body);
+    expect([look.status, fork.status, made.length]).toEqual([404, 404, 0]);
+  });
+});
+
+describe("a fork from a turn", () => {
+  it("with the words only is made once for one command, and says what it lacks", async () => {
+    const id = await sessionWithTurn();
+    const { browser, made } = await withForks();
+    const body = { command_id: "fork-words-1", turn: 0 };
+    const first = dataOf<{ session_id: string }>(await browser.post(`/sessions/${id}/fork`, body));
+    expect(first).toMatchObject({ parent_session_id: id, ...LOOK.words });
     const again = dataOf<{ session_id: string }>(await browser.post(`/sessions/${id}/fork`, body));
-    expect(again.session_id).toBe(made.session_id);
+    expect(again.session_id).toBe(first.session_id);
+    expect(made).toEqual([]);
+    const late = await browser.post(`/sessions/${id}/fork`, {
+      command_id: "fork-words-9",
+      turn: 9,
+    });
+    expect([late.status, codeOf(late)]).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+
+  it("with the files is made once for one command, and only for a true or false", async () => {
+    const id = await sessionWithTurn();
+    const { browser, made } = await withForks();
+    const body = { command_id: "fork-files-1", turn: 0, files: true };
+    for (const _ of [1, 2])
+      expect(dataOf(await browser.post(`/sessions/${id}/fork`, body))).toMatchObject({
+        session_id: "fork-1",
+        copy: { folder: "/copy", branch: "copy" },
+      });
+    expect(made).toEqual([{ session_id: id, turn: 0 }]);
+    const words = { command_id: "fork-files-2", turn: 0, files: "yes" };
+    const wrong = await browser.post(`/sessions/${id}/fork`, words);
+    expect([wrong.status, codeOf(wrong), made.length]).toEqual([400, "ERR_INVALID_REQUEST", 1]);
+  });
+
+  it("with the files says why there is none, when the program gives the server no way to them", async () => {
+    const id = await sessionWithTurn();
+    const project = { id: "demo", name: "demo", branch: async () => "main" };
+    const browser = await Browser.signIn(await lab.serve({ ports: { ...lab.ports, project } }));
+    const body = { command_id: "fork-files-3", turn: 0, files: true };
+    const refused = await browser.post(`/sessions/${id}/fork`, body);
+    expect([refused.status, codeOf(refused)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    expect(JSON.parse(refused.text).error.message).toBe(NEEDS.forks);
   });
 });

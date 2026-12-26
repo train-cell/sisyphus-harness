@@ -1,6 +1,6 @@
 /** One run: begin it, read it, follow it, stop it. */
 import { contractSchemas } from "@harness/protocol";
-import { textIn } from "../body.ts";
+import { boolOptionalIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import type { Talk } from "../ports.ts";
@@ -18,9 +18,15 @@ import { allows, type Session } from "../sessions.ts";
 import { followClean } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
 import { NEEDS } from "../table.ts";
-import { RUN_MODES, type RunList, type RunMode, type RunView } from "../wire.ts";
+import {
+  MESSAGE_MODES,
+  type MessageMode,
+  RUN_MODES,
+  type RunList,
+  type RunMode,
+  type RunView,
+} from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
-import { systemOf } from "./sessions.ts";
 import {
   type App,
   answer,
@@ -105,6 +111,8 @@ export function runRoutes(app: App, server: Server): void {
     const wish = {
       goal: textIn(input.fields, "goal", LONGEST_GOAL),
       mode: modeIn(input.fields.mode),
+      // A goal that was held to the models of this computer is held to them again when somebody runs it again.
+      ...(boolOptionalIn(input.fields, "local_only") === true ? { local_only: true } : {}),
     };
     const { begin, project } = ports;
     if (begin === null || project === null)
@@ -147,6 +155,12 @@ export function runRoutes(app: App, server: Server): void {
       c,
       await read(session.kernel, (kernel) => kernel.call("run.receipt", { run_id })),
     );
+  });
+
+  route(app, server, "GET", "/api/v1/runs/:id/costs", async (c, session) => {
+    const { run_id } = await runFor(session, idIn(c));
+    if (ports.costsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.costs);
+    return answer(c, await ports.costsOf(run_id));
   });
 
   route(app, server, "GET", "/api/v1/runs/:id/events", async (c, session) => {
@@ -196,13 +210,6 @@ export function runRoutes(app: App, server: Server): void {
     const items = receipt === undefined ? [] : await talkOf(server).unread({ session_id, run_id });
     // Words with a hidden secret in them are not the words of the person any more, so no run may begin with them.
     return answer(c, { items }, 200, null, { tells: true });
-  });
-
-  // The decisions of a run are the rights of the system: a person's session does not read them, but the run it may see is checked first.
-  route(app, server, "GET", "/api/v1/runs/:id/routes", async (c, session) => {
-    const { run_id } = await runFor(session, idIn(c));
-    const page = await read(systemOf(server), (kernel) => kernel.call("route.list", { run_id }));
-    return answer(c, page);
   });
 
   route(app, server, "POST", "/api/v1/runs/:id/unread/forget", async (c, session, input) => {
@@ -268,6 +275,17 @@ export function requireRevision(input: Input): number {
 export function modeIn(value: unknown): RunMode {
   const mode = RUN_MODES.find((one) => one === value);
   if (mode === undefined) throw badRequest(`mode has to be one of ${RUN_MODES.join(", ")}`);
+  return mode;
+}
+
+/**
+ * The mode of a message to a conversation. Both of these leave the project as it is: a plan changes nothing, and the other works in a copy.
+ * A message never gives a conversation more rights over the project than it has: for that somebody begins a run and chooses the mode there.
+ */
+export function messageModeIn(value: unknown): MessageMode {
+  const mode = MESSAGE_MODES.find((one) => one === value);
+  if (mode === undefined)
+    throw badRequest(`the mode of a message is one of ${MESSAGE_MODES.join(", ")}`);
   return mode;
 }
 

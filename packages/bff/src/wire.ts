@@ -127,9 +127,14 @@ export interface NewRun {
   readonly command_id: string;
   readonly goal: string;
   readonly mode: RunMode;
+  /** Only models on this computer may work on it. */
+  readonly local_only?: boolean;
 }
 export const RUN_MODES = ["ask", "plan", "worktree", "accept_edits"] as const;
 export type RunMode = (typeof RUN_MODES)[number];
+/** What a message to a conversation may ask for. Neither changes the project itself. */
+export const MESSAGE_MODES = ["plan", "worktree"] as const;
+export type MessageMode = (typeof MESSAGE_MODES)[number];
 
 export interface Begun {
   readonly run_id: string;
@@ -346,4 +351,5 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   return isWaiting ? "awaiting_approval" : status;
 };
 
-export type { Gap, Look, Pins } from "./fork.ts";
+export type { RunCosts, Share, Tokens } from "./costs.ts";
+export type { ForkedFiles, Gap, LeftFile, Look, Pins, Way } from "./fork.ts";

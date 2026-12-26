@@ -60,7 +60,7 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only eleven routes are beyond Appendix C: the session of the page, the capability list, the list of runs, the decisions of a run, the words that a run had no time to read, the device's redeem, the frame of a preview, and the look of a fork from a turn", () => {
+  it("only eleven routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, and the look of a fork from a turn", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
@@ -69,7 +69,7 @@ describe("Appendix C", () => {
         "GET /api/v1/capabilities",
         "GET /api/v1/files/preview/:id",
         "GET /api/v1/runs",
-        "GET /api/v1/runs/:id/routes",
+        "GET /api/v1/runs/:id/costs",
         "GET /api/v1/runs/:id/unread",
         "GET /api/v1/sessions/:id/fork",
         "POST /api/v1/devices/pair/redeem",

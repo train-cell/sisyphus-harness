@@ -3,24 +3,11 @@
  * are made from the code, here in English for the terminal. A gap is never a 0 standing in for something that was not kept: when nothing
  * was kept, the code says so.
  */
-
+import type { Gap } from "@harness/bff";
 import { count } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import type { FoundProject } from "./project.ts";
 import type { TurnContext } from "./turns.ts";
-
-export type Gap =
-  | { readonly code: "folder_gone"; readonly root: string }
-  | { readonly code: "context_not_kept" }
-  | {
-      readonly code: "base_moved";
-      readonly then: string | null;
-      readonly now: string | null;
-      readonly copied: boolean;
-    }
-  | { readonly code: "files_moved"; readonly then: number; readonly now: number }
-  | { readonly code: "others_changed"; readonly paths: readonly string[] }
-  | { readonly code: "model_differs"; readonly was: string; readonly now: string };
 
 /** What of the files of a turn is not the same now: a commit that moved, or changes that were there then and are not now. */
 export function filesGap(
@@ -32,11 +19,9 @@ export function filesGap(
 ): Gap[] {
   if (then === null) return [{ code: "context_not_kept" }];
   if (then.commit !== now.base)
-    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-    return [{ code: "base_moved", then: then.commit, now: now.base, copied }];
+    return [{ code: "base_moved", was: then.commit, now: now.base, copied }];
   if (!copied && turn < last && (then.changed_files > 0 || now.changed.length > 0))
-    // biome-ignore lint/suspicious/noThenProperty: the gap's wire name is then (with now); a plain record of the gap, not a promise
-    return [{ code: "files_moved", then: then.changed_files, now: now.changed.length }];
+    return [{ code: "files_moved", was: then.changed_files, now: now.changed.length }];
   return [];
 }
 
@@ -57,16 +42,20 @@ export function gapText(gap: Gap): string {
       return "nothing was kept of the state of the files at that turn";
     case "base_moved":
       return gap.copied
-        ? `the project was at ${short(gap.then)} then and is at ${short(gap.now)} now. The copy has what this conversation changed, and the other files are the ones of now`
-        : `the project was at ${short(gap.then)} then and is at ${short(gap.now)} now. The files are the ones of now`;
+        ? `the project was at ${short(gap.was)} then and is at ${short(gap.now)} now. The copy has what this conversation changed, and the other files are the ones of now`
+        : `the project was at ${short(gap.was)} then and is at ${short(gap.now)} now. The files are the ones of now`;
     case "files_moved":
-      return `${count(gap.then, "file")} had changes then, ${gap.now} now. The files are the ones of now`;
+      return `${count(gap.was, "file")} had changes then, ${gap.now} now. The files are the ones of now`;
     case "others_changed": {
       const some = gap.paths.slice(0, 5).map(everySign).join(", ");
       const more = gap.paths.length > 5 ? ` and ${gap.paths.length - 5} more` : "";
       const files = count(gap.paths.length, "file that is", "files that are");
       return `the copy does not have ${files} in no commit and not from this conversation: ${some}${more}`;
     }
+    case "files_not_kept":
+      return "the runs of this conversation kept no copies of files, so what they changed is not brought back";
+    case "parts_not_kept":
+      return "the versions of the parts of the harness that the run worked with were not kept";
     case "model_differs":
       return `the run worked with ${gap.was}. A new run takes your default, ${gap.now}, unless you name one`;
   }

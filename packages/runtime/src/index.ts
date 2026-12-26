@@ -185,6 +185,15 @@ export {
   type SpanRow,
   type TraceMetrics,
 } from "./trace/metrics.ts";
+export {
+  DUTIES,
+  type Duty,
+  type Share,
+  type Split,
+  type SplitRun,
+  type SplitSpan,
+  splitOf,
+} from "./trace/split.ts";
 export type {
   EndSpan,
   RunTrace,

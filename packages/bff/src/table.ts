@@ -51,7 +51,8 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "talk" | "device" | "home" | "project" | "site";
+export type Need =
+  "system" | "continue" | "talk" | "device" | "home" | "project" | "site" | "forks" | "costs";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -112,6 +113,9 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   project:
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
+  costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  forks:
+    "this server cannot look at the files of a conversation; the command that starts it gives a way",
 };
 
 /**
@@ -129,6 +133,8 @@ export function missingOf(
     readonly project?: unknown;
     readonly root?: unknown;
     readonly site?: unknown;
+    readonly forks?: unknown;
+    readonly costsOf?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -140,6 +146,8 @@ export function missingOf(
     if (need === "home" && ports.hasHome !== true) return NEEDS.home;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
+    if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
+    if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
   }
   return null;
 }
@@ -283,7 +291,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode"],
+    body: ["command_id", "goal", "mode", "local_only"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
@@ -329,13 +337,13 @@ export const TABLE: readonly Entry[] = [
     answer: "EffectRecord",
     via: ["run.reconcile"],
   }),
-  row("GET", "/api/v1/runs/:id/routes", "runs", "session", {
+  row("GET", "/api/v1/runs/:id/costs", "runs", "session", {
     scope: "project",
     answer:
-      "Page of RouteRecord: the routing decisions of the run, one for each step, with the model that was chosen, the reason and what the attempts were charged",
+      "RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null",
     inPlan: false,
-    needs: ["system"],
-    via: ["route.list"],
+    needs: ["system", "costs"],
+    via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
   }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
@@ -455,16 +463,17 @@ export const TABLE: readonly Entry[] = [
     scope: "project",
     query: ["turn"],
     answer:
-      "The look of a fork from a turn: whether it is partial, the gaps as codes with their values, and what it pins (base, uncommitted patch, file list, contract, model, tool versions)",
+      "Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts)",
     inPlan: false,
-    needs: ["system"],
-    via: ["ledger.session_turns", "ledger.get_turn_snapshots"],
+    needs: ["system", "forks"],
+    via: ["ledger.session_get", "ledger.get_turn_snapshots", "run.events"],
   }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
     scope: "project",
-    body: ["command_id", "turn"],
+    body: ["command_id", "turn", "files"],
     command: true,
-    answer: "Session",
+    answer:
+      "Session with what it lacks (Way). With files: true it is ForkedFiles, and the files of the turn stand in a copy of the project",
     needs: ["system"],
     via: ["ledger.fork_session"],
   }),
