@@ -146,14 +146,31 @@ pub fn replayed_event(
     ledger.read(|connection| commands::lookup(connection, key, "run.append_event", &digest))
 }
 
-/// Whether this event waits for the drive. One that moves the run, prepares an effect, asks the person or takes a message out of the queue
-/// does. The others only tell what has happened: whatever the run does next, a request or a call that changes something, is written with
-/// the wait before it is done, and takes them along. So a loss of power takes such an event only when nothing has come of it.
+/// The phases of a `status` that only tell: what the run and its model have said, and how a call inside of another one has ended.
+const TELLING: [&str; 6] = [
+    "input",
+    "context",
+    "answer",
+    "retry",
+    "request",
+    "inside_result",
+];
+
+/// Whether this event waits for the drive. It does when it moves the run, prepares an effect, asks the person or takes a message out of the
+/// queue, and also when it announces what comes next: the files of the project change right after `files_begin`, and the question to a
+/// connected server goes out right after its `tool_start`. A tool of the class `search` can ask such a server too. So only what is
+/// known to tell what has happened goes without the wait. Whatever the run does after that, a request to the model or one of the acts above, is
+/// written with the wait before it is done, and takes the event along: a loss of power takes it only when nothing has come of it.
 fn space_of(request: &RunEventRequest, message: Option<&EventMessage>) -> Space {
-    let only_tells = matches!(
-        request.draft.event_type,
-        RunEventType::Status | RunEventType::ToolStart | RunEventType::ToolResult
-    ) && request.next_state.is_none()
+    let said = |member: &str| request.draft.payload.get(member).and_then(Value::as_str);
+    let tells = match request.draft.event_type {
+        RunEventType::ToolResult => true,
+        RunEventType::ToolStart => said("tool_class") == Some("read"),
+        RunEventType::Status => said("phase").is_some_and(|phase| TELLING.contains(&phase)),
+        _ => false,
+    };
+    let only_tells = tells
+        && request.next_state.is_none()
         && request.effects.is_empty()
         && message.is_none_or(|message| message.delivers.is_none());
     if only_tells {
@@ -363,7 +380,7 @@ mod tests {
         RunEventType, RunMode, RunState, Surface, TaskContract,
     };
     use harness_protocol::decode::decode;
-    use serde_json::json;
+    use serde_json::{Value, json};
     use std::sync::Arc;
 
     fn contract() -> TaskContract {
@@ -412,13 +429,22 @@ mod tests {
     }
 
     fn event(event_type: RunEventType) -> RunEventRequest {
+        let payload = match event_type {
+            RunEventType::Status => json!({ "phase": "answer", "turn": 1 }),
+            RunEventType::ToolStart => json!({ "tool_class": "read", "turn": 1 }),
+            _ => json!({ "turn": 1 }),
+        };
+        with_payload(event_type, payload)
+    }
+
+    fn with_payload(event_type: RunEventType, payload: Value) -> RunEventRequest {
         RunEventRequest {
             key: None,
             run_id: "run-1".into(),
             lease_epoch: 0,
             draft: EventDraft {
                 event_type,
-                payload: json!({ "turn": 1 }),
+                payload,
                 handle: None,
                 correlation_id: None,
             },
@@ -496,5 +522,47 @@ mod tests {
             !waits(&event(RunEventType::Status), Some(&message)),
             "a message of the run itself"
         );
+    }
+    /// The files of the project change right after `files_begin`, and no write with the wait stands between them: a rewind, a join and an
+    /// `edit` would lose what the files were before. So a `status` waits, unless it is known as one that only tells.
+    #[test]
+    fn a_status_that_announces_something_waits_for_the_drive() {
+        let (_folder, ledger) = at_work();
+        let waits = |payload: Value| {
+            let request = with_payload(RunEventType::Status, payload);
+            append_event_with(&ledger, &request, None).unwrap();
+            ledger.has_waited()
+        };
+        for phase in [
+            "input",
+            "context",
+            "answer",
+            "retry",
+            "request",
+            "inside_result",
+        ] {
+            assert!(!waits(json!({ "phase": phase })), "{phase}");
+        }
+        for phase in ["files_begin", "board", "external", "of_later", ""] {
+            assert!(waits(json!({ "phase": phase })), "{phase}");
+        }
+        assert!(waits(json!({ "note": "without a phase" })));
+        assert!(waits(json!({ "phase": ["answer"] })));
+    }
+
+    /// The question to a server that somebody has connected leaves the computer right after this event, also when the tool only reads there.
+    #[test]
+    fn the_start_of_a_call_that_can_leave_the_computer_waits_for_the_drive() {
+        let (_folder, ledger) = at_work();
+        let waits = |payload: Value| {
+            let request = with_payload(RunEventType::ToolStart, payload);
+            append_event_with(&ledger, &request, None).unwrap();
+            ledger.has_waited()
+        };
+        assert!(!waits(json!({ "tool_class": "read" })), "a file");
+        for away in ["mcp", "search", "network", "browser", "agent", "of_later"] {
+            assert!(waits(json!({ "tool_class": away })), "{away}");
+        }
+        assert!(waits(json!({ "tool": "says no class" })));
     }
 }

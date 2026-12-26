@@ -402,13 +402,19 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
-  the run gets a reset.
-- An event of a run that only tells what has happened (`Space::Told`: a `status`, a `tool_start` or a `tool_result` that moves no state,
-  prepares no effect and takes no waiting message out of the queue) commits without that wait too (D70). The plan asks for the wait for
-  authority, budgets and effects, and such an event is none of them. Whatever the run does next is written with the wait before it is done: the
-  place of the next request in the limits, an effect, the end of the run. All commits go into one file, one after the other, so that wait takes
-  the event along. A loss of power can take it only when nothing has come of it, and the run then goes on from the event before it, as after a
-  kill at that moment. The files of its texts still wait for the drive before the row that names them.
+  the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, and it
+  keeps what it had seen of the lost events. No follower on this computer outlives a loss of power, so this can only be a phone or a page elsewhere.
+- An event of a run that only tells what has happened (`Space::Told`) commits without that wait too (D70). These are a `tool_result`, the
+  `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry`, `request` or `inside_result`,
+  as long as it moves no state, prepares no effect and takes no waiting message out of the queue. The plan asks for the wait for authority,
+  budgets and effects, and such an event is none of them. Whatever the run does next is written with the wait before it is done: the place of
+  the next request in the limits, an effect, the end of the run. All commits go into one file, one after the other, so that wait takes the event
+  along. A loss of power can take it only when nothing has come of it, and the run then goes on from the event before it, as after a kill at
+  that moment. The files of its texts still wait for the drive before the row that names them.
+- Every other event waits, also one of a phase that the ledger does not know, because it can announce what comes next. After `files_begin` the
+  files of the project change at once, in a rewind and in a join without any other write between, and without that event nobody could bring back
+  what they were. After the `tool_start` of a tool of a connected server the question leaves the computer; `tool_search`, of the class
+  `search`, can ask such a server too.
 - A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
   variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
   drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried.
