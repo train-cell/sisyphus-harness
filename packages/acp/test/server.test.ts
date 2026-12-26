@@ -363,6 +363,28 @@ describe("a prompt", () => {
     await wire.server.close();
     expect(isOver).toBe(true);
   });
+
+  it("does not begin any more when the server closes, while another one comes to its end", async () => {
+    const begun = Promise.withResolvers<void>();
+    const over = Promise.withResolvers<void>();
+    let works = 0;
+    wire = await wired({
+      work: async () => {
+        works += 1;
+        begun.resolve();
+        await over.promise;
+        return "end_turn";
+      },
+    });
+    const [one, other] = [await wire.opens(), await wire.opens()];
+    void wire.says(one, text("x")).catch(() => undefined); // intentionally ignored: the pipe can close before its answer
+    await begun.promise;
+    const closed = wire.server.close();
+    expect(await wire.says(other, text("x"))).toMatchObject(badly("closing"));
+    over.resolve();
+    await closed;
+    expect(works).toBe(1);
+  });
 });
 
 describe("the mode of a conversation", () => {
@@ -490,6 +512,12 @@ describe("what it shows", () => {
     expect(JSON.stringify(first)).toContain("do not start here: tools");
     expect(JSON.stringify(first)).not.toContain("‮");
     expect(rest).toEqual([]);
+    // Once is enough: the next prompt of the conversation does not say it again.
+    const { sessionId } = (
+      wire.heard.find(({ result }) => (result as Json)?.sessionId) as { result: Json }
+    ).result;
+    await wire.says(String(sessionId), text("y"));
+    expect(wire.updates).toHaveLength(1);
   });
 
   it.each(["en", "el"] as const)("a question, whole, with one answer (%s)", async (language) => {

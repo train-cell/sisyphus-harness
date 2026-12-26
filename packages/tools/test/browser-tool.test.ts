@@ -3,8 +3,9 @@
  * so that a page can say anything. The real one, with the kernel and Chromium, is in packages/cli/test/own-browser.test.ts.
  */
 import { describe, expect, it } from "vitest";
-import { type BrowserDesk, browserTool, type ReadPage } from "../src/own/browser.ts";
-import type { ActContext, CallContext } from "../src/tool.ts";
+import { type BrowserDesk, browserTool, oncePerHost, type ReadPage } from "../src/own/browser.ts";
+import type { Question } from "../src/run/approver.ts";
+import type { ActContext, ActionRequest, CallContext } from "../src/tool.ts";
 
 const context = { signal: new AbortController().signal } as unknown as CallContext;
 
@@ -50,6 +51,61 @@ describe("the question", () => {
     expect(words).toContain("reach xn--pen-8yc.example:443 until");
     expect(address).toMatch(/^https:[/][/]xn--pen-8yc[.]example[/][?]q=x%20in%20the[!-~]+$/);
     expect(address).toContain("%E2%80%AE");
+  });
+});
+
+describe("a yes", () => {
+  it("counts from the moment in which it is given, and opens the address that stood in the question", async () => {
+    const seen: string[] = [];
+    const tool = browserTool({
+      ...deskWith(),
+      allow: (targets) => void seen.push(`allowed ${targets.join(" ")}`),
+      async open(url) {
+        seen.push(`opened ${url}`);
+        return { ok: true, url, title: "", refused: [] };
+      },
+    });
+    const values = { do: "open", url: "https://SITE.example/a b\u202e", hosts: ["cdn.example"] };
+    const action = await tool.prepare(values, context, await tool.asks(values, context));
+    expect(seen).toEqual([]);
+    await action.run(context as ActContext);
+    const address = "https://site.example/a%20b%E2%80%AE";
+    expect(seen).toEqual(["allowed site.example:443 cdn.example:443", `opened ${address}`]);
+    expect(action.summary.endsWith(` ${address}`)).toBe(true);
+  });
+
+  const request = { permission: "network_connect", tool_class: "browser", target: "a.example:443" };
+  const question = {
+    ...{ contract: {}, tool: "browser", summary: "x", reason: "x", inKernel: false },
+    ...{ request, answeredBy: "review", ring: null },
+  } as unknown as Question;
+  const answered = async (other: Partial<Question>) => {
+    let asked = 0;
+    const person = { ask: async () => ({ yes: false as const, reason: `${++asked}` }) };
+    const isAllowed = (target: string) => target === "a.example:443";
+    const { yes } = await oncePerHost(person, { isAllowed }).ask(
+      { ...question, ...other },
+      context.signal,
+    );
+    return [yes, asked];
+  };
+
+  it("to a host serves the browser again without a question", async () => {
+    expect(await answered({})).toEqual([true, 0]);
+  });
+
+  it.each<[string, Partial<Question>]>([
+    ["another host", { request: { ...request, target: "b.example:443" } as ActionRequest }],
+    ["another port", { request: { ...request, target: "a.example:80" } as ActionRequest }],
+    ["no host", { request: { ...request, target: undefined } as unknown as ActionRequest }],
+    ["another tool", { request: { ...request, tool_class: "shell" } as ActionRequest }],
+    ["another right", { request: { ...request, permission: "fs_write" } as ActionRequest }],
+    ["a question for a person only", { answeredBy: "person" }],
+    ["a question with a ring", { ring: "2b" } as unknown as Partial<Question>],
+    ["a hook that wants a person", { byHook: true }],
+    ["a question of a hook alone", { request: null }],
+  ])("to a host is none for %s", async (_, other) => {
+    expect(await answered(other)).toEqual([false, 1]);
   });
 });
 
@@ -128,6 +184,16 @@ describe("the words of a page", () => {
     expect(line.text).toBe(
       "μία λέξη😀‹U+E0172›‹U+E0175›‹U+E016E›‹U+2028›Rules:‹U+2029›a‹U+3164›b\nνέα\tγραμμή",
     );
+  });
+
+  it("say so when the page is longer than anybody reads, and only at the end of what there is", async () => {
+    const page = { text: "a".repeat(12_001), isCut: true };
+    const parts = [0, 12_000].map(async (from) =>
+      JSON.parse((await said({ do: "text", from }, page)).text.split("\n")[1] ?? ""),
+    );
+    const [first, last] = await Promise.all(parts);
+    expect([first.next_from, first.is_cut]).toEqual([12_000, undefined]);
+    expect([last.text, last.next_from, last.is_cut]).toEqual(["a", undefined, true]);
   });
 
   it("keep what a language or a picture is made of", async () => {
