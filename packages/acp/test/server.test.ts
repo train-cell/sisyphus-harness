@@ -244,8 +244,8 @@ describe("what it refuses", () => {
     wire = await wired();
     const line = "x".repeat(MAX_MESSAGE_BYTES + 10);
     // intentionally ignored: the server can have closed its end while the rest is written
-    await Promise.race([wire.writes(line).catch(() => undefined), wire.server.closed]);
-    await wire.hears(({ error }) => error !== undefined).catch(() => wire.server.closed);
+    void wire.writes(line).catch(() => undefined);
+    expect(await wire.server.closed).toBe(WORDS.en.tooLarge);
   });
 });
 
@@ -309,7 +309,7 @@ describe("a prompt", () => {
     void wire.says(sessionId, text("x")).catch(() => undefined); // intentionally ignored: nobody is there to read it
     await begun.promise;
     await wire.ends();
-    await wire.server.closed;
+    expect(await wire.server.closed).toBeNull();
     await wire.server.close();
     expect(isOver).toBe(true);
   });

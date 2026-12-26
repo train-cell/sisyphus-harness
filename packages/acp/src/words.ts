@@ -16,6 +16,8 @@ export interface Words {
   readonly onceMore: string;
   /** MCP servers of the settings of the editor. */
   readonly leftOut: (names: string) => string;
+  /** For the log of the editor. A line without an end could be anything, so nothing after it can be read. */
+  readonly tooLarge: string;
 }
 
 export const WORDS: Readonly<Record<Language, Words>> = {
@@ -31,6 +33,8 @@ export const WORDS: Readonly<Record<Language, Words>> = {
     onceMore: "The answer broke off. It begins again:",
     leftOut: (names) =>
       `These MCP servers of your editor do not start here: ${names}. Set up in the project what a run needs.`,
+    tooLarge:
+      "the editor has sent a message of more than 1 MB, and nothing after it can be read. Start it again, and name a large file instead of putting it into the prompt",
   },
   el: {
     done: "Η δουλειά ολοκληρώθηκε",
@@ -44,5 +48,7 @@ export const WORDS: Readonly<Record<Language, Words>> = {
     onceMore: "Η απάντηση κόπηκε στη μέση. Ξεκινά ξανά:",
     leftOut: (names) =>
       `Αυτοί οι MCP servers του επεξεργαστή σου δεν ξεκινούν εδώ: ${names}. Βάλε στο έργο όποιον χρειάζεται μια δουλειά.`,
+    tooLarge:
+      "ο επεξεργαστής έστειλε μήνυμα πάνω από 1 MB και τίποτα μετά από αυτό δεν διαβάζεται. Ξεκίνα τον ξανά, και γράψε το όνομα ενός μεγάλου αρχείου αντί να το βάλεις στο μήνυμα",
   },
 };

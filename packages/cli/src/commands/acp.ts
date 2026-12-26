@@ -98,15 +98,18 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     ),
   );
   output.note(look.quiet(`· an editor works in ${ref.root}`));
+  let broken: string | null = null;
   try {
-    await Promise.race([server.closed, stopped(io.interrupted)]);
+    broken = await Promise.race([server.closed, stopped(io.interrupted)]);
+    if (broken !== null) output.note(look.warn(`! ${broken}`));
   } finally {
     // As with Ctrl-C each run is cancelled and has its receipt before the connection to the kernel ends.
     await server.close();
     await conversations.close();
     await keeper.stop();
   }
-  return io.interrupted.aborted ? EXIT.interrupted : EXIT.success;
+  if (io.interrupted.aborted) return EXIT.interrupted;
+  return broken === null ? EXIT.success : EXIT.invalidRequest;
 }
 
 /** What the person has chosen for every prompt, as options of `run`. */
@@ -126,8 +129,8 @@ function wordsOf(given: Given): string[] {
   return [...named, ...checks, ...switches.map((name) => `--${name}`), `--wait-minutes=${minutes}`];
 }
 
-const stopped = (interrupted: AbortSignal): Promise<void> =>
+const stopped = (interrupted: AbortSignal): Promise<null> =>
   new Promise((done) => {
-    if (interrupted.aborted) done();
-    interrupted.addEventListener("abort", () => done(), { once: true });
+    if (interrupted.aborted) done(null);
+    interrupted.addEventListener("abort", () => done(null), { once: true });
   });

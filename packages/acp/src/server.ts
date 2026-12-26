@@ -48,8 +48,8 @@ export interface AcpOptions {
 }
 
 export interface AcpServer {
-  /** Ends when the editor has gone. */
-  readonly closed: Promise<void>;
+  /** Ends when the editor has gone: with null, or with the reason why this server could not listen any more. */
+  readonly closed: Promise<string | null>;
   /** Stops every prompt, and whatever is being shown, and waits until each has come to its end. */
   close(): Promise<void>;
 }
@@ -183,7 +183,10 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
 
   const connection = app.connect(stream);
   return {
-    closed: connection.closed,
+    closed: connection.closed.then(() => {
+      const { name } = connection.signal.reason as Error;
+      return name === "MessageTooLargeError" ? words.tooLarge : null;
+    }),
     async close() {
       stop.abort();
       // intentionally ignored: each of them has told its own error to the editor
