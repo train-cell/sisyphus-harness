@@ -54,6 +54,8 @@ _COMMANDS: Final = {
     ("command", EXPLAIN): "{name} --help",
 }
 TOOLS: Final = "tools.json"
+# Without its ending "notes" is the same word, and "not" says nothing about a thing.
+_NOT: Final = "not"
 # What a wish is about never is that it is a tool: "a tool that counts" says only "counts".
 _OF_EVERY_WISH: Final = frozenset(
     {"tool", "tools", "plugin", "plugins", "εργαλειο", "εργαλεια", "προσθετο", "προσθετα"}
@@ -237,9 +239,9 @@ def _wanted(wish: str, said: Sequence[Word]) -> list[tuple[str, Word]]:
 def _compare(
     wanted: Sequence[tuple[str, Word]], found: Sequence[Word]
 ) -> tuple[list[str], list[str]]:
-    """The words of the wish that the thing has, and the ones that it does not have. A word like
-    "not" says nothing about the thing, and without its ending "notes" is nearly the same."""
-    forms = {form for word in found if not word.is_filler for form in word.forms}
+    """The words of the wish that the thing has, and the ones that it does not have."""
+    telling = (word for word in found if not word.is_filler and word.text != _NOT)
+    forms = {form for word in telling for form in word.forms}
     covered = [shown for shown, word in wanted if word.forms & forms]
     missing = [shown for shown, word in wanted if not word.forms & forms]
     return covered, missing

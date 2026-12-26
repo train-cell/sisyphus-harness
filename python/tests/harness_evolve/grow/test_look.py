@@ -90,7 +90,7 @@ def test_a_greek_person_finds_a_command_by_its_greek_name_and_by_its_greek_sente
     def hit(wish: str, language: str) -> Hit | None:
         return look_first(work.lab.system, work.lab.home, wish, inventory, language).hit
 
-    for wish in ("αναίρεση", "πάρε πίσω μια αλλαγή", "παίρνει πισω αλλαγη"):
+    for wish in ("αναίρεση", "αναιρεση", "αλλαγές που παίρνει πίσω", "παίρνει πισω αλλαγη"):
         found = hit(wish, "el")
         assert found is not None and found.name == "undo", wish
         # The sentence is the one of the person, and what they type is the real name.
