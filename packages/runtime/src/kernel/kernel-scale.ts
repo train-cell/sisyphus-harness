@@ -7,8 +7,8 @@ import { KernelClient, Token } from "@harness/protocol";
 import type { SentRequest } from "../providers/transport.ts";
 import type { CarrierOptions } from "./kernel-carrier.ts";
 
-/** Longer than any weighing takes. A kernel that hangs costs the run no more than this. */
-const DEADLINE_MS = 2_000;
+/** Longer than any weighing takes, the connection included. A kernel that hangs costs the run no more than this for each of the two. */
+const DEADLINE_MS = 1_000;
 
 export interface ScaleOptions extends CarrierOptions {
   readonly modelId: string;
@@ -20,6 +20,7 @@ export function kernelScale(options: ScaleOptions): (sent: SentRequest) => Promi
     const client = await KernelClient.connectWith({
       socketPath: join(appHome, "run", "kernel.sock"),
       token: new Token(grant.run_token),
+      deadlineMs: DEADLINE_MS,
     });
     try {
       await client.call(
