@@ -1,6 +1,7 @@
 /** The pages that plan §14 names (docs/PLAN.md, the line that starts "**Pages:**"). Each name has an address in the table here, or it is a later
- * name with the chunk that builds it. Every address is opened, signed in, and must show a page and not "There is no such page". A later page
- * is asserted missing: the day its address shows a page, that test fails and says so, and the name moves to the table. */
+ * name with the chunk that builds it. Every address is opened, signed in, and must show the page of that name: its heading, and something that
+ * only this page has. A later page is asserted missing: the day its address shows a page, that test fails and says so, and the name moves to
+ * the table. */
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import type { Page } from "@playwright/test";
@@ -23,26 +24,40 @@ function namesOf(plan: string): string[] {
     .map((item) => item.replace(/\s*\(.*\)$/, ""));
 }
 
+/** What a page shows and no other page does: its heading, and a sentence or a name that stands in its body. */
+type Seen = readonly [heading: string, only: string];
+
 /** Each name of the list with the addresses that show it. */
-const ADDRESSES: Readonly<Record<string, readonly string[]>> = {
-  // The first page is the work of the studio: the chat with the preview beside it.
-  "chat and preview": ["/"],
-  "memory explorer and project galaxy": [
-    "/learn/memory",
-    "/learn/memory/map",
-    "/learn/memory/inbox",
-  ],
-  skills: ["/settings/skills"],
-  hooks: ["/settings/hooks"],
-  "tokenizer and context": ["/settings/context"],
-  cron: ["/settings/jobs"],
-  "channels and webhooks": ["/settings/channels"],
-  models: ["/settings/models"],
-  "profiles and MCP": ["/settings/profiles", "/settings/tools"],
-  files: ["/settings/files"],
+const ADDRESSES: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
+  // The first page is the work of the studio. A run that is begun here shows its chat with the preview beside it.
+  "chat and preview": { "/": ["έργο 1", "What should be done?"] },
+  "memory explorer and project galaxy": {
+    "/learn/memory": ["Memory", "What to look for"],
+    "/learn/memory/map": ["Map", "The table is the same map in words."],
+    "/learn/memory/inbox": ["Inbox", "Waiting for your yes"],
+  },
+  skills: { "/settings/skills": ["Skills", "Skills in use"] },
+  hooks: { "/settings/hooks": ["Hooks", "This page starts no hook."] },
+  "tokenizer and context": {
+    "/settings/context": ["Context and tokenizer", "Which setting counts first"],
+  },
+  cron: { "/settings/jobs": ["Scheduled jobs", "No scheduled job yet."] },
+  "channels and webhooks": {
+    "/settings/channels": ["Channels and webhooks", "Add a webhook"],
+  },
+  models: { "/settings/models": ["Models and keys", "New default model"] },
+  "profiles and MCP": {
+    "/settings/profiles": ["Profiles", "No profile yet"],
+    "/settings/tools": ["Tool servers", "Add a tool server"],
+  },
+  // The files of the project, and the files that the harness keeps for itself.
+  files: {
+    "/work/files": ["Files", "a.txt"],
+    "/settings/files": ["Files", "Newest copy of the ledger"],
+  },
   // The sessions side by side are the split workspace (plan §14, the split workspace).
-  sessions: ["/work/split"],
-  logs: ["/settings/logs"],
+  sessions: { "/work/split": ["Side by side", "Add a pane"] },
+  logs: { "/settings/logs": ["Logs", "No trace yet."] },
 };
 
 /** The names that a later chunk builds, with the address the page will have and the chunk that builds it. */
@@ -88,13 +103,23 @@ test.describe("the addresses of the list show pages, and the later ones are not 
   test.afterAll(() => stage.close());
 
   for (const [name, addresses] of Object.entries(ADDRESSES))
-    for (const address of addresses)
-      test(`${name} at ${address} shows a page`, async ({ page, context }) => {
+    for (const [address, [heading, only]] of Object.entries(addresses))
+      test(`${name} at ${address} shows that page`, async ({ page, context }) => {
         await prefers(context, { language: "en" });
         await visit(page, web, address);
+        // The frame has a heading of its own on every address, so a page is known by its own heading and by what only it shows.
+        await expect(
+          page.getByRole("heading", { level: 1, name: heading, exact: true }),
+        ).toBeVisible();
+        await expect(page.getByRole("main")).toContainText(only);
         await expect(page.getByText(NOWHERE)).toHaveCount(0);
-        await expect(page.getByRole("heading", { level: 1 }).first()).toBeVisible();
       });
+
+  test("what stands for each page stands on no other page of the list", () => {
+    const all = Object.values(ADDRESSES).flatMap((addresses) => Object.values(addresses));
+    const only = all.map(([, sentence]) => sentence);
+    expect(new Set(only).size).toBe(only.length);
+  });
 
   for (const [name, { address, chunk }] of Object.entries(LATER))
     test(`${name} is not at ${address} until ${chunk} builds it`, async ({ page, context }) => {
