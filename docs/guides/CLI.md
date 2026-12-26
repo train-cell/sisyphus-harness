@@ -105,6 +105,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
 | `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
+| `grow --writer FILE [WORDS]` | makes a new tool for what you ask, or for one that was missing twice. First it looks for what is there already, and the tool waits for your yes |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
@@ -864,7 +865,19 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
   go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
-In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
+### A new tool
+
+```bash
+sisyphus grow --writer writer.json                 # for the tool that your runs have missed most often
+sisyphus grow --writer writer.json count the rows  # for what you need
+```
+
+It looks first whether a tool, a skill, a plugin, a switch, a command or a guide does it already, and names that with the command that helps.
+`grow --new WORDS` goes on when it is not what you mean. The tool is checked in the sandbox with at least ten wrong inputs that the
+model has written and with ours beside them, and then it waits: it comes into use only after a trial and your yes, and nothing begins that trial by itself yet. A run gets such
+tools only with the flags `tools.grown` and `tools.deferral` on. How it works stands in [EVOLVE.md](EVOLVE.md).
+
+In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/grow`, `/history` and `/undo`, with one key
 for the answer, and with a whole word (`yes`, `no`, `ναι`, `όχι`) in the plain mode. What is said about the changes comes in Greek when the
 language of your terminal is Greek (`LC_ALL`, `LC_MESSAGES` or `LANG` begins with `el`), and in English otherwise. The names of the keys
 and the rest of the interface are English. `--json` has the same names in every language.

@@ -98,7 +98,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/evolve/candidates/:id/approve` | a session started at this computer | no | none | `command_id`, `candidate_sha256` | yes | no | RolloutStory; a correction that the person has taught is in use at once | `promotion.candidates`, `promotion.approve`, `store.approve_and_promote` | built |
 | `POST /api/v1/evolve/candidates/:id/reject` | a session started at this computer | no | none | `command_id`, `reason` | yes | no | EndedCandidate | `promotion.reject` | built |
 | `POST /api/v1/evolve/rollback/:artifactId` | a session started at this computer | no | none | `command_id`, `reason`, `with_later`, `candidate_sha256`, `force_overwrite_drift`, `edited_sha256` | yes | no | RolloutStory | `promotion.candidates`, `store.check_drift`, `promotion.roll_back` | built |
-| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth (the growth methods come with M5.2) |
+| `POST /api/v1/evolve/grow` | a session started at this computer | no | none | `command_id`, `capability` | yes | no | none | none | unavailable: the kernel has no method for growth; a person starts it with the command `grow` |
 | `GET /api/v1/evolve/gaps` | a signed-in session | no | `since` | none | no | no | { items: GapCount[] } | `ledger.query_gaps` | built |
 | `GET /api/v1/evolve/economics` | a signed-in session | no | `limit` | none | no | no | EvolutionAccounts | `promotion.accounts` | built |
 | `GET /api/v1/ideas` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of IdeaCard | `ideas.list` | built |

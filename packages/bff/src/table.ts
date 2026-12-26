@@ -493,7 +493,7 @@ export const TABLE: readonly Entry[] = [
     body: ["command_id", "capability"],
     command: true,
     answer: "none",
-    missing: KERNEL_NO("growth (the growth methods come with M5.2)"),
+    missing: KERNEL_NO("growth; a person starts it with the command `grow`"),
   }),
   row("GET", "/api/v1/evolve/gaps", "evolution", "session", {
     query: ["since"],
