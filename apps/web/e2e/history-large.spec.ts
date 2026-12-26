@@ -124,6 +124,11 @@ test("500 turns and 20,000 events are there within the limits, and each turn ope
   await expect(turns).toHaveCount(TURNS, { timeout: 60_000 });
   const ready = Date.now() - start;
   await expect(page.getByRole("heading", { level: 2, name: "Turn 1", exact: true })).toBeVisible();
+  // The numbers of the receipt come out of all of its events. They are the last thing that the page gets.
+  await expect(page.getByRole("region", { name: "Requests by what they were for" })).toBeVisible({
+    timeout: 60_000,
+  });
+  const whole = Date.now() - start;
   const { largest, moved, longest } = await seenBy(page);
   const heap = await heapOf(page);
 
@@ -136,7 +141,7 @@ test("500 turns and 20,000 events are there within the limits, and each turn ope
     ).toBeVisible();
   }
   say(
-    `history of a large run: all turns after ${ready} ms, largest paint ${largest.toFixed(0)} ms, moved ${moved.toFixed(3)}, longest work ${longest.toFixed(0)} ms, ${heap.toFixed(0)} MB, a turn opens in p95 ${p95(times).toFixed(1)} ms`,
+    `history of a large run: all turns after ${ready} ms, the receipt after ${whole} ms, largest paint ${largest.toFixed(0)} ms, moved ${moved.toFixed(3)}, longest work ${longest.toFixed(0)} ms, ${heap.toFixed(0)} MB, a turn opens in p95 ${p95(times).toFixed(1)} ms`,
   );
   expect(largest).toBeLessThanOrEqual(2_500);
   expect(moved).toBeLessThanOrEqual(0.1);

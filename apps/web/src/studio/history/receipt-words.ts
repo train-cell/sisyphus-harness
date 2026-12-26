@@ -3,9 +3,9 @@ import { wordsOf } from "../../words/index.ts";
 export const useReceiptWords = wordsOf(
   {
     title: "What the run used, and for what",
-    about: "The whole run, and not only this turn. Each request to a model counts in one row.",
-    aboutTeam: (runs: number) =>
-      `The whole task, and not only this turn: ${runs} runs together, this one and those that worked for it. Each request to a model counts in one row.`,
+    about:
+      "The whole run, and not only this turn, with the runs that worked for it. Each request to a model counts in one row. Repeated context is what the server of the model has read again from its cache, and it is in no other row.",
+    team: (runs: number) => `${runs} runs together: this one and those that worked for it.`,
     open: "The run still goes on. These are the numbers so far.",
     cut: "Not everything could be read, so these numbers are the least that it can be.",
     table: "Requests by what they were for",
@@ -18,10 +18,8 @@ export const useReceiptWords = wordsOf(
       learning: "Learning",
     },
     repeated: "Repeated context",
-    repeatedSaid:
-      "Repeated context is what the server of the model has read again from its cache. It is in no other row.",
     repeatedMissing: (requests: number) =>
-      `Repeated context is what the server of the model has read again from its cache. ${requests === 1 ? "1 request" : `${requests} requests`} did not say it, and what was repeated there stands in the other rows.`,
+      `${requests === 1 ? "1 request" : `${requests} requests`} did not say what was repeated. It stands in the other rows.`,
     none: "none",
     notMeasured: "not measured",
     atLeast: (tokens: string) => `${tokens} or more`,
@@ -37,9 +35,8 @@ export const useReceiptWords = wordsOf(
   {
     title: "Τι χρησιμοποίησε η εκτέλεση, και για ποιον λόγο",
     about:
-      "Ολόκληρη η εκτέλεση, και όχι μόνο αυτός ο γύρος. Κάθε αίτημα σε μοντέλο μετρά σε μία γραμμή.",
-    aboutTeam: (runs: number) =>
-      `Ολόκληρη η εργασία, και όχι μόνο αυτός ο γύρος: ${runs} εκτελέσεις μαζί, αυτή και όσες δούλεψαν για αυτήν. Κάθε αίτημα σε μοντέλο μετρά σε μία γραμμή.`,
+      "Ολόκληρη η εκτέλεση, και όχι μόνο αυτός ο γύρος, μαζί με όσες δούλεψαν για αυτήν. Κάθε αίτημα σε μοντέλο μετρά σε μία γραμμή. Επαναλαμβανόμενο πλαίσιο είναι όσα ξαναδιάβασε ο διακομιστής του μοντέλου από τη μνήμη του, και δεν μετρούν σε άλλη γραμμή.",
+    team: (runs: number) => `${runs} εκτελέσεις μαζί: αυτή και όσες δούλεψαν για αυτήν.`,
     open: "Η εκτέλεση συνεχίζεται. Αυτοί είναι οι αριθμοί μέχρι τώρα.",
     cut: "Δεν μπόρεσαν να διαβαστούν όλα, άρα οι αριθμοί είναι το λιγότερο που μπορεί να είναι.",
     table: "Τα αιτήματα με τον λόγο τους",
@@ -52,10 +49,8 @@ export const useReceiptWords = wordsOf(
       learning: "Μάθηση",
     },
     repeated: "Επαναλαμβανόμενο πλαίσιο",
-    repeatedSaid:
-      "Επαναλαμβανόμενο πλαίσιο είναι όσα ξαναδιάβασε ο διακομιστής του μοντέλου από τη μνήμη του. Δεν μετρά σε άλλη γραμμή.",
     repeatedMissing: (requests: number) =>
-      `Επαναλαμβανόμενο πλαίσιο είναι όσα ξαναδιάβασε ο διακομιστής του μοντέλου από τη μνήμη του. ${requests === 1 ? "1 αίτημα δεν το είπε" : `${requests} αιτήματα δεν το είπαν`}, και ό,τι επαναλήφθηκε εκεί μετρά στις άλλες γραμμές.`,
+      `${requests === 1 ? "1 αίτημα δεν είπε" : `${requests} αιτήματα δεν είπαν`} τι επαναλήφθηκε. Αυτό μετρά στις άλλες γραμμές.`,
     none: "κανένα",
     notMeasured: "δεν μετρήθηκε",
     atLeast: (tokens: string) => `${tokens} ή περισσότερα`,

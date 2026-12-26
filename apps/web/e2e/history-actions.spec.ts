@@ -190,9 +190,21 @@ test("the turn leads to its figures and to the steps of the run in time", async 
 test("the receipt says what the requests were for, and never shows as zero what nobody measured", async ({
   page,
 }) => {
+  // watches: the numbers of the receipt, which come late for a long run. The real answer goes on when the test has looked.
+  let goOn = () => {};
+  const looked = new Promise<void>((done) => {
+    goOn = done;
+  });
+  await page.route("**/api/v1/runs/*/costs", async (route) => {
+    await looked;
+    await route.continue();
+  });
   await open(page, written, 1);
   const main = page.getByRole("main");
+  await expect(main.getByText(/Repeated context is what the server of the model/)).toBeVisible();
   const receipt = main.getByRole("region", { name: "Requests by what they were for" });
+  await expect(receipt).toHaveCount(0);
+  goOn();
   // The played model does not say how many tokens it took.
   await expect(receipt.getByRole("row", { name: /^Useful work/ })).toHaveText(
     /^Useful work3not measured(?:< 0\.1|[\d.]*[1-9][\d.]*) s$/,

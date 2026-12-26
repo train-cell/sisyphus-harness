@@ -19,11 +19,18 @@ const AGAIN_MS = 10_000;
 export const costsPath = (runId: string): string => `/runs/${encodeURIComponent(runId)}/costs`;
 
 export function RunReceipt({ runId }: { runId: string }) {
+  const words = useReceiptWords();
   const [isOpen, setOpen] = useState(false);
   const found = useRead<RunCosts>(costsPath(runId), isOpen ? { every: AGAIN_MS } : {});
   const isOpenNow = found.data?.is_open ?? false;
   if (isOpenNow !== isOpen) setOpen(isOpenNow);
-  return <Loaded found={found}>{(costs) => <Told costs={costs} />}</Loaded>;
+  // The words need no number, so they are there at once: of a long run the numbers take a while.
+  return (
+    <div className="space-y-3">
+      <p className="text-secondary">{words.about}</p>
+      <Loaded found={found}>{(costs) => <Told costs={costs} />}</Loaded>
+    </div>
+  );
 }
 
 function Told({ costs }: { costs: RunCosts }) {
@@ -43,7 +50,7 @@ function Told({ costs }: { costs: RunCosts }) {
   const cell = "py-1 pl-4 text-right tabular-nums";
   return (
     <div className="space-y-3">
-      <p className="text-secondary">{runs === 1 ? words.about : words.aboutTeam(runs)}</p>
+      {runs > 1 && <p>{words.team(runs)}</p>}
       {is_open && <p role="status">{words.open}</p>}
       {is_cut && <p>{words.cut}</p>}
       {/* biome-ignore lint/a11y/noNoninteractiveTabindex: a box that scrolls must take the focus, so that the keys can scroll it; it has no control of its own */}
@@ -89,11 +96,7 @@ function Told({ costs }: { costs: RunCosts }) {
         </table>
       </section>
       <ul className="space-y-1">
-        <li>
-          {repeated.unmeasured === 0
-            ? words.repeatedSaid
-            : words.repeatedMissing(repeated.unmeasured)}
-        </li>
+        {repeated.unmeasured > 0 && <li>{words.repeatedMissing(repeated.unmeasured)}</li>}
         <li>
           {commands.count === 0
             ? words.noChecks
