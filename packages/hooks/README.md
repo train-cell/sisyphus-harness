@@ -23,12 +23,14 @@ Hooks are off (`hooks.enabled`), and each one stays off until the owner has appr
 
 A folder with the name of the hook, with `hook.json` (the contract `HookManifest`) and one script:
 
+<!-- check: schema HookManifest -->
 ```json
 {
   "hook_id": "no-friday-deploys",
   "event": "PreToolUse",
   "priority": 200,
   "security": true,
+  "timeout_ms": 2000,
   "command": ["node", "guard.mjs"],
   "tool_pattern": "bash|mcp__*"
 }

@@ -6,6 +6,7 @@ What does not work yet stands at the end, with the card of the plan that brings 
 
 ## Begin with a template
 
+<!-- check: reason it copies a template and checks it; the folder names are a template and it needs a checkout -->
 ```sh
 cp -R templates/organs/toolpack_template my-tools
 node packages/organ-sdk/src/cli.ts check my-tools
@@ -157,6 +158,7 @@ A pack counts as offered once for each run, and as used only when one of its cal
 
 ## The cases
 
+<!-- check: parse -->
 ```json
 {
   "negative": [{ "case_id": "n-1", "input": { "text": 7 }, "refuse": "ERR_SHAPE" }],
@@ -191,6 +193,7 @@ still passes there tests nothing, and it is named (`own_tests_not_trivial`).
 
 ## The check
 
+<!-- check: reason a pattern with placeholders in angle brackets and brackets for options -->
 ```sh
 node packages/organ-sdk/src/cli.ts check <folder> [--out <file>]
 ```

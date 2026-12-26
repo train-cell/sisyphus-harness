@@ -9,6 +9,7 @@ Each command explains itself with `--help`.
 
 ## The first ten minutes
 
+<!-- check: help -->
 ```bash
 sisyphus doctor                     # what works here, what is missing, and the next step
 sisyphus demo --offline             # a whole task on made-up projects, without a model, an account or a network
@@ -117,6 +118,7 @@ RUN is an ID, the beginning of one, or `last`. So is CHANGE.
 
 ## A task
 
+<!-- check: help -->
 ```bash
 sisyphus run --mode accept-edits --check "npm test" --scope src "Διόρθωσε τις ημερομηνίες"
 sisyphus run --mode worktree --budget small "Try another parser"
@@ -143,6 +145,7 @@ a success.
 
 **When it is done.** `--until` says it in your own words, in English or in Greek:
 
+<!-- check: help -->
 ```bash
 sisyphus run --mode accept-edits --until "the tests pass and docs/guide.md exists" "Explain --quick"
 sisyphus run --mode accept-edits --until "τα τεστ περνάνε, και ο οδηγός εξηγεί το --quick" "Εξήγησε το --quick"
@@ -194,6 +197,7 @@ says what kind of task it is when the program would see it otherwise, and `--loc
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
 60 minutes when you name no number:
 
+<!-- check: help -->
 ```bash
 sisyphus run --detach --wait-minutes 30 "Bring the dependencies up to date"
 sisyphus review last
@@ -207,6 +211,7 @@ An approval is for exactly one action: this command, these files, these settings
 
 **A model that answers for you.** With this switch another model answers the simple questions of the modes `accept-edits` and `worktree`:
 
+<!-- check: help -->
 ```bash
 sisyphus flags set trust.auto_review on
 ```
@@ -251,6 +256,7 @@ read and can change after the yes.
 One agent does most work, and that is what you get when you say nothing. There are three other ways. Each one has a flag, and all flags
 are off:
 
+<!-- check: help -->
 ```bash
 sisyphus flags set orchestration.planned on
 sisyphus run --plan-first "Rewrite the parser without a change of what it accepts"
@@ -333,6 +339,7 @@ covers it. It has seen nothing of the work, and may change nothing. You read wha
 command in the sandbox has no network and does not see your home folder, so they reach neither their servers nor their own sign-in. The
 part then goes to an agent of ours. What is here is the whole way around such a program, and it was tried with stand-ins only.
 
+<!-- check: help -->
 ```bash
 sisyphus external on claude            # shows the notice, and asks. Only you can answer, at a terminal
 sisyphus sandbox open /opt/agents/bin  # only when the program lies where a command cannot read
@@ -366,6 +373,7 @@ way.
 
 ## The interface
 
+<!-- check: help -->
 ```bash
 sisyphus tui
 sisyphus tui --project DIR --session ID     # go on with a conversation
@@ -403,6 +411,7 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 - A message about a failure writes your home folder as `~`, so it can be pasted into a report.
 - A key is never an argument, because other programs can read arguments: `key set` asks for it unseen, or reads it from a pipe.
 
+<!-- check: help -->
 ```bash
 sisyphus run --json --mode plan "List the TODO comments" > result.json
 sisyphus watch last --jsonl --after 0
@@ -469,6 +478,7 @@ The copies of the changed files are kept in the record of their run, and stay as
 `sisyphus models find`, `models add` and `models use` write this file, and you can write it by hand. [Model servers and providers](PROVIDERS.md)
 says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRouter or any other one.
 
+<!-- check: parse -->
 ```json config/models.json
 {
   "default": "local/qwen3-coder",
@@ -516,6 +526,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 
 With one model there is no choice. With more of them, name in `config/models.json` the ones among which the program may choose:
 
+<!-- check: parse -->
 ```json config/models.json routing
 {
   "default": "local/small",
@@ -552,6 +563,7 @@ With one model there is no choice. With more of them, name in `config/models.jso
 
 Your own table lies in `config/router.json`. It is used as a whole or not at all. The one of the program is `defaults/router/rules.json`:
 
+<!-- check: parse -->
 ```json config/router.json
 {
   "format": "router_rules/1",
@@ -581,6 +593,7 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 
 `config/limits.json` says what you allow. Without it nothing may cost money, and work on this computer has no limit of its own:
 
+<!-- check: parse -->
 ```json config/limits.json
 {
   "turn": { "max_tokens": 200000 },
@@ -608,6 +621,7 @@ request then name the day, and `"wrong_days": ["2099-01-01"]` in `config/limits.
 A model works on your projects at every level. Changes of the harness itself are another matter: a model that is not measured, or that
 did not pass, may not propose any. This measures it:
 
+<!-- check: help -->
 ```sh
 sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
@@ -659,6 +673,7 @@ A profile says how to work with one exact model: the form of its edits, how much
 one a model gets careful settings that take nothing for granted. Every run writes down which profile it used, and the version of
 the model that its server gave.
 
+<!-- check: schema ModelProfile -->
 ```json profiles/qwen3-coder.json
 {
   "profile_id": "my-qwen3-coder",
@@ -701,12 +716,14 @@ the model that its server gave.
 A command of a run has no network, writes only in the project, and finds the programs of the system. Node.js, Rust or Python from
 another place have to be opened once:
 
+<!-- check: help -->
 ```bash
 sisyphus sandbox open               # asks about the folders in the PATH of this terminal
 sisyphus sandbox open /opt/tools/bin
 sisyphus sandbox
 ```
 
+<!-- check: parse -->
 ```json config/sandbox.json
 {
   "tools": ["/opt/tools"],
@@ -726,6 +743,7 @@ Those in `node_modules`, in the folders of other tools and in what git ignores a
 was the only one to touch a file.
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
+<!-- check: help -->
 ```bash
 sisyphus import
 sisyphus import home --list
@@ -782,6 +800,7 @@ number is a candidate for going away.
 | `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
+<!-- check: help -->
 ```bash
 sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
@@ -792,6 +811,7 @@ sisyphus flags set context.compaction on --model qwen3-coder
 
 When you correct a task ("no, use pnpm, not npm"), the harness can keep that as a rule. It is off at the beginning, and then nobody looks at your words.
 
+<!-- check: help -->
 ```bash
 sisyphus learn on                    # look at what I correct, and propose a lesson
 sisyphus learn                       # what is on, and what a lesson may do
@@ -829,6 +849,7 @@ A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the 
 
 ## What the harness changes in itself
 
+<!-- check: help -->
 ```bash
 sisyphus evolve on                 # it may look for improvements. It is off until you say so
 sisyphus evolve                    # what is on its way, and what waits for you
@@ -949,6 +970,7 @@ Deploy nothing without a clear yes of the user. Say first what would change, and
 
 A hook is a small program that is asked at certain moments of a run. It lies in a folder with its name, with `hook.json` and one script:
 
+<!-- check: schema HookManifest -->
 ```json hook.json
 {
   "hook_id": "no-lock-files",
@@ -963,6 +985,7 @@ A hook is a small program that is asked at certain moments of a run. It lies in 
 
 It reads one JSON object from standard input:
 
+<!-- check: schema HookInput -->
 ```json input
 {
   "event": "PreToolUse",
@@ -975,6 +998,7 @@ It reads one JSON object from standard input:
 
 It answers with one JSON object on standard output, and `action` and `reason` are both needed:
 
+<!-- check: schema HookDecision -->
 ```json answer
 { "action": "deny", "reason": "Lock files are written by their own program." }
 ```
@@ -1001,6 +1025,7 @@ process.stdout.write(JSON.stringify(answer));
   whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
+<!-- check: help -->
 ```bash
 sisyphus hooks
 sisyphus hooks approve no-lock-files
@@ -1013,6 +1038,7 @@ Two hooks come with the program and are off as well: `protected-path` and `secre
 
 The arena runs the same tasks through several arms (`docs/guides/ARENA.md`). Two arms of finished runs stand side by side with:
 
+<!-- check: help -->
 ```bash
 sisyphus eval compare runs/today:baseline runs/today:candidate
 sisyphus eval compare runs/monday runs/today:candidate --suite evals/dev --json
@@ -1024,6 +1050,7 @@ of the difference. It names no winner: that takes a claim and a margin that were
 Five experiments about the harness itself have such a claim. They ask whether a check of the names in a task pays, how to show many
 tools, whether to choose the model by the kind of task, how to search in the memory, and how many agents to use at once:
 
+<!-- check: help -->
 ```bash
 sisyphus eval experiment e1 --quick
 sisyphus eval experiment all --out runs/experiments --json
@@ -1036,6 +1063,7 @@ in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
 
 How the harness changes itself can be played as well, from the first failure of a person to the end:
 
+<!-- check: help -->
 ```bash
 sisyphus eval pilot a1
 sisyphus eval pilot a4 --quick

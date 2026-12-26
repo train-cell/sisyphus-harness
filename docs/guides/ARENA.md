@@ -6,6 +6,7 @@ runner (M0.4). Statistics and comparisons across runs belong to M0.6.
 
 ## Run it
 
+<!-- check: reason it runs models with a repeat count and a folder of arms; it costs time and money and is not run here -->
 ```bash
 .venv/bin/python -m harness_eval.arena run \
   --suite evals/dev \
@@ -165,6 +166,7 @@ kill switch and for the end of their time (`docs/guides/PROMOTION.md`).
 `crashed` until then, and the report says `"valid": false`. Repair the cause and grade the kept work
 again. The arm does not run again:
 
+<!-- check: reason it rewrites the grades of a run folder that must already exist -->
 ```bash
 .venv/bin/python -m harness_eval.arena regrade --suite evals/dev --out path/to/run-folder
 ```
@@ -193,6 +195,7 @@ The limits of a task file are wide enough for every arm. A comparison of cost ne
 hold only where no attempt uses more than a few times what its task usually takes (decision D17). A
 file for `--limits` names every task of the suite and can only tighten its limits:
 
+<!-- check: parse -->
 ```json
 {"py-window-feature": {"time_limit_s": 30, "token_limit": 9000}}
 ```
@@ -271,6 +274,7 @@ like another one; then it is reported and not stopped.
 
 ## An arms file
 
+<!-- check: parse -->
 ```json
 [
   {"name": "script", "version": "1.0.0", "adapter": "generic",
@@ -293,6 +297,7 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 
 A price table:
 
+<!-- check: parse -->
 ```json
 {"source": "https://example.com/pricing", "as_of": "2026-12-01", "prices": {
   "model-a": {"input_per_mtok": 3, "cached_per_mtok": 0.3, "output_per_mtok": 15,
@@ -309,6 +314,7 @@ A cache write whose price, count or duration is unknown makes the cost unknown, 
 these programs, in any argument, are foreign. A foreign arm runs only when its name is given with
 `--allow-live` **and** its entry has a route:
 
+<!-- check: reason a fragment of one record, with the dots standing for the rest of it -->
 ```json
 "permitted_route": {"terms_url": "https://…", "read_on": "2026-12-23", "allows": "what they allow"}
 ```

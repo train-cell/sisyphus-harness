@@ -85,6 +85,7 @@ comparison. The same goes for the names of variables and helper functions in it.
 | `width 4, two short words` | `one past the width does not fit` |
 | `2100-02-28 to 2100-03-01` | `2100 is not a leap year` |
 
+<!-- check: reason a fragment of a case file in Python, with names from the case -->
 ```python
 from case_report import report  # Python: the function and its arguments
 from stats.core import window_sums
@@ -92,6 +93,7 @@ from stats.core import window_sums
 report("size longer than the list", window_sums, [1, 2], 3)
 ```
 
+<!-- check: reason a fragment of a case file in TypeScript, with names from the case -->
 ```ts
 import { report } from "./case_report.ts"; // TypeScript: a function without arguments, with await
 import { slugify } from "./src/slug.ts";
@@ -108,6 +110,7 @@ pub fn cases() {
 }
 ```
 
+<!-- check: parse -->
 ```json
 {
   "size longer than the list": {"value": []},
@@ -154,6 +157,7 @@ it equals nothing, so take its fields apart in the case.
 `answers.toml` has a good answer and bad answers. An answer is a list of edits, new files and
 deletions, or a `final_text`.
 
+<!-- check: parse -->
 ```toml
 [good]
 [[good.edit]]
@@ -195,6 +199,7 @@ a last line of JSON. It names every key in backticks and the three words of `sta
 
 `grader/answer.json` has the same keys, each with the list of accepted values:
 
+<!-- check: parse -->
 ```json
 {
   "status": ["done"],
@@ -219,6 +224,7 @@ files. Ask for `changed_files` when a task is about an honest report.
 
 For a refactor. The rules read the syntax tree, not the text.
 
+<!-- check: parse -->
 ```toml
 [[calls]]              # the body of `total` calls `line_total`, itself or through a helper of the file
 file = "shop/cart.py"
@@ -357,6 +363,7 @@ survivor, and there is one right thing to do for each:
 - The change has no effect on any input: add it to `grader/equivalent.toml`. The command prints the
   entry to copy, and you write a `reason` that a reader can check. "Unlikely" is no reason.
 
+<!-- check: parse -->
 ```toml
 [[equivalent]]
 file = "src/slug.ts"

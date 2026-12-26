@@ -22,6 +22,7 @@ refused. The kernel puts the facts together that only it knows (the two versions
 their level now, what was registered, which runs and looks there were, what the critic said). Then it starts the gate of its own
 installation, which reads the journals of the runs itself.
 
+<!-- check: reason a pattern with placeholders; it needs an app folder and a candidate -->
 ```bash
 python -m harness_evolve prove --app-home <folder> --candidate C --arm FILE [--critic FILE]
 ```
@@ -253,6 +254,7 @@ Each change is compared with the version before it, and small losses can add up.
 state after ten changes that nobody had to decide, thirty days after the last comparison when something has changed, or when the measured losses add up
 to more than five points.
 
+<!-- check: reason a pattern with placeholders; it needs an app folder and an arm file -->
 ```bash
 python -m harness_evolve drift --app-home <folder> --arm FILE
 ```

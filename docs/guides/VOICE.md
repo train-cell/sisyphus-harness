@@ -19,6 +19,7 @@ know them either. What works is the program `python -m harness_voice` and the pa
 | | Kokoro (English only) | `{"kind": "kokoro", "model": "…", "voices_file": "…"}` |
 | Voice notes of messengers | `ffmpeg`. A WAV file needs none | |
 
+<!-- check: parse -->
 ```json
 {"hearing": [{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}], "speech": [{"kind": "system"}]}
 ```

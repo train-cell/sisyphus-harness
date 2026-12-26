@@ -6,6 +6,7 @@ H13, H15). The server is `packages/bff`, the page is `apps/web`, and the command
 
 ## Open it
 
+<!-- check: help -->
 ```bash
 sisyphus web              # the page at http://127.0.0.1:7420, with the code for signing in
 sisyphus web last         # the same, at the newest run
@@ -94,6 +95,7 @@ What it cannot do yet:
 
 ## A phone
 
+<!-- check: help -->
 ```bash
 sisyphus web --home-lan ADDRESS --cert FILE --key FILE    # also an HTTPS way in for phones, at an address of your home network
 sisyphus devices                                          # the paired phones, and whether one may answer for you
@@ -281,6 +283,7 @@ Each area has a file `src/studio/<area>/pages.ts` that lists its pages. An inter
 
 ## Work on it
 
+<!-- check: reason it builds the page and installs a browser for the tests; it needs the network -->
 ```bash
 pnpm --filter @harness/web build                         # the page, into apps/web/dist (not in git)
 pnpm exec playwright install --only-shell chromium       # the browser of the tests, once, into .cache/playwright (needs the network)

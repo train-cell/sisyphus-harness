@@ -3,6 +3,7 @@
 The tools of a run and the one way that every call of them takes (plan §7.2, §7.4). `RunTools` is the `ToolHost` and the
 `ToolGate` of `@harness/runtime`.
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const registry = new ToolRegistry();          // servers and plugins add their tools here first
 const kernel = await KernelTools.connect({ appHome, run: grant.run });
@@ -49,6 +50,7 @@ the request lists, and that list is part of the prefix.
 
 ## Edits and questions about code
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const code = await CodeIntel.connect({ appHome, run: grant.run, kernel });
 registry.replace(CODE_SOURCE, code.tools);
@@ -76,6 +78,7 @@ else changed in that moment keeps what it has, and the answer says so.
 Language servers belong to the owner. They are named in `$APP_HOME/config/code.json`, start only in a folder that is trusted there, run
 in the sandbox without a network and without the right to write, and end when nobody has asked for a while:
 
+<!-- check: parse -->
 ```json
 {
   "trusted": ["/path/to/project"],

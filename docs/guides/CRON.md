@@ -8,6 +8,7 @@ package. `sisyphus gateway` only makes jobs due that exist already.
 
 ## Make a job
 
+<!-- check: reason a fragment of the package's own code, with names that come from the package; it does not run alone -->
 ```ts
 const service = new CronService({ call: client.call.bind(client), clock: new SystemClock(), onChange: () => scheduler.wake() });
 const proposal = service.propose({

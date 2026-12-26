@@ -6,6 +6,7 @@ Other programs can give work to this computer in two ways: over an API in the fo
 
 ## Start
 
+<!-- check: help -->
 ```bash
 sisyphus flags set gateway.api on
 sisyphus gateway token editor
@@ -14,6 +15,7 @@ sisyphus gateway -C my-project
 
 The token is shown once. Then any program that speaks the OpenAI API can use `http://127.0.0.1:7421/v1` with this token as its key:
 
+<!-- check: reason it calls a running gateway with its token; it needs the gateway started first -->
 ```sh
 curl http://127.0.0.1:7421/v1/chat/completions \
   -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
@@ -98,6 +100,7 @@ When a run was made and then failed, or nothing could begin to work on it, the a
 
 ## Webhooks
 
+<!-- check: help -->
 ```bash
 sisyphus flags set gateway.webhooks on
 sisyphus gateway hook calendar --event calendar_changed --new-secret

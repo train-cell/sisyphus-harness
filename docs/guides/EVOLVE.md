@@ -23,6 +23,7 @@ back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation g
 
 ## Commands
 
+<!-- check: reason a pattern with placeholders in angle brackets; the real arguments are in the help of the module -->
 ```bash
 python -m harness_evolve <command> --app-home <folder>
 ```
@@ -100,6 +101,7 @@ whose price nobody knows does not fit into a limit of money. A model on this com
 
 What helps one model can hurt another one, so switches belong to a model. `flags` finds out which ones help, by trying:
 
+<!-- check: reason a pattern with placeholders and a file name; the real arguments are in the help of the module -->
 ```bash
 python -m harness_evolve flags --app-home <folder> --arm FILE --text --report-only
 ```

@@ -103,6 +103,7 @@ happened, and the protected parts still change. State of 2026-12-25, from `docs/
 
 Seal on `main`, in the checkout whose kernel you use: the kernel looks for the seal in the checkout in which its own program lies.
 
+<!-- check: reason it changes files, runs the whole test set or writes the seal of Ring 0; it is a review step for a person, not run here -->
 ```bash
 git status --porcelain                  # prints nothing
 git log -1 --format=%H                  # write this down: it is what you have reviewed
@@ -156,6 +157,7 @@ cargo and uv do not look at the digests again of what they have unpacked. A comp
 kernel names one. So make all of it new before you seal. In the main checkout, with the network, and while nothing else builds, because all
 worktrees use these folders:
 
+<!-- check: reason it deletes caches and build output of the checkout; a person runs it when asked -->
 ```bash
 rm -rf .cache/target .cache/cargo .cache/uv .cache/pnpm-store .venv node_modules packages/*/node_modules .mypy_cache .ruff_cache
 git clean -fX -- '*.pyc'                 # with -nX it only says what it would remove
@@ -172,6 +174,7 @@ kernel itself needs another target folder: `.cache/target` holds the name of the
 hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
+<!-- check: reason it counts the lines of the sealed files; it needs the seal list of the checkout -->
 ```bash
 scripts/seal_ring0.sh --list | grep '^crates/harness-trust/' | xargs cat | wc -l     # 35616
 ```
@@ -310,6 +313,7 @@ What git ignores is not in the seal. The script asks git, so your personal ignor
 Every test below exists. Those marked `# ran` were run for this page and passed, on commit `964794b8`. The Rust tests were not
 run for this page; they are part of the full check. The first two lines build for some time.
 
+<!-- check: reason it changes files, runs the whole test set or writes the seal of Ring 0; it is a review step for a person, not run here -->
 ```bash
 source scripts/env.sh
 cargo build --locked --workspace        # the tests of the kernel start this program
@@ -364,6 +368,7 @@ in a small copy, and finds what stands here. After sealing, try them yourself in
 
 **Seal.** At a terminal, on `main`, in the state of part 2:
 
+<!-- check: reason it writes the seal and makes a commit with the human key; a person does it -->
 ```bash
 scripts/seal_ring0.sh
 git add policy/RING0.sha256 && HARNESS_RING0_HUMAN=1 git commit

@@ -190,6 +190,7 @@ python -m harness_memory --app-home "$APP_HOME"
 One JSON request on each line of the input, one answer on each line of the output. The program ends when its
 input closes or when nobody asks for five minutes.
 
+<!-- check: parse -->
 ```json
 {"id": "1", "op": "search", "project": "my-project", "query": "θύρα του API"}
 {"id": "1", "ok": {"hits": [], "mode": "keyword", "remarks": [], "contradictions": [], "top_score": 0.0, "latency_ms": 5.1}}

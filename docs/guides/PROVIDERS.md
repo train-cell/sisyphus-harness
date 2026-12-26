@@ -5,6 +5,7 @@ this computer is ever exchanged for one on the internet without your word.
 
 ## On this computer
 
+<!-- check: help -->
 ```bash
 sisyphus models find                          # asks the usual ports
 sisyphus models check ollama/NAME             # does this server do all that a run needs?
@@ -35,6 +36,7 @@ names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-t
 
 ## On the internet
 
+<!-- check: help -->
 ```bash
 sisyphus models add openai MODEL --price 2.50,0.25,15
 sisyphus key set openai-key
@@ -63,6 +65,7 @@ programs and the history of the shell see it there. `--key` takes only the name 
 Any other server that speaks one of the two forms works with a name of your own, in small letters from a to z, digits and dashes. Its address
 is all that stands before `/chat/completions`, or before `/v1/messages` with `--form anthropic`:
 
+<!-- check: help -->
 ```bash
 sisyphus models add office MODEL --address https://models.example/v1 --key office-key --price 1,1,4
 ```

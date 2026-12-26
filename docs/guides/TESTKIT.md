@@ -21,6 +21,7 @@ harness does what its script says. It says nothing about how well a model would 
 A cassette is a JSON file that lists the turns an agent plays. `loadCassette(path)` reads it,
 refuses anything unknown, and returns the typed value. The format version must be `1`.
 
+<!-- check: parse -->
 ```json
 {
   "cassette_version": 1,
