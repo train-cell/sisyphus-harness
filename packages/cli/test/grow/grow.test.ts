@@ -139,6 +139,31 @@ describe("a wish that nothing answers", () => {
     expect(gone?.candidate.status).toBe("rejected");
   });
 
+  it.each([
+    ["en", {}, ["none of your files", "no network", "They cost", "wrote the examples"]],
+    ["el", GREEK, ["κανένα αρχείο σου", "δεν έχει δίκτυο", "Κοστίζουν", "τα παραδείγματα"]],
+  ])(
+    "shows what we say before what the model says, however long that is: %s",
+    async (language, more, ours) => {
+      const wordy = writerIn(shop, "wordy", asked);
+      const env = { env: { ...shop.env, ...more } };
+      const wish = ["grow", "--new", "three", "wordy", "tools", language];
+      const said = await shop.cli([...wish, "--writer", wordy, "--json"], env);
+      expect(said.exit, said.err).toBe(0);
+      expect(said.json(), said.out).toMatchObject({ outcome: "staged" });
+      const { candidate_id } = said.json() as { candidate_id: string };
+      const shown = await shop.cli(["evolve", "show", candidate_id], env);
+      expect(shown.exit, shown.err).toBe(0);
+      // The difference follows, and there the whole description stands.
+      const told = shown.out.replace(/\s+/g, " ");
+      const theirs = told.indexOf("They may read all of your files");
+      for (const one of ours) {
+        expect(told, one).toContain(one);
+        expect(told.indexOf(one), one).toBeLessThan(theirs);
+      }
+    },
+  );
+
   it("gives a program one JSON on standard output, and the steps beside it", async () => {
     const words = ["count", "the", "rows", "of", "a", "text"];
     const said = await shop.cli(["grow", ...words, "--writer", writer, "--json"]);

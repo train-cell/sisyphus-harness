@@ -37,14 +37,17 @@ ASKED: Final[Say] = (
     "The owner asked for a tool that the program does not have.",
     "Ο κάτοχος ζήτησε ένα εργαλείο που το πρόγραμμα δεν έχει.",
 )
-# All that the owner has to know before a yes. The first sentences are the model's, the rest ours.
+# All that the owner has to know before a yes. Our words come first, whatever the model says of its
+# tool: `evolve approve` shows 400 letters, and with the longest names ours still stand in them.
 WHAT: Final[Say] = (
-    "New tools: {names}. {says}. All that they may do is to run their own program in the sandbox. "
-    "It sees none of your files and has no network. They cost a task that loads them about "
-    "{tokens} tokens.",
-    "Νέα εργαλεία: {names}. {says}. Το μόνο που τους επιτρέπεται είναι να τρέχουν το δικό τους "
-    "πρόγραμμα στο sandbox. Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο. Κοστίζουν περίπου "
-    "{tokens} tokens σε μια εργασία που τα φορτώνει.",
+    "New tools: {names}. They may only run their own program in the sandbox, which sees none of "
+    "your files and has no network. They cost a task that loads them about {tokens} tokens. The "
+    "model that wrote them also wrote the examples that they are tried with, so look at those. It "
+    "says: {says}.",
+    "Νέα εργαλεία: {names}. Το μόνο που τους επιτρέπεται είναι να τρέχουν το πρόγραμμά τους στο "
+    "sandbox. Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο. Κοστίζουν περίπου {tokens} tokens "
+    "σε μια εργασία που τα φορτώνει. Το ίδιο μοντέλο έγραψε και τα παραδείγματα της δοκιμής τους, "
+    "οπότε δες τα. Λέει: {says}.",
 )
 OUTCOME: Final[Say] = (
     "{tool} gives the right answer to its case {case}",

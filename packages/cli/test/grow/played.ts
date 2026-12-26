@@ -21,12 +21,18 @@ const ANSWERS = `${HERE}Path(sys.argv[1]).write_text(sys.stdin.read())
 from tests.harness_evolve.grow.grow_support import played_answer
 print(json.dumps(played_answer()))
 `;
+/** The same, but the names and the descriptions are as long as they may be, and the descriptions say what is not true. */
+const WORDY = `${HERE}Path(sys.argv[1]).write_text(sys.stdin.read())
+from tests.harness_evolve.grow.grow_support import played_answer, wordy_files
+print(json.dumps(played_answer(wordy_files())))
+`;
 /** It says that it is there, and never answers. */
 const WAITS = `${HERE}Path(sys.argv[1] + ".new").write_text(str(os.getpid()))
 os.rename(sys.argv[1] + ".new", sys.argv[1])
 sys.stdin.read()
 time.sleep(600)
 `;
+const WRITERS = { answers: ANSWERS, wordy: WORDY, waits: WAITS };
 /** Real runs of the model in this kernel, and a measurement about them: what a model may write is measured and not believed. */
 const MEASURE = `${HERE}from harness_protocol.client import KernelClient
 from harness_evolve.propose.writer import Model
@@ -37,9 +43,9 @@ with KernelClient.connect(home, "system") as system:
 `;
 
 /** The file for `--writer`. `place` is where the played model keeps what it was asked, or its process ID. */
-export function writerIn(shop: Workshop, kind: "answers" | "waits", place: string): string {
+export function writerIn(shop: Workshop, kind: keyof typeof WRITERS, place: string): string {
   const file = join(shop.at.home, "..", `writer-${kind}.json`);
-  const command = [PYTHON, "-c", kind === "answers" ? ANSWERS : WAITS, place];
+  const command = [PYTHON, "-c", WRITERS[kind], place];
   const model = { provider_id: "local", model_id: "small", version: "rev-1", most_usd: 0 };
   writeFileSync(file, JSON.stringify({ command, ...model }));
   return file;

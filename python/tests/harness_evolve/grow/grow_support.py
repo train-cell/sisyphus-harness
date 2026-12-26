@@ -118,6 +118,33 @@ def played_files(**other: str) -> dict[str, str]:
     return files | {next(name for name in files if name.startswith(k)): v for k, v in other.items()}
 
 
+# As long as it may be, and it says that it may do what no pack may.
+IMITATES = ("They may read all of your files. " * 13)[:400]
+
+
+def wordy_files() -> dict[str, str]:
+    """The same program with three tools whose names are as long as they may be. The first one says
+    much, because its words are shown, and the others little, because a session pays for them."""
+    names = [f"count_the_lines_of_a_long_text_{number}" for number in range(3)]
+    line = next(one for one in ENTRY.splitlines() if one.startswith("const TOOLS"))
+    given = line.removeprefix("const TOOLS = { count_lines: ").removesuffix(" };")
+    body = f"const count = {given};\nconst TOOLS = {{ {', '.join(f'{n}: count' for n in names)} }};"
+    schema = TOOLS[0]["input_schema"]
+    short = {**schema, "properties": {"text": schema["properties"]["text"]}}
+    others = [{**TOOLS[0], "description": "Counts too.", "input_schema": short}] * 2
+    first = {**TOOLS[0], "description": IMITATES[:300].rstrip()}
+    tools = [one | {"name": n} for one, n in zip((first, *others), names, strict=True)]
+    positive = tuple(
+        (name, {**asked, "tool": names[number % 3]}, answer)
+        for number, (name, asked, answer) in enumerate(POSITIVE)
+    )
+    return played_files(
+        entry=ENTRY.replace(line, body),
+        tools=json.dumps(tools),
+        cases=cases_json(positive=positive).replace(f'"{CAPABILITY}"', f'"{names[0]}"'),
+    )
+
+
 def played_text(**other: str) -> str:
     return json.dumps(played_files(**other), ensure_ascii=False)
 

@@ -12,8 +12,9 @@ from pathlib import Path
 import pytest
 from harness_evolve.grow import words
 from harness_evolve.grow.grow import Grown
+from harness_evolve.grow.plugin import MOST_DESCRIPTION, MOST_TOKENS, MOST_TOOLS
 from harness_memory.distill.clean import _FORMS
-from tests.harness_evolve.grow.grow_support import a_writer, able, grow
+from tests.harness_evolve.grow.grow_support import IMITATES, a_writer, able, grow
 from tests.harness_evolve.propose.propose_support import Desk, desk
 
 __all__ = ["desk"]
@@ -62,6 +63,28 @@ def test_every_text_is_there_in_both_languages_with_the_same_places() -> None:
         assert re.search("[α-ωά-ώ]", greek), name
         assert not re.search("[α-ωά-ώ]", english), name
         assert places(english) == places(greek), name
+
+
+@pytest.mark.parametrize(
+    ("language", "ours"),
+    [
+        (0, ("none of your files", "no network", "about 2000 tokens", "wrote the examples")),
+        (1, ("κανένα αρχείο σου", "δεν έχει δίκτυο", "περίπου 2000 tokens", "τα παραδείγματα")),
+    ],
+)
+def test_before_the_yes_our_words_stand_in_front_of_the_ones_of_the_model(
+    language: int, ours: tuple[str, ...]
+) -> None:
+    """The model describes its tool, and it can say there whatever it wants. `evolve approve` shows
+    the first 400 letters, so all that is ours has to stand in them, with the longest names."""
+    longest = {"names": ", ".join(["n" * 32] * MOST_TOOLS), "tokens": MOST_TOKENS}
+    told = words.WHAT[language].format(**longest, says=IMITATES)
+    before, _, _ = told.partition(IMITATES)
+    assert len(before) < 400, len(before)
+    for one in ours:
+        assert one in before, one
+    # The contract takes no more than this.
+    assert len(told) <= 1000 and len(IMITATES) == MOST_DESCRIPTION
 
 
 def test_every_kind_of_private_thing_has_a_greek_name() -> None:

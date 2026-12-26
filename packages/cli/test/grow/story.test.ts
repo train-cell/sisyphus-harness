@@ -143,6 +143,7 @@ it("goes from a tool that was missing three times to a tool in use, and away aga
         "έλειπε ένα εργαλείο: count_lines",
         "Μετράει τις γραμμές ενός κειμένου",
         "Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο",
+        "Το ίδιο μοντέλο έγραψε και τα παραδείγματα της δοκιμής τους",
         '"permission": "process_exec"',
         `Κοστίζουν περίπου ${manifest.prompt_cost_tokens} tokens`,
         "τίποτα άλλο δεν χειροτέρεψε",
