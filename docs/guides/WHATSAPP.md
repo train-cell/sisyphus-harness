@@ -47,7 +47,7 @@ The harness proposes changes of itself: of its settings, its rules, its skills. 
 | `reject SIS-n <reason>` | the change is refused, and the reason is kept with it. This works also when you have switched off that the harness changes itself |
 | `rollback SIS-n`, `rollback CHANGE` or `rollback <part>` | the change is named, with every later change that goes back with it. Then `yes` within ten minutes takes it back, and `no` leaves it |
 
-After a yes the change goes the same way as after a yes at the computer: it is watched, then tried, and comes into use when that goes well. The pass that takes it there is started by the calendar of the lasting program (M6.5), or by hand.
+After a yes the change goes the same way as after a yes at the computer: it is watched, then tried, and comes into use when that goes well. Each step needs a pass of the engine, and nothing starts one by itself yet: the calendar of the lasting program will (M6.5). Until then you start it at the computer with `python -m harness_evolve rollout --app-home <folder>`, as [Promotion](PROMOTION.md) says. Besides that it needs only your usual conversations: by them it is watched and tried.
 
 **Only at the computer.** The card then has no code and names the command. A no is taken from the phone all the same.
 
