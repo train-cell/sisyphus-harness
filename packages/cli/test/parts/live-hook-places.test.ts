@@ -1,6 +1,6 @@
 /**
  * Every place that asks for the hooks finds the ones that the store has live too (plan §12, H5): the try of a lesson, whose guard would refuse
- * every step if its folder were missing.
+ * every step if its folder were missing, and the page, which would tell the owner that a guard at work does not run.
  * stands in: the word of the gate (`Changes`) and the replay server for a real model. Everything else is the program's own.
  */
 import { fileURLToPath } from "node:url";
@@ -16,6 +16,7 @@ import {
   withIt,
   YES,
 } from "../support/lessons.ts";
+import { signedIn, startPage, stopPages } from "../support/web-page.ts";
 import { Workshop, writes } from "../support/workshop.ts";
 
 const GUARD = fileURLToPath(new URL("./fixtures/guard-hook", import.meta.url));
@@ -32,6 +33,7 @@ beforeAll(async () => {
   expect(yes.exit, yes.out + yes.err).toBe(0);
 }, 900_000);
 afterAll(async () => {
+  await stopPages();
   await shop.close();
   await closeReplays();
 });
@@ -59,3 +61,24 @@ it("the try of a lesson has the live guard: it refuses what it guards, and nothi
   for (const { run_id } of tries)
     expect((await endsOf(run_id)).slice(0, 2)).toEqual(["ok", "ERR_HOOK_DENIED"]);
 }, 300_000);
+
+it("the page lists the live guard as the command does", async () => {
+  const listed = (await shop.cli(["hooks", "--json"])).json() as {
+    hooks: { hook_id: string; state: string }[];
+  };
+  const ofCommand = listed.hooks.find(({ hook_id }) => hook_id === HOOK);
+  expect(ofCommand?.state).toBe("ready");
+  const ask = await signedIn(await startPage(shop));
+  const response = await ask("/api/v1/hooks");
+  const { data } = (await response.json()) as {
+    data: { hooks: { hook_id: string; state: string; problem: string | null }[] };
+  };
+  expect(data.hooks.find(({ hook_id }) => hook_id === HOOK)).toMatchObject({
+    state: "ready",
+    problem: null,
+    security: true,
+  });
+  expect(data.hooks.map(({ hook_id }) => hook_id).sort()).toEqual(
+    listed.hooks.map(({ hook_id }) => hook_id).sort(),
+  );
+}, 120_000);
