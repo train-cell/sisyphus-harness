@@ -200,6 +200,38 @@ export async function openQuestions(kernel: KernelClient): Promise<OpenQuestion[
   return reply.questions;
 }
 
+/** The kernel's words about a command: where it runs, then the command, which can be cut. The names are written in quotes. */
+const IN_QUOTES = String.raw`"(?:[^"\\]|\\.)*"`;
+const RUN = new RegExp(
+  `^(?:Run|Start a job of up to (\\d+) h) in (${IN_QUOTES})(?:, folder (${IN_QUOTES}))?: `,
+  "u",
+);
+const CUT = / … and (\d+) more characters$/u;
+
+/**
+ * What a question is about, in the language of the reader. The kernel says it in English. Only its own words are said in Greek here: the
+ * names and the command are never changed, and a text that is not in the kernel's form stays as it is.
+ */
+export function summaryIn(language: Exclude<Language, "both">, summary: string): string {
+  const [opening, hours, project = "", folder] = RUN.exec(summary) ?? [];
+  if (language === "en" || opening === undefined) return summary;
+  const begin = hours === undefined ? "Εκτέλεση" : `Εργασία έως ${hours} ${hours === "1" ? "ώρα" : "ώρες"}`;
+  const place = folder === undefined ? project : `${project}, φάκελος ${folder}`;
+  const command = summary.slice(opening.length).replace(CUT, " … και χαρακτήρες ακόμα: $1");
+  return `${begin} στο ${place}: ${command}`;
+}
+
+/** A sentence that has the summary of a question in it. */
+const sayAbout = (
+  key: "card" | "card_at_computer" | "diff_line",
+  language: Language,
+  summary: string,
+  values: Readonly<Record<string, string>>,
+): string =>
+  language === "both"
+    ? `${sayAbout(key, "el", summary, values)}\n${sayAbout(key, "en", summary, values)}`
+    : say(key, language, { ...values, summary: summaryIn(language, summary) });
+
 /** Sends a card for each question that has none yet, to the owner's chat. */
 export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<void> {
   const { kernel, book } = desk;
@@ -208,11 +240,11 @@ export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<
     if (book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
     // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command.
-    const fields = { id: `SIS-${n}`, summary, code };
+    const id = `SIS-${n}`;
     const command = `${BRAND.command} approve ${code}`;
     const text = viaDevice
-      ? say("card", "both", fields)
-      : say("card_at_computer", "both", { ...fields, command });
+      ? sayAbout("card", "both", summary, { id, code })
+      : sayAbout("card_at_computer", "both", summary, { id, command });
     await makeCard(desk, { n, approval_id, text });
   }
 }
@@ -249,9 +281,8 @@ export async function answerCard(
   );
   if (question === undefined) return say("refused_closed", language);
   if (command.kind === "diff") {
-    return say("diff_line", language, {
+    return sayAbout("diff_line", language, question.approval.summary, {
       id: command.id,
-      summary: question.approval.summary,
       expires: localTimeOf(timeOf(question.approval.expires_at_utc), zone),
     });
   }

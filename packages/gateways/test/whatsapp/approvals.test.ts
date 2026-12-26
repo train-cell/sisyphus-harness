@@ -7,6 +7,8 @@
 import { writeFileSync } from "node:fs";
 import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REPLY_PREFIX } from "../../src/core/echo.ts";
+import { summaryIn } from "../../src/whatsapp/approvals.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
 import { allowApprovals, deviceFileOf } from "../../src/whatsapp/device.ts";
 import { say } from "../../src/whatsapp/words.ts";
@@ -115,6 +117,35 @@ describe("approvals", () => {
     channel.push(owner(LOOK));
     await arrivals(3);
     expect(sentTexts().filter((line) => line.includes(card.short_code))).toHaveLength(1);
+  });
+
+  it("each half of a card is in its own language: what the kernel says about a command is said in Greek too, and the command stays as it is", async () => {
+    const card = await makeCard(home, "cp a b");
+    const text = await cardOut(card);
+    const [greek = "", english = ""] = text.replace(REPLY_PREFIX, "").split("\n");
+    expect(greek).toBe(
+      `[SIS-1] Εκτέλεση στο "Δοκιμή": shell: cp a b. Απάντησε \`approve SIS-1 ${card.short_code}\`, \`diff SIS-1\` ή \`reject SIS-1 <αιτία>\`.`,
+    );
+    expect(english).toContain('[SIS-1] Run in "Δοκιμή": shell: cp a b. Reply');
+    channel.push(owner("δες SIS-1"));
+    await expect
+      .poll(() => sentTexts().some((line) => line.includes("Περιμένει έως")), { timeout: 30_000 })
+      .toBe(true);
+    expect(sentTexts().at(-1)).toContain('Εκτέλεση στο "Δοκιμή": shell: cp a b.');
+  });
+
+  it("every form of the kernel's words about a command has its Greek one, and other words stay as they are", () => {
+    const said = (summary: string) => summaryIn("el", summary);
+    expect(said('Run in "a \\"b\\": x", folder "src/γ": ["rm","-r","old"]')).toBe(
+      'Εκτέλεση στο "a \\"b\\": x", φάκελος "src/γ": ["rm","-r","old"]',
+    );
+    expect(
+      said('Start a job of up to 3 h in "p": shell: echo Run in "x" … and 12 more characters'),
+    ).toBe('Εργασία έως 3 ώρες στο "p": shell: echo Run in "x" … και χαρακτήρες ακόμα: 12');
+    expect(said('Start a job of up to 1 h in "p": ["ls"]')).toBe('Εργασία έως 1 ώρα στο "p": ["ls"]');
+    for (const other of ["Τρέχει make", "Send a message", 'Run in "p'])
+      expect(said(other)).toBe(other);
+    expect(summaryIn("en", 'Run in "p": ["ls"]')).toBe('Run in "p": ["ls"]');
   });
 
   it("a yes from the owner's account is decided by the kernel, and the question is closed", async () => {
