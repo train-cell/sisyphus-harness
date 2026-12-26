@@ -25,6 +25,7 @@ from harness_protocol.client import KernelError
 from harness_protocol.reader import MAX_DEPTH, parse_strict
 from tests.harness_evolve.grow.grow_support import (
     ENTRY,
+    IMITATES,
     NEGATIVE,
     POSITIVE,
     TOOLS,
@@ -38,6 +39,7 @@ from tests.harness_evolve.grow.grow_support import (
     played_files,
     played_text,
     staged,
+    wordy_files,
 )
 from tests.harness_evolve.grow.test_plugin import rows, schema, tool, with_text
 from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, used_tokens
@@ -199,6 +201,20 @@ def test_the_trial_of_an_odd_answer_ends_and_its_money_goes_back(
     outcome = grow(desk, a_writer(folder_at(tmp_path, "odd"), answer), case)
     assert isinstance(outcome, NoGrowth) and outcome.code == code, outcome
     assert "what the model wrote cannot be used" in outcome.why, outcome
+    is_over(desk, tmp_path, used=900)
+
+
+def test_a_pack_that_costs_every_session_too_much_is_refused_before_it_is_stored(
+    desk: Desk, tmp_path: Path
+) -> None:
+    """The length of each description is allowed. The kernel counts what all of them cost."""
+    case = able(desk)
+    files = wordy_files()
+    long = [{**one, "description": IMITATES} for one in json.loads(files["tools.json"])]
+    answer = played_answer(files | {"tools.json": json.dumps(long)})
+    outcome = grow(desk, a_writer(folder_at(tmp_path, "dear"), answer), case)
+    assert isinstance(outcome, NoGrowth) and outcome.code == UNFIT, outcome
+    assert f"tokens, and {MOST_TOKENS} are allowed" in outcome.why, outcome
     is_over(desk, tmp_path, used=900)
 
 

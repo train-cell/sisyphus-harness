@@ -15,6 +15,7 @@ from harness_eval.graders.spec import load_task
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow.plugin import pack_of
 from harness_evolve.prove.ability import EXAMPLES, are_named_in, drafts_of, task_ids
+from harness_evolve.prove.prover import _examples_in
 from tests.harness_evolve.grow.grow_support import (
     CAPABILITY,
     POSITIVE,
@@ -121,3 +122,17 @@ def test_only_a_proposal_that_names_the_examples_of_its_own_pack_puts_them_right
     assert not are_named_in(named(f"{CASE}-1"), "case-other", kept)
     without = {name: text for name, text in kept.items() if name != "cases.json"}
     assert not are_named_in(named(f"{CASE}-1"), CASE, without)
+
+
+def test_only_a_new_part_is_tried_by_its_own_examples() -> None:
+    """Its own examples open the gate for a new part alone. The second version of a pack would do
+    them as the first one did, and whoever has a pack changed could write easier ones."""
+
+    def kept(baseline: str | None, contract: dict[str, Any]) -> dict[str, Any]:
+        candidate = {"cluster_id": CASE, "baseline_sha256": baseline}
+        return {"candidate": candidate, "contract": contract}
+
+    ours = named(*(task for task, _ in task_ids(CASE, files())))
+    assert len(_examples_in(kept(None, ours), files())) == EXAMPLES
+    assert _examples_in(kept("0a" * 32, ours), files()) == []
+    assert _examples_in(kept(None, named("task-of-somebody")), files()) == []

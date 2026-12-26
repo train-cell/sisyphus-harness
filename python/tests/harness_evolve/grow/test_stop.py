@@ -28,7 +28,13 @@ from tests.harness_evolve.grow.grow_support import (
     without_check,
 )
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, used_tokens
+from tests.harness_evolve.propose.propose_support import (
+    Desk,
+    desk,
+    held_tokens,
+    used_tokens,
+    whole_comparison,
+)
 from tests.harness_memory.memory_support import PATIENCE_S
 
 __all__ = ["desk"]
@@ -195,8 +201,13 @@ class Command:
 
 def test_a_stop_while_the_model_writes_costs_no_day_of_rest(desk: Desk, tmp_path: Path) -> None:
     able(desk)
-    said = Command(desk.home, folder_at(tmp_path, "first")).stopped()
-    assert said.splitlines()[-1] == "grow: stopped"
+    first = Command(desk.home, folder_at(tmp_path, "first"))
+    first.model()
+    # Before the model is asked the first time there is money for the trial and for two answers.
+    whole = whole_comparison(30_000) + 2 * ANSWER_TOKENS
+    assert held_tokens(desk) == (whole, 0)
+    assert first.stopped().splitlines()[-1] == "grow: stopped"
+    assert held_tokens(desk) == (whole, 0)
     assert staged(desk) == []
 
     folder = folder_at(tmp_path, "again")
