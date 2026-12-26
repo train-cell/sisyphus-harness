@@ -66,6 +66,7 @@ describe("the trace of a run", () => {
     const got = await browser.read<{ items: Span[] }>("/traces/trace-thousand-1");
     const took = performance.now() - started;
     expect(got.items).toHaveLength(1000);
-    console.log(`GET /traces of 1000 spans took ${took.toFixed(1)} ms`);
+    // Printed as it is measured: the number goes into the trace document.
+    process.stdout.write(`GET /traces of 1000 spans took ${took.toFixed(1)} ms\n`);
   });
 });
