@@ -390,6 +390,35 @@ describe("what passes has an end", () => {
     expect(got).toBe(all.length);
   }, 60_000);
 
+  it("a connection that was on its way when the door closed is never made", async () => {
+    let came = 0;
+    const server = createTcp((socket) => {
+      came += 1;
+      socket.destroy();
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => server.close(done)));
+    const answer = Promise.withResolvers<readonly string[]>();
+    const asked = Promise.withResolvers<void>();
+    const { door } = await doorWith(
+      {},
+      {
+        resolve: () => {
+          asked.resolve();
+          return answer.promise;
+        },
+      },
+    );
+    const { port } = server.address() as AddressInfo;
+    const waits = tunnel(door, `late.example:${port}`).catch(() => null);
+    await asked.promise;
+    await door.close();
+    answer.resolve(["127.0.0.1"]);
+    await waits;
+    await new Promise((done) => setTimeout(done, 200));
+    expect(came).toBe(0);
+  });
+
   it("a run gets so many bytes from outside and no more", async () => {
     const here = await site((_request, response) => {
       const piece = Buffer.alloc(64 << 10, "a");

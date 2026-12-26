@@ -267,8 +267,9 @@ export class Door {
     }
   }
 
-  /** Null when nobody answers there. */
+  /** Null when nobody answers there, and once the door has closed: the answer for a name can come after that. */
   #dial(address: string, port: number): Promise<Socket | null> {
+    if (!this.#server.listening) return Promise.resolve(null);
     const socket = connect({ host: address, port });
     this.#sockets.add(socket);
     socket.once("close", () => this.#sockets.delete(socket));
