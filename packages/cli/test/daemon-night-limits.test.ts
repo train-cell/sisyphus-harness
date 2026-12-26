@@ -257,7 +257,7 @@ describe("a stop of a step that works", () => {
       const from = performance.now();
       stopping.abort();
       expect((await answer).code).not.toBe(0);
-      expect(performance.now() - from).toBeLessThan(8_000);
+      expect(performance.now() - from).toBeLessThan(5_000);
     } finally {
       server.close();
       rmSync(deaf, { recursive: true, force: true });

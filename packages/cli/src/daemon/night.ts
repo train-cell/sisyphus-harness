@@ -56,8 +56,11 @@ export const NIGHT_RULE: PauseRule = {
 };
 /** The time that the steps of a night have worked, in `daemon.night.used`: `{"d": day, "u": ms}`. */
 const USED_FLAG = `${NIGHT_FLAG}.used`;
-/** So long a step may take to end once it was told to. A person who comes back waits for it at most this long and one look. */
-const END_MS = 5_000;
+/**
+ * So long a step may take to end once it was told to. A person who comes back waits for it at most this long and one look. It is longer than the
+ * five seconds that the engine gives to an arm of its own, so that the engine is not killed before it has ended what it started.
+ */
+const END_MS = 8_000;
 /** How often the pass looks for a person while a step works. */
 const WATCH_MS = 2_000;
 /**
