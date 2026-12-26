@@ -1,0 +1,32 @@
+{
+  "organ_id": "ssh-backend",
+  "owner": "owner",
+  "purpose": "Ο εκτελεστής SSH: μια εντολή τρέχει σε άλλον υπολογιστή, σε έναν φάκελο που ορίζει ο ιδιοκτήτης, με κλειδί και γνωστά κλειδιά του harness, μόνο αν ο ιδιοκτήτης το ανοίξει (backend.ssh). SSH backend: one decision of the ssh command, with its own key, its own known hosts and no agent.",
+  "kind": "backend",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    { "permission": "process_exec", "scopes": ["entry.mjs"] },
+    { "permission": "remote_shell", "scopes": ["."] }
+  ],
+  "prompt_cost_tokens": 786,
+  "flags": ["backend.ssh"],
+  "compatibility": {
+    "protocol_min": { "major": 1, "minor": 0 },
+    "protocol_max": { "major": 1, "minor": 3 }
+  },
+  "inputs": ["RemoteRequest"],
+  "outputs": ["RemoteCommand"],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι το κομμάτι που ανοίγει τη σύνδεση είναι κώδικας του harness",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": [
+    "Κλείσιμο της flag backend.ssh",
+    "Διαγραφή του φακέλου packages/backends/organ/ssh"
+  ],
+  "files": []
+}

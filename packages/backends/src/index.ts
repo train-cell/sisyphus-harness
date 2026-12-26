@@ -7,3 +7,4 @@ export {
   type SshDecision,
   sshDecision,
 } from "./organ.ts";
+export { SSH_MISSING_TEXT, type SshOptions, sshTool } from "./ssh.ts";

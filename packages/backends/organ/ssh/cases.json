@@ -1,0 +1,421 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/.ssh/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_IDENTITY_HOME"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/.ssh/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_KNOWN_HOSTS_HOME"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_HOST_KEY_UNKNOWN"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "host": "-oProxyCommand=sh",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_HOST"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5,
+        "agent": true
+      },
+      "refuse": "ERR_AGENT"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5,
+        "forward_ports": [8080]
+      },
+      "refuse": "ERR_FORWARDING"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5,
+        "password": "not-here"
+      },
+      "refuse": "ERR_PASSWORD"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "root",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_USER_ROOT"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": "../../etc",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_REMOTE_PATH"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "SSH_AUTH_SOCK": "/tmp/agent"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_ENV"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": "node --version",
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-12",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["--help"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-13",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 0
+      },
+      "refuse": "ERR_TIME"
+    },
+    {
+      "case_id": "n-14",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5,
+        "mounts": ["/"]
+      },
+      "refuse": "ERR_FIELD"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": ".",
+        "command": ["node", "--version"],
+        "env": {
+          "LANG": "C.UTF-8"
+        },
+        "minutes": 5
+      },
+      "answer": {
+        "argv": [
+          "ssh",
+          "-F",
+          "/Users/example/harness/keys/ssh_config",
+          "-tt",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "UserKnownHostsFile=/Users/example/harness/keys/known_hosts",
+          "-o",
+          "GlobalKnownHostsFile=/dev/null",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-o",
+          "IdentityFile=/Users/example/harness/keys/id_ed25519",
+          "-o",
+          "IdentityAgent=none",
+          "-o",
+          "ForwardAgent=no",
+          "-o",
+          "ForwardX11=no",
+          "-o",
+          "ClearAllForwardings=yes",
+          "-o",
+          "ControlMaster=no",
+          "-o",
+          "ControlPath=none",
+          "-o",
+          "PermitLocalCommand=no",
+          "-o",
+          "PasswordAuthentication=no",
+          "-o",
+          "KbdInteractiveAuthentication=no",
+          "-o",
+          "ConnectTimeout=10",
+          "-p",
+          "2222",
+          "-l",
+          "harness",
+          "127.0.0.1",
+          "cd '/srv/work' && exec env -i PATH='/usr/bin:/bin:/usr/local/bin' LANG='C.UTF-8' 'node' '--version'"
+        ],
+        "timeout_ms": 300000
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "host": "127.0.0.1",
+        "port": 2222,
+        "user": "harness",
+        "identity": "/Users/example/harness/keys/id_ed25519",
+        "known_hosts": "/Users/example/harness/keys/known_hosts",
+        "config": "/Users/example/harness/keys/ssh_config",
+        "home": "/Users/example",
+        "remote_root": "/srv/work",
+        "folder": "src/κώδικας",
+        "command": ["echo", "Γειά σου"],
+        "env": {
+          "TERM": "dumb"
+        },
+        "minutes": 5
+      },
+      "answer": {
+        "argv": [
+          "ssh",
+          "-F",
+          "/Users/example/harness/keys/ssh_config",
+          "-tt",
+          "-o",
+          "BatchMode=yes",
+          "-o",
+          "StrictHostKeyChecking=yes",
+          "-o",
+          "UserKnownHostsFile=/Users/example/harness/keys/known_hosts",
+          "-o",
+          "GlobalKnownHostsFile=/dev/null",
+          "-o",
+          "IdentitiesOnly=yes",
+          "-o",
+          "IdentityFile=/Users/example/harness/keys/id_ed25519",
+          "-o",
+          "IdentityAgent=none",
+          "-o",
+          "ForwardAgent=no",
+          "-o",
+          "ForwardX11=no",
+          "-o",
+          "ClearAllForwardings=yes",
+          "-o",
+          "ControlMaster=no",
+          "-o",
+          "ControlPath=none",
+          "-o",
+          "PermitLocalCommand=no",
+          "-o",
+          "PasswordAuthentication=no",
+          "-o",
+          "KbdInteractiveAuthentication=no",
+          "-o",
+          "ConnectTimeout=10",
+          "-p",
+          "2222",
+          "-l",
+          "harness",
+          "127.0.0.1",
+          "cd '/srv/work/src/κώδικας' && exec env -i PATH='/usr/bin:/bin:/usr/local/bin' TERM='dumb' 'echo' 'Γειά σου'"
+        ],
+        "timeout_ms": 300000
+      }
+    }
+  ]
+}
