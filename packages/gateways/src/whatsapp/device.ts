@@ -89,12 +89,6 @@ export type DeviceMethod = "trust.approval_resolve" | "promotion.reject" | "prom
 /** One such act, over the connection of the device. */
 export type DeviceAct = (method: DeviceMethod, params: Record<string, unknown>) => Promise<unknown>;
 
-/** Passes one answer to a question on, as `asDevice` does it. */
-export const resolveWithDevice = (
-  appHome: string,
-  params: Record<string, unknown>,
-): Promise<unknown> => asDevice(appHome, "trust.approval_resolve", params);
-
 /**
  * One act over the connection of the device, which is closed again. A device that is missing, has no right to its file, or is refused by the
  * kernel gives `ERR_DEVICE_UNAVAILABLE`. What the kernel refuses after that comes back as the kernel's own error, and so does a kernel that is

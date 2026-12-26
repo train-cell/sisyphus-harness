@@ -4,7 +4,7 @@
  */
 import { once } from "node:events";
 import { KernelError } from "@harness/protocol";
-import { resolveWithDevice } from "../../src/whatsapp/device.ts";
+import { asDevice } from "../../src/whatsapp/device.ts";
 import { required } from "./points.ts";
 
 const params = JSON.parse(required("GW_ANSWER")) as Record<string, unknown>;
@@ -12,7 +12,7 @@ process.stdout.write("ready\n");
 await once(process.stdin, "data");
 process.stdin.destroy();
 try {
-  await resolveWithDevice(required("GW_APP_HOME"), params);
+  await asDevice(required("GW_APP_HOME"), "trust.approval_resolve", params);
   process.stdout.write("taken\n");
 } catch (error) {
   if (!(error instanceof KernelError)) throw error;
