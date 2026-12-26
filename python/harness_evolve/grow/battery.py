@@ -100,7 +100,8 @@ def _is_a(value: Any, wanted: str) -> bool:
     if isinstance(value, bool):
         return wanted == "boolean"
     if wanted == "integer":
-        return isinstance(value, int)
+        # So does JavaScript: a number that is too large for an `int` of the reader is whole too.
+        return isinstance(value, int) or (isinstance(value, float) and value.is_integer())
     if wanted == "number":
         return isinstance(value, (int, float))
     return isinstance(value, {"string": str, "array": list}.get(wanted, ()))
@@ -115,8 +116,12 @@ def ours_for(tools: Sequence[Json], positive: Sequence[Json]) -> list[Json]:
     """Our cases: about the input as a whole once, and about the arguments of each tool. Each is a
     right input of the pack with one mistake, so only that mistake can be what it is refused for."""
     right = {one["input"]["tool"]: one["input"] for one in reversed(positive)}
-    first = tools[0]["name"]
-    found = [*_about_the_input(right[first]), *_about_the_name(right[first], tools)]
+    first = tools[0]
+    known = first["input_schema"].get("properties", {})
+    found = [
+        *_about_the_input(right[first["name"]], known),
+        *_about_the_name(right[first["name"]], tools),
+    ]
     for tool in tools:
         found += _about_the_arguments(right[tool["name"]], tool)
     # Two tools can give the same wrong input only when nothing of it depends on the tool.
@@ -131,15 +136,18 @@ def ours_for(tools: Sequence[Json], positive: Sequence[Json]) -> list[Json]:
 Wrong = tuple[str, Any, str]
 
 
-def _about_the_input(right: Json) -> Iterator[Wrong]:
+def _about_the_input(right: Json, known: Json) -> Iterator[Wrong]:
     name, args = right["tool"], right["args"]
+    more = "force"
+    while more in known:
+        more += "_all"
     yield "no-object", name, SHAPE
     yield "a-list", [right], SHAPE
     yield "unknown-member", {**right, "force": True}, FIELD
     yield "no-tool", {"args": args}, TOOL
     yield "no-args", {"tool": name}, ARGS
     yield "args-as-text", {"tool": name, "args": json.dumps(args, ensure_ascii=False)}, ARGS
-    yield "unknown-argument", {"tool": name, "args": {**args, "force": True}}, FIELD
+    yield "unknown-argument", {"tool": name, "args": {**args, more: True}}, FIELD
 
 
 def _about_the_name(right: Json, tools: Sequence[Json]) -> Iterator[Wrong]:

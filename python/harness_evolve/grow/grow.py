@@ -235,6 +235,14 @@ class _Growth:
             except KernelError as problem:
                 self._over(trial.asks, problem.code)
                 return self._none(problem.code, words.REFUSED, why=problem.message)
+            except OSError:
+                # A full disk or a closed window says nothing against the answer. It is paid and
+                # kept, so the trial waits for the same call, or for its last day (`tidy`).
+                raise
+            except Exception as problem:
+                # A mistake of ours. The next call would read the same answer and make it again.
+                self._over(trial.asks, type(problem).__name__)
+                raise
         return self._checked(candidate, trial.asks)
 
     def _refused(self, refused: Refused) -> NoGrowth:

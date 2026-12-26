@@ -18,7 +18,9 @@ from pathlib import Path
 from typing import Any, Final
 
 from harness_memory.distill.author import CommandAuthor, Written
-from harness_memory.distill.clean import private_in
+from harness_memory.distill.clean import private_in, texts_in
+from harness_protocol.errors import ContractError
+from harness_protocol.reader import parse_strict
 
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.grow import battery
@@ -36,6 +38,9 @@ VERSION: Final = "1.0.0"
 MOST_TOOLS: Final = 3
 MOST_ARGUMENTS: Final = 4
 MOST_DESCRIPTION: Final = 400
+# The values of a list to choose from, and the letters of each.
+MOST_VALUES: Final = 50
+MOST_VALUE: Final = 100
 # The critic reads both versions whole, and 60,000 letters at most (`policy/promotion.json`). With a
 # longer pack nobody but the owner could look at it.
 MOST_LETTERS: Final = 50_000
@@ -51,7 +56,8 @@ _TOOL: Final = re.compile(r"[a-z][a-z0-9_]{1,31}")
 _ARGUMENT: Final = re.compile(r"[a-z][a-z0-9_]{0,23}")
 _CASE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
 _CODE: Final = re.compile(r"ERR_[A-Z0-9_]{1,40}")
-_ADDRESS: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
+# The end of its scheme is enough. With all of it a long text is looked through once for each sign.
+_ADDRESS: Final = re.compile(r"[A-Za-z0-9+.-]://")
 # A pack names no path above its own folder and no path of the harness: its rings, its policy, its
 # configuration and its state, and the crates of the kernel.
 _HARNESS_PATH: Final = re.compile(
@@ -79,8 +85,11 @@ RULES: Final = (
     "description says in English and in Greek what the tool does and what it needs.",
     'input_schema is {"type": "object", "properties": …, "required": …, "additionalProperties": '
     f"false}} with at most {MOST_ARGUMENTS} properties. The type of a property is string with "
-    f"maxLength (at most {MOST_LENGTH}) or enum, integer or number with minimum and maximum, "
-    f"boolean, or array with items of one of these types and maxItems (at most {MOST_ITEMS}).",
+    f"maxLength (at most {MOST_LENGTH}) or enum (at most {MOST_VALUES} different values of at most "
+    f"{MOST_VALUE} letters), integer or number with minimum and maximum, boolean, or array with "
+    f"items of one of these types and maxItems (at most {MOST_ITEMS}). The limits of an integer "
+    f"are whole numbers. A description of a property is one line of at most {MOST_DESCRIPTION} "
+    "letters.",
     "The program refuses whatever does not fit the schema, with the codes in `codes`. A value that "
     "fits and cannot be used all the same has a code of your own that begins with ERR_.",
     'cases.json is {"negative": [{"case_id", "input", "refuse"}], "positive": [{"case_id", '
@@ -159,10 +168,14 @@ def pack_of(answer: str) -> Pack:
         raise EvolveFailure(NO_TEXT, f"wanted exactly the files {', '.join(WRITTEN)}")
     if not all(isinstance(value, str) for value in told.values()):
         raise EvolveFailure(NO_TEXT, "each file must be text")
-    for text in told.values():
+    if sum(map(len, told.values())) > MOST_LETTERS:
+        raise EvolveFailure(UNFIT, f"its files have more than {MOST_LETTERS} letters")
+    named, cases = _json(told[TOOLS], TOOLS), _json(told[CASES], CASES)
+    # The files as they are written, and what they say when the escapes of JSON are read. Only the
+    # second is what a person, a model and the program of the pack get.
+    for text in (told, named, cases):
         _check_text(text)
-    tools = _tools_in(_json(told[TOOLS], TOOLS))
-    cases = _json(told[CASES], CASES)
+    tools = _tools_in(named)
     if not isinstance(cases, dict) or set(cases) != {"negative", "positive"}:
         raise EvolveFailure(NO_TEXT, f"{CASES} has the lists negative and positive, and no more")
     negative = _cases_in(cases["negative"], "refuse")
@@ -246,17 +259,17 @@ def _lines_of(cases: Mapping[str, Sequence[Json]]) -> str:
 # ---------- what a text of the model may be ----------
 
 
-def _check_text(text: str) -> None:
-    if len(text) > MOST_LETTERS:
-        raise EvolveFailure(UNFIT, f"one of its files has more than {MOST_LETTERS} letters")
-    if found := private_in(text):
+def _check_text(told: Any) -> None:
+    """Every text in a JSON value, the names of its members among them."""
+    if found := private_in(told):
         raise EvolveFailure(UNFIT, f"the text of the model has {', '.join(found)} in it")
-    if _ADDRESS.search(text):
-        raise EvolveFailure(UNFIT, "the text of the model has an address in it")
-    if _HARNESS_PATH.search(text):
-        raise EvolveFailure(UNFIT, "the text of the model names a path of the harness")
-    if not all(_is_ours(letter) for letter in text):
-        raise EvolveFailure(UNFIT, "wanted text in Greek or Latin letters only")
+    for text in texts_in(told):
+        if _ADDRESS.search(text):
+            raise EvolveFailure(UNFIT, "the text of the model has an address in it")
+        if _HARNESS_PATH.search(text):
+            raise EvolveFailure(UNFIT, "the text of the model names a path of the harness")
+        if not all(_is_ours(letter) for letter in text):
+            raise EvolveFailure(UNFIT, "wanted text in Greek or Latin letters only")
 
 
 def _is_ours(letter: str) -> bool:
@@ -265,19 +278,20 @@ def _is_ours(letter: str) -> bool:
 
 
 def _json(text: str, what: str) -> Any:
-    def once(pairs: list[tuple[str, Any]]) -> Json:
-        found = dict(pairs)
-        if len(found) != len(pairs):
-            raise ValueError("a name is there twice")
-        return found
-
-    def no_number(name: str) -> Any:
-        raise ValueError(f"{name} is no number of JSON")
-
+    """Read as the kernel and the kit read it, so none of them finds something else in it."""
     try:
-        return json.loads(text, object_pairs_hook=once, parse_constant=no_number)
-    except (ValueError, RecursionError):
-        raise EvolveFailure(NO_TEXT, f"{what} is no JSON") from None
+        return parse_strict(text)
+    except ContractError as problem:
+        raise EvolveFailure(NO_TEXT, f"{what} is no JSON: {problem.message}") from None
+
+
+def _is_line(told: Any, most: int) -> bool:
+    is_shown = isinstance(told, str) and told.isprintable() and bool(told.strip())
+    return is_shown and len(told) <= most
+
+
+def _are_different(told: Sequence[str]) -> bool:
+    return len(set(told)) == len(told)
 
 
 def _tools_in(told: Any) -> tuple[Json, ...]:
@@ -297,8 +311,7 @@ def _check_tool(one: Any) -> None:
     name, says, schema = one["name"], one["description"], one["input_schema"]
     if not isinstance(name, str) or _TOOL.fullmatch(name) is None:
         raise EvolveFailure(NO_TEXT, "a tool has a name that does not fit")
-    is_line = isinstance(says, str) and says.strip() and says.isprintable()
-    if not is_line or len(says) > MOST_DESCRIPTION:
+    if not _is_line(says, MOST_DESCRIPTION):
         raise EvolveFailure(
             NO_TEXT, f"{name} needs a description of one line, at most {MOST_DESCRIPTION} letters"
         )
@@ -311,24 +324,31 @@ def _check_tool(one: Any) -> None:
     known, required = schema["properties"], schema["required"]
     if not isinstance(known, dict) or len(known) > MOST_ARGUMENTS:
         raise EvolveFailure(NO_TEXT, f"{name} has at most {MOST_ARGUMENTS} arguments")
-    if not isinstance(required, list) or not all(one in known for one in required):
+    is_list = isinstance(required, list) and all(isinstance(one, str) for one in required)
+    if not is_list or not set(required) <= set(known):
         raise EvolveFailure(NO_TEXT, f"{name} requires an argument that it does not have")
+    if not _are_different(required):
+        # A schema with that is wrong for some services, and with it every request of a session.
+        raise EvolveFailure(NO_TEXT, f"{name} requires the same argument twice")
     for key, value in known.items():
         if _ARGUMENT.fullmatch(key) is None or not _is_limited(value, is_item=False):
-            raise EvolveFailure(NO_TEXT, f"an argument of {name} has no type with its limits")
+            raise EvolveFailure(
+                NO_TEXT, f"an argument of {name} has no type with its limits, or a text too long"
+            )
 
 
 def _is_limited(schema: Any, *, is_item: bool) -> bool:
     """Whether a schema has one type and every limit of it. A `description` may stand beside."""
-    if not isinstance(schema, dict) or schema.get("type") not in _SAYS:
+    kind = schema.get("type") if isinstance(schema, dict) else None
+    if not isinstance(kind, str) or kind not in _SAYS:
         return False
-    kind = schema["type"]
     says = {name: value for name, value in schema.items() if name not in ("type", "description")}
-    if not isinstance(schema.get("description", ""), str):
+    if "description" in schema and not _is_line(schema["description"], MOST_DESCRIPTION):
         return False
     if kind == "string" and set(says) == {"enum"}:
         listed = says["enum"]
-        return isinstance(listed, list) and bool(listed) and all(isinstance(x, str) for x in listed)
+        is_short = isinstance(listed, list) and 1 <= len(listed) <= MOST_VALUES
+        return is_short and all(_is_line(x, MOST_VALUE) for x in listed) and _are_different(listed)
     if set(says) != set(_SAYS[kind]):
         return False
     if kind == "string":
@@ -339,7 +359,8 @@ def _is_limited(schema: Any, *, is_item: bool) -> bool:
     if kind == "boolean":
         return True
     low, high = says["minimum"], says["maximum"]
-    are_numbers = all(type(one) in (int, float) and abs(one) <= MOST_NUMBER for one in (low, high))
+    types = (int,) if kind == "integer" else (int, float)
+    are_numbers = all(type(one) in types and abs(one) <= MOST_NUMBER for one in (low, high))
     return are_numbers and low <= high
 
 
