@@ -39,3 +39,21 @@ def test_a_line_that_is_not_the_program_is_a_problem(tmp_path):
 
 def test_comments_and_blank_lines_are_skipped(tmp_path):
     assert check_help("# first\n\nsisyphus doctor\n", PROGRAM, tmp_path) == []
+
+
+def test_a_pipe_checks_the_part_that_is_the_program(tmp_path):
+    assert check_help('echo "hi" | sisyphus run --json -\n', PROGRAM, tmp_path) == []
+
+
+def test_a_pipe_still_checks_the_options_of_the_program(tmp_path):
+    problems = check_help("echo hi | sisyphus run --no-such-thing -\n", PROGRAM, tmp_path)
+
+    assert len(problems) == 1
+    assert "--no-such-thing" in problems[0]
+
+
+def test_a_line_with_a_pipe_and_no_program_is_a_problem(tmp_path):
+    problems = check_help("echo hi | cat\n", PROGRAM, tmp_path)
+
+    assert len(problems) == 1
+    assert "not a command of the program" in problems[0]

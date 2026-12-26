@@ -109,3 +109,18 @@ def test_python_and_typescript_blocks_run_as_their_language(tmp_path):
     problems = run_block(make("raise SystemExit(4)", language="py"), PROGRAM, tmp_path)
     assert len(problems) == 1
     assert "exit 4" in problems[0]
+
+
+def test_json_lines_each_parse_as_one_value(tmp_path):
+    text = '{"a": 1}\n{"b": 2}\n'
+
+    assert run_block(make(text, kind="parse", language="json"), PROGRAM, tmp_path) == []
+
+
+def test_json_lines_with_a_broken_line_are_a_problem(tmp_path):
+    problems = run_block(
+        make('{"a": 1}\n{"b": \n', kind="parse", language="json"), PROGRAM, tmp_path
+    )
+
+    assert len(problems) == 1
+    assert "JSON" in problems[0]

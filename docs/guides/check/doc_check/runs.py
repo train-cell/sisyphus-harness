@@ -58,10 +58,22 @@ def _load(block: Block) -> object:
     return json.loads(block.body)
 
 
+def _is_json(text: str) -> bool:
+    try:
+        json.loads(text)
+    except json.JSONDecodeError:
+        return False
+    return True
+
+
 def _parse_problems(block: Block) -> list[str]:
+    """A JSON block is one value, or JSON Lines: one value on each line, as the protocol shows."""
     try:
         _load(block)
     except json.JSONDecodeError as error:
+        lines = [line for line in block.body.split("\n") if line.strip()]
+        if len(lines) > 1 and all(_is_json(line) for line in lines):
+            return []
         return [f"not valid JSON: {error.msg} at line {error.lineno}"]
     except tomllib.TOMLDecodeError as error:
         return [f"not valid TOML: {error}"]
