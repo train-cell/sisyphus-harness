@@ -501,8 +501,9 @@ export const TABLE: readonly Entry[] = [
   }),
   row("GET", "/api/v1/evolve/candidates/:id", "evolution", "session", {
     scope: "person",
-    answer: "GateDecision",
-    via: ["promotion.decision"],
+    answer:
+      "CandidateView: { candidate_id, decision: GateDecision | null, story: RolloutStory, standing }. The decision is null until the gate has said something, and the story is there for a lesson and for a change that is not judged yet; standing is where the change stands for the person (standingOf)",
+    via: ["promotion.decision", "promotion.rollout"],
   }),
   row("POST", "/api/v1/evolve/candidates/:id/approve", "evolution", "local", {
     scope: "person",

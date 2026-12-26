@@ -10,12 +10,18 @@ import {
   type MethodResults,
 } from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
-import { ApiError, badRequest, notFound } from "../errors.ts";
+import { ApiError, badRequest } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { type Asked, waitingChanges, yesTo } from "../waiting.ts";
-import type { BudgetRow, BudgetView, ChangeQueue } from "../wire.ts";
+import {
+  type BudgetRow,
+  type BudgetView,
+  type CandidateView,
+  type ChangeQueue,
+  standingOf,
+} from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
 import { type App, answer, type Input, route, type Server } from "./web.ts";
@@ -25,6 +31,8 @@ const LONGEST_REASON = 500;
 const LONGEST_QUERY = 500;
 const DEFAULT_LIMIT = 50;
 const DEFAULT_SEARCH_LIMIT = 20;
+/** The changes of one part that are read to find where one of them stands. */
+const LONGEST_PART_LIST = 200;
 
 /** The kinds of a flag's value, and the JSON type that each of them carries. */
 const VALUE_TYPES: Readonly<Record<string, "boolean" | "number" | "string">> = {
@@ -253,13 +261,28 @@ export function evolveRoutes(app: App, server: Server): void {
     return answer(c, queue);
   });
 
+  // The story is there for a correction that the person has taught and for a change that the gate has not judged yet: then the
+  // decision is null, and the story says where the change stands (status, reason, way, what waits for whom).
   route(app, server, "GET", "/api/v1/evolve/candidates/:id", async (c, session) => {
     const candidate_id = idOf(idIn(c));
     const decision = await read(session.kernel, (kernel) =>
       kernel.call("promotion.decision", { candidate_id }),
     );
-    if (decision === null) throw notFound();
-    return answer(c, decision);
+    const story = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.rollout", { candidate_id }),
+    );
+    // Where the change stands for the person comes from the same rule as the queue: the proposal of the part, read by `standingOf`.
+    // A part with more changes than one page is not searched further, and then the kernel's own status stands.
+    const parts = await read(session.kernel, (kernel) =>
+      kernel.call("promotion.candidates", {
+        artifact_id: story.artifact_id,
+        limit: LONGEST_PART_LIST,
+      }),
+    );
+    const proposal = parts.items.find(({ candidate }) => candidate.candidate_id === candidate_id);
+    const standing = proposal === undefined ? story.status : standingOf(proposal);
+    const view: CandidateView = { candidate_id, decision, story, standing };
+    return answer(c, view);
   });
 
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {

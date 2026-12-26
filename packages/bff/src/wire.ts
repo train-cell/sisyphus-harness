@@ -367,6 +367,15 @@ export interface ChangeQueue extends ProposalPage {
   readonly drift: { readonly drifted: boolean; readonly live_sha256: string | null } | null;
 }
 
+/** A candidate as the page reads it: the newest word of the gate (null until it has said one), the story of the change, and where it
+ * stands for a person (`standingOf`: a correction that the person has taught waits for the yes whatever the kernel calls it). */
+export interface CandidateView {
+  readonly candidate_id: string;
+  readonly decision: MethodResults["promotion.decision"];
+  readonly story: MethodResults["promotion.rollout"];
+  readonly standing: ChangeStatus;
+}
+
 export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
 
 /** A correction that the person has taught. They read its lines and decide, and no gate looks at it. The kernel has the same rule. */
