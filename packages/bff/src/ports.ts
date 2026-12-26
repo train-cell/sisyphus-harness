@@ -248,6 +248,56 @@ export interface Site {
    * a list of what waits is empty after a fresh start until this has run. Unavailable, with the reason, when the program is not there.
    */
   readonly memoryReadFiles?: () => Promise<SiteMemory<null>>;
+  /** A person forgets a note: its file, its index entry and its vector go. The program answers with what may still have its words. */
+  readonly memoryForget?: (note: string) => Promise<SiteMemoryChange<SiteForgotten>>;
+  /** The corrected claim of a note, kept as a note of its own: it ends the old one when it is confirmed, and says what it waits for. */
+  readonly memoryCorrect?: (
+    note: string,
+    claim: SiteClaim,
+  ) => Promise<SiteMemoryChange<SiteRemembered>>;
+  /** The index is made again from the files. The decisions about the notes are kept apart from it, so they stay. */
+  readonly memoryRebuild?: () => Promise<SiteMemoryChange<readonly SiteMemoryProblem[]>>;
+}
+
+/** The answer of one change of the memory program: done, refused with the program's code, or not asked at all. */
+export type SiteMemoryChange<T> =
+  | { readonly kind: "done"; readonly value: T }
+  | { readonly kind: "refused"; readonly code: string; readonly message: string }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
+/** What a forgetting left: the note, the copies of the database that still have it, and the notes that were made from it. */
+export interface SiteForgotten {
+  readonly note_id: string;
+  readonly backups: readonly string[];
+  readonly made_from_it: readonly string[];
+  readonly kept_ended: readonly string[];
+}
+
+/** A correction as the program keeps it: the note now, and why it waits for a yes (empty when it does not). */
+export interface SiteRemembered {
+  readonly note: Readonly<Record<string, unknown>>;
+  readonly is_new: boolean;
+  readonly waits: string;
+  readonly still_in_force: readonly string[];
+}
+
+/**
+ * The text of a note that a person sends as a correction. The program keeps the subject and the other members of the old note.
+ * `layer` is the name the program keeps notes under (working, episodic, semantic or procedural), not the folder of the file.
+ */
+export interface SiteClaim {
+  readonly project: string;
+  readonly layer: string;
+  readonly title: string;
+  readonly body: string;
+  readonly tags: readonly string[];
+}
+
+/** A file that the index could not take in, after a rebuild, and why. */
+export interface SiteMemoryProblem {
+  readonly rel_path: string;
+  readonly code: string;
+  readonly reason: string;
 }
 
 export interface Ports {

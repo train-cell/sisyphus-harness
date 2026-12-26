@@ -5,9 +5,10 @@
  */
 import { createHash } from "node:crypto";
 import { type ContractTypes, contractSchemas } from "@harness/protocol";
-import { textIn } from "../body.ts";
-import { ApiError, badRequest, notFound } from "../errors.ts";
+import { type Fields, textIn } from "../body.ts";
+import { ApiError, apiErrorOf, badRequest, notFound } from "../errors.ts";
 import { idOf, read } from "../kernel.ts";
+import type { SiteMemoryChange } from "../ports.ts";
 import { limitIn, oneOf, pageOf, queryText } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { NEEDS } from "../table.ts";
@@ -22,6 +23,9 @@ const LONGEST_QUERY = 500;
 const LONGEST_REASON = 500;
 const LONGEST_SECRET = 8_192;
 const DEFAULT_LIMIT = 20;
+const LONGEST_TITLE = 200;
+const LONGEST_BODY = 20_000;
+const MOST_TAGS = 20;
 
 export function surfaceRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/memory/search", async (c, session) => {
@@ -128,6 +132,75 @@ export function surfaceRoutes(app: App, server: Server): void {
         "memory.reject_probation",
         { note_id, content_sha256, reason },
         "note-reject",
+      ),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/memory/notes/:id/correct", async (c, session, input) => {
+    const note_id = idOf(idIn(c));
+    const content_sha256 = textIn(input.fields, "content_sha256", 64);
+    const layer = layerIn(input.fields);
+    const title = textIn(input.fields, "title", LONGEST_TITLE);
+    const body = textIn(input.fields, "body", LONGEST_BODY);
+    const tags = tagsIn(input.fields);
+    return answer(
+      c,
+      await server.commands.once(
+        session,
+        input.commandId,
+        { act: "note-correct", note_id, content_sha256, layer, title, body, tags },
+        "stays",
+        async () => {
+          const correct = portOf(server.ports.site?.memoryCorrect);
+          // The program reads the files first: a note that changed since the page read it is seen as changed, and not corrected.
+          await server.ports.site?.memoryReadFiles?.();
+          const note = await sameNoteAs(session, note_id, content_sha256);
+          return doneOf(
+            await correct(note_id, {
+              project: note.project_id,
+              layer: LAYER_NAMES[layer] ?? "",
+              title,
+              body,
+              tags,
+            }),
+          );
+        },
+      ),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/memory/notes/:id/forget", async (c, session, input) => {
+    const note_id = idOf(idIn(c));
+    const content_sha256 = textIn(input.fields, "content_sha256", 64);
+    return answer(
+      c,
+      await server.commands.once(
+        session,
+        input.commandId,
+        { act: "note-forget", note_id, content_sha256 },
+        "stays",
+        async () => {
+          const forget = portOf(server.ports.site?.memoryForget);
+          await server.ports.site?.memoryReadFiles?.();
+          await sameNoteAs(session, note_id, content_sha256);
+          return doneOf(await forget(note_id));
+        },
+      ),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/memory/rebuild", async (c, session, input) => {
+    return answer(
+      c,
+      await server.commands.once(
+        session,
+        input.commandId,
+        { act: "memory-rebuild" },
+        "stays",
+        async () => {
+          const rebuild = portOf(server.ports.site?.memoryRebuild);
+          return { items: doneOf(await rebuild()) };
+        },
       ),
     );
   });
@@ -286,6 +359,13 @@ const LAYER_FOLDERS: readonly string[] = [
   "20_semantic",
   "30_procedural",
 ];
+// The name the memory program keeps a note under, for the folder the page reads from the path of the note.
+const LAYER_NAMES: Readonly<Record<string, string>> = {
+  "00_working": "working",
+  "10_episodic": "episodic",
+  "20_semantic": "semantic",
+  "30_procedural": "procedural",
+};
 
 /**
  * A folder that is private, as the memory program names it: `private`, with any marks on its letters and in any case. A note in such a
@@ -334,6 +414,52 @@ function visibleHits(hits: readonly unknown[], project: string): MemoryHit[] {
       ? hit
       : { ...hit, conflicts_with: undefined },
   );
+}
+
+/** A port of a change of the memory. Without it the change answers unavailable, with the reason, and changes nothing. */
+function portOf<T>(port: T | undefined): T {
+  if (port === undefined) throw new ApiError(503, "ERR_UNAVAILABLE", NEEDS.site);
+  return port;
+}
+
+/** What the program answered: the value, or the failure with the program's code. Unavailable is a state, never a success. */
+function doneOf<T>(change: SiteMemoryChange<T>): T {
+  if (change.kind === "done") return change.value;
+  if (change.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", change.reason);
+  const failure = Object.assign(new Error(change.message), { code: change.code });
+  throw apiErrorOf(failure);
+}
+
+/**
+ * The note as the kernel has it now, when it is still the text that the page read (its digest). A note that changed meanwhile is
+ * refused as changed: nothing is decided on a text that the person has not seen.
+ */
+async function sameNoteAs(session: Session, note_id: string, content_sha256: string) {
+  const note = await noteOf(session, note_id);
+  if (note.content_sha256 !== content_sha256)
+    throw new ApiError(409, "ERR_STALE_BASE", "the note changed since you looked at it", "safe");
+  return note;
+}
+
+/** The layer of a note as its folder names it: one of the four. */
+function layerIn(fields: Fields): string {
+  const value = fields.layer;
+  if (typeof value !== "string" || !LAYER_FOLDERS.includes(value))
+    throw badRequest("layer has to be one of the four layers of the memory");
+  return value;
+}
+
+/** The tags of a note: a list of at most twenty words, each with 1 to 64 letters. Absent means none. */
+function tagsIn(fields: Fields): string[] {
+  const value = fields.tags;
+  if (value === undefined) return [];
+  if (
+    !Array.isArray(value) ||
+    value.length > MOST_TAGS ||
+    !value.every((tag) => typeof tag === "string" && tag.trim() !== "" && [...tag].length <= 64)
+  )
+    throw badRequest(`tags has to be a list of at most ${MOST_TAGS} words of 1 to 64 letters`);
+  return value as string[];
 }
 
 /** A note of a project that the session may see. Any other note is not there, as far as the session can tell. */

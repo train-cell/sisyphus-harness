@@ -732,6 +732,35 @@ export const TABLE: readonly Entry[] = [
     answer: "NoteHeader",
     via: ["memory.reject_probation"],
   }),
+  row("POST", "/api/v1/memory/notes/:id/correct", "memory", "local", {
+    scope: "project",
+    inPlan: false,
+    body: ["command_id", "content_sha256", "layer", "title", "body", "tags"],
+    command: true,
+    answer:
+      "Remembered: the corrected note, whether it is new, and why it waits (empty when it does not)",
+    needs: ["site"],
+    via: ["memory.get_note"],
+  }),
+  row("POST", "/api/v1/memory/notes/:id/forget", "memory", "local", {
+    scope: "project",
+    inPlan: false,
+    body: ["command_id", "content_sha256"],
+    command: true,
+    answer:
+      "Forgotten: the note, the copies of the database that may still have it, and the notes made from it",
+    needs: ["site"],
+    via: ["memory.get_note"],
+  }),
+  row("POST", "/api/v1/memory/rebuild", "memory", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id"],
+    command: true,
+    answer: "{ items: MemoryProblem[] }: the files that the index could not take in, and why",
+    needs: ["site"],
+    via: [],
+  }),
 
   // Cron, gateways and voice
   row("GET", "/api/v1/cron", "cron", "session", {

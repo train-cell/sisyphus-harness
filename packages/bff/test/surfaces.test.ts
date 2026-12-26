@@ -74,6 +74,100 @@ describe("memory", () => {
   });
 });
 
+describe("changes of a note", () => {
+  it("without the site port, a correction, a forgetting and a rebuild answer unavailable before they read what they are given", async () => {
+    const server = await lab.serve();
+    const mine = await Browser.signIn(server, demo);
+    const digest = "c".repeat(64);
+    // The route needs the site port, and this lab has none: the answer is the same for a bad body and a good one.
+    const corrected = await mine.change("POST", "/memory/notes/note-unknown-3/correct", {
+      command_id: "note-correct-00",
+      content_sha256: digest,
+      layer: "elsewhere",
+      title: "Title",
+      body: "Body",
+    });
+    expect([corrected.status, codeOf(corrected)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    const forgotten = await mine.change("POST", "/memory/notes/note-unknown-3/forget", {
+      command_id: "note-forget-00",
+      content_sha256: digest,
+    });
+    expect([forgotten.status, codeOf(forgotten)]).toEqual([501, "ERR_UNAVAILABLE"]);
+    // The index is the person's, not a project's: only a session of the whole person may rebuild it.
+    const owner = await Browser.signIn(server);
+    const rebuilt = await owner.change("POST", "/memory/rebuild", {
+      command_id: "note-rebuild-00",
+    });
+    expect([rebuilt.status, codeOf(rebuilt)]).toEqual([501, "ERR_UNAVAILABLE"]);
+  });
+
+  it("with the site port but no memory program, a bad body is refused as bad, a good one answers unavailable, another project gets no success, and nothing changes", async () => {
+    // stands in: the site port of the command line without its memory changes. Only the models, the soul and the search are named,
+    // and none of them is asked by these changes, which answer before they would ask anything.
+    const notAsked = async () => {
+      throw new Error("this test asks no model, no soul and no memory change");
+    };
+    const server = await lab.serve({
+      ports: {
+        ...lab.ports,
+        site: {
+          models: notAsked,
+          changeModels: notAsked,
+          soul: notAsked,
+          writeSoul: notAsked,
+          memorySearch: notAsked,
+          memoryNote: notAsked,
+        },
+      },
+    });
+    const mine = await Browser.signIn(server, demo);
+    const digest = "c".repeat(64);
+    // A layer that is none of the four, and no text: refused before anything is asked.
+    const badLayer = await mine.change("POST", "/memory/notes/note-unknown-3/correct", {
+      command_id: "note-correct-01",
+      content_sha256: digest,
+      layer: "elsewhere",
+      title: "Title",
+      body: "Body",
+    });
+    expect([badLayer.status, codeOf(badLayer)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    const noText = await mine.change("POST", "/memory/notes/note-unknown-3/correct", {
+      command_id: "note-correct-02",
+      content_sha256: digest,
+      layer: "10_episodic",
+      title: "Title",
+      body: "   ",
+    });
+    expect([noText.status, codeOf(noText)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    // Well formed, but this server has no memory program for the change: the answer says so, and nothing is changed.
+    const corrected = await mine.change("POST", "/memory/notes/note-unknown-3/correct", {
+      command_id: "note-correct-03",
+      content_sha256: digest,
+      layer: "10_episodic",
+      title: "Title",
+      body: "Body",
+    });
+    expect([corrected.status, codeOf(corrected)]).toEqual([503, "ERR_UNAVAILABLE"]);
+    const forgotten = await mine.change("POST", "/memory/notes/note-unknown-3/forget", {
+      command_id: "note-forget-01",
+      content_sha256: digest,
+    });
+    expect([forgotten.status, codeOf(forgotten)]).toEqual([503, "ERR_UNAVAILABLE"]);
+    const owner = await Browser.signIn(server);
+    const rebuilt = await owner.change("POST", "/memory/rebuild", {
+      command_id: "note-rebuild-01",
+    });
+    expect([rebuilt.status, codeOf(rebuilt)]).toEqual([503, "ERR_UNAVAILABLE"]);
+    // Another project's session gets no success either.
+    const other = await Browser.signIn(server, elsewhere);
+    const hidden = await other.change("POST", "/memory/notes/note-unknown-3/forget", {
+      command_id: "note-forget-02",
+      content_sha256: digest,
+    });
+    expect(hidden.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
 describe("secrets", () => {
   it("a secret is set and dropped once for one command, and no answer of the server holds its value", async () => {
     const server = await lab.serve();

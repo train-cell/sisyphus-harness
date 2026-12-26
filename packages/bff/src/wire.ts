@@ -10,6 +10,7 @@ import type {
   ProposalPage,
   UnreadableProposal,
 } from "@harness/protocol";
+import type { SiteMemoryProblem, SiteModelView, SiteProviderView } from "./ports.ts";
 
 export const API_VERSION = 1;
 export const DEFAULT_PORT = 7420;
@@ -343,3 +344,43 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   const isWaiting = isLesson(one) && (status === "staged" || status === "evaluating");
   return isWaiting ? "awaiting_approval" : status;
 };
+
+/** What the program says of a note that a person forgot: the note, and where its words may still be. */
+export interface Forgotten {
+  readonly note_id: string;
+  readonly backups: readonly string[];
+  readonly made_from_it: readonly string[];
+  readonly kept_ended: readonly string[];
+}
+
+/** A correction as the server keeps it: the corrected note, whether it is new, and why it waits (empty when it is in force). */
+export interface Remembered {
+  readonly note: Readonly<Record<string, unknown>>;
+  readonly is_new: boolean;
+  readonly waits: string;
+  readonly still_in_force: readonly string[];
+}
+
+/** The index made again: the files it could not take in, each with its path, its code and the reason in English. */
+export interface RebuildAnswer {
+  readonly items: readonly SiteMemoryProblem[];
+}
+
+/** One model of a provider as the page reads it (GET /api/v1/providers). Only whether a price is set, never the price. */
+export type ModelView = SiteModelView;
+
+/** One provider as the page reads it: the key is named and whether it is set, and its value is never given. */
+export interface ProviderView extends Omit<SiteProviderView, "secret"> {
+  readonly key: { readonly name: string; readonly is_set: boolean } | null;
+}
+
+/** The models of the person, the default and the providers (GET /api/v1/providers). The revision is what the next change names. */
+export interface ModelsView {
+  readonly revision: string | null;
+  readonly default: string | null;
+  readonly providers: readonly ProviderView[];
+  readonly routing: unknown;
+  readonly ask_ports: readonly number[];
+}
+
+export type { SiteDoctor, SiteFinding, SiteToolServer, SiteToolServers } from "./ports.ts";
