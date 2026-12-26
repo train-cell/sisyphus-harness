@@ -37,8 +37,8 @@ export interface FakeChannel {
   readonly url: string;
   /** The next sends get these outcomes, in order. A send after the list is `ok`. */
   script(outcomes: readonly SendOutcome[]): void;
-  /** What was `late` arrives now. */
-  arriveLate(): void;
+  /** What was `late` arrives now. Says how many these are: none, while the send is still on its way here. */
+  arriveLate(): number;
   /** Lookups say `unknown` (cannot tell) when true. Otherwise they tell. */
   cannotTell(on: boolean): void;
   /** The next lookup looks, then waits for this work, and then answers what it had seen. */
@@ -209,7 +209,9 @@ export async function startFakeChannel(): Promise<FakeChannel> {
       outcomes.push(...list);
     },
     arriveLate() {
-      arrivals.push(...late.splice(0));
+      const now = late.splice(0);
+      arrivals.push(...now);
+      return now.length;
     },
     holdNextLookup(work) {
       hold = work;

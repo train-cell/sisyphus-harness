@@ -8,7 +8,7 @@ import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { say, type WordKey } from "../../gateways/src/whatsapp/words.ts";
 import { SETTING, settingOf } from "./support/changes.ts";
-import { CORE_ANSWER, OTHER_ID, OwnerPhone } from "./support/owner-phone.ts";
+import { CORE_ANSWER, OTHER_ID, OWNER, OwnerPhone } from "./support/owner-phone.ts";
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
@@ -22,6 +22,20 @@ async function withCard(perMinute?: number) {
   await phone.waits(ONE, SETTING, SMALL);
   await phone.starts(undefined, perMinute);
   return { phone, device, card: await phone.card() };
+}
+
+/** The question names every device that acts for the owner. With one more there is a new question, and the one before is over. */
+async function endsQuestion(phone: OwnerPhone): Promise<void> {
+  const { owner, system } = phone.shop.at;
+  const { invitation } = await owner.call("trust.device_pair", { acts_for_owner: true });
+  await system.call("trust.device_pair", { invitation: invitation?.code ?? "", name: "Tablet" });
+  await system.call("promotion.ask_owner", { candidate_id: ONE });
+}
+
+/** The owner had another number when the cards so far went out. The channel does not run. */
+function hadAnotherNumber(phone: OwnerPhone): void {
+  const book = join(phone.shop.at.home, "gateways", "whatsapp", "cards.json");
+  writeFileSync(book, readFileSync(book, "utf8").replaceAll(OWNER, "15555550103"));
 }
 
 const answersOf = async (phone: OwnerPhone, card: { id: string; code: string | undefined }) => ({
@@ -93,11 +107,7 @@ describe("the card of a change, when a device of the owner answers here", () => 
 
   it("a question that has ended gives a new card with a new code, and the old card says so", async () => {
     const { phone, card } = await withCard();
-    // The question names every device that acts for the owner. With one more there is a new question, and the one before is over.
-    const { owner, system } = phone.shop.at;
-    const { invitation } = await owner.call("trust.device_pair", { acts_for_owner: true });
-    await system.call("trust.device_pair", { invitation: invitation?.code ?? "", name: "Tablet" });
-    await system.call("promotion.ask_owner", { candidate_id: ONE });
+    await endsQuestion(phone);
     const next = await phone.card(2);
     expect(next.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
     expect(next.code).not.toBe(card.code);
@@ -165,7 +175,7 @@ describe("a yes of the owner", () => {
       })
       .toBe(true);
     expect(await phone.status(ONE)).toBe("awaiting_approval");
-    phone.channel.arriveLate();
+    await expect.poll(() => phone.channel.arriveLate(), { timeout: 60_000 }).toBe(1);
     await expect.poll(() => phone.repliesTo(yes).length, { timeout: 60_000 }).toBe(1);
     expect(await phone.asks(`approve ${card.id} ${card.code}`)).toContain("Approved: ");
     expect(await phone.status(ONE)).toBe("approved");
@@ -188,6 +198,24 @@ describe("a yes of the owner", () => {
     phone.clock.advance(5 * 60_000);
     await phone.asks(`diff ${card.id}`);
     expect(await phone.sends(early)).toContain(say("change_lines_first", "en"));
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
+  });
+
+  it("the message that got the lines is no yes to them, also when it is handled again and the clock was set back", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.waits(ONE, SETTING, SMALL);
+    const decisions = await phone.decisions();
+    const [{ short_code: code } = { short_code: "" }] = await phone.questions();
+    const yes = phone.read(phone.message(`approve SIS-1 ${code}`));
+    const keptMs = phone.clock.now().getTime() + 1_000;
+    const handled = () =>
+      decisions.answer(yes, keptMs, { kind: "approve", id: "SIS-1", code }, "en");
+    const lines = await handled();
+    if (typeof lines === "string") throw new Error(lines);
+    expect(lines.text).toContain(say("change_lines_first", "en"));
+    decisions.arrived(`${lines.key}/1`, yes.chat_id);
+    expect(await handled()).toEqual(lines);
     expect(await phone.status(ONE)).toBe("awaiting_approval");
   });
 
@@ -415,6 +443,28 @@ describe("somebody decides at the computer in the moment between the look and th
     expect(await phone.status(ONE)).toBe("awaiting_approval");
   });
 
+  it("the lines of a version that is another one now do not come as the lines of the card", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.changes.tried("cand-before", SETTING, settingOf(0.7, 800));
+    const pointer = join(phone.shop.at.home, "store", "artifacts", SETTING, "current");
+    const before = readFileSync(pointer, "utf8").trim();
+    await phone.waits(ONE, SETTING, SMALL);
+    let isFirst = true;
+    await phone.starts(async () => {
+      if (isFirst)
+        phone.changes.damage(
+          ONE,
+          `UPDATE evolution_candidates SET candidate_sha256 = '${before}' WHERE candidate_id = ?`,
+        );
+      isFirst = false;
+    });
+    const card = await phone.card();
+    expect(await phone.asks(`diff ${card.id}`)).toContain(
+      say("change_changed", "en", { id: card.id }),
+    );
+  });
+
   it("a yes of the phone hears that the question is over", async () => {
     const phone = await OwnerPhone.open();
     await phone.pairs();
@@ -435,6 +485,36 @@ describe("somebody decides at the computer in the moment between the look and th
 });
 
 describe("the book of the cards", () => {
+  it("a card that went to another chat is answered from that chat only", async () => {
+    const { phone, card } = await withCard();
+    await phone.stops();
+    hadAnotherNumber(phone);
+    await phone.starts();
+    const { id, code } = card;
+    for (const words of [
+      `diff ${id}`,
+      `approve ${id} ${code}`,
+      `reject ${id} no`,
+      `rollback ${id}`,
+    ])
+      expect(await phone.asks(words), words).toContain(say("refused_foreign", "en"));
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
+  });
+
+  it("lines that came to another chat are not lines of this one", async () => {
+    const { phone, card } = await withCard();
+    await phone.asks(`diff ${card.id}`);
+    await phone.stops();
+    hadAnotherNumber(phone);
+    await endsQuestion(phone);
+    await phone.starts();
+    const next = await phone.card(2);
+    const yes = `approve ${next.id} ${next.code}`;
+    expect(await phone.asks(yes)).toContain(say("change_lines_first", "en"));
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
+    expect(await phone.asks(yes)).toContain(say("change_approved", "en", { id: next.id }));
+  });
+
   it("a card of the program before this one has no code of the kernel, so it says what to type at the computer", async () => {
     const phone = await OwnerPhone.open();
     await phone.waits(ONE, SETTING, SMALL);

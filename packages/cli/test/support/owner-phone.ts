@@ -7,10 +7,12 @@ import { SimClock } from "@harness/cron";
 import type { ContractTypes } from "@harness/protocol";
 import { expect, onTestFinished } from "vitest";
 import { messageKey } from "../../../gateways/src/core/inbound.ts";
-import { parseInbound } from "../../../gateways/src/core/types.ts";
+import { type InboundMessage, parseInbound } from "../../../gateways/src/core/types.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../../gateways/src/whatsapp/channel.ts";
+import { Decisions } from "../../../gateways/src/whatsapp/decisions.ts";
 import { allowApprovals } from "../../../gateways/src/whatsapp/device.ts";
 import { canonicalId } from "../../../gateways/src/whatsapp/identity.ts";
+import { TRAITS } from "../../../gateways/src/whatsapp/outgoing.ts";
 import { type FakeChannel, startFakeChannel } from "../../../gateways/test/support/fake-channel.ts";
 import { playedTransport } from "../../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
@@ -161,11 +163,30 @@ export class OwnerPhone {
     };
   }
 
+  /** A message as the channel reads it. */
+  read(message: Record<string, unknown>): InboundMessage {
+    const read = parseInbound(message);
+    return { ...read, chat_id: canonicalId(read.chat_id) ?? read.chat_id };
+  }
+
+  /**
+   * The part of the channel that decides, without the rest of it, for a test that gives it one message twice: so it is after a stop that came
+   * when the reply was out and the message was not closed yet.
+   */
+  async decisions(): Promise<Decisions> {
+    const { home: appHome, system: kernel } = this.shop.at;
+    const decisions = new Decisions({
+      ...{ kernel, appHome, clock: this.clock, traits: TRAITS, zone: "Europe/Athens" },
+      ...{ channel: "whatsapp", ownerChat: OWNER, review: reviewPort(kernel, appHome) },
+      note: ({ what, code }) => this.noted.push(`${what} ${code}`),
+    });
+    await decisions.sendCards();
+    return decisions;
+  }
+
   /** Every reply to this message that has come to its chat, in order. The key of a reply has the name of its message in it. */
   repliesTo(message: Record<string, unknown>): string[] {
-    const read = parseInbound(message);
-    const chat_id = canonicalId(read.chat_id) ?? read.chat_id;
-    const name = messageKey({ ...read, chat_id });
+    const name = messageKey(this.read(message));
     return this.channel
       .arrived()
       .filter(({ key }) => key.includes(name))
@@ -183,7 +204,7 @@ export class OwnerPhone {
     this.channel.push(two);
     await expect.poll(() => this.noted, WAIT).toContain("limit_reached ERR_REPLY_LIMIT");
     this.clock.advance(1_000);
-    this.channel.arriveLate();
+    await expect.poll(() => this.channel.arriveLate(), WAIT).toBe(1);
     // The channel has it when no reply waits any more.
     const wish = { target: "gateway/whatsapp", limit: 50 };
     const rows = () => this.shop.at.system.call("ledger.outbox_pending", wish);

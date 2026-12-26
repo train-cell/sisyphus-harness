@@ -181,7 +181,7 @@ describe("a yes to a rollback", () => {
       })
       .toBe(true);
     expect(await phone.status(ONE)).toBe("promoted");
-    phone.channel.arriveLate();
+    await expect.poll(() => phone.channel.arriveLate(), { timeout: 60_000 }).toBe(1);
     await expect.poll(() => phone.repliesTo(yes).length, { timeout: 60_000 }).toBe(1);
     expect(await phone.asks("yes")).toContain(say("undo_done", "en", shortOf(ONE)));
   });
@@ -203,6 +203,43 @@ describe("a yes to a rollback", () => {
     expect(await phone.status(ONE)).toBe("promoted");
     expect(await phone.asks("yes")).toContain(say("undo_done", "en", shortOf(ONE)));
     expect(await phone.status(TWO)).toBe("awaiting_approval");
+  });
+
+  it("a yes behind a rollback that found nothing is no yes to the question before", async () => {
+    const { phone } = await inUse();
+    await phone.asks(`rollback ${ONE}`);
+    phone.channel.script(["late"]);
+    const [other, yes] = [phone.message("rollback nothing-like-it"), phone.message("yes")];
+    phone.channel.push(other);
+    phone.channel.push(yes);
+    await expect.poll(() => phone.channel.arriveLate(), { timeout: 60_000 }).toBe(1);
+    await expect.poll(() => phone.repliesTo(yes), { timeout: 60_000 }).toHaveLength(1);
+    expect(phone.repliesTo(yes)[0]).not.toContain(say("undo_done", "en", shortOf(ONE)));
+    expect(await phone.status(ONE)).toBe("promoted");
+  });
+
+  it("the yes that got the question once more is no yes to it, also when it is handled again", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.changes.tried(ONE, SETTING, settingOf(0.6, 900));
+    const decisions = await phone.decisions();
+    const asked = phone.read(phone.message(`rollback ${ONE}`));
+    await decisions.rollback(asked, ONE, "en");
+    // The question has not come yet, so the yes gets it again.
+    const yes = phone.read(phone.message("yes"));
+    const keptMs = phone.clock.now().getTime();
+    const handled = () => decisions.answerWord(yes, keptMs, "yes", "en");
+    const again = await handled();
+    if (again === undefined || typeof again === "string") throw new Error(again);
+    expect(again.text).toContain(say("undo_again", "en"));
+    phone.clock.advance(1_000);
+    decisions.arrived(`${again.key}/1`, yes.chat_id);
+    expect(await handled()).toEqual(again);
+    expect(await phone.status(ONE)).toBe("promoted");
+    const next = phone.read(phone.message("yes"));
+    expect(await decisions.answerWord(next, keptMs + 2_000, "yes", "en")).toContain(
+      say("undo_done", "en", shortOf(ONE)),
+    );
   });
 
   it("a yes to a reminder takes no change back, and a yes to a rollback keeps no reminder", async () => {
