@@ -3,7 +3,7 @@
  * owner. The kernel decides a yes only from such a device, so the layer answers over the connection of that device, and only for that. Each
  * case here runs against a real kernel: the device is paired through the kernel's own invitation, and the yes is the kernel's decision.
  */
-import { chmodSync, existsSync, writeFileSync } from "node:fs";
+import { chmodSync, existsSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
 import { BRAND } from "@harness/protocol";
@@ -203,6 +203,32 @@ describe("the owner's yes through the paired device", () => {
       say("answer_at_computer", "en", { command: `${BRAND.command} approve ${card.short_code}` }),
     );
     expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it.each(["", '{"device_id":"dev', "null", "[]"])(
+    "a damaged file of the device (%j) is not used: the owner is told to answer at the computer",
+    async (left) => {
+      await allowApprovals(home.owner, home.system, home.home);
+      writeFileSync(deviceFileOf(home.home), left);
+      const card = await makeCard(home);
+      await cardOut(card);
+      channel.push(from(OWNER_ID, `approve SIS-1 ${card.short_code}`));
+      await waitForText(
+        say("answer_at_computer", "en", { command: `${BRAND.command} approve ${card.short_code}` }),
+      );
+      expect(await waitingIds()).toContain(card.approval_id);
+    },
+  );
+
+  it.each([
+    ["damaged", () => writeFileSync(deviceFileOf(home.home), "")],
+    ["gone", () => rmSync(deviceFileOf(home.home))],
+  ])("the owner takes the device back also when its file is %s", async (_, breakIt) => {
+    await allowApprovals(home.owner, home.system, home.home);
+    breakIt();
+    await denyApprovals(home.owner, home.home);
+    expect((await home.system.call("trust.device_list", {})).devices).toEqual([]);
+    expect(existsSync(deviceFileOf(home.home))).toBe(false);
   });
 
   it("an answer that is given twice is taken once: the second is refused as closed", async () => {

@@ -4,10 +4,11 @@
  * the folder of the plugin, mode 0600. The channel opens a connection of the device only to pass an answer on, and it never uses a connection
  * of the owner.
  */
-import { existsSync, readFileSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { KernelClient, KernelError, Token } from "@harness/protocol";
 import { GatewayError } from "../core/errors.ts";
+import { isObject } from "./kept.ts";
 import { OwnerFileError, readOwnerOnly } from "./owner-only.ts";
 import { ensurePluginFolder, inside } from "./paths.ts";
 
@@ -50,23 +51,14 @@ export async function allowApprovals(
 }
 
 /**
- * The owner takes the mark back and removes the device. The next connection with its token is refused, and the file is removed. A device
- * that the kernel does not know any more is not an error here: the file is removed all the same.
+ * The owner removes the device. The next connection with its token is refused, and the file is removed. The kernel knows the device by its name, so
+ * it ends also when its file is damaged or gone.
  */
 export async function denyApprovals(owner: KernelClient, appHome: string): Promise<void> {
-  const file = deviceFileOf(appHome);
-  if (!existsSync(file)) return;
-  // Only the id is read here, and not checked against the rights: the owner can take a device back whatever its file looks like.
-  const { device_id } = JSON.parse(readFileSync(file, "utf8")) as Partial<StoredDevice>;
-  if (typeof device_id === "string") {
-    try {
-      await owner.call("trust.device_revoke", { device_id });
-    } catch (error) {
-      // intentionally ignored: the device is gone from the kernel already, and only the file is left to remove.
-      if (!(error instanceof KernelError) || error.code !== "ERR_NOT_FOUND") throw error;
-    }
-  }
-  rmSync(file, { force: true });
+  const { devices } = await owner.call("trust.device_list", {});
+  for (const { device_id, name } of devices)
+    if (name === DEVICE_NAME) await owner.call("trust.device_revoke", { device_id });
+  rmSync(deviceFileOf(appHome), { force: true });
 }
 
 /** Whether a card can be answered here: a device file with the right rights is there. Its device is not asked. */
@@ -156,10 +148,23 @@ function readStored(appHome: string): StoredDevice {
     throw error;
   }
   if (text === null) throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "no device is paired");
-  const parsed = JSON.parse(text) as Partial<StoredDevice>;
-  if (typeof parsed.device_id !== "string" || typeof parsed.token !== "string")
+  const stored = storedIn(text);
+  if (stored === null)
     throw new GatewayError("ERR_DEVICE_UNAVAILABLE", "the file of the device is not readable");
-  return { device_id: parsed.device_id, token: parsed.token };
+  return stored;
+}
+
+function storedIn(text: string): StoredDevice | null {
+  let value: unknown;
+  try {
+    value = JSON.parse(text);
+  } catch {
+    // intentionally ignored: a damaged file holds no device, and the caller says so.
+    return null;
+  }
+  if (!isObject(value)) return null;
+  const { device_id, token } = value;
+  return typeof device_id === "string" && typeof token === "string" ? { device_id, token } : null;
 }
 
 function writeStored(appHome: string, stored: StoredDevice): void {
