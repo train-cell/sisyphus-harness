@@ -35,6 +35,7 @@ export {
   type RunRecord,
   type Target,
 } from "./interaction/rewind.ts";
+export { isRewindRun, rewindContract } from "./interaction/rewind-run.ts";
 export { ShortenWishes } from "./interaction/shorten.ts";
 export {
   keptOf,
