@@ -494,7 +494,7 @@ describe("the socket over the library, with a stand-in that has the library's na
     await socket.close();
   });
 
-  describe("the owner's chat under a `@lid` address, with the phone number beside it", () => {
+  describe("the owner's chat under a @lid address, with the phone number beside it", () => {
     const LID = "200000000000001@lid";
     const PHONE = "15555550100@s.whatsapp.net";
     /** One message of the owner in each form that names both addresses, by every name that the library has had for the second one. */
@@ -559,7 +559,7 @@ describe("the socket over the library, with a stand-in that has the library's na
       expect(told).toEqual([]);
     });
 
-    it("without an alias nobody has said that they are one person: a `@lid` chat gets no rights of the number beside it, and each one is told without a number", async () => {
+    it("without an alias nobody has said that they are one person: a @lid chat gets no rights of the number beside it, and each one is told without a number", async () => {
       const { handed, told, told_after } = await taken(new Map());
       // Who wrote is the address of the chat. The number beside it gives a `@lid` no rights, and an address that the owner knows loses none.
       expect(handed.map(({ sender_id, chat_id }) => [sender_id, chat_id])).toEqual([

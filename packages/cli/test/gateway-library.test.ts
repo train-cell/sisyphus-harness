@@ -104,7 +104,7 @@ describe("the library mode of the gateway, through the stand-in and the server",
     expect(await gateway.stop()).toBe(0);
   });
 
-  it("an owner whose phone writes under a `@lid` address learns from the log why no answer comes, and gets answers with the alias", async () => {
+  it("an owner whose phone writes under a @lid address learns from the log why no answer comes, and gets answers with the alias", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
     await setWhatsApp(shop.at.owner, true);

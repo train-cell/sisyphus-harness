@@ -386,6 +386,21 @@ describe("alerts", () => {
     expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
   });
 
+  it("what the night has held for another person's number goes in the morning, and does not wait for a briefing that is the owner's own", async () => {
+    subscribeAlerts(home.home, "15555550101", UNTIL);
+    MorningBook.open(home.home).setBriefing({ job_id: "job-b", time: "08:00" });
+    clock.set(NIGHT_TIME);
+    await cronWrites(true);
+    // 07:00 in Athens, an hour before the briefing is due.
+    clock.set("2026-12-26T05:00:01Z");
+    expect(await passAlerts({ ...options(), zone: "Europe/Athens" })).toEqual({
+      sent: 1,
+      dropped: 0,
+    });
+    const [reply] = await repliesOf();
+    expect(reply?.parts.join()).toContain("χάπια");
+  });
+
   it("a number that the owner has taken out of the file gets nothing more, also when its days are not over", async () => {
     subscribeAlerts(home.home, "15555550101", UNTIL);
     await cronWrites();

@@ -140,6 +140,7 @@ The core is built and tested with a played channel (`APP_GATEWAY_MODE=mock`). Th
 
 - **Jobs do not start by themselves yet.** A webhook makes a job due, but no command of the program runs the scheduler of the calendar so far.
 - **WhatsApp** has not been tried with the real library or a real phone.
+- **The commands of WhatsApp** (`approve`, `/status` and the others) wait in one line for all chats, and the limit of replies in a minute is one for the channel. Somebody else whom the owner allows could hold up the owner's commands with many of their own. Today the program lets only the owner in.
 - The answers of the API come from the run, so they need longer than those of a bare model, and `temperature` and the like have no effect.
 
 ## Where the code is

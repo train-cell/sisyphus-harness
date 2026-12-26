@@ -103,7 +103,7 @@ async function handled(): Promise<void> {
 }
 
 describe("somebody else says yes", () => {
-  it("a `@lid` with the very digits of the owner's number is another person, and so is a stranger who writes in the owner's chat", async () => {
+  it("a @lid with the very digits of the owner's number is another person, and so is a stranger who writes in the owner's chat", async () => {
     await start();
     const card = await makeCard(home);
     await hears(card.short_code);
