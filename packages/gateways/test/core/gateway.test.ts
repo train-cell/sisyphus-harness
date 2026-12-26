@@ -39,6 +39,14 @@ describe("Gateway", () => {
     expect(await replies()).toHaveLength(1);
   });
 
+  it("the echo rule alone: a text with the reply marker is an echo under a new ID, and nothing is kept for it", async () => {
+    // Only the core's rule is in this path: the socket's own mapping (`mapRaw`) is not, so this fails when the rule is broken.
+    const gateway = gatewayOn(home.system);
+    const echo = inbound({ message_id: "WA-echo-new", text: `${REPLY_PREFIX}Τα tests πέρασαν` });
+    expect(await gateway.receive(echo)).toEqual({ kind: "echo" });
+    expect(await unanswered()).toEqual([]);
+  });
+
   it("a copy of a message is handled once, also when the copy has another time and comes after the answer", async () => {
     const gateway = gatewayOn(home.system);
     await gateway.receive(inbound());
