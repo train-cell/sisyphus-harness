@@ -10,6 +10,7 @@ import { type FormEvent, useEffect, useState } from "react";
 import { useList } from "../../api/read.ts";
 import { endOfState } from "../../run/proof.ts";
 import { linkTo, rename, useHash } from "../../ui/address.ts";
+import { markedOf } from "./marks.ts";
 import { Choice, TextField } from "../../ui/fields.tsx";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -112,6 +113,7 @@ export default function History() {
 
       {isSearch ? (
         <Part title={words.listOfWords}>
+          <p className="mb-3 text-sm text-secondary">{words.searched}</p>
           <Loaded found={hits}>
             {(data) => {
               // Nothing is found, or what is found is shown with its words.
@@ -130,7 +132,17 @@ export default function History() {
                         <p className="text-sm text-secondary">
                           {hit.project_id} · {words.turn(hit.turn_index)}
                         </p>
-                        <p className="mt-1">{oneLine(hit.passage, 400)}</p>
+                        <p className="mt-1">
+                          {markedOf(oneLine(hit.passage, 400), filters.words).map((piece, index) =>
+                            piece.found ? (
+                              <mark key={index} className="rounded-sm bg-amber/30 text-[inherit]">
+                                {piece.text}
+                              </mark>
+                            ) : (
+                              <span key={index}>{piece.text}</span>
+                            ),
+                          )}
+                        </p>
                       </li>
                     ))}
                   </ol>

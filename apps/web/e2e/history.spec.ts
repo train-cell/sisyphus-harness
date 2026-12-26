@@ -125,3 +125,12 @@ test("an example day in a hint stays on one line at 768 px", async ({ browser })
   expect(boxes).toEqual(boxes.map(() => 1));
   await context.close();
 });
+
+test("a hit marks the word that was found, and the page says what is searched", async ({ page }) => {
+  await signIn(page, historyUrl(), await web.anotherCode());
+  await wordsField(page).fill("γεια");
+  await showButton(page).click();
+  const main = page.getByRole("main");
+  await expect(main.getByText(/What is searched: the words said in the conversations|Τι ψάχνουμε: τα λόγια/)).toBeVisible();
+  await expect(main.locator("mark").first()).toHaveText("Γεια");
+});

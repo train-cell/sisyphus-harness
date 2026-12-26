@@ -22,6 +22,8 @@ export const useHistoryWords = wordsOf(
     clear: "Clear the filters",
     list: "Runs found",
     listOfWords: "Places where the words were found",
+    searched:
+      "What is searched: the words said in the conversations, as they were written down. The output of the runs is not searched.",
     none: "No run matches these filters",
     noneAbout: "Change a filter, or clear them all and look at every run.",
     noWords: "No conversation has these words in the project you chose.",
@@ -54,6 +56,8 @@ export const useHistoryWords = wordsOf(
     clear: "Καθάρισε τα φίλτρα",
     list: "Εκτελέσεις που βρέθηκαν",
     listOfWords: "Σημεία όπου βρέθηκαν οι λέξεις",
+    searched:
+      "Τι ψάχνουμε: τα λόγια που ειπώθηκαν στις συνομιλίες, όπως γράφτηκαν. Η έξοδος των εκτελέσεων δεν ψάχνεται.",
     none: "Καμία εκτέλεση δεν ταιριάζει σε αυτά τα φίλτρα",
     noneAbout: "Άλλαξε ένα φίλτρο, ή καθάρισέ τα όλα και δες κάθε εκτέλεση.",
     noWords: "Καμία συνομιλία δεν έχει αυτές τις λέξεις στο έργο που διάλεξες.",

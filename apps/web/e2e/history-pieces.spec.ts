@@ -3,6 +3,7 @@
  * kernel: these fixtures have the shape of what it keeps, and each test says what the page must do with it.
  */
 import { expect, test } from "@playwright/test";
+import { markedOf } from "../src/studio/history/marks.ts";
 import {
   compactionOf,
   differenceOf,
@@ -158,5 +159,22 @@ test.describe("compaction and hooks", () => {
       ["h1", "PreToolUse", "ok", 12],
       ["h2", "PostToolUse", "timeout", 5000],
     ]);
+  });
+});
+
+test.describe("the words that were found", () => {
+  test("marks every place of the words, without accents and in any case, and keeps the text as it was said", () => {
+    expect(markedOf("Γειά σου, γεια και ΓΕΙΑ.", "γεια")).toEqual([
+      { text: "Γειά", found: true },
+      { text: " σου, ", found: false },
+      { text: "γεια", found: true },
+      { text: " και ", found: false },
+      { text: "ΓΕΙΑ", found: true },
+      { text: ".", found: false },
+    ]);
+  });
+
+  test("a word that is not in the text is marked nowhere", () => {
+    expect(markedOf("Γεια.", "καλημέρα")).toEqual([{ text: "Γεια.", found: false }]);
   });
 });
