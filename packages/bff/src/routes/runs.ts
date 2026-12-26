@@ -3,10 +3,12 @@ import { contractSchemas } from "@harness/protocol";
 import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
+import type { Talk } from "../ports.ts";
 import { limitIn, newestOf, oneOf, optional, queryText, USUAL_LISTED, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { followClean } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
+import { NEEDS } from "../table.ts";
 import { RUN_MODES, type RunList, type RunMode, type RunView } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
 import {
@@ -24,6 +26,8 @@ const LONGEST_REASON = 500;
 
 export function runRoutes(app: App, server: Server): void {
   const { ports, commands } = server;
+  /** The ID of a project comes from its folder, so as long as the server lives it has the same name. */
+  const names = new Map<string, string>();
 
   route(app, server, "GET", "/api/v1/runs", async (c, session) => {
     const asked = {
@@ -45,7 +49,20 @@ export function runRoutes(app: App, server: Server): void {
         return runs;
       },
     );
-    const list: RunList = { runs: shown, has_more };
+    for (const { project_id: id, run_id } of shown) {
+      if (names.has(id)) continue;
+      const { contract } = await read(session.kernel, (kernel) =>
+        kernel.call("run.get", { run_id }),
+      );
+      names.set(id, contract.project.display_name);
+    }
+    const list: RunList = {
+      runs: shown,
+      has_more,
+      projects: Object.fromEntries(
+        shown.map(({ project_id: id }) => [id, names.get(id) ?? id] as const),
+      ),
+    };
     return answer(c, list);
   });
 
@@ -136,6 +153,37 @@ export function runRoutes(app: App, server: Server): void {
     );
     return answer(c, record, 200, input.expected);
   });
+
+  // Words can arrive in the moment in which a run ends: after its last look at them, and before its end is written down.
+  route(app, server, "GET", "/api/v1/runs/:id/unread", async (c, session) => {
+    const { run_id, session_id, receipt } = await runFor(session, idIn(c));
+    // A run that works still reads them.
+    const items = receipt === undefined ? [] : await talkOf(server).unread({ session_id, run_id });
+    // Words with a hidden secret in them are not the words of the person any more, so no run may begin with them.
+    return answer(c, { items }, 200, null, { tells: true });
+  });
+
+  route(app, server, "POST", "/api/v1/runs/:id/unread/forget", async (c, session, input) => {
+    const { run_id, session_id, receipt } = await runFor(session, idIn(c));
+    const message_id = textIn(input.fields, "message_id", 200);
+    if (receipt === undefined)
+      throw new ApiError(409, "ERR_CONFLICT", "the run works still, and it will read these words");
+    const wish = { session_id, run_id, message_id };
+    const forgotten = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "forget", ...wish },
+      "asks",
+      async () => ({ forgotten: await talkOf(server).forget(wish) }),
+    );
+    return answer(c, forgotten);
+  });
+}
+
+/** The way to speak to a session, when the command that has started this server gives one. */
+export function talkOf({ ports }: Server): Talk {
+  if (ports.talk === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.talk);
+  return ports.talk;
 }
 
 export const idIn = (c: Request): string => c.req.param("id") ?? "";

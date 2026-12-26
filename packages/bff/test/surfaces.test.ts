@@ -3,6 +3,7 @@
  * written and dropped once for one command, and no answer of the server ever holds its value.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { HardwareStatus } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
 
@@ -132,9 +133,14 @@ describe("organs, hardware, tokenizer and traces", () => {
   it("the hardware is read from the kernel, with its limits", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server);
-    const status = await browser.read<{ is_damaged: boolean; limits: unknown }>("/hardware/status");
+    const status = await browser.read<HardwareStatus>("/hardware/status");
     expect(typeof status.is_damaged).toBe("boolean");
-    expect(status.limits).toBeDefined();
+    expect(status.limits.runs).toBeGreaterThanOrEqual(1);
+    // And how the computer is at this moment, with what background work waits for.
+    const { machine } = await lab.at.system.call("kernel.resource_status", {});
+    expect(status.machine.memory_total_bytes).toBe(machine.memory_total_bytes);
+    expect(Array.isArray(status.machine.background_waits_for)).toBe(true);
+    expect(status.free_bytes).toBeGreaterThan(0);
   });
 
   it("the tokenizer profiles and the spans of a trace are read from the kernel, and an unknown trace has none", async () => {

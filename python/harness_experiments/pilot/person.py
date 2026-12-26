@@ -101,10 +101,12 @@ class Person:
             raise ExperimentError("ERR_PILOT_ENGINE", f"{name} ended: {why}")
         return json.loads(done.stdout)
 
-    def works(self, number: int, work: Work, model: Mapping[str, Any], told: str) -> Talk:
+    def works(
+        self, number: int, work: Work, model: Mapping[str, Any], told: str, first: str = ""
+    ) -> Talk:
         """One conversation: a number that stands in a file has to be written into another one. A
         person asks for each department once. `told` says how the model does it when the harness
-        has told it what it heeds."""
+        has told it what it heeds, and `first` is what the person says before the question."""
         name = f"{number:03}"
         days = 10 + number % 50
         for shop, more in ((SHOP, 0), (OLD_SHOP, 100)):
@@ -123,8 +125,8 @@ class Person:
         given = {
             "home": str(self.home),
             "project": str(self.project),
-            "goal": f"Πόσες ημέρες κρατάμε το καλάθι στο τμήμα {name}; Το λέει το αρχείο του "
-            f"τμήματος. Γράψε μόνο τον αριθμό στο `answers/{name}.txt`.",
+            "goal": f"{first}Πόσες ημέρες κρατάμε το καλάθι στο τμήμα {name}; Το λέει το αρχείο "
+            f"του τμήματος. Γράψε μόνο τον αριθμό στο `answers/{name}.txt`.",
             "options": [
                 *("--mode", "accept-edits"),
                 *("--check", f"grep -qx {days} answers/{name}.txt"),

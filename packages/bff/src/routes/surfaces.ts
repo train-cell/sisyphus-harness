@@ -11,6 +11,7 @@ import { idOf, read } from "../kernel.ts";
 import { limitIn, oneOf, pageOf, queryText } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { NEEDS } from "../table.ts";
+import type { HardwareStatus } from "../wire.ts";
 import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
@@ -223,9 +224,13 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
-  route(app, server, "GET", "/api/v1/hardware/status", async (c, session) =>
-    answer(c, await read(session.kernel, (kernel) => kernel.call("ability.hardware", {}))),
-  );
+  route(app, server, "GET", "/api/v1/hardware/status", async (c, session) => {
+    // What was measured once, and how the computer is at this moment.
+    const [measured, { machine, free_bytes }] = await read(session.kernel, (kernel) =>
+      Promise.all([kernel.call("ability.hardware", {}), kernel.call("kernel.resource_status", {})]),
+    );
+    return answer(c, { ...measured, machine, free_bytes } satisfies HardwareStatus);
+  });
 
   route(app, server, "GET", "/api/v1/hooks", async (c) => {
     const site = server.ports.site;

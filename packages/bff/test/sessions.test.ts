@@ -256,7 +256,14 @@ describe("the answers", () => {
 
   it("have the page at every address of the Studio, and at no other", async () => {
     const server = await serve();
-    for (const path of ["/", "/runs/run-1", "/review", "/learn/memory", "/settings/models/local"])
+    for (const path of [
+      "/",
+      "/runs/run-1",
+      "/review",
+      "/learn/memory",
+      "/settings/models/local",
+      "/organs/weather",
+    ])
       expect([path, (await send(server, "GET", path)).text]).toEqual([
         path,
         expect.stringContaining("<title>page"),

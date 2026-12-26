@@ -13,19 +13,22 @@ import shutil
 import sys
 import time
 from collections.abc import Callable, Iterator
-from contextlib import contextmanager, suppress
+from contextlib import contextmanager
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.journal import write_atomically
 from harness_eval.gate.tasks import OPEN_SUITES
+from harness_evolve.propose.runs import GONE
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import kernel_binary, serving
 from harness_experiments.pilot import news
 from harness_experiments.pilot.person import Json, Person, Talk, Work, node
 from harness_experiments.pilot.stories import E6, Stories, Story
+from harness_experiments.pilot.summary import UNASKED
 
 WEAKNESS: Final = "wrong_project"
 # Before anything goes wrong the person has worked a while.
@@ -41,6 +44,7 @@ SEED: Final = "exam-seed"
 # again later then, and so does the pilot.
 RESTS: Final = "rests"
 REST_S: Final = 30
+WAITS: Final = "awaiting_approval"
 
 
 @dataclass(frozen=True)
@@ -95,8 +99,10 @@ class Learning:
             found = self._finds(person)
             [case] = [one for one in found["cases"]["cases"] if one["cause"] == WEAKNESS]
             heard = self._steps.once("news", lambda: self._hears(person))
-            asked = ("--case", case["case_id"], "--idea", heard["cards"][0])
-            made = self._steps.once("proposed", lambda: self._proposes(person, asked))
+            card = heard["cards"][0]
+            made = self._steps.once(
+                "proposed", lambda: self._proposes(person, case["case_id"], card)
+            )
             name = made["candidate_id"]
             if self._bench.is_quick and not self._steps.has("word"):
                 return self._ends(person, name)
@@ -105,9 +111,10 @@ class Learning:
         if is_accepted and after is None:
             self._steps.once("kept-home", self._keeps_home)
         with self._served() as person:
-            if is_accepted:
-                self._comes_into_use(person, name)
-            end: Json = self._steps.once("end", lambda: self._ends(person, name))
+            before = self._comes_into_use(person, name) if is_accepted else None
+            end: Json = self._steps.once(
+                "end", lambda: {**self._ends(person, name), UNASKED: before}
+            )
         return end
 
     @contextmanager
@@ -129,7 +136,9 @@ class Learning:
         kept = first / "accepted"
         if not kept.is_dir():
             raise ExperimentError("ERR_PILOT_STORY", f"{first.name} has no word of the gate yet")
-        shutil.copytree(kept / "home", self._folder / "home", symlinks=True, dirs_exist_ok=True)
+        # A stop in the middle of an earlier copy leaves a half one, with files that say no.
+        remove_tree(self._folder / "home")
+        shutil.copytree(kept / "home", self._folder / "home", symlinks=True)
         for step in (kept / "steps").iterdir():
             shutil.copy2(step, self._folder / "steps")
         return first.name
@@ -138,23 +147,25 @@ class Learning:
         """A copy for the story that goes on from here. No kernel serves the home meanwhile."""
         kept = self._folder / "accepted"
         beside = self._folder / "accepted.new"
-        shutil.rmtree(beside, ignore_errors=True)
+        remove_tree(beside)
         shutil.copytree(self._folder / "home", beside / "home", symlinks=True, ignore=at_work)
         shutil.copytree(self._folder / "steps", beside / "steps")
-        with suppress(FileNotFoundError):
-            shutil.rmtree(kept)
+        remove_tree(kept)
         beside.rename(kept)
         return kept.name
 
     # ---------- the steps ----------
 
     def _begins(self, person: Person) -> Json:
+        """The person switches it on. A home is fresh only once, so what it was like stands in a
+        step before this one."""
+        self._steps.once("fresh", lambda: self._is_fresh(person))
+        return person.says("evolve", "on")
+
+    def _is_fresh(self, person: Person) -> Json:
         """A fresh home changes nothing, and says why."""
         person.begins()
-        before = person.engine("observe")
-        fresh = person.says("evolve")
-        now = person.says("evolve", "on")
-        return {"observed": before, "fresh": fresh, "on": now}
+        return {"observed": person.engine("observe"), "said": person.says("evolve")}
 
     def _finds(self, person: Person) -> Json:
         for number, work in enumerate(BEFORE, start=1):
@@ -178,7 +189,10 @@ class Learning:
         same = person.engine("cases") == before
         return {"cards": cards, "observed": observed, "same_cases": same}
 
-    def _proposes(self, person: Person, asked: tuple[str, ...]) -> Json:
+    def _proposes(self, person: Person, case_id: str, card: str) -> Json:
+        if (before := _open_change(person, case_id)) is not None:
+            return before
+        asked = ("--case", case_id, "--idea", card)
         nothing = self._folder / "nothing-learned"
         nothing.mkdir(exist_ok=True)
         arm = self._arm(person, str(nothing))
@@ -201,10 +215,12 @@ class Learning:
             "prove", *words, "--critic", str(critic), env={"PILOT_EXAM_SEED": seed}
         )
 
-    def _comes_into_use(self, person: Person, name: str) -> None:
+    def _comes_into_use(self, person: Person, name: str) -> str:
+        """How the change stood when the last conversation was over. After that somebody asks the
+        engine, and it takes a bad change back as well: what goes back by itself shows here."""
         asked = self._steps.once("asked", lambda: person.engine("rollout"))
-        if _status(asked, name) == "awaiting_approval":
-            self._steps.once("yes", lambda: person.says("evolve", "approve", name, "--yes"))
+        if _status(asked, name) == WAITS:
+            self._steps.once("yes", lambda: self._says_yes(person, name))
         number = len(BEFORE)
         self._steps.once("shadow", lambda: person.engine("rollout"))
         for _ in range(WATCHED):
@@ -215,14 +231,24 @@ class Learning:
         while new < TRIED and number < MOST_TALKS and self._is_tried(person, name, number):
             number += 1
             new += self._talk(person, number, "usual" if number % EVERY_WEAK else "weak").is_told
+        before: str = self._steps.once(UNASKED, lambda: _stands(person, name))
         self._steps.once("last", lambda: person.engine("rollout"))
+        return before
+
+    def _says_yes(self, person: Person, name: str) -> Json:
+        # A yes that was given just before a stop holds, and nobody is asked twice.
+        status = _stands(person, name)
+        return (
+            person.says("evolve", "approve", name, "--yes")
+            if status == WAITS
+            else {"status": status}
+        )
 
     def _is_tried(self, person: Person, name: str, number: int) -> bool:
         """The kernel looks at the canary when a conversation begins, and can end it then."""
         if (self._folder / "steps" / f"{_talk(number + 1)}.json").is_file():
             return True
-        story = person.system.call("promotion.rollout", {"candidate_id": name})
-        return bool(story["status"] == "canary")
+        return _stands(person, name) == "canary"
 
     def _ends(self, person: Person, name: str) -> Json:
         return {
@@ -271,6 +297,21 @@ class Learning:
         place = self._folder / ("arm-now.json" if part != "{part}" else "arm.json")
         write_atomically(place, json.dumps(arm))
         return place
+
+
+def _open_change(person: Person, case_id: str) -> Json | None:
+    """The change of this case that waits for its trial. There is one before the step is written
+    down only when a stop came between the two, and the engine makes no second one then."""
+    wish: Json = {"cluster_id": case_id, "limit": 100}
+    for one in person.system.call("promotion.candidates", wish)["items"]:
+        if one["candidate"]["status"] not in GONE:
+            return {"proposed": True, "candidate_id": one["candidate"]["candidate_id"], "kept": one}
+    return None
+
+
+def _stands(person: Person, name: str) -> str:
+    """How far the change is. To ask for this moves nothing."""
+    return str(person.system.call("promotion.rollout", {"candidate_id": name})["status"])
 
 
 def _talk(number: int) -> str:

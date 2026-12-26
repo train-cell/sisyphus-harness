@@ -139,7 +139,7 @@ describe("without the kernel", () => {
 
   it("a page hears so, also when it signs in, and how the server is can be asked all the same", async () => {
     const { openSystem: _none, ...ports } = lab.ports;
-    const project = { id: "demo", name: "ένα έργο", branch: "main" };
+    const project = { id: "demo", name: "ένα έργο", branch: async () => "main" };
     const begin = lab.begin;
     const server = await lab.serve({ ports: { ...ports, project, begin } });
     const refused = await Browser.signIn(server).catch((error: Error) => error.message);

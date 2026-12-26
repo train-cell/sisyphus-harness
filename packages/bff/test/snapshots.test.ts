@@ -50,7 +50,7 @@ describe("a turn of a session", () => {
   it("is read as the runtime saved it, and a fork from it is a new session once for one command", async () => {
     const id = await savedSession();
     const server = await lab.serve({
-      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: "main" } },
+      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: async () => "main" } },
     });
     const browser = await Browser.signIn(server);
     const turn = await browser.read<Snapshot>(`/sessions/${id}/snapshots/0`);
@@ -75,7 +75,7 @@ describe("a turn of a session", () => {
   it("is refused for a turn that was never saved, for a session of another project, and for a turn that is not a number", async () => {
     const id = await savedSession();
     const server = await lab.serve({
-      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: "main" } },
+      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: async () => "main" } },
     });
     const browser = await Browser.signIn(server);
     const missing = await browser.get(`/sessions/${id}/snapshots/9`);
@@ -91,7 +91,7 @@ describe("a turn of a session", () => {
   it("is listed with the turns of its session, and a session of another project is not listed", async () => {
     const id = await savedSession();
     const server = await lab.serve({
-      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: "main" } },
+      ports: { ...lab.ports, project: { id: "demo", name: "demo", branch: async () => "main" } },
     });
     const browser = await Browser.signIn(server);
     const listed = await browser.read<{

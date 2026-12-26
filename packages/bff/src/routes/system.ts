@@ -47,6 +47,7 @@ export function capabilitiesOf(server: Pick<Server, "ports">): Capabilities {
       const reason = missingOf(entry, server.ports);
       return reason === null ? [] : [{ ...shown(entry), reason }];
     }),
+    commands: server.ports.commands ?? [],
   };
 }
 

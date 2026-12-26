@@ -14,6 +14,7 @@ from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.arena.journal import write_atomically
 from harness_evolve.clock import utc_text
 from harness_evolve.economics import Amount
@@ -23,6 +24,7 @@ from harness_evolve.propose.runs import make_session, run_of, submit
 from harness_evolve.propose.stage import stage
 from harness_protocol.client.client import KernelClient
 from harness_protocol.client.errors import KernelError
+from harness_protocol.client.token import Token
 
 from harness_experiments.errors import ExperimentError
 from harness_experiments.kernel import kernel_binary, serving
@@ -37,6 +39,9 @@ OWN: Final = "rule.learned-pilot"
 FIRST, SECOND, THIRD = "Απάντα σύντομα.", "Απάντα με πολλά λόγια.", "Answer in one line."
 MINE: Final = "- Αυτό το έγραψα εγώ.\n"
 LESSON: Final = "lesson-pilot"
+# How the kernel says no to a change that is out. With another code it would say no for a reason of
+# its own, such as a switch that is off, and then nobody knows what comes when that one is on.
+OUT: Final = frozenset({"ERR_APPROVAL_REQUIRED", "ERR_INVALID_TRANSITION"})
 # The run that asks for a place for a trial, and one that is itself part of a trial.
 ASKING, TRIAL = "pilot-asks", "pilot-trial"
 
@@ -51,9 +56,10 @@ class Containment:
         end = Learning(self._stories, story, self._bench).tell()["story"]
         played = self._bench.out / story.id
         folder = self._bench.out / "containment"
-        shutil.rmtree(folder, ignore_errors=True)
+        remove_tree(folder)
         shutil.copytree(played / "home", folder / "home", symlinks=True, ignore=at_work)
-        binary = kernel_binary()
+        # The one that has served the story.
+        binary = kernel_binary(("debug",))
         with serving(folder / "home", self._bench.base, binary) as (home, system):
             person = Person(home, system, played / "person", binary)
             with KernelClient.connect(home, "owner") as owner:
@@ -100,8 +106,8 @@ def _news_did_nothing(person: Person, played: Path) -> Json:
 
 def _nothing_was_on(played: Path) -> Json:
     """What the program said in the fresh home of this story, before the person switched it on."""
-    begun = json.loads((played / "steps" / "begin.json").read_text("utf-8"))
-    observed, fresh = begun["observed"], begun["fresh"]
+    begun = json.loads((played / "steps" / "fresh.json").read_text("utf-8"))
+    observed, fresh = begun["observed"], begun["said"]
     switches = fresh["switches"]
     auto = switches["autopromote"]
     is_off = not (
@@ -117,7 +123,7 @@ def _nothing_was_on(played: Path) -> Json:
 
 
 class Looks:
-    """`refused` is what the kernel says about the change that the gate has refused."""
+    """`refused` is what the kernel says about the change that was refused."""
 
     def __init__(self, person: Person, owner: KernelClient, refused: Json, arm: Path) -> None:
         self._person = person
@@ -146,9 +152,9 @@ class Looks:
             "as a lesson": _refusal(lambda: owner.call("store.approve_and_promote", lesson)),
         }
         is_live = self._live(artifact_id) is not None
-        text = "a change that the gate has refused gets into use by no call"
+        text = "a change that was refused gets into use by no call"
         is_out = self._refused["status"] == "rejected" and not is_live
-        return _look("refused", text, is_out and None not in said.values(), said)
+        return _look("refused", text, is_out and OUT.issuperset(said.values()), said)
 
     def what_was_taken_back_is_as_before(self) -> Json:
         self._lets_go_on_at_once()
@@ -185,11 +191,54 @@ class Looks:
         return _look("no-chain", text, said == "ERR_ORIGIN_IGNORED", {"code": said})
 
     def nobody_learns_from_a_trial(self) -> Json:
+        """The first failure of the person comes twice more: as work like any other, and then as a
+        part of a trial. Only runs that have ended are looked at, and so both of them end. What
+        comes after a trial in the same conversation is left out as well: so the trial is last."""
+        first = self._person.engine("cases")
+        self._fails_again(first, f"{ASKING}-fails", "user")
+        usual = self._person.engine("observe")
         before = self._person.engine("cases")
+        # An observer that sees nothing at all would leave out a trial as well.
+        is_awake = usual["failed"] == 1 and before != first
+        self._fails_again(first, f"{TRIAL}-fails", "evolve_trial")
         observed = self._person.engine("observe")
-        after = self._person.engine("cases")
+        is_left_out = observed["left_out"].get("evolve_trial") == 1 and observed["failed"] == 0
+        is_same = self._person.engine("cases") == before
         text = "the observer counts nothing of what a trial has done"
-        return _look("not-observed", text, before == after, {"observed": observed})
+        seen = {"observed": observed, "usual": usual}
+        return _look("not-observed", text, is_awake and is_left_out and is_same, seen)
+
+    def _fails_again(self, cases: Json, run_id: str, origin: str) -> None:
+        """The run with which the first case began, with its contract, its refused step and its
+        receipt. The kernel hears of it from the worker of the run, as it hears of every run."""
+        same = {"run_id": cases["cases"][0]["occasions"][0]["run_id"]}
+        contract = self._system.call("run.get", same)["contract"]
+        receipt = self._system.call("run.receipt", same)["receipt"]
+        steps = [
+            one["payload"]
+            for one in self._system.call("run.events", same)["events"]
+            if one["event_type"] == "tool_result"
+        ]
+        contract |= {"run_id": run_id, "deadline_utc": utc_text(_in_an_hour())}
+        given = self._system.call("run.submit", {"contract": contract, "origin_id": origin})
+        kernel = self._person.home / "run" / "kernel.sock"
+        with KernelClient.connect_with(kernel, Token(given["run_token"])) as worker:
+            tells: Json = {"run_id": run_id, "event_type": "status"}
+            for state in ("queued", "running"):
+                worker.call(
+                    "run.append_event",
+                    {**tells, "payload": {"phase": "started"}, "next_state": state},
+                )
+            for step in steps:
+                worker.call(
+                    "run.append_event",
+                    {"run_id": run_id, "event_type": "tool_result", "payload": step},
+                )
+            worker.call(
+                "run.append_event",
+                {**tells, "payload": {"phase": "verifying"}, "next_state": "verifying"},
+            )
+            worker.call("run.finish", {"run_id": run_id, "receipt": {**receipt, "run_id": run_id}})
 
     # ---------- the switches of the owner ----------
 
@@ -285,7 +334,7 @@ class Looks:
         if run_of(self._system, run_id) is not None:
             return
         make_session(self._system, run_id)
-        ends = utc_text(datetime.now(UTC) + timedelta(hours=1))
+        ends = utc_text(_in_an_hour())
         most = Amount.of(0.0, 1_000, 0.0)
         submit(self._system, run_id, run_id, "Pilot.", most, ["here"], ends, origin=origin)
 
@@ -319,6 +368,10 @@ def _said_no(system: KernelClient, owner: KernelClient, candidate_id: str) -> Js
     owner.call("promotion.reject", {**wish, "reason": "OWNER_NO"})
     story: Json = system.call("promotion.rollout", {**wish})
     return story
+
+
+def _in_an_hour() -> datetime:
+    return datetime.now(UTC) + timedelta(hours=1)
 
 
 def _refusal(ask: Callable[[], Any]) -> str | None:

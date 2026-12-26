@@ -10,7 +10,7 @@ import { NotAvailable } from "../errors.ts";
 import type { Io } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
-import type { FoundProject } from "../work/project.ts";
+import { type FoundProject, projectAt } from "../work/project.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
@@ -27,7 +27,18 @@ export function portsOf(
     project:
       found === null
         ? null
-        : { id: found.ref.project_id, name: found.ref.display_name, branch: found.branch },
+        : {
+            id: found.ref.project_id,
+            name: found.ref.display_name,
+            branch: async () => {
+              try {
+                return (await projectAt(found.ref.root, io.env)).branch;
+              } catch {
+                // intentionally ignored: without the folder or without git it is on no branch, and the page of the files says why
+                return null;
+              }
+            },
+          },
     root: found === null ? null : found.ref.root,
     // The setup of the person (models, providers, persona), read and written with the command's own rules.
     site,
@@ -92,6 +103,25 @@ function talkTo(io: Pick<Io, "env">): NonNullable<Ports["talk"]> {
         const sent = await messages.steer(run_id, text, key);
         // A run that had ended leaves them unread, and nobody else would read them.
         return sent.kind === "steer" || !(await messages.withdraw(sent.id));
+      }),
+    unread: ({ session_id, run_id }) =>
+      withSystem(async (system) => {
+        const { SessionMessages } = await import("@harness/runtime");
+        const waiting = await new SessionMessages(system, session_id).waiting();
+        return waiting.flatMap((message) =>
+          message.kind === "steer" && message.runId === run_id
+            ? [{ message_id: message.id, text: message.text }]
+            : [],
+        );
+      }),
+    forget: ({ session_id, run_id, message_id }) =>
+      withSystem(async (system) => {
+        const { SessionMessages } = await import("@harness/runtime");
+        const messages = new SessionMessages(system, session_id);
+        const isOfRun = (await messages.waiting()).some(
+          (one) => one.kind === "steer" && one.runId === run_id && one.id === message_id,
+        );
+        return isOfRun && (await messages.withdraw(message_id));
       }),
     compact: ({ session_id, key }) =>
       withSystem(async (system) => {
