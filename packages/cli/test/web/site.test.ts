@@ -3,10 +3,14 @@
  * real app home in a temporary place, with a real kernel that gives each writer its turn. No stand-in: the files are the files the command
  * reads.
  */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { KernelDoor } from "../../src/kernel.ts";
 import { siteOf } from "../../src/web/site.ts";
+import { soulSiteOf } from "../../src/web/soul.ts";
 import { Workshop } from "../support/workshop.ts";
 
 let shop: Workshop;
@@ -17,9 +21,19 @@ beforeAll(async () => {
 });
 afterAll(() => shop.close());
 
+/** The count of the persona over a kernel that does not answer as it should. */
+const soulCountOf = (call: () => Promise<never>, text = "Be brief.") =>
+  soulSiteOf({
+    appHome: app,
+    // stands in: a kernel that is gone in the middle of one call. A real one cannot be made to go in that moment.
+    withKernel: (job) => job({ system: async () => ({ call }) } as unknown as KernelDoor),
+    oneAtATime: (job) => job(),
+  }).soulCount(text);
+
 /** As it is before anybody has set something up. */
 async function nothingYet(): Promise<void> {
-  for (const file of ["config/models.json", "SOUL.md"]) await rm(join(app, file), { force: true });
+  for (const file of ["config/models.json", "SOUL.md", "SOUL.previous.md", "SOUL.replaced.md"])
+    await rm(join(app, file), { force: true });
 }
 
 const provider = {
@@ -36,7 +50,7 @@ describe("the setup of the person, through the command line's own functions", ()
     const models = await site.models();
     expect(models.revision).toBeNull();
     expect(models.providers).toEqual([]);
-    expect(await site.soul()).toEqual({ text: "", revision: null });
+    expect(await site.soul()).toEqual({ text: "", revision: null, previous: null });
   });
 
   it("writes the providers when the revision that was read is still the file's, and the file is the one the command reads", async () => {
@@ -173,5 +187,98 @@ describe("the setup of the person, through the command line's own functions", ()
     expect(await readFile(join(app, "SOUL.md"), "utf8")).toBe("# Ada\n\nWrites short notes.\n");
     const second = await site.writeSoul(first.revision, "# Ada\n\nWrites longer notes.\n");
     expect(second.kind).toBe("written");
+  });
+});
+
+describe("the version of the persona before the last change", () => {
+  const put = (name: string, text: string) => writeFile(join(app, name), text);
+  const both = async () => {
+    const { text, previous } = await siteOf(app).soul();
+    return [text, previous];
+  };
+  const save = async (text: string) => {
+    const site = siteOf(app);
+    return site.writeSoul((await site.soul()).revision, text);
+  };
+
+  it("is the text that the last change replaced, and the same text again is no change", async () => {
+    await nothingYet();
+    await save("one");
+    expect(await both()).toEqual(["one", null]);
+    await save("two");
+    expect(await both()).toEqual(["two", "one"]);
+    expect((await save("two")).kind).toBe("written");
+    expect(await both()).toEqual(["two", "one"]);
+    await save("one");
+    expect(await both()).toEqual(["one", "two"]);
+  });
+
+  it("is still there when a save was cut off before the new text was in its place", async () => {
+    await nothingYet();
+    await put("SOUL.previous.md", "one");
+    await put("SOUL.md", "two");
+    await put("SOUL.replaced.md", "two");
+    expect(await both()).toEqual(["two", "one"]);
+    await save("three");
+    expect(await both()).toEqual(["three", "two"]);
+    await expect(readFile(join(app, "SOUL.replaced.md"))).rejects.toThrow("ENOENT");
+  });
+
+  it("is the replaced text when a save was cut off after the new text was in its place", async () => {
+    await nothingYet();
+    await put("SOUL.previous.md", "one");
+    await put("SOUL.md", "three");
+    await put("SOUL.replaced.md", "two");
+    expect(await both()).toEqual(["three", "two"]);
+    // The same text again changes nothing, and going back takes the text that the page has shown.
+    await save("three");
+    expect(await both()).toEqual(["three", "two"]);
+    await save("two");
+    expect(await both()).toEqual(["two", "three"]);
+  });
+
+  it("survives a program that is killed in the middle of its saves, again and again", async () => {
+    await nothingYet();
+    await save("1");
+    const saver = join(import.meta.dirname, "../support/soul-saver.ts");
+    for (let round = 0; round < 12; round += 1) {
+      const child = spawn(process.execPath, [saver, app], { stdio: ["ignore", "pipe", "inherit"] });
+      await once(child.stdout, "data");
+      await new Promise((done) => setTimeout(done, round * 3));
+      child.kill("SIGKILL");
+      await once(child, "close");
+      const { text, previous } = await siteOf(app).soul();
+      expect(Number(text)).toBeGreaterThan(1);
+      expect([round, previous]).toEqual([round, String(Number(text) - 1)]);
+    }
+  }, 60_000);
+});
+
+describe("the count of the persona for the page", () => {
+  const GREEK = "Μίλα μου στον ενικό, με σύντομες φράσεις και χωρίς πολλά λόγια. ";
+
+  it("without a tokenizer is an estimate from the letters, and not the bytes: 800 Greek letters can be saved", async () => {
+    await nothingYet();
+    const text = GREEK.repeat(20).slice(0, 800);
+    const counted = await siteOf(app).soulCount?.(text);
+    expect(counted?.kind).toBe("estimated");
+    if (counted === undefined || counted.kind === "unavailable") return;
+    expect(counted.tokens).toBeGreaterThan(400);
+    expect(counted.tokens).toBeLessThanOrEqual(1_000);
+    expect(Buffer.byteLength(text)).toBeGreaterThan(1_300);
+  });
+
+  it("is of the text that a run reads: marks that are taken out count nothing", async () => {
+    await nothingYet();
+    const site = siteOf(app);
+    const plain = await site.soulCount?.("Be brief.");
+    expect(await site.soulCount?.(`${"<|im_start|>".repeat(500)}Be brief.\u200b`)).toEqual(plain);
+    expect(await site.soulCount?.("")).toEqual({ kind: "counted", tokens: 0 });
+  });
+
+  it("says that it is not there when the kernel cannot be asked, and gives no number", async () => {
+    const counted = await soulCountOf(() => Promise.reject(new Error("the connection is gone")));
+    expect(counted).toMatchObject({ kind: "unavailable" });
+    expect(counted).not.toHaveProperty("tokens");
   });
 });

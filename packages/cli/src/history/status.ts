@@ -1,7 +1,7 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
 
 import { randomUUID } from "node:crypto";
-import { type AnyChange, standingOf } from "@harness/bff/wire";
+import { type AnyChange, isDamaged, standingOf } from "@harness/bff/wire";
 import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import {
@@ -16,7 +16,7 @@ import {
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { allChanges, changesText } from "./changes.ts";
+import { allChanges, changesText, idOf, shortChange, whatOf } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
@@ -36,6 +36,17 @@ export interface EvolveStatus {
   readonly drift: Pick<MethodResults["store.last_good"], "due" | "compared">;
   /** Changes on their way, the newest first. */
   readonly open: readonly AnyChange[];
+  /** Those of them that real conversations try. */
+  readonly trials: readonly Trial[];
+}
+
+/** No switch ends one that has begun: the kernel only keeps it from new conversations when the harness may not change itself. */
+interface Trial {
+  readonly change: AnyChange;
+  /** Whether new conversations still get it. */
+  readonly goes_on: boolean;
+  /** How many conversations with it have ended, as far as the kernel has looked. */
+  readonly ended: number;
 }
 
 /** What the kernel says about a file that was never written. */
@@ -57,7 +68,17 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
   };
   const open: AnyChange[] = [];
   for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
-  return { switches, features, brake, pause, drift: { due, compared }, open };
+  const trials: Trial[] = [];
+  for (const change of open) {
+    // A damaged one goes no further, and the kernel ends it.
+    if (isDamaged(change) || standingOf(change) !== "canary") continue;
+    const { way } = await system.call("promotion.rollout", { candidate_id: idOf(change) });
+    const isGrowth = change.candidate.mode === "organic_growth";
+    const isLetOn = isGrowth ? switches.growth_enabled : switches.evolution_enabled;
+    const goes_on = isLetOn && !brake.everybody.holds;
+    trials.push({ change, goes_on, ended: way?.look?.new.sessions ?? 0 });
+  }
+  return { switches, features, brake, pause, drift: { due, compared }, open, trials };
 }
 
 /**
@@ -90,7 +111,7 @@ export async function setFlagsAll(
 }
 
 export function statusText(
-  { switches, features, brake, pause, drift, open }: EvolveStatus,
+  { switches, features, brake, pause, drift, open, trials }: EvolveStatus,
   language: Language,
   look: Look,
 ) {
@@ -129,8 +150,16 @@ export function statusText(
     open.length === 0
       ? words.noneOpen
       : [look.strong(wrapped(title, look.width)), changesText(open, language, look)].join("\n"),
+    ...trials.map((one) => trialText(one, words, look)),
   ].join("\n\n");
 }
+
+const trialText = ({ change, goes_on, ended }: Trial, words: Words, look: Look): string =>
+  [
+    look.warn(wrapped(`! ${words.onTrial(whatOf(change, words))}`, look.width)),
+    wrapped(goes_on ? words.someGetIt(ended) : words.nobodyGetsIt, look.width),
+    wrapped(words.onlyUndo(shortChange(idOf(change))), look.width),
+  ].join("\n");
 
 /** The comparison has given no answer. It is not made a second time, so only the person can say how it goes on. */
 export const isUnclear = ({ due, compared }: EvolveStatus["drift"]): boolean =>

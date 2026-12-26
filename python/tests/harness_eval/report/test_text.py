@@ -43,6 +43,14 @@ def test_the_first_lines_say_what_a_replay_proves(record: Record) -> None:
     assert wall.startswith("The wall around the judged code (`isolation`): `")
 
 
+def test_the_first_part_names_the_page_that_brings_all_results_together() -> None:
+    """Who comes here first finds the experiments and the speeds as well (plan card M8.4)."""
+    head = REPORT.read_text(encoding="utf-8").split("\n## ")[0]
+    links = re.findall(r"\]\(([^)]+)\)", paragraphs(head.strip())[-1])
+    assert links == ["FINAL-REPORT.md"]
+    assert (REPORT.parent / links[0]).is_file()
+
+
 def test_no_result_is_called_live() -> None:
     text = REPORT.read_text(encoding="utf-8")
     assert "verified-live" not in text

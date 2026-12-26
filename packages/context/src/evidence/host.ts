@@ -29,7 +29,10 @@ export function withEvidence(options: EvidenceHostOptions): ToolHost {
       if (bytes <= maxBytes) return outcome;
       const handles = await evidence.keep(call.contract.project.project_id, whole);
       flags.fired("evidence_lines");
-      return { ...outcome, text: shortText(whole, bytes, handles, maxBytes) };
+      const [handle] = handles;
+      const kept = handle === undefined ? {} : { handle };
+      const facts = { outputBytes: bytes, ...kept, ...outcome.facts };
+      return { ...outcome, text: shortText(whole, bytes, handles, maxBytes), facts };
     },
     ...(host.probe === undefined
       ? {}

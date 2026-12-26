@@ -14,6 +14,8 @@ export type Who = "anonymous" | "owner" | "system" | "worker" | "device";
  */
 export const ANY: readonly Who[] = ["anonymous", "owner", "system", "worker", "device"];
 export const OWNER_SYSTEM: readonly Who[] = ["owner", "system"];
+/** The same, and a device that acts for the owner. The kernel looks whether it does. */
+export const OWNER_SYSTEM_DEVICE: readonly Who[] = ["owner", "system", "device"];
 export const SYSTEM: readonly Who[] = ["system"];
 export const OWNER: readonly Who[] = ["owner"];
 export const WORKER: readonly Who[] = ["worker"];

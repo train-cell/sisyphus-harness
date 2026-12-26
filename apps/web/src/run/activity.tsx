@@ -141,7 +141,7 @@ export function Activity({
               <p className="text-secondary">{words.checks.yours}</p>
             </Entry>
           ) : (
-            <Line
+            <ActivityLine
               key={item.id}
               item={item}
               runId={run.run_id}
@@ -209,7 +209,12 @@ interface LineProps {
 }
 
 /** An entry that stays the same is not drawn again, however many come after it. */
-const Line = memo(function Line({ item, runId, isHere, onAgain }: LineProps) {
+export const ActivityLine = memo(function ActivityLine({
+  item,
+  runId,
+  isHere,
+  onAgain,
+}: LineProps) {
   const words = useWords();
   switch (item.kind) {
     case "text":

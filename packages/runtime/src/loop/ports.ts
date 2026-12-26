@@ -41,6 +41,18 @@ export interface PlannedCall extends ToolCall {
   readonly plan: ToolPlan;
 }
 
+/** Numbers about the work of a call, for its trace alone (plan §15): never a word of it. What nobody knows is left out. */
+export interface WorkFacts {
+  /** True: a command behind the wall of the kernel, or a script in its own closed place. */
+  readonly sandboxed?: boolean;
+  /** Only of a program that ended by itself. */
+  readonly exitCode?: number;
+  /** The size of the whole output, before anybody made it shorter. */
+  readonly outputBytes?: number;
+  /** Where all of the output is kept, when the model did not get all of it. */
+  readonly handle?: string;
+}
+
 export interface ToolOutcome {
   readonly ok: boolean;
   /** A stable code of the failure. */
@@ -52,6 +64,7 @@ export interface ToolOutcome {
    * no proof that nothing happened.
    */
   readonly effect?: "done" | "none" | "unknown";
+  readonly facts?: WorkFacts;
 }
 
 export interface ToolHost {

@@ -91,7 +91,12 @@ export class RunHooks {
    * One event. It throws only when nobody may go on: the signal came, or the record cannot be written.
    * Whoever asks before something happens takes that as a refusal.
    */
-  async dispatch(given: HookInput, signal: AbortSignal, turn = this.turn): Promise<Answer> {
+  async dispatch(
+    given: HookInput,
+    signal: AbortSignal,
+    turn = this.turn,
+    callId?: string,
+  ): Promise<Answer> {
     const hooks = await this.#options.set.of(given.event, given.tool_name);
     const first = given.arguments as Values;
     // Without a hook nothing is looked at, also not a request that no hook could read.
@@ -129,6 +134,7 @@ export class RunHooks {
         verdict: effect.verdict,
         problem: judged.problem,
         turn,
+        ...(callId === undefined ? {} : { callId }),
       });
       if (effect.verdict !== "allow" || effect.values !== values) this.#fired += 1;
       if (effect.verdict === "deny") {
@@ -151,9 +157,14 @@ export class RunHooks {
    * An event that only tells what has happened. Whatever goes wrong is told to the surface, and it changes nothing: what has
    * happened does not become undone by a hook.
    */
-  async tell(input: HookInput, signal: AbortSignal, turn = this.turn): Promise<void> {
+  async tell(
+    input: HookInput,
+    signal: AbortSignal,
+    turn = this.turn,
+    callId?: string,
+  ): Promise<void> {
     try {
-      await this.dispatch(input, signal, turn);
+      await this.dispatch(input, signal, turn, callId);
     } catch (error) {
       const text = `${codeOf(error)}: ${messageOf(error)}`;
       this.report({ hook_id: null, event: input.event, text });

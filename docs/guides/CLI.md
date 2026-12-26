@@ -30,7 +30,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
-| `devices allow ID` | lets a paired phone answer questions for you, from the next question on |
+| `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
 | `devices remove ID` | withdraws a phone. It is out at once, at every page |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
@@ -43,13 +43,13 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
-| `approve ID` | allows one action that a run has asked for |
+| `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn |
-| `costs` | what the tasks of this month have cost, by kind of task |
+| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer |
@@ -58,6 +58,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `hooks` | the hooks that are here, and which of them run |
 | `hooks approve ID` | lets one hook run |
 | `hooks withdraw ID` | lets it run no more |
+| `plugin try FOLDER GOAL` | checks a plugin folder with the kit, and has its tools in a conversation that counts nothing as use |
+| `plugin add FOLDER --license TEXT` | shows what a plugin of somebody else may do, asks, and puts it into the store as a candidate. It is not in use then |
+| `plugin off ID` | turns a plugin off: no run is given it |
+| `plugin on ID` | turns a plugin on again |
 | `external` | programs of others that may do a part of a task, and which of them are on |
 | `external on NAME` | shows what it means that such a program works for you, asks, and switches it on |
 | `external off NAME` | lets it do nothing more |
@@ -73,6 +77,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sandbox close FOLDER...` | takes them away again |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
+| `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
+| `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
@@ -460,6 +466,9 @@ The copies of the changed files are kept in the record of their run, and stay as
 
 ### Models
 
+`sisyphus models find`, `models add` and `models use` write this file, and you can write it by hand. [Model servers and providers](PROVIDERS.md)
+says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRouter or any other one.
+
 ```json config/models.json
 {
   "default": "local/qwen3-coder",
@@ -565,6 +574,10 @@ have chosen, so that both can be compared later.
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
 money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
 each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+
+`sisyphus costs --run RUN` looks at one task, with everybody who worked for it: useful work, planning, retries, checks by a model and
+learning, the context that a server read again from its cache, the time to the first word, and which model was chosen and why. The page of
+the run in the History shows the same numbers. `docs/guides/TRACES.md` says what counts where.
 
 `config/limits.json` says what you allow. Without it nothing may cost money, and work on this computer has no limit of its own:
 
@@ -757,6 +770,7 @@ number is a candidate for going away.
 | `runtime.input_check` | tells the model before its first request which files of the task are not there, and which names mean several files. What is not certain is not said, and a file that the model may not read is not named |
 | `runtime.prompt_cache` | asks the provider to keep the beginning of the conversation in its cache |
 | `skills.fitting` | picks the skill that fits a task by its words, and sends its text along with the goal |
+| `tools.grown` | lets a run use the tools of the tool packs that the harness has grown; the model finds them with `tool_search`, and each call asks the kernel |
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
@@ -832,6 +846,8 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
   network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
+- **No switch takes a change back.** One that is on trial in real conversations goes on after `evolve auto off`. `evolve` and each of its
+  switches name it, with how many conversations get it and the `undo` that ends it.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see

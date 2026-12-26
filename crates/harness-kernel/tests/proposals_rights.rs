@@ -7,6 +7,7 @@ mod common;
 use common::candidates::File;
 use common::desk::{Desk, Version, answer};
 use common::in_process::call;
+use harness_store::hash::sha256_hex;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::thread;
@@ -163,6 +164,58 @@ fn every_member_that_changes_is_a_question_of_rights() {
         let (code, message) = of_a_hook(old, new);
         assert_eq!(code, "ERR_MORE_RIGHTS", "{new}");
         assert!(message.contains(place), "{new}: {message}");
+    }
+}
+
+/// The hook of the template, as a person would send a second version of it: another number, another purpose, another program and the list of files
+/// that belongs to them. It comes in the place of the old one, and one place more for its program does not.
+#[test]
+fn a_second_version_of_a_plugin_comes_in_the_place_of_the_first() {
+    let first: Value = serde_json::from_str(include_str!(
+        "../../../templates/organs/skill_hook_template/organ.json"
+    ))
+    .unwrap();
+    let program = include_str!("../../../templates/organs/skill_hook_template/entry.mjs");
+    let version = |organ: &Value, program: &str| {
+        let mut organ = organ.clone();
+        let file = json!({"path": "entry.mjs", "sha256": sha256_hex(program.as_bytes()), "bytes": program.len(), "executable": false});
+        organ["files"] = json!([file]);
+        [
+            ("entry.mjs", program.to_owned()),
+            ("organ.json", organ.to_string()),
+        ]
+    };
+    let mut second = first.clone();
+    second["version"] = json!("0.2.0");
+    second["purpose"] = json!("Πρότυπο οδηγίας, δεύτερη έκδοση");
+    let mut wider = second.clone();
+    wider["permissions"][0]["scopes"] = json!(["."]);
+    let other = format!("{program}// δεύτερη έκδοση\n");
+    let old = version(&first, program);
+    let old = old.each_ref().map(|(path, text)| (*path, text.as_str()));
+    for (organ, wanted) in [
+        (&second, None),
+        (&wider, Some("organ.json /permissions/0/scopes/0: .")),
+    ] {
+        let new = version(organ, &other);
+        let new = new.each_ref().map(|(path, text)| (*path, text.as_str()));
+        let mut desk = Desk::new();
+        let wish = desk.repair(
+            "hook.guest",
+            ("hook", "ring_2b", &old),
+            ("hook", "ring_2b", &new),
+        );
+        let Some(wanted) = wanted else {
+            let made = call(&mut desk.system, "promotion.propose", wish);
+            assert_eq!(made["candidate"]["summary"]["asks_for"], json!([]));
+            continue;
+        };
+        let error = desk.refused(&wish);
+        assert_eq!(error["data"]["code"], json!("ERR_MORE_RIGHTS"));
+        assert!(
+            error["message"].as_str().unwrap().contains(wanted),
+            "{error}"
+        );
     }
 }
 

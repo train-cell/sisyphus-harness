@@ -132,8 +132,8 @@ export interface Student {
   silentFor: number;
   /** Whether it says how much of the question came from its cache. Without that nobody knows what an answer cost. */
   tellsCache: boolean;
-  /** Called before each answer in an exercise with its number. What only shows the speed is none. */
-  onAnswer: (count: number) => void;
+  /** Called before each answer in an exercise, with its number and everything the model was sent. What only shows the speed is none. */
+  onAnswer: (count: number, asked: string) => void;
   /** All answers, also those that only show the speed. */
   answers: number;
   /** The most questions that were open at the same time. */
@@ -148,7 +148,8 @@ export async function student(
 ): Promise<Student> {
   const state = {
     ...{ id, digest: "a".repeat(64), kind, breaksAt: Number.POSITIVE_INFINITY, tellsCache: true },
-    ...{ onAnswer: (_count: number): void => undefined, answers: 0, atOnce: 0, silentFor: 0 },
+    ...{ onAnswer: (_count: number, _asked: string): void => undefined },
+    ...{ answers: 0, atOnce: 0, silentFor: 0 },
   };
   const said: Record<string, () => unknown> = {
     "/v1/models": () => ({ data: [{ id, object: "model", owned_by: "library" }] }),
@@ -183,7 +184,7 @@ export async function student(
     const task = tasks.find(({ prompt }) => asked.includes(prompt.trim())) ?? null;
     if (task !== null) {
       worked += 1;
-      state.onAnswer(worked);
+      state.onAnswer(worked, asked);
     }
     if (worked >= state.breaksAt) {
       open -= 1;

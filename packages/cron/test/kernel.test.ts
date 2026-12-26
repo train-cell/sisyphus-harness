@@ -46,11 +46,11 @@ describe("the connection of a scheduler", () => {
 
   it("is one for all calls, also after an ordinary refusal", async () => {
     const { own, ask, seen } = await link();
-    expect(await ask()).toEqual({ runs: [] });
+    expect(await ask()).toEqual({ runs: [], next_cursor: null });
     await expect(own.call("run.get", { run_id: "nobody" })).rejects.toMatchObject({
       code: "ERR_NOT_FOUND",
     });
-    expect(await ask()).toEqual({ runs: [] });
+    expect(await ask()).toEqual({ runs: [], next_cursor: null });
     expect(seen).toEqual({ opened: 1, closed: 0 });
   });
 
@@ -74,7 +74,7 @@ describe("the connection of a scheduler", () => {
     if (kernel !== undefined) await killKernel(kernel);
     await expect(ask()).rejects.toMatchObject({ code: "ERR_KERNEL_NOT_RUNNING" });
     kernel = await startKernel(home);
-    expect(await ask()).toEqual({ runs: [] });
+    expect(await ask()).toEqual({ runs: [], next_cursor: null });
   });
 
   it("carries nothing any more once it is closed", async () => {

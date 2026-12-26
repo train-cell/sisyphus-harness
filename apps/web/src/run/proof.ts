@@ -34,12 +34,17 @@ export interface End {
   readonly tone: Tone;
 }
 
+/** The state of a run in words, when nothing else of the run is known (a line of a list, for example). It claims no check. */
+export function endOfState(state: string, words: Words): End {
+  const [sign, tone] = STATES[state] ?? (["dot", "quiet"] as const);
+  return { text: words.states[state] ?? state, sign, tone };
+}
+
 /** The state of a run in words. Of one that has ended well it also says what proves it. */
 export function endOf(run: Checked & { readonly state: string }, words: Words): End {
   const { state } = run;
   const [sign, tone] = STATES[state] ?? (["dot", "quiet"] as const);
-  if (state !== "succeeded" || run.receipt === undefined)
-    return { text: words.states[state] ?? state, sign, tone };
+  if (state !== "succeeded" || run.receipt === undefined) return endOfState(state, words);
   const { passed, all } = proofOf(run);
   if (all === 0) return { text: words.proof.none, sign, tone: "quiet" };
   if (passed < all) return { text: words.proof.partly(passed, all), sign: "warn", tone: "warn" };

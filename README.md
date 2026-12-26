@@ -175,18 +175,19 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 | Safety | permissions, a sandbox without network, keys that only the kernel can read, budgets, approvals, a kill switch | [ARCHITECTURE](ARCHITECTURE.md), [SECURITY](SECURITY.md) |
 | Cost | a choice among the models that you list: the fastest that has proven itself, or the cheapest with `--prefer economy`; a budget before each call, every token counted | [CLI](docs/guides/CLI.md#which-model-does-a-task) |
 | Teams | a planner, several agents at once or a script, and a second model that reviews | [CLI](docs/guides/CLI.md#several-agents-on-one-task) |
-| Browser | begin, follow, review and approve runs beside each other, with files, a terminal and a preview, on this computer only | [STUDIO](docs/guides/STUDIO.md) |
+| Memory | notes in files that you can read, a search in them and in old conversations, lessons from your corrections; each is off until you switch it on | [MEMORY](docs/guides/MEMORY.md), [CLI](docs/guides/CLI.md) |
+| Browser | begin, follow, review and approve runs beside each other, with files, a terminal and a preview; the history with each turn, its cost and its steps in time; notes, models and settings; on this computer only | [STUDIO](docs/guides/STUDIO.md) |
 | Other programs | a local API like the one of OpenAI, and the whole API of the Studio | [GATEWAYS](docs/guides/GATEWAYS.md), [API](docs/guides/API.md) |
 | Plugins | a kit with eight templates and a check, and an account of which plugins nobody needs | [PLUGINS](docs/guides/PLUGINS.md) |
 | Self-improvement | your yes, your no, the history, the way back and what it costs. All other steps are started by hand with `.venv/bin/python -m harness_evolve` | [EVOLVE](docs/guides/EVOLVE.md), [PROMOTION](docs/guides/PROMOTION.md) |
 | Benchmarks | what this computer can do at once, and what a model can do here | [CLI](docs/guides/CLI.md#what-a-model-may-change-here) |
 
-**Built and tested, and not reached by `sisyphus` yet:** [notes and the search through old conversations](docs/guides/MEMORY.md), lessons from
-your corrections, and [jobs with a time](docs/guides/CRON.md). So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
+**Built and tested, and not reached by `sisyphus` yet:** [jobs with a time](docs/guides/CRON.md) can be made and stopped in the browser, and
+nothing starts them. So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
 [Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
 programs; their guides show how to start them.
 
-**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for history, learning and settings, the phone and
+**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for what the harness has learned, the phone and
 the desktop surfaces, and installers. No result with a real model has been measured.
 
 ## Numbers, and where they come from
@@ -194,9 +195,9 @@ the desktop surfaces, and installers. No result with a real model has been measu
 | What | Result | Repeat it |
 | --- | --- | --- |
 | Tests in the last full check | 15,335 passed | `scripts/check.sh --full`, [evidence ledger](docs/EVIDENCE-LEDGER.md), row M1.8 |
-| A permission check in the kernel | 0.3 ms in the middle, 0.8 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
-| Terminal ready for input | 280 ms in the middle, 379 ms at p95; 500 allowed. Its first screen with all answers: 347 and 503 ms, **missed** | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
-| What the harness adds to a turn | 63 ms in the middle, 83 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| A permission check in the kernel | 0.3 ms in the middle, 0.7 ms at p95; 5 allowed | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
+| Terminal ready for input | 287 ms in the middle, 372 ms at p95; 500 allowed. Its first screen with all answers: 357 and 459 ms | `scripts/bench_local.sh --tui`, [speed](docs/SPEED.md) |
+| What the harness adds to a turn | 58 ms in the middle, 91 ms at p95; **50 allowed at p95: missed** | `scripts/bench_local.sh`, [speed](docs/SPEED.md) |
 | Five experiments that compare ways of working | all undecided: 15 or 21 pairs of runs each, and a promotion needs 125 | `sisyphus eval experiment all`, [experiments](docs/EXPERIMENTS.md) |
 
 "At p95" means that 95 of 100 are at least as fast. The speeds are from one busy computer (Apple M5 Max) and are not a promise for another one. Tests start the real thing wherever they can: the
@@ -222,7 +223,7 @@ types of all three languages. [ARCHITECTURE.md](ARCHITECTURE.md) has the map and
 | M0 · Foundations | contracts, replayed models, tasks, the arena | 6 of 6 | passed |
 | M1 · Core | kernel, sandbox, tools, context, command line | 9 of 9 | passed |
 | M2 · Speed and cost | model profiles, router, teams, review, experiments | 8 of 8 | passed |
-| M3 · Memory and learning | notes, search, skills, lessons, distillation | 6 of 6 | open |
+| M3 · Memory and learning | notes, search, skills, lessons, distillation | 6 of 6 | passed |
 | M4 · Self-upgrade | watch, propose, judge, roll out, undo | 8 of 8 | open |
 | M5 · Code that improves itself | plugins, new parts, its own code | 2 of 6 | open |
 | M6 · Always on | jobs, gateways, voice, WhatsApp | 3 of 5 | open |

@@ -3,6 +3,7 @@
  * none of the rights: every action is asked for again, and its runs have a budget of their own. What it cannot bring back it names.
  * With `--files` the files of that turn go into a copy of the project, on a branch of its own. The project itself is not changed.
  */
+import type { Gap } from "@harness/bff";
 import { BRAND, type KernelClient } from "@harness/protocol";
 import {
   copyFiles,
@@ -17,15 +18,16 @@ import { numberOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
-import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
-import { count, type Look, wrapped } from "../show/look.ts";
+import { type Look, wrapped } from "../show/look.ts";
 import { everySign } from "../show/signs.ts";
 import { newRunId } from "../work/begin.ts";
 import { copyFor, dropFilled } from "../work/copy.ts";
-import { type FoundProject, projectAt } from "../work/project.ts";
+import { gapsOf, notKeptGap } from "../work/fork-look.ts";
+import { gapText, othersGap } from "../work/forking.ts";
+import { projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
-import { contextOf, type Told, type TurnContext } from "../work/turns.ts";
+import type { Told } from "../work/turns.ts";
 import { applying, busyOthers, inUse, recordsFrom, type Where } from "./rewind.ts";
 
 type Run = Awaited<ReturnType<typeof runOf>>;
@@ -36,7 +38,7 @@ interface Fork {
   readonly parent: { readonly session_id: string; readonly run_id: string; readonly turn: number };
   /** Something of that turn is not here any more, or is another one now. */
   readonly is_partial: boolean;
-  readonly gaps: readonly string[];
+  readonly gaps: readonly Gap[];
   /** With `--files`: the copy that holds the files of the turn, and what was brought back in it. */
   readonly copy?: CopyOf;
 }
@@ -82,7 +84,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   );
   if (place === undefined) throw new UsageError("nothing of this turn was kept");
   const told: Told = { run, story, routes: [], next_run_id: null, forked_from: null };
-  const gaps = await gapsOf(system, invocation, told, turn, last, files);
+  const here = { system, env: invocation.io.env, appHome: kernel.appHome };
+  const gaps = await gapsOf(here, told, turn, last, files);
   const begin = async () => (await trees.fork(tree, place.entry.entry_id)).sessionId;
   const made = files
     ? await withFiles(invocation, { system, run, turn, begin })
@@ -99,7 +102,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 
 interface WithFiles {
   readonly session_id: string;
-  readonly gaps: readonly string[];
+  readonly gaps: readonly Gap[];
   readonly copy: CopyOf;
 }
 
@@ -161,7 +164,10 @@ async function withFiles(
       project: { ...run.contract.project, root: folder },
     };
     const done = await applying(there, owner, system, kernel.appHome, plan);
-    const gaps = othersGap(project.changed.filter((path) => !changed.includes(path)));
+    const gaps = [
+      ...(await notKeptGap(system, records)),
+      ...othersGap(project.changed.filter((path) => !changed.includes(path))),
+    ];
     return { session_id: session, gaps, copy: { folder, branch, done } };
   } catch (error) {
     await dropFilled(project.ref.root, copy);
@@ -173,72 +179,10 @@ async function withFiles(
   }
 }
 
-/** Changes of a person, or of another conversation, that no commit has. */
-function othersGap(paths: readonly string[]): string[] {
-  if (paths.length === 0) return [];
-  const some = paths.slice(0, 5).map(everySign).join(", ");
-  const more = paths.length > 5 ? ` and ${paths.length - 5} more` : "";
-  const files = count(paths.length, "file that is", "files that are");
-  return [
-    `the copy does not have ${files} in no commit and not from this conversation: ${some}${more}`,
-  ];
-}
-
-/** What of that turn the fork does not have, by comparing what was kept with what is here now. */
-async function gapsOf(
-  system: KernelClient,
-  { io, kernel }: Invocation,
-  told: Told,
-  turn: number,
-  last: number,
-  copied: boolean,
-): Promise<string[]> {
-  const { run, story } = told;
-  const { root } = run.contract.project;
-  // intentionally ignored: a project that cannot be found is said in the next line
-  const now = await projectAt(root, io.env).catch(() => null);
-  if (now === null) return [`the folder of the project is not there any more: ${root}`];
-  // The context before the next turn is the one after this turn.
-  const then = await contextOf(system, told, Math.min(turn + 1, last));
-  const model = story.setup?.model ?? null;
-  const chosen = (await readModels(kernel.appHome)).default;
-  return [
-    ...filesGap(then, now, turn, last, copied),
-    ...(model !== null && chosen !== null && model !== chosen
-      ? [
-          `the run worked with ${model}. A new run takes your default, ${chosen}, unless you name one`,
-        ]
-      : []),
-  ];
-}
-
-function filesGap(
-  then: TurnContext | null,
-  now: FoundProject,
-  turn: number,
-  last: number,
-  copied: boolean,
-): string[] {
-  if (then === null) return ["nothing was kept of the state of the files at that turn"];
-  if (then.commit !== now.base)
-    return [
-      copied
-        ? `the project was at ${short(then.commit)} then and is at ${short(now.base)} now. The copy has what this conversation changed, and the other files are the ones of now`
-        : `the project was at ${short(then.commit)} then and is at ${short(now.base)} now. The files are the ones of now`,
-    ];
-  if (!copied && turn < last && (then.changed_files > 0 || now.changed.length > 0))
-    return [
-      `${count(then.changed_files, "file")} had changes then, ${now.changed.length} now. The files are the ones of now`,
-    ];
-  return [];
-}
-
-const short = (commit: string | null): string => commit?.slice(0, 12) ?? "no commit";
-
 function forkText({ session_id, parent, gaps, copy }: Fork, look: Look): string {
   return [
     look.good(`✓ a conversation of its own, from turn ${parent.turn} of ${shortId(parent)}`),
-    ...gaps.map((gap) => look.warn(wrapped(`! ${gap}`, look.width))),
+    ...gaps.map((gap) => look.warn(wrapped(`! ${gapText(gap)}`, look.width))),
     ...(copy === undefined ? [] : copyLines(copy, parent.turn, look)),
     look.quiet("  no approval came along, and its runs have a budget of their own"),
     ...(copy === undefined

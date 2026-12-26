@@ -76,7 +76,17 @@ export interface ApprovalQuestion {
   readonly owner_devices: string[];
 }
 
-const approvalQuestion = object<ApprovalQuestion>({
+/** The word in the scopes of a question that is about a change of the harness itself (D67). */
+const CHANGE = "harness_change";
+
+/** The change of the harness that a question is about, or null when it is about something else. Such a question belongs to no run. */
+export function askedChange({ scopes, payload }: ApprovalRecord): string | null {
+  if (!scopes.some((scope) => scope === CHANGE)) return null;
+  const { change } = payload as { change?: { candidate_id?: unknown } };
+  return typeof change?.candidate_id === "string" ? change.candidate_id : null;
+}
+
+export const approvalQuestion = object<ApprovalQuestion>({
   approval: contract("ApprovalRecord"),
   short_code: str,
   owner_devices: list(str),

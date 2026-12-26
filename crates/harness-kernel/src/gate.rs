@@ -202,19 +202,24 @@ fn ask(
     more.insert("folder".into(), json!(folder(app, experiment_id)?));
     more.insert("facts".into(), facts);
     let said = GATE.ask(app, &Value::Object(more), "", LIMIT)?;
+    let detail = short(said["detail"].as_str().unwrap_or("it did not say why"));
+    let undecided = GATE.silent(&format!("the gate did not decide: {detail}"));
+    // One that failed before it had its rules can name none. It says why, and nothing else of it counts.
+    if said["policy_sha256"].is_null() && said.get("ok").is_none() {
+        return Err(undecided);
+    }
     if said["policy_sha256"] != rules()?.sha256.as_str() {
         return Err(GATE.silent("the gate has other rules than this kernel. Build it again"));
     }
     if let Some(answer) = said.get("ok") {
         return Ok(answer.clone());
     }
-    let detail = short(said["detail"].as_str().unwrap_or("it did not say why"));
     for known in [NEEDS_OWNER, DRIFT_RUNS] {
         if said["error"] == known {
             return Err(KernelError::new(-32005, known, detail));
         }
     }
-    Err(GATE.silent(&format!("the gate did not decide: {detail}")))
+    Err(undecided)
 }
 
 /// Where the declaration and the runs of a trial lie. No part of the way below the app home is a link.

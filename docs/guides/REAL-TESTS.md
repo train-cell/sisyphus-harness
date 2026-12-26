@@ -152,3 +152,6 @@ that nothing needs any more makes the step red, so the list can only get shorter
   (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
 - The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
   it. One answer of the real kernel is changed there.
+- Every provider on the internet, and every model server of a person (M8.3-R7). Seven kinds of servers are played as their own pages and
+  sources describe them (`packages/runtime/test/support/played-servers.ts`). A real request costs money, or needs a server that is not ours.
+  `models check` asks a real server on this computer, and [PROVIDERS.md](PROVIDERS.md) says how to try one on the internet.

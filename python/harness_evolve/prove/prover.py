@@ -134,8 +134,9 @@ class Prover:
         self._clock = clock
         self._tried = tried
         self._critic = critic
-        self._policy: Policy = load_policy()
-        self._tasks = tasks or Tasks(app_home, self._policy)
+        self._tasks = tasks or Tasks(app_home, load_policy())
+        # The same rules say which tasks there are and how often each of them is done.
+        self._policy: Policy = self._tasks.policy
         self._prices = prices
         self._told = Told(system, clock)
         self._spending: Spending | None = None

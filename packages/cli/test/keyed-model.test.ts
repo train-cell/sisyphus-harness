@@ -106,6 +106,7 @@ describe("a model with a key", () => {
     const done = await run(["Κάνε κάτι"]);
     expect(done.exit).not.toBe(0);
     expect(done.json()).toMatchObject({ state_reason: "provider_not_allowed" });
+    expect(done.err).toContain("key set no-such-key");
     expect(named.asked).toHaveLength(0);
   });
 

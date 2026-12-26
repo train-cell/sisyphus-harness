@@ -8,6 +8,7 @@ pub mod attach;
 pub mod base;
 mod built_in;
 pub mod catalog;
+pub mod change_answers;
 pub mod cli;
 pub mod clock;
 pub mod core_base;

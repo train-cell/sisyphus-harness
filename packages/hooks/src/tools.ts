@@ -148,8 +148,8 @@ export async function mayGoOn(
 
 /** The hooks as `packages/tools` asks them: one decision for all of them before a call, and a word after it. */
 export interface ToolHooks {
-  before(input: HookInput, signal: AbortSignal): Promise<HookDecision>;
-  after(input: HookInput, outcome: unknown, signal: AbortSignal): Promise<void>;
+  before(input: HookInput, signal: AbortSignal, callId?: string): Promise<HookDecision>;
+  after(input: HookInput, outcome: unknown, signal: AbortSignal, callId?: string): Promise<void>;
 }
 
 const MAX_REASON = 512;
@@ -157,8 +157,13 @@ const MAX_REASON = 512;
 export function toolHooks(hooks: RunHooks): ToolHooks {
   const reasonOf = (text: string) => [...text.toWellFormed()].slice(0, MAX_REASON).join("");
   return {
-    async before(input, signal) {
-      const { verdict, reason, values, changed } = await hooks.dispatch(input, signal);
+    async before(input, signal, callId) {
+      const { verdict, reason, values, changed } = await hooks.dispatch(
+        input,
+        signal,
+        undefined,
+        callId,
+      );
       if (verdict === "ask" && changed) {
         // One decision of the contract cannot carry both, and either half alone would lose what a hook wanted.
         const text = `the hooks changed the call and want a person to look at it: ${reason}`;
@@ -172,6 +177,6 @@ export function toolHooks(hooks: RunHooks): ToolHooks {
         changed_arguments: values,
       };
     },
-    after: (input, _outcome, signal) => hooks.tell(input, signal),
+    after: (input, _outcome, signal, callId) => hooks.tell(input, signal, undefined, callId),
   };
 }
