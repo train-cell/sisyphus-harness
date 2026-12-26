@@ -85,13 +85,17 @@ def check_names_nobody(files: list[Path], root: Path, environ: Mapping[str, str]
             raise Refused("ERR_PRIVATE", f"{path} names a folder of the computer that built it")
 
 
+def is_for_tests(said: str) -> bool:
+    """Whether the help of a kernel offers to keep secrets in memory: only one for tests does."""
+    stores = said.partition("--secret-store")[2].partition("[default: ")
+    return "- memory:" in stores[0] or not stores[2].startswith("system]")
+
+
 def check_is_release(kernel: Path) -> None:
-    """A kernel for tests can be told to keep secrets in memory, and says so in its help."""
     done = subprocess.run([str(kernel), "--help"], capture_output=True, text=True, check=False)
     if done.returncode != 0 or "--secret-store" not in done.stdout:
         raise Refused("ERR_KERNEL", f"{kernel} does not start here: {done.stderr.strip()[-200:]}")
-    words = done.stdout.partition("--secret-store")[2].partition("--")[0]
-    if "memory" in words:
+    if is_for_tests(done.stdout):
         raise Refused("ERR_KERNEL", f"{kernel} was built for tests: build it with parts.py")
 
 

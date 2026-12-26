@@ -18,7 +18,7 @@ import sign
 from archive import private_copy
 from conftest_archive import debug_kernel, whole_release
 from contents import Refused, runtime_distributions
-from parts import check_is_release, other_names, whole, without_folders
+from parts import check_is_release, is_for_tests, other_names, whole, without_folders
 from release import KIT, arguments, npm_packages, reuse_sources
 from sbom import build_sbom, key_of, not_read_here, packages_of
 
@@ -397,6 +397,15 @@ def test_a_kernel_that_was_built_for_tests_is_refused() -> None:
     with pytest.raises(Refused) as caught:
         check_is_release(debug_kernel())
     assert caught.value.code == "ERR_KERNEL" and "tests" in caught.value.message
+
+
+def test_a_kernel_of_a_release_may_speak_of_the_memory() -> None:
+    """The help of a release has the same sentence about kernels for tests, and one store less."""
+    done = subprocess.run([debug_kernel(), "--help"], capture_output=True, text=True, check=True)
+    lines = [line for line in done.stdout.splitlines() if "- memory:" not in line]
+    of_a_release = "\n".join(lines).replace("[default: memory]", "[default: system]")
+    assert "keeps them in memory" in of_a_release
+    assert is_for_tests(done.stdout) and not is_for_tests(of_a_release)
 
 
 def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) -> None:
