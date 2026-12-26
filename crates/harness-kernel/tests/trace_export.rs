@@ -364,6 +364,35 @@ fn an_address_that_is_not_plain_is_refused_before_anything_is_looked_up() {
     kernel.stop();
 }
 
+/// On a host that serves many, the path says who gets it. A key can stand there too, and it is shown nowhere.
+#[test]
+fn the_look_says_the_path_and_of_a_part_that_can_be_a_key_only_the_beginning() {
+    let home = home_to("https://otel.example/v1/traces");
+    let mut kernel = start(&home);
+    submitted_free(&home);
+    let mut owner = owner(&home);
+    let key = "k7Qz3".repeat(5);
+    let hidden = format!("/in/{key}/v1/traces");
+    for (path, shown) in [
+        ("/v1/traces", "/v1/traces"),
+        ("/api/4505281256472576/otlp", "/api/4505281256472576/otlp"),
+        ("/api/4505281256472577/otlp", "/api/4505281256472577/otlp"),
+        ("/a-name-of-nineteen1/t", "/a-name-of-nineteen1/t"),
+        ("/a-name-of-twenty-two/t", "/a-name…/t"),
+        (&hidden, "/in/k7Qz3k…/v1/traces"),
+    ] {
+        let url = format!("https://otel.example{path}");
+        home.config("telemetry.json", &json!({"otlp": {"url": url}}).to_string());
+        let seen = preview(&mut owner);
+        assert_eq!(seen["host"], json!("otel.example"));
+        assert_eq!(seen["path"], json!(shown));
+        assert!(!seen.to_string().contains(&key), "{seen}");
+    }
+    kernel.stop();
+    std::fs::remove_file(home.path().join("config/telemetry.json")).unwrap();
+    assert!(!stands_in_a_file(&home.path(), &key), "the key was kept");
+}
+
 #[test]
 fn a_key_in_the_file_is_refused_and_stands_nowhere() {
     let key = format!("{}{}", "otel-key-", "k7".repeat(9));

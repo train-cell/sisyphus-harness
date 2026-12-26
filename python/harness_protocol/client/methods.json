@@ -14241,6 +14241,9 @@
           "host": {
             "t": "str"
           },
+          "path": {
+            "t": "str"
+          },
           "spans": {
             "t": "int"
           },

@@ -8,8 +8,10 @@ import { OWNER, type Specs } from "./shape.ts";
 /** What an export would send now, and what it leaves out. */
 export interface TraceParcel {
   readonly run_id: string;
-  /** The collector as `config/telemetry.json` has it, with its port and without its path. */
+  /** The collector as `config/telemetry.json` has it, with its port. */
   readonly host: string;
+  /** The path of that address. Of a part that can be a key only the beginning. */
+  readonly path: string;
   readonly spans: number;
   /** The names of the attributes that go. */
   readonly attributes: string[];
@@ -57,6 +59,7 @@ export const traceSpecs: Specs<TraceMethods> = {
     result: object<TraceParcel>({
       run_id: str,
       host: str,
+      path: str,
       spans: int,
       attributes: list(str),
       spans_left_out: int,

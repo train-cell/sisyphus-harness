@@ -27,6 +27,10 @@ const NAME: &str = "telemetry.json";
 const LONGEST: Duration = Duration::from_secs(120);
 /// How often a send looks whether its owner is still there.
 const LOOK: Duration = Duration::from_millis(100);
+/// A part of a path with so many signs can be a key.
+const LIKE_A_KEY: usize = 20;
+/// So many signs of such a part are shown.
+const BEGINNING: usize = 6;
 
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -39,8 +43,10 @@ struct TelemetryFile {
 /// The collector that the owner has set.
 struct Place {
     url: String,
-    /// With its port, as a person reads it. The path stays out of every record.
+    /// With its port, as a person reads it.
     host: String,
+    /// As the look says it (`shown`). It stays out of every record.
+    path: String,
     is_here: bool,
 }
 
@@ -52,6 +58,16 @@ fn invalid(fault: &str, why: &str) -> KernelError {
 
 fn missing(what: &str) -> KernelError {
     KernelError::new(-32003, "ERR_NOT_FOUND", what)
+}
+
+/// On a host that serves many people the path says who gets the spans, so whoever says yes has to see it. Some collectors want a key in
+/// it, and of a part that can be one only the beginning is said.
+fn shown(path: &str) -> String {
+    let parts = path.split('/').map(|part| match part.get(..BEGINNING) {
+        Some(beginning) if part.len() >= LIKE_A_KEY => format!("{beginning}…"),
+        _ => part.to_owned(),
+    });
+    parts.collect::<Vec<_>>().join("/")
 }
 
 fn place(home: &Path) -> Result<Place, KernelError> {
@@ -78,6 +94,7 @@ fn place(home: &Path) -> Result<Place, KernelError> {
     }
     Ok(Place {
         is_here: is_here(origin),
+        path: shown(path),
         host,
         url,
     })
@@ -122,6 +139,7 @@ pub fn export_preview(context: &Context<'_>, params: &Value) -> Result<Value, Ke
     Ok(json!({
         "run_id": ask.run_id,
         "host": place.host,
+        "path": place.path,
         "spans": parcel.spans,
         "attributes": parcel.names,
         "spans_left_out": parcel.left_out.spans,

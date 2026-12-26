@@ -1820,6 +1820,7 @@ pub const SHAPES: &[Shape] = &[
         fields: &[
             ("run_id", "string"),
             ("host", "string"),
+            ("path", "string"),
             ("spans", "integer"),
             ("attributes", "[string]"),
             ("spans_left_out", "integer"),
