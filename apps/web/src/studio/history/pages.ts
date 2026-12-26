@@ -10,6 +10,14 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./history.tsx"),
   },
   {
+    path: "/history/run",
+    area: "history",
+    title: { en: "Turns of a run", el: "Γύροι της εκτέλεσης" },
+    sign: "history",
+    most: 1,
+    load: () => import("./run.tsx"),
+  },
+  {
     path: "/history/trace",
     area: "history",
     title: { en: "Waterfall", el: "Καταρράκτης" },

@@ -45,7 +45,7 @@ export const sessionTurnOf = (follows: number, turn: number): number => follows 
 /** A snapshot of another run's branch of the session is not this run's turn. One without a contract is taken as this run's. */
 export function isOwnSnapshot(snapshot: TurnSnapshot, runId: string): boolean {
   const contract = snapshot.pinned_state.active_contract;
-  return contract === undefined || contract.run_id === runId;
+  return contract === undefined || contract === null || contract.run_id === runId;
 }
 
 export interface Part {
@@ -97,7 +97,8 @@ export interface Compaction {
 /** What a compaction in this turn pinned and shortened. Null when the turn has no compaction in its record. */
 export function compactionOf(snapshot: TurnSnapshot): Compaction | null {
   const diff = snapshot.compaction_diff;
-  if (diff === undefined) return null;
+  // The answer of the server may carry an absent part as null, so both count as none.
+  if (diff === undefined || diff === null) return null;
   return {
     pinnedMatch: diff.all_pinned_match,
     mismatched: diff.mismatched_fields,

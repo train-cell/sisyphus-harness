@@ -9,7 +9,7 @@ import type { MethodResults } from "@harness/protocol";
 import { type FormEvent, useEffect, useState } from "react";
 import { useList } from "../../api/read.ts";
 import { endOfState } from "../../run/proof.ts";
-import { linkTo, rename, runPath, useHash } from "../../ui/address.ts";
+import { linkTo, rename, useHash } from "../../ui/address.ts";
 import { Choice, TextField } from "../../ui/fields.tsx";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -188,7 +188,7 @@ function RunLine({ run }: { run: Run }) {
   return (
     <li>
       <a
-        {...linkTo(runPath(run.run_id))}
+        {...linkTo(`/history/run/${encodeURIComponent(run.run_id)}`)}
         className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1 rounded-md border border-control px-3 py-2 hover:bg-elevated"
       >
         <span className="min-w-0 max-w-prose">{oneLine(run.goal, 160)}</span>

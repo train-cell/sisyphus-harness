@@ -70,6 +70,7 @@ test.describe("the turns of a run", () => {
     expect(isOwnSnapshot(snapshot({}, { active_contract: { run_id: RUN } }), RUN)).toBe(true);
     expect(isOwnSnapshot(snapshot({}, { active_contract: { run_id: "run-b" } }), RUN)).toBe(false);
     expect(isOwnSnapshot(snapshot(), RUN)).toBe(true);
+    expect(isOwnSnapshot(snapshot({}, { active_contract: null }), RUN)).toBe(true);
   });
 });
 
@@ -117,6 +118,8 @@ test.describe("the difference to the turn before", () => {
 test.describe("compaction and hooks", () => {
   test("a turn with no compaction says so with null, and never with zeros", () => {
     expect(compactionOf(snapshot())).toBeNull();
+    // The answer of the server may carry the absent part as null (JSON), which is the same thing.
+    expect(compactionOf(snapshot({ compaction_diff: null }))).toBeNull();
   });
 
   test("a compaction says what stayed pinned and how many items were dropped or summarized", () => {
