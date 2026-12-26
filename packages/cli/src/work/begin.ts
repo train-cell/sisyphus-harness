@@ -4,6 +4,7 @@ import type { Plan, TestsBefore, WayChoice } from "@harness/orchestrator";
 import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
 import type { Preference } from "@harness/router";
 import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from "@harness/runtime";
+import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
@@ -67,28 +68,41 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly surface?: ContractTypes["Surface"];
   /** Where the run comes from. A trial is `replay`, and nothing it does teaches anything (D47). */
   readonly origin?: ContractTypes["OriginId"];
+  /** The ID that a new conversation has already, because an editor knew it before its first run. */
+  readonly newSessionId?: string;
 }
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
-  const { project, chosen, mode, tree, copy, surface = "tui", origin } = given;
-  const sessionId =
-    tree?.sessionId ??
-    (
-      await system.call("ledger.session_create", {
-        surface,
-        mode,
-        model_profile: chosen.model.name,
-        project_id: project.ref.project_id,
-        repo_root: copy?.original ?? project.ref.root,
-        worktree_path: copy?.folder ?? null,
-        git_branch: copy?.branch ?? project.branch,
-      })
-    ).session_id;
+  const { tree, chosen, origin } = given;
+  const sessionId = tree?.sessionId ?? (await newSession(system, given));
   const contract = contractOf({ ...given, sessionId, privacy: chosen.privacy });
   return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);
+}
+
+async function newSession(system: KernelClient, given: NewRun): Promise<string> {
+  const { project, chosen, mode, copy, surface = "tui", newSessionId } = given;
+  const made = system.call("ledger.session_create", {
+    ...(newSessionId === undefined ? {} : { session_id: newSessionId }),
+    surface,
+    mode,
+    model_profile: chosen.model.name,
+    project_id: project.ref.project_id,
+    repo_root: copy?.original ?? project.ref.root,
+    worktree_path: copy?.folder ?? null,
+    git_branch: copy?.branch ?? project.branch,
+  });
+  if (newSessionId === undefined) return (await made).session_id;
+  return made.then(
+    ({ session_id }) => session_id,
+    (error: unknown) => {
+      // It was made for a run that the kernel then refused, for example for want of money. It is empty, and this is its first run.
+      if (codeOf(error) === "ERR_COMMAND_CONFLICT") return newSessionId;
+      throw error;
+    },
+  );
 }
 
 /** The run and the decision who does it. The decision stands in the record before anything is asked. */

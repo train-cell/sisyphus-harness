@@ -1,73 +1,90 @@
-# ACP: the server for editors
+# Work inside your editor
 
-This guide covers the ACP server in `packages/acp` (plan H9). It says what the server does, what the tests show and how, and what is
-open with its reason. The server is built and tested against the real kernel; it is not yet started by the program. The flag
-`acp.enabled` (owner only, off by default) is not wired to it in this run.
+An editor that speaks the Agent Client Protocol (ACP, version 1) can start the harness and work with it: you write there, and there you see the
+words, the calls and the result. It is the same work as at a terminal. A prompt is `sisyphus run`, with the same checks before it, the same limits,
+hooks, memory and rules, and the same receipt. It is off until you switch it on (plan H9).
 
-## What it is
+## Set it up
 
-An ACP server speaks the Agent Client Protocol to an editor over `@agentclientprotocol/sdk` 2.16.1, pinned exactly. The package
-was published on 2026-12-24, so it was older than the one-day minimum when it was pinned on 2026-12-26. Its licence is Apache-2.0,
-it has no install scripts and no runtime dependencies. Its peer `zod` resolves to the repository's 4.6.7. Its optional peer
-`@modelcontextprotocol/server` is not installed, and the server does not need it.
+```bash
+sisyphus flags set acp.enabled on
+```
 
-A session is a session of the kernel (`ledger.session_*`, surface `acp`). A prompt is a run of that session. A cancel ends the run
-(`run.cancel`). The server does not run the model: the caller gives `start`, which makes the run and returns its grant, and `work`,
-which does the model's turns with the approver of the prompt. Those two are the seam for the program's own worker; they are not
-wired in this run.
+Then name the program in the settings of your editor. In Zed, for example:
 
-## Sessions
+```json
+{ "agent_servers": { "sisyphus": { "command": "sisyphus", "args": ["acp"] } } }
+```
 
-- `session/new` takes an absolute folder. The folder counts by its real path, so a link is followed. It must be a folder inside a
-  project root that the server was given. Anything else is refused: a relative path, a missing folder, a file, a folder outside the
-  projects, and any `mcpServers`, which the server does not take.
-- `session/load` takes a session that the kernel has with surface `acp` and the same folder. Another surface, another folder, or an
-  unknown session is refused. Loading does not replay the earlier turns yet (open).
-- A prompt to a session that this server has not opened is refused, even when the kernel has it.
+The editor starts it, and nobody else has to. At a terminal it only says how to set it up. Its options are the ones that a prompt has:
 
-## Prompts and streams
+```bash
+sisyphus acp --root ~/work/shop --mode accept-edits
+sisyphus acp --model local/qwen --local-only --check "make test"
+```
 
-- A prompt carries text only. An image, audio, or a link to a resource is refused, as is an empty prompt or one of more than 64 KiB.
-- One prompt runs at a time in a session. A second one is refused until the first ends.
-- What the work says is sent to the editor as `session/update`: `agent_message_chunk`, `tool_call` and `tool_call_update`.
-- The stop reason is `end_turn`, or `cancelled` when the prompt was cancelled.
+- `--root` is the project. Without it, it is the folder in which the editor starts the program. A conversation works in this project or in a folder
+  below it, and then it changes nothing outside of that folder. Every other folder is refused, also behind a link.
+- `--mode`, `--model`, `--prefer`, `--check`, `--local-only`, `--no-servers`, the limits: as with `run`, for each prompt.
+- `--wait-minutes` is how long a question waits for you (60).
 
-## Approvals
+## Questions: no in the editor, yes in a terminal
 
-A question that the kernel keeps becomes an approval of the kernel:
+When a run wants something that no rule allows, the editor shows the question: the whole command, its folder, what it may use and until when. There
+is one answer, **No**. To allow it, type what stands under it in a terminal:
 
-1. The server creates it with `trust.approval_create`, for the run and its lease.
-2. The editor is asked with `session/request_permission`, with the options allow once and deny.
-3. The answer is written to the kernel with `trust.approval_resolve`, through the owner's connection, with `decided_by_surface` set
-   to `acp`. The command then runs on the kernel's own record.
+```bash
+sisyphus approve 36EA-4BCC
+```
 
-A command that a rule of the owner allows is not asked of the editor. No other source gives a yes: not the model, not the output of a
-tool, and not text in an answer. If the editor does not answer, or its answer is not an allow, the answer is no. A cancel leaves the
-open question to the end of the run.
+This is a decision, and it has a reason. The harness is started by the editor over a pipe, and any program can do that. Nothing on that pipe proves
+that a person has answered, and editors have settings that allow everything without showing it. The plan does not let a client create a right, or
+choose how much it is trusted (§6.2). It wants the exact effect shown and asked for, and never a yes by silence (H12). The Studio may say yes because its
+person has signed in, also on this computer (Appendix C), and an editor has nothing like that. So an answer of the editor that is not that No counts as
+no answer, whatever it says, and the question goes on waiting for the terminal. A No closes it, because less is always allowed.
 
-## Cancel
+- **How long:** `--wait-minutes`, but never longer than the time of the run itself. That time goes on while a question waits: 45 minutes, if you have not
+  said another one (`--max-minutes`). After that nothing can be allowed any more.
+- **Changes of files** in the mode `ask`, a question of a hook, and the start of an MCP server that is a program are not kept by the kernel, so no
+  other terminal could answer them. They are a no here, as with `run --detach`, and the conversation says so. To let a run change files, start the
+  server with `--mode accept-edits`.
+- **The browser** is not there for a run of an editor, because each of its hosts needs your yes.
 
-A cancel notification aborts the prompt. If the run has begun, the server asks the kernel to end it (`run.cancel`), and the prompt
-answers `cancelled` only after that. If the run has not begun, the prompt ends when its start answers, and a run that begins late is
-cancelled at once.
+## Conversations
 
-## Tests
+The second prompt knows the first one. When you open a conversation again, also in a new window or after a crash, the editor gets all of it: your
+words, those of the model, its calls and each result. Only conversations that an editor began in this project can be opened.
 
-- `packages/acp/test/acp-server.test.ts`: the server through the SDK over its in-process connection, with a small editor of ours and
-  the real kernel. Eighteen refusals; sessions opened, loaded and streamed; Greek folder names; a cancel before the run begins, a
-  cancel while the work runs; a second prompt while one runs; a model answer that tells the editor to approve gives no approval.
-- `packages/acp/test/acp-kernel.test.ts`: approvals through the real kernel: an allow runs the command, a deny does not, a command a
-  rule allows is not asked, each command is asked on its own, a Greek file name, a cancel while the editor is asked, and a kill of
-  the kernel while the editor is asked (an allow that comes after it gives no yes).
+- One prompt works at a time in a conversation. Two conversations can work beside each other.
+- **Cancel** ends the run and what it has started, and the prompt says `cancelled`.
+- **Close the editor**, and the run is cancelled as with Ctrl-C. When the editor or the server is killed, no program is left either: the kernel ends the
+  commands of a run whose program has gone, and marks the run as failed. The next prompt goes on with the conversation.
+- What a model says stands in its messages. What the harness says stands in thoughts, in the question and in a result of its own, so the words of a model
+  cannot pass for one of them. A question and a result are shown letter by letter, because Markdown can hide a part of a command.
 
-The model is a stand-in in both files, because a paid model lies outside the repository. The kernel, the sessions, the runs, the
-rules and the approvals are the real ones.
+## What it takes
 
-## Open
+Text, and links to files, which the model gets as their path. No pictures, no sound and no files inside of a message. At most 64 KiB for one prompt and
+1 MiB for one message.
 
-- The program does not start the server yet. The `start` and `work` of a prompt come from the program's worker, which is not wired to
-  `packages/acp` in this run, and `acp.enabled` does not switch it on. Its reason: the worker is the CLI's run machinery, and wiring
-  it belongs to the CLI row.
-- `session/load` does not replay the earlier turns of the session.
-- The kill test kills the kernel only. A kill of the process that runs the server is not tested.
-- The browser is the next row (R17); its guide is `BROWSER.md`, not written yet.
+The MCP servers in the settings of your editor do not start here, and the conversation names them once. Set up in the project what a run needs
+([CLI.md](CLI.md)).
+
+The harness does not ask the editor for files or terminals: it reads and changes files itself, through the kernel. A file that you have not saved in the
+editor is not there for it.
+
+## When something does not work
+
+What the server says beside the protocol is on stderr, and most editors have a window for that. Nothing but the protocol is ever on stdout.
+
+| You see | What it is |
+|---|---|
+| `the server for editors is switched off` | the switch: `sisyphus flags set acp.enabled on` |
+| `the folder lies outside of the project of this server` | the editor has opened another folder. Name its project with `--root` |
+| `no such session here; load it first` | the server is a new one. The editor has to open the conversation again |
+
+## Not there
+
+- The editor cannot change the mode or the model of a conversation (`session/set_mode`, `config_option`), nor list the conversations.
+- Tested with a small editor of the tests, which reads and writes the protocol line by line, and with no editor of anybody else.
+- An editor reads the words of a model as Markdown. Whether it loads a picture that is named there is the decision of that editor.

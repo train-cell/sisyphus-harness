@@ -102,6 +102,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
   // Only a try of a plugin says so: the option is not in the list of the command, so nobody types it.
   const origin = given.options.origin === "test" ? ("test" as const) : undefined;
+  // Only an editor says so, which knows its conversation by this ID before the first run is there.
+  const newSessionId = textOf(given, "conversation");
   const typed = await goalOf(invocation);
   const found = await chooseProject(invocation, textOf(given, "project"), typed);
   const isDetached = given.options.detach === true;
@@ -297,6 +299,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
         ? {}
         : { copy: { folder: copy.folder, branch: copy.branch, original: home } }),
       ...(origin === undefined ? {} : { origin }),
+      ...(newSessionId === undefined ? {} : { newSessionId, surface: "acp" as const }),
     });
     return { grant, ...stood };
   };

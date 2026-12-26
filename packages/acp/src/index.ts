@@ -1,9 +1,11 @@
-export { AcpApprover, type AcpApproverOptions, type Decide, type Kernel } from "./approver.ts";
+export { type EditorQuestion, type EditorResult, EditorView, type RunEvent } from "./editor.ts";
 export {
   type AcpOptions,
-  acpAgent,
+  type AcpServer,
+  MAX_MESSAGE_BYTES,
   MAX_PROMPT_BYTES,
-  type StartPrompt,
-  type Turn,
+  type Prompt,
+  serveEditor,
 } from "./server.ts";
-export { INVALID_PARAMS, NOT_FOUND, Sessions } from "./sessions.ts";
+export { INVALID_PARAMS, NOT_FOUND } from "./sessions.ts";
+export { type Language, WORDS, type Words } from "./words.ts";

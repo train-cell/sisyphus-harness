@@ -28,6 +28,7 @@ const FILES: readonly (readonly [names: string, file: File])[] = [
   ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
   ["external, external on, external off", () => import("./commands/external.ts")],
   ["gateway", () => import("./commands/gateway.ts")],
+  ["acp", () => import("./commands/acp.ts")],
   ["gateway token, gateway tokens, gateway revoke", () => import("./commands/gateway-tokens.ts")],
   ["gateway hook, gateway hooks, gateway unhook", () => import("./commands/gateway-hooks.ts")],
   ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],

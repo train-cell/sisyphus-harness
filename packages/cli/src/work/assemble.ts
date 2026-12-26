@@ -83,7 +83,7 @@ import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../rev
 import { usesBelow } from "../runs.ts";
 import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
-import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { mayAllow, RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askedByPerson } from "./begin.ts";
 import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
@@ -272,7 +272,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
   const browser = await browserOf(
-    { appHome, contract, system, note, hasPerson: options.asking.sitting !== null },
+    { appHome, contract, system, note, hasPerson: mayAllow(options.asking.sitting) },
     (flag) => isOn(flag, model.info.id, rows),
   );
   const reviewed = reviewedBy(
@@ -662,14 +662,15 @@ async function startServers(
   ];
   const servers = found.map(({ settings }) => settings);
   // A program outside the sandbox starts only when a person sits here and says yes.
-  if (asking.sitting === null && servers.some(({ kind }) => kind === "stdio"))
+  const hasPerson = mayAllow(asking.sitting);
+  if (!hasPerson && servers.some(({ kind }) => kind === "stdio"))
     note("servers that are programs do not start, because nobody is here to allow it");
   const all = new McpServers({
     contract,
     kernel: judges.kernel,
     approver: judges.approver,
     registry: judges.registry,
-    servers: servers.filter(({ kind }) => kind !== "stdio" || asking.sitting !== null),
+    servers: servers.filter(({ kind }) => kind !== "stdio" || hasPerson),
     homes: join(appHome, "run", "servers"),
   });
   opened.add(all, (one) => one.close());
