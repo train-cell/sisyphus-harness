@@ -143,6 +143,24 @@ fn a_place_that_does_not_hold_changes_nothing() {
     assert!(!file(&world, "secrets/places").exists());
 }
 
+/// Whoever wants to change a place reads what to do.
+#[test]
+fn a_second_place_with_one_name_says_what_to_do() {
+    let world = World::new();
+    let mut owner = world.session("owner.token");
+    let ask = json!({"jsonrpc": "2.0", "id": "req-1", "method": "trust.place_add", "params": {"place": remote("builder")}});
+    let mut add = || owner.handle(ask.to_string().as_bytes()).message;
+    assert!(add().get("result").is_some());
+    let key = fs::read(file(&world, "secrets/places/builder")).unwrap();
+    let refused = add()["error"].to_string();
+    assert!(refused.contains("remove it first"), "{refused}");
+    // The other computer lets in the first key, so that one stays.
+    assert_eq!(
+        fs::read(file(&world, "secrets/places/builder")).unwrap(),
+        key
+    );
+}
+
 /// The entry goes into every question and into the record, so a secret in it would be read by many.
 #[test]
 fn an_entry_with_a_stored_secret_is_refused() {
