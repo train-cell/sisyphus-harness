@@ -200,6 +200,8 @@ export function siteOf(
             const revision = current === null ? null : digestOf(current);
             if (revision !== expected) return { kind: "stale", revision };
             // The version before is kept beside the file, so that a person may go back to it.
+            // The version before is written first. A kill between the two writes leaves SOUL.md as it was, so the text the person
+            // had is still in one of the two files, and the save did not happen; the reverse order could lose the current text.
             if (current !== null) await writePrivate(join(appHome, SOUL_PREVIOUS), current);
             await writePrivate(join(appHome, SOUL_FILE), text);
             return { kind: "written", revision: digestOf(text) };
