@@ -4,13 +4,15 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-SHELL = frozenset({"bash", "sh"})
-SCRIPT = frozenset({"ts", "typescript", "py", "python"})
+SHELL = frozenset({"bash", "sh", "shell", "zsh", "console"})
+PYTHON = frozenset({"py", "python"})
+JAVASCRIPT = frozenset({"js", "javascript", "mjs"})
+SCRIPT = frozenset({"ts", "typescript"}) | JAVASCRIPT | PYTHON
 DATA = frozenset({"json", "toml"})
 CHECKED = SHELL | SCRIPT | DATA
-
-
 TEXT = "text"
+# The ends of a block that is read and compared, and never run.
+COMPARED = frozenset({"help", "parse", "schema"})
 
 
 def ends_for(language: str) -> frozenset[str]:
@@ -46,6 +48,22 @@ class Block:
     arg: str = ""
     shows: str | None = None
     shows_language: str = TEXT
+
+
+@dataclass(frozen=True)
+class Outside:
+    """The end of a block whose file nobody may mark: a program writes the file, or it is protected.
+
+    It counts for each block of `path` in this language that begins with `starts`.
+    """
+
+    path: str
+    language: str
+    starts: str
+    end: str
+
+    def fits(self, path: str, language: str, body: str) -> bool:
+        return (path, language) == (self.path, self.language) and body.startswith(self.starts)
 
 
 @dataclass(frozen=True)

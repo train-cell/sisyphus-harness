@@ -1,7 +1,8 @@
 """A temporary home for a block, and the way a block runs in it.
 
-The home is a folder that this check makes inside its cache and removes after the run. The block
-gets a few variables and nothing else, so the keys and tokens of the owner stay out of it.
+The home is a folder that this check makes and removes after the run. It has a short path, because
+the program opens a socket in it, and a system allows a socket only about a hundred letters. The
+block gets a few variables and nothing else, so the keys and tokens of the owner stay out of it.
 """
 
 from __future__ import annotations
@@ -14,6 +15,10 @@ import subprocess
 import tempfile
 from dataclasses import dataclass
 from pathlib import Path
+
+from doc_check.brand import BRAND
+
+SHORT = Path("/tmp")
 
 
 @dataclass(frozen=True)
@@ -31,7 +36,7 @@ def clean_environment(home: Path) -> dict[str, str]:
     return {
         "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
         "HOME": str(home),
-        "APP_HOME": str(home / ".sisyphus"),
+        "APP_HOME": str(home / BRAND["home_dir"]),
         "TMPDIR": str(home / "tmp"),
         "LANG": "C.UTF-8",
         "LC_ALL": "C.UTF-8",
@@ -42,10 +47,14 @@ def clean_environment(home: Path) -> dict[str, str]:
     }
 
 
-def new_home(cache: Path) -> Path:
-    """A new empty home inside the cache of the check."""
-    cache.mkdir(parents=True, exist_ok=True)
-    home = Path(tempfile.mkdtemp(prefix="home-", dir=cache))
+def new_home(cache: Path | None = None) -> Path:
+    """A new empty home, open to nobody else, in the given folder or else in the short `/tmp`."""
+    if cache is not None:
+        cache.mkdir(parents=True, exist_ok=True)
+        folder = cache
+    else:
+        folder = SHORT if SHORT.is_dir() else Path(tempfile.gettempdir())
+    home = Path(tempfile.mkdtemp(prefix="home-", dir=folder)).resolve()
     (home / "tmp").mkdir()
     return home
 
@@ -55,11 +64,13 @@ def remove_home(home: Path) -> None:
     shutil.rmtree(home, ignore_errors=True)
 
 
-def execute(argv: list[str], home: Path, timeout: float) -> RunResult:
-    """Runs argv in the home. After the timeout the whole group of it is killed, and only that."""
+def execute(argv: list[str], home: Path, timeout: float, at: Path | None = None) -> RunResult:
+    """Runs argv in the home, or in the folder `at` with the same home. After the timeout the whole
+    group of it is killed, and only that.
+    """
     process = subprocess.Popen(
         argv,
-        cwd=home,
+        cwd=home if at is None else at,
         env=clean_environment(home),
         stdout=subprocess.PIPE,
         stderr=subprocess.STDOUT,

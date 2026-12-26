@@ -67,3 +67,38 @@ def test_the_summary_counts_blocks_links_and_problems(tmp_path, capsys):
     _, out = run_check(tmp_path, tmp_path, capsys)
 
     assert "1 block(s), 2 link(s), 1 problem(s)" in out
+
+
+def test_the_summary_says_how_many_blocks_have_each_end(tmp_path, capsys):
+    ends = ("run", "run", "reason a template")
+    blocks = [f"<!-- check: {end} -->\n```sh\ntrue\n```\n" for end in ends]
+    write(tmp_path, "docs/a.md", "\n".join(blocks))
+    write(tmp_path, "docs/b.md", '<!-- check: parse -->\n```json\n{"a": 1}\n```\n')
+
+    _, out = run_check(tmp_path, tmp_path, capsys)
+
+    assert "2 run, 1 only compared, 1 with a reason" in out
+
+
+def test_the_ends_of_files_that_nobody_may_mark_come_from_ends_toml(tmp_path, capsys):
+    write(tmp_path, "docs/made.md", "```json\n{}\n```\n")
+    write(
+        tmp_path, "ends.toml", '[[end]]\npath = "docs/made.md"\nlanguage = "json"\nend = "parse"\n'
+    )
+
+    code = main(["--root", str(tmp_path), "--ends", str(tmp_path / "ends.toml")])
+
+    assert code == 0
+    assert "0 run, 1 only compared, 0 with a reason" in capsys.readouterr().out
+
+
+def test_an_entry_of_ends_toml_that_fits_no_block_is_a_problem(tmp_path, capsys):
+    write(tmp_path, "docs/made.md", "words\n")
+    write(
+        tmp_path, "ends.toml", '[[end]]\npath = "docs/made.md"\nlanguage = "json"\nend = "parse"\n'
+    )
+
+    code = main(["--root", str(tmp_path), "--ends", str(tmp_path / "ends.toml")])
+
+    assert code == 1
+    assert "docs/made.md:0: ends.toml names a json block" in capsys.readouterr().out

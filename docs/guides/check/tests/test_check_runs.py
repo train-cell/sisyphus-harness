@@ -1,7 +1,10 @@
 """A block that is run goes to bash, Python or Node, in a temporary home that is removed after."""
 
+import tomllib
+from dataclasses import replace
 from pathlib import Path
 
+from doc_check.home import new_home, remove_home
 from doc_check.model import Block
 from doc_check.runs import run_block, run_script
 
@@ -54,6 +57,19 @@ def test_the_program_is_run_under_its_own_command_name(tmp_path):
 
     assert result.exit_code == 0
     assert result.output.startswith("sisyphus ")
+
+
+def test_the_command_name_works_at_every_place_of_a_line(tmp_path):
+    """As in a shell: after `&&`, in a pipe, in `$(...)`, and in a script that the block starts."""
+    lines = (
+        "cd tmp && sisyphus --version",
+        "true | sisyphus --version | cat",
+        'echo "$(sisyphus --version)"',
+        "bash -c 'sisyphus --version'",
+    )
+    for line in lines:
+        result = run_script(line, program=PROGRAM, cache=tmp_path)
+        assert result.output.startswith("sisyphus "), f"{line}: {result.output}"
 
 
 def test_no_variable_of_the_owner_reaches_the_block(tmp_path, monkeypatch):
@@ -173,3 +189,71 @@ def test_a_block_may_set_its_own_time_limit(tmp_path):
 
     enough = run_with("sleep 1", None, arg="exit=0 timeout=20")
     assert run_block(enough, program=PROGRAM, cache=tmp_path) == []
+
+
+def shown(body: str, lines: str) -> Block:
+    return replace(make(body), shows=lines)
+
+
+def test_dots_in_a_shown_line_stand_for_what_differs_from_run_to_run(tmp_path):
+    body = "echo 'Run run-7f3a: done in 4.2 s'"
+
+    assert run_block(shown(body, "Run …: done in … s"), PROGRAM, tmp_path) == []
+    problems = run_block(shown(body, "Run …: failed in … s"), PROGRAM, tmp_path)
+    assert problems == ["the output does not show the line: Run …: failed in … s"]
+
+
+def test_a_shown_line_without_dots_has_to_be_the_whole_line(tmp_path):
+    problems = run_block(shown("echo 'done, or not (.*)'", "done"), PROGRAM, tmp_path)
+
+    assert problems == ["the output does not show the line: done"]
+
+
+def test_a_line_of_dots_alone_leaves_lines_out(tmp_path):
+    body = "printf 'one\\ntwo\\nthree\\n'"
+
+    assert run_block(shown(body, "one\n…\nthree"), PROGRAM, tmp_path) == []
+    assert run_block(shown(body, "three\n…\none"), PROGRAM, tmp_path) != []
+
+
+def test_a_javascript_block_runs_as_a_module(tmp_path):
+    block = make("export const two = 2;\nprocess.exit(two);", language="js", arg="exit=2")
+
+    assert run_block(block, PROGRAM, tmp_path) == []
+
+
+def test_the_home_has_the_folder_name_of_the_brand(tmp_path):
+    """The name of the folder is in brand.toml alone, so a new name needs no change here."""
+    brand = tomllib.loads((REPO / "brand.toml").read_text(encoding="utf-8"))
+
+    result = run_script('echo "$APP_HOME"', program=PROGRAM, cache=tmp_path)
+
+    assert result.output.strip() == str(result.home / brand["home_dir"])
+
+
+def test_a_block_may_run_in_the_checkout_with_a_home_of_its_own(tmp_path):
+    """For a command that only reads the repository. The home stays a temporary one."""
+    block = make('test -f brand.toml && test "$HOME" != "$PWD"', arg="at=checkout")
+
+    assert run_block(block, PROGRAM, tmp_path) == []
+    assert run_block(make("test -f brand.toml"), PROGRAM, tmp_path) != []
+    script = make(
+        "import os; assert os.path.exists('brand.toml')", arg="at=checkout", language="py"
+    )
+    assert run_block(script, PROGRAM, tmp_path) == []
+
+
+def test_a_home_has_a_short_path_so_that_the_program_can_open_its_socket():
+    """A socket may have a path of 103 bytes, and the demo adds 40 to the folder for short files."""
+    home = new_home()
+    try:
+        assert (home / "tmp").resolve() == home / "tmp"
+        assert len(str(home / "tmp")) + 40 <= 103
+    finally:
+        remove_home(home)
+
+
+def test_a_word_that_the_marker_does_not_know_is_a_problem(tmp_path):
+    problems = run_block(make("true", arg="at=home"), PROGRAM, tmp_path)
+
+    assert problems == ["the marker knows exit=N, timeout=S and at=checkout, and not at=home"]

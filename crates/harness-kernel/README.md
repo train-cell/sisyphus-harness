@@ -74,14 +74,12 @@ The examples of requests and answers were produced by the running kernel. The no
 
 Request, `kernel.handshake` with the `Handshake` schema:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"hs-1","method":"kernel.handshake","params":{"protocol":{"major":1,"minor":0},"client_name":"example-client","client_version":"0.1.0","capabilities":["kernel"]}}
 ```
 
 Answer, `HandshakeReply`:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"hs-1","result":{"protocol":{"major":1,"minor":0},"server_version":"0.1.0","capabilities":["kernel"],"instance_id":"kernel-24ac63c71081385f"}}
 ```
@@ -96,14 +94,12 @@ With an owner token, the same request adds `"session_token":"<contents of run/ow
 
 Request:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"p-1","method":"kernel.ping","params":{}}
 ```
 
 Success, `RpcSuccess`:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"p-1","result":{"pong":true}}
 ```
@@ -114,28 +110,24 @@ Success, `RpcSuccess`:
 
 An unknown method (or one that this build does not register) answers `-32601`:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"u-1","error":{"code":-32601,"message":"no method of this name is registered","data":{"code":"ERR_UNKNOWN_METHOD","retry":"never"}}}
 ```
 
 A request that cannot be read has `"id":null`. A duplicate key:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":null,"error":{"code":-32700,"message":"the same key appears twice","data":{"code":"ERR_JSON_DUPLICATE_KEY","retry":"never"}}}
 ```
 
 A request before the handshake:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"p-1","error":{"code":-32001,"message":"the first message must be kernel.handshake","data":{"code":"ERR_UNAUTHENTICATED","retry":"never"}}}
 ```
 
 A request that breaks the envelope (here `params` is missing) answers with the schema code and echoes the id when it is valid:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"b-1","error":{"code":-32600,"message":"params is missing","data":{"code":"ERR_SCHEMA_REQUIRED","retry":"never"}}}
 ```
@@ -154,7 +146,6 @@ A notification has no `id`. A connection that calls `run.events` with `follow: t
 
 The `run.event` example:
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","method":"run.event","params":{"schema_version":"1.0.0","run_id":"run-example","session_id":"session-example","run_seq":1,"ts_utc":"2026-12-23T10:00:00Z","event_type":"status","payload":{}}}
 ```
@@ -252,7 +243,6 @@ have is refused with `ERR_SCHEMA_UNKNOWN_FIELD`, and nothing is written.
 
 ## The worker of a run
 
-<!-- check: parse -->
 ```json
 {"jsonrpc":"2.0","id":"w-1","method":"run.append_event","params":{"command_id":"cmd-1","run_id":"run-1","event_type":"tool_start","payload":{"tool":"write"},"effects":[{"kind":"file_write","target":"notes.md"}]}}
 {"jsonrpc":"2.0","id":"w-1","result":{"effect_ids":["effect-1"],"run_id":"run-1","run_seq":4,"state":"running"}}

@@ -237,7 +237,6 @@ None yet. These rows wait, and nothing above stands in for them.
 
 ## Repeat it
 
-<!-- check: reason it writes the baseline page of the benchmarks; it is run by hand when the numbers change -->
 ```bash
 .venv/bin/python -m harness_eval.report baseline --out docs/BENCHMARKS.md
 ```

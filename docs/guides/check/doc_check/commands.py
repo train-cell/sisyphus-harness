@@ -10,6 +10,7 @@ import re
 import shlex
 from pathlib import Path
 
+from doc_check.brand import BRAND
 from doc_check.home import execute
 
 LISTED = re.compile(r"^  (\S+(?: \S+)*?)\s{2,}\S")
@@ -81,7 +82,9 @@ def _check_call(
     return problems
 
 
-def check_help(body: str, program: list[str], home: Path, command: str = "sisyphus") -> list[str]:
+def check_help(
+    body: str, program: list[str], home: Path, command: str = BRAND["command"]
+) -> list[str]:
     """The problems of the command lines of one block. A problem is a text, without its place.
 
     A line with a pipe or `&&` is checked only where the program is named. Any other part of it

@@ -1,18 +1,20 @@
 """A code block of a guide needs an end that the check can use, and it must fit the language."""
 
 from doc_check.blocks import find_blocks
+from doc_check.model import Outside
 
 PATH = "docs/guide.md"
 
 
 def test_a_checked_block_is_found_with_its_line_language_end_and_body():
-    text = 'Intro\n\n<!-- check: help -->\n```bash\nsisyphus run --mode plan "x"\n```\n'
+    marker = "<!-- check: help it needs a model -->"
+    text = f'Intro\n\n{marker}\n```bash\nsisyphus run --mode plan "x"\n```\n'
 
     blocks, problems = find_blocks(PATH, text)
 
     assert problems == []
     found = [(b.line, b.language, b.kind, b.arg, b.body) for b in blocks]
-    assert found == [(4, "bash", "help", "", 'sisyphus run --mode plan "x"')]
+    assert found == [(4, "bash", "help", "it needs a model", 'sisyphus run --mode plan "x"')]
 
 
 def test_a_checked_block_without_an_end_is_a_problem():
@@ -23,7 +25,7 @@ def test_a_checked_block_without_an_end_is_a_problem():
 
 
 def test_the_marker_must_stand_directly_above_the_fence():
-    text = "<!-- check: help -->\n\n```bash\nsisyphus doctor\n```\n"
+    text = "<!-- check: help a template -->\n\n```bash\nsisyphus doctor\n```\n"
 
     _, problems = find_blocks(PATH, text)
 
@@ -130,7 +132,7 @@ def test_a_shows_block_after_a_run_block_is_its_expected_output():
 
 
 def test_a_shows_block_with_no_run_block_before_it_is_a_problem():
-    helped = "<!-- check: help -->\n```bash\nsisyphus doctor --help\n```\n"
+    helped = "<!-- check: help a template -->\n```bash\nsisyphus doctor --help\n```\n"
     shown = "<!-- check: shows -->\n```text\nReady\n```\n"
 
     _, problems = find_blocks(PATH, helped + shown)
@@ -143,3 +145,53 @@ def test_an_unmarked_text_block_is_plain_prose():
 
     assert blocks == []
     assert problems == []
+
+
+def test_a_block_of_a_terminal_or_of_javascript_needs_an_end_too():
+    """Another name for the same language is no way around the check."""
+    for language in ("console", "shell", "zsh", "js", "javascript"):
+        _, problems = find_blocks(PATH, f"```{language}\nsisyphus doctor\n```\n")
+
+        assert [p.line for p in problems] == [1], language
+        assert "without an end" in problems[0].text
+
+
+def test_a_command_that_is_only_compared_says_why_it_is_not_run():
+    """Each command of a guide is run, or a reader of the marker learns why it is not."""
+    blocks, problems = find_blocks(PATH, "<!-- check: help -->\n```bash\nsisyphus web\n```\n")
+
+    assert blocks == []
+    assert [str(problem) for problem in problems] == [
+        f"{PATH}:2: help needs words: say why it is not run"
+    ]
+
+
+def test_a_file_that_nobody_may_mark_has_the_ends_of_its_blocks_elsewhere():
+    outside = [Outside(PATH, "json", "", "parse"), Outside(PATH, "bash", "make it", "reason why")]
+    text = "```json\n{}\n```\n\n```bash\nmake it now\n```\n"
+
+    blocks, problems = find_blocks(PATH, text, outside)
+
+    assert [(b.language, b.kind, b.arg) for b in blocks] == [
+        ("json", "parse", ""),
+        ("bash", "reason", "why"),
+    ]
+    assert problems == []
+
+
+def test_an_end_elsewhere_is_only_for_its_file_and_its_first_words():
+    text = "```bash\nmake it now\n```\n"
+
+    for outside in (Outside("other.md", "bash", "", "reason x"), Outside(PATH, "bash", "run", "x")):
+        blocks, problems = find_blocks(PATH, text, [outside])
+
+        assert blocks == []
+        assert "without an end" in problems[0].text
+
+
+def test_the_marker_in_the_file_counts_before_the_end_elsewhere():
+    text = "<!-- check: reason here -->\n```bash\nmake it\n```\n"
+
+    blocks, _ = find_blocks(PATH, text, [Outside(PATH, "bash", "", "reason there")])
+
+    assert blocks[0].arg == "here"
