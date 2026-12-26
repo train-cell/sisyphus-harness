@@ -1,7 +1,7 @@
 // The hands that use the page: each control is used as a person uses it, with everything that a browser does before and after. `play.mjs` asks
 // for one step after the other.
 ((parts) => {
-  const { refuse, state, strange, all, textOf, elements, outside, Event, tell, wrap } = parts;
+  const { state, strange, all, textOf, elements, outside, Event, tell, wrap } = parts;
 
   const typeOf = (node) =>
     (node.attributes.get("type") ?? (node.name === "button" ? "submit" : "text")).toLowerCase();
@@ -106,7 +106,7 @@
     }
     if (TIMES[type] !== undefined) return TIMES[type];
     if (GIVEN[type] === undefined || node.attributes.has("pattern"))
-      throw strange(`a field of the kind ${parts.safe(type)}`);
+      throw strange(`a field of the type ${parts.missing(type) ?? "that it has"}`);
     return now === GIVEN[type] ? `${now} 2` : GIVEN[type];
   }
   const isWritten = (node) => node.name !== "select" && isField(node) && !parts.isBox(node);
@@ -152,13 +152,17 @@
 
   // ---------- one step after the other ----------
 
-  /** A control is known again by its id, or by its place when it has none: a page may draw its controls anew at each use. */
+  /**
+   * A control is known again by its id, or by its place when it has none: a page may draw its controls anew at each use. The first word is
+   * told to whoever asks, so it is one of ours.
+   */
   const keyOf = (node) => {
-    if (node.attributes.has("id")) return `#${node.attributes.get("id")}`;
+    const name = parts.called(node.name);
+    if (node.attributes.has("id")) return `${name} #${node.attributes.get("id")}`;
     const way = [];
     for (let one = node; one.name !== "#page"; one = one.up)
       way.unshift(elements(one.up).indexOf(one));
-    return `${node.name} ${way.join(".")}`;
+    return `${name} ${way.join(".")}`;
   };
   let found = [];
   const acts = {
@@ -209,10 +213,7 @@
     const type = (node.attributes.get("type") ?? "").trim().toLowerCase();
     if (type === "" || /^(?:text|application)\/(?:java|ecma)script$/.test(type)) return true;
     if (type === "application/json" || type === "application/ld+json") return false;
-    throw refuse(
-      "ERR_PAGE_SCRIPT",
-      `a script of the kind ${parts.safe(type)}: this check does not know it`,
-    );
+    throw strange(`a script of the type ${parts.missing(type) ?? "that it has"}`);
   }
 
   Object.assign(parts, { click, submit, acts });

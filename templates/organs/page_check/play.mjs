@@ -1,62 +1,41 @@
 // Plays one page: a small document of its own, the scripts of the page in it, and then a hand that uses every control. `node:vm` is no wall. It
 // only keeps the names of the page apart from the ones of this program. The walls are those of the sandbox in which the kernel starts the
-// whole plugin: no network, no other file, no other program.
+// whole plugin: no network, no other file, no other program. Still nothing of this program is given to the page, and nothing that the page
+// makes is looked at from here: with either of them a page could write the answer of this check itself.
+import { randomBytes } from "node:crypto";
 import { readFileSync } from "node:fs";
+import { types } from "node:util";
 import vm from "node:vm";
 
 /** One step of the page takes at most this many milliseconds, everything together the other one. */
 const STEP = 1_000;
 const WHOLE = 8_000;
-const MANY = { controls: 60, timers: 2_000, rounds: 3 };
-const NAMES = ["read", "rules", "tree", "events", "looks", "element", "window", "hands"];
+const MANY = { controls: 100, timers: 2_000, rounds: 3 };
+const NAMES = "first read rules tree events looks element window hands last".split(" ");
+// The page may put other things under these names, so every part keeps the first ones for itself.
+const OWN =
+  "Object, Array, String, Number, Boolean, Symbol, Map, Set, WeakMap, RegExp, Proxy, Reflect, Promise, Error, Date, JSON, Math";
 const PARTS = NAMES.map((name) => {
   const text = readFileSync(new URL(`./${name}.js`, import.meta.url), "utf8");
-  return new vm.Script(text, { filename: `${name}.js` });
+  return new vm.Script(`"use strict"; ((${OWN}) => { ${text}\n})(${OWN});`, {
+    filename: `${name}.js`,
+  });
 });
-// What is refused is kept, because the page could catch it. The first one counts.
-const FIRST = `globalThis.parts = {
-  strangers: [],
-  kept: [],
-  keep(error) { this.kept[this.kept.length] = error; return error; },
-  refuse: (code, text) => Object.assign(new Error(text), { code, isRefusal: true }),
-}`;
-// Then the page gets a world in which none of this can be seen or changed.
-const LAST = `{
-  const { parts } = globalThis;
-  delete globalThis.parts;
-  const { stringify, parse } = JSON;
-  const ask = (name, given, act) => {
-    let answer = null;
-    try {
-      if (name === "strangers") [parts.strangers] = parse(given);
-      else answer = parts.acts[name](...parse(given), act);
-    } catch (error) {
-      if (!error?.isRefusal) throw error;
-      if (!parts.kept.includes(error)) parts.keep(error);
-    }
-    const [fault] = parts.kept;
-    return stringify({ answer: answer ?? null, fault: fault ? [fault.code, fault.message] : null });
-  };
-  Object.defineProperty(globalThis, " ask", { value: ask });
-  const own = [Object, Array, String, Number, Boolean, Map, Set, WeakMap, Promise, RegExp, Reflect, JSON, Symbol];
-  for (const one of own) for (const thing of [one, one.prototype]) if (thing) Object.freeze(thing);
-}`;
 
-export const refuse = (code, text) => Object.assign(new Error(text), { code, isRefusal: true });
+export const refuse = (code, text) => Object.assign(new Error(text), { code });
 
+const KINDS = ["TypeError", "ReferenceError", "SyntaxError", "RangeError"];
 /** What the page itself has thrown. Its words may be those of a stranger, so only the kind and the line are told. */
-function told(error) {
-  if (error?.isRefusal) return error;
-  if (error?.code === "ERR_SCRIPT_EXECUTION_TIMEOUT")
-    return refuse("ERR_PAGE_SCRIPT", "a script that does not end");
-  const kind = ["TypeError", "ReferenceError", "SyntaxError", "RangeError", "EvalError"].find(
-    (one) => one === error?.name,
-  );
-  if (kind === "EvalError") return refuse("ERR_PAGE_UNSAFE", "a text becomes a program");
-  const line = /\bpage-(\d+):(\d+)/.exec(String(error?.stack ?? ""));
-  const place = line === null ? "" : ` in line ${line[2]} of script ${line[1]}`;
-  return refuse("ERR_PAGE_SCRIPT", `${kind ?? "an error"}${place}`);
-}
+const fallen = (name, place, missing = null) => {
+  const why = missing === null ? "" : `: this check does not know ${missing}`;
+  const kind = KINDS.find((one) => one === name) ?? "an error";
+  return refuse("ERR_PAGE_SCRIPT", `${kind}${place}${why}`);
+};
+
+/** Whether `vm` has ended the script. Asked in this way, no code of the page starts, whatever it has thrown. */
+const isTimeOver = (error) =>
+  types.isNativeError(error) &&
+  Object.getOwnPropertyDescriptor(error, "code")?.value === "ERR_SCRIPT_EXECUTION_TIMEOUT";
 
 const compiles = (code) => {
   try {
@@ -72,9 +51,10 @@ const SIGNS = /[<>"'`\\{}()=;$/]/;
  * Whether a text of somebody else works as a part of this program. A quote in its place shows what it stands in: only the quote of a string
  * breaks the string, and every quote breaks what is no string.
  */
-function isCode(code, text) {
+function isCode(code, text, ends) {
   if (!SIGNS.test(text)) return false;
-  for (let at = code.indexOf(text); at !== -1; at = code.indexOf(text, at + 1)) {
+  for (let at = code.indexOf(text); at !== -1; at = code.indexOf(text, at + text.length)) {
+    if (Date.now() > ends) throw tooLong();
     const put = (other) => code.slice(0, at) + other + code.slice(at + text.length);
     const around = ['"', "'", "`"].filter((quote) => !compiles(put(quote)));
     if (around.length > 1) return true;
@@ -88,17 +68,21 @@ function isCode(code, text) {
   return false;
 }
 
+const tooLong = () => refuse("ERR_PAGE_SCRIPT", "a page that takes too long");
+/** `vm` answers an `import(` with a thing of this program, so none may start. The word cannot be written in another way. */
+const IMPORTS = /\bimport\s*(?:\(|\/[/*]|-->|\.\s*[a-z/])/;
+
 class Page {
   constructor({ html, strangers }, ends) {
     this.ends = ends;
-    const place = {
+    // The page gets a world without one object of this program: the words above every object of ours lead to `process`.
+    this.world = vm.createContext(vm.constants.DONT_CONTEXTIFY, {
       codeGeneration: { strings: false, wasm: false },
       microtaskMode: "afterEvaluate",
-    };
-    this.world = vm.createContext({}, place);
-    this.fault = null;
-    for (const one of [new vm.Script(FIRST), ...PARTS, new vm.Script(LAST)])
-      one.runInContext(this.world);
+    });
+    for (const one of PARTS) one.runInContext(this.world);
+    this.port = this.world.parts;
+    delete this.world.parts;
     this.ask("strangers", [strangers]);
     const { programs, said, looks } = this.ask("open", [html]);
     if (looks.some((one) => strangers.some((text) => SIGNS.test(text) && one.includes(text))))
@@ -109,49 +93,68 @@ class Page {
     this.settle();
   }
 
+  /** Runs one script in the world of the page. */
   run(script) {
-    if (Date.now() > this.ends) throw refuse("ERR_PAGE_SCRIPT", "a page that takes too long");
-    let answer;
+    if (Date.now() > this.ends) throw tooLong();
     try {
-      answer = script.runInContext(this.world, { timeout: STEP });
+      // Without `displayErrors` nobody looks at what has been thrown before `hear` does.
+      return script.runInContext(this.world, { timeout: STEP, displayErrors: false });
     } catch (error) {
-      throw this.fault ?? told(error);
+      if (isTimeOver(error)) throw refuse("ERR_PAGE_SCRIPT", "a script that does not end");
+      return this.hear(error);
     }
-    if (this.fault !== null) throw this.fault;
+  }
+
+  /** What the page has thrown is a refusal. */
+  hear(error) {
+    throw fallen(...this.ask("fallen", [], error));
+  }
+
+  ask(name, given = [], act = null) {
+    // The way to the parts is there for one call and under a name that nobody can know before, so the page never finds it.
+    const key = `ask_${randomBytes(16).toString("hex")}`;
+    this.port.act = act;
+    Object.defineProperty(this.world, key, { value: this.port, configurable: true });
+    const words = [key, name, JSON.stringify(given)].map((one) => JSON.stringify(one));
+    const said = this.run(new vm.Script(`${key}.ask(${words.join(", ")})`));
+    if (said === undefined) return null;
+    const { answer, fault } = JSON.parse(said);
+    if (fault !== null) throw refuse(fault.code, fault.text);
     return answer;
   }
 
-  ask(name, given = [], act = "undefined") {
-    const words = `globalThis[" ask"](${JSON.stringify(name)}, ${JSON.stringify(JSON.stringify(given))}, ${act})`;
-    const { answer, fault } = JSON.parse(this.run(new vm.Script(words)));
-    if (fault !== null) throw refuse(...fault);
-    return answer;
+  /** Refuses what may not even stand in a program. */
+  look(code, where) {
+    const found = IMPORTS.exec(code);
+    if (found === null) return;
+    const line = code.slice(0, found.index).split("\n").length;
+    const what = `${found[0].replace(/[^\w. ]/g, "").trim()} in line ${line} of ${where}`;
+    throw refuse("ERR_PAGE_OUTSIDE", `${what}: the page may load and send nothing`);
   }
 
   start(code, number, strangers) {
-    const loads = () => {
-      this.fault = refuse("ERR_PAGE_OUTSIDE", "import(: the page may load and send nothing");
-      throw this.fault;
-    };
     let script;
     try {
-      script = new vm.Script(code, { filename: `page-${number}`, importModuleDynamically: loads });
+      script = new vm.Script(code, { filename: `page-${number}` });
     } catch (error) {
-      throw told(error);
+      const at = /\bpage-\d+:(\d+)/.exec(String(error.stack));
+      throw fallen(error.name, at === null ? "" : ` in line ${at[1]} of script ${number}`);
     }
-    if (strangers.some((text) => isCode(code, text)))
+    if (strangers.some((text) => isCode(code, text, this.ends)))
       throw refuse("ERR_PAGE_UNSAFE", "a text of somebody else has become a part of the script");
+    this.look(code, `script ${number}`);
     this.run(script);
     // What the script has asked for and this check does not have was kept, and the next question tells it.
     this.ask("controls");
   }
 
   listen(at, name, code, strangers) {
-    const act = `function (event) {${code}\n}`;
-    if (!compiles(`(${act})`)) throw refuse("ERR_PAGE_SCRIPT", `SyntaxError in ${name}`);
+    const act = `(function (event) {${code}\n})`;
+    if (!compiles(act)) throw refuse("ERR_PAGE_SCRIPT", "SyntaxError in an on… attribute");
     if (strangers.some((text) => SIGNS.test(text) && code.includes(text)))
-      throw refuse("ERR_PAGE_UNSAFE", `a text of somebody else stands in ${name}`);
-    this.ask("listen", [at, name], act);
+      throw refuse("ERR_PAGE_UNSAFE", "a text of somebody else stands in an on… attribute");
+    this.look(code, "an on… attribute");
+    this.ask("listen", [at, name], this.run(new vm.Script(act)));
   }
 
   /** Lets two seconds pass, and says what the page shows then. */
@@ -199,23 +202,37 @@ function counts(key, steps, page) {
   });
 }
 
+let playing = null;
 let lost = null;
 process.on("unhandledRejection", (error) => {
-  lost ??= told(error);
+  try {
+    playing.hear(error);
+  } catch (refusal) {
+    lost ??= refusal;
+  }
 });
+
+/** What a page has started and nobody has held is told by Node when the work is over. */
+const turn = () => new Promise((done) => setImmediate(done));
 
 /** How many controls a hand reaches and how many of them do something. Throws with the code of the first fault. */
 export async function play(input) {
+  // Nothing of the page before this one is told of this one.
+  await turn();
   lost = null;
   const ends = Date.now() + WHOLE;
-  const { steps, known } = useAll(new Page(input, ends));
+  const open = () => {
+    playing = new Page(input, ends);
+    return playing;
+  };
+  const { steps, known } = useAll(open());
   let dead = null;
   let reacting = 0;
-  for (const [key, isSeen] of known) {
-    if (isSeen || counts(key, steps, new Page(input, ends))) reacting += 1;
-    else dead ??= key;
+  for (const [at, [key, isSeen]] of [...known].entries()) {
+    if (isSeen || counts(key, steps, open())) reacting += 1;
+    else dead ??= `${at + 1} of ${known.size} (${key.split(" ")[0]})`;
   }
-  await new Promise((done) => setImmediate(done));
+  await turn();
   if (lost !== null) throw lost;
   return { controls: known.size, reacting, dead };
 }

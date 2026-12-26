@@ -59,7 +59,7 @@ process.stdout.write(JSON.stringify(said));
  * Asks the program in a folder about all questions, in one process of Node that may read this folder and nothing else. The kit and the kernel
  * ask it once for each question, in the sandbox; here only its answers are looked at.
  */
-export function askAll(folder: string, questions: readonly unknown[]): Said[] {
+export function askAll(folder: string, questions: readonly unknown[], wait = 280_000): Said[] {
   const words = [
     "--permission",
     `--allow-fs-read=${folder}`,
@@ -74,7 +74,7 @@ export function askAll(folder: string, questions: readonly unknown[]): Said[] {
     env: {},
     encoding: "utf8",
     maxBuffer: 64 * 1024 * 1024,
-    timeout: 280_000,
+    timeout: wait,
   });
   if (status !== 0)
     throw new Error(`the check has ended with ${status}: ${stderr.slice(0, 2_000)}`);

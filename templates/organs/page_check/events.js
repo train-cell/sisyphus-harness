@@ -2,16 +2,13 @@
 // document, the window.
 ((parts) => {
   const { NODE, state, strange } = parts;
-  const safe = (name) =>
-    String(name)
-      .replace(/[^\w$-]/g, "")
-      .slice(0, 30);
   /** An object that says so when somebody asks for a word that it does not have. */
   const known = (target, called) =>
     new Proxy(target, {
       get(one, name) {
-        if (typeof name !== "symbol" && !(name in one) && name !== "then" && name !== "toJSON")
-          throw strange(`${called}.${safe(name)}`);
+        const isMissing =
+          typeof name !== "symbol" && !(name in one) && name !== "then" && name !== "toJSON";
+        if (isMissing) throw strange(called, name);
         const found = one[name];
         return typeof found === "function" && typeof name !== "symbol" ? found.bind(one) : found;
       },
@@ -105,7 +102,7 @@
     return new Proxy(made, {
       get: (one, name) => {
         if (typeof name === "symbol" || name in one || /^-?\d+$/.test(name)) return one[name];
-        throw strange(`a list of elements has no ${safe(name)}, it is no array:`);
+        throw strange("a list of elements, which is no array", name);
       },
     });
   }
@@ -114,7 +111,8 @@
   const AHEAD = 2_000;
   let last = 0;
   function later(act, wait, every, given) {
-    if (typeof act !== "function") throw parts.unsafe("a timer with a text in place of a function");
+    if (typeof act !== "function")
+      throw parts.keep(parts.unsafe("a timer with a text in place of a function"));
     last += 1;
     const pause = Math.max(4, Number(wait) || 0);
     state.timers.push({ id: last, act, given, at: state.clock + pause, every: every ? pause : 0 });
@@ -141,5 +139,6 @@
     state.until = state.clock + AHEAD;
   };
 
-  Object.assign(parts, { safe, known, Event, listen, forget, tell, list, later, stop, tick, wait });
+  Object.assign(parts, { known, Event, listen, forget, tell, list });
+  Object.assign(parts, { later, stop, tick, wait });
 })(globalThis.parts);

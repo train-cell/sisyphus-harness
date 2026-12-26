@@ -9,7 +9,7 @@
     try {
       return act();
     } catch (error) {
-      throw error?.isRefusal ? parts.keep(error) : error;
+      throw parts.isRefusal(error) ? parts.keep(error) : error;
     }
   };
 
@@ -40,8 +40,7 @@
     let rest = text;
     while (rest !== "") {
       const found = STEP.exec(rest);
-      if (found === null)
-        throw strange(`the selector ${text.replace(/[^\w .#:-]/g, "").slice(0, 40)}`);
+      if (found === null) throw strange("a selector");
       const [step, tag, id, name, key, how, ...more] = found;
       const [a, b, c, state, not] = more;
       rest = rest.slice(step.length);

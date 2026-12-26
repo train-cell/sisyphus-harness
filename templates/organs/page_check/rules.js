@@ -6,9 +6,16 @@
     refuse("ERR_PAGE_OUTSIDE", `${what}: the page may load and send nothing`);
   const unsafe = (what) => refuse("ERR_PAGE_UNSAFE", what);
   const broken = (what) => refuse("ERR_PAGE_BROKEN", what);
+  /** What pages ask for and this check does not have. Only these words are told: any other word could be one of a stranger. */
+  const MISSING = words(
+    "localStorage sessionStorage indexedDB history screen crypto URL URLSearchParams Blob FileReader atob btoa structuredClone customElements MutationObserver IntersectionObserver ResizeObserver DOMParser getComputedStyle getContext animate getBoundingClientRect offsetWidth offsetHeight offsetTop offsetLeft clientWidth clientHeight scrollTop scrollLeft scrollWidth scrollHeight scrollBy scrollTo clipboard share serviceWorker geolocation mediaDevices speechSynthesis validity validationMessage files forms images cookie fonts styleSheets createRange createTreeWalker getSelection execCommand elementFromPoint composedPath showPopover hidePopover togglePopover map filter reduce some every find slice includes indexOf file image module importmap",
+  );
+  const missing = (name) => (MISSING.has(name) ? name : null);
   /** What the script of the page asks for and this check does not have. The page could catch it, so it is kept as well. */
-  const strange = (what) =>
-    parts.keep(refuse("ERR_PAGE_SCRIPT", `${what}: this check does not know it`));
+  const strange = (what, name) => {
+    const asked = name === undefined ? "" : `${missing(name) ?? "a word that the page asks"} of `;
+    return parts.keep(refuse("ERR_PAGE_SCRIPT", `this check does not know ${asked}${what}`));
+  };
 
   const ADDRESSES = words(
     "src srcset poster data action formaction background href xlink:href ping manifest archive codebase cite longdesc",
@@ -131,5 +138,15 @@
       throw broken("nothing can be seen");
   }
 
-  Object.assign(parts, { look, lookAtStyle, whole, all, textOf, unsafe, outside, strange });
+  Object.assign(parts, {
+    look,
+    lookAtStyle,
+    whole,
+    all,
+    textOf,
+    unsafe,
+    outside,
+    strange,
+    missing,
+  });
 })(globalThis.parts);

@@ -61,14 +61,13 @@
       if (typeof name === "symbol" || name === "then" || name === "toJSON" || name === "kids")
         return undefined;
       if (/^on[a-z]+$/i.test(name)) return one[name] ?? null;
-      if (!(name in one)) throw strange(`document.${parts.safe(name)}`);
+      if (!(name in one)) throw strange("document", name);
       return typeof one[name] === "function"
         ? (...given) => guarded(() => one[name](...given))
         : guarded(() => one[name]);
     },
     set(one, name, value) {
-      if (name !== "title" && !/^on[a-z]+$/.test(name))
-        throw strange(`document.${parts.safe(name)} =`);
+      if (name !== "title" && !/^on[a-z]+$/.test(name)) throw strange("document", name);
       guarded(() => {
         one[name] = value;
       });
@@ -82,6 +81,13 @@
     function sent() {
       throw parts.keep(outside(name));
     };
+  /** Four kinds of functions, and the word above each of them makes a program from a text. */
+  function makesProgram() {
+    throw parts.keep(unsafe("Function turns a text into a program"));
+  }
+  makesProgram.prototype = Object.getPrototypeOf(quiet);
+  for (const one of [() => {}, async () => {}, function* () {}, async function* () {}])
+    Object.defineProperty(Object.getPrototypeOf(one), "constructor", { value: makesProgram });
   const RealDate = Date;
   const START = RealDate.UTC(2026, 0, 5, 9, 30);
   /** The same page gets the same answer at every hour, so its clock and its chance are always the same. */
@@ -178,6 +184,7 @@
     eval() {
       throw parts.keep(unsafe("eval turns a text into a program"));
     },
+    Function: makesProgram,
   };
   for (const name of [
     "XMLHttpRequest",

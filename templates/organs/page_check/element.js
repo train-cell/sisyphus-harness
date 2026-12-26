@@ -2,7 +2,7 @@
 ((parts) => {
   const { NODE, state, strange, guarded, all, textOf } = parts;
   const { selector, elements, holds, take, put, empty, parsed, html, mark } = parts;
-  const { Event, listen, forget, tell, list, safe, copied } = parts;
+  const { Event, listen, forget, tell, list, copied } = parts;
 
   const near = (node, step, among = node.up?.kids ?? []) =>
     among[among.indexOf(node) + step] ?? null;
@@ -15,7 +15,7 @@
   };
   const placeOf = (where, node) => {
     const place = PLACES[String(where).toLowerCase()];
-    if (place === undefined) throw strange(`the place ${safe(where)}`);
+    if (place === undefined) throw strange("a place beside an element");
     return place(node);
   };
   const within = (node, text) => all(node).filter(selector(text));
@@ -245,7 +245,7 @@
           else if (FLAGS.has(name)) flag(node, FLAGS.get(name), value);
           else if (attributeOf(name) !== undefined) mark(node, attributeOf(name), value);
           else if (isOwn(name)) node.now[name] = value;
-          else throw strange(`${node.name}.${safe(name)} =`);
+          else throw strange(parts.called(node.name), name);
           return true;
         }),
       has: (_, name) =>

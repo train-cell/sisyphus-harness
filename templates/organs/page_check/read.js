@@ -123,6 +123,9 @@
   }
 
   const DRAWING = words("svg");
+  /** A name of the page only when it is one of ours: any other could be a word of a stranger. */
+  const LISTS = [EMPTY, DRAWN, BLOCK, OTHER, HIDDEN_WAYS, FRAMES, words("canvas center font")];
+  const called = (name) => (LISTS.some((one) => one.has(name)) ? name : "an element");
   const LINE = words("p");
   const isHeading = (name) => /^h[1-6]$/.test(name);
   const inside = (node, names) => {
@@ -133,12 +136,12 @@
   /** Refuses an element that has no place in a page, wherever it stands. */
   function allowed(name, up) {
     const isDrawn = inside(up, DRAWING);
+    const isKnown = isDrawn ? DRAWN.has(name) : BLOCK.has(name) || OTHER.has(name);
     if (FRAMES.has(name))
       throw refuse("ERR_PAGE_OUTSIDE", `${name}: another page has no place here`);
     if (HIDDEN_WAYS.has(name) || (isDrawn && (name === "script" || name === "style")))
       throw refuse("ERR_PAGE_UNSAFE", `${name}: browsers read what stands in it in another way`);
-    if (!(isDrawn ? DRAWN.has(name) : BLOCK.has(name) || OTHER.has(name)))
-      throw broken(`${name}: this element is not known here`);
+    if (!isKnown) throw broken(`${called(name)} has no place here, or this check does not know it`);
   }
 
   /** Refuses what a browser would repair: an element in a text that cannot stand below `up`. */
@@ -151,7 +154,8 @@
       // A browser ends the line before the block, and the heading before the next one.
       (BLOCK.has(name) && inside(up, LINE)) ||
       (isHeading(name) && isHeading(up.name));
-    if (isWrong) throw broken(`${name} cannot stand in ${up.name}`);
+    const only = Object.hasOwn(ONLY_IN, name) ? `, only in ${ONLY_IN[name]}` : "";
+    if (isWrong) throw broken(`${name} cannot stand in ${up.name.replace("#", "the ")}${only}`);
     for (let at = up; at !== null; at = at.up) {
       const no = Object.hasOwn(NEVER, at.name) ? NEVER[at.name] : "";
       if (no === "*" || words(no).has(name)) throw broken(`${name} cannot stand in ${at.name}`);
@@ -200,11 +204,23 @@
     );
   }
 
-  /** Reads a page, or with `below` the text that a script puts into this element. */
+  let reached = () => 0;
+  /** Reads a page, or with `below` the text that a script puts into this element. What is wrong with a page is told with its line. */
   function read(html, below = null) {
+    try {
+      return treeOf(html, below);
+    } catch (error) {
+      const at = reached();
+      if (below === null && parts.isRefusal(error) && at < html.length)
+        parts.add(error, ` in line ${html.slice(0, at).split("\n").length} of the page`);
+      throw error;
+    }
+  }
+  function treeOf(html, below) {
     const top = below === null ? element("#page", null) : element(below.name, below.up);
     if (html.includes("\0") || html.includes("\r")) throw broken("a sign that a browser changes");
     let at = 0;
+    reached = () => at;
     if (below === null) {
       const begin = /^\s*<!doctype html>/i.exec(html);
       if (begin === null) throw broken("the page has to begin with <!doctype html>");
@@ -238,20 +254,22 @@
       if (note !== null) continue;
       if (closed !== null) {
         const name = closed[1].toLowerCase();
-        if (open === top) throw broken(`${name} is closed and was never open`);
-        if (open.name !== name) throw broken(`${name} is closed while ${open.name} is open`);
+        if (open === top) throw broken(`${called(name)} is closed and was never open`);
+        if (open.name !== name)
+          throw broken(`${called(name)} is closed while ${called(open.name)} is open`);
         open = open.up;
         continue;
       }
       const tag = find(TAG);
       if (tag === null) throw broken("a < that begins nothing: write &lt; for the letter itself");
-      const made = element(tag[1].toLowerCase(), open);
+      const kind = tag[1].toLowerCase();
+      const made = element(kind, open);
       for (const [, name, ...values] of tag[2].matchAll(PART)) {
         const key = name.toLowerCase();
-        if (made.attributes.has(key)) throw broken(`${made.name} has ${key} twice`);
+        if (made.attributes.has(key)) throw broken(`${called(made.name)} has one attribute twice`);
         made.attributes.set(key, decoded(values.find((one) => one !== undefined) ?? ""));
       }
-      if (isForeign(html, places, from, at, made)) throw foreign(made.name);
+      if (isForeign(html, places, from, at, made)) throw foreign(called(made.name));
       allowed(made.name, open);
       fits(made.name, open);
       const isEmpty = EMPTY.has(made.name);
@@ -281,5 +299,6 @@
 
   const isEmpty = (name) => EMPTY.has(name);
   const isDrawing = (node) => inside(node, DRAWING);
-  Object.assign(parts, { words, allowed, read, element, letters, isEmpty, isDrawing, flat });
+  Object.assign(parts, { words, allowed, called, read, element, letters });
+  Object.assign(parts, { isEmpty, isDrawing, flat });
 })(globalThis.parts);

@@ -260,5 +260,19 @@
     "strangers": [],
     "code": "ERR_PAGE_STATIC",
     "why": "it draws the same picture again"
+  },
+  {
+    "file": "bad/loads-a-part.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "a part of the program is loaded when somebody uses it"
+  },
+  {
+    "file": "bad/caught-program.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_UNSAFE",
+    "why": "a text becomes a program, and the page says nothing when it may not"
   }
 ]
