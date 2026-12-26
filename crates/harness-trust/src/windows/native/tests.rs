@@ -271,6 +271,32 @@ fn the_kernel_talks_with_a_program_of_the_same_person_and_not_with_a_command() {
 }
 
 #[test]
+fn a_client_that_goes_at_once_does_not_close_the_door() {
+    let shop = Shop::new();
+    let home = shop.place("home");
+    let account = Account::new(&super::account::ours().unwrap().sid).unwrap();
+    let mut listener = Listener::open(&home).unwrap();
+    // It comes and goes before the kernel looks for the first time.
+    let name = name_of(&account, &home);
+    drop(
+        fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(name)
+            .unwrap(),
+    );
+    let client = thread::spawn(move || {
+        let mut pipe = connect(&home, Duration::from_secs(5)).unwrap();
+        pipe.write_all(b"hello").unwrap();
+    });
+    let mut word = [0; 5];
+    let mut pipe = listener.accept().unwrap().check().unwrap();
+    pipe.read_exact(&mut word).unwrap();
+    assert_eq!(&word, b"hello");
+    client.join().unwrap();
+}
+
+#[test]
 fn nobody_answers_where_no_kernel_is() {
     let shop = Shop::new();
     let refused = connect(&shop.place("home"), Duration::from_millis(50)).unwrap_err();

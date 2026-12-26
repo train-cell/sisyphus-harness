@@ -99,6 +99,19 @@ pub fn check(ours: &Account, other: &Who) -> Result<()> {
     Err(TrustError::new(Code::Denied, why))
 }
 
+/// A client asks this about the pipe itself. Windows names only the number of the program that made it. That one can end and leave the
+/// pipe to another one, and then its number goes to any program of the person. The owner of the pipe stays, and only an administrator can
+/// make a pipe that belongs to somebody else.
+pub fn check_owner(ours: &Account, owner: &str) -> Result<()> {
+    if owner == ours.sid() {
+        return Ok(());
+    }
+    Err(TrustError::new(
+        Code::Denied,
+        "the pipe of the kernel belongs to another account",
+    ))
+}
+
 #[cfg(test)]
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
@@ -171,6 +184,18 @@ mod tests {
         // The refusal of the network stands before it, because the first rule that fits decides.
         assert!(rules.find("(D;;GA;;;NU)").unwrap() < rules.find("(A;").unwrap());
         assert!(rules.ends_with("S:(ML;;NRNWNX;;;ME)"), "{rules}");
+    }
+
+    #[test]
+    fn a_client_talks_only_over_a_pipe_of_the_same_person() {
+        // The kernel makes it like that, and not with the group of administrators as its owner.
+        let rules = rules_of(&person(ONE));
+        assert!(rules.starts_with(&format!("O:{ONE}G:")), "{rules}");
+        check_owner(&person(ONE), ONE).unwrap();
+        for owner in [TWO, "S-1-5-32-544", "S-1-5-18", ""] {
+            let refused = check_owner(&person(ONE), owner).unwrap_err();
+            assert_eq!(refused.code(), Code::Denied, "{owner}");
+        }
     }
 
     #[test]

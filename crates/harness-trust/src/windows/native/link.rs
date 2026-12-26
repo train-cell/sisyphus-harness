@@ -3,10 +3,10 @@
 //! A pipe that is opened like this does one thing after the other: who waits for an answer on it cannot write in the meantime. The kernel
 //! needs one connection for questions and one for news, or overlapped calls, when it comes to Windows.
 
-use super::{Local, account, fault, taken, wide};
+use super::{Local, account, done, fault, taken, wide};
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::windows::names::Place;
-use crate::windows::pipe::{Account, check, name_of, rules_of};
+use crate::windows::pipe::{Account, check, check_owner, name_of, rules_of};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -16,12 +16,15 @@ use std::ptr::null_mut;
 use std::thread;
 use std::time::{Duration, Instant};
 use windows_sys::Win32::Foundation::{
-    ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_LOCAL, GetLastError,
+    ERROR_NO_DATA, ERROR_PIPE_BUSY, ERROR_PIPE_CONNECTED, ERROR_PIPE_LOCAL, GetLastError,
 };
 use windows_sys::Win32::Security::Authorization::{
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
+    SE_KERNEL_OBJECT,
 };
-use windows_sys::Win32::Security::{RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY};
+use windows_sys::Win32::Security::{
+    OWNER_SECURITY_INFORMATION, RevertToSelf, SECURITY_ATTRIBUTES, TOKEN_QUERY,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_FLAG_FIRST_PIPE_INSTANCE, PIPE_ACCESS_DUPLEX, SECURITY_IDENTIFICATION,
 };
@@ -76,19 +79,31 @@ impl Listener {
 
     /// Waits for a client. The name stays taken all the time: the next end is there before this one is given away.
     pub fn accept(&mut self) -> Result<Guest> {
-        // SAFETY: the pipe is open, and without an overlapped structure the call waits.
-        let is_met = unsafe { ConnectNamedPipe(self.next.as_raw_handle(), null_mut()) } != 0
-            // SAFETY: the call has no conditions. A client that was faster than us is one too.
-            || unsafe { GetLastError() } == ERROR_PIPE_CONNECTED;
-        if !is_met {
-            return Err(fault("no client can be met"));
+        loop {
+            // SAFETY: the pipe is open, and without an overlapped structure the call waits.
+            let is_new = unsafe { ConnectNamedPipe(self.next.as_raw_handle(), null_mut()) } != 0;
+            let state = if is_new {
+                ERROR_PIPE_CONNECTED
+            } else {
+                // SAFETY: the call has no conditions.
+                unsafe { GetLastError() }
+            };
+            let is_met = match state {
+                // A client that was faster than us is one too.
+                ERROR_PIPE_CONNECTED => true,
+                // It has gone again already. This end would say so for ever, so nobody else could come in.
+                ERROR_NO_DATA => false,
+                _ => return Err(fault("no client can be met")),
+            };
+            let next = end_of(&self.name, &self.rules, false)?;
+            let pipe = File::from(std::mem::replace(&mut self.next, next));
+            if is_met {
+                return Ok(Guest {
+                    pipe,
+                    account: self.account.clone(),
+                });
+            }
         }
-        let next = end_of(&self.name, &self.rules, false)?;
-        let pipe = File::from(std::mem::replace(&mut self.next, next));
-        Ok(Guest {
-            pipe,
-            account: self.account.clone(),
-        })
     }
 }
 
@@ -178,6 +193,27 @@ fn is_remote(pipe: &File) -> bool {
     is_named || unsafe { GetLastError() } != ERROR_PIPE_LOCAL
 }
 
+fn owner_of(pipe: &File) -> Result<String> {
+    let (mut owner, mut memory) = (null_mut(), null_mut());
+    // SAFETY: the pipe is open. What is not asked for is nothing, and the two others are places for one pointer. `owner` points into
+    // `memory`, which is held until its text is read.
+    let status = unsafe {
+        GetSecurityInfo(
+            pipe.as_raw_handle(),
+            SE_KERNEL_OBJECT,
+            OWNER_SECURITY_INFORMATION,
+            &raw mut owner,
+            null_mut(),
+            null_mut(),
+            null_mut(),
+            &raw mut memory,
+        )
+    };
+    done(status, "the owner of the pipe cannot be read")?;
+    let _memory = Local(memory);
+    account::text_of(owner)
+}
+
 /// Goes to the kernel of this home, and looks whether it is one of this person before it says anything.
 pub fn connect(home: &Place, patience: Duration) -> Result<File> {
     let account = Account::new(&account::ours()?.sid)?;
@@ -202,6 +238,7 @@ pub fn connect(home: &Place, patience: Duration) -> Result<File> {
             }
         }
     };
+    check_owner(&account, &owner_of(&pipe)?)?;
     let mut number = 0;
     // SAFETY: the pipe is open, and `number` is a place for one number.
     if unsafe { GetNamedPipeServerProcessId(pipe.as_raw_handle(), &raw mut number) } == 0 {
