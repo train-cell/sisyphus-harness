@@ -1,0 +1,188 @@
+//! The web view: which address it may show, and what happens with every other one. It keeps nothing on the disk, so a session ends with it.
+use crate::native::{self, Words};
+use desktop_core::address::{Navigation, Origin, navigation};
+use desktop_core::language::Language;
+use desktop_core::pages::{AGAIN, PAGE, POLICY, SCHEME, refusal, starting};
+use desktop_core::refusal::Reason;
+use harness_protocol::brand;
+use std::process::{Command, Stdio};
+use std::sync::{Arc, Mutex, PoisonError};
+use tauri::http::{Request, Response};
+use tauri::webview::NewWindowResponse;
+use tauri::{AppHandle, Manager, Url, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+
+pub const LABEL: &str = "main";
+
+/// What the window shows at this moment. Its web view asks here for every address.
+#[derive(Clone, Default)]
+pub struct Shown(Arc<Mutex<What>>);
+
+#[derive(Default)]
+enum What {
+    /// The own page that says to wait.
+    #[default]
+    Starting,
+    /// The page of the child that listens here.
+    Harness(Origin),
+    /// The own page, which says why there is no other one.
+    Refusal(Reason),
+}
+
+/// What the person has asked for by following a link.
+pub enum Wish {
+    Again,
+    Outside { address: String, shown: String },
+}
+
+impl Shown {
+    pub fn starting(&self) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Starting;
+    }
+
+    pub fn harness(&self, origin: Origin) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Harness(origin);
+    }
+
+    pub fn refusal(&self, reason: Reason) {
+        *self.0.lock().unwrap_or_else(PoisonError::into_inner) = What::Refusal(reason);
+    }
+
+    /// Whether the web view may go there. A wish is told to `wish`, and then it stays where it is.
+    fn may_go(&self, url: &Url, wish: &dyn Fn(Wish)) -> bool {
+        let address = url.as_str();
+        match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            What::Starting => address == PAGE,
+            What::Refusal(_) if address == PAGE => true,
+            What::Refusal(_) => {
+                if address == AGAIN {
+                    wish(Wish::Again);
+                }
+                false
+            }
+            What::Harness(origin) => match navigation(origin, address) {
+                Navigation::Stay => true,
+                Navigation::Ask(shown) => {
+                    wish(Wish::Outside {
+                        address: address.to_string(),
+                        shown,
+                    });
+                    false
+                }
+                Navigation::Refuse(_) => false,
+            },
+        }
+    }
+
+    /// The own page. It is served to the web view of this program and to nobody else.
+    pub fn serve(&self, request: &Request<Vec<u8>>, language: Language) -> Response<Vec<u8>> {
+        let is_page = *request.uri() == *PAGE;
+        let page = match &*self.0.lock().unwrap_or_else(PoisonError::into_inner) {
+            What::Refusal(reason) if is_page => Some(refusal(*reason, language)),
+            What::Starting if is_page => Some(starting(language)),
+            _ => None,
+        };
+        let mut answer = Response::new(page.clone().unwrap_or_default().into_bytes());
+        if page.is_none() {
+            *answer.status_mut() = tauri::http::StatusCode::NOT_FOUND;
+        }
+        for (name, value) in [
+            ("content-type", "text/html; charset=utf-8"),
+            ("content-security-policy", POLICY),
+            ("cache-control", "no-store"),
+        ] {
+            if let Ok(value) = value.parse() {
+                answer.headers_mut().insert(name, value);
+            }
+        }
+        answer
+    }
+}
+
+pub struct Look {
+    pub is_seen: bool,
+    pub wish: Arc<dyn Fn(Wish) + Send + Sync>,
+    pub titled: Arc<dyn Fn(String) + Send + Sync>,
+}
+
+/// Shows this address in the window that is there, or in a new one. Without `is_seen` it is never shown and takes no focus.
+pub fn show(app: &AppHandle, shown: &Shown, address: &str, look: &Look) -> Result<(), String> {
+    let url = Url::parse(address).map_err(|error| error.to_string())?;
+    let window = match app.get_webview_window(LABEL) {
+        Some(window) => window.navigate(url).map(|()| window),
+        None => open(app, shown, url, look),
+    }
+    .map_err(|error| error.to_string())?;
+    if look.is_seen {
+        to_front(&window);
+    }
+    Ok(())
+}
+
+pub fn to_front(window: &WebviewWindow) {
+    // intentionally ignored, all three: a window that has just been closed cannot come to the front, and the next wish opens a new one
+    let _ = window.unminimize();
+    let _ = window.show();
+    let _ = window.set_focus();
+}
+
+fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<WebviewWindow> {
+    let target = if url.scheme() == SCHEME {
+        WebviewUrl::CustomProtocol(url)
+    } else {
+        WebviewUrl::External(url)
+    };
+    let (guard, wish) = (shown.clone(), look.wish.clone());
+    let (other_guard, other_wish) = (shown.clone(), look.wish.clone());
+    let titled = look.titled.clone();
+    WebviewWindowBuilder::new(app, LABEL, target)
+        .title(brand::NAME)
+        .inner_size(1240.0, 820.0)
+        .min_inner_size(360.0, 480.0)
+        .visible(look.is_seen)
+        .focused(look.is_seen)
+        .incognito(true)
+        .devtools(false)
+        .zoom_hotkeys_enabled(true)
+        .on_navigation(move |url| guard.may_go(url, &*wish))
+        // A link that wants a window of its own gets the question for an outside address, and never a window.
+        .on_new_window(move |url, _features| {
+            let _goes_nowhere = other_guard.may_go(&url, &*other_wish);
+            NewWindowResponse::Deny
+        })
+        .on_download(|_webview, _event| false)
+        .on_document_title_changed(move |window, title| {
+            // intentionally ignored: a window that has just been closed has no title to change
+            let _ = window.set_title(&title);
+            titled(title);
+        })
+        .build()
+}
+
+/// Shows the whole address, and only a yes gives it to the browser of the system.
+pub fn ask_to_leave(address: &str, shown: &str, language: Language) {
+    let (title, yes, no) = match language {
+        Language::En => ("Open this address in your browser?", "Open", "Cancel"),
+        Language::El => (
+            "Να ανοίξει αυτή η διεύθυνση στον browser σου;",
+            "Άνοιγμα",
+            "Άκυρο",
+        ),
+    };
+    let words = Words {
+        title,
+        text: shown,
+        yes,
+        no: Some(no),
+    };
+    if !native::ask(&words) {
+        return;
+    }
+    // intentionally ignored: when the browser does not open, the person sees that, and the address stands in the page
+    let _ = Command::new("/usr/bin/open")
+        .arg("--url")
+        .arg(address)
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status();
+}

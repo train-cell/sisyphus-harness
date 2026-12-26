@@ -1,4 +1,56 @@
-//! The window of the desktop app. Until it is built this program does nothing; what it will use is in `desktop-core`.
+//! The window of the desktop app, its menu in the menu bar and its notifications. Everything that it decides is in `desktop-core`. It has
+//! no power of its own: it starts the command `web` of the installed harness as its child, shows its page, and speaks to it as a browser
+//! does (docs/guides/DESKTOP.md).
+#![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
-// intentionally empty: the packages of the window are pinned first, the window comes with the next commit
-fn main() {}
+mod check;
+mod menu;
+mod native;
+mod shell;
+mod window;
+
+use desktop_core::lock::{self, LockError};
+use harness_protocol::brand;
+use std::path::PathBuf;
+use std::process::ExitCode;
+
+fn main() -> ExitCode {
+    let words: Vec<String> = std::env::args().skip(1).collect();
+    let check = match words.iter().map(String::as_str).collect::<Vec<_>>()[..] {
+        ["--check", file] => Some(PathBuf::from(file)),
+        // The system itself can give a word to a program that somebody opens. None of them means anything here.
+        _ => None,
+    };
+    let Some(app_home) = app_home() else {
+        eprintln!(
+            "the folder of {} has to be a whole path from the root",
+            brand::NAME
+        );
+        return ExitCode::from(2);
+    };
+    let _held = match lock::take(&app_home) {
+        Ok(lock) => lock,
+        Err(LockError::AlreadyRunning) => {
+            return match lock::ask_to_show(&app_home) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(_) => ExitCode::from(1),
+            };
+        }
+        Err(LockError::Io(error)) => {
+            eprintln!("the folder of {} cannot be used: {error}", brand::NAME);
+            return ExitCode::from(1);
+        }
+    };
+    match check {
+        Some(file) => check::run(app_home, &file),
+        None => shell::run(app_home),
+    }
+}
+
+/// As every program of the harness finds it: `APP_HOME`, or the folder in the home of the person.
+fn app_home() -> Option<PathBuf> {
+    match std::env::var_os("APP_HOME").filter(|value| !value.is_empty()) {
+        Some(given) => Some(PathBuf::from(given)).filter(|path| path.is_absolute()),
+        None => std::env::home_dir().map(|home| home.join(brand::HOME_DIR)),
+    }
+}
