@@ -71,6 +71,36 @@ def check_arms(
     return programs
 
 
+def changed_program(
+    arms: Sequence[Arm],
+    programs: Mapping[str, str],
+    out: Path,
+    tmp_base: Path,
+    host_env: Mapping[str, str],
+    grace_s: float,
+) -> str | None:
+    """Why the program of an arm is not the one with which the run began (`programs`), or None. The
+    attempts of such an arm would be of two versions. Raises when a program cannot say it."""
+    place = _place_for(out, tmp_base, "arms")
+    now: dict[tuple[str, ...], str] = {}
+    try:
+        for arm in arms:
+            command = arm.adapter.program_command()
+            if command is None:
+                continue
+            asked = tuple(command)
+            if asked not in now:
+                now[asked] = _program_of(arm, command, place, host_env, grace_s)
+            if now[asked] != programs.get(arm.name):
+                return (
+                    f"ERR_ARM_CHANGED: the program of arm {arm.name} is not the one that this run "
+                    "began with"
+                )
+    finally:
+        place.close()
+    return None
+
+
 def _program_of(
     arm: Arm, command: list[str], place: RunPlace, host_env: Mapping[str, str], grace_s: float
 ) -> str:

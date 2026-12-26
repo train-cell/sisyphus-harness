@@ -167,6 +167,14 @@ def test_the_check_of_ours_is_the_same_command_with_another_first_word() -> None
         assert adapter.check_command() == [*command[:2], "check", *command[3:]]
 
 
+def test_ours_says_its_program_without_a_word_about_the_arm() -> None:
+    """Both arms are the same program, so it is asked once for both of them."""
+    for name in OURS:
+        assert adapter_named(name).program_command() == ["node", str(START), "program"]
+    for adapter in FOREIGN:
+        assert adapter().program_command() is None
+
+
 def test_ours_all_off_adds_one_word_to_the_same_command() -> None:
     assert adapter_named("ours-all-off").command(GREEK) == [
         *adapter_named("ours").command(GREEK),

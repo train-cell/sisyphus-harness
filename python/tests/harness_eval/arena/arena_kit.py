@@ -383,9 +383,10 @@ def wait_for(ready: Callable[[], bool], what: str) -> None:
 
 
 PROGRAM_SHA256 = "ab" * 32
-# The start program of our own arm is asked first whether it can work here.
+# The start program of our own arm is asked first whether it can work here, and before each attempt
+# whether it is still the same one.
 ANSWERS_THE_CHECK = (
-    "import json, sys\nif 'check' in sys.argv:\n"
+    "import json, sys\nif 'work' not in sys.argv:\n"
     f"    print(json.dumps({{'program_sha256': '{PROGRAM_SHA256}'}}))\n    sys.exit()\n"
 )
 

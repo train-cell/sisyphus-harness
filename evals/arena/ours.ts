@@ -1,10 +1,11 @@
 /**
  * This harness itself as an arm of the Arena, with a real model (plan §11.1, H12): `node evals/arena/ours.ts work|check [--local] [--all-off]
- * --model ID`. The Arena starts it in the work folder of an attempt, with the settings of the arm in the home of the attempt already.
+ * --model ID`, or only `program`. The Arena starts it in the work folder of an attempt, with the settings of the arm in the home of the attempt
+ * already.
  *
  * `work` starts a kernel of its own, sets the switches as an owner does, gives the words on its standard input to the command `run`, and passes
  * on what that prints. The kernel ends with it, so nothing works on after the attempt. `check` asks no model: before the first attempt it says
- * what is missing, and which program would work.
+ * what is missing, and which program would work. `program` says only that, without a kernel, before each attempt: it has to be the same one.
  */
 import { parseArgs } from "node:util";
 import { ExperimentError } from "../experiments/lib/errors.ts";
@@ -42,7 +43,16 @@ function typed(words: readonly string[]): Typed {
   return { task, arm: { model, isLocal }, allOff };
 }
 
+async function sayProgram(): Promise<void> {
+  const said = { program_sha256: await digestOfProgram(process.env) };
+  process.stdout.write(`${JSON.stringify(said)}\n`);
+}
+
 async function main(words: readonly string[]): Promise<number> {
+  if (words.join(" ") === "program") {
+    await sayProgram();
+    return 0;
+  }
   const { task, arm, allOff } = typed(words);
   const { env } = process;
   const appHome = env.APP_HOME;
@@ -54,7 +64,7 @@ async function main(words: readonly string[]): Promise<number> {
     await setSwitches(home, switches);
     const name = await mustWork(home, arm, interrupt.signal);
     if (task === "check") {
-      process.stdout.write(`${JSON.stringify({ program_sha256: await digestOfProgram(env) })}\n`);
+      await sayProgram();
       return 0;
     }
     return await work(home, name, arm.isLocal, allOff);

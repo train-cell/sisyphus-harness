@@ -64,6 +64,8 @@ class Run:
     prices: PriceTable | None
     # Asked before each attempt: why the run stops here, or nothing.
     stops: Callable[[], str | None] | None = None
+    # Asked before each attempt and after the last one: why the program of an arm is another one.
+    changed: Callable[[], str | None] | None = None
 
     @property
     def journal(self) -> Journal:

@@ -99,6 +99,9 @@ class OursAdapter(Adapter):
     def check_command(self) -> list[str] | None:
         return ["node", str(START), "check", *self.words]
 
+    def program_command(self) -> list[str] | None:
+        return ["node", str(START), "program"]
+
     def version_command(self) -> list[str] | None:
         return ["node", str(PROGRAM), "--version"]
 

@@ -151,6 +151,11 @@ class Adapter(ABC):
         error and says on its last line what is missing."""
         return None
 
+    def program_command(self) -> list[str] | None:
+        """A command that prints the same digest and does nothing else, or None. It runs before
+        every attempt, so it is quick, and it is the same one for every arm of this program."""
+        return None
+
     def settings_sha256(self) -> str | None:
         """A digest over what the owner chose for this arm, when the command does not show it."""
         return None

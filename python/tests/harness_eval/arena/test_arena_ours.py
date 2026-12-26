@@ -143,6 +143,52 @@ def test_a_run_goes_on_only_with_the_same_program_and_the_same_settings(tmp_path
     assert refused.value.code == "ERR_RUN_MISMATCH"
 
 
+# Says that it is the program whose digest stands beside it, so that a test can change it.
+SAYS_ITS_VERSION = (
+    "import json, sys\nfrom pathlib import Path\n"
+    "version = Path(sys.argv[0]).with_name('version')\nif 'work' not in sys.argv:\n"
+    "    if not version.exists():\n        sys.exit('it is gone')\n"
+    "    print(json.dumps({'program_sha256': version.read_text()}))\n    sys.exit()\n"
+)
+
+
+def an_arm_that_does(bench: Bench, does: str) -> dict[str, object]:
+    entry = bench.agent("ours", "")
+    code = f"{SAYS_ITS_VERSION}{does}\nprint({SAYS_ALL!r})\n"
+    (bench.programs / "node.py").write_text(code, encoding="utf-8")
+    (bench.programs / "version").write_text("ab" * 32, encoding="utf-8")
+    return entry
+
+
+@pytest.mark.parametrize("tasks", [("sum-one",), ("sum-one", "sum-two")])
+def test_a_program_that_changes_during_a_run_makes_it_invalid(
+    tmp_path: Path, tasks: tuple[str, ...]
+) -> None:
+    """Its attempts would be of two versions, also when only the last one saw the new one."""
+    bench = Bench(tmp_path, *tasks)
+    entry = an_arm_that_does(bench, "version.write_text('cd' * 32)")
+
+    summary = bench.run(entry, env=bench.env)
+
+    assert len(bench.ends()) == 1
+    assert summary.valid is False
+    assert "ERR_ARM_CHANGED: the program of arm one" in bench.report()["invalid_reasons"][0]
+    with pytest.raises(ArenaError):
+        bench.run(entry, env=bench.env)
+
+
+def test_a_program_that_cannot_say_who_it_is_stops_the_run_until_it_can(tmp_path: Path) -> None:
+    bench = Bench(tmp_path, "sum-one", "sum-two")
+    entry = an_arm_that_does(bench, "version.unlink(missing_ok=True)")
+
+    with pytest.raises(ArenaError, match="it is gone") as stopped:
+        bench.run(entry, env=bench.env)
+
+    assert stopped.value.code == "ERR_ARM_NOT_READY"
+    assert len(bench.ends()) == 1
+    assert bench.report()["valid"] is False
+
+
 @pytest.mark.parametrize(
     ("check", "why"),
     [
@@ -164,7 +210,7 @@ def test_what_is_missing_is_said_before_the_first_attempt(
     bench = Bench(tmp_path)
     entry = bench.agent("ours", f"print({SAYS_ALL!r})")
     indented = "    " + check.replace("\n", "\n    ")
-    code = f"import json, sys\nif 'check' in sys.argv:\n{indented}\nprint({SAYS_ALL!r})\n"
+    code = f"import json, sys\nif 'work' not in sys.argv:\n{indented}\nprint({SAYS_ALL!r})\n"
     (bench.programs / "node.py").write_text(code, encoding="utf-8")
 
     with pytest.raises(ArenaError) as refused:
