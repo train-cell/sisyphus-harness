@@ -59,8 +59,8 @@ impl Drop for Sid {
 pub(super) struct Container {
     name: String,
     sid: Sid,
-    /// Held, so that nobody else can move or take away what has a rule.
-    held: Vec<(Place, File)>,
+    /// What has a rule. A folder is held, so that nobody else can move it or take it away.
+    held: Vec<(Place, Option<File>)>,
     note: Option<File>,
     path: PathBuf,
 }
@@ -131,8 +131,13 @@ impl Container {
             };
             let is_folder = file.metadata().is_ok_and(|meta| meta.is_dir());
             // It is in the list first: a rule that was set halfway is taken away too.
-            self.held.push((place.clone(), file));
+            self.held.push((place.clone(), Some(file)));
             set(place, self.sid.0, own, is_folder)?;
+            // A folder stays where it is until the end. A single file is let go, because an editor saves by putting a new one in its place.
+            // The new one has no rule, and taking one away changes nothing there.
+            if !is_folder && let Some((_, file)) = self.held.last_mut() {
+                *file = None;
+            }
         }
         Ok(())
     }
@@ -466,11 +471,15 @@ impl Rules {
     }
 }
 
+/// Also a link that leads nowhere. Its rules cannot be read.
+fn is_gone(place: &Place) -> bool {
+    fs::metadata(place.verbatim()).is_err_and(|error| error.kind() == ErrorKind::NotFound)
+}
+
 /// Looks whether what gets no rule is closed without one. A file that somebody has opened for every container is open to this one too.
 pub(super) fn check_shut(places: &[Place]) -> Result<()> {
     for place in places {
-        // A link that leads nowhere cannot be read.
-        if fs::metadata(place.verbatim()).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+        if is_gone(place) {
             continue;
         }
         let rules = rules_of(place)?;
@@ -488,8 +497,11 @@ pub(super) fn check_shut(places: &[Place]) -> Result<()> {
     Ok(())
 }
 
-/// Takes away the rules of one container, and no other one.
+/// Takes away the rules of one container, and no other one. What is gone has none.
 fn take_back(place: &Place, sid: PSID) -> Result<()> {
+    if is_gone(place) {
+        return Ok(());
+    }
     let rules = rules_of(place)?;
     let mut is_changed = false;
     // From the last one on, so that taking one away moves no entry that is still to come.

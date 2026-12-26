@@ -248,6 +248,27 @@ fn what_was_moved_since_a_run_has_died_keeps_nobody_from_starting() {
 }
 
 #[test]
+fn an_editor_saves_a_file_while_a_command_runs() {
+    let shop = Shop::new();
+    fs::write(shop.path("app/b.txt"), "goes").unwrap();
+    let rules = ["app/a.txt", "app/b.txt"].map(|name| Rule {
+        place: shop.place(name),
+        rights: rights::READ,
+        reach: Reach::Whole,
+    });
+    let mut run = Container::new(&shop.path("home/runs/notes")).unwrap();
+    run.give(&rules).unwrap();
+    fs::write(shop.path("app/new.txt"), "saved").unwrap();
+    let before = icacls(&shop.path("app/new.txt"), &[]);
+    fs::rename(shop.path("app/new.txt"), shop.path("app/a.txt")).unwrap();
+    fs::remove_file(shop.path("app/b.txt")).unwrap();
+    run.end().unwrap();
+    assert_eq!(fs::read(shop.path("app/a.txt")).unwrap(), b"saved");
+    let after = icacls(&shop.path("app/a.txt"), &[]);
+    assert_eq!(after, before.replace("new.txt", "a.txt"));
+}
+
+#[test]
 fn a_link_in_the_project_opens_nothing_where_it_leads() {
     let shop = Shop::new();
     fs::create_dir_all(shop.path("letters/new")).unwrap();
