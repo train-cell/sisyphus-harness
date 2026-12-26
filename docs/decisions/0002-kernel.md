@@ -483,19 +483,24 @@ numbers of its provider, and `tokenizer.count` can count with it:
 - **Where the numbers come from.** The kernel weighs a request with the plain guess right after it has left (`provider.open_request`). When its
   reservation is settled, `guards.settle` may name `input_tokens`: the whole input as the provider has counted it, of an answer that came to
   its end. Both become one row of `token_pairs` (migration 24) in the transaction of the settlement. The money of the settlement does not
-  depend on it: a row that cannot be kept is left out, and `input_tokens` changes no charge. A kernel that dies in between loses that row.
+  depend on it: a row that cannot be kept is left out, and `input_tokens` changes no charge. When the disk is low, what is left of it is for
+  the settlement, and no row is written. A kernel that dies in between loses that row.
 - **A server on this computer that wants no key** is asked by the run itself ("What this does not hold" below), so the kernel sees neither
   the request nor the answer. For it M5.6 adds one method, which only the worker of the run may call: `tokenizer.weigh_request` gives the
   body as it was sent, with the name of its reservation, and the kernel weighs it as one of its own and forgets it. The run sends it while
-  the server works, so it holds nothing up. When the server has refused the request, it says so once more with the first 4 KiB of the
-  refusal. A run speaks only about its own reservations. Without the call one row is missing, and nothing else.
+  the server works, so it holds nothing up; a kernel that hangs costs the request two seconds at most. When the server has refused the
+  request, it says so once more with the first 4 KiB of the refusal. The budget decides what is heard: only an open reservation of this run
+  for this provider and this model, which no request through the kernel has taken. So nobody can speak for another run, push the
+  requests of others out of the 256 that wait for their settlement, or say something else about a request that the kernel has carried.
+  Without the call one row is missing, and nothing else.
 - **Only numbers.** A row has the model (provider, ID, version, quantization), the guess for five kinds of text, its bound, the reported number,
   the window and the time. No text, no digest, no run, no session. A report of zero, below zero or above the bytes of the request leaves no
   row, and neither does a picture, a call that was cut off, a model whose count is exact, or a run that has not said which version it has.
 - **A request that was refused as too long** leaves a row without a number. The provider's own words say that it was, in the first 4 KiB of
   a 4xx answer. The words themselves are kept nowhere.
 - **Nothing beside the rows is stored.** What follows from them is worked out when somebody asks, and is remembered in memory until the model
-  has a new row. The same rows in any order give the same answer.
+  has a new row. The same rows in any order give the same answer. Which one is the newest says its number and not its time, so a clock that
+  was ahead for a while hides nothing that came later. The eight days are days with a row, so such a clock makes no days either.
 - **`calibrated` in `tokenizer.count`** names the exact model, and a caller sends it only when the switch `tokenizer.calibrated` is on in its run.
   The kernel cannot decide that alone: a measurement can have switched it on for one model, and that stands in a part of the store. Without
   the member, with a tokenizer file, or without a correction for exactly this version, the count is what it was before. With it the profile
