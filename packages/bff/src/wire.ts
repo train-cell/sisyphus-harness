@@ -440,6 +440,7 @@ export interface ModelsView {
 }
 
 export type {
+  SiteChangeFile,
   SiteDoctor,
   SiteFinding,
   SiteHook,
@@ -450,8 +451,10 @@ export type {
   SiteJobRun,
   SiteJobs,
   SiteJobWish,
+  SiteModelLevel,
   SiteModelPolicies,
   SiteNetwork,
+  SitePartEdits,
   SitePolicies,
   SitePolicy,
   SiteSkill,

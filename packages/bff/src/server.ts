@@ -32,6 +32,7 @@ import { setupRoutes } from "./routes/setup.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
 import { surfaceRoutes } from "./routes/surfaces.ts";
 import { systemRoutes } from "./routes/system.ts";
+import { takeBackRoutes } from "./routes/take-back.ts";
 import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
 import { type Grant, KernelLine, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
@@ -261,6 +262,7 @@ function appOf(server: Server, page: Page): App {
   authRoutes(app, server);
   runRoutes(app, server);
   evolveRoutes(app, server);
+  takeBackRoutes(app, server);
   setupRoutes(app, server);
   surfaceRoutes(app, server);
   deviceRoutes(app, server);

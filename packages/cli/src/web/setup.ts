@@ -24,7 +24,7 @@ import {
   readProject,
   setOwnServer,
 } from "@harness/importers";
-import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
+import { BRAND, type KernelClient, type Proposal, type ProposalPage } from "@harness/protocol";
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
@@ -94,7 +94,7 @@ async function proposalOf(
   }
   let cursor: string | null = null;
   do {
-    const page = await system.call("promotion.candidates", {
+    const page: ProposalPage = await system.call("promotion.candidates", {
       artifact_id,
       limit: PART_PAGE,
       cursor,
@@ -107,7 +107,7 @@ async function proposalOf(
 }
 
 /** One file of a change as the page reads it: the lines are the terminal's, and nothing is counted again. */
-const fileOf = (file: FileChange): SiteChangeFile => ({
+export const fileOf = (file: FileChange): SiteChangeFile => ({
   path: file.path,
   how: file.how,
   added: file.added,

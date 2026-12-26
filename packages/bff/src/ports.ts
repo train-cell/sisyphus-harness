@@ -2,7 +2,7 @@
  * What the server gets from the command line (plan Appendix C: the shared command layer). The server knows neither how a kernel is
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, ModelLevel } from "@harness/protocol";
 import type { RunCosts } from "./costs.ts";
 import type { Forks } from "./fork.ts";
 import type { RecordedNumbers } from "./metrics.ts";
@@ -394,6 +394,24 @@ export type SiteChangeLines =
   | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
   | { readonly kind: "damaged"; readonly reason: string };
 
+/** What a person has changed by hand in the files of a part that is in use, against the version that the harness has written. */
+export interface SitePartEdits {
+  readonly artifact_id: string;
+  readonly drifted: boolean;
+  /** The digest of the files as they lie there now. Whoever lets them go names exactly this one. Null: they were deleted. */
+  readonly live_sha256: string | null;
+  readonly files: readonly SiteChangeFile[];
+}
+
+/** What one model that is set up may change in the harness, for exactly the version that its server has now. */
+export interface SiteModelLevel {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly version: string;
+  readonly quantization: string | null;
+  readonly level: ModelLevel;
+}
+
 /**
  * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
  * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
@@ -405,6 +423,10 @@ export interface Site {
    * manifest says, so no line of it is shown.
    */
   readonly linesOfChange?: (candidate_id: string) => Promise<SiteChangeLines | null>;
+  /** The edits of a person in the files of one part, in both versions. Reading only. */
+  readonly editsOfPart?: (artifact_id: string) => Promise<SitePartEdits>;
+  /** The level of every model that is set up. The servers of this computer are asked for the version of their models, and nobody else is. */
+  readonly modelLevels?: () => Promise<readonly SiteModelLevel[]>;
   readonly models: () => Promise<SiteModels>;
   /** Writes the models file only when `expected` is still its digest, and only a file that the reader would accept. */
   readonly changeModels: (

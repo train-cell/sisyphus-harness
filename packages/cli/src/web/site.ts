@@ -11,6 +11,7 @@ import { kernelFor } from "../kernel.ts";
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { hooksOf } from "./hooks.ts";
+import { learnSiteOf } from "./learn.ts";
 import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
 import { soulSiteOf } from "./soul.ts";
@@ -146,6 +147,7 @@ export function siteOf(
     ...memorySiteOf(program),
     ...memoryChangesOf(appHome, program),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
+    ...learnSiteOf({ appHome, env }),
     close: () => program?.close() ?? Promise.resolve(),
     hooks: () => hooksOf(appHome),
   };

@@ -73,8 +73,9 @@ export const CAN_GO: readonly Status[] = [
   "promoted",
 ];
 
-/** The code that the record keeps when the person gives no reason. */
+/** The codes that the record keeps when the person gives no reason, for a no and for taking a change back. */
 export const OWNER_NO = "OWNER_NO";
+export const OWNER_UNDO = "OWNER_UNDO";
 
 /** What comes after a yes. */
 export function afterYes(story: RolloutStory, words: Words): string {

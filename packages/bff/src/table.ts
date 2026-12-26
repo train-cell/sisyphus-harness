@@ -524,14 +524,25 @@ export const TABLE: readonly Entry[] = [
     body: [
       "command_id",
       "reason",
-      "with_later",
+      "candidate_id",
       "candidate_sha256",
+      "with_later",
+      "later",
       "force_overwrite_drift",
       "edited_sha256",
     ],
     command: true,
-    answer: "RolloutStory",
-    via: ["promotion.candidates", "store.check_drift", "promotion.roll_back"],
+    answer:
+      "RolloutStory and drift_copy. candidate_id names the change, else it is the promoted one of the part. later is the list of later changes that the person has seen: one more is refused with 409 ERR_LATER_CHANGES. A file that a person has edited stays (409), until force_overwrite_drift and edited_sha256 let exactly that edit go",
+    via: ["promotion.candidates", "promotion.rollout", "store.check_drift", "promotion.roll_back"],
+  }),
+  row("GET", "/api/v1/evolve/edits/:artifactId", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SitePartEdits: whether a person has edited the files of the part that is in use, the digest of the files as they lie there now, and the lines of the edit",
+    needs: ["site"],
+    via: ["store.check_drift", "store.get_manifest"],
   }),
   row("POST", "/api/v1/evolve/grow", "evolution", "local", {
     scope: "person",
@@ -1014,6 +1025,14 @@ export const TABLE: readonly Entry[] = [
     answer:
       "AbilityView: { hardware: HardwareAnswer, model: ModelLevel | null }. The model is answered when the page names it with provider_id, model_id and version together; a model whose level was never measured is level 0, not an error",
     via: ["ability.hardware", "ability.level"],
+  }),
+  row("GET", "/api/v1/ability/levels", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "{ items: SiteModelLevel[] }: each model that is set up, the exact version that its server has now, and its level with the evidence and the reason",
+    needs: ["site"],
+    via: ["ability.level"],
   }),
   row("GET", "/api/v1/brake", "evolution", "session", {
     scope: "person",
