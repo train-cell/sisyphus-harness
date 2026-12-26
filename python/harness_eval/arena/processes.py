@@ -77,10 +77,21 @@ def run_tool(argv: list[str]) -> str:
 
 
 def process_table() -> Table:
-    """Every live process. One that has ended and waits for its parent does not count."""
+    """Every live process. One that has ended and waits for its parent does not count. A `ps` that
+    could not start says why, for example that this user has no room for another process."""
     table: Table = {}
     columns = "pid=,ppid=,pgid=,uid=,rss=,stat=,lstart="
-    for line in run_tool(["ps", "-A", "-o", columns]).split("\n"):
+    try:
+        listing = ask(["ps", "-A", "-o", columns])
+    except ArenaError as error:
+        if not isinstance(error.__cause__, PermissionError):
+            raise
+        raise ArenaError(
+            NO_PROCESS_TABLE,
+            "the list of processes cannot be read. On macOS `ps` does not start inside a sandbox "
+            "whose profile does not let it out: start the runner outside of it",
+        ) from error
+    for line in listing.split("\n"):
         parts = line.split()
         if len(parts) != 11 or parts[5].startswith("Z"):
             continue
@@ -92,11 +103,7 @@ def process_table() -> Table:
             continue
         table[pid] = Process(pid, parent, group, user, memory, calendar.timegm(moment))
     if not table:
-        raise ArenaError(
-            NO_PROCESS_TABLE,
-            "the list of processes cannot be read. On macOS `ps` does not start inside a sandbox "
-            "whose profile does not let it out: start the runner outside of it",
-        )
+        raise ArenaError(NO_PROCESS_TABLE, "`ps` has started, but it gave no list of processes")
     return table
 
 

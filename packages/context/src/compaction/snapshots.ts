@@ -112,6 +112,30 @@ export class KernelSnapshots implements SnapshotStore {
     }
   }
 
+  /**
+   * Whether the request of a kept turn began in another way than this conversation does, so that a provider reads all of it again. Null
+   * when nobody can say, because that turn was not kept.
+   */
+  async beganOtherwise(
+    { sessionId, prefix }: Conversation,
+    turnIndex: number,
+  ): Promise<boolean | null> {
+    if (turnIndex < 1) return null;
+    try {
+      const { messages_manifest } = await this.#kernel.call("ledger.get_turn_snapshots", {
+        session_id: sessionId,
+        turn_index: turnIndex,
+      });
+      const before = (messages_manifest as unknown as MessageRef[]).find(
+        ({ position }) => position === 0,
+      );
+      return before === undefined ? null : before.content_sha256 !== sha256(JSON.stringify(prefix));
+    } catch {
+      // intentionally ignored: only the trace asks, and "nobody knows" is an answer there. The run goes on without it.
+      return null;
+    }
+  }
+
   async restore(at: Parameters<SnapshotStore["restore"]>[0]): Promise<Conversation | null> {
     let refs: MessageRef[];
     try {

@@ -6,7 +6,7 @@
 //! proof cannot be written, or the signal cannot be sent, the process goes on, because a kill without proof
 //! does not count. After the signal the thread only waits: the process ends by SIGKILL and by nothing else.
 //! `HARNESS_HOLD=<name>:<file>` lets every visit of that point wait until the file is there, a minute at most, for a
-//! test of what happens between two steps. `<file>.here` says that somebody waits.
+//! test of what happens between two steps. `<file>.here` says that somebody waits. A `;` stands between two of them.
 //! Only debug builds read the variables; a release build never kills and never waits.
 
 /// The fault points of this crate, in the order of the code.
@@ -31,6 +31,7 @@ pub const POINTS: &[&str] = &[
     "kernel.job.after_run",
     "kernel.job.after_output",
     "kernel.job.after_end",
+    "kernel.stop_job.after_place",
     "kernel.effect.after_dispatch",
     "kernel.promote.before_switch",
     "kernel.promote.after_switch",
@@ -127,18 +128,16 @@ fn die(name: &str, visit: u64) {
     }
 }
 
-/// Waits at the point that `HARNESS_HOLD` names.
+/// Waits at a point that `HARNESS_HOLD` names.
 #[cfg(debug_assertions)]
 fn hold(name: &str) {
     let Ok(text) = std::env::var("HARNESS_HOLD") else {
         return;
     };
-    let Some((point, file)) = text.split_once(':') else {
+    let mut holds = text.split(';').filter_map(|one| one.split_once(':'));
+    let Some((_, file)) = holds.find(|(point, _)| *point == name) else {
         return;
     };
-    if point != name {
-        return;
-    }
     if let Err(error) = std::fs::write(format!("{file}.here"), "") {
         eprintln!("fault point {name}: nobody can be told that it waits, so it goes on: {error}");
         return;

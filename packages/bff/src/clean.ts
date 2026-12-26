@@ -97,12 +97,19 @@ export class Cleaner {
    * mark of that stands in what comes, `next`: the real text would be lost.
    */
   async mayReplace(now: unknown, next: unknown): Promise<void> {
-    if (hasMark(next) && (await this.value(now)).isChanged)
-      throw new ApiError(
-        409,
-        "ERR_HAS_SECRET",
-        `a secret is hidden in what you have seen (${MARK}), and saving this would put the stars in its place. Change the file at your computer, or write that part anew`,
-      );
+    if (hasMark(next) && (await this.value(now)).isChanged) throw starsInPlace();
+  }
+
+  /**
+   * Whether a text may be saved while the page also shows an older version, `before`, that can be brought back. It may not when it has a
+   * line of that version in which a secret was hidden. Stars that a person has written into another line are their own.
+   */
+  async mayBringBack(before: string, next: string): Promise<void> {
+    if (!hasMark(next)) return;
+    const shown = await this.value(before);
+    const lines = new Set(next.split("\n"));
+    if (shown.isChanged && shown.value.split("\n").some((one) => hasMark(one) && lines.has(one)))
+      throw starsInPlace();
   }
 
   /** A failure as the page may read it. Its words can name anything: a file, a project, or what somebody has typed. */
@@ -117,6 +124,13 @@ export class Cleaner {
     }
   }
 }
+
+const starsInPlace = () =>
+  new ApiError(
+    409,
+    "ERR_HAS_SECRET",
+    `a secret is hidden in what you have seen (${MARK}), and saving this would put the stars in its place. Change the file at your computer, or write that part anew`,
+  );
 
 /** Whether a text of this value has the mark of a hidden secret. */
 function hasMark(value: unknown): boolean {

@@ -116,6 +116,10 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/jobs_kill.rs::a_kernel_killed_at_the_end_of_a_job_tells_its_session_once",
     ),
     (
+        "kernel.stop_job.after_place",
+        "harness-kernel/tests/jobs.rs::a_stop_that_is_under_way_when_a_job_ends_says_that_it_stopped_nothing",
+    ),
+    (
         "kernel.sandbox.after_intent",
         "harness-kernel/tests/trust_kill.rs::a_command_killed_before_its_effect_runs_with_the_retry_and_the_same_yes",
     ),

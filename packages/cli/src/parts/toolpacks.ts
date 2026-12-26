@@ -140,7 +140,7 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
         if (answer.refusal !== null)
           return {
             ok: false,
-            code: answer.refusal.code,
+            code: codeIn(answer.refusal.code),
             text: `${name} answers: ${visible(answer.refusal.message)}`,
             effect: "done",
           };
@@ -151,6 +151,10 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
     }),
   });
 }
+
+/** The program of a pack writes its code itself, and a code goes into the trace, where no word of the person may stand (plan §15). */
+const codeIn = (said: string): string =>
+  /^ERR_[A-Z0-9_]{1,60}$/.test(said) ? said : "ERR_TOOL_FAILED";
 
 /** A source for the registry: `organ:` and the ID of the pack, with what a name may hold. */
 export function sourceOf(artifact_id: string): string {
