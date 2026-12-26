@@ -3,12 +3,10 @@
  * stdout has the protocol and nothing else. It is off until the owner turns it on, and it ends with the editor.
  */
 import { Readable, Writable } from "node:stream";
-import { MAX_MESSAGE_BYTES, type ModeName, serveEditor, WORDS } from "@harness/acp";
+import type { ModeName } from "@harness/acp";
 import { ACP_FLAG } from "@harness/acp/flag";
-import { ndJsonStream } from "@harness/acp/protocol";
 import { BRAND } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
-import { Conversations, mustBeOn } from "../acp/conversations.ts";
 import { type Given, textOf } from "../arguments.ts";
 import { messageOf } from "../cause.ts";
 import type { Command, Invocation } from "../command.ts";
@@ -76,6 +74,10 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     throw new UsageError(
       `an editor starts this and speaks with it. Put this into the settings of your editor: ${BRAND.command} acp`,
     );
+  // Only here, as with the interface: every other command would start slower by the protocol and by what shows a run.
+  const { MAX_MESSAGE_BYTES, serveEditor, WORDS } = await import("@harness/acp");
+  const { ndJsonStream } = await import("@harness/acp/protocol");
+  const { Conversations, mustBeOn } = await import("../acp/conversations.ts");
   // What is wrong in the words is said before the editor waits for an answer.
   const words = wordsOf(given);
   const mode = (textOf(given, "mode") ?? "ask") as ModeName;
