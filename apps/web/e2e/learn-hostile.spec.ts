@@ -117,8 +117,12 @@ async function answerAll(page: Page): Promise<void> {
   await page.route(/\/api\/v1\/evolve\/queue/, (route) =>
     route.fulfill({ json: { ok: true, data: { items: [change], next_cursor: null } } }),
   );
-  await page.route(/\/api\/v1\/evolve\/candidates\//, (route) =>
+  await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+(?:\?|$)/, (route) =>
     route.fulfill({ json: { ok: true, data: { story: { reason: HOSTILE } } } }),
+  );
+  // stands in: the lines of the change, which a kernel counts from the files of the change; this test's change has none, so the list is empty.
+  await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+\/change(?:\?|$)/, (route) =>
+    route.fulfill({ json: { ok: true, data: { files: [] } } }),
   );
   await page.route(/\/api\/v1\/organs/, (route) =>
     route.fulfill({ json: { ok: true, data: { plugins: { kind: "answered", organs: [organ] } } } }),
