@@ -210,15 +210,48 @@ export const useTurnWords = wordsOf(
     fork: {
       title: "Fork from this turn",
       about:
-        "Starts a new conversation with the words up to this turn. This run does not change. The new conversation has none of this run's approvals, and its own budget.",
-      notYet:
-        "The fork button comes with the list of what is missing, and this page does not show that list yet. Until then, fork in the terminal.",
-      command: "In the terminal:",
+        "Starts a new conversation with the words up to this turn. This run does not change. What the new conversation does not have is said here first.",
+      reading: "Reading what the fork would not have…",
+      noLook:
+        "Nothing of this turn was kept, so it cannot be said what the fork would lack. No fork is made.",
+      gapsTitle: "What the fork does not have",
+      pinsTitle: "What the fork keeps",
+      gap: {
+        baseNotKept: "The commit of the project was not kept at this turn.",
+        baseMoved: (then: string, now: string) => `The project was at ${then} then and is at ${now} now.`,
+        fileListNotKept: "The list of files that had changes was not kept.",
+        filesMoved: (then: number, now: number) => `${then} files had changes then, ${now} now.`,
+        patchNotKept: (files: number) =>
+          `The changes of ${files} files that have no commit are not kept. Only their names are.`,
+        contractNotKept: "The contract of the run was not kept at this turn.",
+        toolVersionsNotKept: "The tool versions were not kept, so they cannot be pinned.",
+      },
+      pin: {
+        base: (sha: string) => `The commit: ${sha}`,
+        baseNotKept: "The commit: not kept",
+        noPatch: "Changes without a commit: none, so nothing to keep",
+        patchUnknown: "Changes without a commit: not kept",
+        patchNotKept: (files: number) => `Changes without a commit in ${files} files: not kept`,
+        files: (count: number) => `The list of changed files: ${count}`,
+        filesNotKept: "The list of changed files: not kept",
+        contract: "The contract of the run: kept",
+        contractNotKept: "The contract of the run: not kept",
+        model: (id: string) => `The model: ${id}`,
+        toolVersions: "The tool versions: not kept",
+      },
+      question: "Make a new conversation from this turn?",
+      dialog:
+        "No approval of this run comes along, and the new conversation has its own budget. Every action is asked again.",
+      button: "Fork from this turn…",
+      yes: "Make the new conversation",
+      done: (id: string) =>
+        `The new conversation is made: ${id}. It has its own budget, and every action is asked again.`,
     },
     again: {
       title: "Run again",
       about: "Starts a new run with the same goal. It is a new run, not this one going on.",
       button: "Run again…",
+      noMode: "This run used a mode that this page cannot start again, so no run is started from here.",
       question: "Run this goal again?",
       modeLine: (mode: string) => `Mode: ${mode}.`,
       mayDiffer: "A model may answer differently this time.",
@@ -305,15 +338,48 @@ export const useTurnWords = wordsOf(
     fork: {
       title: "Διακλάδωσε από αυτόν τον γύρο",
       about:
-        "Ξεκινά μια νέα συνομιλία με τα λόγια ως αυτόν τον γύρο. Αυτή η εκτέλεση δεν αλλάζει. Η νέα συνομιλία δεν έχει καμία έγκριση από αυτή και έχει δικό της όριο κόστους.",
-      notYet:
-        "Το κουμπί της διακλάδωσης έρχεται μαζί με τη λίστα με όσα λείπουν, και αυτή η σελίδα δεν δείχνει ακόμη αυτή τη λίστα. Ως τότε, διακλάδωσε από το τερματικό.",
-      command: "Στο τερματικό:",
+        "Ξεκινά μια νέα συνομιλία με τα λόγια ως αυτόν τον γύρο. Αυτή η εκτέλεση δεν αλλάζει. Πρώτα λέγεται τι δεν θα έχει η νέα συνομιλία.",
+      reading: "Διαβάζεται τι δεν θα είχε η διακλάδωση…",
+      noLook:
+        "Δεν κρατήθηκε τίποτα από αυτόν τον γύρο, οπότε δεν λέγεται τι θα έλειπε. Η διακλάδωση δεν γίνεται.",
+      gapsTitle: "Τι δεν έχει η διακλάδωση",
+      pinsTitle: "Τι κρατά η διακλάδωση",
+      gap: {
+        baseNotKept: "Το commit του έργου δεν κρατήθηκε σε αυτόν τον γύρο.",
+        baseMoved: (then: string, now: string) => `Το έργο ήταν στο ${then} τότε και είναι στο ${now} τώρα.`,
+        fileListNotKept: "Η λίστα με τα αρχεία που είχαν αλλαγές δεν κρατήθηκε.",
+        filesMoved: (then: number, now: number) => `Τότε είχαν αλλαγές ${then} αρχεία, τώρα ${now}.`,
+        patchNotKept: (files: number) =>
+          `Οι αλλαγές σε ${files} αρχεία που δεν έχουν commit δεν κρατήθηκαν. Κρατήθηκαν μόνο τα ονόματά τους.`,
+        contractNotKept: "Το συμβόλαιο της εκτέλεσης δεν κρατήθηκε σε αυτόν τον γύρο.",
+        toolVersionsNotKept: "Οι εκδόσεις των εργαλείων δεν κρατήθηκαν, άρα δεν μπορούν να καρφιτσωθούν.",
+      },
+      pin: {
+        base: (sha: string) => `Το commit: ${sha}`,
+        baseNotKept: "Το commit: δεν κρατήθηκε",
+        noPatch: "Αλλαγές χωρίς commit: καμία, άρα τίποτα να κρατηθεί",
+        patchUnknown: "Αλλαγές χωρίς commit: δεν κρατήθηκαν",
+        patchNotKept: (files: number) => `Αλλαγές χωρίς commit σε ${files} αρχεία: δεν κρατήθηκαν`,
+        files: (count: number) => `Η λίστα των αλλαγμένων αρχείων: ${count}`,
+        filesNotKept: "Η λίστα των αλλαγμένων αρχείων: δεν κρατήθηκε",
+        contract: "Το συμβόλαιο της εκτέλεσης: κρατήθηκε",
+        contractNotKept: "Το συμβόλαιο της εκτέλεσης: δεν κρατήθηκε",
+        model: (id: string) => `Το μοντέλο: ${id}`,
+        toolVersions: "Οι εκδόσεις των εργαλείων: δεν κρατήθηκαν",
+      },
+      question: "Να γίνει νέα συνομιλία από αυτόν τον γύρο;",
+      dialog:
+        "Καμία έγκριση από αυτή την εκτέλεση δεν έρχεται μαζί, και η νέα συνομιλία έχει δικό της όριο κόστους. Κάθε ενέργεια ζητιέται ξανά.",
+      button: "Διακλάδωσε από αυτόν τον γύρο…",
+      yes: "Φτιάξε τη νέα συνομιλία",
+      done: (id: string) =>
+        `Η νέα συνομιλία φτιάχτηκε: ${id}. Έχει δικό της όριο κόστους, και κάθε ενέργεια ζητιέται ξανά.`,
     },
     again: {
       title: "Τρέξ' το ξανά",
       about: "Ξεκινά νέα εκτέλεση με τον ίδιο στόχο. Είναι νέα εκτέλεση, όχι η ίδια που συνεχίζεται.",
       button: "Τρέξ' το ξανά…",
+      noMode: "Αυτή η εκτέλεση είχε λειτουργία που δεν ξεκινά από αυτή τη σελίδα, οπότε δεν ξεκινά νέα από εδώ.",
       question: "Να τρέξει ξανά αυτός ο στόχος;",
       modeLine: (mode: string) => `Λειτουργία: ${mode}.`,
       mayDiffer: "Ένα μοντέλο μπορεί να απαντήσει αλλιώς αυτή τη φορά.",

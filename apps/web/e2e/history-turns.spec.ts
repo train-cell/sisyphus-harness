@@ -179,3 +179,33 @@ test.describe("the four actions of a run", () => {
     expect(sent.filter((line) => /^POST \S*\/api\/v1\/runs$/.test(line))).toEqual([]);
   });
 });
+
+test.describe("the fork from a turn", () => {
+  test("says what the fork does not have above the button, and makes the new conversation when it is said yes", async ({ page }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const main = page.getByRole("main");
+    const list = main.getByRole("list", { name: /^What the fork does not have$|^Τι δεν έχει η διακλάδωση$/ });
+    await expect(list).toBeVisible();
+    await expect(list.getByText(/tool versions were not kept|εκδόσεις των εργαλείων δεν κρατήθηκαν/i)).toBeVisible();
+    const button = main.getByRole("button", { name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/ });
+    await expect(button).toBeVisible();
+    const [listBox, buttonBox] = [await list.boundingBox(), await button.boundingBox()];
+    expect(listBox !== null && buttonBox !== null && listBox.y < buttonBox.y).toBe(true);
+    await button.click();
+    const dialog = page.getByRole("dialog");
+    await expect(dialog.getByText(/its own budget|δικό της όριο κόστους/)).toBeVisible();
+    await dialog.getByRole("button", { name: /^Make the new conversation$|^Φτιάξε τη νέα συνομιλία$/ }).click();
+    await expect(page.getByText(/^The new conversation is made|^Η νέα συνομιλία φτιάχτηκε/)).toBeVisible();
+  });
+});
+
+test.describe("the change from the turn before", () => {
+  test("shows what changed between turn 1 and turn 2 of the real run, and does not say that nothing changed", async ({ page }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
+    await expect(main.getByText(/^Nothing changed from the turn before\.$|^Δεν άλλαξε τίποτα από τον γύρο πριν\.$/)).toHaveCount(0);
+    // The history of turn 2 holds what turn 1 said, so at least one part is named with its change in tokens.
+    await expect(main.locator("li").filter({ hasText: /: .*tokens$/ }).first()).toBeVisible();
+  });
+});

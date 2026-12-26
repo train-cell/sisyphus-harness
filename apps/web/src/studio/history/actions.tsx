@@ -3,19 +3,16 @@
  * different"). Each one has its own word, its own sign, its own sentence about what it does NOT do, and its own confirmation. Looking at
  * a turn and replaying the recording change nothing and send nothing; forking and running again make new conversations and runs.
  */
-import type { RunMode } from "@harness/bff/wire";
+import { type Gap, type Look, type Pins, RUN_MODES, type RunMode } from "@harness/bff/wire";
 import { type ReactNode, useEffect, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { Icon, type Sign } from "../../ui/icons.tsx";
-import { Button, CommandLine } from "../../ui/parts.tsx";
+import { Button } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
 import type { RunEvent } from "./turn.ts";
 import { useTurnWords } from "./words.ts";
-
-/** The command of the terminal, put in by the build from the one place where the product's name stands. */
-declare const __COMMAND__: string;
 
 const REPLAY_STEP_MS = 120;
 
@@ -29,16 +26,18 @@ interface Receipt {
 
 export function FourActions({
   runId,
-  turn,
+  sessionId,
+  sessionTurn,
   goal,
   mode,
   hasEffects,
   events,
 }: {
   runId: string;
-  turn: number;
+  sessionId: string;
+  sessionTurn: number;
   goal: string;
-  mode: RunMode;
+  mode: string;
   hasEffects: boolean;
   events: readonly RunEvent[];
 }) {
@@ -47,7 +46,7 @@ export function FourActions({
     <section aria-label={words.actionsTitle} className="mt-6 grid gap-4 md:grid-cols-2">
       <Card sign="find" title={words.look.title} about={words.look.about} />
       <Replay events={events} />
-      <Fork runId={runId} turn={turn} />
+      <Fork sessionId={sessionId} sessionTurn={sessionTurn} />
       <Again runId={runId} goal={goal} mode={mode} hasEffects={hasEffects} />
     </section>
   );
@@ -122,16 +121,100 @@ function Replay({ events }: { events: readonly RunEvent[] }) {
   );
 }
 
-/** Says where the fork is made, and why its button is not here yet. */
-function Fork({ runId, turn }: { runId: string; turn: number }) {
+/** The fork: what the new conversation does not have is read first, and said above the button. Nothing is made until it is said yes. */
+function Fork({ sessionId, sessionTurn }: { sessionId: string; sessionTurn: number }) {
   const words = useTurnWords();
+  const id = encodeURIComponent(sessionId);
+  const look = useRead<Look>(`/sessions/${id}/fork?turn=${sessionTurn}`);
+  const change = useChange<{ turn: number }, Made>({
+    method: "POST",
+    path: `/sessions/${id}/fork`,
+    touches: ["/sessions"],
+  });
+  const made = change.state.at === "done" ? change.state.answer : null;
   return (
     <Card sign="copy" title={words.fork.title} about={words.fork.about}>
-      <p>{words.fork.notYet}</p>
-      <p className="mt-2 text-sm text-secondary">{words.fork.command}</p>
-      <CommandLine>{`${__COMMAND__} fork ${runId} --turn ${turn}`}</CommandLine>
+      {look.data === undefined ? (
+        <p role="status">{look.error === null ? words.fork.reading : words.fork.noLook}</p>
+      ) : (
+        <>
+          <p className="font-medium">{words.fork.gapsTitle}</p>
+          <ul aria-label={words.fork.gapsTitle} className="mt-1 list-disc space-y-1 pl-5">
+            {look.data.gaps.map((gap) => (
+              <li key={gap.code}>{gapWords(gap, words.fork)}</li>
+            ))}
+          </ul>
+          <p className="mt-3 font-medium">{words.fork.pinsTitle}</p>
+          <ul aria-label={words.fork.pinsTitle} className="mt-1 space-y-1 text-sm">
+            {pinLines(look.data.pins, words.fork).map((line, index) => (
+              <li key={index}>{line}</li>
+            ))}
+          </ul>
+          <div className="mt-3">
+            <ConsequenceButton
+              change={change}
+              body={{ turn: sessionTurn }}
+              look="usual"
+              title={words.fork.question}
+              about={words.fork.dialog}
+              yes={words.fork.yes}
+            >
+              {words.fork.button}
+            </ConsequenceButton>
+          </div>
+          {made !== null && (
+            <p role="status" className="mt-2">
+              {words.fork.done(made.session_id)}
+            </p>
+          )}
+        </>
+      )}
     </Card>
   );
+}
+
+type Made = Look & { readonly session_id: string };
+type ForkWords = ReturnType<typeof useTurnWords>["fork"];
+
+function isRunMode(mode: string): mode is RunMode {
+  return (RUN_MODES as readonly string[]).includes(mode);
+}
+
+function gapWords(gap: Gap, words: ForkWords): string {
+  switch (gap.code) {
+    case "base_not_kept":
+      return words.gap.baseNotKept;
+    case "base_moved":
+      return words.gap.baseMoved(gap.then.slice(0, 12), gap.now.slice(0, 12));
+    case "file_list_not_kept":
+      return words.gap.fileListNotKept;
+    case "files_moved":
+      return words.gap.filesMoved(gap.then, gap.now);
+    case "patch_not_kept":
+      return words.gap.patchNotKept(gap.files);
+    case "contract_not_kept":
+      return words.gap.contractNotKept;
+    case "tool_versions_not_kept":
+      return words.gap.toolVersionsNotKept;
+  }
+}
+
+/** What the fork keeps, line by line. A thing that was not kept is said so; it is never shown as 0. */
+function pinLines(pins: Pins, words: ForkWords): string[] {
+  const patch =
+    pins.uncommitted_patch.files === null
+      ? words.pin.patchUnknown
+      : pins.uncommitted_patch.kept
+        ? words.pin.noPatch
+        : words.pin.patchNotKept(pins.uncommitted_patch.files);
+  return [
+    pins.base.kept ? words.pin.base((pins.base.git_head_sha ?? "").slice(0, 12)) : words.pin.baseNotKept,
+    patch,
+    pins.file_list.files === null ? words.pin.filesNotKept : words.pin.files(pins.file_list.files.length),
+    pins.contract.kept ? words.pin.contract : words.pin.contractNotKept,
+    words.pin.model(pins.model.model_id),
+    words.pin.toolVersions,
+  ];
 }
 
 function Again({
@@ -142,7 +225,7 @@ function Again({
 }: {
   runId: string;
   goal: string;
-  mode: RunMode;
+  mode: string;
   hasEffects: boolean;
 }) {
   const words = useTurnWords();
@@ -157,6 +240,13 @@ function Again({
     usage === undefined
       ? null
       : usage.input_uncached_tokens + usage.input_cached_tokens + usage.output_tokens;
+  // A mode that this page cannot start is said, and no button is shown for it.
+  if (!isRunMode(mode))
+    return (
+      <Card sign="again" title={words.again.title} about={words.again.about}>
+        <p>{words.again.noMode}</p>
+      </Card>
+    );
   return (
     <Card sign="again" title={words.again.title} about={words.again.about}>
       <ConsequenceButton

@@ -156,10 +156,11 @@ function Turns({ runId }: { runId: string }) {
             ) : (
               <Part title={words.turnTitle(turn)}>
                 <p className="text-secondary">{words.lookAt}</p>
-                {view.data !== undefined && (
+                {view.data !== undefined && sessionId !== null && turn !== null && (
                   <FourActions
                     runId={runId}
-                    turn={turn}
+                    sessionId={sessionId}
+                    sessionTurn={sessionTurnOf(follows, turn)}
                     goal={view.data.run.contract.goal}
                     mode={view.data.run.contract.mode}
                     hasEffects={view.data.effects.length > 0}
@@ -387,7 +388,7 @@ function ChangeFromBefore({
   return (
     <>
       <p className="mb-2">{words.compared(turn - 1)}</p>
-      <ChangeList difference={differenceOf(before.data, before.data)} />
+      <ChangeList difference={differenceOf(before.data, now)} />
     </>
   );
 }

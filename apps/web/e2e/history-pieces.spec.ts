@@ -11,11 +11,15 @@ import {
   runTurnsOf,
   sessionTurnOf,
   slotsOf,
+  type TurnSnapshot,
 } from "../src/studio/history/turn.ts";
 
 const RUN = "run-a";
 
-const snapshot = (part: Record<string, unknown> = {}, pinned: Record<string, unknown> = {}) =>
+const snapshot = (
+  part: Record<string, unknown> = {},
+  pinned: Record<string, unknown> = {},
+): TurnSnapshot =>
   ({
     snapshot_id: "snap",
     session_id: "sess",
@@ -39,7 +43,7 @@ const snapshot = (part: Record<string, unknown> = {}, pinned: Record<string, unk
       ...pinned,
     },
     ...part,
-  }) as never;
+  }) as unknown as TurnSnapshot;
 
 test.describe("the turns of a run", () => {
   test("are the numbers that the run gives its requests, and the session turn they follow", () => {

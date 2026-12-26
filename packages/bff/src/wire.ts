@@ -345,3 +345,5 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   const isWaiting = isLesson(one) && (status === "staged" || status === "evaluating");
   return isWaiting ? "awaiting_approval" : status;
 };
+
+export type { Gap, Look, Pins } from "./fork.ts";

@@ -121,7 +121,7 @@ export function hooksOf(snapshot: TurnSnapshot): readonly Ran[] {
     hookId: hook.hook_id,
     event: hook.event,
     status: hook.status,
-    decision: hook.decision ?? null,
+    decision: hook.decision?.action ?? null,
     ms: hook.duration_ms,
   }));
 }
