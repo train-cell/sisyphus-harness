@@ -2,7 +2,7 @@
 import { execFile } from "node:child_process";
 import { createHash, type Hash } from "node:crypto";
 import { createReadStream, existsSync } from "node:fs";
-import { join, resolve } from "node:path";
+import { dirname, join, resolve } from "node:path";
 import { pipeline } from "node:stream/promises";
 import { promisify } from "node:util";
 import { kernelBinary } from "../../packages/cli/src/kernel.ts";
@@ -11,24 +11,31 @@ import { ExperimentError } from "../experiments/lib/errors.ts";
 const ROOT = resolve(import.meta.dirname, "../..");
 /** What the program is made of, and what it reads of the checkout while it works. */
 const PLACES = [
-  ...["packages", "python", "defaults", "policy", "schemas"],
+  ...["packages", "vendor", "python", "defaults", "policy", "schemas"],
   ...["evals/arena", "evals/experiments/lib"],
   ...["brand.toml", "package.json", "pnpm-lock.yaml", "uv.lock"],
 ];
-const IS_NO_PROGRAM = /(?:^|\/)tests?\/|\.md$/u;
+/** A text for people is no program. The skills and the rules below `defaults` are texts for the model. */
+const IS_NO_PROGRAM = /(?:^|\/)tests?\/|^(?!defaults\/).*\.md$/u;
+/** What the kernel starts, from the folder in which it lies itself. */
+const BESIDE_THE_KERNEL = ["harness-code", "harness-sandbox-bridge"];
 
-/** One digest over its files, its kernel and the version of Node.js. */
+/** The names of its files, below the checkout. */
+export async function filesOfProgram(env: NodeJS.ProcessEnv): Promise<readonly string[]> {
+  const words = ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PLACES];
+  const { stdout } = await promisify(execFile)("git", words, { cwd: ROOT, env, maxBuffer: MOST });
+  const names = [...new Set(stdout.split("\0"))];
+  return names.filter((name) => name !== "" && !IS_NO_PROGRAM.test(name)).sort();
+}
+
+/** One digest over its files, its kernel with the programs beside it, and the version of Node.js. */
 export async function digestOfProgram(env: NodeJS.ProcessEnv): Promise<string> {
   const kernel = kernelBinary(env);
   if (kernel === null) throw new ExperimentError("ERR_KERNEL_START", "the kernel is not built");
-  const words = ["ls-files", "-z", "--cached", "--others", "--exclude-standard", "--", ...PLACES];
-  const { stdout } = await promisify(execFile)("git", words, { cwd: ROOT, env, maxBuffer: MOST });
-  const files = [...new Set(stdout.split("\0"))].filter(
-    (name) => name !== "" && !IS_NO_PROGRAM.test(name),
-  );
   const digest = createHash("sha256").update(`node ${process.version}\0`);
-  for (const name of files.sort()) await add(digest, name, join(ROOT, name));
+  for (const name of await filesOfProgram(env)) await add(digest, name, join(ROOT, name));
   await add(digest, "kernel", kernel);
+  for (const name of BESIDE_THE_KERNEL) await add(digest, name, join(dirname(kernel), name));
   return digest.digest("hex");
 }
 
