@@ -601,14 +601,17 @@ STEPS = (
         step_frozen,
         applies=arrives_with("M0.5", "evals/frozen", "frozen suite"),
     ),
+    # No run of an agent is kept from what these two start, so they wait until the kernel is built.
     Step(
         "prompt-budget",
         step_prompt_budget,
+        needs=("build-rust",),
         applies=arrives_with("M1.5", "packages/tools/src/prompt-budget-cli.ts", "direct tool"),
     ),
     Step(
         "build-web",
         step_build_web,
+        needs=("build-rust",),
         language=SCRIPT,
         applies=arrives_with("M2.7", "apps/web/vite.config.ts", "web page"),
     ),

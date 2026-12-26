@@ -119,6 +119,34 @@ def test_every_dependency_of_a_step_exists() -> None:
     assert {need for step in steps.STEPS for need in step.needs} <= set(names)
 
 
+def test_nothing_that_anybody_may_change_runs_beside_the_build_of_the_kernel() -> None:
+    """A program with all rights can change a source while the build reads it and put it back before
+    the end. The comparison of the sources sees nothing then, and the kernel is another one. So what
+    starts before the build is over starts only programs of Ring 0 and of others. The configuration
+    of the page and the tools are free: they wait."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+
+    def waits(name: str) -> bool:
+        return "build-rust" in needs[name] or any(waits(need) for need in needs[name])
+
+    assert {name for name in needs if not waits(name)} == {
+        "format",
+        "codegen",
+        "licenses",
+        "private-data",
+        "stub-audit",
+        "test-doubles",
+        "public-plan",
+        "ring0-seal",
+        "lint-python",
+        "types-python",
+        "types-typescript",
+        "lint-rust",
+        "build-rust",
+        "frozen-suite",
+    }
+
+
 @pytest.mark.parametrize(
     ("name", "chunk"),
     [
