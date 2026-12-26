@@ -145,8 +145,8 @@ def message_for(message: str) -> str:
 
 
 @contextmanager
-def series(checkout: Path, name: str, mail: str) -> Iterator[Series]:
-    with tempfile.TemporaryDirectory(prefix="hx-") as folder:
+def series(checkout: Path, name: str, mail: str, below: Path) -> Iterator[Series]:
+    with tempfile.TemporaryDirectory(prefix="hx-", dir=below) as folder:
         yield Series(Path(folder).resolve(), checkout, name, mail)
 
 

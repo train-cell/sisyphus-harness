@@ -83,7 +83,8 @@ REFUSALS: Final[Mapping[str, str]] = {
     "ERR_INVALID_WORDS": "the list {0} cannot be used: {1}",
     "ERR_RECONCILE_EXPORT": "“{0}” needs another change of yours that is not among these. It is "
     "about {rest}. Name that one too, or export everything with --all",
-    "ERR_RECONCILE_EXPORT_READ": "{0} does not say the same as the change that it was made from",
+    "ERR_RECONCILE_EXPORT_READ": "nothing was written. {0} does not say the same as the change "
+    "that it was made from. Try it again",
     "ERR_PRIVATE_FOUND": "nothing was written. {0} things may not leave: {rest}",
     "ERR_INVALID_CHANGE": "{0} is in the overlay already",
     "ERR_APPROVAL_REQUIRED": "{0} has no yes of yours, it is {1}: "
@@ -114,6 +115,8 @@ NOTES: Final[Mapping[str, str]] = {
     "unreadable": "nobody can read what {0} is: {1}",
     "no_kernel": "the kernel does not answer, so nobody can say whether a run works with these "
     "files",
+    "older_projects": "names of projects were taken from the {0} newest conversations. Write the "
+    "name of an older project into {1}, and it is looked for too",
     "not_written_down": "the kernel has not written down yet that {0} is in use: {1}",
 }
 # How many names a sentence has.

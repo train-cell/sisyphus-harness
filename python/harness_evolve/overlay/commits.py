@@ -71,7 +71,9 @@ def history(checkout: Path, base: str, tip: str) -> list[Own]:
 
 
 def _between(checkout: Path, ends: Iterable[str], tip: str) -> list[Own]:
-    words = ("rev-list", "--topo-order", "--no-commit-header", f"--format={_FIELDS}", tip)
+    # Whatever the settings of the repository say: here everything is read as UTF-8.
+    letters = "--encoding=UTF-8"
+    words = ("rev-list", "--topo-order", "--no-commit-header", letters, f"--format={_FIELDS}", tip)
     said = quiet(checkout).ask(*words, *(f"^{end}" for end in sorted(ends)))
     parts = said.decode("utf-8", "replace").split("\0")[:-1]
     return [_own(*parts[at : at + 4]) for at in range(0, len(parts), 4)]
