@@ -26,21 +26,28 @@ preview = "not published"
 
 [contents]
 # Top-level folders and files that an archive may hold; anything else is refused.
-top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", "web", ".venv", "evals"]
-# Below a top folder that is not a whole folder of the program: the one vendored package it runs.
-top_subdirs = ["vendor/pi-agent"]
+top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", ".venv", "evals"]
+# Below a top folder that is not a whole folder of the program: the one vendored package it runs, the built page of the
+# Studio, and the guides that the texts of the program name.
+top_subdirs = ["vendor/pi-agent", "apps/web", "docs/guides"]
+# Where the server of the Studio looks for its page (`PAGE_FOLDER` in packages/bff/src/page.ts).
+page = "apps/web/dist/"
 # The one folder of the Python libraries that ships: the libraries of the program and nothing else.
 library = ".venv/lib/python3.12/site-packages/"
-top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json", "workspaces.json"]
+top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json", "workspaces.json", "NOTICES.txt", "sbom.cdx.json"]
 # Folders that are copied whole, below the root of the checkout.
 # The demo's own data (recordings and the worlds it plays in): its templates hold the tests that
 # the candidates run, and nowhere else may a test folder ship.
 demo_data = "evals/dev/demo"
-trees = ["schemas", "defaults", "policy", "templates", "evals/dev/demo"]
+trees = ["schemas", "defaults", "policy", "templates", "evals/dev/demo", "docs/guides"]
 # Python packages of the program: the ones whose name starts with this prefix (tests never do).
 python_prefix = "harness_"
-# Folders of a production dependency that are never shipped: tests, examples, docs.
-skip_modules = [".bin", "test", "tests", "__tests__", "example", "examples", "docs", "doc", "coverage", "benchmark", "benchmarks", "fixtures", ".github", "types-tests"]
+# Folders of a production dependency that are never shipped: its tests wherever they are, and at its top what is only for
+# its makers.
+skip_tests = [".bin", "test", "tests", "__tests__", "fixtures"]
+skip_modules = ["spec", "example", "examples", "docs", "doc", "coverage", "benchmark", "benchmarks", "types-tests"]
+# The one folder below `prebuilds` that ships: the programs for the platform of this release.
+prebuilds = "darwin-arm64"
 # Caches that the build leaves beside the code: skipped silently, never shipped.
 skip_caches = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"]
 # A folder with one of these names is refused: it holds tests, fixtures, caches or secrets.
@@ -50,9 +57,9 @@ forbidden_names = ["word-probe", "trust-probe", "HANDOFF.md", "MASTER-PLAN.local
 forbidden_suffixes = [".local.md", ".pyc", ".pyo", ".env", ".log", ".key", ".pem", ".p12", ".sqlite", ".db"]
 # Trees that are never shipped whole (documents and sources of other parts are added by their own chunks).
 forbidden_prefixes = ["docs/", "apps/", "evals/", "crates/", "scripts/", "reuse/", "vendor/"]
-# Below these prefixes no forbidden prefix applies: the demo data, and the vendored package the
-# program runs from its own folder (its tests and fixtures are still refused by name).
-allowed_prefixes = ["evals/dev/demo/", "vendor/pi-agent/"]
+# Below these prefixes no forbidden prefix applies: the demo data, the vendored package the program runs from its own
+# folder, the built page and the guides (tests and fixtures are still refused by name).
+allowed_prefixes = ["evals/dev/demo/", "vendor/pi-agent/", "apps/web/dist/", "docs/guides/"]
 # Below this prefix a folder named as a test folder is the demo world that a candidate runs.
 demo_templates = "evals/dev/demo/templates/"
 
@@ -61,6 +68,11 @@ demo_templates = "evals/dev/demo/templates/"
 download_base = "pending-live"
 homepage = "pending-live"
 license = "MIT"
+
+[home]
+# What the program makes at the top of its home. A removal of the data takes these and nothing else: somebody may keep
+# more in that folder, and only that person knows what it is.
+names = ["run", "state", "store", "logs", "config", "secrets", "memory", "evals", "cache", "candidates", "handoffs", "hooks", "plugins", "recordings", "try", "SOUL.md", ".DS_Store"]
 
 [limits]
 # Limits of an archive that is read: files, one file, all files, and one small member read whole (bytes).

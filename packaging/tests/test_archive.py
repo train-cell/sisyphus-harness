@@ -8,12 +8,20 @@ import tarfile
 from pathlib import Path
 
 import pytest
-from archive import Refused, check_sum, entries, extract, read_member, read_sums
+from archive import (
+    entries,
+    extract,
+    private_copy,
+    read_member,
+    read_sums,
+    release_facts,
+)
+from contents import Refused
 
 GREEK_DIR = "packages/cli/src/ελληνικά φάκελος/αρχείο.ts"
 
 
-def tar_of(path: Path, items: list[tuple[str, int, bytes, str]]) -> Path:
+def tar_of(path: Path, items: list[tuple[str, bytes, bytes, str]]) -> Path:
     """Writes a tar.gz with the given (name, type, data, link target) items. Test data only."""
     with tarfile.open(path, "w:gz") as tar:
         for name, kind, data, link in items:
@@ -36,8 +44,8 @@ def sums_of(archive: Path, digest: str) -> Path:
 def test_a_wrong_sum_stops_before_anything_is_read(tmp_path: Path) -> None:
     archive = tar_of(tmp_path / "a.tar.gz", [("brand.toml", tarfile.REGTYPE, b"x", "")])
     sums = sums_of(archive, "0" * 64)
-    with pytest.raises(Refused) as caught:
-        check_sum(archive, sums)
+    with pytest.raises(Refused) as caught, private_copy(archive, sums):
+        raise AssertionError("an archive with a wrong sum was given to its reader")
     assert caught.value.code == "ERR_SUM"
 
 
@@ -47,7 +55,8 @@ def test_the_right_sum_passes_and_is_read_back(tmp_path: Path) -> None:
     archive = tar_of(tmp_path / "a.tar.gz", [("brand.toml", tarfile.REGTYPE, b"x", "")])
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()
     sums = sums_of(archive, digest)
-    assert check_sum(archive, sums) == digest
+    with private_copy(archive, sums) as (copy, seen):
+        assert (copy.read_bytes(), seen) == (archive.read_bytes(), digest)
     assert read_sums(sums) == {archive.name: digest}
 
 
@@ -65,7 +74,7 @@ def test_the_right_sum_passes_and_is_read_back(tmp_path: Path) -> None:
     ],
 )
 def test_an_unsafe_member_stops_the_install(
-    tmp_path: Path, name: str, kind: int, link: str, code: str
+    tmp_path: Path, name: str, kind: bytes, link: str, code: str
 ) -> None:
     archive = tar_of(
         tmp_path / "a.tar.gz",
@@ -121,25 +130,22 @@ def test_greek_and_spaced_names_are_read_and_extracted(tmp_path: Path) -> None:
     ],
 )
 def test_a_version_that_is_not_n_n_n_is_refused(tmp_path: Path, text: str) -> None:
-    from archive import release_version
-
     archive = tar_of(
         tmp_path / "a.tar.gz",
         [("release.json", tarfile.REGTYPE, json.dumps({"version": text}).encode(), "")],
     )
     with pytest.raises(Refused) as caught:
-        release_version(archive)
+        release_facts(archive)
     assert caught.value.code == "ERR_VERSION"
 
 
 def test_a_plain_version_is_read(tmp_path: Path) -> None:
-    from archive import release_version
-
+    facts = b'{"version": "10.20.30", "platform": "macos-arm64", "program_schema": 1}'
     archive = tar_of(
         tmp_path / "a.tar.gz",
-        [("release.json", tarfile.REGTYPE, b'{"version": "10.20.30"}', "")],
+        [("release.json", tarfile.REGTYPE, facts, "")],
     )
-    assert release_version(archive) == "10.20.30"
+    assert release_facts(archive).version == "10.20.30"
 
 
 @pytest.mark.parametrize(
@@ -220,8 +226,6 @@ def test_a_member_count_or_size_over_the_limit_is_refused(tmp_path: Path) -> Non
 
 def test_the_checked_copy_is_what_is_read_after_the_check(tmp_path: Path) -> None:
     import hashlib
-
-    from archive import private_copy
 
     archive = tar_of(tmp_path / "a.tar.gz", [("brand.toml", tarfile.REGTYPE, b"name = 'x'\n", "")])
     digest = hashlib.sha256(archive.read_bytes()).hexdigest()

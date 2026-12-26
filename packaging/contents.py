@@ -15,6 +15,12 @@ from typing import Any
 
 PACKAGING = Path(__file__).resolve().parent
 ROOT = PACKAGING.parent
+# Python reads this line in the folder of the libraries, and finds the packages of the program:
+# four folders up is the folder of the version, whatever it is called.
+PYTHON_ROOT = b"../../../../python\n"
+# Three numbers of plain digits: `\d` would take the digits of every script.
+NUMBER = r"(?:0|[1-9][0-9]{0,5})"
+VERSION = re.compile(rf"{NUMBER}\.{NUMBER}\.{NUMBER}")
 
 
 class Refused(Exception):
@@ -87,10 +93,16 @@ def forbidden_reason(name: str) -> str | None:
     return None
 
 
-def command_name() -> str:
-    """The name of the command line, from brand.toml (the one place that holds the product name)."""
+@cache
+def _brand() -> dict[str, Any]:
+    """brand.toml, the one place that holds the product name. Only a checkout has it here."""
     with (ROOT / "brand.toml").open("rb") as handle:
-        return str(tomllib.load(handle)["command"])
+        return tomllib.load(handle)
+
+
+def command_name() -> str:
+    """The name of the command line."""
+    return str(_brand()["command"])
 
 
 def program_schema(root: Path) -> int:
@@ -128,8 +140,13 @@ def plan(
     extra: tuple[tuple[str, Path], ...] | list[tuple[str, Path]] = (),
     version: str | None = None,
     modules: Path | None = None,
+    page: Path | None = None,
+    library: Path | None = None,
+    texts: dict[str, str] | None = None,
 ) -> list[Member]:
-    """The members of the archive, sorted by name. Refuses before anything is written."""
+    """The members of the archive, sorted by name. Refuses before anything is written. `page` is the
+    built Studio, `library` the signed Python libraries when they lie apart from the checkout, and
+    `texts` are the files that the release writes about itself."""
     data = manifest()
     release = data["release"]
     skip = set(data["contents"]["skip_caches"])
@@ -172,9 +189,18 @@ def plan(
             add(member)
         mapping = workspace_links(modules)
         add(Member("workspaces.json", False, data=_json_bytes(mapping)))
+    if page is not None:
+        if not (page / "index.html").is_file():
+            raise Refused("ERR_PAGE", f"{page} holds no built page of the Studio")
+        for path in _walk(page, skip):
+            name = data["contents"]["page"] + path.relative_to(page).as_posix()
+            add(Member(name, False, source=path))
     if (root / data["contents"]["library"]).is_dir():
-        for member in runtime_members(root, skip):
+        for member in runtime_members(root, skip, library):
             add(member)
+        add(Member(data["contents"]["library"] + "program.pth", False, data=PYTHON_ROOT))
+    for name, text in (texts or {}).items():
+        add(Member(name, False, data=text.encode("utf-8")))
     for name, source in extra:
         # A file of the bin folder is a program that the kernel starts: it carries the execute bit.
         add(Member(name, name.startswith("bin/"), source=source))
@@ -216,11 +242,11 @@ def runtime_distributions(root: Path) -> list[tuple[str, str, Path]]:
     return sorted(closure.values(), key=lambda item: item[0].lower())
 
 
-def runtime_members(root: Path, skip: set[str]) -> list[Member]:
+def runtime_members(root: Path, skip: set[str], library: Path | None = None) -> list[Member]:
     """The files of the runtime libraries, as their records list them. Scripts, caches and anything
     that lies outside the folder of the libraries are left out."""
     data = manifest()["contents"]
-    library = root / data["library"]
+    library = library or root / data["library"]
     members: list[Member] = []
     for name, _version, folder in runtime_distributions(root):
         dist = Distribution.at(folder)
@@ -240,29 +266,55 @@ def runtime_members(root: Path, skip: set[str]) -> list[Member]:
 
 def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
     """The production dependencies as real files. Links of the workspace become copies of the
-    package's manifest and source; a folder of tests, examples or docs is left out."""
-    skip_folders = set(manifest()["contents"]["skip_modules"])
+    package's manifest and source. What a package keeps for its own makers is left out: at its top
+    its documents, examples and hidden files, and tests everywhere. Below its top nothing else is,
+    because a library can load a hidden file or a folder `doc` of its own."""
     tree = modules / "node_modules"
     found: list[Member] = []
     for dirpath, dirnames, filenames in os.walk(tree, followlinks=False):
         here = Path(dirpath)
+        inside = here.relative_to(tree).parts
+        is_top = is_package(inside)
         kept = []
         for name in sorted(dirnames):
-            if name in skip_folders or name in skip or name.startswith("."):
+            if name in skip or not _ships(name, is_top, inside):
                 continue
             if (here / name).is_symlink():
-                if here.relative_to(tree).as_posix() == "@harness":
+                if inside == ("@harness",):
                     found += _workspace_members(root, here / name, skip)
                 continue
             kept.append(name)
         dirnames[:] = kept
         for name in sorted(filenames):
             path = here / name
-            if name.startswith(".") or path.is_symlink():
+            if path.is_symlink() or name in skip or not inside:
+                continue
+            if is_top and name.startswith("."):
                 continue
             arcname = "node_modules/" + path.relative_to(tree).as_posix()
             found.append(Member(arcname, path.stat().st_mode & 0o100 != 0, source=path))
     return found
+
+
+def is_package(parts: tuple[str, ...]) -> bool:
+    """Whether a folder below `node_modules` is the top of a package: the folder below the last
+    `node_modules`, or the one below that when a scope lies between."""
+    last = max((n + 1 for n, part in enumerate(parts) if part == "node_modules"), default=0)
+    tail = parts[last:]
+    return len(tail) == (2 if tail and tail[0].startswith("@") else 1)
+
+
+def _ships(name: str, is_top: bool, inside: tuple[str, ...]) -> bool:
+    """Whether the folder `name` of the folder `inside` of node_modules goes into the archive."""
+    data = manifest()["contents"]
+    if not inside:
+        return not name.startswith(".")
+    if name in data["skip_tests"]:
+        return False
+    if is_top and (name.startswith(".") or name in data["skip_modules"]):
+        return False
+    # Programs for other computers: a library has one for each kind.
+    return inside[-1] != "prebuilds" or name == data["prebuilds"]
 
 
 def _json_bytes(value: object) -> bytes:
@@ -314,14 +366,30 @@ def launcher_bytes() -> bytes:
     return text.encode("utf-8")
 
 
+def _built_with(root: Path) -> dict[str, str]:
+    """The versions that this tree is built and tested with, from the files that ask for them."""
+    package = json.loads((root / "package.json").read_text(encoding="utf-8"))
+    cargo = tomllib.loads((root / "Cargo.toml").read_text(encoding="utf-8"))
+    project = tomllib.loads((root / "pyproject.toml").read_text(encoding="utf-8"))
+    return {
+        "rust": cargo["workspace"]["package"]["rust-version"],
+        "node": package["engines"]["node"],
+        "pnpm": package["packageManager"].removeprefix("pnpm@"),
+        "python": project["project"]["requires-python"],
+        "uv": project["tool"]["uv"]["required-version"],
+    }
+
+
 def release_bytes(root: Path, version: str) -> bytes:
     """release.json: the facts a program and a person need about this archive."""
-    import json
-
+    if not VERSION.fullmatch(version):
+        raise Refused("ERR_VERSION", f"the version {version!r} is not N.N.N")
     release = manifest()["release"]
     compat = manifest()["compat"]
     facts = {
         "name": command_name(),
+        # The folder below the home of the person, where the program keeps its data.
+        "home_dir": str(_brand()["home_dir"]),
         "version": version,
         "channel": release["channel"],
         "platform": release["platform"],
@@ -331,5 +399,6 @@ def release_bytes(root: Path, version: str) -> bytes:
         "python": compat["python"],
         "commit": commit_of(root),
         "not_supported": compat["not_supported"],
+        "built_with": _built_with(root),
     }
     return (json.dumps(facts, indent=2, ensure_ascii=False, sort_keys=True) + "\n").encode("utf-8")

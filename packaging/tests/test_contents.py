@@ -2,21 +2,26 @@
 
 from __future__ import annotations
 
+import json
+import os
+import re
 import subprocess
+import tracemalloc
 from pathlib import Path
 
 import pytest
-from contents import Member, Refused, forbidden_reason, plan
+from contents import Member, Refused, forbidden_reason, is_package, plan
+from prod_root import make
+from release import write_archive
 
 from conftest import ROOT
 
-RELEASE_KERNEL = ROOT / ".cache" / "target" / "release" / "harness-kernel"
 DEBUG_KERNEL = ROOT / ".cache" / "target" / "debug" / "harness-kernel"
 
 
 def kernel_binary() -> Path:
-    """The release kernel when it is built, else the debug one: the plan needs only a file."""
-    return RELEASE_KERNEL if RELEASE_KERNEL.is_file() else DEBUG_KERNEL
+    """The plan needs only a file."""
+    return DEBUG_KERNEL
 
 
 @pytest.mark.parametrize(
@@ -80,8 +85,6 @@ def test_building_refuses_a_test_file_among_the_members(tmp_path: Path) -> None:
 
 
 def test_two_clean_copies_give_the_same_archive_bytes(tmp_path: Path) -> None:
-    from release import write_archive
-
     epoch = int(
         subprocess.run(
             ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"],
@@ -93,7 +96,7 @@ def test_two_clean_copies_give_the_same_archive_bytes(tmp_path: Path) -> None:
     tree = subprocess.run(
         ["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True
     ).stdout
-    digests = []
+    digests: list[str] = []
     for folder in ("first", "second copy ελληνικά"):
         copy = tmp_path / folder
         copy.mkdir()
@@ -105,8 +108,6 @@ def test_two_clean_copies_give_the_same_archive_bytes(tmp_path: Path) -> None:
 
 @pytest.fixture(scope="module")
 def production_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
-    from prod_root import make
-
     return make(ROOT, tmp_path_factory.mktemp("prod") / "production")
 
 
@@ -115,14 +116,61 @@ def test_the_production_dependencies_are_real_files_without_tests(production_fol
     modules = [member for member in members if member.arcname.startswith("node_modules/")]
     assert len(modules) > 1000
     assert all(member.source is not None and member.source.is_file() for member in modules)
-    assert all(not member.source.is_symlink() for member in modules if member.source)  # type: ignore[union-attr]
+    assert all(not member.source.is_symlink() for member in modules if member.source)
     names = {member.arcname for member in modules}
     assert not [name for name in names if name.startswith("node_modules/@harness/")]
     everything = {member.arcname for member in members}
     assert "packages/runtime/package.json" in everything
     assert "packages/runtime/src/index.ts" in everything
     assert not [name for name in names if "/test/" in name or "/tests/" in name]
+    others = [name for name in names if "/prebuilds/" in name and "/darwin-arm64/" not in name]
+    assert others == []
     assert [name for name in names if name.startswith("node_modules/mermaid/")] == []
+
+
+ASKS_FOR = re.compile(
+    r"""(?:\bfrom|\bimport|\brequire\(|\bimport\(|new URL\()\s*["'](\.{1,2}/[^"'?#]+)["']"""
+)
+LOADED = (".js", ".mjs", ".cjs", ".ts")
+
+
+def test_no_shipped_file_asks_for_one_that_was_left_out(production_folder: Path) -> None:
+    """Each address beside itself that a program file names: when it is a file here, it ships."""
+    planned = plan(ROOT, kernel_binary(), modules=production_folder)
+    members = {str(member.source): member.arcname for member in planned if member.source}
+    missing = []
+    asked = 0
+    for source, name in members.items():
+        if not name.endswith(LOADED) or name.startswith("evals/"):
+            continue
+        text = Path(source).read_text(encoding="utf-8", errors="replace")
+        for address in ASKS_FOR.findall(text):
+            target = os.path.normpath(Path(source).parent / address)
+            for ending in ("", ".js", ".json", ".cjs", ".mjs", "/index.js"):
+                if Path(target + ending).is_file():
+                    asked += 1
+                    if target + ending not in members:
+                        missing.append(f"{name} asks for {address}")
+                    break
+    assert asked > 5000
+    assert missing == []
+
+
+@pytest.mark.parametrize(
+    ("folder", "expected"),
+    [
+        ("a", True),
+        ("@s/a", True),
+        ("@s", False),
+        ("a/lib", False),
+        ("a/node_modules/b", True),
+        ("a/node_modules/@s/b", True),
+        ("a/node_modules", False),
+        ("a/node_modules/b/lib", False),
+    ],
+)
+def test_the_top_of_a_package_is_known(folder: str, expected: bool) -> None:
+    assert is_package(tuple(folder.split("/"))) is expected
 
 
 def test_the_runtime_libraries_of_the_program_are_in_the_plan() -> None:
@@ -147,22 +195,17 @@ def test_the_helper_of_the_code_index_is_planned_beside_the_kernel(tmp_path: Pat
     assert "bin/harness-code" in names
 
 
-def test_the_archive_is_written_without_reading_a_file_whole(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    from release import write_archive
-
+def test_the_archive_is_written_without_reading_a_file_whole(tmp_path: Path) -> None:
     source = tmp_path / "big.bin"
-    source.write_bytes(b"x" * 4096)
-
-    def refused(self: Member) -> bytes:
-        raise AssertionError("a file was read whole into memory")
-
-    monkeypatch.setattr(Member, "bytes", refused)
-    digest = write_archive(
-        [Member("bin/big.bin", False, source=source)], tmp_path / "out.tar.gz", 0
-    )
-    assert len(digest) == 64
+    with source.open("wb") as handle:
+        handle.truncate(64 << 20)
+    tracemalloc.start()
+    try:
+        write_archive([Member("bin/big.bin", False, source=source)], tmp_path / "out.tar.gz", 0)
+        _now, most = tracemalloc.get_traced_memory()
+    finally:
+        tracemalloc.stop()
+    assert most < 8 << 20
 
 
 def test_the_demo_data_ships_and_its_tests_stay_inside_its_templates() -> None:
@@ -190,8 +233,6 @@ def test_the_helper_of_the_code_index_is_executable_in_the_archive(tmp_path: Pat
 def test_workspace_packages_are_not_copied_under_node_modules(tmp_path: Path) -> None:
     # Node refuses to strip the types of a file under node_modules: each package of the program is
     # planned at its own place, and the installer links it from node_modules.
-    import json
-
     modules = tmp_path / "prod"
     scope = modules / "node_modules" / "@harness"
     scope.mkdir(parents=True)
