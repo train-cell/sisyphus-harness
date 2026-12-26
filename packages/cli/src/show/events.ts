@@ -2,6 +2,7 @@
 import type { ContractTypes, JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
 import type { Output } from "../output.ts";
+import { jobLine } from "./job.ts";
 import { duration, fit, hung, type Look } from "./look.ts";
 import { checkLine } from "./receipt.ts";
 import { reviewLine } from "./reviewed.ts";
@@ -101,6 +102,11 @@ export class EventLines {
         const line = reviewLine(payload);
         if (line === null) return null;
         return { quiet, warn }[line.tone](hung(`· ${line.text}`, width));
+      }
+      case "job": {
+        const line = jobLine(payload, this.#look.language ?? "en");
+        if (line === null) return null;
+        return (line.tone === "warn" ? warn : quiet)(hung(`· ${line.text}`, width));
       }
       case "no_budget":
         return bad(fit(`✗ ${limitText(textOf(payload.limit))}`, width));

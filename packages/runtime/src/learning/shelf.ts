@@ -5,8 +5,8 @@
 import { createHash } from "node:crypto";
 import { readdir, readFile } from "node:fs/promises";
 import { join } from "node:path";
-import type { ContractTypes, KernelClient } from "@harness/protocol";
-import { RuntimeError } from "../errors.ts";
+import type { ContractTypes, KernelClient, MethodResults } from "@harness/protocol";
+import { codeOf, RuntimeError } from "../errors.ts";
 import { type KeptLesson, LESSONS_FILE, readLessons } from "./kept.ts";
 import type { SkillDesk } from "./skill-desk.ts";
 
@@ -30,6 +30,16 @@ export interface Shelved {
   readonly live: Version | null;
   /** Newer than the live one, and not yet decided. */
   readonly waiting: Version | null;
+  /** The highest number that the store has, also of a version that the person did not want. The next one comes after it. */
+  readonly highest?: string;
+  /** The text that is in place, when a person has written over it by hand. Then it is theirs, like a file of their own. */
+  readonly edited?: OwnFile;
+}
+
+/** A file of the person with rules for the AI. */
+export interface OwnFile {
+  readonly path: string;
+  readonly text: string;
 }
 
 export interface Shelf {
@@ -125,16 +135,58 @@ export class StoreShelf implements Shelf {
       );
     }
     const live = manifests.find((manifest) => manifest.sha256 === current) ?? null;
-    const newest = manifests.reduce<Manifest | null>(
-      (best, one) => (best === null || isNewer(one.version, best.version) ? one : best),
-      live,
-    );
-    const waiting = newest === null || newest.sha256 === current ? null : newest;
+    const newestOfAll = newestIn(manifests, live);
+    if (newestOfAll === null) return null;
+    let waiting: Manifest | null = null;
+    if (newestOfAll.sha256 !== current) {
+      const decided = await this.#decided(artifactId);
+      const newest = newestIn(
+        manifests.filter(({ sha256 }) => !decided.has(sha256)),
+        live,
+      );
+      waiting = newest === null || newest.sha256 === current ? null : newest;
+    }
     if (live === null && waiting === null) return null;
+    const edited = live === null ? null : await this.#edited(live);
     return {
       live: live === null ? null : await this.#version(live),
       waiting: waiting === null ? null : await this.#version(waiting),
+      highest: newestOfAll.version,
+      ...(edited === null ? {} : { edited }),
     };
+  }
+
+  /** What the person has made of the text in use. One that they have taken away is a text without a word. */
+  async #edited({ artifact_id, kind }: Manifest): Promise<OwnFile | null> {
+    const { drifted } = await this.#system.call("store.check_drift", { artifact_id });
+    if (!drifted) return null;
+    const name = kind === "skill" ? SKILL_FILE : RULE_FILE;
+    const path = join(this.#artifacts, artifact_id, "live", name);
+    const text = await readFile(path, "utf8").catch((error: unknown) => {
+      if (codeOf(error) !== "ENOENT") throw error;
+      return "";
+    });
+    return { path, text };
+  }
+
+  /** The versions that the person has refused or taken back. They wait for nobody, so the same words said again are a new lesson. */
+  async #decided(artifact_id: string): Promise<Set<string>> {
+    const decided = new Set<string>();
+    let cursor: string | null = null;
+    do {
+      const asked = { artifact_id, limit: 100, cursor };
+      const page: MethodResults["promotion.candidates"] = await this.#system.call(
+        "promotion.candidates",
+        asked,
+      );
+      for (const one of page.items) {
+        const isUntried = "is_untried" in one && one.is_untried === true;
+        const { status, candidate_sha256 } = one.candidate;
+        if (OVER.has(status) && !isUntried) decided.add(candidate_sha256);
+      }
+      cursor = page.next_cursor;
+    } while (cursor !== null);
+    return decided;
   }
 
   async #version(manifest: Manifest): Promise<Version> {
@@ -145,6 +197,14 @@ export class StoreShelf implements Shelf {
     return { artifact_id, kind, version, sha256, files, lessons };
   }
 }
+
+const OVER: ReadonlySet<string> = new Set(["rejected", "rolled_back", "undecided"]);
+
+const newestIn = (manifests: readonly Manifest[], live: Manifest | null): Manifest | null =>
+  manifests.reduce<Manifest | null>(
+    (best, one) => (best === null || isNewer(one.version, best.version) ? one : best),
+    live,
+  );
 
 /** The files of one version in the store. `artifacts` is the folder `store/artifacts` of the app home. */
 export async function versionFiles(artifacts: string, manifest: Manifest): Promise<Files> {

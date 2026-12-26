@@ -10,6 +10,8 @@ export type LearnedCode =
   /** Not looked at, and not noted either. */
   | "learning_is_off"
   | "not_of_a_person"
+  /** The kernel lists 500 runs of a conversation, so nobody can tell whether the older ones are all of the person. */
+  | "conversation_too_long"
   | "no_correction"
   /** Noted, and nothing is written. */
   | "unclear_correction"
@@ -21,9 +23,23 @@ export type LearnedCode =
   | "your_file_says_it"
   | "your_file_says_the_opposite"
   | "switched_off"
+  /** It would change a part that is in use, and the owner has not opened that. */
+  | "changes_are_off"
+  /** It would be a skill, and no run of this model reads one. */
+  | "skills_are_off"
   | "works_without_it"
   | "does_not_help"
   | "learning_failed"
+  /** The trial has no copy of the project to run in: no git, or no commit. */
+  | "no_room"
+  /** Git could have copied the project, and could not write the copy. */
+  | "no_copy"
+  /** The model that went wrong is not set up any more, and what another one does says nothing about it. */
+  | "model_is_gone"
+  /** The computer is busy, so the trial did not run. */
+  | "computer_busy"
+  /** The budget of the day or of the month is used up, so the trial did not run. */
+  | "budget_is_out"
   /** A candidate waits for the gate. */
   | "proposed";
 
@@ -41,11 +57,17 @@ export interface Proposal {
   readonly line: string;
   readonly instead_of: readonly string[];
   readonly test: LessonTest;
+  /** The commands of the try with the lesson that nobody could allow. They were chosen, and they did not run (D47). */
+  readonly not_run: readonly string[];
+  /** A line of the person that speaks of the same thing. It is not changed, and they hear where it is. */
+  readonly beside: string | null;
 }
 
 export interface Learned {
   readonly code: LearnedCode;
   readonly way: Way;
+  /** The language of the person in this message. Everything that is said about the lesson is in it. */
+  readonly language: Language;
   /** The sentence for the person, in the language of the person. */
   readonly explanation: string;
   /** Why the message was taken as it was: the reason of the recognition. */
@@ -54,6 +76,8 @@ export interface Learned {
   readonly source: string | null;
   /** The artifact or the file with its line that already has the word. */
   readonly where: string | null;
+  /** Of the version that waits already, so that the person can say yes to exactly that one. */
+  readonly digest: string | null;
   readonly proposal: Proposal | null;
   /** The code of the error when learning failed, or when the record did not take the note about a proposal that stands. */
   readonly error: string | null;
@@ -105,6 +129,10 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
     "This run is not the work of a person, so nothing is learned from it.",
     "Αυτή η εκτέλεση δεν είναι δουλειά ανθρώπου, οπότε δεν μαθαίνω τίποτα από αυτήν.",
   ],
+  conversation_too_long: [
+    "This conversation has 500 tasks or more, and I cannot see any more whether all of them are yours, so I learn nothing from it. In a new conversation I learn again.",
+    "Αυτή η συζήτηση έχει 500 εργασίες ή περισσότερες, και δεν βλέπω πια αν είναι όλες δικές σου, οπότε δεν μαθαίνω από αυτήν. Σε νέα συζήτηση μαθαίνω ξανά.",
+  ],
   no_correction: ["There was no correction.", "Δεν υπήρχε διόρθωση."],
   unclear_correction: [
     "I am not sure that this was a correction, so I wrote nothing.",
@@ -153,23 +181,51 @@ const SENTENCES: { readonly [code in LearnedCode]: readonly [en: string, el: str
   ],
   switched_off: [
     "You have not allowed me to write rules or skills myself, so I wrote nothing.",
-    "Δεν μου έχεις επιτρέψει να γράφω κανόνες ή δεξιότητες, οπότε δεν έγραψα τίποτα.",
+    "Δεν μου έχεις επιτρέψει να γράφω κανόνες ή skills, οπότε δεν έγραψα τίποτα.",
+  ],
+  changes_are_off: [
+    "This would change a rule or a skill that is in use, and you have not allowed that, so I wrote nothing.",
+    "Αυτό θα άλλαζε κανόνα ή skill που ισχύει ήδη, και δεν το έχεις επιτρέψει, οπότε δεν έγραψα τίποτα.",
+  ],
+  skills_are_off: [
+    "This would be a skill, and skills are not read now, so I wrote nothing.",
+    "Αυτό θα ήταν skill, και τα skills δεν διαβάζονται τώρα, οπότε δεν έγραψα τίποτα.",
   ],
   works_without_it: [
-    "In a second try it worked without a new rule, so I wrote nothing.",
-    "Σε δεύτερη δοκιμή πέτυχε και χωρίς νέο κανόνα, οπότε δεν έγραψα τίποτα.",
+    "In one try it worked without the lesson too, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή πέτυχε και χωρίς το μάθημα, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   does_not_help: [
-    "The rule did not help in a second try, so I wrote nothing.",
-    "Ο κανόνας δεν βοήθησε σε δεύτερη δοκιμή, οπότε δεν έγραψα τίποτα.",
+    "In one try with the lesson it went wrong again, so I wrote nothing. One try can be chance.",
+    "Σε μία δοκιμή με το μάθημα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα. Μία δοκιμή μπορεί να είναι τύχη.",
   ],
   learning_failed: [
     "Learning broke off. No rule and no skill in use has changed.",
-    "Η μάθηση διακόπηκε. Κανένας κανόνας και καμία δεξιότητα σε χρήση δεν άλλαξε.",
+    "Η μάθηση διακόπηκε. Κανένας κανόνας και κανένα skill σε χρήση δεν άλλαξε.",
+  ],
+  no_room: [
+    "The lesson is tried in a copy of the project, and this project has no commit in git to copy, so nothing was tried.",
+    "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και αυτό το έργο δεν έχει commit στο git για να αντιγραφεί, οπότε δεν δοκιμάστηκε τίποτα.",
+  ],
+  no_copy: [
+    "The lesson is tried in a copy of the project, and the copy could not be made, so nothing was tried.",
+    "Το μάθημα δοκιμάζεται σε αντίγραφο του έργου, και το αντίγραφο δεν έγινε, οπότε δεν δοκιμάστηκε τίποτα.",
+  ],
+  model_is_gone: [
+    "The model that did it wrong is not set up any more, so the lesson was not tried.",
+    "Το μοντέλο που έκανε το λάθος δεν είναι πια ρυθμισμένο, οπότε το μάθημα δεν δοκιμάστηκε.",
+  ],
+  computer_busy: [
+    "The trial is paused, because the computer has no room for it now: nothing was tried and nothing is proposed.",
+    "Η δοκιμή είναι σε παύση, γιατί ο υπολογιστής δεν έχει χώρο γι' αυτήν τώρα: δεν δοκιμάστηκε τίποτα και δεν προτείνεται τίποτα.",
+  ],
+  budget_is_out: [
+    "The budget of the day or of the month is used up, so the trial did not run and nothing was proposed.",
+    "Ο προϋπολογισμός της ημέρας ή του μήνα έχει εξαντληθεί, οπότε η δοκιμή δεν έτρεξε και δεν προτάθηκε τίποτα.",
   ],
   proposed: [
-    "I made a proposal and a test for it. It counts only after it was checked.",
-    "Έκανα μια πρόταση και ένα τεστ γι' αυτήν. Ισχύει μόνο αφού ελεγχθεί.",
+    "It is a proposal, and nothing counts before your yes. One try without it went wrong and one with it went right: a hint, and no proof.",
+    "Είναι πρόταση, και τίποτα δεν ισχύει πριν από το ναι σου. Μία δοκιμή χωρίς αυτήν πήγε λάθος και μία με αυτήν σωστά: ένδειξη, όχι απόδειξη.",
   ],
 };
 const PLACES: { readonly [reason in PlaceReason]: readonly [en: string, el: string] } = {
@@ -183,11 +239,11 @@ const PLACES: { readonly [reason in PlaceReason]: readonly [en: string, el: stri
   ],
   same_kind_of_work: [
     "It goes into the skill for this kind of work.",
-    "Μπαίνει στη δεξιότητα για αυτό το είδος δουλειάς.",
+    "Μπαίνει στο skill για αυτό το είδος δουλειάς.",
   ],
   nothing_fits: [
     "It is new, because no rule and no skill fits.",
-    "Είναι νέα, γιατί κανένας κανόνας και καμία δεξιότητα δεν ταιριάζει.",
+    "Είναι νέα, γιατί κανένας κανόνας και κανένα skill δεν ταιριάζει.",
   ],
 };
 

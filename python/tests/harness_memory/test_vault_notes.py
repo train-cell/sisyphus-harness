@@ -86,6 +86,18 @@ def test_two_conversations_that_say_the_same_confirm_it(lab: Lab) -> None:
     assert len(lab.found("θύρα")) == 1
 
 
+def test_a_model_that_repeats_what_a_person_said_confirms_nothing(lab: Lab) -> None:
+    one, two, three = lab.session(), lab.session(), lab.session()
+    lab.vault.remember(claim(), session=one)
+    # A person spoke in this conversation too, and the claim is the one of the model.
+    done = lab.vault.remember(claim(origin="curator_job"), session=two)
+    assert not done.is_new and done.waits.startswith("it waits for you")
+    assert _header(lab, done.note)["sessions"] == [one]
+    assert lab.found("θύρα") == []
+    # Its words are no hindrance either: the person says it again.
+    assert lab.vault.remember(claim(), session=three).waits == ""
+
+
 def test_a_kernel_that_is_lost_at_the_decision_is_an_error(lab: Lab) -> None:
     lab.vault.remember(claim(), session=lab.session())
     broken = Vault(lab.home, Index(_Broken(lab.system, "memory.approve_probation", after=False)))
@@ -195,7 +207,9 @@ def test_a_correction_ends_the_old_claim_and_what_was_made_from_it(lab: Lab) -> 
     lab.yes(rule["note_id"])
     assert len(lab.found("θύρα")) == 2
 
+    named = lab.vault.name_of(claim("Η θύρα είναι 4470."), old["note_id"])
     done = lab.vault.correct(old["note_id"], claim("Η θύρα είναι 4470."))
+    assert done.note["note_id"] == named != lab.vault.name_of(claim("Η θύρα είναι 4470."))
     assert done.waits, "a proposal ends nothing"
     assert len(lab.found("θύρα")) == 2
     assert _header(lab, done.note)["about"] == "θύρα"

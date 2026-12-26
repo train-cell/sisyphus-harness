@@ -48,13 +48,17 @@ describe("a model that writes the summary", () => {
       prompt = user;
       return "Τίποτα.";
     });
-    const messages = [user("Διόρθωσέ το."), user("<notice>\nΟ φάκελος έχει κανόνες.\n</notice>")];
+    const messages = [
+      user("Διόρθωσέ το."),
+      user("<notice>\nΟ φάκελος έχει κανόνες.\n</notice>"),
+      { ...user("The work is not done yet."), by: "program" as const },
+    ];
     await writer(
       { messages, pinned: pinnedOf(), failures: [], moreFailures: 0, maxChars: 1_000 },
       new AbortController().signal,
     );
     expect(prompt).toContain("user:\nΔιόρθωσέ το.");
-    expect(prompt).toContain("note of the program, not of the user:\n");
+    expect(prompt.match(/^note of the program, not of the user:$/gm)).toHaveLength(2);
     expect(prompt.match(/^user:$/gm)).toHaveLength(1);
   });
 

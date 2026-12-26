@@ -8,7 +8,7 @@ import { join } from "node:path";
 import { compareCodePoints } from "@harness/protocol";
 import { type Approval, readApprovals, stampOf } from "./approvals.ts";
 import { codeOf, HookError, isMissing, messageOf } from "./errors.ts";
-import { type HookEvent, type HookManifest, isAboutTools } from "./events.ts";
+import { type HookEvent, type HookManifest, isAboutTools, isSecurity } from "./events.ts";
 import { fitsTool } from "./pattern.ts";
 import { systemNode, wordsOf } from "./program.ts";
 import { fileIn, type HookSource, readHook } from "./source.ts";
@@ -35,6 +35,8 @@ export interface HookPlaces {
   readonly folders: readonly string[];
   /** The folder in which the hooks of a run are started. */
   readonly projectRoot?: string;
+  /** Only the hooks that can say no. For a run that nobody has asked for, of which no other program has to hear. */
+  readonly guardsOnly?: boolean;
   readonly node?: () => string;
 }
 
@@ -63,7 +65,10 @@ export class HookSet {
     const stamp = await stampOf(places.appHome);
     const approvals = await readApprovals(places.appHome);
     const found = approvals.size === 0 ? new Map<string, Found>() : await findHooks(places.folders);
-    const read = [...approvals.values()].map((approval) =>
+    const wanted = [...approvals.values()].filter(
+      ({ manifest }) => places.guardsOnly !== true || isSecurity(manifest),
+    );
+    const read = wanted.map((approval) =>
       activate(approval, found.get(approval.manifest.hook_id), places.node ?? systemNode),
     );
     const hooks = await Promise.all(read.map((hook) => withoutFiles(hook, places.projectRoot)));

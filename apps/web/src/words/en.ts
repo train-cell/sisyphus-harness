@@ -221,6 +221,8 @@ export const en = {
     resumed: "The run goes on from its record.",
     retry: "The answer of the model did not come through, so it is asked again.",
     refused: "The answer of the model was refused.",
+    message_refused: "A check of yours (hook) has refused your message. No model has read it.",
+    run_refused: "A check of yours (hook) did not let the run go on.",
     repair: "A check has failed, so the model gets another try.",
     reconciled: "The run has looked at what became of its changes.",
     waiting_input: "The run waits for a message in the terminal.",

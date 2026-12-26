@@ -11,7 +11,7 @@ import { findRun, shortId } from "../runs.ts";
 import { placeAfter, takeAgain } from "../work/again.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
-import { announced, chooseForRun, recordOfChoice } from "../work/route.ts";
+import { announced, chooseForRun, modelIn, recordOfChoice } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { type Story, storyOf } from "../work/story.ts";
 
@@ -84,12 +84,6 @@ async function start(invocation: Invocation): Promise<ExitCode> {
 }
 
 type Decision = ContractTypes["RouteDecision"];
-
-/** `provider/model`, or null in a run of an older program, which wrote no decision. */
-function modelIn(decision: Decision | undefined): string | null {
-  const one = decision?.eligible.find(({ route_id }) => route_id === decision.selected);
-  return one === undefined ? null : `${one.provider_id}/${one.model_id}`;
-}
 
 /** The person has named another model on the way. That is one more decision in the record, with its reason and its costs. */
 async function anotherModel(

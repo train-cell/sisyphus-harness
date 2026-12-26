@@ -1004,6 +1004,22 @@
       "enum": ["pending", "acked", "unknown", "dead_letter"],
       "maxLength": 11
     },
+    "JobEvent": {
+      "type": "object",
+      "description": "The payload of a status event with phase job: the report of a background job of the session went into the conversation of this run. The last line is the one the kernel has already passed through its redaction.",
+      "required": ["phase", "job_id", "end"],
+      "properties": {
+        "phase": { "type": "string", "enum": ["job"] },
+        "job_id": { "type": "string", "minLength": 1, "maxLength": 80 },
+        "end": {
+          "type": "string",
+          "enum": ["exited", "signal", "deadline", "output_limit", "stopped", "lost"]
+        },
+        "exit_code": { "type": "integer", "minimum": 0, "maximum": 255 },
+        "last_line": { "type": "string", "maxLength": 200 }
+      },
+      "additionalProperties": false
+    },
     "OutboxEntry": {
       "type": "object",
       "description": "A message or write that must be delivered at least once, with an idempotency key so that a retry does not repeat it.",

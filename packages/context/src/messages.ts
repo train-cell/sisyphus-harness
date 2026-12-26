@@ -18,6 +18,8 @@ export interface ContextMessage {
   readonly role: Role;
   readonly content: string | readonly MessagePart[];
   readonly timestamp: number;
+  /** With the role `user`: the program says it, and no person has written it. The record keeps this, and no provider gets it. */
+  readonly by?: "program";
   /** A tool result has these three. */
   readonly toolCallId?: string;
   readonly toolName?: string;
@@ -38,6 +40,10 @@ export function isNotice(message: ContextMessage): boolean {
   const text = message.role === "user" ? textOf(message) : "";
   return text.startsWith(OPEN) && text.indexOf(END) === text.length - END.length;
 }
+
+/** Whether a message with the role `user` is of the program: a note in its frame, a failed check, the end of a job. */
+export const isOfProgram = (message: ContextMessage): boolean =>
+  message.role === "user" && (message.by === "program" || isNotice(message));
 
 /** What people and counters read of a message: its texts and its calls. */
 export function textOf(message: ContextMessage): string {

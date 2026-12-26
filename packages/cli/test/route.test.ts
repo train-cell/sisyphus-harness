@@ -2,6 +2,7 @@
 import { readFileSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { type Choices, down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
@@ -142,6 +143,15 @@ describe("a provider that is down", () => {
     expect(second).toContain(
       `took over from run ${first.run_id}: small/replay-model is overloaded`,
     );
+    // Another model went on, and the person is still the one who has asked.
+    const { system } = shop.at;
+    const { session_id, contract } = await system.call("run.get", { run_id: next.run_id });
+    const talk = { session_id, project_id: contract.project.project_id };
+    const [by, ofProgram] = await Promise.all(
+      ["user", "program"].map((role) => saidIn(system, talk, role)),
+    );
+    expect(by).toEqual(["Γράψε το b.txt", "Γράψε το b.txt"]);
+    expect(ofProgram).not.toContain("Γράψε το b.txt");
     // Nobody asked for it as for the work of a helper.
     expect(second).not.toContain("asked for by run");
     const seen = await shop.cli(["watch", first.run_id]);

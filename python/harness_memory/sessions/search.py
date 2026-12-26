@@ -14,8 +14,9 @@ from harness_memory.errors import MemoryFailure
 from harness_memory.sessions.link import Link
 from harness_memory.vault.index import Caller, Json
 
-ROLES: Final = ("user", "assistant", "tool", "summary", "steer")
-# A person types these two: a request, and a correction while the work goes on.
+ROLES: Final = ("user", "assistant", "tool", "summary", "steer", "program")
+# A person types these two: a request, and a correction while the work goes on. What the harness
+# itself says to the model has the role `program`.
 OF_THE_PERSON: Final = frozenset({"user", "steer"})
 # In these conversations no person sits in front of the harness. What stands there as the turn of a
 # user is the goal of a scheduled job.
@@ -40,6 +41,10 @@ class Question:
     outcome: str = ""
     limit: int = 10
     cursor: str = ""
+    # Every conversation but this one.
+    except_session: str = ""
+    # Only what may go to a model on another computer. The kernel decides it.
+    may_leave: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -103,12 +108,12 @@ class Sessions:
             raise MemoryFailure("ERR_APPROVAL_REQUIRED", "only a person looks into every project")
         return self._ask(self._owner, {"all_projects": True}, question)
 
-    def open(self, project: str, link: str) -> Turn:
-        """The entry of a link, whole. The link must fit the entry in every part."""
+    def open(self, project: str, link: str, *, may_leave: bool = False) -> Turn:
+        """The entry of a link, whole. The link must fit the entry in every part. With `may_leave`
+        an entry that stays on this computer is as unknown as one that never was."""
         wanted = Link.read(link)
-        place: Json = self._system.call(
-            "ledger.get_entry", {"entry_id": wanted.entry, "project_id": project}
-        )
+        asked: Json = {"entry_id": wanted.entry, "project_id": project, "may_leave": may_leave}
+        place: Json = self._system.call("ledger.get_entry", asked)
         if (place["session_id"], place["turn_index"]) != (wanted.session, wanted.turn):
             raise MemoryFailure("ERR_LINK", "the parts of this link do not belong together")
         text = self._text(place)
@@ -134,6 +139,8 @@ class Sessions:
         params: Json = {**scope, "query": question.query, "limit": question.limit}
         for name, value in (
             ("session_id", question.session),
+            ("except_session_id", question.except_session),
+            ("may_leave", question.may_leave),
             ("roles", list(question.roles)),
             ("git_branch", question.branch),
             ("since", _utc("since", question.since)),
@@ -147,7 +154,23 @@ class Sessions:
         return Page([_found(hit) for hit in page["items"]], page["next_cursor"])
 
     def _text(self, place: Json) -> str:
+        """The words of an entry without the secrets that are stored now, as a search shows them.
+        Each letter stays at its place, because a link counts the letters as they were written."""
+        shown, has_secret = self._read(place, redacted=True)
+        if not has_secret:
+            return shown.decode()
+        letters: list[str] = []
+        at = 0
+        for letter in self._read(place, redacted=False)[0].decode():
+            end = at + len(letter.encode())
+            letters.append(letter if shown[at:end] == letter.encode() else "*")
+            at = end
+        return "".join(letters)
+
+    def _read(self, place: Json, *, redacted: bool) -> tuple[bytes, bool]:
+        """The bytes of an entry, and whether a stored secret was taken out of them."""
         read = bytearray()
+        has_secret = False
         while True:
             part = self._system.call(
                 "store.get_blob",
@@ -156,11 +179,13 @@ class Sessions:
                     "project_id": place["project_id"],
                     "offset": len(read),
                     "length": RANGE_BYTES,
+                    "redacted": redacted,
                 },
             )
             read += bytes.fromhex(part["data_hex"])
+            has_secret = has_secret or part.get("redacted", False)
             if len(read) >= part["total"]:
-                return read.decode()
+                return bytes(read), has_secret
 
 
 def _is_of_the_person(place: Json) -> bool:

@@ -11,6 +11,8 @@ from harness_evolve.errors import EvolveFailure
 
 OBSERVE: Final = "evolve.observe"
 PROPOSE: Final = "evolve.propose"
+# Learning from the words of the person: a lesson needs this switch and nothing else to be proposed.
+CORRECTIONS: Final = "learning.corrections"
 # Whether the skill that fits a task is looked for by its words (`packages/cli/src/parts/skill.ts`).
 FITTING: Final = "skills.fitting"
 EVERY_MODEL: Final = "*"
