@@ -5,6 +5,7 @@
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
+import type { InboundMessage } from "../../gateways/src/core/types.ts";
 import { say } from "../../gateways/src/whatsapp/words.ts";
 import { shortChange } from "../src/history/changes.ts";
 import { placeOf, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
@@ -254,10 +255,30 @@ describe("a yes to a rollback", () => {
     decisions.arrived(`${again.key}/1`);
     expect(await handled()).toEqual(again);
     expect(await phone.status(ONE)).toBe("promoted");
+    phone.clock.advance(1_000);
     const next = phone.read(phone.message("yes"));
     expect(await decisions.answerWord(next, keptMs + 2_000, "yes", "en")).toContain(
       say("undo_done", "en", shortOf(ONE)),
     );
+  });
+
+  it("a yes that was there before the question is none to it, also when the clock was set back in between", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.changes.tried(ONE, SETTING, settingOf(0.6, 900));
+    const decisions = await phone.decisions();
+    const [ask, yes] = [phone.message(`rollback ${ONE}`), phone.message("yes")].map((one) =>
+      phone.read(one),
+    ) as [InboundMessage, InboundMessage];
+    const keptMs = phone.clock.now().getTime();
+    const question = await decisions.rollback(ask, ONE, "en");
+    if (typeof question === "string") throw new Error(question);
+    phone.clock.advance(-30_000);
+    decisions.arrived(`${question.key}/1`);
+    expect(await decisions.answerWord(yes, keptMs, "yes", "en")).toMatchObject({
+      text: expect.stringContaining(say("undo_again", "en")),
+    });
+    expect(await phone.status(ONE)).toBe("promoted");
   });
 
   it("a yes to a reminder takes no change back, and a yes to a rollback keeps no reminder", async () => {

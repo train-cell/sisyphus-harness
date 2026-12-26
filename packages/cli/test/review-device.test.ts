@@ -215,7 +215,29 @@ describe("a yes of the owner", () => {
     if (typeof lines === "string") throw new Error(lines);
     expect(lines.text).toContain(say("change_lines_first", "en"));
     decisions.arrived(`${lines.key}/1`);
+    // From here on only the lines themselves say that this message got them: by its time it came in after them.
+    phone.clock.advance(2_000);
     expect(await handled()).toEqual(lines);
+    expect(await phone.status(ONE)).toBe("awaiting_approval");
+  });
+
+  it("a yes that was there before the lines is none to them, also when the clock was set back in between", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.waits(ONE, SETTING, SMALL);
+    const decisions = await phone.decisions();
+    const [{ short_code: code } = { short_code: "" }] = await phone.questions();
+    const ask = phone.read(phone.message("diff SIS-1"));
+    const yes = phone.read(phone.message(`approve SIS-1 ${code}`));
+    const keptMs = phone.clock.now().getTime();
+    const lines = await decisions.answer(ask, keptMs, { kind: "diff", id: "SIS-1" }, "en");
+    if (typeof lines === "string") throw new Error(lines);
+    phone.clock.advance(-30_000);
+    decisions.arrived(`${lines.key}/1`);
+    const command = { kind: "approve", id: "SIS-1", code } as const;
+    expect(await decisions.answer(yes, keptMs, command, "en")).toMatchObject({
+      text: expect.stringContaining(say("change_lines_first", "en")),
+    });
     expect(await phone.status(ONE)).toBe("awaiting_approval");
   });
 

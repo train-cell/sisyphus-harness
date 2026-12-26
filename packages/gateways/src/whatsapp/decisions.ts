@@ -72,7 +72,7 @@ export class Decisions {
       return answerChange(
         { kernel, book, port, act: this.#act },
         message,
-        keptMs,
+        this.#cameIn(keptMs),
         command,
         entry,
         language,
@@ -105,7 +105,8 @@ export class Decisions {
     text: string,
     language: Language,
   ): Promise<string | BoundReply | undefined> {
-    return undoAnswer(this.#undoDesk, message, keptMs, wordOf(text) === "yes", language);
+    const cameIn = this.#cameIn(keptMs);
+    return undoAnswer(this.#undoDesk, message, cameIn, wordOf(text) === "yes", language);
   }
 
   /** The owner has asked for something else that a yes belongs to, so no change waits for one any more. */
@@ -124,6 +125,14 @@ export class Decisions {
   /** A part of a reply is about to go to a chat. A yes there cannot stand on an earlier question from now on. */
   leaves(part: string, chatId: string): void {
     this.#undo.leaves(replyKeyOf(part), chatId);
+  }
+
+  /**
+   * When a message was written down here. When that is still to come, the clock was set back since, and nobody knows any more what came first: the
+   * message then counts as one from before everything that a yes can stand on.
+   */
+  #cameIn(keptMs: number): number {
+    return keptMs > this.#options.clock.now().getTime() ? Number.NEGATIVE_INFINITY : keptMs;
   }
 
   get #undoDesk(): Omit<UndoDesk, "canAct"> {
