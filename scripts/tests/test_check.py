@@ -511,6 +511,19 @@ def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Co
     assert program.stat().st_ino == before
 
 
+def test_programs_that_are_built_somewhere_else_are_no_new_programs(
+    rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests start the kernel in one fixed place. A setting of the shell or of cargo can send
+    the new one to another, and then all of them would pass with the one of yesterday."""
+    host = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    monkeypatch.setenv("CARGO_BUILD_TARGET", host.split("host: ")[1].split()[0])
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "another place" in outcome.note
+
+
 def test_the_rust_tests_run_without_the_step_that_builds(rust_project: steps.Context) -> None:
     outcome = steps.step_test_rust(rust_project)
     assert (outcome.status, outcome.note) == (steps.PASSED, "1 test(s)")
