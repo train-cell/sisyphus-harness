@@ -10,6 +10,7 @@ import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useLayout } from "../../ui/layout.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
+import { exposed } from "../../ui/text.ts";
 import { ChangeLine, OlderChanges, useChanges } from "./change-line.tsx";
 import { useChangeWords } from "./change-words.ts";
 import { LearnPage } from "./head.tsx";
@@ -63,7 +64,7 @@ function Reason({ id }: { id: string }) {
     <p className="text-sm">
       {reason === null
         ? words.refused.noReason
-        : `${changeWords.reason}: ${reasonText(reason, language)}`}
+        : exposed(`${changeWords.reason}: ${reasonText(reason, language)}`)}
     </p>
   );
 }

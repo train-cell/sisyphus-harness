@@ -140,6 +140,11 @@ for (const language of ["en", "el"] as const) {
     for (const path of PAGES) {
       await signIn(page, `${origin}/learn/${path}`, await web.anotherCode());
       await expect(page.getByText(SHOWN, { exact: false }).first()).toBeVisible();
+      // The signs that nobody sees are shown by their names, and no such sign reaches the page as it is.
+      await expect(page.getByText("⟨U+202E⟩", { exact: false }).first()).toBeVisible();
+      expect(
+        await page.evaluate(() => document.body.textContent?.includes("\u202E") ?? false),
+      ).toBe(false);
       // Nothing from the words is a picture, a link or a run.
       await expect(page.locator("img[src='x']")).toHaveCount(0);
       await expect(page.locator("a[href^='javascript:']")).toHaveCount(0);
