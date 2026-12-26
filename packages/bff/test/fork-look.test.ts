@@ -3,6 +3,7 @@
  * not kept is said so, never shown as 0. The ledger is real: the turns are saved by the system principal as the runtime saves them, then
  * the page asks for the look and makes the fork.
  */
+import type { JsonValue } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
@@ -27,7 +28,7 @@ const A = "a".repeat(40);
 const B = "b".repeat(40);
 
 /** A conversation whose turns were saved with the given pinned states, in order: turn 0 first. */
-async function sessionWith(pinned: readonly Record<string, unknown>[]): Promise<string> {
+async function sessionWith(pinned: readonly JsonValue[]): Promise<string> {
   const { session_id } = await lab.at.system.call("ledger.session_create", {
     surface: "studio",
     mode: "ask",

@@ -26,7 +26,7 @@ import { copyFor, dropFilled } from "../work/copy.ts";
 import { filesGap, type Gap, gapText, othersGap } from "../work/forking.ts";
 import { projectAt } from "../work/project.ts";
 import { storyOf } from "../work/story.ts";
-import { contextOf, type Told, type TurnContext } from "../work/turns.ts";
+import { contextOf, type Told } from "../work/turns.ts";
 import { applying, busyOthers, inUse, recordsFrom, type Where } from "./rewind.ts";
 
 type Run = Awaited<ReturnType<typeof runOf>>;
