@@ -167,7 +167,8 @@ const MOST_ECHOES = 5_000;
 
 /**
  * The channel side of the socket: it sends parts with ids of its own, learns their echoes, and delivers each message of a person to the
- * handlers in order. A handler that fails gets the message again after a short wait.
+ * handlers in order. A handler that fails gets the message again after a short wait, for as long as it takes, and what came later waits
+ * behind it: only the disk or the kernel can make it fail. Nothing in a message can, because it has the shape of the core already.
  */
 export class SocketTransport implements ChannelTransport {
   readonly traits: ChannelTraits;
