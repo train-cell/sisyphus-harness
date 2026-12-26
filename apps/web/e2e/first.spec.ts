@@ -77,7 +77,10 @@ test("nothing is asked of the server before a press, and every step can be skipp
       .getByRole("button", { name: /^(?:skip this step|παράλειψη αυτού του βήματος)$/i })
       .first()
       .click();
-    await expect(page.getByText(/^(?:Skipped\.|Παραλείφθηκε\.)/)).toHaveCount(skip + 1);
+    const skipped = page.getByText(/^(?:Skipped\.|Παραλείφθηκε\.)/);
+    await expect(skipped).toHaveCount(skip + 1);
+    // The button has gone, and whoever uses the keyboard goes on from the words in its place.
+    await expect(skipped.nth(skip)).toBeFocused();
   }
   await expect(
     page.getByRole("link", { name: /go to the studio|πήγαινε στο studio/i }),
@@ -88,6 +91,7 @@ test("the doctor answers what is missing when it is asked, by the keyboard too",
   page,
 }) => {
   const web = await stage.web();
+  ports([await freePort()]);
   await openGuide(page, web);
   await doctorButton(page).focus();
   await page.keyboard.press("Enter");
@@ -96,6 +100,25 @@ test("the doctor answers what is missing when it is asked, by the keyboard too",
       .getByRole("status")
       .filter({ hasText: /nothing that is needed|something needed|τίποτα|κάτι/i }),
   ).toBeVisible();
+});
+
+test("what the doctor finds is said in Greek on a Greek page, as the diagnosis says it", async ({
+  page,
+  context,
+}) => {
+  const web = await stage.web();
+  ports([await freePort()]);
+  await prefers(context, { language: "el" });
+  await openGuide(page, web);
+  await doctorButton(page).click();
+  const own = page.getByRole("listitem").filter({ hasText: "Τα δικά του κομμάτια" });
+  await expect(own).toContainText("Είναι σε τάξη.");
+  await expect(own.locator('[lang="en"]')).toHaveCount(0);
+  // A sentence with a value stands in both languages, and the English one says that it is English.
+  const node = page.getByRole("listitem").filter({ hasText: "Node.js" });
+  await expect(node).toContainText("Η έκδοση είναι αρκετά νέα.");
+  await expect(node.locator('[lang="en"]')).toContainText(process.versions.node);
+  await isAccessible(page);
 });
 
 test("the models step finds the server that answers, and says what to do when none does", async ({
@@ -191,4 +214,10 @@ test("the pairing step says honestly that a phone needs a certificate, and pairs
   await openGuide(page, web);
   await expect(page.getByText(/certificate|πιστοποιητικό/i).first()).toBeVisible();
   await expect(page.getByRole("button", { name: /pair|σύνδεση/i })).toHaveCount(0);
+  // Phones are paired in one place, and this step shows the way there.
+  await page.getByRole("link", { name: "Channels and webhooks" }).click();
+  await expect(
+    page.getByRole("heading", { level: 1, name: "Channels and webhooks" }),
+  ).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Connect a phone" })).toBeVisible();
 });

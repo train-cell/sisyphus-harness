@@ -18,9 +18,6 @@ export const useFirstWords = wordsOf(
       check: "Look at it",
       ready: "Nothing that is needed is missing.",
       notReady: "Something needed is missing. The list says the next step for each part.",
-      states: { ok: "Ready", limited: "Limited", missing: "Missing" } as Readonly<
-        Record<string, string>
-      >,
     },
     models: {
       title: "Models that answer here",
@@ -40,7 +37,9 @@ export const useFirstWords = wordsOf(
     pairing: {
       title: "Pair a phone (optional)",
       about:
-        "A phone can reach this computer over your home network. It needs HTTPS with a certificate that the phone trusts, for example one made with mkcert. Without it, the phone is blocked from the microphone and from installing the app. This page does not make that certificate, so pairing stays an offer here: nothing is paired from this page.",
+        "A phone can reach this computer over your home network. It needs HTTPS with a certificate that the phone trusts, for example one made with mkcert. Without it, the phone is blocked from the microphone and from installing the app. No page here makes that certificate, and nothing is paired from this step.",
+      where: "When you have a certificate, a phone is connected in the settings, under",
+      channels: "Channels and webhooks",
     },
   },
   {
@@ -59,9 +58,6 @@ export const useFirstWords = wordsOf(
       check: "Κοίταξε",
       ready: "Τίποτα από όσα χρειάζονται δεν λείπει.",
       notReady: "Κάτι που χρειάζεται λείπει. Η λίστα λέει το επόμενο βήμα για κάθε μέρος.",
-      states: { ok: "Εντάξει", limited: "Περιορισμένο", missing: "Λείπει" } as Readonly<
-        Record<string, string>
-      >,
     },
     models: {
       title: "Μοντέλα που απαντούν εδώ",
@@ -81,7 +77,9 @@ export const useFirstWords = wordsOf(
     pairing: {
       title: "Σύνδεση τηλεφώνου (προαιρετικό)",
       about:
-        "Ένα τηλέφωνο μπορεί να φτάσει σε αυτόν τον υπολογιστή μέσω του οικιακού σου δικτύου. Χρειάζεται HTTPS με πιστοποιητικό που εμπιστεύεται το τηλέφωνο, για παράδειγμα ένα φτιαγμένο με το mkcert. Χωρίς αυτό, το τηλέφωνο μπλοκάρεται για το μικρόφωνο και για την εγκατάσταση της εφαρμογής. Αυτή η σελίδα δεν φτιάχνει αυτό το πιστοποιητικό, οπότε η σύνδεση μένει πρόταση εδώ: τίποτα δεν συνδέεται από αυτή τη σελίδα.",
+        "Ένα τηλέφωνο μπορεί να φτάσει σε αυτόν τον υπολογιστή μέσω του οικιακού σου δικτύου. Χρειάζεται HTTPS με πιστοποιητικό που εμπιστεύεται το τηλέφωνο, για παράδειγμα ένα φτιαγμένο με το mkcert. Χωρίς αυτό, το τηλέφωνο μπλοκάρεται για το μικρόφωνο και για την εγκατάσταση της εφαρμογής. Καμία σελίδα εδώ δεν φτιάχνει αυτό το πιστοποιητικό, και τίποτα δεν συνδέεται από αυτό το βήμα.",
+      where: "Όταν έχεις πιστοποιητικό, το τηλέφωνο συνδέεται στις ρυθμίσεις, στη σελίδα",
+      channels: "Κανάλια και webhooks",
     },
   },
 );

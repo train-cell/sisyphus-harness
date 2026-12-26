@@ -2,7 +2,15 @@
  * The first guide of the page (plan H13, M7.7): it is offered until the person has seen it, on this computer and not in one browser, and
  * it finds the model servers that answer. The real `web` command beside the real kernel. Every port in here belongs to this test.
  */
-import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import {
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -64,6 +72,20 @@ describe("the first guide", () => {
     const other = await signedIn(await startPage(shop));
     const there = (await (await other("/api/v1/first-guide")).json()) as { data: unknown };
     expect(there.data).toEqual({ is_seen: true });
+  }, 120_000);
+
+  it("was seen when anything stands in the place of its mark, and nothing there is written over", async () => {
+    const elsewhere = join(shop.at.home, "elsewhere");
+    const others = [() => mkdirSync(file()), () => symlinkSync(elsewhere, file())];
+    for (const [n, put] of others.entries()) {
+      rmSync(file(), { recursive: true });
+      put();
+      const body = { command_id: `cmd-first-other-${n}` };
+      const seen = await said("/first-guide", { method: "POST", body });
+      expect(seen).toMatchObject({ status: 200, data: { is_seen: true } });
+      expect(await said("/first-guide")).toMatchObject({ status: 200, data: { is_seen: true } });
+    }
+    expect(existsSync(elsewhere)).toBe(false);
   }, 120_000);
 });
 

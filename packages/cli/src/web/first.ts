@@ -2,7 +2,7 @@
  * What the first guide of the page needs (plan H13, M7.7): whether a person has seen it, and which model servers answer on this computer.
  * The mark is a file of the app folder and not of the browser, so it is the same in the window, in each browser and after a new sign-in.
  */
-import { mkdir, stat, writeFile } from "node:fs/promises";
+import { lstat, mkdir, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import type { Site } from "@harness/bff";
 import { askPorts } from "../models/ask-port.ts";
@@ -44,9 +44,11 @@ export function firstSiteOf(
   };
 }
 
+/** Whatever stands there was put there, so it counts as the mark, and `seeFirstGuide` never writes over it. */
 async function isThere(file: string): Promise<boolean> {
   try {
-    return (await stat(file)).isFile();
+    await lstat(file);
+    return true;
   } catch (error) {
     if ((error as NodeJS.ErrnoException).code === "ENOENT") return false;
     throw error;
