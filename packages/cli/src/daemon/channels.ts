@@ -25,6 +25,8 @@ export interface ChannelState {
   readonly attempts: number;
   readonly pause_ms: number;
   readonly next_at: string | null;
+  /** When the program last ended, by itself or by a stop of the switch. Null until one did. */
+  readonly last_end: string | null;
 }
 
 export interface KeeperOptions {
@@ -48,6 +50,7 @@ export class ChannelKeeper {
   #attempts = 0;
   #pauseMs = 0;
   #nextAt = 0;
+  #lastEnd: number | null = null;
 
   constructor(options: KeeperOptions) {
     this.#options = options;
@@ -65,13 +68,20 @@ export class ChannelKeeper {
     }
     if (this.#child !== null || this.#now() < this.#nextAt) return;
     this.#attempts += 1;
+    this.#nextAt = 0;
     this.#started = this.#now();
     const child = this.#options.start();
     this.#child = child;
-    child.once("exit", () => this.#exited());
+    // A program that cannot start sends `error` and no `exit`: it counts as an end too, or the program would fall over.
+    const ends = () => {
+      if (this.#child === child) this.#exited();
+    };
+    child.once("error", ends);
+    child.once("exit", ends);
   }
 
   #exited(): void {
+    this.#lastEnd = this.#now();
     if (this.#now() - this.#started >= this.#options.longRunMs) this.#attempts = 1;
     this.#child = null;
     this.#pauseMs = pauseFor(this.#attempts, this.#options.rule);
@@ -82,7 +92,10 @@ export class ChannelKeeper {
   async end(): Promise<void> {
     const child = this.#child;
     if (child === null) return;
-    const exited = new Promise<void>((done) => child.once("exit", () => done()));
+    const exited = new Promise<void>((done) => {
+      child.once("exit", () => done());
+      child.once("error", () => done());
+    });
     child.kill("SIGTERM");
     const within = this.#options.endWithinMs ?? 5_000;
     const ended = await Promise.race([exited.then(() => true), sleep(within).then(() => false)]);
@@ -100,6 +113,7 @@ export class ChannelKeeper {
       attempts: this.#attempts,
       pause_ms: this.#pauseMs,
       next_at: this.#nextAt > 0 ? new Date(this.#nextAt).toISOString() : null,
+      last_end: this.#lastEnd === null ? null : new Date(this.#lastEnd).toISOString(),
     };
   }
 }

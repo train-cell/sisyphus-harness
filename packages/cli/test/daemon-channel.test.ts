@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
-import { pauseFor } from "../src/daemon/channels.ts";
+import { ChannelKeeper, pauseFor } from "../src/daemon/channels.ts";
 import { PROGRAM } from "../src/daemon/spawn.ts";
 import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
 import { cli } from "./support/terminal.ts";
@@ -95,7 +95,7 @@ describe("the WhatsApp channel of the lasting program", () => {
         "--channel-first-ms",
         "200",
         "--channel-most-ms",
-        "1000",
+        "3000",
         "--channel-steady",
         "--project",
         process.cwd(),
@@ -118,7 +118,7 @@ describe("the WhatsApp channel of the lasting program", () => {
         clearInterval(sampling);
       }
       expect(seen.slice(0, 3)).toEqual([200, 400, 800]);
-      expect(seen.every((pause) => pause <= 1000)).toBe(true);
+      expect(seen.every((pause) => pause <= 3000)).toBe(true);
 
       expect((await run(["flags", "set", "gateway.whatsapp", "off"])).exit).toBe(0);
       await sleep(600);
@@ -133,5 +133,21 @@ describe("the WhatsApp channel of the lasting program", () => {
     } finally {
       if (serve.exitCode === null) serve.kill("SIGKILL");
     }
+  });
+});
+
+describe("a channel whose program cannot start (coordinator item 1)", () => {
+  it("is counted as an end with a pause, and the keeper goes on: no crash of the program", async () => {
+    const keeper = new ChannelKeeper({
+      isOn: async () => true,
+      start: () => spawn("/nonexistent/harness-gateway-program", []),
+      rule: { firstMs: 200, mostMs: 1000, random: () => 0.5 },
+      longRunMs: 1000,
+      now: () => 1_000,
+    });
+    await keeper.look();
+    await new Promise((done) => setTimeout(done, 150));
+    expect(keeper.state()).toMatchObject({ running: false, attempts: 1, pause_ms: 200 });
+    expect(keeper.state().next_at).not.toBeNull();
   });
 });
