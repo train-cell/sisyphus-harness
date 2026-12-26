@@ -100,6 +100,17 @@ describe("a server that does it wrong", () => {
     ]);
   });
 
+  it("tells a limit that is not kept from an answer that is cut without a word", async () => {
+    const limitOf = async (faults: Faults) => {
+      const found = await findings(adapterTo(ollama, await played(ollama, faults)));
+      return found.find(({ check }) => check === "limit")?.detail;
+    };
+    expect(await limitOf({ limit: "not read" })).toContain("the limit is not kept");
+    // The counts of such a server say nothing, so its letters are counted.
+    expect(await limitOf({ limit: "not read", usage: "none" })).toContain("far more");
+    expect(await limitOf({ end: "says stop when it cuts" })).toContain("does not say so");
+  });
+
   it("says what the server has said, so that a person can do something about it", async () => {
     const found = await findings(adapterTo(ollama, await played(ollama, { calls: "refused" })));
     const [call] = found.filter(({ check }) => check === "call");

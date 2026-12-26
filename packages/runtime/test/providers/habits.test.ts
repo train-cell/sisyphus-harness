@@ -98,7 +98,7 @@ describe("what only one server knows", () => {
   it("asks OpenRouter to keep the prefix in the cache of an Anthropic model, which does it only when it is told", async () => {
     const marked = JSON.stringify(await askedAt(OPENROUTER, "anthropic/some-model"));
     expect(marked).toContain('"cache_control":{"type":"ephemeral"}');
-    expect(JSON.stringify(await askedAt(OPENROUTER, "other/some-model"))).not.toContain(
+    expect(JSON.stringify(await askedAt(OPENROUTER, "openai/some-model"))).not.toContain(
       "cache_control",
     );
   });
@@ -162,6 +162,36 @@ describe("Gemini", () => {
       { google: { thought_signature: "skip_thought_signature_validator" } },
       undefined,
     ]);
+  });
+
+  it("never gets the signature that another of its models has given", async () => {
+    const other = await rawServer({
+      body: openaiSse([signed(0, "c1", "read", READ_A, "sig-of-3")], "tool_calls"),
+    });
+    const { message } = await read(
+      throughPlayed(GEMINI, other, "gemini-3").stream(
+        request("x", { model: { ...testModel, id: "gemini-3" } }),
+      ),
+    );
+    const { content } = message;
+    const signedOne = content.map((part) =>
+      part.type === "toolCall" ? { ...part, thoughtSignature: "sig-of-3" } : part,
+    );
+    const result = {
+      ...{ role: "toolResult" as const, toolCallId: "c1", toolName: "read", isError: false },
+      ...{ content: [{ type: "text" as const, text: "κείμενο" }], timestamp: 3 },
+    };
+    const before = request("διάβασε").context.messages;
+    const messages = [...before, { ...message, content: signedOne }, result];
+    const server = await rawServer({ body: openaiSse([{ content: "ναι" }], "stop") });
+    const model = { ...testModel, id: "gemini-4" };
+    const context = normalizeContext({ messages });
+    await read(throughPlayed(GEMINI, server).stream(request("x", { model, context })));
+    const [call] = sentTo(server).messages.flatMap((sent) => sent.tool_calls ?? []);
+    expect(call?.id).toBe("c1");
+    expect(call?.extra_content).toEqual({
+      google: { thought_signature: "skip_thought_signature_validator" },
+    });
   });
 
   it("gets a call that it has not signed back as it came", async () => {

@@ -6,6 +6,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { type ModelFacts, readFacts } from "@harness/router";
 import {
   anthropicCompatible,
+  type Carrier,
   kernelCarrier,
   type ModelInfo,
   openAiCompatible,
@@ -141,11 +142,28 @@ export function adapterOf(
   run: { readonly appHome: string; readonly grant: RunGrant },
 ): ProviderAdapter {
   const isDirect = provider.secret === null && isLoopback(new URL(provider.base_url));
+  return adapterFor(
+    provider,
+    info,
+    isDirect ? undefined : kernelCarrier({ ...run, providerId: provider.id }),
+  );
+}
+
+/** For a server on this computer that wants no key, outside of a run. */
+export function directAdapterOf(provider: ProviderSettings, info: ModelInfo): ProviderAdapter {
+  if (provider.secret !== null || !isLoopback(new URL(provider.base_url)))
+    throw new TypeError(`${provider.id} is asked by the kernel alone`);
+  return adapterFor(provider, info, undefined);
+}
+
+function adapterFor(
+  { id, base_url: baseUrl, dialect }: ProviderSettings,
+  info: ModelInfo,
+  carrier: Carrier | undefined,
+): ProviderAdapter {
   const options = {
-    id: provider.id,
-    baseUrl: provider.base_url,
-    models: [info],
-    ...(isDirect ? {} : { carrier: kernelCarrier({ ...run, providerId: provider.id }) }),
+    ...{ id, baseUrl, models: [info] },
+    ...(carrier === undefined ? {} : { carrier }),
   };
-  return provider.dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
+  return dialect === "openai" ? openAiCompatible(options) : anthropicCompatible(options);
 }

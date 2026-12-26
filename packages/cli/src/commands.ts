@@ -26,6 +26,8 @@ import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { modelsAdd } from "./commands/models-add.ts";
+import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
@@ -87,6 +89,8 @@ export const COMMANDS: readonly Command[] = [
   sandboxClose,
   models,
   modelsFind,
+  modelsAdd,
+  modelsCheck,
   modelsUse,
   keySet,
   keyStatus,

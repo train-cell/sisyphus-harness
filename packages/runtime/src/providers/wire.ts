@@ -58,6 +58,7 @@ function isWholeObject(args: string): boolean {
   try {
     return fields(JSON.parse(args)) !== null;
   } catch {
+    // intentionally ignored: a text that is no JSON is no whole object, and that is the question
     return false;
   }
 }

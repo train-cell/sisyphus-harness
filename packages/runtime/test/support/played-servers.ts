@@ -194,6 +194,8 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
       const id = faults.list === undefined ? MODEL_ID : "another-model";
       return json(response, { status: 200, body: { object: "list", data: [{ id }] } });
     }
+    // The questions that only one kind of server knows, for example how much a model reads at once.
+    if (path !== "/chat/completions") return refuse(response, 404, "there is no such page");
     const sent = JSON.parse(await textOf(request)) as Sent;
     bodies.push(sent);
     // One answer after the other, as a small server does it. So it has seen by now that somebody has gone away.
