@@ -16,7 +16,7 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from harness_dev.repo import CheckError
+from harness_dev.repo import CheckError, tracked_and_new_files
 from harness_dev.rust_places import rust_places
 
 OWN_PYTHON = "harness-python"
@@ -78,17 +78,28 @@ def run_json(command: list[str], root: Path) -> Any:
 
 
 def cargo_packages(root: Path) -> list[Package]:
-    """Cargo knows the packages for all systems, installed or not."""
+    """Cargo knows the packages for all systems, installed or not. A crate that no workspace names
+    is one that no step builds, tests or reads the licenses of, so it stops the check."""
     command = ["cargo", "metadata", "--format-version", "1", "--locked", "--offline"]
     found: set[Package] = set()
+    named: set[Path] = set()
     for place in rust_places(root):
+        named.add(place.manifest.resolve())
         data = run_json([*command, "--manifest-path", str(place.manifest)], root)
         members = set(data["workspace_members"])
+        named.update(
+            Path(item["manifest_path"]).resolve()
+            for item in data["packages"]
+            if item["id"] in members
+        )
         found.update(
             Package("cargo", item["name"], item["version"], item.get("license"))
             for item in data["packages"]
             if item["id"] not in members and item.get("source")
         )
+    for name in tracked_and_new_files(root):
+        if name.rpartition("/")[2] == "Cargo.toml" and (root / name).resolve() not in named:
+            raise CheckError(f"{name} is in no workspace, so no step looks at it")
     return list(found)
 
 

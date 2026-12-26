@@ -21,6 +21,7 @@ from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 
+from harness_dev.package_ages import packages_too_young
 from harness_dev.packages import (
     Package,
     cargo_packages,
@@ -317,6 +318,7 @@ def main(argv: list[str] | None = None) -> int:
         if options.only != "manifest":
             packages = [*cargo_packages(root), *npm_packages(root), *python_packages(root)]
             problems += check_packages(packages, policy)
+            problems += packages_too_young(root)
             absent = not_installed_here(root)
             print(
                 f"licenses: {len(absent)} locked package(s) for other systems are not installed "

@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import sys
 import tomllib
+from collections.abc import Iterable
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
@@ -12,6 +13,7 @@ from typing import Any
 from harness_dev.repo import CheckError
 
 SYSTEMS = {"darwin": "macos", "linux": "linux", "win32": "windows"}
+ONLY_ON = " is only checked on "
 
 
 @dataclass(frozen=True)
@@ -58,10 +60,16 @@ def systems_of(manifest: Path) -> tuple[str, ...] | None:
     return tuple(systems)
 
 
+def left_out_in(notes: Iterable[str]) -> list[str]:
+    """The same out of the notes of many steps, each app once."""
+    parts = (part for note in notes for part in note.split("; ") if ONLY_ON in part)
+    return list(dict.fromkeys(parts))
+
+
 def left_out_here(places: list[RustPlace]) -> str:
     """Says which apps are not checked on this system, or nothing."""
     return "; ".join(
-        f"{place.folder} is only checked on {', '.join(place.systems or ())}"
+        f"{place.folder}{ONLY_ON}{', '.join(place.systems or ())}"
         for place in places
         if not place.is_checked_here
     )

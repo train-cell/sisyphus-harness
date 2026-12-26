@@ -3,15 +3,22 @@ check looks at them as at the crates of the root, with the real cargo and small 
 
 from __future__ import annotations
 
+import json
 import subprocess
 import sys
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
+import licenses
 import pytest
 from harness_dev import steps
+from harness_dev.check import summary
+from harness_dev.package_ages import packages_too_young
 from harness_dev.packages import cargo_packages
+from harness_dev.record import in_words
+from harness_dev.repo import DEFAULT_ROOT as REPO
 from harness_dev.repo import CheckError
-from harness_dev.rust_places import SYSTEMS, rust_places
+from harness_dev.rust_places import SYSTEMS, left_out_in, rust_places
 
 HERE = SYSTEMS[sys.platform]
 ELSEWHERE = "linux" if HERE == "macos" else "macos"
@@ -159,6 +166,179 @@ def test_the_licences_of_an_app_count_on_every_system(
     monkeypatch.setenv("CARGO_HOME", str(home))
     found = {(one.name, one.license) for one in cargo_packages(rust_project.root)}
     assert found == {("stranger", "GPL-3.0")}
+
+
+def as_program(project: steps.Context, folder: Path, name: str, text: str) -> None:
+    write(folder, f"core/src/bin/{name}.rs", f'fn main() {{\n    println!("{text}");\n}}\n')
+
+
+def the_kernel_of(project: steps.Context) -> Path:
+    """A program of the root, as the kernel is one."""
+    write(project.root, "crates/prog/src/main.rs", 'fn main() {\n    println!("the kernel");\n}\n')
+    return project.root / "target" / "debug" / "prog"
+
+
+@pytest.mark.parametrize("name", ["prog", "Prog"])
+def test_no_app_takes_the_place_of_a_program_of_the_root(
+    rust_project: steps.Context, name: str
+) -> None:
+    """All workspaces build into one folder, and cargo says nothing when a program is replaced. On a
+    Mac a name in other letters is the same file."""
+    kernel = the_kernel_of(rust_project)
+    folder = an_app(rust_project)
+    as_program(rust_project, folder, "window", "a window")
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    assert subprocess.run([kernel], capture_output=True, text=True).stdout == "the kernel\n"
+    as_program(rust_project, folder, name, "not the kernel")
+    with pytest.raises(CheckError, match=f"two programs are called {name}"):
+        steps.build_rust(rust_project, "build-rust")
+
+
+def test_no_build_of_an_app_writes_over_a_program_of_the_root(rust_project: steps.Context) -> None:
+    kernel = the_kernel_of(rust_project)
+    folder = an_app(rust_project)
+    steps.build_rust(rust_project, "build-rust")
+    write(
+        folder,
+        "core/build.rs",
+        "fn main() {\n"
+        f'    let kernel = "{kernel}";\n'
+        "    std::fs::remove_file(kernel).unwrap();\n"
+        '    std::fs::write(kernel, "something else").unwrap();\n'
+        "}\n",
+    )
+    with pytest.raises(CheckError, match="prog is not the program that was built"):
+        steps.build_rust(rust_project, "build-rust")
+
+
+@pytest.mark.parametrize("place", ["apps/window/native", "apps/window/more", "tools/deep/er"])
+def test_a_crate_that_no_workspace_names_is_told(rust_project: steps.Context, place: str) -> None:
+    """No step would build it, test it or read its licences."""
+    an_app(rust_project)
+    assert cargo_packages(rust_project.root) == []
+    package = '[package]\nname = "more"\nversion = "0.1.0"\nedition = "2024"\n\n[workspace]\n'
+    write(rust_project.root, f"{place}/Cargo.toml", package)
+    with pytest.raises(CheckError, match=f"{place}/Cargo.toml is in no workspace"):
+        cargo_packages(rust_project.root)
+
+
+def test_a_crate_that_an_app_only_builds_with_is_in_no_workspace(
+    rust_project: steps.Context,
+) -> None:
+    """Cargo builds it for the app, and nobody runs its tests."""
+    folder = an_app(rust_project)
+    write(
+        folder, "more/Cargo.toml", '[package]\nname = "more"\nversion = "0.1.0"\nedition = "2024"\n'
+    )
+    write(folder, "more/src/lib.rs", "")
+    for name, old, new in (
+        ("Cargo.toml", 'members = ["core"]\n', 'members = ["core"]\nexclude = ["more"]\n'),
+        ("core/Cargo.toml", "", '\n[dependencies]\nmore = { path = "../more" }\n'),
+    ):
+        text = (folder / name).read_text(encoding="utf-8")
+        write(folder, name, text.replace(old, new) if old else text + new)
+    lock(folder)
+    with pytest.raises(CheckError, match=r"more/Cargo\.toml is in no workspace"):
+        cargo_packages(rust_project.root)
+
+
+def test_what_was_left_out_stands_in_the_last_line_and_in_the_record(
+    rust_project: steps.Context, capsys: pytest.CaptureFixture[str]
+) -> None:
+    an_app(rust_project, f'["{ELSEWHERE}"]')
+    outcome = steps.step_test_rust(rust_project)
+    left = f"apps/window is only checked on {ELSEWHERE}"
+    summary("full", {"test-rust": (outcome, 1.0), "lint-rust": (outcome, 1.0)}, [], 2.0)
+    assert capsys.readouterr().out.splitlines()[-1] == f"left out: {left}"
+    assert left_out_in([outcome.note, f"something else; {outcome.note}", ""]) == [left]
+    done = {"steps": {"test-rust": {"status": "passed", "note": outcome.note}}, "tests": {}}
+    assert in_words(done) == f"1 step passed, 0 not applicable, 0 tests passed; left out: {left}"
+
+
+def a_registry(home: Path, *crates: tuple[str, str, str | None]) -> None:
+    """What cargo keeps of the list of a registry: a head, then the versions with a zero before
+    each one."""
+    # stands in: crates.io, which is outside of this computer.
+    index = home / "registry" / "index" / "index.crates.io-0000" / ".cache"
+    for name, version, time in crates:
+        told = {"name": name, "vers": version, "deps": [], "cksum": "0", "yanked": False}
+        if time is not None:
+            told["pubtime"] = time
+        place = {1: "1", 2: "2", 3: f"3/{name[0]}"}.get(len(name), f"{name[:2]}/{name[2:4]}")
+        (index / place).mkdir(parents=True, exist_ok=True)
+        text = b"\x03\x02\x00\x00\x00etag: 0\x00" + version.encode() + b"\x00"
+        (index / place / name).write_bytes(text + json.dumps(told).encode() + b"\x00")
+
+
+NOW = datetime(2026, 12, 26, 12, tzinfo=UTC)
+
+
+def ago(**time: float) -> str:
+    return (NOW - timedelta(**time)).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def test_a_crate_that_came_out_less_than_a_day_ago_is_told_in_every_lock_file(
+    rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """pnpm has this rule itself, and cargo has none."""
+    root, home = rust_project.root, rust_project.root.parent / "home"
+    monkeypatch.setenv("CARGO_HOME", str(home))
+    an_app(rust_project)
+    locked = (
+        '\n[[package]]\nname = "{}"\nversion = "{}"\nsource = '
+        '"registry+https://github.com/rust-lang/crates.io-index"\n'
+    )
+    for lock_file, names in (("Cargo.lock", ("old", "Of")), ("apps/window/Cargo.lock", ("fresh",))):
+        with (root / lock_file).open("a", encoding="utf-8") as file:
+            file.writelines(locked.format(name, "1.0.0") for name in names)
+    a_registry(
+        home,
+        ("old", "1.0.0", ago(hours=24)),
+        ("of", "1.0.0", ago(days=400)),
+        ("fresh", "1.0.0", ago(hours=23)),
+    )
+    assert packages_too_young(root, NOW) == [
+        "apps/window/Cargo.lock: fresh@1.0.0 came out less than a day ago"
+    ]
+    assert packages_too_young(root, NOW + timedelta(hours=1)) == []
+    # One that the list of the registry does not date is no old one.
+    a_registry(home, ("fresh", "1.0.0", None))
+    unknown = "apps/window/Cargo.lock: nobody knows when fresh@1.0.0 came out"
+    assert packages_too_young(root, NOW) == [unknown]
+    a_registry(home, ("fresh", "1.0.1", ago(days=9)))
+    assert packages_too_young(root, NOW) == [unknown]
+
+
+def test_a_python_package_of_today_is_told_too(tmp_path: Path) -> None:
+    write(tmp_path, "Cargo.toml", "[workspace]\n")
+    write(tmp_path, "Cargo.lock", "version = 4\n")
+    here = 'version = "0"\nsource = { virtual = "." }\n'
+    there = 'version = "2"\nsource = { registry = "https://pypi.org/simple" }\n'
+    old, new = f'"{ago(days=30)}"', f'"{ago(hours=1)}"'
+    packages = {
+        "ours": here,
+        "old": f"{there}sdist = {{ upload-time = {old} }}\n",
+        # Somebody has added a file to a version of last month.
+        "late": f"{there}wheels = [{{ upload-time = {old} }}, {{ upload-time = {new} }}]\n",
+        "half": f'{there}wheels = [{{ upload-time = {old} }}, {{ url = "b" }}]\n',
+        "none": there,
+    }
+    text = "".join(f'[[package]]\nname = "{name}"\n{facts}' for name, facts in packages.items())
+    write(tmp_path, "uv.lock", text)
+    assert packages_too_young(tmp_path, NOW) == [
+        "uv.lock: late@2 came out less than a day ago",
+        "uv.lock: nobody knows when half@2 came out",
+        "uv.lock: nobody knows when none@2 came out",
+    ]
+
+
+def test_a_package_that_is_too_young_makes_the_step_of_the_licenses_red(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    # stands in: the clock. On most days the lock files of the project have no young package.
+    monkeypatch.setattr(licenses, "packages_too_young", lambda root: [f"{root.name}: too young"])
+    assert licenses.main(["--root", str(REPO), "--only", "packages"]) == 1
+    assert capsys.readouterr().out == f"{REPO.name}: too young\n"
 
 
 def test_the_page_is_built_before_the_tests_of_an_app_open_it() -> None:

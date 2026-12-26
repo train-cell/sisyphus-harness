@@ -28,6 +28,7 @@ from harness_dev.repo import (
     has_uncommitted_changes,
 )
 from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, RESULT_FILE
+from harness_dev.rust_places import left_out_in
 from harness_dev.second_look import SecondLook, look_again
 from harness_dev.steps import (
     FAILED,
@@ -276,6 +277,9 @@ def summary(
     )
     for name in skipped:
         print(f"skipped: {name}")
+    left_out = left_out_in(outcome.note for outcome, _seconds in finished.values())
+    if left_out:
+        print(f"left out: {'; '.join(left_out)}")
     if failed:
         print(f"failed: {', '.join(failed)}")
         return 1

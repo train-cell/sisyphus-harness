@@ -20,6 +20,13 @@ paths = [
   "crates/*/build.rs",
   "crates/*/src/bin/harness-kernel.rs",
   "crates/*/src/bin/harness-kernel/**",
+  # The same of the programs of an app. They have a workspace and a lock file of their own, and all of
+  # them are built into the folder of the kernel, after it.
+  "apps/**/Cargo.toml",
+  "apps/**/Cargo.lock",
+  "apps/**/build.rs",
+  "apps/**/src/bin/harness-kernel.rs",
+  "apps/**/src/bin/harness-kernel/**",
   # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
   "defaults/permissions/**",
   "schemas/**",

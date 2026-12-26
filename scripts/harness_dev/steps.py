@@ -5,6 +5,7 @@ A step passes only when its tool ran, succeeded and, for tests, really ran every
 
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -265,6 +266,7 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
     log = context.log_dir / f"{step}.log"
     args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
     said: list[str] = []
+    built_here: dict[Path, str] = {}
     for place in rust_places(context.root):
         if not place.is_checked_here:
             continue
@@ -283,20 +285,46 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
             )
         if built.returncode != 0:
             raise CheckError(f"the Rust programs do not build, see {log}")
-        said += built.stdout.decode().splitlines()
+        lines = built.stdout.decode().splitlines()
+        said += lines
+        for program in programs_in(lines):
+            in_its_place(context, program)
+            if any(program.name.casefold() == other.name.casefold() for other in built_here):
+                raise CheckError(f"two programs are called {program.name}, and one is in the way")
+            built_here[program] = digest(program)
+    # A build script runs with all rights of the person, also the one of an app.
+    for program, sha256 in built_here.items():
+        if digest(program) != sha256:
+            raise CheckError(f"{program.name} is not the program that was built: {program}")
     programs: list[RustProgram] = []
     for line in said:
         message = json.loads(line)
         if message.get("reason") != "compiler-artifact" or not message.get("executable"):
             continue
-        if "bin" in message["target"]["kind"] and not message["profile"]["test"]:
-            in_its_place(context, Path(message["executable"]))
         if message["profile"]["test"]:
             source = Path(message["target"]["src_path"]).relative_to(context.root).as_posix()
             folder = Path(message["manifest_path"]).parent
             programs.append((Path(message["executable"]), source, folder))
     context.rust_programs = programs
     return programs
+
+
+def digest(program: Path) -> str:
+    with program.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def programs_in(lines: list[str]) -> list[Path]:
+    """The programs that a build has made, without those of the tests."""
+    told = [json.loads(line) for line in lines]
+    return [
+        Path(one["executable"])
+        for one in told
+        if one.get("reason") == "compiler-artifact"
+        and one.get("executable")
+        and "bin" in one["target"]["kind"]
+        and not one["profile"]["test"]
+    ]
 
 
 def in_its_place(context: Context, program: Path) -> None:

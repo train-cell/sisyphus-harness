@@ -14,6 +14,7 @@ from typing import Any
 import pytest
 from harness_dev import ring0
 from harness_dev.repo import tracked_and_new_files
+from harness_dev.rust_places import rust_places
 from harness_eval.gate.tasks import OPEN_SUITES
 from tests.ring0_walk import module_files, python_names, rust_names, rust_reads
 
@@ -69,6 +70,9 @@ KNOWN_LOADERS = {
 }
 
 
+MANIFESTS = ("Cargo.toml", "Cargo.lock")
+
+
 def free(names: set[str]) -> list[str]:
     """What a run may write."""
     rules = ring0.patterns(REPO)
@@ -79,9 +83,10 @@ def below(place: Path) -> str:
     return place.relative_to(REPO).as_posix()
 
 
-def told_by_cargo() -> dict[str, Any]:
+def told_by_cargo(manifest: Path = REPO / "Cargo.toml") -> dict[str, Any]:
+    command = ["cargo", "metadata", "--offline", "--locked", "--format-version", "1"]
     done = subprocess.run(
-        ["cargo", "metadata", "--offline", "--locked", "--format-version", "1"],
+        [*command, "--manifest-path", str(manifest)],
         cwd=REPO,
         stdin=subprocess.DEVNULL,
         capture_output=True,
@@ -123,9 +128,13 @@ def test_every_crate_that_the_kernel_is_built_from_is_ring0() -> None:
 def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
     """A build of the whole checkout builds every crate. What any manifest asks of a library holds
     for the kernel too, a build script runs with all rights, and a second program with the name of
-    the kernel can take its place: cargo only warns."""
-    ours = [one for one in told_by_cargo()["packages"] if one["source"] is None]
-    needed: set[str] = set()
+    the kernel can take its place: cargo only warns. The programs of an app are built into the same
+    folder."""
+    places = [place.manifest for place in rust_places(REPO)]
+    assert places[0] == REPO / "Cargo.toml" and len(places) > 1
+    ours = [one for place in places for one in told_by_cargo(place)["packages"]]
+    ours = [one for one in ours if one["source"] is None]
+    needed = {below(place.with_name(name)) for place in places for name in MANIFESTS}
     kernels: list[str] = []
     for one in ours:
         folder = Path(one["manifest_path"]).parent
