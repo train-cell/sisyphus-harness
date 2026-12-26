@@ -57,15 +57,15 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M6.5 | Away mode | §13 | not started | - |
 | M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
 | M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
-| M7.3 | History, time travel and traces | §14, §15, H13 | not started | - |
+| M7.3 | History, time travel and traces | §14, §15, H13 | done | ee63e6d491d3 |
 | M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
-| M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | not started | - |
+| M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | done | d4e042a5efac |
 | M7.6 | Mobile `/m` | H13 | not started | - |
 | M7.7 | Desktop app | §14, H13 | not started | - |
 | M8.1 | Installers | §16.6 | not started | - |
 | M8.2 | Extra organs | H9 | not started | - |
-| M8.3 | Documentation | §16 | not started | - |
-| M8.4 | Final Arena report | §11 | not started | - |
+| M8.3 | Documentation | §16 | building | - |
+| M8.4 | Final Arena report | §11 | done | 1675142d94e0 |
 | M8.5 | Windows | B | not started | - |
 | M8.6 | Plugin hub | §12, §16.5 | not started | - |
 <!-- table:end -->
