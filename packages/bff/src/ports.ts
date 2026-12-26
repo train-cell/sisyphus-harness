@@ -450,9 +450,47 @@ export type SiteOrgansView =
     }
   | { readonly kind: "unavailable"; readonly reason: string };
 
+/** Counts of one kind of task: the sum of what is known, and how many tries it is not known for. */
+export interface SiteCostCounted {
+  readonly sum: number;
+  readonly unknown: number;
+}
+
+/** One kind of task in the month's costs, as the terminal's `costs` gives it. */
+export interface SiteCostGroup {
+  readonly taskClass: string;
+  readonly tries: number;
+  readonly verified: number;
+  readonly inputFresh: SiteCostCounted;
+  readonly inputCached: SiteCostCounted;
+  readonly output: SiteCostCounted;
+  readonly usd: SiteCostCounted;
+  readonly wallMs: SiteCostCounted;
+  readonly cacheShare: number | null;
+  readonly usdPerVerified: number | null;
+}
+
+/** The month's costs as the terminal's `costs` counts them (plan §15). The page reads them; nothing here is counted again. */
+export interface SiteCosts {
+  readonly since: string | null;
+  readonly report: {
+    readonly groups: readonly SiteCostGroup[];
+    readonly all: SiteCostGroup;
+    readonly allInUsdPerVerified: number | null;
+  };
+  readonly isWhole: boolean;
+  readonly shared: { readonly tokens: number | null; readonly usd: number | null };
+  readonly at_most_tokens: number;
+  readonly later_day: string | null;
+  readonly limits: readonly unknown[];
+  readonly adds: readonly unknown[] | null;
+}
+
 export interface Site {
   /** The plugins as the terminal's `plugins` command accounts them, in the language asked. Reading only. */
   readonly organsView?: (language: "en" | "el") => Promise<SiteOrgansView>;
+  /** The costs of this month, as the terminal's `costs` counts them. Reading only. */
+  readonly costsView?: () => Promise<SiteCosts>;
   /**
    * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
    * many lines are left out. Reading only. `null`: the kernel has no such candidate. `damaged`: a file of the store is not what its

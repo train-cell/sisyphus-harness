@@ -27,6 +27,7 @@ import {
   type RunView,
 } from "../wire.ts";
 import { openQuestions } from "./approvals.ts";
+import { of } from "./setup.ts";
 import {
   type App,
   answer,
@@ -162,6 +163,11 @@ export function runRoutes(app: App, server: Server): void {
     if (ports.costsOf === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.costs);
     return answer(c, await ports.costsOf(run_id));
   });
+
+  // The costs of this month, as the terminal's `costs` counts them (plan §15, R18). It only reads: a change of them is not a route.
+  route(app, server, "GET", "/api/v1/costs", async (c) =>
+    answer(c, await of(server, "costsView")()),
+  );
 
   route(app, server, "GET", "/api/v1/runs/:id/events", async (c, session) => {
     const after = cursorIn(c.req.header("last-event-id"));

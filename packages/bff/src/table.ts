@@ -255,6 +255,13 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/record-numbers", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "the numbers that this computer has recorded of its runs and changes (RecordedNumbers), or null when nothing is read; the page changes nothing",
+    answer: "{ recorded: RecordedNumbers | null }",
+    via: ["run.list", "run.get", "kernel.resource_status", "promotion.candidates"],
+  }),
   row("GET", "/api/v1/budget", "system", "session", {
     scope: "person",
     inPlan: false,
@@ -351,6 +358,14 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     needs: ["system", "costs"],
     via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
+  }),
+  row("GET", "/api/v1/costs", "runs", "session", {
+    scope: "person",
+    answer:
+      "SiteCosts: the costs of this month for each kind of task, as the terminal's `costs` counts them; a cost that nobody measured is unknown, never 0. Read only",
+    inPlan: false,
+    needs: ["site"],
+    via: ["route.list", "run.get", "guards.owner_budget"],
   }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",

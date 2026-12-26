@@ -28,6 +28,7 @@ import { BRAND, type KernelClient, type Proposal, type ProposalPage } from "@har
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import { costsOf, NOTHING as NO_COSTS } from "../commands/costs.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
 import { dropSender, newSecret, sendersOf, setSender } from "../gateway/senders.ts";
@@ -73,6 +74,7 @@ type SetupSite = Pick<
   | "contextPolicies"
   | "linesOfChange"
   | "organsView"
+  | "costsView"
 >;
 
 /** So long the doctor may look. Each of its checks has a shorter limit of its own. */
@@ -157,6 +159,8 @@ export function setupSiteOf(given: {
       }
     },
     organsView: (language) => withKernel((door) => organsViewOf(env, appHome, door, language)),
+    costsView: () =>
+      withKernel(async (door) => (door.hasHome ? costsOf(await door.system()) : NO_COSTS)),
     linesOfChange: (candidate_id) =>
       withKernel(async (door): Promise<SiteChangeLines | null> => {
         // The program's side reads the candidates and the store, as the terminal does.

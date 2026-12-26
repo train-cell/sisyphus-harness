@@ -58,6 +58,8 @@ const ADDRESSES: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   // The sessions side by side are the split workspace (plan §14, the split workspace).
   sessions: { "/work/split": ["Side by side", "Add a pane"] },
   logs: { "/settings/logs": ["Logs", "No trace yet."] },
+  // The costs of this month by kind of task, read from the terminal's account (plan §15, `history-analytics.spec.ts`).
+  analytics: { "/history/analytics": ["Analytics", "Nothing leaves this computer"] },
   // The traces of the runs are behind the list of the runs: each one is the waterfall of a run (`waterfall.spec.ts` opens it).
   traces: { "/history": ["History", "The runs of this computer, the newest first."] },
 };
@@ -66,7 +68,6 @@ const ADDRESSES: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
 const LATER: Readonly<Record<string, { readonly address: string; readonly chunk: string }>> = {
   "evolution lab": { address: "/learn/evolution", chunk: "M7.4" },
   "growth and missing capabilities": { address: "/grow", chunk: "M5.2" },
-  analytics: { address: "/history/analytics", chunk: "M7.4" },
 };
 
 /** Signs in on the first page, then goes to the address: the session goes with the page, so an address that is not there is seen as it is. */
