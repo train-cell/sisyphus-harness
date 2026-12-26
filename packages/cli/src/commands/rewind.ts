@@ -18,6 +18,7 @@ import {
   planRewind,
   type RunRecord,
   receiptOf,
+  rewindContract,
   type Target,
   type TaskContract,
 } from "@harness/runtime";
@@ -125,29 +126,12 @@ export async function applying(
   plan: Plan,
 ): Promise<Done> {
   const runId = newRunId();
-  const contract: TaskContract = {
+  const contract = rewindContract({
     run_id: runId,
     session_id: where.session,
     project: where.project,
-    base_revision: null,
-    contract_revision: 1,
     goal: rewindGoal({ run_id: where.run }),
-    // The one check is the person's yes, which is passed below. The run has no tool and writes no file of its own.
-    acceptance_checks: [
-      {
-        check_id: "person",
-        kind: "person",
-        description: "the person asked for this rewind",
-        target: "rewind",
-        required: true,
-      },
-    ],
-    mode: "ask",
-    editable_scope: [],
-    tool_classes: [],
-    privacy: { local_only: true, allowed_providers: [] },
-    caps: {},
-  };
+  });
   const grant = await system.call("run.submit", { contract, command_id: runId });
   // Two rewinds that start together both see each other here, and both refuse: a run that sees another open run gives way.
   const [busy] = await busyOthers(owner, system, where, runId);
