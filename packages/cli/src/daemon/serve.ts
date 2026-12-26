@@ -6,14 +6,24 @@
  */
 import { SystemClock } from "@harness/cron";
 import { isOn, LATE_MS, LOOK_EVERY_MS, SleepWatch } from "@harness/gateways";
-import type { KernelClient } from "@harness/protocol";
+import { type KernelClient, KernelError } from "@harness/protocol";
 import { WHATSAPP } from "../work/flags.ts";
 import { ChannelKeeper, type PauseRule } from "./channels.ts";
 import { freeLock, HOME_LOCK, STOP_LOCK, takeLock } from "./lock.ts";
+import { nightPass } from "./night.ts";
 import { spawnGateway } from "./spawn.ts";
 import { type DaemonState, writeState } from "./state.ts";
 
 const OWNER = "daemon";
+/** The codes that say the connection to the kernel is gone for good: the program ends with them. Any other failure of one look is noted. */
+const LOST = new Set([
+  "ERR_CONNECTION_LOST",
+  "ERR_CLOSED",
+  "ERR_STALE_LEASE",
+  "ERR_KERNEL_NOT_RUNNING",
+]);
+const lostConnection = (error: unknown, connection: KernelClient): boolean =>
+  connection.closed || (error instanceof KernelError && LOST.has(error.code));
 /** A look holds the lease for a moment: the program waits that long for it, instead of taking the look for a holder. */
 const HOME_WAIT_MS = 5_000;
 const FIRST_PAUSE_MS = 5_000;
@@ -45,6 +55,8 @@ export async function serve(
   if (!(await takeLock(connection, HOME_LOCK, OWNER, HOME_WAIT_MS))) return "already_running";
   const started_at = new Date().toISOString();
   let last_away: DaemonState["last_away"] = null;
+  let last_error: { readonly at: string; readonly code: string; readonly words: string } | null =
+    null;
   const mostMs = options.channelMostMs ?? MOST_PAUSE_MS;
   const rule: PauseRule = {
     firstMs: options.channelFirstMs ?? FIRST_PAUSE_MS,
@@ -58,12 +70,33 @@ export async function serve(
     rule,
     longRunMs: mostMs,
   });
+  let last_look_at = started_at;
+  // The nightly work runs beside the looks, one pass at a time, and a stop ends it (its steps are kept by the kernel).
+  const stopping = new AbortController();
+  let nightRun: Promise<unknown> = Promise.resolve();
+  let nightBusy = false;
+  const startNight = (): void => {
+    if (nightBusy || stopping.signal.aborted) return;
+    nightBusy = true;
+    nightRun = nightPass(appHome, { signal: stopping.signal })
+      .catch((error: unknown) => {
+        last_error = {
+          at: new Date().toISOString(),
+          code: error instanceof KernelError ? error.code : "ERR_NIGHT",
+          words: String(error),
+        };
+      })
+      .finally(() => {
+        nightBusy = false;
+      });
+  };
   const save = (last_look_at: string): void => {
     const state: DaemonState = {
       pid: process.pid,
       started_at,
       last_look_at,
       last_away,
+      last_error,
       channels: { whatsapp: keeper.state() },
     };
     writeState(appHome, state);
@@ -75,19 +108,33 @@ export async function serve(
   });
   try {
     for (;;) {
-      const asked = !(await takeLock(connection, STOP_LOCK, `${OWNER}-look`));
-      if (!asked) await freeLock(connection, STOP_LOCK, `${OWNER}-look`);
-      const away = watch.look();
       const now = new Date().toISOString();
-      if (away.kind === "sleep" || away.kind === "clock") {
-        last_away = { kind: away.kind, ms: away.ms, at: now };
+      try {
+        const asked = !(await takeLock(connection, STOP_LOCK, `${OWNER}-look`));
+        if (!asked) await freeLock(connection, STOP_LOCK, `${OWNER}-look`);
+        const away = watch.look();
+        if (away.kind === "sleep" || away.kind === "clock") {
+          last_away = { kind: away.kind, ms: away.ms, at: now };
+        }
+        if (asked) return "stopped";
+        await keeper.look();
+        last_look_at = now;
+        startNight();
+      } catch (error) {
+        // One look that failed (a busy kernel, a switch that cannot be read) is noted, and the next look goes on.
+        if (lostConnection(error, connection)) throw error;
+        last_error = {
+          at: now,
+          code: error instanceof KernelError ? error.code : "ERR_LOOK",
+          words: String(error),
+        };
       }
-      if (asked) return "stopped";
-      await keeper.look();
-      save(now);
+      save(last_look_at);
       await new Promise((done) => setTimeout(done, lookMs));
     }
   } finally {
+    stopping.abort();
+    await nightRun;
     await keeper.end();
     await freeLock(connection, HOME_LOCK, OWNER).catch(() => undefined);
   }

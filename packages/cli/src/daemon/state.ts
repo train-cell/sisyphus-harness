@@ -7,6 +7,12 @@ import { join } from "node:path";
 import type { ChannelState } from "./channels.ts";
 
 export interface DaemonState {
+  /** The last look that failed, and why. A failed look does not end the program: the next look goes on. */
+  readonly last_error?: {
+    readonly at: string;
+    readonly code: string;
+    readonly words: string;
+  } | null;
   /** The channels that the program keeps, by name: `running`, the pid, the starts, and the pause before the next start. */
   readonly channels?: Readonly<Record<string, ChannelState>>;
   readonly pid: number;
