@@ -178,7 +178,8 @@ struct UndoRequest {
 }
 
 /// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off. Files that a person has edited are
-/// overwritten only when the owner names them. A device that acts for the owner takes back every change but one of the core.
+/// overwritten only when the owner names them. A device that acts for the owner takes back what was let in or waits for the owner, but nothing of
+/// the core.
 pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     check_speaks_for_owner(context)?;
     step(
@@ -195,7 +196,7 @@ pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
             }
             let _mark_stays = speaks_for_owner_now(context)?;
             if matches!(context.principal, Principal::Device(_)) {
-                steps::check_not_core(context.app, &ask.candidate_id)?;
+                steps::check_device_undoes(context.app, &ask.candidate_id)?;
             }
             let undo = steps::Undo {
                 reason: &ask.reason,

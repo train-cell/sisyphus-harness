@@ -217,8 +217,15 @@ fn a_program_of_the_harness_reaches_no_method_that_speaks_for_a_person() {
         .filter(|spec| spec.who.contains(&Who::Device))
         .map(|spec| spec.name)
         .collect();
+    // The last two are for a device with the mark of the owner alone (D67), and `change_answers_callers.rs` shows it.
     assert_eq!(
         answered,
-        ["kernel.ping", "kernel.version", "trust.approval_resolve"]
+        [
+            "kernel.ping",
+            "kernel.version",
+            "trust.approval_resolve",
+            "promotion.reject",
+            "promotion.roll_back"
+        ]
     );
 }

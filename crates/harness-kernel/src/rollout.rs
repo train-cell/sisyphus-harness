@@ -652,15 +652,24 @@ fn live_before(
     Ok(store.check_change(part, before)?)
 }
 
-/// A change of the core goes back at the computer, where its bundle and its tests are.
-pub fn check_not_core(app: &App, id: &str) -> Result<(), KernelError> {
+/// Which change a device of the owner may take back: one that somebody has let in, or that waits for the owner. A change of the core goes back at
+/// the computer, where its bundle and its tests are. So does one that is still tried out, and a lesson that waits for its yes: `promotion.reject`
+/// keeps them from a device, and this is no way around it.
+pub fn check_device_undoes(app: &App, id: &str) -> Result<(), KernelError> {
     let read = |connection: &Connection| candidates::columns_on(connection, id);
-    match app.ledger.read(read)?.map(|found| found.trust_ring) {
-        Some(Some(TrustRing::Ring2a | TrustRing::Ring2b)) => Ok(()),
-        // A ring that does not read could be the core.
-        Some(_) => Err(owner_merges()),
-        None => Err(LedgerError::NotFound(format!("candidate {id}")).into()),
+    let found = app.ledger.read(read)?;
+    let found = found.ok_or_else(|| LedgerError::NotFound(format!("candidate {id}")))?;
+    // A ring that does not read could be the core.
+    if !matches!(
+        found.trust_ring,
+        Some(TrustRing::Ring2a | TrustRing::Ring2b)
+    ) {
+        return Err(owner_merges());
     }
+    if matches!(found.status, Status::Staged | Status::Evaluating) {
+        return Err(wrong_step(found.status, "rolled_back").into());
+    }
+    Ok(())
 }
 
 fn owner_merges() -> KernelError {
