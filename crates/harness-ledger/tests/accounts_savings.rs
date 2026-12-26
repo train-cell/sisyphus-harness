@@ -54,13 +54,16 @@ fn a_task_counts_only_when_the_part_was_at_work_in_it() {
     assert_eq!(books.saving().tasks, tasks);
     works("with-it", Some(&["rule.other", TEXT]));
     assert_eq!(books.saving().tasks, tasks + 1);
+    // One task is one, however often and in whatever letters it names the part.
+    works("names-it-twice", Some(&[TEXT, &TEXT.to_uppercase()]));
+    assert_eq!(books.saving().tasks, tasks + 2);
     // The run that has asked no model has used it for nothing.
     let run = books.begins_work("asks-nobody");
     world.works_with(&run, GOOD, Some(&used("small", &[TEXT])));
     world.raw(&format!(
         "UPDATE budget_entries SET kind = 'refunded' WHERE run_id = '{run}'"
     ));
-    assert_eq!(books.saving().tasks, tasks + 1);
+    assert_eq!(books.saving().tasks, tasks + 2);
 }
 
 #[test]

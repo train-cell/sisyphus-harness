@@ -196,6 +196,10 @@ function modelIn(value: unknown, provider: string): ModelSettings {
   const { id } = given;
   if (typeof id !== "string" || id === "" || id.length > 256)
     throw wrong(`${provider}: a model has no id`);
+  // The kernel takes neither of them at the end of a run, and by then the work is done and paid for.
+  if (id === "*") throw wrong(`${provider}: "*" stands for every model and is the id of none`);
+  if (/\p{Cc}/u.test(id) || !id.isWellFormed())
+    throw wrong(`${provider}: the id of a model has signs that are no letters`);
   return {
     id,
     context_window: tokens(given.context_window, `${provider}/${id}: context_window`),

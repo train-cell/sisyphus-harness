@@ -4,7 +4,10 @@ feed_site.py)."""
 
 from __future__ import annotations
 
+import socket
+import threading
 import time
+from typing import Any
 
 import pytest
 from harness_evolve.errors import EvolveFailure
@@ -178,6 +181,34 @@ def test_a_server_that_is_not_there_and_one_without_a_certificate_are_refusals()
     with pytest.raises(EvolveFailure) as refused:
         read_feed(gone, NetworkTransport(), policy)
     assert refused.value.code == "ERR_FEED_UNREACHABLE"
+
+
+def test_a_name_that_nobody_answers_for_is_given_up_at_the_deadline(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """The lookup of the system has no timeout of its own."""
+    has_answer, really = threading.Event(), socket.getaddrinfo
+
+    def lookup(*words: Any, **more: Any) -> Any:
+        has_answer.wait(60)
+        return really(*words, **more)
+
+    with socket.create_server(("127.0.0.1", 0)) as server:
+        port = server.getsockname()[1]
+        # watches: the real lookup of names does the work, after it has waited for this test.
+        monkeypatch.setattr(socket, "getaddrinfo", lookup)
+        policy = HostPolicy(("http",), frozenset({"127.0.0.1"}), port)
+        slow = Feed("test", "Test", f"http://127.0.0.1:{port}/atom.xml", "atom", "test")
+        with pytest.raises(EvolveFailure) as refused:
+            read_feed(slow, NetworkTransport(), policy, deadline_s=SHORT_DEADLINE_S)
+        assert refused.value.code == "ERR_FEED_TIMEOUT"
+        # The answer comes after all. Nobody asks for the page any more, and nothing stays open.
+        has_answer.set()
+        server.settimeout(30)
+        late, _ = server.accept()
+        with late:
+            late.settimeout(30)
+            assert late.recv(1) == b""
 
 
 def test_a_mark_of_another_form_is_not_kept_and_not_sent() -> None:

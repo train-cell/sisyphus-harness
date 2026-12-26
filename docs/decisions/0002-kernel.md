@@ -953,7 +953,7 @@ it has called have to look like names too: the worker writes all of them.
 named. `offered` names the parts that it could have worked with and did not. Only IDs fit into it, each once and at most 256 of a kind. The
 kernel writes it as an event (`status`, `phase: "used"`) in the transaction that ends the run, right before the end, and counts the flags of
 real work (origins `user` and `cron_run`) for their model and for all models (migration 18). `flags.list` tells the sum of the last 30 days as
-`times_fired_30d`. For the run with which a task ends, the observer hears what the whole task used, with its helpers and the runs before it;
+`times_fired_30d`, without days that a clock dated ahead and without a count that does not read. For the run with which a task ends, the observer hears what the whole task used, with its helpers and the runs before it;
 another run is told with its own. `null` says that nobody told it: the run was cancelled, its worker is gone, or it is older than this. It
 never means that nothing was used. When one run of a task did not tell it, `offered` is empty, because nobody can say that a part was idle.
 
@@ -1235,7 +1235,7 @@ its token: a request names no epoch, and an effect or a receipt of another run i
 | `run.take_over`, `run.close` | For the owner and the system, see "A lost worker" |
 
 - **Only the ledger says how a run stands.** An event of a worker cannot have the type `done`, nor the members `state`, `state_reason`,
-  `terminal_state`, `cancel_note` or `pruned` in its payload: a follower believes them. The ledger adds `state` and `state_reason` itself when
+  `terminal_state`, `cancel_note`, `pruned` or `used` in its payload: a follower believes them. The ledger adds `state` and `state_reason` itself when
   the event moves the run. A state reason is checked against its contract.
 - **Text of the model** is no event of `run.append_event`: it goes through `ledger.append_stream_event`, which cuts it into frames and
   drops it first on low disk. The payload of an event is at most 64 KiB; longer content goes into the blob store with a handle.

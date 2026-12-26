@@ -116,6 +116,23 @@ def test_a_card_whose_change_is_in_use_is_adopted(road: Road) -> None:
     assert made.candidate_id in the_card(desk)["reason"]
 
 
+def test_a_long_reason_ends_the_card_too(road: Road) -> None:
+    """The reason of a proposal may be as long as the one of a card, and the name comes before it.
+    A card that could not get its end would stop every later pass."""
+    desk = road.desk
+    idea = card_of(desk.work.lab, "Hooks for the tool loop.")
+    made = road.proposed()
+    now_tested(desk.system, idea, "case-one", made)
+    why = "δεν το χρειάζομαι " * 55
+    desk.owner.call("promotion.reject", {"candidate_id": made.candidate_id, "reason": why.strip()})
+    [ended] = settle(desk.system, desk.candidates())
+    assert (ended.idea_id, ended.state) == (idea, "rejected")
+    card = the_card(desk)
+    assert (card["state"], card["reason"]) == ("rejected", ended.reason)
+    assert card["reason"].startswith(f"{made.candidate_id}: δεν το χρειάζομαι")
+    assert card["reason"].endswith("…")
+
+
 def test_a_person_closes_a_card_with_a_reason_and_it_stays_closed(desk: Desk) -> None:
     lab = desk.work.lab
     idea = card_of(lab, "Hooks for the tool loop.")
