@@ -657,6 +657,13 @@ export const TABLE: readonly Entry[] = [
     answer: "SecretDropped",
     via: ["trust.secret_delete"],
   }),
+  row("GET", "/api/v1/network", "providers", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SiteNetwork: the table of what may use the network, and whether each row may connect now",
+    needs: ["site"],
+  }),
   row("GET", "/api/v1/mcp", "providers", "session", {
     scope: "person",
     answer: "SiteToolServers: the servers of the person and of the project, and what was left out",

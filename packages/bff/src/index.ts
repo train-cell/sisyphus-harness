@@ -24,6 +24,8 @@ export type {
   SiteModelsChange,
   SiteModelsWrite,
   SiteModelView,
+  SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteProviderView,

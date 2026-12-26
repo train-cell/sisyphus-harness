@@ -1,15 +1,16 @@
 /**
- * Privacy (plan §16.3, H13): what may send something out of this computer, as the server says it. A fresh profile sends nothing on its own;
- * this page shows the switches that decide it, the addresses that a model provider or a tool server is given, and what is not on the
- * server yet. It changes nothing: the switches are on the overview page, and the key of a provider is named here, never shown.
+ * Privacy (plan §16.3, H13): what may send something out of this computer, as the server says it. A fresh profile sends nothing on its own.
+ * This page shows the switches, the table of what may use the network (one row for each part of the product, from the server), the eight
+ * things that are off in a new profile, the addresses of the model providers and the tool servers. It changes nothing: the switches are
+ * on the overview page, and the key of a provider is named here, never shown.
  */
-import type { ModelsView, SiteToolServers } from "@harness/bff/wire";
+import type { ModelsView, SiteNetwork, SiteToolServers } from "@harness/bff/wire";
 import type { MethodResults } from "@harness/protocol";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
+import { Fact, Facts, LinkButton } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
@@ -22,6 +23,7 @@ export default function Privacy(_: PageProps) {
   const promote = useRead<AutoPromote>("/autopromote");
   const models = useRead<ModelsView>("/providers");
   const tools = useRead<SiteToolServers>("/mcp");
+  const network = useRead<SiteNetwork>("/network");
   return (
     <Page title={words.privacy.title} about={words.privacy.about}>
       <Part title={words.privacy.switches.title} about={words.privacy.switches.about}>
@@ -112,11 +114,55 @@ export default function Privacy(_: PageProps) {
         </Loaded>
       </Part>
 
-      <Part title={words.privacy.missing.title} about={words.privacy.missing.about}>
-        <Notice tone="quiet" sign="skip" title={words.privacy.missing.notOnServer} />
-        <ul className="list-disc space-y-1 pl-5">
-          {words.privacy.missing.items.map((item) => (
-            <li key={item}>{item}</li>
+      <Part title={words.privacy.network.title} about={words.privacy.network.about}>
+        <Loaded found={network}>
+          {(view) => (
+            <div className="space-y-3">
+              {view.rows.every(({ on_now }) => !on_now) && (
+                <p className="text-secondary">{words.privacy.network.noneOn}</p>
+              )}
+              <ul aria-label={words.privacy.network.title} className="space-y-3">
+                {view.rows.map((one) => {
+                  const text = words.privacy.network.rows[one.id];
+                  return (
+                    <li key={one.id} className="rounded-md border border-subtle p-3">
+                      <p className="font-semibold">{text?.title ?? exposedName(one.id)}</p>
+                      <Facts>
+                        <Fact name={words.privacy.network.columns.reaches}>
+                          {words.privacy.network.reach[one.reach]}
+                        </Fact>
+                        <Fact name={words.privacy.network.columns.sends}>{text?.sends ?? ""}</Fact>
+                        <Fact name={words.privacy.network.columns.fresh}>
+                          {words.privacy.network.defaults[one.default]}
+                        </Fact>
+                        <Fact name={words.privacy.network.onNow}>
+                          {one.on_now ? words.privacy.network.yes : words.privacy.network.no}
+                        </Fact>
+                        {one.setting !== null && (
+                          <Fact name={words.privacy.network.columns.setting}>
+                            <span className="break-all">{exposedName(one.setting)}</span>
+                          </Fact>
+                        )}
+                        <Fact name={words.privacy.network.columns.off}>
+                          {one.canBeOff ? (text?.off ?? "") : words.privacy.network.cannotBeOff}
+                        </Fact>
+                      </Facts>
+                    </li>
+                  );
+                })}
+              </ul>
+            </div>
+          )}
+        </Loaded>
+      </Part>
+
+      <Part title={words.privacy.eight.title} about={words.privacy.eight.about}>
+        <ul aria-label={words.privacy.eight.title} className="space-y-2">
+          {words.privacy.eight.items.map((item) => (
+            <li key={item.name} className="flex flex-wrap justify-between gap-x-4 gap-y-1">
+              <span>{item.name}</span>
+              <span className="text-secondary">{words.privacy.eight.states[item.state]}</span>
+            </li>
           ))}
         </ul>
       </Part>

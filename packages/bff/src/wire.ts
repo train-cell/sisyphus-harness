@@ -422,5 +422,6 @@ export type {
   SiteSkill,
   SiteSkills,
   SiteToolServer,
+  SiteNetwork,
   SiteToolServers,
 } from "./ports.ts";

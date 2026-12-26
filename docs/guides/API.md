@@ -139,6 +139,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/providers` | a signed-in session | no | none | none | no | no | ModelsView | `trust.secret_status` | built |
 | `PUT /api/v1/providers` | a session started at this computer | no | none | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
 | `GET /api/v1/providers/models` | a signed-in session | no | none | none | no | no | { items: ProviderModel[] } | none | built |
+| `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `GET /api/v1/mcp` | a signed-in session | no | none | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
 | `POST /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
 | `DELETE /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name` | yes | no | SiteToolServers | none | built |
@@ -233,6 +234,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |
 | `POST /api/v1/memory/notes/:id/forget` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | Forgotten: the note, the copies of the database that may still have it, and the notes made from it | `memory.get_note` | built |
 | `POST /api/v1/memory/rebuild` | a session started at this computer | no | none | `command_id` | yes | no | { items: MemoryProblem[] }: the files that the index could not take in, and why | none | built |

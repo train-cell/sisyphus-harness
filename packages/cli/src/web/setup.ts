@@ -7,6 +7,7 @@ import { join } from "node:path";
 import type {
   Site,
   SiteModelPolicies,
+  SiteNetwork,
   SitePolicies,
   SitePolicy,
   SiteSkills,
@@ -33,6 +34,8 @@ import { readModels } from "../models/settings.ts";
 import { storedParts } from "../parts/in-use.ts";
 import { policyId, policyIn } from "../parts/rules.ts";
 import { policyOf } from "../parts/run-parts.ts";
+import { storedFlags } from "../work/flags.ts";
+import { NETWORK_ROWS, onNowOf } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
 
@@ -49,6 +52,7 @@ type SetupSite = Pick<
   | "addSender"
   | "dropSender"
   | "toolServers"
+  | "network"
   | "addToolServer"
   | "dropToolServer"
   | "contextPolicies"
@@ -104,6 +108,7 @@ export function setupSiteOf(given: {
       ),
     dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
     toolServers: () => toolServersOf(appHome, root),
+    network: () => withKernel((kernel) => networkOf(appHome, kernel)),
     addToolServer: ({ name, settings, replaces }) =>
       serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
     dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
@@ -131,6 +136,12 @@ const isSkills = (value: unknown): value is SiteSkills =>
   Array.isArray(value.problems);
 
 /** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
+/** The table of the network, and for each row whether it may connect now. The flags come from the kernel, the providers from the models file. */
+async function networkOf(appHome: string, kernel: KernelDoor): Promise<SiteNetwork> {
+  const now = await onNowOf(appHome, await storedFlags(await kernel.system()));
+  return { rows: NETWORK_ROWS.map((row) => ({ ...row, on_now: now[row.id] ?? false })) };
+}
+
 async function toolServersOf(appHome: string, root: string | null): Promise<SiteToolServers> {
   const own = await readOwn(appHome);
   const project = root === null ? null : await readProject(root);

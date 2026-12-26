@@ -1,5 +1,6 @@
 /** Privacy (plan §16.3, H13) through the real server. The page shows what may send something out of this computer: the three switches, the
- * address and the key name of each model provider, and the tool servers. It shows what is not on the server yet, and changes nothing. */
+ * address and the key name of each model provider, the tool servers, the table of what may use the network and the eight things that are off
+ * in a new profile. It changes nothing. */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -41,17 +42,46 @@ test.describe("privacy", () => {
     ).toHaveAttribute("href", "/settings");
   });
 
-  test("says what is not on the server yet, and offers no switch on this page", async ({
+  test("lists the eight things that are off in a new profile, and where each one stands", async ({
     page,
     context,
   }) => {
     await prefers(context, { language: "en" });
     await open(page);
     await settled(page);
-    const missing = page.getByRole("region", { name: "Not on the server yet" });
-    await expect(missing.getByText("Analytics")).toBeVisible();
-    await expect(missing.getByText("Remote control")).toBeVisible();
+    const eight = page.getByRole("region", { name: "Eight things that are off in a new profile" });
+    await expect(eight.getByText("Analytics")).toBeVisible();
+    await expect(eight.getByText("Remote control")).toBeVisible();
+    await expect(eight.getByText("Not built yet, so it cannot run").first()).toBeVisible();
     await expect(page.getByRole("button", { name: /turn|change|switch/i })).toHaveCount(0);
+  });
+
+  test("the table of what may use the network names each part, and a new profile has none on now", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const table = page.getByRole("list", { name: "What may use the network" });
+    await expect(table.getByText("Model providers")).toBeVisible();
+    await expect(table.getByText("Radar of releases")).toBeVisible();
+    await expect(page.getByText("No part of the harness may connect right now.")).toBeVisible();
+    // The radar is on by its own switch: the row says so once the switch is on.
+    const radar = table.locator("li", { hasText: "Radar of releases" });
+    await expect(radar).toContainText("Off");
+    const said = await stage.shop.cli(["flags", "set", "evolve.radar", "on"]);
+    if (said.exit !== 0) throw new Error(said.screen);
+    await page.reload();
+    await settled(page);
+    await expect(page.getByText("No part of the harness may connect right now.")).toHaveCount(0);
+    await expect(
+      page.getByRole("list", { name: "What may use the network" }).locator("li", {
+        hasText: "Radar of releases",
+      }),
+    ).toContainText("Yes");
+    const off = await stage.shop.cli(["flags", "set", "evolve.radar", "off"]);
+    if (off.exit !== 0) throw new Error(off.screen);
   });
 
   for (const [size, [width, height]] of Object.entries({

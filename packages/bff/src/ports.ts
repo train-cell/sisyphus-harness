@@ -72,6 +72,21 @@ export type SiteSoulChange =
   | { readonly kind: "stale"; readonly revision: string | null };
 
 /** One answer of the memory program that the page can use: the value, or why the program could not be asked. */
+/** One row of the table of the network, as the page shows it. The words of a row are the page's, under its `id`. */
+export interface SiteNetworkRow {
+  readonly id: string;
+  readonly files: readonly string[];
+  readonly setting: string | null;
+  readonly default: "off" | "when_asked" | "by_setting" | "tests_only";
+  readonly reach: "provider" | "feeds" | "this_computer";
+  readonly canBeOff: boolean;
+  readonly on_now: boolean;
+}
+
+export interface SiteNetwork {
+  readonly rows: readonly SiteNetworkRow[];
+}
+
 export type SiteMemory<T> =
   | { readonly kind: "answered"; readonly value: T }
   | { readonly kind: "unavailable"; readonly reason: string };
@@ -261,6 +276,8 @@ export interface Site {
   }>;
   readonly dropSender?: (name: string) => Promise<void>;
   readonly toolServers?: () => Promise<SiteToolServers>;
+  /** The table of what on this computer may use the network, and whether each row may connect now. The rows are the product's own. */
+  readonly network?: () => Promise<SiteNetwork>;
   /** Writes a server into the person's own file, for every project. It starts nothing: a run asks before it starts one. */
   readonly addToolServer?: (server: {
     readonly name: string;
