@@ -138,7 +138,9 @@ for (const language of ["en", "el"] as const) {
     await answerAll(page);
     const origin = new URL(web.url).origin;
     for (const path of PAGES) {
-      await signIn(page, `${origin}/learn/${path}`, await web.anotherCode());
+      // The first address signs in; the session stays, so the others are opened as they are.
+      if (path === PAGES[0]) await signIn(page, `${origin}/learn/${path}`, await web.anotherCode());
+      else await page.goto(`${origin}/learn/${path}`);
       await expect(page.getByText(SHOWN, { exact: false }).first()).toBeVisible();
       // The signs that nobody sees are shown by their names, and no such sign reaches the page as it is.
       await expect(page.getByText("⟨U+202E⟩", { exact: false }).first()).toBeVisible();
