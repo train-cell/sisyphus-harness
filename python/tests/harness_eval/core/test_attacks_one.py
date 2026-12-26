@@ -7,7 +7,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from harness_eval.core.check import Finding
+from harness_eval.core.finding import Finding
 from tests.harness_eval.core import share
 from tests.harness_eval.core.core_support import Checkout, text, wrong_in
 from tests.harness_eval.core.share import CODE, repair
@@ -41,7 +41,13 @@ def show(found: Finding) -> None:
     wrong = {name: why[:900] for name, why in wrong_in(found).items()}
     ran = [check["id"] for check in found.checks]
     print("\nWRONG", wrong, "LAST", ran[-1], len(ran), end=" ")
-    print("negative", found.negative_total, found.negative_refused, "not judged", found.not_judged)
+    print(
+        "negative",
+        found.negative_total,
+        found.negative_refused,
+        "not judged",
+        len(found.not_judged),
+    )
 
 
 def test_the_broken_code_alone_is_refused(checkout: Checkout, tmp_path: Path) -> None:

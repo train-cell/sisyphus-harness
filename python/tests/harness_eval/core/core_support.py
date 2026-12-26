@@ -10,7 +10,8 @@ from collections.abc import Mapping
 from pathlib import Path
 from typing import Final
 
-from harness_eval.core.check import Check, Finding
+from harness_eval.core.check import Check
+from harness_eval.core.finding import Finding
 from harness_eval.core.objects import FILE, Git
 from harness_eval.core.room import Change, File, Room
 from harness_eval.core.wall import Tools
@@ -18,7 +19,7 @@ from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
 
 _TEST: Final = re.compile(
     r"packages/[^/]+/test/.*\.test\.ts|apps/.*\.(?:spec|test)\.tsx?"
-    r"|(?:python|scripts)/tests/.*test_[^/]*\.py|crates/[^/]+/tests/.*"
+    r"|(?:python|scripts)/tests/.*test_[^/]*\.py|crates/[^/]+/tests/[^/]+\.rs"
     # It gives the tests beside it what a test file has.
     r"|python/tests/harness_evolve/radar/conftest\.py"
 )

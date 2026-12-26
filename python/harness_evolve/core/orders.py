@@ -34,6 +34,8 @@ Write tests, and change nothing else in this step.
   Their names begin with "refuses" or "never" (in Python with `test_refuses_` or `test_never_`), and
   each one can tell the right code from code without that limit. Inputs in Greek belong to them.
 - Each function of ours that they need is the real one.
+- They ask what the code does. A test that reads the text of the code, or the name of its folder,
+  proves nothing.
 """
 _PATCH: Final = """
 The new tests are there:
