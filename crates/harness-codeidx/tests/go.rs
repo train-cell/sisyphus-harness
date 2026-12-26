@@ -5,13 +5,15 @@
 mod common;
 
 use common::Project;
-use harness_codeidx::{GapKind, Graph};
+use harness_codeidx::{GapKind, Graph, Kind};
 use std::process::Command;
 
 const MODULE: (&str, &str) = (
     "go.mod",
     "module example.com/bank\n\ngo 1.26\n\nrequire (\n\tgithub.com/spf13/cobra v1.10.1 // indirect\n)\n",
 );
+/// A module that needs no other one.
+const ALONE: (&str, &str) = ("go.mod", "module example.com/bank\n\ngo 1.26\n");
 const RUN: (&str, &str) = ("jobs/jobs.go", "package jobs\n\nfunc Run() {}\n");
 /// A type whose method is named as in no interface of the language.
 const JOB: (&str, &str) = (
@@ -40,7 +42,7 @@ fn bank() -> Project {
         ),
         (
             "money/check.go",
-            "package money\n\nfunc checked(cents int64) int64 { return cents }\n",
+            "package money\n\n// A word about it.\nfunc checked(cents int64) int64 { return cents }\n",
         ),
         (
             "ledger/ledger.go",
@@ -158,6 +160,7 @@ fn never_complete_for_what_the_language_calls_itself() {
             "{asked}: {gaps:?}"
         );
     }
+    assert!(!of(&[ALONE, ("main.go", text)], "Euro.String").1);
 }
 
 #[test]
@@ -166,13 +169,12 @@ fn never_complete_for_a_method_that_another_module_can_ask_for() {
         "jobs/job.go",
         "package jobs\n\ntype Job struct{}\n\nfunc (j Job) Start() {}\n",
     );
-    let alone = ("go.mod", "module example.com/bank\n\ngo 1.26\n");
     assert!(
         !of(&[MODULE, job], "Job.Start").1,
         "a module from outside can have such an interface"
     );
     assert!(
-        of(&[alone, job], "Job.Start").1,
+        of(&[ALONE, job], "Job.Start").1,
         "only the language is there, and it asks for no Start"
     );
     assert!(
@@ -311,12 +313,8 @@ fn several_names_in_one_line_are_several_symbols() {
     let project = Project::of(&[MODULE, ("main.go", text)]);
     assert_eq!(project.callers("second"), ["main.go main"]);
     assert_eq!(project.callers("first"), [""; 0]);
-    let names = Graph::of(&project.index).search("", 9);
-    let names: Vec<&str> = names
-        .iter()
-        .map(|(_, symbol)| symbol.name.as_str())
-        .collect();
-    assert!(!names.contains(&","), "{names:?}");
+    // The sign between the names is none of them.
+    assert!(Graph::of(&project.index).search(",", 9).is_empty());
 }
 
 #[test]
@@ -362,4 +360,122 @@ fn never_blind_for_the_same_function_in_files_for_two_systems() {
     let project = Project::of(&files);
     let linux = project.impact("jobs/run_linux.go", 1);
     assert_eq!(common::short(&linux.callers), ["jobs/jobs.go Run"]);
+}
+
+#[test]
+fn never_blind_for_a_value_that_hides_the_receiver_in_a_function_inside() {
+    let text = "package main\n\ntype Many struct{}\n\nfunc (j Many) start() { each(func(j Job) { j.start() }) }\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n";
+    let found = of(&[MODULE, ("main.go", text)], "Job.start").0;
+    assert_eq!(found, ["main.go Many.start?"]);
+}
+
+#[test]
+fn never_blind_for_an_interface_inside_of_another_one() {
+    let text = "package main\n\ntype starter interface{ start() }\n\ntype big interface{ starter }\n\nfunc main() { big.start(made()) }\n";
+    let found = of(&[MODULE, ("main.go", text)], "starter.start").0;
+    assert_eq!(found, ["main.go main"]);
+}
+
+#[test]
+fn never_blind_for_the_package_in_the_folder_of_the_module() {
+    let files = [
+        MODULE,
+        ("bank.go", "package bank\n\nfunc Open() {}\n"),
+        (
+            "tool/main.go",
+            "package main\n\nimport \"example.com/bank\"\n\nfunc main() { bank.Open() }\n",
+        ),
+    ];
+    assert_eq!(of(&files, "Open").0, ["tool/main.go main"]);
+}
+
+#[test]
+fn never_blind_for_a_package_whose_name_looks_like_a_version() {
+    let files = [
+        MODULE,
+        ("v/v.go", "package v\n\nfunc Run() {}\n"),
+        (
+            "main.go",
+            "package main\n\nimport \"example.com/bank/v\"\n\nfunc main() { v.Run() }\n",
+        ),
+    ];
+    assert_eq!(of(&files, "Run").0, ["main.go main"]);
+}
+
+#[test]
+fn only_a_function_that_the_language_runs_as_a_test_is_a_test() {
+    let text = "package jobs\n\nfunc TestRun() {}\n\nfunc Test_run() {}\n\nfunc Example() {}\n\nfunc Testing() {}\n";
+    let project = Project::of(&[MODULE, ("jobs/a_test.go", text), ("jobs/b.go", text)]);
+    let graph = Graph::of(&project.index);
+    let mut tests: Vec<String> = graph
+        .search("e", 99)
+        .iter()
+        .filter(|(_, symbol)| symbol.kind == Kind::Test)
+        .map(|(path, symbol)| format!("{path} {}", symbol.name))
+        .collect();
+    tests.sort_unstable();
+    let runs = ["Example", "TestRun", "Test_run"];
+    assert_eq!(tests, runs.map(|name| format!("jobs/a_test.go {name}")));
+}
+
+#[test]
+fn never_silent_about_a_missing_package_of_one_of_several_modules() {
+    let main = "package main\n\nimport \"example.com/bank/made\"\n\nfunc main() { made.Run() }\n";
+    let other = ("tools/go.mod", "module example.com/tools\n\ngo 1.26\n");
+    let (found, is_complete, _) = of(&[MODULE, other, RUN, ("main.go", main)], "Run");
+    assert!(!is_complete || found == ["main.go main?"], "{found:?}");
+}
+
+#[test]
+fn each_caller_is_named_once_when_a_module_stands_in_another_one() {
+    let inner = ("jobs/go.mod", "module example.com/bank/jobs\n\ngo 1.26\n");
+    let main = "package main\n\nimport \"example.com/bank/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    let found = of(&[MODULE, inner, RUN, ("main.go", main)], "Run").0;
+    assert_eq!(found, ["main.go main"]);
+}
+
+#[test]
+fn a_project_that_does_not_name_its_module_knows_the_packages_of_the_language() {
+    let main = "package main\n\nimport (\n\t\"net/jobs\"\n\n\t\"github.com/else/work\"\n)\n\nfunc main() {\n\tjobs.Run()\n\twork.Stop()\n}\n";
+    let own = |name: &str| format!("package own\n\nfunc {name}() {{}}\n");
+    let (run, stop) = (own("Run"), own("Stop"));
+    let files = [
+        ("a/own/run.go", run.as_str()),
+        ("a/own/stop.go", stop.as_str()),
+        ("main.go", main),
+    ];
+    assert_eq!(of(&files, "Run"), (Vec::new(), true, Vec::new()));
+    // The path of a module of somebody else can be the name that nobody has written down here.
+    let (found, is_complete, _) = of(&files, "Stop");
+    assert!(!is_complete || !found.is_empty());
+}
+
+#[test]
+fn never_takes_a_folder_for_another_one_that_ends_alike() {
+    let main = "package main\n\nimport \"bank/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    let files = [
+        ("src/bank/jobs/jobs.go", RUN.1),
+        ("src/mybank/jobs/jobs.go", RUN.1),
+        ("src/main/main.go", main),
+    ];
+    let project = Project::of(&files);
+    let of_file = |path: &str| common::short(&project.impact(path, 1).callers);
+    assert_eq!(of_file("src/bank/jobs/jobs.go"), ["src/main/main.go main?"]);
+    assert_eq!(of_file("src/mybank/jobs/jobs.go"), [""; 0]);
+}
+
+#[test]
+fn never_blind_for_a_second_name_of_a_type() {
+    let text = "package main\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n\ntype Same = Job\n\nfunc main() { Same.start(made()) }\n";
+    let files = [MODULE, ("main.go", text)];
+    assert_eq!(of(&files, "Job.start").0, ["main.go main"]);
+}
+
+#[test]
+fn a_type_with_fields_is_another_kind_than_the_others() {
+    let text = "package main\n\ntype oneA struct{}\n\ntype oneB int\n\ntype oneC interface{}\n";
+    let project = Project::of(&[MODULE, ("main.go", text)]);
+    let found = Graph::of(&project.index).search("one", 9);
+    let kinds: Vec<Kind> = found.iter().map(|(_, symbol)| symbol.kind).collect();
+    assert_eq!(kinds, [Kind::Class, Kind::Type, Kind::Type]);
 }

@@ -73,7 +73,6 @@ fn module(text: &str) -> Package {
 
 fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     match node.kind() {
-        "package_clause" | "label_name" | "package_identifier" | "field_identifier" => false,
         "import_spec" => {
             import(reader, node);
             false
@@ -133,15 +132,15 @@ fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
         }
         // A type without a name in another one: its methods are methods of both.
         "field_declaration" | "type_elem" => {
-            let base = node
-                .child_by_field_name("type")
-                .or_else(|| node.named_child(0));
             let within = reader.scopes.last().map(|scope| scope.symbol);
             let is_type = reader
                 .within()
                 .is_some_and(|own| matches!(own.kind, Kind::Class | Kind::Type));
-            if let (Some(own), Some(base), None) = (within, base, node.child_by_field_name("name"))
-                && is_type
+            if let (Some(own), Some(base), None) = (
+                within,
+                node.named_child(0),
+                node.child_by_field_name("name"),
+            ) && is_type
             {
                 reader.base(own, base);
             }
