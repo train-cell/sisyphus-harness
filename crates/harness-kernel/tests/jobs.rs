@@ -43,6 +43,29 @@ fn a_job_goes_on_after_its_turn_and_nobody_waits_for_it() {
 }
 
 #[test]
+fn a_start_that_comes_again_while_the_job_runs_gets_the_first_answer() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "echo once >> count.txt; sleep 60";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let first = ok(&mut system, "jobs.start", request.clone());
+    wait_for(&root.join("count.txt"));
+    // The answer was lost on its way, so another connection sends the same command again.
+    assert_eq!(ok(&mut home.system(), "jobs.start", request), first);
+    let listed = ok(&mut home.owner(), "jobs.list", json!({"limit": 10}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    let job_id = first["job_id"].as_str().unwrap();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    ok(&mut home.owner(), "jobs.stop", stop);
+    wait_for_state(&mut home.owner(), job_id, "ended");
+    let count = std::fs::read_to_string(root.join("count.txt")).unwrap();
+    assert_eq!(count, "once\n");
+}
+
+#[test]
 fn a_job_ends_once_and_is_told_once_when_two_look_at_it() {
     let home = Home::new();
     let _kernel = start_calm(&home);
