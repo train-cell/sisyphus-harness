@@ -20,6 +20,8 @@ const PATIENCE_MS = 5_000;
 /** Of the week before this program so many runs are read, the newest. */
 const MOST_BEFORE = 200;
 const PAGE = 100;
+/** A program writes the last spans of its run when the kernel has the end of it already. So long after the end they are looked for. */
+const LAST_SPANS_MS = 60_000;
 /** Of the changes of the harness so many are looked at, the newest. */
 const MOST_CHANGES = 1_000;
 
@@ -43,7 +45,7 @@ const NONE: Counts = { turns: 0, ttft: { count: 0, sum: 0 }, tps: { count: 0, su
 
 type Run = Pick<
   MethodResults["run.list"]["runs"][number],
-  "run_id" | "project_id" | "created_at" | "state"
+  "run_id" | "project_id" | "created_at" | "updated_at" | "state"
 >;
 interface Read {
   readonly run: Run;
@@ -59,7 +61,7 @@ export class RecordNumbers {
   #first: { readonly since: number; isCut: boolean } | null = null;
   /** Every run that was met once. The list of the kernel has the newest first, so it is read down to the first of these. */
   readonly #met = new Set<string>();
-  /** Runs that go on. Their spans are read again each time. */
+  /** Runs that go on, or have ended only now. Their spans are read again each time. */
   readonly #going = new Map<string, Read>();
   /** Runs that have ended, until they are older than a week: for the means. Their spans do not change any more. */
   readonly #ended = new Map<string, Read>();
@@ -138,7 +140,7 @@ export class RecordNumbers {
     }
     // The oldest first: when the kernel goes away in the middle, the next reading goes on after the last run that was read.
     for (const run of unmet.reverse()) {
-      await this.#readRun(system, run);
+      await this.#readRun(system, run, at);
       this.#first = first;
       this.#met.add(run.run_id);
     }
@@ -146,20 +148,21 @@ export class RecordNumbers {
     const isNew = new Set(unmet.map(({ run_id }) => run_id));
     for (const { run } of [...this.#going.values()]) {
       if (isNew.has(run.run_id)) continue;
-      const { state } = await system.call("run.get", { run_id: run.run_id });
-      await this.#readRun(system, { ...run, state });
+      const { state, updated_at } = await system.call("run.get", { run_id: run.run_id });
+      await this.#readRun(system, { ...run, state, updated_at }, at);
     }
   }
 
   /** The state was read before the spans, so a run that ends meanwhile is read once more, and none is settled too early. */
-  async #readRun(system: Reads, run: Run): Promise<void> {
-    const { run_id, state } = run;
+  async #readRun(system: Reads, run: Run, at: number): Promise<void> {
+    const { run_id, state, updated_at } = run;
     const spans = await spansOf(system, run_id);
     const metrics = metricsOf(
       spans.map(({ name, attributes }) => ({ name, attributes: asObject(attributes) })),
     );
     const read: Read = { run, metrics };
-    if (!contractSchemas.TerminalState.safeParse(state).success) {
+    const isOver = contractSchemas.TerminalState.safeParse(state).success;
+    if (!isOver || Date.parse(updated_at) > at - LAST_SPANS_MS) {
       this.#going.set(run_id, read);
       return;
     }

@@ -30,12 +30,14 @@ const ROW = 22;
 const SMALLEST = 1_000;
 /** How often a run that still goes on is read again, in milliseconds. */
 const LIVE_MS = 2000;
+/** The program of a run writes its last step when the run has ended already. So long after the end the steps are still read again. */
+const LAST_STEPS_MS = 10_000;
 
 export default function Waterfall({ rest }: PageProps) {
   const words = useWaterfallWords();
   const [id] = rest;
   const isValid = id !== undefined && isRunId(id);
-  // A run that still goes on is read again, so its spans and its state keep up with it. One that has ended changes no more.
+  // A run that still goes on is read again, so its spans and its state keep up with it. A while after its end it changes no more.
   const [isRunning, setRunning] = useState(false);
   const live = isRunning ? { every: LIVE_MS } : {};
   const trace = useRead<Trace>(isValid ? `/traces/${id}` : null, live);
@@ -44,9 +46,13 @@ export default function Waterfall({ rest }: PageProps) {
   const { refetch } = trace;
   useEffect(() => {
     if (isRunningNow === isRunning) return;
-    setRunning(isRunningNow);
-    // The last spans of a run come with its end.
-    if (!isRunningNow) void refetch();
+    if (isRunningNow) {
+      setRunning(true);
+      return;
+    }
+    void refetch();
+    const later = setTimeout(() => setRunning(false), LAST_STEPS_MS);
+    return () => clearTimeout(later);
   }, [isRunningNow, isRunning, refetch]);
   return (
     <Page title={words.title} about={words.about}>

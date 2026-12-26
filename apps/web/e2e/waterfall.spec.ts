@@ -131,12 +131,12 @@ test("a run that still goes on says so, and its spans are read again", async ({ 
   ).toBeVisible();
 });
 
-test("a run that has ended is not read again, and one that ends is read once more", async ({
+test("a run that has ended is not read again, and one that ends is read until its last steps are there", async ({
   page,
 }) => {
   let state = "running";
   let asked = 0;
-  await withSpans(page);
+  await withSpans(page, SPANS.slice(0, 2));
   page.on("request", (request) => {
     if (request.url().includes("/api/v1/traces/")) asked += 1;
   });
@@ -156,10 +156,15 @@ test("a run that has ended is not read again, and one that ends is read once mor
   state = "succeeded";
   await page.clock.runFor(2_500);
   await expect(goesOn).toBeHidden();
-  await page.waitForLoadState("networkidle");
-  const last = asked;
+  await expect(main.locator("svg rect")).toHaveCount(2);
+  // The program of a run writes its last step when the run has ended already.
+  await withSpans(page);
   await page.clock.runFor(20_000);
   await expect(main.locator("svg rect")).toHaveCount(3);
+  await page.waitForLoadState("networkidle");
+  const last = asked;
+  await page.clock.runFor(60_000);
+  await page.waitForLoadState("networkidle");
   expect(asked).toBe(last);
 });
 

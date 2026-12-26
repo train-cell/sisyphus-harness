@@ -5,6 +5,7 @@
  * stands in: the replay server, for a real model, which would cost money.
  */
 import { mkdirSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { join } from "node:path";
 import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, expect, it } from "vitest";
@@ -13,6 +14,7 @@ import { kernelBinary, kernelsOf } from "../../../protocol/test/client/support/r
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { RecordNumbers } from "../../src/web/numbers.ts";
 import { portsOf } from "../../src/web/ports.ts";
+import { hookAt } from "../support/guards.ts";
 import { writesLargeTrace } from "../support/large-trace.ts";
 import { startPage, stopPages } from "../support/web-page.ts";
 import { Workshop } from "../support/workshop.ts";
@@ -96,6 +98,8 @@ it("counts the turns of the runs, says since when, and names no run, session, fo
 
 it("reads the record once for many who ask at once, and again only after half a minute", async () => {
   const { asked, clock, record } = numbers();
+  // The two runs have ended a minute ago.
+  clock.ms += 60_000;
   const all = await Promise.all(Array.from({ length: 20 }, () => record.read()));
   expect(new Set(all.map((one) => one?.read_at)).size).toBe(1);
   const lists = () => asked.filter((method) => method === "run.list").length;
@@ -157,6 +161,38 @@ it("counts a run that goes on, and counts it once when it has ended", async () =
   clock.ms += 60_000;
   expect(await record.read()).toMatchObject({ runs: before + 1, turns: before + 1 });
 }, 120_000);
+
+it("has the spans too that a run writes a moment after its end", async () => {
+  const { clock, record } = numbers();
+  await works("Έκτο βήμα");
+  clock.ms = Date.now();
+  const before = (await record.read())?.turns ?? Number.NaN;
+  const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;
+  // The program of a run writes its last turn when the kernel says already that the run has ended.
+  await shop.at.system.call("ledger.write_span", {
+    ...{ trace_id: run?.run_id ?? "", span_id: "s-late", parent_span_id: null },
+    ...{ name: "harness.turn", status: "OK", start_ns: 1, end_ns: 2 },
+    ...{ attributes: { turn_index: 2 }, events: [] },
+  } as const);
+  clock.ms += 60_000;
+  expect((await record.read())?.turns).toBe(before + 1);
+});
+
+it("counts a task that a hook refused as a run, and not as a turn", async () => {
+  await hookAt(
+    shop,
+    { id: "refuses", event: "UserPromptSubmit", security: false },
+    `() => ({ action: "deny", reason: "όχι" })`,
+  );
+  const { clock, record } = numbers();
+  const before = await record.read();
+  await shop.cli(["run", "Έβδομο βήμα"]);
+  await rm(join(shop.at.home, "hooks", "refuses"), { recursive: true });
+  clock.ms += 120_000;
+  const after = await record.read();
+  expect(after?.runs).toBe((before?.runs ?? Number.NaN) + 1);
+  expect([after?.turns, after?.ttft]).toEqual([before?.turns, before?.ttft]);
+});
 
 it("reads a run whose spans are more than one answer of the kernel holds", async () => {
   const [run] = (await shop.at.system.call("run.list", { limit: 1 })).runs;

@@ -2,15 +2,19 @@
  * What the requests of one task were for (plan §15 "What each receipt shows"), with the real program, a real kernel and its own record. Every
  * request counts once, so the rows together are what the receipt of the task has. stands in: the replay servers, for models that cost money.
  */
+import { rm } from "node:fs/promises";
+import { join } from "node:path";
 import type { RunCosts } from "@harness/bff";
 import type { ContractTypes } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { hookAt } from "./support/guards.ts";
 import { writesLargeTrace } from "./support/large-trace.ts";
 import { switchOn } from "./support/team.ts";
 import { twoModels } from "./support/two-models.ts";
 import { signedIn, startPage, stopPages } from "./support/web-page.ts";
 import { Workshop, writes } from "./support/workshop.ts";
+import { lastSpans } from "./trace/spans.ts";
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -113,6 +117,25 @@ describe("the costs of one run", () => {
     await shop.cli(["run", "Σχεδίασε", "-m", "plan"]);
     const { shares } = await costs("last");
     expect([shares.planning.tokens, shares.work.requests]).toEqual([505, 0]);
+  });
+
+  it("count no request for a task that a hook refused before the first one", async () => {
+    const refuses = { id: "refuses", event: "UserPromptSubmit", security: false } as const;
+    await hookAt(shop, refuses, `() => ({ action: "deny", reason: "όχι" })`);
+    const server = await shop.modelSays([says(text("Δεν το λέω."))]);
+    expect((await shop.cli(["run", "Κάτι που δεν επιτρέπεται"])).exit).not.toBe(0);
+    await rm(join(shop.at.home, "hooks", refuses.id), { recursive: true });
+    expect(server.player.requests).toHaveLength(0);
+    // Its turn is in the trace, as the place of what the hooks did, and it is no request.
+    const silent = (await lastSpans(shop)).filter(({ name }) => name === "harness.turn");
+    expect(silent.map(({ attributes }) => attributes.asked_model)).toEqual([false]);
+    const told = await costs("last");
+    expect(told).toMatchObject({ runs: 1, is_open: false, first_word_ms: null });
+    for (const share of Object.values(told.shares))
+      expect(share).toMatchObject({ requests: 0, unmeasured: 0 });
+    expect(told.repeated.unmeasured).toBe(0);
+    const { out } = await shop.cli(["costs", "--run", "last"]);
+    expect(out).toMatch(/useful work +none/);
   });
 
   it("refuse a run that is not there", async () => {
