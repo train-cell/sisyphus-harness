@@ -1,6 +1,12 @@
 /** Pages of a real browser. A page that complains, or that talks to anybody but its server, fails its test. */
 import { AxeBuilder } from "@axe-core/playwright";
-import { type BrowserContext, test as base, expect, type Page } from "@playwright/test";
+import {
+  type BrowserContext,
+  test as base,
+  expect,
+  type Locator,
+  type Page,
+} from "@playwright/test";
 
 export { expect };
 
@@ -88,4 +94,13 @@ export async function picture(page: Page, name: string, isWhole = false): Promis
   const folder = process.env.PAGE_PICTURES;
   if (folder === undefined) return;
   await page.screenshot({ path: `${folder}/${name}.png`, fullPage: isWhole });
+}
+
+/** Presses Tab until the place has the focus, the way a person who uses only the keys gets there. Gives up after many presses. */
+export async function tabTo(page: Page, place: Locator): Promise<void> {
+  for (let presses = 0; presses < 80; presses++) {
+    if (await place.evaluate((element) => element === document.activeElement)) return;
+    await page.keyboard.press("Tab");
+  }
+  throw new Error("the keys did not reach the place");
 }

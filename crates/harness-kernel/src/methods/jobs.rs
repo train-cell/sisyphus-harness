@@ -271,6 +271,7 @@ pub fn stop(context: &Context<'_>, params: &Value) -> Result<Value, KernelError>
     // A job whose end is written down keeps its place in the list for a moment more, and nothing can be stopped there. The place first and
     // the state after it, so that an end between the two is seen.
     let place = context.app.jobs.get(job_id);
+    fault::point("kernel.stop_job.after_place");
     let is_over = find(context, job_id)?.state != JobState::Running;
     let running = place.filter(|_| !is_over);
     at_once(context, "jobs.stop", params, || {

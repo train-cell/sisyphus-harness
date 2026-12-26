@@ -19,6 +19,7 @@ export interface ConnectOptions extends Omit<HookPlaces, "projectRoot"> {
   readonly requestsOf: (input: HookInput) => Promise<readonly ActionRequest[]>;
   readonly onProblem?: (problem: HookProblem) => void;
   readonly trace?: KernelLogOptions["trace"];
+  readonly parentOf?: KernelLogOptions["parentOf"];
   readonly originId?: KernelLogOptions["originId"];
   readonly clock?: Clock;
 }
@@ -49,6 +50,7 @@ export async function connectHooks(options: ConnectOptions): Promise<ConnectedHo
     startedMs: Date.parse(run.created_at),
     clock: options.clock ?? systemClock,
     ...(options.trace === undefined ? {} : { trace: options.trace }),
+    ...(options.parentOf === undefined ? {} : { parentOf: options.parentOf }),
     ...(options.originId === undefined ? {} : { originId: options.originId }),
   });
   const hooks = new RunHooks({
