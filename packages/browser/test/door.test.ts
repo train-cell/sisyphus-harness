@@ -334,6 +334,44 @@ describe("who may go where", () => {
   });
 });
 
+/** A site that writes exactly these bytes for an answer, and then closes. */
+async function siteThatWrites(answer: string | Buffer): Promise<number> {
+  const server = createTcp((socket) => {
+    socket.on("error", () => undefined); // intentionally ignored: the other side of the test is gone
+    socket.once("data", () => socket.end(answer));
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  closers.push(() => new Promise((done) => server.close(done)));
+  return (server.address() as AddressInfo).port;
+}
+
+describe("a site that does not keep to the rules", () => {
+  // Nobody waits for the answer of a site but an event. What is thrown there ends the whole program.
+  it.each([
+    ["a sign in the words of its answer that no answer may have", "200 a\u0001b", 200, "hi"],
+    ["a number that no answer has", "000 none", 502, ""],
+    ["a number below all others", "099 low", 502, ""],
+    ["a change to another protocol that nobody asked for", "101 Switching", 502, ""],
+  ] as const)("%s", async (_what, first, status, body) => {
+    const port = await siteThatWrites(`HTTP/1.1 ${first}\r\nContent-Length: 2\r\n\r\nhi`);
+    const { door, refused } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const got = await get(door, `http://site.example:${port}/`);
+    expect([got.status, got.text]).toEqual([status, body]);
+    expect(refused).toEqual([]);
+    // And the door is still there for the next one.
+    const here = await site();
+    expect((await get(door, `http://site.example:${here.port}/`)).status).toBe(200);
+  });
+
+  it("an answer that is none, and one that stops in the middle", async () => {
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const none = await siteThatWrites("\u0000\u0001 no http at all\r\n\r\n");
+    expect((await get(door, `http://site.example:${none}/`)).status).toBe(502);
+    const half = await siteThatWrites("HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\nhalf");
+    await expect(get(door, `http://site.example:${half}/`)).rejects.toThrow();
+  });
+});
+
 describe("what passes has an end", () => {
   it("a run gets so many bytes from outside and no more", async () => {
     const here = await site((_request, response) => {

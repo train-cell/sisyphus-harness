@@ -185,7 +185,11 @@ export class Door {
       response.once("close", () => onward.destroy());
       onward.on("response", (from) => {
         from.on("error", () => response.destroy());
-        response.writeHead(from.statusCode ?? 502, from.statusMessage, forSite(from.rawHeaders));
+        // A site writes the number and the words beside it as it likes. One that no answer may have would be thrown here, where nobody catches
+        // it, and the whole program would end. So such a number is no answer, and the words are not handed on.
+        const status = from.statusCode ?? 0;
+        if (status < 200) return answer(502);
+        response.writeHead(status, forSite(from.rawHeaders));
         from.pipe(response);
       });
       request.pipe(onward);
