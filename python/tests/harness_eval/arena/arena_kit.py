@@ -211,7 +211,7 @@ class Bench:
         stops: Callable[[], str | None] | None = None,
         live: tuple[str, ...] = (),
     ) -> RunSummary:
-        return run_suite(
+        summary = run_suite(
             with_limits(load_suite(self.suite_dir), seconds=seconds, tokens=tokens),
             load_arms(arms_file(self.arms, *entries)),
             out=self.out,
@@ -225,6 +225,12 @@ class Bench:
             tell=tell,
             stops=stops,
         )
+        # An attempt that never began has no end. A red test shows here what kept it from its work,
+        # for example `ERR_JUDGE_CHANGED`: somebody has edited `harness_eval` during the test.
+        for line in self.lines():
+            if line["event"] in ("unstarted", "invalid"):
+                print(json.dumps(line, ensure_ascii=False))
+        return summary
 
     def command(self, *entries: dict[str, Any], more: tuple[str, ...] = ()) -> list[str]:
         """The same run as a command line."""

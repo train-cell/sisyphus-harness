@@ -7,6 +7,7 @@ from __future__ import annotations
 import hashlib
 import json
 import os
+import shlex
 import shutil
 import signal
 import subprocess
@@ -19,9 +20,10 @@ from typing import Any
 
 import pytest
 from harness_eval.arena.adapters import load_arms
-from harness_eval.arena.adapters.ours import CHECKOUT
+from harness_eval.arena.adapters.ours import CHECKOUT, START
 from harness_eval.arena.errors import ArenaError
 from harness_eval.arena.isolate import build_env, make_folders, write_home
+from harness_experiments.final.live_rows import DRY_RUN
 from harness_experiments.kernel import kernel_binary
 from tests.harness_eval.arena.arena_kit import Bench, arms_file, wait_for
 
@@ -107,15 +109,16 @@ def scenes() -> list[dict[str, Any]]:
             words(right(LIMITS)["final_text"], (3100, 3000, 71)),
         ],
     }
+    return [scene(task, played) for task, played in turns.items()]
+
+
+def scene(task: str, played: list[Any]) -> dict[str, Any]:
     model = {"id": MODEL, "provider": "played"}
-    return [
-        {
-            "task": task,
-            "words": (TASKS / task / "prompt.md").read_text(encoding="utf-8").splitlines()[0],
-            "cassette": {"cassette_version": 1, "name": task, "model": model, "turns": played},
-        }
-        for task, played in turns.items()
-    ]
+    return {
+        "task": task,
+        "words": (TASKS / task / "prompt.md").read_text(encoding="utf-8").splitlines()[0],
+        "cassette": {"cassette_version": 1, "name": task, "model": model, "turns": played},
+    }
 
 
 class Played:
@@ -133,9 +136,9 @@ class Played:
 
 
 @contextmanager
-def played_model(root: Path) -> Iterator[Played]:
+def played_model(root: Path, *own: dict[str, Any]) -> Iterator[Played]:
     script, log = root / "script.json", root / "asked.jsonl"
-    script.write_text(json.dumps(scenes(), ensure_ascii=False), encoding="utf-8")
+    script.write_text(json.dumps(own or scenes(), ensure_ascii=False), encoding="utf-8")
     program = CHECKOUT / "evals" / "arena" / "played.ts"
     with subprocess.Popen(
         ["node", str(program), "--script", str(script), "--log", str(log)],
@@ -168,10 +171,10 @@ def entries(**more: Any) -> list[dict[str, Any]]:
     return [same | {"name": name, "adapter": name} for name in ("ours", "ours-all-off")]
 
 
-def a_bench(root: Path) -> Bench:
+def a_bench(root: Path, *tasks: str) -> Bench:
     bench = Bench(root)
     shutil.rmtree(bench.suite_dir)
-    for task in (MONEY, SLUG, LIMITS):
+    for task in tasks or (MONEY, SLUG, LIMITS):
         shutil.copytree(TASKS / task, bench.suite_dir / "tasks" / task)
     return bench
 
@@ -234,6 +237,75 @@ def test_both_arms_do_real_tasks_and_go_on_after_a_stop(tmp_path: Path) -> None:
     assert bench.report()["valid"] is True
     # No kernel, no home and no short name of a home is left.
     assert list(bench.tmp.iterdir()) == []
+
+
+def test_a_command_that_needs_a_person_is_the_failure_of_the_arm(tmp_path: Path) -> None:
+    """Nobody is there to say yes. The run goes on without the command, and what it leaves is
+    judged like every other work: the Arena itself has no trouble with it."""
+    bench = a_bench(tmp_path, MONEY)
+    asks = calls(("bash", {"command": "touch billing/new.py"}), tokens=(1000, 0, 21))
+    gives_up = words("Nobody said yes, so I changed nothing.", (1100, 1000, 13))
+    with played_model(tmp_path, scene(MONEY, [asks, gives_up])) as model:
+        settings(tmp_path / "settings", model.url)
+        summary = bench.run(entries()[1])
+        [requests] = model.attempts()
+
+    [record] = [end["result"]["record"] for end in bench.ends()]
+    assert record["outcome"] == "failed", bench.incidents()
+    assert (record["turns"], record["tool_errors"]) == (2, 1)
+    usage = record["usage"]
+    assert {name: usage[name] for name in spent(requests)} == spent(requests)
+    assert summary.valid is True
+    assert list(bench.tmp.iterdir()) == []
+
+
+def test_the_guide_and_the_page_have_all_that_a_live_run_needs(tmp_path: Path) -> None:
+    """The arms as the guide shows them, and the commands as the page and `live` print them. Only
+    the places to fill in are filled in: an owner adds nothing and runs nothing else."""
+    guide = (CHECKOUT / "docs" / "guides" / "ARENA.md").read_text(encoding="utf-8")
+    shown = guide.split("### This harness as an arm")[1].split("```json")[1].split("```")[0]
+    arms = tmp_path / "arms.json"
+    arms.write_text(shown.replace("my-model", MODEL), encoding="utf-8")
+    bench = a_bench(tmp_path, MONEY)
+    bench.tmp.mkdir(exist_ok=True)
+    env = os.environ | {"TMPDIR": str(bench.tmp)}
+    places = {
+        "evals/dev": bench.suite_dir,
+        "<your arms file>": arms,
+        "<dated price table>": CHECKOUT / "evals" / "dev" / "arms" / "prices.json",
+        "<budget in dollars>": 1,
+        "<a new folder outside the checkout>": bench.out,
+    }
+    command = DRY_RUN
+    for place, value in places.items():
+        assert place in command
+        command = command.replace(place, str(value))
+
+    def typed(line: str) -> str:
+        done = subprocess.run(
+            shlex.split(line),
+            cwd=CHECKOUT,
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=PATIENCE_S,
+            check=False,
+        )
+        assert done.returncode == 0, done.stdout + done.stderr
+        return done.stdout
+
+    with played_model(tmp_path) as model:
+        settings(tmp_path / "my-settings", model.url)
+        printed = typed(command).splitlines()[-1]
+        assert model.attempts() == []
+        typed(printed)
+        assert len(model.attempts()) == 6
+
+    results = [end["result"] for end in bench.ends()]
+    assert Counter((one["arm"], one["record"]["outcome"]) for one in results) == {
+        ("ours", "solved"): 3,
+        ("all-off", "solved"): 3,
+    }
 
 
 def refusal(bench: Bench, *given: dict[str, Any]) -> str:
@@ -311,3 +383,30 @@ def test_the_arms_have_one_program_and_one_set_of_settings(tmp_path: Path) -> No
     settings(tmp_path / "settings", "http://127.0.0.1:9/v1")
     ours, all_off = load_arms(arms_file(tmp_path / "arms.json", *entries()))
     assert ours.adapter.settings_sha256() == all_off.adapter.settings_sha256()
+
+
+def test_the_program_says_the_same_before_the_run_and_before_each_attempt(tmp_path: Path) -> None:
+    """Without a model, without a kernel and without the settings, because it is asked so often."""
+    with played_model(tmp_path) as model:
+        settings(tmp_path / "settings", model.url)
+        [arm] = load_arms(arms_file(tmp_path / "arms.json", entries()[0]))
+        folders = make_folders(tmp_path, "attempt")
+        env = build_env(os.environ, root=folders.root)
+        write_home(folders, arm.adapter.home_files)
+        commands = (arm.adapter.check_command(), arm.adapter.program_command())
+        said = [
+            subprocess.run(
+                command,
+                cwd=folders.work,
+                env=env,
+                capture_output=True,
+                text=True,
+                timeout=PATIENCE_S,
+                check=True,
+            ).stdout
+            for command in commands
+            if command is not None
+        ]
+    assert commands[1] == ["node", str(START), "program"]
+    assert len(said) == 2 and said[0] == said[1]
+    assert set(json.loads(said[0])) == {"program_sha256"}
