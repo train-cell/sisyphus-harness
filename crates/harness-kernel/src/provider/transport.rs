@@ -27,6 +27,11 @@ const TO_SEND: Duration = Duration::from_secs(120);
 const BETWEEN_WORDS: Duration = Duration::from_secs(600);
 const LONGEST: Duration = Duration::from_secs(3600);
 const PIECE: usize = 64 << 10;
+/// For one request of an export (`Http::post`). Somebody waits at the terminal for it.
+const TO_REACH: Duration = Duration::from_secs(5);
+const TO_TAKE: Duration = Duration::from_secs(20);
+/// The answer of a collector says two short things.
+const MOST_ANSWER: usize = 64 << 10;
 const UNPROVEN: &str = "its certificate or its encryption is not in order";
 
 /// Stops one request, from any thread.
@@ -45,6 +50,17 @@ impl Cord {
     pub fn is_pulled(&self) -> bool {
         self.is_pulled.load(Ordering::SeqCst)
     }
+}
+
+/// What became of one `Http::post`, with a word for the reason.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Posted {
+    /// Certainly no byte of the body has left.
+    NotSent(&'static str),
+    /// It can have arrived. The status is there when at least the head of an answer came.
+    Unknown(Option<u16>, &'static str),
+    /// A whole answer. Only one of the 200s has a body here: what somebody else says about a failure is not read.
+    Answered(u16, Vec<u8>),
 }
 
 /// Sends one request. It keeps no connection for the next one.
@@ -95,6 +111,79 @@ impl Http {
 
     pub fn cord(&self) -> Cord {
         self.cord.clone()
+    }
+
+    /// Sends one JSON body to an address of the owner and reads its short answer, all of it in `left` at most. No secret goes along and no
+    /// grant is needed: the caller has checked the address, and the owner has seen the body (decision D72). It tries once.
+    pub fn post(&self, url: &str, body: &str, left: Duration) -> Posted {
+        let request = Request::post(url)
+            .header("content-type", "application/json")
+            .body(body.as_bytes());
+        let Ok(request) = request else {
+            return Posted::NotSent("address");
+        };
+        let request = self
+            .cord
+            .agent
+            .configure_request(request)
+            .accept("application/json")
+            .timeout_resolve(Some(TO_REACH))
+            .timeout_connect(Some(TO_REACH))
+            .timeout_global(Some(left.min(TO_TAKE)))
+            .build();
+        let response = match self.cord.agent.run(request) {
+            Ok(response) => response,
+            Err(error) => return self.lost(&error, None),
+        };
+        let status = response.status().as_u16();
+        if !response.status().is_success() {
+            return Posted::Answered(status, Vec::new());
+        }
+        let mut answer = Vec::new();
+        let mut reader = response
+            .into_body()
+            .into_reader()
+            .take(MOST_ANSWER as u64 + 1);
+        match reader.read_to_end(&mut answer) {
+            Err(error) => self.lost(&error.into(), Some(status)),
+            // A stop can look like the end of an answer that says nothing about its length.
+            Ok(_) if self.cord.is_pulled() => Posted::Unknown(Some(status), "stopped"),
+            Ok(_) if answer.len() > MOST_ANSWER => Posted::Unknown(Some(status), "too_long"),
+            Ok(_) => Posted::Answered(status, answer),
+        }
+    }
+
+    /// Whether a request that failed can have arrived. When that is not certain, it can.
+    fn lost(&self, error: &ureq::Error, status: Option<u16>) -> Posted {
+        use std::io::ErrorKind;
+        use ureq::{Error, Timeout};
+        let is_unproven = |error: &rustls::Error| {
+            matches!(
+                error,
+                rustls::Error::InvalidCertificate(_) | rustls::Error::PeerIncompatible(_)
+            )
+        };
+        match error {
+            _ if self.cord.is_pulled() => Posted::Unknown(status, "stopped"),
+            Error::HostNotFound => Posted::NotSent("no_host"),
+            Error::ConnectionFailed | Error::Timeout(Timeout::Resolve | Timeout::Connect) => {
+                Posted::NotSent("no_connection")
+            }
+            Error::Timeout(_) => Posted::Unknown(status, "timed_out"),
+            Error::Rustls(error) if is_unproven(error) => Posted::NotSent("certificate"),
+            Error::Io(error) => {
+                let inner = error.get_ref().and_then(|inner| inner.downcast_ref());
+                match error.kind() {
+                    _ if inner.is_some_and(is_unproven) => Posted::NotSent("certificate"),
+                    ErrorKind::ConnectionRefused
+                    | ErrorKind::HostUnreachable
+                    | ErrorKind::NetworkUnreachable
+                    | ErrorKind::AddrNotAvailable => Posted::NotSent("no_connection"),
+                    _ => Posted::Unknown(status, "broke_off"),
+                }
+            }
+            _ => Posted::Unknown(status, "broke_off"),
+        }
     }
 
     /// An error in words of this program. The library could name an address or a header.

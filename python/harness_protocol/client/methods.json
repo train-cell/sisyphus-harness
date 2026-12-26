@@ -14213,6 +14213,128 @@
         }
       }
     },
+    "trace.export_preview": {
+      "principals": [
+        "owner"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceLook",
+        "result": "TraceParcel"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "attributes": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "spans_left_out": {
+            "t": "int"
+          },
+          "attributes_left_out": {
+            "t": "int"
+          },
+          "events_left_out": {
+            "t": "int"
+          },
+          "bodies": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "sha256": {
+            "t": "str"
+          }
+        }
+      }
+    },
+    "trace.export_run": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 140000,
+      "types": {
+        "params": "TraceExport",
+        "result": "TraceExported"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "contract",
+              "name": "Id"
+            },
+            "agreed_sha256": {
+              "t": "contract",
+              "name": "Sha256"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "str"
+          },
+          "host": {
+            "t": "str"
+          },
+          "spans": {
+            "t": "int"
+          },
+          "taken": {
+            "t": "int"
+          },
+          "outcome": {
+            "t": "str"
+          },
+          "http_status": {
+            "t": "nullable",
+            "of": {
+              "t": "int"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "rejected": {
+            "t": "int"
+          }
+        }
+      }
+    },
     "trust.approval_create": {
       "principals": [
         "system"

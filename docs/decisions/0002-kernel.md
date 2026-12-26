@@ -168,7 +168,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 |---|---|---|
 | -32700, -32600, -32601, -32602, -32603 | JSON-RPC standard | `ERR_JSON_SYNTAX`, `ERR_UNKNOWN_METHOD`, `ERR_SCHEMA_…`, `ERR_CONTRACT_RULE`, `ERR_INVALID_INPUT`, `ERR_ARTIFACT_PATH`, `ERR_PATH_INVALID`, `ERR_PATH_KIND`, `ERR_SANDBOX_SPEC`, `ERR_SECRET_INVALID`, `ERR_CODE_QUESTION`, `ERR_EDIT_INVALID`, `ERR_EDIT_OVERLAP`, `ERR_EDIT_ENCODING`, `ERR_INTERNAL` |
 | -32001 | not allowed | `ERR_DENIED`, `ERR_UNAUTHENTICATED`, `ERR_RING0`, `ERR_RING_TOO_LOW`, `ERR_PATH_OUTSIDE`, `ERR_PATH_PROTECTED`, `ERR_PATH_HARD_LINK`, `ERR_APPROVAL_TAMPERED`, `ERR_EVOLUTION_OFF`, `ERR_GROWTH_OFF`, `ERR_AUTOPROMOTE_OFF`, `ERR_RING0_UNSEALED`, `ERR_ORIGIN_IGNORED`, `ERR_FOLDER_UNTRUSTED`, `ERR_NOT_RESERVED`, `ERR_MORE_RIGHTS`, `ERR_ABILITY_LEVEL` |
-| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
+| -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE`, `ERR_STALE_EXPORT` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
 | -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
@@ -197,10 +197,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 84 reads, 84 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 88 reads, 88 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
-- `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (88 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -1462,7 +1462,7 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.job.after_intent`, `kernel.job.after_effect`,
 `kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
 `kernel.job.after_output`, `kernel.job.after_end`, `kernel.stop_job.after_place`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
-`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around
+`kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`, `kernel.trace_export.after_intent`, `kernel.trace_export.after_send`. A list function returns all of them, and a test kills the kernel at each one. A crash around
 the mark `dispatched` leaves an unknown effect that is never dispatched again.
 
 Every crate that owns fault points has the same small `fault` module, because the crates do not depend on each other. In a release build it is empty. After the signal the thread only waits: the process ends
@@ -1545,3 +1545,32 @@ A part that is only put away takes no new version either: it would have two fold
 
 **`kernel.away_mode_set` takes a `reason`** (Appendix C, `{ enabled, reason }`): one line of up to 200 characters in the words of the owner, which
 `kernel.away_mode_status` shows until the end.
+
+## The spans of a run for a collector of the owner (M7.3)
+
+Plan §15 wants the spans "optionally forwarded to an external OTLP HTTP/gRPC collector if configured by the user", and off by default.
+Appendix B has no method for it. M7.3 adds two (decision D72), both for the connection of the owner only: no program, no run, no device,
+no gateway and no job can ask for either.
+
+| Method | What it does |
+|---|---|
+| `trace.export_preview` | What would go now for one run: the host, the number of spans, the names of the attributes, how many spans, attributes and events stay here, every request byte for byte, and the digest of the address and of all of it. It sends nothing |
+| `trace.export_run` | Sends exactly that, when `agreed_sha256` is still its digest. Else `ERR_STALE_EXPORT`, and nothing goes |
+
+- **Off.** The address stands in `config/telemetry.json` (`{"otlp": {"url": …}}`). Without the file both methods answer `ERR_NOT_FOUND`. The file is
+  read like the other settings: a link, a file that others can write and a name twice do not count (`ERR_SETTINGS_INVALID`), and no
+  answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
+  `127.0.0.1` or `[::1]`, and a plain path. So an address with a key in it is refused. A collector that wants a key is not served: a
+  key would need a grant of the broker, with a name in the file and the value in the secret store.
+- **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
+  word of a fixed list. What is not on it is left out and counted, so a new attribute stays here until somebody puts it on the list. The
+  IDs go as the first bytes of their SHA-256. A number that is a stored secret stays here, too.
+- **Where it stays.** A run with `local_only` goes to this computer only (`ERR_DENIED`).
+- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. The first one that is not
+  taken ends the act. The answer says `taken`, `refused` (nothing was sent, or the collector said no) or `unknown`, the status, a code for the reason and the
+  numbers. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent, and the next start gives it to
+  the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
+- **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
+  ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
+- **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.
+  `Http::post` is its one entry without a grant. It sends no other header than the form, the length, the host and the name of this program.

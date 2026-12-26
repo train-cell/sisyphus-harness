@@ -125,6 +125,13 @@ fn is_path(path: &str) -> bool {
         .is_some_and(|rest| rest.split('/').all(is_plain))
 }
 
+/// Whether an address of the owner can be used as it stands: `https` to a plain host, or `http` to this computer, and a plain path.
+/// Whoever sends something of the owner without a grant asks here first, so there is one rule for every address.
+#[must_use]
+pub fn is_plain_address(origin: &str, path: &str) -> bool {
+    is_origin(origin) && is_path(path)
+}
+
 fn is_header_name(name: &str) -> bool {
     !name.is_empty()
         && name

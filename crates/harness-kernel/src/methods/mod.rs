@@ -30,6 +30,7 @@ mod sandbox_settings;
 pub mod store;
 pub mod token_count;
 pub mod tokenizer;
+pub mod trace;
 pub mod trust;
 pub mod trust_approvals;
 pub mod trust_run;
@@ -393,6 +394,8 @@ pub fn handler(name: &str) -> Option<Handler> {
         "tokenizer.compress_tool_output" => Some(token_count::compress_tool_output),
         "tokenizer.discover_local" => Some(token_count::discover_local),
         "tokenizer.list_profiles" => Some(token_count::list_profiles),
+        "trace.export_preview" => Some(trace::export_preview),
+        "trace.export_run" => Some(trace::export_run),
         "ledger.session_create" => Some(ledger::session_create),
         "ledger.session_get" => Some(ledger::session_get),
         "ledger.session_list" => Some(ledger::session_list),

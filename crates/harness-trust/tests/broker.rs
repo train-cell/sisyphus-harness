@@ -3,7 +3,7 @@
 
 use harness_trust::secrets::broker::{
     AuthHeader, BodyClass, Broker, Endpoint, Event, ModelGrant, ProviderGrant, ProviderRequest,
-    Sealed, Shown, Transport,
+    Sealed, Shown, Transport, is_plain_address,
 };
 use harness_trust::secrets::{MemoryStore, Secret, SecretName, SecretStore};
 use harness_trust::{Code, Result, TrustError};
@@ -871,4 +871,34 @@ fn a_request_has_no_more_tokens_than_were_reserved_for_it() {
     assert!(asked(|_| {}, &embedding).is_ok());
     embedding.ceiling_tokens -= 1;
     assert!(asked(|_| {}, &embedding).is_err());
+}
+
+/// What goes without a grant (the spans of a run) follows the rule of the grants, so there are not two lists of odd addresses.
+#[test]
+fn an_address_without_a_grant_follows_the_rule_of_the_grants() {
+    for (origin, path, is_plain) in [
+        ("https://otel.example", "/v1/traces", true),
+        ("https://otel.example:4318", "/v1/traces", true),
+        ("https://10.0.0.5", "/traces", true),
+        ("http://127.0.0.1:4318", "/v1/traces", true),
+        ("http://[::1]:4318", "/v1/traces", true),
+        ("http://otel.example", "/v1/traces", false),
+        ("http://localhost:4318", "/v1/traces", false),
+        ("http://127.0.0.1.otel.example", "/v1/traces", false),
+        ("http://2130706433", "/v1/traces", false),
+        ("https://a@otel.example.com", "/v1/traces", false),
+        ("https://otel.example", "", false),
+        ("https://otel.example", "/", false),
+        ("https://otel.example", "/v1/../traces", false),
+        ("https://otel.example", "/v1/traces?key=a", false),
+        ("https://otel.example", "/v1/traces#a", false),
+        ("https://otel.example", "/v1/%74races", false),
+        ("https://otel.example", "/v1/traces\r\nx: y", false),
+    ] {
+        assert_eq!(is_plain_address(origin, path), is_plain, "{origin}{path}");
+        let mut one = grant(origin);
+        one.endpoints[0].path = path.to_owned();
+        let is_granted = Broker::new(store(), vec![one]).is_ok();
+        assert_eq!(is_granted, is_plain, "a grant for {origin}{path}");
+    }
 }

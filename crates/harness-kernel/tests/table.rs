@@ -39,6 +39,8 @@ const ADDED: &[(&str, &str)] = &[
     ("trust.redact", "M6.2"),
     ("trust.redact_many", "M7.1"),
     ("trust.run_part", "M5.1"),
+    ("trace.export_preview", "M7.3"),
+    ("trace.export_run", "M7.3"),
     ("ledger.list_traces", "M7.1"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.session_turns", "M7.1"),

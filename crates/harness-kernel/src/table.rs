@@ -1115,6 +1115,14 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("IdeaMove"))
         .answers(Answer::Shape("IdeaCard"))
         .repeats(Repeat::CommandId),
+    // Only the owner's own connection: nothing sends a trace by itself (decision D72).
+    row("trace.export_preview", OWNER, Global, false, Registered)
+        .takes(Params::Shape("TraceLook"))
+        .answers(Answer::Shape("TraceParcel")),
+    row("trace.export_run", OWNER, Global, true, Registered)
+        .takes(Params::Shape("TraceExport"))
+        .answers(Answer::Shape("TraceExported"))
+        .repeats(Repeat::CommandId),
 ];
 
 /// The types that are objects and have no contract type, with their exact members. A member whose type starts
@@ -1775,6 +1783,23 @@ pub const SHAPES: &[Shape] = &[
         fields: &[("state_id", "string")],
     },
     Shape {
+        name: "TraceExport",
+        fields: &[("run_id", "string"), ("agreed_sha256", "string")],
+    },
+    Shape {
+        name: "TraceExported",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("spans", "integer"),
+            ("taken", "integer"),
+            ("outcome", "string"),
+            ("http_status", "integer|null"),
+            ("reason", "string|null"),
+            ("rejected", "integer"),
+        ],
+    },
+    Shape {
         name: "TraceList",
         fields: &[
             ("project_id", "?string|null"),
@@ -1783,8 +1808,26 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TraceLook",
+        fields: &[("run_id", "string")],
+    },
+    Shape {
         name: "TracePage",
         fields: &[("items", "[TraceSummary]"), ("next_cursor", "string|null")],
+    },
+    Shape {
+        name: "TraceParcel",
+        fields: &[
+            ("run_id", "string"),
+            ("host", "string"),
+            ("spans", "integer"),
+            ("attributes", "[string]"),
+            ("spans_left_out", "integer"),
+            ("attributes_left_out", "integer"),
+            ("events_left_out", "integer"),
+            ("bodies", "[string]"),
+            ("sha256", "string"),
+        ],
     },
     Shape {
         name: "TraceSummary",

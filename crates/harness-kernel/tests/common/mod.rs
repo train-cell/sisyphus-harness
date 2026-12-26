@@ -30,6 +30,7 @@ pub mod provider;
 pub mod review;
 pub mod sandbox;
 pub mod seen;
+pub mod traces;
 pub mod work;
 
 use serde_json::Value;

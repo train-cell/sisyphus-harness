@@ -211,7 +211,7 @@ fn granted(provider: &Provider) -> Result<Granted, KernelError> {
 }
 
 /// The address is a number of this computer itself. A name can lead anywhere, so no name counts.
-fn is_here(origin: &str) -> bool {
+pub(crate) fn is_here(origin: &str) -> bool {
     let host = origin.split_once("://").map_or("", |(_, host)| host);
     ["127.0.0.1", "[::1]"].iter().any(|here| {
         host.strip_prefix(here)
