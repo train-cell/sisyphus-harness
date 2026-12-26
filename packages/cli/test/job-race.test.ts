@@ -8,7 +8,7 @@ import { existsSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { jobFolders } from "../src/daemon/jobs.ts";
-import { type DaemonProcess, startDaemon } from "./support/daemon-process.ts";
+import { type DaemonProcess, startDaemon, workersOf } from "./support/daemon-process.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -26,15 +26,6 @@ afterEach(async () => {
   daemon = undefined;
   await shop.close();
 });
-
-/** The worker programs that this lasting program has started and that are still there. */
-function workersOf({ child }: DaemonProcess): number[] {
-  const table = execFileSync("ps", ["-axo", "pid=,ppid=,command="], { encoding: "utf8" });
-  return table.split("\n").flatMap((line) => {
-    const [, pid, ppid, command = ""] = /^\s*(\d+)\s+(\d+)\s+(.*)$/.exec(line) ?? [];
-    return Number(ppid) === child.pid && command.includes("daemon worker") ? [Number(pid)] : [];
-  });
-}
 
 /** Stops the worker of this program as soon as it is there. It has done nothing then: Node.js needs longer than that to load it. */
 async function holdWorkerOf(program: DaemonProcess): Promise<number> {

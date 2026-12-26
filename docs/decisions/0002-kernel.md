@@ -1439,6 +1439,11 @@ them in the transaction of the event. The body of an entry stays the text for pe
 An attempt of these waits up to five seconds for a busy ledger. So they run in a thread of their own, one after the other, and a new caller gets
 in at once in that time. A kernel that is asked to stop waits for one of them at most. What is unwritten then is marked by the next start.
 
+**The run of a job (M6.5).** Nobody sits before it who could resume it, so its scheduler does not wait for its deadline: while it follows a run
+it asks the kernel now and then to end it, with `run.resume` for a run that waits for an answer and `run.close` for any other. The kernel decides.
+`ERR_WORKER_ALIVE` is the usual answer and changes nothing, however long the worker is silent. A run that is ended this way has the reason
+`crashed`, and the history of the job says that its worker has ended. The runs of a person stay as they are: they may go on with them.
+
 ## An unused kernel
 
 Nobody has to stop a kernel. `ensureKernel` starts it with `--idle-exit 1800`: it stops 30 minutes after its last client has gone. A worker

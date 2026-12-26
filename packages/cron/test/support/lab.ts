@@ -1,12 +1,13 @@
 /**
- * A real kernel with real runs, a clock that the test moves, and workers that end their run as the goal of their task says. No program of
- * the harness takes work from this scheduler yet, so the worker is written here. Whatever tries to reach the network fails the test.
+ * A real kernel with real runs, a clock that the test moves, and workers that end their run as the goal of their task says. The program of
+ * the harness that does such work is tested in packages/cli. Whatever tries to reach the network fails the test.
  */
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { type ContractTypes, KernelClient, KernelError } from "@harness/protocol";
 import { installEgressGuard } from "@harness/testkit";
 import {
+  killKernel,
   makeHome,
   type RunningKernel,
   removeHomes,
@@ -36,8 +37,11 @@ export interface OutboxRow {
   readonly due: string;
 }
 
-/** What the worker of a task does: it ends well or badly, dies, or works until the test ends it. */
-export type Goal = "succeed" | "fail" | "die" | "work";
+/**
+ * What the worker of a task does: it ends well or badly, dies, or works until the test ends it. `begin`: it has its run and has not done a step of
+ * it. `ask`: its run waits for a person.
+ */
+export type Goal = "succeed" | "fail" | "die" | "work" | "begin" | "ask";
 
 export const taskText = (goal: Goal, more: Record<string, unknown> = {}): Blueprint =>
   parseBlueprint({
@@ -124,7 +128,7 @@ export class Lab {
     this.#guard.assertZeroExternalEgress();
   }
 
-  /** stands in: the program that will do the work of a job, which nobody has written yet. Its run is a real one in the kernel. */
+  /** stands in: the program that asks a model, because no model is asked here. Its run is a real one in the kernel. */
   readonly worker: Worker = {
     start: (work) => {
       this.started.push(work);
@@ -162,7 +166,11 @@ export class Lab {
         origin_id: "cron_run",
       });
       const store = await KernelRunStore.connect({ appHome: this.home, grant });
+      const { goal } = contract;
+      if (goal === "begin") return store;
       await store.append({ type: "status", payload: {}, nextState: "running" });
+      if (goal === "ask")
+        await store.append({ type: "status", payload: {}, nextState: "waiting_input" });
       return store;
     } finally {
       system.close();
@@ -176,10 +184,28 @@ export class Lab {
     return { deadline_utc: new Date(Date.now() + Math.max(left, 60_000)).toISOString() };
   }
 
+  /** The program that works on this run dies, and the kernel sees its connection close. */
+  async killWorker(run_id: string): Promise<void> {
+    (await this.#runs.get(run_id))?.close();
+  }
+
+  /** The kernel dies in the middle of whatever it does. */
+  async killKernel(): Promise<void> {
+    this.#owner?.close();
+    this.#owner = undefined;
+    if (this.#kernel !== undefined) await killKernel(this.#kernel);
+  }
+
   /** The worker of this run comes to its end. */
   async finish(run_id: string, terminal_state: "succeeded" | "failed"): Promise<void> {
     await this.endRun(run_id, terminal_state);
     this.leave(run_id);
+  }
+
+  /** The person answers, and the worker that has waited for it goes on. */
+  async answered(run_id: string): Promise<void> {
+    const store = await this.#runs.get(run_id);
+    await store?.append({ type: "status", payload: {}, nextState: "running" });
   }
 
   /** The program of the worker ends after its run. */
