@@ -23,6 +23,8 @@ pub fn fold(name: &str) -> String {
     }
     name.nfd()
         .filter(|character| !is_skipped(*character))
+        // `ẞ` is no small letter and has no capital one, so it needs the first step.
+        .flat_map(char::to_lowercase)
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
         .nfc()
@@ -188,6 +190,22 @@ mod tests {
         assert_eq!(fold("ΦΆΚΕΛΟΣ"), fold("φάκελος"));
         assert_eq!(fold("φα\u{301}κελος"), fold("φάκελος"));
         assert_eq!(fold("STRASSE"), fold("straße"));
+        // A Mac disk takes each of these for plain letters.
+        for (one, plain) in [
+            ("ß", "ss"),
+            ("ẞ", "ss"),
+            ("ſ", "s"),
+            ("\u{212a}", "k"),
+            ("ﬀ", "ff"),
+            ("ﬁ", "fi"),
+            ("ﬂ", "fl"),
+            ("ﬃ", "ffi"),
+            ("ﬄ", "ffl"),
+            ("ﬅ", "st"),
+            ("ﬆ", "st"),
+        ] {
+            assert_eq!(fold(one), plain, "{one}");
+        }
         assert_ne!(fold("φακελος"), fold("φάκελος"));
         assert_ne!(fold("git"), fold(".git"));
     }

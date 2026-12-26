@@ -76,10 +76,13 @@ const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
-export const isProviderId = (text: string): boolean => ID.test(text);
+export const isProviderId = (text: string): boolean => ID.test(text) && !looksLikeKey(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
 /** Whether somebody has typed a key where its name belongs. It is never repeated: the answer to that is seen by more than the person. */
-export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text);
+export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLowerCase());
+/** A name that somebody has typed, for the words that say what is wrong with it. */
+export const quoted = (text: string): string =>
+  looksLikeKey(text) ? "something that looks like a key" : `"${text}"`;
 
 export const isLoopback = (url: URL): boolean => LOOPBACK.test(url.hostname);
 
@@ -116,7 +119,7 @@ export function modelsIn(text: string): ModelsFile {
   if (chosen !== null) {
     if (typeof chosen !== "string") throw wrong("default is no text");
     if (findModel(providers, chosen) === null)
-      throw wrong(`default names "${chosen}", which is not in the file`);
+      throw wrong(`default names ${quoted(chosen)}, which is not in the file`);
   }
   const routing =
     (file.routing ?? null) === null ? null : routingIn(file.routing, providers, chosen);
@@ -138,7 +141,7 @@ function routingIn(
   const { local_only = true, prefer = "balanced", planner = null, reviewer = null } = given;
   const models = list(given.models ?? [], "routing: models").map((name) => {
     if (typeof name === "string" && findModel(providers, name) !== null) return name;
-    throw wrong(`routing: models has "${String(name)}", which is not in the file`);
+    throw wrong(`routing: models has ${quoted(String(name))}, which is not in the file`);
   });
   if (models.length === 0) throw wrong("routing: models has no model");
   if (new Set(models).size !== models.length) throw wrong("routing: models has a model twice");
@@ -150,7 +153,7 @@ function routingIn(
   const oneIn = (what: string, name: unknown): string | null => {
     if (name === null || (typeof name === "string" && findModel(providers, name) !== null))
       return name;
-    throw wrong(`routing: ${what} has "${String(name)}", which is not in the file`);
+    throw wrong(`routing: ${what} has ${quoted(String(name))}, which is not in the file`);
   };
   return {
     ...{ models, local_only, prefer: prefer as Preference },
@@ -172,7 +175,10 @@ export function findModel(
 function providerIn(value: unknown): ProviderSettings {
   const given = members(value, "a provider", ["id", "dialect", "base_url", "secret", "models"]);
   const { id, dialect, base_url, secret = null } = given;
-  if (typeof id !== "string" || !ID.test(id)) throw wrong("a provider has no good id");
+  if (typeof id !== "string" || !isProviderId(id))
+    throw wrong(
+      `a provider has no good id${typeof id === "string" && looksLikeKey(id) ? ": it looks like a key" : ""}`,
+    );
   if (dialect !== "openai" && dialect !== "anthropic")
     throw wrong(`${id}: dialect is "openai" or "anthropic"`);
   if (
@@ -184,7 +190,18 @@ function providerIn(value: unknown): ProviderSettings {
   if (new Set(models.map((model) => model.id)).size !== models.length)
     throw wrong(`${id}: two models have the same id`);
   const address = addressIn(base_url, `${MODELS_FILE}: ${id}: base_url`);
+  mustReadTheSame(String(base_url), new URL(address).hostname, id);
   return { id, dialect, base_url: address, secret, models };
+}
+
+/**
+ * This computer has many spellings, such as `127.1`. The kernel reads the file too, and it knows only the plain one: every other spelling is
+ * a server of somebody else for it, and a run would end when it has begun.
+ */
+function mustReadTheSame(written: string, host: string, id: string): void {
+  const [, name] = /^https?:\/\/(\[[^\]]*\]|[^:/]*)/u.exec(written.toLowerCase()) ?? [];
+  if (LOOPBACK.test(host) && name !== host)
+    throw wrong(`${id}: base_url: write ${host} for this computer`);
 }
 
 /** The address of a server in the one form in which two of them can be compared. `name` says where it was read. */
@@ -245,7 +262,7 @@ function members(value: unknown, what: string, known: readonly string[]): Values
   if (typeof value !== "object" || value === null || Array.isArray(value))
     throw wrong(`${what} is no object`);
   const other = Object.keys(value).find((name) => !known.includes(name));
-  if (other !== undefined) throw wrong(`${what} has "${other}", which means nothing here`);
+  if (other !== undefined) throw wrong(`${what} has ${quoted(other)}, which means nothing here`);
   return value as Values;
 }
 

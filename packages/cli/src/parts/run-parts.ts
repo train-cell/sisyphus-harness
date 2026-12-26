@@ -17,6 +17,8 @@ export interface RunPartsGiven {
   readonly appHome: string;
   /** For a trial: the folder that has the parts, in place of the store. */
   readonly folder: string | undefined;
+  /** Nothing that was learned counts, whatever is stored. */
+  readonly allOff?: true | undefined;
   readonly contract: TaskContract;
   readonly modelId: string;
   /** The switches as they are stored. */
@@ -41,10 +43,12 @@ export async function shelfFor(given: {
   readonly system: Pick<KernelClient, "call">;
   readonly appHome: string;
   readonly folder: string | undefined;
+  readonly allOff?: true | undefined;
   readonly runId: string;
   readonly note: (text: string) => void;
 }): Promise<PartShelf> {
-  const { system, appHome, folder, runId, note } = given;
+  const { system, appHome, folder, allOff, runId, note } = given;
+  if (allOff === true) return NO_PARTS;
   if (folder !== undefined) return partsIn(folder);
   return storedParts(system, appHome, runId).catch((error: unknown) => {
     // The task of the person does not wait for this. It goes on as if nothing had been learned.

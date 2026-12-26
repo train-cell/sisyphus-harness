@@ -10,6 +10,7 @@ import argparse
 import json
 import sys
 from pathlib import Path
+from typing import Any
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 
@@ -18,6 +19,7 @@ from gate import gate_report, second_looks
 from harness_dev.plan_trace import FOLDER, LEDGER, Evidence, read_traces, table
 from harness_dev.repo import DEFAULT_ROOT, CheckError
 from harness_dev.results import NO_NETWORK_FILE, RESULT_FILE
+from harness_dev.rust_places import left_out_in
 
 HANDOFF = "docs/HANDOFF.md"
 START, END = "<!-- table:start -->", "<!-- table:end -->"
@@ -47,13 +49,19 @@ def proven_result(root: Path, evidence: Evidence) -> str:
     report = json.loads((root / RESULT_FILE).read_text(encoding="utf-8"))
     if report["ok"] is not True:
         raise CheckError("the last full check failed")
+    return in_words(report)
+
+
+def in_words(report: dict[str, Any]) -> str:
     steps = [item["status"] for item in report["steps"].values()]
     tests = list(report["tests"].values())
     passed, open_steps = steps.count("passed"), steps.count("not-applicable")
     text = f"{count(passed, 'step')} passed, {open_steps} not applicable"
     text += f", {count(tests.count('passed'), 'test')} passed"
     skipped = tests.count("skipped")
-    return f"{text}, {skipped} skipped" if skipped else text
+    text += f", {skipped} skipped" if skipped else ""
+    left_out = left_out_in(item.get("note", "") for item in report["steps"].values())
+    return f"{text}; left out: {'; '.join(left_out)}" if left_out else text
 
 
 def count(number: int, word: str) -> str:

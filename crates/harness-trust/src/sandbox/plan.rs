@@ -8,7 +8,7 @@ pub(super) use super::spec::refuse;
 use super::spec::{KEYS, is_known_variable};
 use super::{Limits, SandboxSpec};
 use crate::error::Result;
-use crate::paths::ring0_patterns;
+use crate::paths::{Ring0Patterns, ring0_patterns};
 use crate::rules::Pattern;
 use crate::text::fold;
 use std::collections::BTreeMap;
@@ -259,6 +259,7 @@ impl Plan {
                 return Err(refuse("a place with keys cannot be opened"));
             }
         }
+        let mut with_a_folder = Vec::new();
         for path in &plan.writable.clone() {
             if SYSTEM.iter().any(|place| overlaps(path, Path::new(place))) {
                 return Err(refuse("a folder of the system cannot be writable"));
@@ -266,7 +267,9 @@ impl Plan {
             let Some(patterns) = ring0_patterns(path) else {
                 return Err(refuse("a part of Ring 0 cannot be writable"));
             };
-            plan.ring0.extend(patterns);
+            with_a_folder.extend(brought(&patterns));
+            plan.ring0.extend(patterns.list);
+            plan.ring0.extend(patterns.below);
         }
         if !plan
             .project
@@ -283,7 +286,7 @@ impl Plan {
             areas.cloned().collect(),
             plan.results.clone(),
             &plan.unwritable,
-            &brought(&plan.ring0),
+            &with_a_folder,
         )?;
         plan.pins = kept.pins()?;
         plan.protected.extend(kept.git());
@@ -350,14 +353,15 @@ impl Plan {
     }
 }
 
-/// The patterns of Ring 0 that name one file in a folder that need not be there: `bin/harness-kernel`. In another folder that file is free,
-/// and with this one it gets its place. A name that is closed at any depth, or a folder that is closed as a whole, comes nowhere.
-fn brought(ring0: &[String]) -> Vec<Pattern> {
-    let is_one_file = |pattern: &&String| {
-        pattern.contains('/') && !pattern.starts_with("**/") && !pattern.ends_with("/**")
-    };
-    let files = ring0.iter().filter(is_one_file);
+/// The patterns of Ring 0 for a file that comes with a folder: in another one it is free, and with this one it gets its place. They are those
+/// that name one file in a folder that need not be there, like `bin/harness-kernel`, and all that lies below a place in a checkout. What the
+/// list names at every depth is not looked for. On a Mac the profile refuses such a name in the whole project, so there only a folder that was
+/// made in the temporary one of the run brings it. On Linux nothing refuses a new one.
+fn brought(ring0: &Ring0Patterns) -> Vec<Pattern> {
+    let has_a_folder = |pattern: &&String| pattern.contains('/') && !pattern.starts_with("**/");
+    let files = ring0.list.iter().filter(has_a_folder).chain(&ring0.below);
     files
+        .filter(|pattern| !pattern.ends_with("/**"))
         .map(|pattern| (anywhere(pattern), Vec::new()))
         .collect()
 }
