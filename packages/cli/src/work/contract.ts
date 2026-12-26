@@ -93,8 +93,10 @@ export function contractOf(parts: ContractParts): TaskContract {
     "read",
     "search",
     "session",
+    "memory",
     "shell",
     "code",
+    "agent",
     ...(changes ? (["edit", "write", "test"] as const) : []),
     ...(parts.hasServers === true ? (["mcp"] as const) : []),
   ];

@@ -90,6 +90,15 @@ def test_a_topic_in_greek_or_english_makes_an_item_relevant() -> None:
     assert unrelated.code == "no_topic"
 
 
+@pytest.mark.parametrize("between", ["\n", "\r\n", "\t", "\u2028", "\x0b"])
+def test_a_topic_at_the_begin_of_a_line_is_found(between: str) -> None:
+    """The lists of GitHub come as lines without a sign before them."""
+    first = judge(item(title="0.99.1", body=f"New{between}Hooks run in parallel"))
+    assert (first.keep, first.code) == (True, "relevant")
+    greek = judge(item(title="0.99.1", body=f"Νέα{between}Εργαλεία για όλους"))
+    assert greek.keep is True
+
+
 def test_a_zero_width_sign_inside_a_topic_does_not_hide_it() -> None:
     hidden = judge(item(body="New ho\u200bok events."))
     assert hidden.keep is True

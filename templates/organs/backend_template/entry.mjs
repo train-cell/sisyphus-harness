@@ -10,9 +10,13 @@ function fieldsOf(input, allowed) {
   return input;
 }
 
+/** The sign that joins several emoji into one, such as a family. There a reader sees what it does. */
+const JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)\u200d(?=\p{Extended_Pictographic})/gu;
+
 /** The refusal code of a text that a reader does not see, or null. Tab, line feed and carriage return are allowed. */
 function unseenIn(text) {
-  for (const char of text) {
+  for (const char of text.replaceAll(JOINER, "")) {
     const code = char.codePointAt(0);
     if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d))
       return "ERR_CONTROL";
@@ -23,16 +27,32 @@ function unseenIn(text) {
   return null;
 }
 
-const ALLOWED = ["method", "path"];
-const METHODS = ["GET", "POST"];
+const ALLOWED = ["image", "command", "minutes"];
+/** An image is named by its digest: a name with a tag may be another program tomorrow. */
+const IMAGE = /^[a-z0-9][a-z0-9._/-]{0,127}@sha256:[0-9a-f]{64}$/u;
+const MOST_WORDS = 32;
+
+/** The answer is the command that starts one program in a container without a network, without rights and with an end. It starts nothing. */
 export async function run(input) {
   const object = fieldsOf(input, ALLOWED);
-  if (!METHODS.includes(object.method)) throw refuse("ERR_METHOD");
-  if (typeof object.path !== "string" || !object.path.startsWith("/")) throw refuse("ERR_PATH");
-  if (object.path.length > 200) throw refuse("ERR_PATH_LONG");
-  if (object.path.split("/").includes("..") || /%2e/iu.test(object.path))
-    throw refuse("ERR_PATH_TRAVERSAL");
-  const unseen = unseenIn(object.path);
-  if (unseen !== null) throw refuse(unseen);
-  return { method: object.method, route: object.path };
+  if (typeof object.image !== "string") throw refuse("ERR_IMAGE");
+  if (object.image.split("/").includes("..")) throw refuse("ERR_PATH_TRAVERSAL");
+  if (!IMAGE.test(object.image)) throw refuse("ERR_IMAGE");
+  if (!Array.isArray(object.command) || object.command.length === 0) throw refuse("ERR_COMMAND");
+  if (object.command.length > MOST_WORDS) throw refuse("ERR_TOO_MANY");
+  for (const word of object.command) {
+    if (typeof word !== "string" || word === "") throw refuse("ERR_COMMAND");
+    const unseen = unseenIn(word);
+    if (unseen !== null) throw refuse(unseen);
+  }
+  // The first word is a program and never an option of the runner.
+  if (object.command[0].startsWith("-")) throw refuse("ERR_COMMAND");
+  const { minutes } = object;
+  if (!Number.isInteger(minutes) || minutes < 1 || minutes > 60) throw refuse("ERR_TIME");
+  const limits = ["--rm", "--network=none", "--read-only", "--cap-drop=ALL", "--pids-limit=128"];
+  const safe = ["--security-opt=no-new-privileges", "--memory=1g", "--user=65534:65534"];
+  return {
+    words: ["docker", "run", ...limits, ...safe, object.image, ...object.command],
+    timeout_ms: minutes * 60_000,
+  };
 }

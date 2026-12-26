@@ -238,7 +238,11 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 
 /// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
 /// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
-fn place<'a>(context: &Context<'a>, run_id: &str, entry: &Entry) -> Result<Place<'a>, KernelError> {
+pub(super) fn place<'a>(
+    context: &Context<'a>,
+    run_id: &str,
+    entry: &Entry,
+) -> Result<Place<'a>, KernelError> {
     let app = context.app;
     let is_background = runs::origins(&app.ledger, run_id)?
         .iter()

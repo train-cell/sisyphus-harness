@@ -1,47 +1,61 @@
-/** Plugin folders for the kit's tests: a skill with a lifecycle hook, which is the program that the cases run through. */
+/** Plugin folders for the tests of the kit: programs that look at a text, and the cases that say what they must refuse. */
 import { mkdirSync } from "node:fs";
 import { writePlugin } from "./folder.ts";
 
-/** The entry of the hook, which the kit always runs as entry.mjs: it refuses the inputs with the code that they name, and accepts the rest. */
-export const HOOK = [
-  "export async function run(input) {",
-  '  if (input.bad) throw Object.assign(new Error("refused"), { code: input.bad });',
-  "  return { accepted: input.id ?? null };",
-  "}",
-  "",
-].join("\n");
-
-/** Ten distinct refusals, one repeated input, and one accepted input. */
-export const CODES = [
-  "ERR_NAME",
-  "ERR_LONG",
-  "ERR_EMPTY",
-  "ERR_SHAPE",
-  "ERR_LANG",
-  "ERR_TONE",
-  "ERR_LINK",
-  "ERR_TAG",
-  "ERR_SIZE",
-  "ERR_SPAM",
+/** Ten codes, each for a text that has another sign in it. The input never names the code: a program has to look at the text. */
+export const RULES: readonly (readonly [code: string, sign: string])[] = [
+  ["ERR_NAME", "@"],
+  ["ERR_LONG", "~"],
+  ["ERR_EMPTY", "_"],
+  ["ERR_SHAPE", "{"],
+  ["ERR_LANG", "ß"],
+  ["ERR_TONE", "!"],
+  ["ERR_LINK", ":"],
+  ["ERR_TAG", "<"],
+  ["ERR_SIZE", "+"],
+  ["ERR_SPAM", "$"],
 ];
+export type Rules = typeof RULES;
 
-export function casesOf(codes: readonly string[] = CODES): string {
-  return JSON.stringify({
-    negative: [
-      ...codes.map((code, index) => ({
-        case_id: `n-${index + 1}`,
-        input: { bad: code },
-        refuse: code,
-      })),
-      { case_id: "n-repeat", input: { bad: codes[0] }, refuse: codes[0] },
-    ],
-    positive: [{ case_id: "p-1", input: { id: "ok" } }],
-  });
+/** The program of a plugin, which refuses a text by these rules and answers any other with its number of letters. */
+export function programOf(rules: Rules = RULES): string {
+  return [
+    `const RULES = ${JSON.stringify(rules)};`,
+    "export async function run({ text }) {",
+    "  const rule = RULES.find(([, sign]) => text.includes(sign));",
+    '  if (rule !== undefined) throw Object.assign(new Error("refused"), { code: rule[0] });',
+    "  return { letters: [...text].length };",
+    "}",
+    "",
+  ].join("\n");
 }
 
-/** A skill with a hook, its cases, and a text test that reads the skill. The folder passes every check. */
-export function goodSkill(root: string, overrides: Record<string, unknown> = {}): string {
+export interface CaseList {
+  readonly negative: { case_id: string; input: unknown; refuse: string }[];
+  readonly positive: { case_id: string; input: unknown; answer?: unknown }[];
+}
+
+/** One refusal for each rule, and one text that is accepted. */
+export function casesOf(rules: Rules = RULES): CaseList {
+  return {
+    negative: rules.map(([refuse, sign], index) => ({
+      case_id: `n-${index + 1}`,
+      input: { text: `Γεια ${sign}` },
+      refuse,
+    })),
+    positive: [{ case_id: "p-1", input: { text: "Γεια σου" }, answer: { letters: 8 } }],
+  };
+}
+
+/** A skill with a program, its cases, and a text test that reads the skill. The folder passes every check. */
+export function goodSkill(
+  root: string,
+  overrides: Record<string, unknown> = {},
+  files: Record<string, string> = {},
+): string {
   mkdirSync(root, { recursive: true });
+  const cases = casesOf();
+  const [first] = cases.negative;
   return writePlugin(
     root,
     {
@@ -51,8 +65,13 @@ export function goodSkill(root: string, overrides: Record<string, unknown> = {})
         must_contain: ["Οδηγία"],
         must_not_contain: ["ΠΡΟΣΩΡΙΝΟ"],
       }),
-      "entry.mjs": HOOK,
-      "cases.json": casesOf(),
+      "entry.mjs": programOf(),
+      "cases.json": JSON.stringify({
+        ...cases,
+        // The same input under another name is no other case.
+        negative: [...cases.negative, { ...first, case_id: "n-repeat" }],
+      }),
+      ...files,
     },
     {
       organ_id: "good-skill",

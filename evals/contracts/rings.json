@@ -519,6 +519,18 @@
         }
       ],
       "ring": "ring_2b"
+    },
+    {
+      "name": "a hook in capital letters",
+      "organ_kind": "skill_hook",
+      "artifact_kind": "hook",
+      "files": [
+        {
+          "path": "Hook.JSON",
+          "text": "{\"hook_id\":\"a\",\"command\":[\"node\",\"-e\",\"x()\"]}"
+        }
+      ],
+      "ring": "ring_2b"
     }
   ]
 }

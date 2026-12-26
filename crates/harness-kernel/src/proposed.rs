@@ -4,6 +4,7 @@
 use crate::ability::{Policy, lowest_in};
 use crate::app::App;
 use crate::errors::{KernelError, short};
+use crate::methods::promotion::organ_kind;
 use crate::rollout::needed_level;
 use harness_guards::killswitch::Part;
 use harness_ledger::evolution::candidates::{Mode, TrustRing};
@@ -14,11 +15,16 @@ use harness_protocol::contracts_generated::artifact_generated::{
 };
 use harness_store::{Change, stricter};
 use harness_trust::paths::Ring0List;
+use serde::Deserialize;
 use serde_json::{Value, json};
 
 /// A person reads what a change asks for. Nobody reads more than this, and an answer has to hold it.
 const MOST_ASKED: usize = 100;
 const LARGEST_SUMMARY: usize = 32 * 1024;
+/// The file in which a plugin says what it is.
+const PLUGIN: &str = "organ.json";
+/// The kinds of plugin that are code of the host (plan H3).
+const HOST_KINDS: [&str; 3] = ["backend", "gateway", "surface"];
 
 /// Which version somebody wants to put in the place of which one.
 #[derive(Debug, Clone, Copy)]
@@ -60,6 +66,7 @@ pub fn compare(app: &App, wish: &Wish<'_>) -> Result<Proposed, KernelError> {
     if old.is_some_and(|old| old.kind != new.kind) {
         return Err(rule("/sha256", "a change keeps the kind of its artifact"));
     }
+    says_what_it_is(app, &new)?;
     let summary =
         json!({"files": change.files, "lines": change.lines, "asks_for": change.asks_for});
     // What somebody has stored as a secret is not shown, wherever it stands.
@@ -80,6 +87,35 @@ pub fn compare(app: &App, wish: &Wish<'_>) -> Result<Proposed, KernelError> {
         change,
         summary,
     })
+}
+
+#[derive(Deserialize)]
+struct Said {
+    kind: String,
+    ring: StoredRing,
+}
+
+/// The owner sees the kind and the ring of the candidate, and whoever works with the plugin sees what its own file says. So both have to
+/// say the same. What is wrong with a file that does not read is for the kit to say.
+fn says_what_it_is(app: &App, new: &ArtifactManifest) -> Result<(), KernelError> {
+    if !new.files.iter().any(|file| file.path.0 == PLUGIN) {
+        return Ok(());
+    }
+    let text = app
+        .store
+        .artifacts
+        .read_file(&new.artifact_id.0, &new.sha256.0, PLUGIN)?;
+    let Ok(said) = serde_json::from_slice::<Said>(&text) else {
+        return Ok(());
+    };
+    let is_host_code = new.kind == ArtifactKind::CoreCode && HOST_KINDS.contains(&&*said.kind);
+    if (is_host_code || organ_kind(new.kind) == Some(&*said.kind)) && said.ring == new.ring {
+        return Ok(());
+    }
+    Err(rule(
+        "/sha256",
+        "the plugin says in its organ.json that it is of another kind or of another ring",
+    ))
 }
 
 /// The change starts from what is live now, and the owner has this kind of change switched on. It is asked before the comparison, and

@@ -70,6 +70,7 @@ def test_who_said_it_is_never_mixed_up(lab: Lab, sessions: Sessions) -> None:
     said = {found.role: found.by_person for found in page.found}
     assert said == {
         "user": True, "steer": True, "assistant": False, "tool": False, "summary": False,
+        "program": False,
     }  # fmt: skip
     for found in page.found:
         opened = sessions.open(PROJECT, found.link)
@@ -148,6 +149,28 @@ def test_another_project_stays_hidden_and_the_person_may_ask_for_all(
             sessions.open(PROJECT, unknown)
 
 
+def test_what_stays_on_this_computer_is_as_unknown_as_what_was_never_said(
+    lab: Lab, sessions: Sessions
+) -> None:
+    """A conversation without any run has gone nowhere. The kernel decides it, also for a link."""
+    session, now, word = lab.session(), lab.session(), rare()
+    say(lab.system, session, f"{word} ο κωδικός")
+    say(lab.system, now, word)
+    (found,) = sessions.search(PROJECT, Question(word, except_session=now)).found
+    assert Link.read(found.link).session == session
+    assert sessions.search(PROJECT, Question(word, may_leave=True)).found == []
+    program = Memory(lab.home, lab.system)
+    try:
+        asked = {"project": PROJECT, "query": word, "except_session": now, "may_leave": True}
+        assert program._run({"op": "search_sessions", **asked})["found"] == []
+        opens = {"op": "open_turn", "project": PROJECT, "link": found.link}
+        assert program._run(opens)["text"].endswith("κωδικός")
+        with pytest.raises(KernelError, match="ERR_NOT_FOUND"):
+            program._run({**opens, "may_leave": True})
+    finally:
+        program.close()
+
+
 def test_the_filters_and_the_pages(lab: Lab, sessions: Sessions) -> None:
     session, word = lab.session(), rare()
     for turn in range(7):
@@ -218,6 +241,23 @@ def test_a_very_long_entry_is_shown_around_the_place(lab: Lab, sessions: Session
     opened = sessions.open(PROJECT, found.link)
     assert opened.is_cut and len(opened.text) == search_module.SHOWN_LETTERS
     assert word in opened.text[opened.start : opened.end]
+
+
+def test_a_stored_secret_is_not_in_what_a_link_opens(lab: Lab, sessions: Sessions) -> None:
+    """It can have been said before it was stored. The letters behind it stay at their places."""
+    word = rare()
+    secret = "κλειδί-" + "9A8b7C6d5E4f3G2h1J0k"
+    say(lab.system, lab.session(), f"Το {secret} ανοίγει. {word} μετά.")
+    (before,) = sessions.search(PROJECT, Question(word)).found
+    whole = sessions.open(PROJECT, before.link)
+    assert secret in whole.text
+    lab.owner.call("trust.secret_set", {"name": "test-key", "value": secret})
+    try:
+        opened = sessions.open(PROJECT, before.link)
+    finally:
+        lab.owner.call("trust.secret_delete", {"name": "test-key"})
+    assert opened.text == whole.text.replace(secret, "*" * len(secret))
+    assert (opened.start, opened.end) == (whole.start, whole.end)
 
 
 def test_the_program_offers_all_of_it(lab: Lab) -> None:

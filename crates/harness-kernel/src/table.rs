@@ -297,6 +297,10 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
+    row("trust.run_part", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("PartQuestion"))
+        .answers(Answer::Shape("PartAnswer")),
     row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("SandboxStop"))
         .answers(Answer::Shape("SandboxStopped"))
@@ -344,6 +348,16 @@ pub const METHODS: &[Spec] = &[
     row("trust.webhook_verify", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("SignedWebhook"))
         .answers(Answer::Shape("WebhookAnswer")),
+    // Added to Appendix B by M7.1: everything that one answer or one part of a stream shows to a page.
+    row(
+        "trust.redact_many",
+        SYSTEM,
+        Global,
+        false,
+        Registered,
+    )
+    .takes(Params::Shape("ManyTexts"))
+    .answers(Answer::Shape("ManyTextsShown")),
     // Added to Appendix B by M6.2: a text goes through here before it is cut into parts for a channel.
     row("trust.redact", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("PlainText"))
@@ -1302,6 +1316,7 @@ pub const SHAPES: &[Shape] = &[
             ("offset", "integer"),
             ("length", "integer"),
             ("data_hex", "string"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -1319,6 +1334,7 @@ pub const SHAPES: &[Shape] = &[
             ("project_id", "string"),
             ("offset", "?integer"),
             ("length", "?integer"),
+            ("redacted", "?boolean"),
         ],
     },
     Shape {
@@ -2199,6 +2215,7 @@ pub const SHAPES: &[Shape] = &[
             ("entry_id", "string"),
             ("project_id", "?string|null"),
             ("all_projects", "?boolean"),
+            ("may_leave", "?boolean"),
         ],
     },
     Shape {
@@ -2209,6 +2226,8 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("limit", "integer"),
             ("session_id", "?string|null"),
+            ("except_session_id", "?string|null"),
+            ("may_leave", "?boolean"),
             ("roles", "?[SessionRole]|null"),
             ("git_branch", "?string|null"),
             ("since", "?string|null"),
@@ -2995,6 +3014,7 @@ pub const SHAPES: &[Shape] = &[
             ("errors", "integer"),
             ("wrong", "integer"),
             ("missed", "integer"),
+            ("offered", "integer"),
             ("avg_prompt_tokens", "integer|null"),
             ("avg_wall_ms", "integer|null"),
             ("last_used_utc", "string|null"),
@@ -3069,6 +3089,30 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "PartAnswer",
+        fields: &[
+            ("end", "string"),
+            ("answer", "any"),
+            ("refusal", "PartRefusal|null"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "PartQuestion",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("artifact_id", "string"),
+            ("sha256", "string"),
+            ("input", "any"),
+            ("wall_ms", "?integer"),
+        ],
+    },
+    Shape {
+        name: "PartRefusal",
+        fields: &[("code", "string"), ("message", "string")],
+    },
+    Shape {
         name: "PatchProposal",
         fields: &[
             ("before_sha256", "string"),
@@ -3115,6 +3159,30 @@ pub const SHAPES: &[Shape] = &[
             ("request", "ActionRequest"),
             ("files", "?boolean"),
         ],
+    },
+    Shape {
+        name: "ManyTexts",
+        fields: &[("texts", "[string]"), ("pieces", "[TextPiece]")],
+    },
+    Shape {
+        name: "ManyTextsShown",
+        fields: &[
+            ("changed", "[TextShown]"),
+            ("pieces", "[TextPieceShown]"),
+            ("settled", "integer"),
+        ],
+    },
+    Shape {
+        name: "TextPiece",
+        fields: &[("text", "string"), ("is_awaited", "boolean")],
+    },
+    Shape {
+        name: "TextPieceShown",
+        fields: &[("text", "string"), ("is_holding", "boolean")],
+    },
+    Shape {
+        name: "TextShown",
+        fields: &[("at", "integer"), ("text", "string")],
     },
     Shape {
         name: "PlainText",

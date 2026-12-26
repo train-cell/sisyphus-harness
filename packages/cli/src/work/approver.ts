@@ -48,6 +48,11 @@ export interface RunApproverOptions {
   readonly patienceMs: number;
   /** That of the task. Without one the run is the whole task. */
   readonly word?: PersonsWord;
+  /**
+   * A trial (D47): nobody answers, and a question that nobody answers is refused as one for want of a yes, so that the record
+   * says the model chose the command.
+   */
+  readonly trial?: boolean;
 }
 
 const LOOK_EVERY_MS = 400;
@@ -202,7 +207,10 @@ export class RunApprover implements PersonApprover {
       return { yes, reason: "the person said no" };
     }
     this.#unanswered += 1;
-    return { yes: false, reason: NOBODY };
+    // A trial marks it, so that the learner counts the command as chosen (D47). A run of a person gives the plain no.
+    return this.#options.trial === true
+      ? { yes: false, reason: NOBODY, nobody: true }
+      : { yes: false, reason: NOBODY };
   }
 
   #textOf({ tool, summary, reason, request }: Question): string {

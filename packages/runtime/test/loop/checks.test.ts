@@ -1,13 +1,14 @@
 /** The checks at the end, and the flags (plan H4 step 6, 5.4; gate M2: every flag on and off). */
 import { validate } from "@harness/protocol";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
-import { defaultRows, type FeatureFlag, FlagSet, RUNTIME_FLAGS } from "../../src/flags/registry.ts";
+import { type FeatureFlag, FlagSet, RUNTIME_FLAGS } from "../../src/flags/registry.ts";
 import type {
   AcceptanceCheck,
   CheckResult,
   CheckRunner,
   TaskContract,
 } from "../../src/loop/ports.ts";
+import { switchRow } from "../support/flag-row.ts";
 import { args, call, calls, closeReplays, replay, says, text } from "../support/replay.ts";
 import { closePlaces, closeTasks, lines, OLD_NOTE, Place, payloads, run } from "../support/task.ts";
 
@@ -150,6 +151,10 @@ describe("the flags", () => {
     expect(receipt.terminal_state).toBe("succeeded");
     const told = server.player.requests[1]?.request.messages.at(-1)?.text;
     expect(told).toMatch(/Το τρία \(cat note\.md; .*\): exit 1 .*παλιό κείμενο/);
+    // The model reads it as a message, and it is not the word of the person.
+    expect(payloads(events, "input").map(({ role }) => role)).toEqual([
+      ...["system", "user", "program"],
+    ]);
     expect(flagsFired).toEqual({ "runtime.check_repair": 1 });
     expect(lines(events)).toContain("status repair running");
 
@@ -208,13 +213,10 @@ describe("the flags", () => {
   });
 
   it("the registry is data that the ledger takes, and every default is off", () => {
-    const rows = defaultRows("2026-03-01T00:00:00Z");
-    expect(rows).toHaveLength(Object.keys(RUNTIME_FLAGS).length);
-    for (const row of rows) {
+    for (const { flag_id, off } of Object.values(RUNTIME_FLAGS)) {
+      const row = { ...switchRow(flag_id, false), value: off, default_value: off };
       expect(validate("FeatureFlag", row)).toBeNull();
-      expect(row).toMatchObject({ model_id: "*", proven_benefit: false });
-      expect([false, 0]).toContain(row.value.value);
-      expect(row.value).toEqual(row.default_value);
+      expect([false, 0]).toContain(off.value);
     }
   });
 

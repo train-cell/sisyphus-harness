@@ -4797,6 +4797,12 @@
             "of": {
               "t": "bool"
             }
+          },
+          "may_leave": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -5613,6 +5619,9 @@
               "t": "int"
             },
             "missed": {
+              "t": "int"
+            },
+            "offered": {
               "t": "int"
             },
             "avg_prompt_tokens": {
@@ -7095,6 +7104,21 @@
               "of": {
                 "t": "str"
               }
+            }
+          },
+          "except_session_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "may_leave": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
             }
           },
           "roles": {
@@ -13095,6 +13119,12 @@
             "of": {
               "t": "int"
             }
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -13119,6 +13149,12 @@
           },
           "data_hex": {
             "t": "str"
+          },
+          "redacted": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       }
@@ -14766,6 +14802,78 @@
         }
       }
     },
+    "trust.redact_many": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ManyTexts",
+        "result": "ManyTextsShown"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "texts": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_awaited": {
+                  "t": "bool"
+                }
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "changed": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "at": {
+                  "t": "int"
+                },
+                "text": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "pieces": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "text": {
+                  "t": "str"
+                },
+                "is_holding": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "settled": {
+            "t": "int"
+          }
+        }
+      }
+    },
     "trust.review_allow": {
       "principals": [
         "system"
@@ -14934,6 +15042,80 @@
                 }
               }
             }
+          }
+        }
+      }
+    },
+    "trust.run_part": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "deadline_ms": 180000,
+      "types": {
+        "params": "PartQuestion",
+        "result": "PartAnswer"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "run_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "lease_epoch": {
+            "t": "int"
+          },
+          "artifact_id": {
+            "t": "str"
+          },
+          "sha256": {
+            "t": "str"
+          },
+          "input": {
+            "t": "json"
+          },
+          "wall_ms": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "end": {
+            "t": "enum",
+            "v": [
+              "exited",
+              "signal",
+              "deadline",
+              "output_limit",
+              "stopped"
+            ]
+          },
+          "answer": {
+            "t": "json"
+          },
+          "refusal": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "code": {
+                  "t": "str"
+                },
+                "message": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "duration_ms": {
+            "t": "int"
           }
         }
       }

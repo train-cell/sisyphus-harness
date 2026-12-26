@@ -96,9 +96,7 @@ test.describe("the command web", () => {
     mkdirSync(elsewhere);
     const own = await stage.web("--project", elsewhere);
     await signIn(page, `${new URL(own.url).origin}/runs/${run}`, own.code);
-    await expect(
-      page.getByText("There is no such run here, or this page may not see it."),
-    ).toBeVisible();
+    await expect(page.getByText("This is not here, or this page may not see it.")).toBeVisible();
     await page.getByRole("link", { name: /First page/ }).click();
     await expect(page.getByText("Nothing waits for an answer.")).toBeVisible();
     expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);

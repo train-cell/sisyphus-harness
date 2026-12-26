@@ -306,6 +306,12 @@ export class View {
       case "input":
         this.#read(payload);
         break;
+      case "prompt_refused":
+        // Without a message that waited it was a note of the harness.
+        if (payload.delivers === undefined) break;
+        this.#read(payload);
+        this.#say("bad", `a hook has refused this message: ${textOf(payload.reason)}`);
+        break;
       case "inside_call":
         this.#starts(insideKey(payload), payload, true, at);
         break;
@@ -381,12 +387,12 @@ export class View {
       this.spent.isCostKnown = false;
   }
 
-  /** A waiting message has come into the conversation. */
+  /** A waiting message has come into the conversation, or a hook has refused it. It waits no more. */
   #read(payload: Payload): void {
     const found = this.waiting.find(({ id }) => id === payload.delivers);
     if (found === undefined) return;
     this.waiting = this.waiting.filter((one) => one !== found);
-    if (payload.role === "steer")
+    if (payload.role === "steer" || payload.phase === "prompt_refused")
       this.#add({ kind: "person", how: "steer", text: visible(found.text) });
   }
 

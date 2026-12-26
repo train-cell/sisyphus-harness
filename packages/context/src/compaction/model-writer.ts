@@ -5,7 +5,7 @@
 import { ContextError } from "../errors.ts";
 import { findLiterals } from "../literals/find.ts";
 import { type Masked, markOf, maskLiterals, restoreSome } from "../literals/mask.ts";
-import { type ContextMessage, textOf } from "../messages.ts";
+import { type ContextMessage, isOfProgram, textOf } from "../messages.ts";
 import { failureLine, type SummaryInput, type SummaryWriter } from "./summary.ts";
 
 /** Asks a model once. The host chooses the model, and pays. */
@@ -89,5 +89,6 @@ function told(message: ContextMessage): string {
     text.length <= LONGEST_MESSAGE
       ? text
       : `${text.slice(0, LONGEST_MESSAGE / 2).toWellFormed()}\n[…]\n${text.slice(-LONGEST_MESSAGE / 2).toWellFormed()}`;
-  return `${message.role}${message.isError === true ? " (failed)" : ""}:\n${short}`;
+  const who = isOfProgram(message) ? "note of the program, not of the user" : message.role;
+  return `${who}${message.isError === true ? " (failed)" : ""}:\n${short}`;
 }

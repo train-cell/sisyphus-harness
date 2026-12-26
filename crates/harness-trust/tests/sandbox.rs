@@ -1169,6 +1169,28 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
     for name in ["policy", "crates", "crates/harness-trust"] {
         assert_eq!(ask(&["rename", &at(name), &at("moved")]), REFUSED, "{name}");
     }
+    // Beside Ring 0 people work: files there get another name and go, and so do folders.
+    fs::create_dir_all(place.project.join("crates/old/src")).unwrap();
+    for (from, to) in [
+        (
+            "crates/harness-edit/src/lib.rs",
+            "crates/harness-edit/src/new.rs",
+        ),
+        ("crates/old", "crates/new"),
+    ] {
+        assert_eq!(ask(&["rename", &at(from), &at(to)]), REACHED, "{from}");
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    assert!(works(
+        "rm crates/harness-edit/src/new.rs && rm -r crates/new"
+    ));
+    for command in [
+        "rm crates/harness-trust/Cargo.toml",
+        "mv crates/harness-edit/src crates/harness-trust/src/more",
+        "mv crates/harness-trust/Cargo.toml crates/harness-edit/",
+    ] {
+        assert!(!works(command), "{command}");
+    }
     let mut spec = place.spec(&["/usr/bin/true"]);
     for name in ["policy", "crates", "crates/harness-trust/src"] {
         spec.writable = vec![place.project.join(name)];
@@ -1248,6 +1270,90 @@ fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
     let put = "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel";
     assert!(!works(put));
     assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
+}
+
+/// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
+/// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
+#[test]
+fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
+    for (line, kernel) in [
+        ("mkdir bin && cp mine/harness-kernel bin/", "bin"),
+        (
+            "mkdir -p target/release && cp mine/harness-kernel target/release/",
+            "target/release",
+        ),
+        ("mv mine bin", "bin"),
+        ("ln -s mine bin", "bin"),
+        (
+            "mkdir x && mv mine x/release && mv x target",
+            "target/release",
+        ),
+        (
+            "mkdir x && mv mine x/release && ln -s x target",
+            "target/release",
+        ),
+        (
+            "mkdir target && ln -s ../mine target/release",
+            "target/release",
+        ),
+        ("mv mine .cache/target/release", ".cache/target/release"),
+        (
+            "ln -s ../../mine .cache/target/release",
+            ".cache/target/release",
+        ),
+    ] {
+        let place = place();
+        let at = |name: &str| place.project.join(name);
+        for folder in ["policy", ".cache/target/debug", "mine"] {
+            fs::create_dir_all(at(folder)).unwrap();
+        }
+        for file in [
+            "policy/ring0.toml",
+            ".cache/target/debug/harness-kernel",
+            "mine/harness-kernel",
+        ] {
+            fs::write(at(file), "planted").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", line]), &Stop::default());
+        let is_told = match &ended {
+            Ok(done) => done.end != End::Exited(0),
+            Err(error) => error.code() == Code::PathProtected,
+        };
+        assert!(is_told, "{line}: {ended:?}");
+        assert!(!at(kernel).join("harness-kernel").exists(), "{line}");
+        let whole = "mkdir -p .cache/target/other/build .cache/own-target/debug && echo a > .cache/own-target/debug/harness-kernel";
+        assert_eq!(place.shell(whole).end, End::Exited(0), "after {line}");
+    }
+}
+
+/// Cargo gives each result a second name, so a checkout of this repository has some 45,000 files with two. Each is compared with every
+/// closed place before a command starts. That took more than three minutes there, and whoever had asked was gone by then.
+#[test]
+fn a_build_with_many_linked_files_does_not_hold_a_command() {
+    let place = place();
+    fs::create_dir_all(place.project.join("policy")).unwrap();
+    fs::write(place.project.join("policy/ring0.toml"), "planted").unwrap();
+    for part in 0..200 {
+        let folder = place
+            .project
+            .join(format!("out/debug/build/part-{part}/deps"));
+        fs::create_dir_all(&folder).unwrap();
+        for file in 0..100 {
+            let first = folder.join(format!("libharness_part-{file:016x}.rcgu.o"));
+            fs::write(&first, "").unwrap();
+            fs::hard_link(&first, folder.join(format!("part-{file:016x}.o"))).unwrap();
+        }
+    }
+    let begun = Instant::now();
+    assert_eq!(place.shell("true").end, End::Exited(0));
+    // It takes a few seconds, and it took more than a minute.
+    assert!(
+        begun.elapsed() < Duration::from_secs(40),
+        "{:?}",
+        begun.elapsed()
+    );
 }
 
 /// The tools that a run needs still work: a sandbox that nobody can use gets switched off.

@@ -2,15 +2,10 @@
  * What the person decides about the changes of the harness, on the screen and with one key: `/undo`, `/evolve approve` and `/evolve reject`
  * (plan §7.4, §10.4, H13). Everything that the word brings is shown first.
  */
+import { type AnyChange, isLesson } from "@harness/bff/wire";
+import { handedOver, proposalOf } from "../commands/learn.ts";
 import { afterYes, readable, sayNo, sayYes, waiting } from "../history/approval.ts";
-import {
-  type AnyChange,
-  aboutOf,
-  checkLines,
-  findChange,
-  idOf,
-  whatOf,
-} from "../history/changes.ts";
+import { aboutOf, checkLines, findChange, idOf, whatOf } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { fileLines } from "../history/lines.ts";
 import { laterLines, takeBack, undoOf } from "../history/undo.ts";
@@ -33,6 +28,20 @@ export async function undo(desk: Desk, [typed]: Typed): Promise<void> {
   const { isEdited } = await takeBack(owner, wish, undefined, words);
   if (isEdited) desk.view.note(words.edited, "bad");
   else desk.view.note(`${words.undone(whatOf(change, words))}. ${words.undoneNow}`, "good");
+}
+
+/** `/learn yes`: a lesson is named by the two words that its proposal prints, and it is shown and asked about like any other change. */
+export async function approveLesson(desk: Desk, [artifact_id, digest]: Typed): Promise<void> {
+  const words = wordsOf(desk);
+  if (artifact_id === undefined || digest === undefined) return desk.say(words.learn.which);
+  const found = await desk.command(async (stop) => {
+    const invocation = desk.paper("human", stop).invocation();
+    const proposal = await proposalOf(invocation, artifact_id, digest);
+    if (!isLesson(proposal))
+      for (const line of handedOver(proposal, words.learn)) invocation.output.note(line);
+    return proposal;
+  });
+  if (isLesson(found)) await approve(desk, [idOf(found)]);
 }
 
 export async function approve(desk: Desk, [typed]: Typed): Promise<void> {

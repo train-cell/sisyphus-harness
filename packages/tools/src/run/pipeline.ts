@@ -31,6 +31,8 @@ export interface PipelineOptions {
   readonly clock?: Clock;
   /** How long a tool may still need after it was told to stop. */
   readonly graceMs?: number;
+  /** Hears which files a call was about, after it has worked: also a call that a script made. */
+  readonly onFiles?: (paths: readonly string[]) => void;
 }
 
 /** The code of a call that goes on somewhere, and nobody waits for it. The runtime knows it by this name. */
@@ -200,6 +202,7 @@ export class Pipeline {
     }
     const clean = this.#clean(outcome, limits.maxOutputBytes, prepared.changedByHook);
     await this.#tellHooks(prepared, clean, signal);
+    if (clean.ok) this.#options.onFiles?.(prepared.asks.flatMap(({ paths }) => paths ?? []));
     return clean;
   }
 

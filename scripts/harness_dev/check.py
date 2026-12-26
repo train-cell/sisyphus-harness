@@ -68,7 +68,7 @@ ROOT_FILES = {
     "pnpm-workspace.yaml": {SCRIPT},
     "tsconfig.json": {SCRIPT},
     "tsconfig.base.json": {SCRIPT},
-    "vitest.config.ts": {SCRIPT},
+    "vitest.config.cts": {SCRIPT},
     "biome.json": {SCRIPT},
     "pyproject.toml": {PYTHON},
     "uv.lock": {PYTHON},

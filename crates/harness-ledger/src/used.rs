@@ -20,8 +20,6 @@ const MOST: i64 = 1_000_000_000;
 const LONGEST_ID: usize = 128;
 const LONGEST_MODEL: usize = 512;
 const DAY_MS: i64 = 24 * 60 * 60 * 1000;
-/// The figure of a flag is about so many days, today included.
-const DAYS: i64 = 30;
 
 /// How often a flag changed what the run did.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -162,7 +160,7 @@ fn said_in(event: &Value) -> Option<Used> {
 
 /// The parts that were at work in a task: those with which one of its runs has asked a model. A part for one model (`rule.for-…`, named by
 /// `packages/cli/src/parts/rules.ts` after the digest of the model) was at work only in a run of that model. What nobody has said is not
-/// among them.
+/// among them. The names are in small letters, because `rule.a` and `RULE.A` are one part, and one task counts once for it.
 pub(crate) fn at_work_in(connection: &Connection, first_run: &str) -> Result<BTreeSet<String>> {
     let mut statement = connection.prepare_cached(
         "WITH RECURSIVE task(run_id) AS (
@@ -178,7 +176,10 @@ pub(crate) fn at_work_in(connection: &Connection, first_run: &str) -> Result<BTr
             continue;
         };
         let model = sha256_hex(&used.model_id);
-        let parts = used.parts.into_iter().map(|one| one.part_id);
+        let parts = used
+            .parts
+            .into_iter()
+            .map(|one| one.part_id.to_ascii_lowercase());
         found
             .extend(parts.filter(|part| model_of(part).is_none_or(|only| model.starts_with(only))));
     }
@@ -240,8 +241,20 @@ pub(crate) fn in_task(connection: &Connection, first_run: &str) -> Result<Option
     }))
 }
 
-/// Adds the flags of a run to the day. The caller has made sure that the run is the work of a person.
-pub(crate) fn count_in(tx: &Transaction<'_>, used: &Used, now_ms: i64) -> Result<()> {
+/// Whether the run has asked this model. The kernel writes down each request before it is sent, with its model. A run of which nothing like
+/// that is written has only the word of its worker.
+fn has_asked(connection: &Connection, run_id: &str, model_id: &str) -> Result<bool> {
+    let mut statement = connection.prepare_cached(
+        "SELECT count(*) = 0 OR total(model_id = ?2) > 0 FROM budget_entries WHERE run_id = ?1 AND model_id IS NOT NULL",
+    )?;
+    Ok(statement.query_row(params![run_id, model_id], |row| row.get(0))?)
+}
+
+/// Adds the flags of a run to the day, for a model that it has asked. The caller has made sure that the run is the work of a person.
+pub(crate) fn count_in(tx: &Transaction<'_>, run_id: &str, used: &Used, now_ms: i64) -> Result<()> {
+    if !has_asked(tx, run_id, &used.model_id)? {
+        return Ok(());
+    }
     let mut add = tx.prepare_cached(
         "INSERT INTO flag_uses (flag_id, model_id, day, times) VALUES (?1, ?2, ?3, ?4)
          ON CONFLICT(flag_id, model_id, day) DO UPDATE SET times = times + excluded.times",
@@ -257,17 +270,34 @@ pub(crate) fn count_in(tx: &Transaction<'_>, used: &Used, now_ms: i64) -> Result
     Ok(())
 }
 
-fn day(now_ms: i64) -> i64 {
+/// The days of a figure. An older one is read by nobody.
+const DAYS: i64 = 30;
+
+pub(crate) fn has_old_days(connection: &Connection, now_ms: i64) -> Result<bool> {
+    Ok(connection.query_row(
+        "SELECT EXISTS (SELECT 1 FROM flag_uses WHERE day <= ?1)",
+        [day(now_ms) - DAYS],
+        |row| row.get(0),
+    )?)
+}
+
+/// Takes away the days that no figure reads any more. Returns how many rows went.
+pub(crate) fn forget_in(connection: &Connection, now_ms: i64) -> Result<usize> {
+    Ok(connection.execute(
+        "DELETE FROM flag_uses WHERE day <= ?1",
+        [day(now_ms) - DAYS],
+    )?)
+}
+
+/// The day of a moment, counted from 1970 in UTC.
+pub(crate) fn day(now_ms: i64) -> i64 {
     now_ms.div_euclid(DAY_MS)
 }
 
-/// The first day that counts for the figure of a flag.
-pub(crate) fn since(now_ms: i64) -> i64 {
-    day(now_ms) - DAYS + 1
-}
-
-/// The uses of a flag as a column of a statement over `feature_flags`, whose parameter `:since` is the first day. The row for every model has
-/// the uses of all models.
+/// The uses of a flag in the last 30 days, as a column of a statement over `feature_flags`, whose parameter `:today` is the last one of them.
+/// A day after it was dated by a clock that was ahead. The row for every model has the uses of all models. Every run reads the flags, so a
+/// count that does not read is left out and takes no flag away, and the sum is a number that every program reads exactly.
 pub(crate) const TIMES: &str =
-    "(SELECT coalesce(sum(u.times), 0) FROM flag_uses u WHERE u.flag_id = feature_flags.flag_id
-     AND feature_flags.model_id IN ('*', u.model_id) AND u.day >= :since)";
+    "(SELECT CAST(min(total(u.times), 9007199254740991.0) AS INTEGER) FROM flag_uses u WHERE u.flag_id = feature_flags.flag_id
+     AND feature_flags.model_id IN ('*', u.model_id) AND u.day > :today - 30 AND u.day <= :today
+     AND typeof(u.times) = 'integer' AND u.times > 0)";

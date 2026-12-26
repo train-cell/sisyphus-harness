@@ -3,8 +3,9 @@ import { describe, expect, it } from "vitest";
 import { type CompactionInput, compact } from "../../src/compaction/compact.ts";
 import { type Complete, modelWriter } from "../../src/compaction/model-writer.ts";
 import { readStateMessage } from "../../src/compaction/state-message.ts";
+import { pinnedOf } from "../support/contract.ts";
 import { testKernel } from "../support/kernel.ts";
-import { FAILURE_HANDLE, usage } from "../support/session.ts";
+import { FAILURE_HANDLE, usage, user } from "../support/session.ts";
 
 const kernel = testKernel();
 
@@ -39,6 +40,26 @@ describe("a model that writes the summary", () => {
     expect(summary).toContain("src/totals.py:42");
     expect(summary).toContain(FAILURE_HANDLE);
     expect(summary).not.toContain("@@LIT_");
+  });
+
+  it("hears which messages are notes of the program and no words of the person", async () => {
+    let prompt = "";
+    const writer = modelWriter(async ({ user }) => {
+      prompt = user;
+      return "Τίποτα.";
+    });
+    const messages = [
+      user("Διόρθωσέ το."),
+      user("<notice>\nΟ φάκελος έχει κανόνες.\n</notice>"),
+      { ...user("The work is not done yet."), by: "program" as const },
+    ];
+    await writer(
+      { messages, pinned: pinnedOf(), failures: [], moreFailures: 0, maxChars: 1_000 },
+      new AbortController().signal,
+    );
+    expect(prompt).toContain("user:\nΔιόρθωσέ το.");
+    expect(prompt.match(/^note of the program, not of the user:$/gm)).toHaveLength(2);
+    expect(prompt.match(/^user:$/gm)).toHaveLength(1);
   });
 
   it("may write Markdown, names and what the messages say in plain words", async () => {

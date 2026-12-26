@@ -14,15 +14,16 @@ import {
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
-import { learningFlagRows } from "../../src/learning/flags.ts";
+import { LEARNING_FLAGS } from "../../src/learning/flags.ts";
 import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
 import type { OriginOf } from "../../src/learning/origin.ts";
 import { MemoryProgram } from "../../src/learning/skill-desk.ts";
-import { replayIn } from "../../src/learning/trial.ts";
+import { type ReplayPlace, replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
 import { runTask } from "../../src/loop/run-task.ts";
+import { switchRow } from "../support/flag-row.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
 import { allowAll, contractOf, passes, TestClock } from "../support/made-up.ts";
 import { replay } from "../support/replay.ts";
@@ -144,10 +145,7 @@ export class Talk {
 
 export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
-export const ON = learningFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
-  ...row,
-  value: { kind: "switch", value: true } as const,
-}));
+export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
 export const memoryProgram = (home: string) =>
   new MemoryProgram({
@@ -163,6 +161,15 @@ export function learnerFor(
   more: Partial<LearnerDeps> = {},
 ): { learner: Learner; deps: LearnerDeps; prompts: readonly string[]; left: () => number } {
   const place = rooms(habit);
+  // A room is a copy of the project that the lesson is about, so its contract has that project's ID.
+  const ofProject: ReplayPlace = {
+    root: place.root,
+    open: async (signal) => {
+      const room = await place.open(signal);
+      const { project } = room.contract;
+      return { ...room, contract: { ...room.contract, project: { ...project, project_id } } };
+    },
+  };
   const deps: LearnerDeps = {
     system: at.system,
     appHome: at.home,
@@ -170,7 +177,7 @@ export function learnerFor(
     model: MODEL,
     originOf: originIn(at.home),
     redact: (text) => text.replaceAll(/sk-live-A+/g, "[secret]"),
-    replay: replayIn(place),
+    replay: replayIn(ofProject),
     skills: null,
     digestNow: async () => undefined,
     flags: ON,

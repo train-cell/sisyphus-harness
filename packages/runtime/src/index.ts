@@ -5,7 +5,6 @@ export { REFUSALS, type RefusalCode } from "./checks/codes.ts";
 export { type Clock, systemClock } from "./clock.ts";
 export { RuntimeError } from "./errors.ts";
 export {
-  defaultRows,
   type FeatureFlag,
   FlagSet,
   RUNTIME_FLAGS,
@@ -36,6 +35,7 @@ export {
   type RunRecord,
   type Target,
 } from "./interaction/rewind.ts";
+export { ShortenWishes } from "./interaction/shorten.ts";
 export {
   keptOf,
   type SnapshotHost,
@@ -56,24 +56,29 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
-export { textFor } from "./learning/draft.ts";
+export { type Artifact, textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,
-  learningFlagRows,
   learningIsOn,
 } from "./learning/flags.ts";
 export type { Redact } from "./learning/guard.ts";
 export type { Act, Round } from "./learning/history.ts";
 export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
-export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
+export {
+  type Conversation,
+  Learner,
+  type LearnerDeps,
+  type LessonToTry,
+} from "./learning/learner.ts";
+export { lessonLock, locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
-export type { OwnFile } from "./learning/place.ts";
-export type { IsOfPerson } from "./learning/record.ts";
+export { recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
   type Manifest,
+  type OwnFile,
   RULE_FILE,
   RULE_PREFIX,
   SKILL_FILE,
@@ -146,7 +151,7 @@ export {
 export type { Draft } from "./record/draft.ts";
 export { change as changeDraft, type Edit as DraftEdit } from "./record/edit.ts";
 export type { RecordedEvent } from "./record/events.ts";
-export { RECORD_FLAG, recordFlagRows, screenMayBeRecorded } from "./record/flags.ts";
+export { RECORD_FLAG, screenMayBeRecorded } from "./record/flags.ts";
 export { macRecorder } from "./record/mac-recorder.ts";
 export {
   MemoryFinder,

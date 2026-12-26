@@ -1,7 +1,8 @@
 # The command line (`sisyphus`)
 
 How to work with the harness from a terminal, a script or a CI job. Built in M1.9 (plan §7.7, H12). The program is
-`packages/cli/src/bin.ts`. It needs Node 26 and the built kernel (`scripts/setup.sh`). `packages/cli/test/guide.test.ts` reads this
+`packages/cli/src/bin.ts`. It needs Node 26, the packages (`scripts/setup.sh`) and the built kernel (`cargo build --locked --workspace`
+after `source scripts/env.sh`). `packages/cli/test/guide.test.ts` reads this
 guide: every command, option, exit code and example in it is checked against the program.
 
 Each command explains itself with `--help`.
@@ -28,6 +29,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `run GOAL...` | does a task. With `-` the goal comes from standard input |
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
+| `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
+| `devices allow ID` | lets a paired phone answer questions for you, from the next question on |
+| `devices disallow ID` | it only reads from now on |
+| `devices remove ID` | withdraws a phone. It is out at once, at every page |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
 | `gateway token NAME` | makes a token for one program that may use the local API, and shows it once |
 | `gateway tokens` | which programs have one |
@@ -58,6 +63,11 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `external off NAME` | lets it do nothing more |
 | `flags` | the features that can be switched on and off |
 | `flags set FLAG VALUE` | switches one |
+| `learn` | says whether learning from your words is on, and what it may write |
+| `learn on` | turns learning on: the two learning flags, and the two switches of the kernel, which count for `evolve` too. A lesson may then change a rule or a skill that is in use, and make a new one. Everything is off at the beginning |
+| `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
+| `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
+| `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |
@@ -74,6 +84,10 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `rollback ARTIFACT` | brings back an earlier version of a skill, a hook or a rule |
 | `undo CHANGE` | takes back a change that the harness has made in itself |
 | `restore --last-good` | brings every part back to the last state that was known to be good |
+| `plugins` | what each plugin was used for in 30 days, what it costs, and which ones nobody needs |
+| `plugins review` | counts now, and marks the ones that nobody uses |
+| `plugins archive ID` | puts one away with every byte, after your yes |
+| `plugins restore ID` | brings it back as it was |
 | `evolve` | whether the harness improves itself, who was stopped, and what waits for you |
 | `evolve on` | lets the harness look for improvements of itself. It does not until you say so |
 | `evolve off` | ends that. What is in use stays |
@@ -84,7 +98,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
 | `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
-| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
+| `evolve go-on [CASE]` | lets the harness try changes again after a month that did not pay, or only for this one case |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
 | `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
@@ -664,7 +678,7 @@ the model that its server gave.
 ```
 
 - It counts only for this `model_id` and this `model_version`. For a near name, or after an update of the model, the careful settings hold,
-  and the run says so. `setup` in `events RUN` shows the version that a model has now.
+  and the run says so. `setup` in `explain RUN --json` shows the version that the model of a run had (`model_version`).
 - Your own file goes before one of the project (`.sisyphus/profiles/` there), and both go before one that the program has measured.
 - A file never makes a profile verified, whatever its `status` says. Only a measurement does.
 - When the model behind a name has changed since the last run of a conversation, the next run asks first. `--model` with its name is a yes.
@@ -693,6 +707,10 @@ whatever is written here.
 ### What a project brings along
 
 `AGENTS.md`, `CLAUDE.md`, skills (`SKILL.md`), commands and MCP servers of the project are read in place. `sisyphus import` shows them.
+An `AGENTS.md` or `CLAUDE.md` in a folder below counts for this folder: the model gets it when it has first read or changed a file there,
+and again only when the file says something else or the conversation was shortened.
+Those in `node_modules`, in the folders of other tools and in what git ignores are not read, and nothing comes when a command of the shell
+was the only one to touch a file.
 A goal that begins with `/NAME` sends the command or the skill with that name:
 
 ```bash
@@ -725,6 +743,7 @@ number is a candidate for going away.
 | `context.triggered_rules` | stops an answer in which the words of a rule appear, adds the rule once and asks again |
 | `evolve.observe` | looks for what fails, repeats or costs too much in the work that has ended, by codes and numbers and never by your words |
 | `evolve.propose` | tries out with made-up examples what failed more than once, and suggests changes. Nothing that is in use changes by this alone |
+| `evolve.homeostasis` | lets `plugins review` keep the 30-day account of each plugin and mark the ones that nobody uses. Putting one away takes the gate or your yes |
 | `gateway.api` | `sisyphus gateway` opens the local API, in the form of the OpenAI API, for programs that have a token of yours |
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `hooks.enabled` | runs the hooks that you have approved |
@@ -741,6 +760,12 @@ number is a candidate for going away.
 | `tools.code_mode` | gives the model one tool that runs a short script over the other tools |
 | `tools.deferral` | shows rare tools with one line only, until the model asks for them |
 | `tools.shortlist` | with `tools.deferral`: gives the few tools whose words fit the task at once |
+| `learning.corrections` | makes a test and a proposal of a correction you make in a conversation, and waits for your yes |
+| `learning.experience` | makes a skill draft of a hard task that worked in the end, after at least two failed attempts. Only while `skills.fitting` is on |
+| `tools.recall` | gives the model a search in the notes of the project. It never sees a private one, one with `ai: no` or one that waits for your yes |
+| `tools.past` | gives the model a search in earlier conversations about the project. What was said to a model on this computer is not shown to one on another computer, unless you go on with that same conversation there |
+| `tools.note` | lets the model keep a note for the project. A fact, a way to do something and a correction wait for your yes, and until then nobody finds them. A note of the day counts at once |
+| `tools.helper` | lets the model ask another agent one question about the project. The helper reads and changes nothing, two can work at once, and each may use at most a quarter of what the run has left |
 | `trust.auto_review` | another model answers simple questions about commands in your place. Only for all models at once |
 
 ```bash
@@ -748,6 +773,45 @@ sisyphus flags set hooks.enabled on
 sisyphus flags set runtime.check_repair 2
 sisyphus flags set context.compaction on --model qwen3-coder
 ```
+
+## What the harness learns from your words
+
+When you correct a task ("no, use pnpm, not npm"), the harness can keep that as a rule. It is off at the beginning, and then nobody looks at your words.
+
+```bash
+sisyphus learn on                    # look at what I correct, and propose a lesson
+sisyphus learn                       # what is on, and what a lesson may do
+sisyphus learn "use pnpm, not npm"   # a lesson from my last correction, or from these words
+sisyphus learn off                   # nothing is looked at any more. What I said yes to stays
+```
+
+A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the interface it is `/learn yes ARTIFACT DIGEST`.
+
+- **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
+  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
+  can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
+- **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
+  that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
+  without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
+- **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
+  as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.
+  Your hooks that can say no are asked, and those that only watch hear nothing. It is in no list of conversations, and `--continue` does not go on with it.
+  What it used is in `costs` of the month and in no task. When the program is killed, the next task takes away what the try has left.
+- **Nothing counts before your yes.** `learn yes` shows the lines that will count, letter by letter, and asks. They count from the next conversation on, and
+  `undo` takes them back. Another digest than the one that you have read is refused. While learning is off nothing is proposed
+  to you, and `learn yes` says how to switch it on.
+- **What is there comes first.** What you have written has the word: `AGENTS.md` and the like, the skills of the project and those in `skills/` of the app
+  home. When a line there says the opposite, nothing is tried and you read which line it is. When one only speaks of the same thing, it stands beside the
+  proposal. These files are never changed. A rule of the harness that you have changed by hand is yours too, and stays as you wrote it. A lesson that says the
+  opposite of a rule in use replaces its line, after your yes like every other one.
+- **Skills.** While `skills.fitting` is on, a lesson goes into the skill of the harness for that kind of task, when that skill speaks of the same thing, and a
+  hard task can become a skill of its own. While it is off no task reads a skill, so a correction becomes a rule and a hard task teaches nothing. `learn yes`
+  only hands a skill over: it has to be compared on other tasks before you are asked. That does not begin by itself, and it needs `evolve.propose`
+  (`docs/guides/PROMOTION.md`). A skill from a hard task needs `evolve.propose` already for the proposal, and a model that `bench model` has found good
+  enough to write it.
+- **When there is no try.** A project without a commit has nothing to copy. When the computer has no room, or the budget of the day or the month is used up,
+  the try does not begin and you read why, at once. `learn` with the same words tries again later. A lesson about a git command cannot be shown to help, because
+  git does not work in a copy yet: the sandbox does not open what a copy shares with the project.
 
 ## What the harness changes in itself
 
@@ -760,12 +824,13 @@ sisyphus undo 0a1b                 # back to the version before
 sisyphus restore --last-good       # everything back to the last good state
 ```
 
-A correction that you gave twice, or a weakness that comes again and again, can become a line for the model, a setting for one model, or
-another moment for a skill. Nothing of it comes into use before you have said yes, unless you have switched on `evolve auto on` for the
-harmless ones. How such a change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
+A weakness that comes again and again can become a line for the model, a setting for one model, or another moment for a skill. The same is
+meant for a correction that you gave twice, but no command listens for corrections yet (`learning.corrections` has no switch). No change comes
+into use before you have said yes, unless you have switched on `evolve auto on` for the harmless ones. How such a
+change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
-- **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
-  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
+- **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
+  kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
   network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
@@ -800,6 +865,39 @@ also pick a skill by the words of your task and send it along. That flag is off,
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.
+
+## Plugins that nobody needs
+
+A plugin that nobody uses still takes room in the prompts, and one more thing to keep an eye on. `plugins` shows for each one what the work
+of the last 30 days says about it: how it stands, and why it stays or should go.
+
+```
+context.for-c93b4c53fa4d55f84e24fa13  setting for a model · in use · used in 5
+                                      runs in 30 days
+rule.for-c93b4c53fa4d55f84e24fa13     learned lines · in 5 runs there was no
+                                      room for these lines
+```
+
+- **Only real work counts**, yours and that of your jobs. Trials and tests are no use. `plugins review` first looks at the work that has ended
+  since the last time. Without `evolve.observe` it does not look, so nothing is known, and what is not known never speaks against a plugin.
+- **A new one has 30 days** before anything is said about it, and so has a new version of an old one. After that, when at least five runs had it at hand and none used it, a tool pack
+  leaves the prompt (it can still be found), and any other plugin is marked as unused. It comes back at its next use.
+- **After 30 more days without use** it goes into the archive, but only when it is nothing but text and you have switched on `evolve auto on`
+  in a sealed checkout. In every other case it stands below "Yours to decide", with the command. One that runs code, one that you have edited
+  and one that often fails are always yours.
+- **These stay in any case:** one that is pinned, one that may use a secret, one that a job of the calendar has used within 400 days, one that
+  you have missed, and what you name in `config/homeostasis.json` of the home: `{"protected": ["my-plugin"]}`. While that file cannot be read,
+  nothing is decided. You still see every plugin, and you can still put one away yourself.
+- **The archive deletes nothing.** `plugins restore ID` brings back every byte, also after a year, also with every switch off. A plugin whose
+  files somebody has changed in the archive does not come back.
+- **A plugin that a run may be working with is not put away**, neither by a review nor by `plugins archive`. When nobody can read what an open
+  run works with, that may be any plugin. The run is named then, and `cancel` ends it.
+- **While a change of a plugin is open, no review puts the plugin away.** The review says so and names your three ways: let the change end,
+  refuse it with `evolve reject`, or put the plugin away yourself with `plugins archive`.
+
+`plugins` changes nothing; `plugins review` writes the numbers down and takes the steps, and needs the flag `evolve.homeostasis`. No review
+begins by itself yet, so nothing is marked or put away before you call it. `plugins restore` also turns on what was turned off. Skills are
+looked after by the memory program in the same way (`docs/guides/SKILLS.md`).
 
 ## Rules that sleep
 
@@ -883,6 +981,8 @@ process.stdout.write(JSON.stringify(answer));
 - A hook of `PreToolUse` or `SubagentStart` that crashes, answers late or answers something else counts as `deny`.
 - `SubagentStart` comes before an agent of a task begins. Its `arguments` are `run_id`, `role`, `title`, `goal`, `scope` (the places that it may change)
   and `done` (the commands that have to pass). A hook can take places away, add a command and write another goal. `SubagentStop` tells it how the agent has ended.
+- `PreCompact` comes before a long conversation is shortened, and `PostCompact` after it. When the first one says `deny`, the conversation stays
+  whole, the run goes on, and you see the reason. A hook that says it each time fills the window: you are told, and the model may refuse the next request.
 - It runs in the sandbox, without network. It is approved for exactly its text: after a change it is asked for again.
 
 ```bash

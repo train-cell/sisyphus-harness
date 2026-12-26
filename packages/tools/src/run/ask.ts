@@ -68,7 +68,11 @@ export async function askSomebody(
     },
     signal,
   );
-  if (!given.yes) return no("ERR_APPROVAL_DENIED", `it was not allowed: ${given.reason}`);
+  // Nobody was there to say yes: the record shows it, so a trial counts the command as chosen (D47).
+  if (!given.yes) {
+    const code = given.nobody === true ? "ERR_NOBODY_TO_ASK" : "ERR_APPROVAL_DENIED";
+    return no(code, `it was not allowed: ${given.reason}`);
+  }
   if (!isCommand && (request === null || answeredBy !== "person")) return { allow: true };
   // What only a person may allow has to be in the kernel: a yes that this process claims is no yes of a person.
   if (given.approvalId === undefined || !isCommand) {

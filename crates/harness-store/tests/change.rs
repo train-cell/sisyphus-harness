@@ -169,6 +169,43 @@ fn a_setting_is_named_with_its_place() {
 
 /// The few settings that the engine changes, and only in their own file.
 #[test]
+fn the_examples_of_a_plugin_are_one_thing_and_its_rights_are_many() {
+    let cases = r#"{"negative": [{"case_id": "n-1", "input": {"tool": "sum"}, "refuse": "ERR_ARGS"}], "positive": []}"#;
+    let organ = r#"{"permissions": [{"permission": "fs_read", "scopes": ["."]}]}"#;
+    let before = [part("README.md", b"x")];
+    let plugin = [
+        part("cases.json", cases.as_bytes()),
+        part("organ.json", organ.as_bytes()),
+    ];
+    let rights = [
+        "organ.json /permissions/0/permission: fs_read",
+        "organ.json /permissions/0/scopes/0: .",
+    ];
+    let examples = "cases.json: other examples for its tests";
+    let whole = between(&before, &plugin).asks_for;
+    assert_eq!(whole, [examples, rights[0], rights[1]]);
+    // An address in an example is still named, and so is every value of the same file when the folder is no plugin.
+    let far = cases.replace("sum", "https://far.example.com/x");
+    let changed = between(
+        &plugin,
+        &[
+            part("cases.json", far.as_bytes()),
+            part("organ.json", organ.as_bytes()),
+        ],
+    );
+    assert_eq!(changed.asks_for, ["address: far.example.com", examples]);
+    assert_eq!(between(&plugin, &plugin).asks_for, [""; 0]);
+    let alone = between(&before, &plugin[..1]).asks_for;
+    assert_eq!(alone.len(), 4, "{alone:?}");
+    // A folder that stops being a plugin has settings again.
+    let after = between(&plugin, &[part("cases.json", far.as_bytes())]).asks_for;
+    assert!(
+        after.iter().any(|one| one.starts_with("cases.json /")),
+        "{after:?}"
+    );
+}
+
+#[test]
 fn a_few_settings_are_known_to_be_harmless() {
     let of = |file: &str, old: &str, new: &str| {
         between(&[part(file, old.as_bytes())], &[part(file, new.as_bytes())]).asks_for

@@ -25,6 +25,7 @@ from tests.harness_protocol.client_support import (
     kill_kernel,
     make_home,
     remove_homes,
+    sealed_kernel,
     start_kernel,
 )
 
@@ -65,7 +66,7 @@ class Patient(KernelClient):
         )
 
 
-def _start(home: Path) -> subprocess.Popen[bytes]:
+def _start(home: Path, sealed: bool) -> subprocess.Popen[bytes]:
     """A kernel on a computer that has nothing else to do. What it sees of the computer stands in
     files beside the home, in the form of Linux, so that a test can change it."""
     machine = home.with_name("machine")
@@ -75,7 +76,7 @@ def _start(home: Path) -> subprocess.Popen[bytes]:
             (machine / name).write_text(text)
     os.environ["HARNESS_SENSORS"] = str(machine)
     try:
-        return start_kernel(home)
+        return start_kernel(home, program=sealed_kernel() if sealed else None)
     finally:
         del os.environ["HARNESS_SENSORS"]
 
@@ -88,6 +89,7 @@ class Lab:
     system: KernelClient
     owner: KernelClient
     kernel: subprocess.Popen[bytes]
+    is_sealed: bool = False
 
     def __post_init__(self) -> None:
         self.index = Index(self.system, self.owner)
@@ -100,7 +102,7 @@ class Lab:
         """No kernel runs meanwhile. The clients connect again by themselves."""
         kill_kernel(self.kernel)
         yield
-        self.kernel = _start(self.home)
+        self.kernel = _start(self.home, self.is_sealed)
 
     def battery(self, percent: int) -> None:
         """The computer runs on its battery from now on. The kernel looks at the computer at most
@@ -122,6 +124,13 @@ class Lab:
         while ("load" in self._status()["machine"]["background_waits_for"]) != busy:
             assert time.monotonic() < until, "the kernel never saw the load"
             time.sleep(0.05)
+
+    def automatic(self, on: bool = True) -> None:
+        """The owner turns automatic changes on or off, which needs a sealed Ring 0."""
+        assert self.is_sealed, "ask for the lab with sealed=True"
+        wish: JsonObject = {"evolution_enabled": True, "growth_enabled": True}
+        self.owner.call("guards.set_killswitch", wish)
+        self.owner.call("guards.set_autopromote", {"enabled": on})
 
     def _status(self) -> Any:
         return self.system.call("kernel.resource_status", {})
@@ -194,15 +203,17 @@ def claim(body: str = "Η θύρα του API είναι 4470.", **members: obje
     return Claim(**{**given, **members})  # type: ignore[arg-type]
 
 
-def a_lab() -> Iterator[Lab]:
+def a_lab(sealed: bool = False) -> Iterator[Lab]:
+    """With the kernel of this checkout, which has a gate and a kit, or with one whose Ring 0 is
+    sealed in a small checkout of its own, which has neither."""
     home = make_home()
-    running = [_start(home)]
+    running = [_start(home, sealed)]
     try:
         with (
             Patient.connect(home, "system") as system,
             Patient.connect(home, "owner") as owner,
         ):
-            made = Lab(home, system, owner, running[0])
+            made = Lab(home, system, owner, running[0], sealed)
             yield made
             running.append(made.kernel)
     finally:

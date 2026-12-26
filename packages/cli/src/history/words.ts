@@ -1,6 +1,7 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { Language } from "./language.ts";
+import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
 type Kind = ContractTypes["ArtifactManifest"]["kind"];
@@ -130,6 +131,7 @@ const EN = {
   looks: "The harness looks for what goes wrong in its work",
   engine: "It changes parts that are there, after your yes",
   growth: "It adds new parts, after your yes",
+  idle: "plugins review marks what nobody uses",
   alone: "Harmless changes come into use without your yes",
   on: "on",
   off: "off",
@@ -167,6 +169,7 @@ const EN = {
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
+  learn: LEARN_EN,
 };
 
 export type Words = typeof EN;
@@ -293,6 +296,7 @@ const EL: Words = {
   looks: "Το πρόγραμμα ψάχνει τι πάει στραβά στη δουλειά του",
   engine: "Αλλάζει κομμάτια του, μετά από δικό σου ναι",
   growth: "Προσθέτει νέα κομμάτια, μετά από δικό σου ναι",
+  idle: "Το plugins review σημειώνει τα αχρησιμοποίητα",
   alone: "Οι ακίνδυνες αλλαγές μπαίνουν χωρίς το ναι σου",
   on: "ναι",
   off: "όχι",
@@ -330,6 +334,7 @@ const EL: Words = {
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",
+  learn: LEARN_EL,
 };
 
 export const wordsIn = (language: Language): Words => (language === "el" ? EL : EN);

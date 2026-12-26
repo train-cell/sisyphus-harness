@@ -20,11 +20,13 @@ from harness_protocol.client import KernelError
 
 from harness_memory.errors import MemoryFailure
 from harness_memory.vault import header, note, times
-from harness_memory.vault.files import FOLDERS, VaultFiles, checked_path
+from harness_memory.vault.files import FOLDERS, VaultFiles, checked_path, is_private
 from harness_memory.vault.index import Index, Json
 from harness_memory.vault.sync import Known, Problem, Sync
 
 _NAME_LETTERS: Final = 60
+# The origin of what a person has said. The kernel lets two conversations confirm nothing else.
+_PERSON: Final = "user"
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -37,7 +39,7 @@ class Claim:
     body: str
     about: str = ""
     tags: tuple[str, ...] = ()
-    origin: str = "user"
+    origin: str = _PERSON
     revision: str = ""
     evidence: tuple[str, ...] = ()
     confidence: float | None = None
@@ -137,13 +139,14 @@ class Vault:
     # Remember
 
     def remember(self, claim: Claim, *, session: str = "") -> Remembered:
-        """Keeps a claim. A claim that is there already gets the session as another observation."""
+        """Keeps a claim. One that is there already gets the session as another observation, when a
+        person has said it there. A model that repeats it has observed nothing."""
         with self.fresh():
             known = self._same(claim)
             is_new = known is None
             if known is None:
                 known = self._write(claim, session)
-            elif session:
+            elif session and claim.origin == _PERSON:
                 self._observe(known, session)
             return self._settled(known.note_id, is_new=is_new)
 
@@ -275,14 +278,20 @@ class Vault:
     def correct(self, note_id: str, claim: Claim, *, session: str = "") -> Remembered:
         """Writes the corrected claim. When it is confirmed, the old one ends, and with it
         everything that was made from it."""
+        return self.remember(self._corrected(note_id, claim), session=session)
+
+    def name_of(self, claim: Claim, corrects: str = "") -> str:
+        """The ID that a claim will have, before it is kept: so whoever keeps it can look for it
+        when the answer was lost."""
+        return (self._corrected(corrects, claim) if corrects else claim).identity()
+
+    def _corrected(self, note_id: str, claim: Claim) -> Claim:
         with self.fresh():
             old = self._note(self._known(note_id))
             if old.project != claim.project:
                 raise MemoryFailure("ERR_DENIED", "a correction stays in the project of the note")
         about = claim.about or old.one("about")
-        return self.remember(
-            replace(claim, about=about, replaces=(note_id, *claim.replaces)), session=session
-        )
+        return replace(claim, about=about, replaces=(note_id, *claim.replaces))
 
     # Look
 
@@ -290,6 +299,29 @@ class Vault:
         """Everything about one note."""
         with self.fresh():
             return self._seen(self._stored(note_id))
+
+    def inspect_at(self, project: str, rel_path: str) -> Seen:
+        """The note whose file is at this path, in this project.
+
+        A note in a private folder, or one that asks to stay away from the AI,
+        is not in the index, so it is not there either: its answer is the one
+        for a path that is not there.
+        """
+        missing = MemoryFailure("ERR_NOT_FOUND", "there is no note at this path")
+        if any(is_private(folder) for folder in rel_path.split("/")[:-1]):
+            raise missing
+        with self.fresh():
+            for note_id, known in sorted(self._sync.state.by_id.items()):
+                if known.rel_path == rel_path and known.project == project:
+                    return self._seen(self._stored(note_id))
+            raise missing
+
+    def origins(self, note_ids: list[str]) -> dict[str, str]:
+        """Who has written each of these notes, as its file says it. One that is gone by now is left
+        out."""
+        with self.fresh():
+            found = [self.text(note_id) for note_id in note_ids]
+        return {one.note_id: one.one("origin") for one in found if one is not None}
 
     def text(self, note_id: str) -> note.Note | None:
         """The note in its file, or None when there is none that may be read. The caller holds the
@@ -331,7 +363,7 @@ class Vault:
             lacks = {
                 "id": f"note-{secrets.token_hex(12)}",
                 "project": project,
-                "origin": "user",
+                "origin": _PERSON,
                 "valid_from": times.text_of(datetime.now(UTC)),
             }
             missing: dict[str, header.Value | bool | float | None] = {

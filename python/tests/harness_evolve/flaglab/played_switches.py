@@ -5,7 +5,7 @@ it needs for them depends on the switches of the part that it is given.
 
 `what.json`: `suite` is where the tasks lie; `tokens` and `loses` say what happens when all of some
 switches are on; `never_fires` are switches that change nothing; `says` is how the program tells
-what it used: `well`, `nothing` or `other_model`; `slow_s` is how long it takes.
+what it used: `well`, `nothing`, `other_model` or `no_tokens`; `slow_s` is how long it takes.
 """
 
 import json
@@ -48,6 +48,8 @@ def main(parts: Path, told: Path) -> int:
         "model_id": "other" if what["says"] == "other_model" else said["model_id"],
         "flags": [{"flag_id": flag, "times": 1} for flag in fired],
     }
+    if what["says"] == "no_tokens":
+        usage |= {"input_tokens": 0, "output_tokens": 0, "total_tokens": 0}
     if what["says"] != "nothing":
         print(json.dumps({"account": {"format": "account/1", "used": used}}), file=sys.stderr)
     print(json.dumps({"usage": usage}))

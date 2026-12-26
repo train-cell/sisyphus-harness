@@ -3,7 +3,7 @@
  * timeline, so a run that is opened again looks the same as one that was watched. Nothing here has words of a language.
  */
 import type { ResetReason, RunEvent, StreamMessage } from "@harness/bff/wire";
-import { plain } from "./text.ts";
+import { plain } from "../ui/text.ts";
 
 type Payload = Readonly<Record<string, unknown>>;
 
@@ -39,6 +39,8 @@ type Remark =
   | "resumed"
   | "retry"
   | "refused"
+  | "message_refused"
+  | "run_refused"
   | "repair"
   | "reconciled"
   | "waiting_input"
@@ -88,6 +90,19 @@ export interface Spent {
   readonly isCostKnown: boolean;
 }
 
+/** With what the run works. Null: the record does not say it. */
+export interface Model {
+  /** `provider/model`. */
+  readonly name: string | null;
+  readonly isLocal: boolean;
+  /** So many tokens it reads at once. */
+  readonly window: number | null;
+  /** So many were in its last request and the answer to it. */
+  readonly used: number | null;
+  /** False when the server of the model has not said it: then it is the most that it can have been. */
+  readonly isCounted: boolean;
+}
+
 export interface Timeline {
   readonly items: readonly Item[];
   /** Where the calls stand that have not ended. */
@@ -95,6 +110,7 @@ export interface Timeline {
   readonly cursor: number;
   readonly doing: Doing;
   readonly spent: Spent;
+  readonly model: Model;
   /** The last outcome of each check of this round. */
   readonly checks: readonly Checked[];
   /** The run has ended with this. */
@@ -110,6 +126,7 @@ export const NOTHING: Timeline = {
   cursor: 0,
   doing: { what: "nothing" },
   spent: { turns: 0, tokens: 0, cost: 0, isCounted: true, isCostKnown: true },
+  model: { name: null, isLocal: false, window: null, used: null, isCounted: true },
   checks: [],
   end: null,
   files: 0,
@@ -212,6 +229,14 @@ class Draft {
     const { cursor } = this.#to;
     switch (payload.phase) {
       case "setup":
+        this.#to.model = {
+          name: plain(textOf(payload.model)) || null,
+          isLocal: payload.is_local === true,
+          window: typeof payload.context_window === "number" ? payload.context_window : null,
+          used: this.#to.model.used,
+          isCounted: this.#to.model.isCounted,
+        };
+        break;
       case "context":
       case "steered":
         break;
@@ -244,6 +269,14 @@ class Draft {
           this.#closeText();
           this.#items.push({ kind: "person", id, message: firstHandle(payload.message) });
         }
+        break;
+      case "prompt_refused":
+        // Without a message that waited it was a note of the harness, and nobody misses it.
+        if (textOf(payload.delivers) !== "")
+          this.#say(id, "message_refused", plain(textOf(payload.reason)));
+        break;
+      case "run_refused":
+        this.#say(id, "run_refused", plain(textOf(payload.reason)));
         break;
       case "inside_call":
         this.#starts(id, `${payload.parent}/${payload.inside}`, payload, true, at);
@@ -331,17 +364,24 @@ class Draft {
       cost?: number;
       usage?: Record<string, unknown>;
     };
+    const isCounted = usage?.input_uncached_tokens != null && usage.output_tokens != null;
+    const counted =
+      Number(usage?.input_uncached_tokens) +
+      (Number(usage?.input_cached_tokens) || 0) +
+      Number(usage?.output_tokens);
+    // A request that has reached nobody has used nothing, and says nothing about the one before it.
+    if (isCounted || Number(tokens) > 0)
+      this.#to.model = {
+        ...this.#to.model,
+        used: isCounted ? counted : Number(tokens),
+        isCounted,
+      };
     const { spent } = this.#to;
     this.#to.spent = {
       ...spent,
       tokens: spent.tokens + (Number(tokens) || 0),
       cost: spent.cost + (Number(cost) || 0),
-      isCounted:
-        spent.isCounted &&
-        !(
-          Number(tokens) > 0 &&
-          (usage?.input_uncached_tokens == null || usage.output_tokens == null)
-        ),
+      isCounted: spent.isCounted && (isCounted || !(Number(tokens) > 0)),
       isCostKnown:
         spent.isCostKnown && (usage?.cost_usd != null || usage?.cost_source === "local_unpriced"),
     };

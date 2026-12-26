@@ -28,7 +28,7 @@ function codeOf(action: () => unknown): string | undefined {
   }
 }
 
-const pinOf = (folder: string) => loadSource(folder).digest;
+const pinOf = (folder: string) => loadSource(folder).pin;
 const RIGHTS = [
   { permission: "process_exec", scopes: ["entry.mjs"] },
   { permission: "fs_write", scopes: ["."] },
@@ -47,6 +47,24 @@ describe("strangers", () => {
     expect(codeOf(() => admitStranger(folder, { pin: ZERO_PIN, origin: "human" }))).toBe(
       "ERR_DIGEST",
     );
+  });
+
+  it("the pin covers what the plugin says and not only its files: another right, test or purpose is refused", () => {
+    for (const change of [
+      { permissions: RIGHTS },
+      { purpose: "Κάτι άλλο" },
+      { uninstall: ["Άλλο βήμα"] },
+    ]) {
+      const folder = goodSkill(projectFolder());
+      const { pin, digest } = loadSource(folder);
+      goodSkill(folder, change);
+      // The files are the same, so the kernel's digest of the content is the same too.
+      expect(loadSource(folder).digest).toBe(digest);
+      for (const wrong of [pin, digest])
+        expect(codeOf(() => admitStranger(folder, { pin: wrong, origin: "human" }))).toBe(
+          "ERR_DIGEST",
+        );
+    }
   });
 
   it("a secret in the stranger's text is refused by the scan, before the pin is compared", () => {
@@ -104,9 +122,24 @@ describe("strangers", () => {
     const approved = approveRights(admitStranger(folder, { pin: pinOf(folder), origin: "human" }), [
       "process_exec",
     ]);
-    const changed = goodSkill(projectFolder(), {
-      permissions: [{ permission: "process_exec", scopes: ["entry.mjs"] }],
-    });
-    expect(codeOf(() => renew(approved, changed, pinOf(changed)))).toBe("ERR_RIGHT_CHANGED");
+    for (const permissions of [
+      [{ permission: "process_exec", scopes: ["entry.mjs"] }],
+      [{ permission: "process_exec", scopes: ["."] }, RIGHTS[1]],
+      [...RIGHTS, { permission: "gateway_send", scopes: ["."] }],
+    ]) {
+      const changed = goodSkill(projectFolder(), { permissions, ring: "ring_2b" });
+      expect(codeOf(() => renew(approved, changed, pinOf(changed)))).toBe("ERR_RIGHT_CHANGED");
+    }
+  });
+
+  it("another plugin is no new version, also when it asks for the same rights", () => {
+    const folder = goodSkill(projectFolder(), { permissions: RIGHTS });
+    const approved = approveRights(admitStranger(folder, { pin: pinOf(folder), origin: "human" }), [
+      "process_exec",
+    ]);
+    for (const change of [{ organ_id: "other-skill" }, { owner: "somebody-else" }]) {
+      const other = goodSkill(projectFolder(), { permissions: RIGHTS, ...change });
+      expect(codeOf(() => renew(approved, other, pinOf(other)))).toBe("ERR_OTHER_PLUGIN");
+    }
   });
 });

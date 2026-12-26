@@ -25,9 +25,11 @@ export class Interrupted extends Error {
   readonly code = "ERR_INTERRUPTED";
 }
 
-/** The request is right, and the work is in a state that refuses it: the code names the reason, the message says what to do. */
+/** A request that is right and is refused all the same: a program of the harness says no, or the work is in a state that does not allow it. The code
+ * names the reason, and the exit codes know it. The message says what to do. */
 export class Refused extends Error {
   readonly code: string;
+
   constructor(code: string, message: string) {
     super(message);
     this.code = code;

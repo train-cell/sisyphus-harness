@@ -7,7 +7,7 @@ use crate::codec::enum_of;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
 use crate::question::{Candidate, NO_ORDER, Question, ScoreParts, Step, Word};
-use crate::search_text::passage_with;
+use crate::search_text::passage_shown;
 use rusqlite::types::Value as Sql;
 use rusqlite::{Connection, Row, params_from_iter};
 use serde::{Deserialize, Serialize};
@@ -76,6 +76,15 @@ struct Found {
 
 /// Answers a question, the best hit first.
 pub fn search(ledger: &Ledger, asked: &Search<'_>) -> Result<Vec<MemoryHit>> {
+    search_shown(ledger, asked, &|text| text.as_bytes().to_vec())
+}
+
+/// The same, with passages that show of a note only what `shown` leaves of its whole text (see `passage_shown`).
+pub fn search_shown(
+    ledger: &Ledger,
+    asked: &Search<'_>,
+    shown: &dyn Fn(&str) -> Vec<u8>,
+) -> Result<Vec<MemoryHit>> {
     if !(1..=MAX_HITS).contains(&asked.limit) {
         return Err(LedgerError::ContractRule {
             path: "/limit".into(),
@@ -96,6 +105,7 @@ pub fn search(ledger: &Ledger, asked: &Search<'_>) -> Result<Vec<MemoryHit>> {
             asked,
             question,
             now: &now,
+            shown,
         };
         search.answer()
     })
@@ -106,6 +116,7 @@ struct Notes<'a> {
     asked: &'a Search<'a>,
     question: Question<'a>,
     now: &'a str,
+    shown: &'a dyn Fn(&str) -> Vec<u8>,
 }
 
 impl Notes<'_> {
@@ -220,7 +231,7 @@ impl Notes<'_> {
             .into_iter()
             .map(|(score, found)| {
                 // The search matched the folded text; the passage is cut from the body as it was written.
-                let passage = passage_with(&found.body, &wanted);
+                let passage = passage_shown(&found.body, &(self.shown)(&found.body), &wanted).text;
                 Ok(MemoryHit {
                     conflicts_with: self.conflicts(&found)?,
                     passage: if passage.is_empty() {

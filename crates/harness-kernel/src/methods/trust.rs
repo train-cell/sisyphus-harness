@@ -533,6 +533,45 @@ struct PlainText {
     text: String,
 }
 
+/// `trust.redact_many`: everything that one answer shows, or the next part of one stream, looked at together, so that the secrets are read
+/// once and not for each text. Of the texts only those come back that had a secret, with their places. The pieces are one text that is shown
+/// while it is written: a secret that is cut between two of them comes out in neither.
+pub fn redact_many(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: ManyTexts = decode(params)?;
+    let redactor = context.app.trust.redactor()?;
+    let changed: Vec<Value> = ask
+        .texts
+        .iter()
+        .enumerate()
+        .filter_map(|(at, text)| {
+            let shown = redactor.text(text);
+            (shown != *text).then(|| json!({"at": at, "text": shown}))
+        })
+        .collect();
+    let pieces = ask
+        .pieces
+        .iter()
+        .map(|piece| (piece.text.as_str(), piece.is_awaited));
+    let (shown, settled) = redactor.pieces(pieces);
+    let pieces: Vec<Value> = shown
+        .iter()
+        .map(|piece| json!({"text": piece.text, "is_holding": piece.is_holding}))
+        .collect();
+    Ok(json!({"changed": changed, "pieces": pieces, "settled": settled}))
+}
+
+#[derive(Serialize, Deserialize)]
+struct ManyTexts {
+    texts: Vec<String>,
+    pieces: Vec<TextPiece>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TextPiece {
+    text: String,
+    is_awaited: bool,
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

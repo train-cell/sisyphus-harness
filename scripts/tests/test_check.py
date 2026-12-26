@@ -124,6 +124,7 @@ def test_every_dependency_of_a_step_exists() -> None:
     [
         ("frozen-suite", "M0.5"),
         ("prompt-budget", "M1.5"),
+        ("build-web", "M2.7"),
         ("test-browser", "M2.7"),
         ("demo", "M0.3"),
     ],
@@ -140,6 +141,30 @@ def test_a_step_applies_for_ever_once_its_chunk_is_done(
     assert step.applies(context) is not None
     (folder / f"{chunk}.md").write_text("Status: done\n", encoding="utf-8")
     assert step.applies(context) is None
+
+
+def test_the_page_is_built_before_the_tests_that_open_it() -> None:
+    """The command `web` serves the built page, and a fresh checkout has none."""
+    by_name = {step.name: step for step in steps.STEPS}
+    names = list(by_name)
+    assert by_name["build-web"].run is steps.step_build_web
+    assert "build-web" in by_name["test-typescript"].needs
+    assert names.index("build-web") < names.index("test-typescript")
+    # The browser tests build it again, into the same folder. Nobody may read it at that time.
+    assert {"build-web", "test-typescript"} <= set(by_name["test-browser"].needs)
+
+
+def test_the_step_of_the_page_leaves_the_page_there(tmp_path: Path) -> None:
+    (tmp_path / "node_modules").symlink_to(REPO / "node_modules")
+    web = tmp_path / "apps/web"
+    web.mkdir(parents=True)
+    (web / "index.html").write_text('<script type="module" src="/main.js"></script>\n', "utf-8")
+    (web / "main.js").write_text('document.title = "Σελίδα";\n', encoding="utf-8")
+    context = steps.Context(tmp_path, "full", set(), [], tmp_path)
+    assert steps.step_build_web(context).status == steps.PASSED
+    assert "<script" in (web / "dist/index.html").read_text(encoding="utf-8")
+    (web / "main.js").write_text('import "./gone.js";\n', encoding="utf-8")
+    assert steps.step_build_web(context).status == steps.FAILED
 
 
 def test_a_frozen_suite_without_its_checksums_is_checked(tmp_path: Path) -> None:

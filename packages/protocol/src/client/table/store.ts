@@ -34,7 +34,14 @@ export interface StoreMethods {
     result: { sha256: string; bytes: number; project_id: string; retention_class: RetentionClass };
   };
   "store.get_blob": {
-    params: { sha256: string; project_id: string; offset?: number; length?: number };
+    /** `redacted`: each byte of a stored secret is a `*`, and every other byte stays at its place. */
+    params: {
+      sha256: string;
+      project_id: string;
+      offset?: number;
+      length?: number;
+      redacted?: boolean;
+    };
     result: {
       sha256: string;
       project_id: string;
@@ -42,6 +49,8 @@ export interface StoreMethods {
       offset: number;
       length: number;
       data_hex: string;
+      /** Whether something was hidden. Only when it was asked for. */
+      redacted?: boolean;
     };
   };
   "store.list_artifacts": {
@@ -130,6 +139,7 @@ export const storeSpecs: Specs<StoreMethods> = {
       project_id: contract("Id"),
       offset: optional(int),
       length: optional(int),
+      redacted: optional(bool),
     }),
     result: object<StoreMethods["store.get_blob"]["result"]>({
       sha256: contract("Sha256"),
@@ -138,6 +148,7 @@ export const storeSpecs: Specs<StoreMethods> = {
       offset: int,
       length: int,
       data_hex: str,
+      redacted: optional(bool),
     }),
   },
   "store.list_artifacts": {

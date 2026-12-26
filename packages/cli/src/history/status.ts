@@ -1,18 +1,22 @@
 /** Whether the harness changes itself now, who was stopped, and what waits for the person. */
+
 import { randomUUID } from "node:crypto";
+import { type AnyChange, standingOf } from "@harness/bff/wire";
 import type { EconomyPause, KernelClient, MethodResults } from "@harness/protocol";
 import { facts, type Look, wrapped } from "../show/look.ts";
 import {
   EVERY_MODEL,
   EVOLVE_FLAGS,
+  HOMEOSTASIS,
   isOn,
+  type KnownFlag,
   OBSERVE,
   PROPOSE,
   RADAR,
   storedFlags,
   storeFlag,
 } from "../work/flags.ts";
-import { type AnyChange, allChanges, changesText, standingOf } from "./changes.ts";
+import { allChanges, changesText } from "./changes.ts";
 import { pauseText } from "./costs.ts";
 import type { Language } from "./language.ts";
 import { type Words, wordsIn } from "./words.ts";
@@ -20,7 +24,11 @@ import { type Words, wordsIn } from "./words.ts";
 export interface EvolveStatus {
   readonly switches: MethodResults["guards.killswitch_status"];
   /** The features of the engine. Without them nobody looks and nobody proposes, whatever the switches say. */
-  readonly features: { readonly observe: boolean; readonly propose: boolean };
+  readonly features: {
+    readonly observe: boolean;
+    readonly propose: boolean;
+    readonly homeostasis: boolean;
+  };
   readonly brake: MethodResults["ability.brake"];
   /** Since when no trial begins by itself, because a month has cost more than it saved. */
   readonly pause: EconomyPause | null;
@@ -45,6 +53,7 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
   const features = {
     observe: isOn(OBSERVE, EVERY_MODEL, rows),
     propose: isOn(PROPOSE, EVERY_MODEL, rows),
+    homeostasis: isOn(HOMEOSTASIS, EVERY_MODEL, rows),
   };
   const open: AnyChange[] = [];
   for await (const one of allChanges(system)) if (OPEN.includes(standingOf(one))) open.push(one);
@@ -56,22 +65,28 @@ export async function statusOf(system: KernelClient): Promise<EvolveStatus> {
  * kill switch goes off first and on last, so a command that is cut off leaves nothing on that is only half switched.
  */
 export async function switchAll(owner: KernelClient, on: boolean): Promise<void> {
-  const flags = async () => {
-    const rows = await storedFlags(owner);
-    for (const flag of EVOLVE_FLAGS) {
-      // It reads pages of other people in the network, so a person turns it on by its own name.
-      if (on && flag.flag_id === RADAR) continue;
-      const before = rows.find(
-        ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
-      );
-      if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
-        await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
-    }
-  };
+  // `evolve.radar` reads pages of other people in the network, so a person turns it on by its own name.
+  const flags = EVOLVE_FLAGS.filter(({ flag_id }) => !(on && flag_id === RADAR));
   const wish = { command_id: randomUUID(), evolution_enabled: on, growth_enabled: on };
-  if (on) await flags();
+  if (on) await setFlagsAll(owner, flags, on);
   await owner.call("guards.set_killswitch", wish);
-  if (!on) await flags();
+  if (!on) await setFlagsAll(owner, flags, on);
+}
+
+/** Stores one value for every model for each of these switches that does not have it yet. Shared by `evolve` and `learn`. */
+export async function setFlagsAll(
+  owner: KernelClient,
+  flags: readonly KnownFlag[],
+  on: boolean,
+): Promise<void> {
+  const rows = await storedFlags(owner);
+  for (const flag of flags) {
+    const before = rows.find(
+      ({ flag_id, model_id }) => flag_id === flag.flag_id && model_id === EVERY_MODEL,
+    );
+    if (isOn(flag.flag_id, EVERY_MODEL, rows) !== on)
+      await storeFlag(owner, flag, { kind: "switch", value: on }, EVERY_MODEL, before);
+  }
 }
 
 export function statusText(
@@ -98,6 +113,7 @@ export function statusText(
         [words.looks, said(features.observe)],
         [words.engine, isBroken ? words.broken : said(features.propose && evolution_enabled)],
         [words.growth, isBroken ? words.broken : said(features.propose && growth_enabled)],
+        [words.idle, isBroken ? words.broken : said(features.homeostasis && evolution_enabled)],
         [words.alone, aloneText(autopromote, words)],
       ],
       look.width,

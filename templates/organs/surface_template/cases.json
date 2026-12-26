@@ -92,11 +92,19 @@
       "input": {
         "command": "status",
         "args": []
+      },
+      "answer": {
+        "command": "status",
+        "args": []
       }
     },
     {
       "case_id": "p-2",
       "input": {
+        "command": "notes",
+        "args": ["σήμερα"]
+      },
+      "answer": {
         "command": "notes",
         "args": ["σήμερα"]
       }

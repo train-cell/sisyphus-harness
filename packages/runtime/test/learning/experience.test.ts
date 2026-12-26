@@ -1,8 +1,9 @@
 import { describe, expect, it } from "vitest";
 import { expectationsOf, experienceIn, lineOf, skillOf } from "../../src/learning/experience.ts";
-import { learningFlagRows, learningIsOn } from "../../src/learning/flags.ts";
+import { LEARNING_FLAGS, learningIsOn } from "../../src/learning/flags.ts";
 import type { Act, Round } from "../../src/learning/history.ts";
 import { holds } from "../../src/learning/judge.ts";
+import { switchRow } from "../support/flag-row.ts";
 import { roundOf } from "./sentences.ts";
 
 const did = (kind: Act["kind"], target: string, ok = true): Act => ({
@@ -60,6 +61,14 @@ describe("the step that made the difference", () => {
     ["one failure is ordinary work", round(HARD.slice(1))],
     ["it did not work in the end", round(HARD, { ended: "failed" })],
     ["no check said that it works", round(HARD, { checked: false })],
+    [
+      "the person said no to it, which is no failure",
+      round([
+        { ...broke("make all"), refused: true },
+        { ...broke("make all"), refused: true },
+        ...HARD.slice(2),
+      ]),
+    ],
     ["nothing new was done", round([broke("make"), broke("make"), ran("make")])],
     ["it was done before already", round([ran("make gen"), ...HARD])],
     [
@@ -147,7 +156,7 @@ describe("the step that made the difference", () => {
 });
 
 describe("the flags", () => {
-  const rows = learningFlagRows("2026-03-02T10:00:00.000Z");
+  const rows = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, false));
   const on = (model_id: string) =>
     rows.map((row) => ({ ...row, model_id, value: { kind: "switch", value: true } as const }));
 

@@ -35,7 +35,10 @@ export type Answer =
        */
       readonly approvalId?: string;
     }
-  | { readonly yes: false; readonly reason: string };
+  /**
+   * `nobody`: no one who could say yes sits at the question, so the no is for want of a yes and is no decision of anybody (D47).
+   */
+  | { readonly yes: false; readonly reason: string; readonly nobody?: true };
 
 export interface Approver {
   ask(question: Question, signal: AbortSignal): Promise<Answer>;

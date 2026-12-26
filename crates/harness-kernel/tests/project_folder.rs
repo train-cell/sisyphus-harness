@@ -97,6 +97,37 @@ fn no_run_works_in_the_app_home_or_around_it() {
     );
 }
 
+/// The kernel lays the files of a plugin there while it judges them, and starts a kernel for them with a home and tokens of its own. A run
+/// that works in the whole folder could change them meanwhile.
+#[test]
+fn no_run_works_in_the_folder_for_temporary_files_or_around_it() {
+    let home = Home::new();
+    let around = folder(&home, "γύρω");
+    let temporary = folder(&home, "γύρω/πρόχειρα");
+    let _kernel = spawn_at(&home.path(), &[("TMPDIR", temporary.to_str().unwrap())]);
+    wait_for_socket(&home.socket());
+    let mut system = home.system();
+    let link = home.marker("δεσμός");
+    symlink(&temporary, &link).unwrap();
+    let as_data = PathBuf::from(format!("/System/Volumes/Data{}", temporary.display()));
+    for (at, root) in [&temporary, &around, &link, &as_data]
+        .into_iter()
+        .enumerate()
+    {
+        let request = wanted(&mut system, &format!("run-root-{at}"), root);
+        assert_eq!(
+            refused(&mut system, "run.submit", request),
+            "ERR_PATH_PROTECTED",
+            "{}",
+            root.display()
+        );
+    }
+    // A folder in it is a project like any other. Many programs make one there to try something.
+    let inside = folder(&home, "γύρω/πρόχειρα/έργο");
+    run_in(&mut system, RUN, &inside, "accept_edits");
+    assert_eq!(writes(&mut system, RUN, &inside.join("α.md")), "allow");
+}
+
 /// The folder was harmless when the run was made.
 #[test]
 fn a_folder_that_leads_into_the_app_home_later_is_no_project_any_more() {

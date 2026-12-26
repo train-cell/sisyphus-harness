@@ -27,6 +27,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
+  readonly context_window?: number | null;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */

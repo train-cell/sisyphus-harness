@@ -265,17 +265,31 @@ fn check_known(tx: &Transaction<'_>, new: &NewProposal) -> Result<()> {
     })
 }
 
-/// One artifact has one open change. `own` is the candidate that wants to be it.
-pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) -> Result<()> {
-    let open: Option<String> = connection
+/// The change of an artifact that has not ended yet: its candidate and its state. There is one at most.
+pub fn open_change(ledger: &Ledger, artifact_id: &str) -> Result<Option<(String, String)>> {
+    ledger.read(|connection| open_beside(connection, artifact_id, ""))
+}
+
+/// The same without `own`.
+fn open_beside(
+    connection: &Connection,
+    artifact_id: &str,
+    own: &str,
+) -> Result<Option<(String, String)>> {
+    let open = connection
         .query_row(
-            "SELECT candidate_id FROM evolution_candidates WHERE artifact_id = ?1 COLLATE NOCASE AND candidate_id != ?2
+            "SELECT candidate_id, status FROM evolution_candidates WHERE artifact_id = ?1 COLLATE NOCASE AND candidate_id != ?2
                AND status IN ('staged', 'evaluating', 'shadow', 'canary', 'awaiting_approval', 'approved')",
             [artifact_id, own],
-            |row| row.get(0),
+            |row| Ok((row.get(0)?, row.get(1)?)),
         )
         .optional()?;
-    open.map_or(Ok(()), |candidate_id| {
+    Ok(open)
+}
+
+/// One artifact has one open change. `own` is the candidate that wants to be it.
+pub(super) fn check_open(connection: &Connection, artifact_id: &str, own: &str) -> Result<()> {
+    open_beside(connection, artifact_id, own)?.map_or(Ok(()), |(candidate_id, _)| {
         Err(LedgerError::Refused {
             code: "ERR_CANDIDATE_OPEN",
             rpc: -32002,

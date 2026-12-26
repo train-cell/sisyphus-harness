@@ -14,7 +14,7 @@ from typing import Any
 import pytest
 from harness_evolve.clock import SimClock
 from harness_evolve.observe import Look, Observer, Overview, open_cases
-from harness_evolve.switches import OBSERVE, PROPOSE
+from harness_evolve.switches import CORRECTIONS, OBSERVE, PROPOSE
 from harness_protocol.client import KernelClient, Token
 from tests.harness_memory.memory_support import Lab, a_lab
 from tests.harness_protocol.client_support import CASE_FILE
@@ -93,6 +93,11 @@ class Work:
         self._tokens[run_id] = self.lab.system.call("run.submit", params)["run_token"]
         return run_id
 
+    def worker(self, run_id: str) -> KernelClient:
+        """The connection of the program that carries this run out."""
+        socket = self.lab.home / "run" / "kernel.sock"
+        return KernelClient.connect_with(socket, Token(self._tokens[run_id]))
+
     def does(self, run_id: str, task: Task) -> str:
         """The run works through its task and ends."""
         decision: Json = {
@@ -109,8 +114,7 @@ class Work:
             "reason": "το φθηνότερο που αρκεί",
         }
         self.lab.system.call("route.record", decision)
-        socket = self.lab.home / "run" / "kernel.sock"
-        with KernelClient.connect_with(socket, Token(self._tokens[run_id])) as worker:
+        with self.worker(run_id) as worker:
 
             def event(kind: str, payload: Json, next_state: str | None = None) -> None:
                 params: Json = {"run_id": run_id, "event_type": kind, "payload": payload}
@@ -172,6 +176,16 @@ def hashed(text: str) -> str:
     return hashlib.sha256(text.encode()).hexdigest()
 
 
+def used(parts: dict[str, int | None], *offered: str) -> Json:
+    """What a run says at its end that it used, and what it had at hand (D48)."""
+    return {
+        "model_id": "small",
+        "flags": [{"flag_id": "skills.fitting", "times": 1}] if parts else [],
+        "parts": [{"part_id": part, "tokens": tokens} for part, tokens in parts.items()],
+        "offered": list(offered),
+    }
+
+
 def _option(task: Task) -> Json:
     return {
         "route_id": task.model,
@@ -222,6 +236,7 @@ def work() -> Iterator[Work]:
 
 
 __all__ = [
+    "CORRECTIONS",
     "LONG_AGO",
     "MISSED",
     "OBSERVE",
@@ -235,5 +250,6 @@ __all__ = [
     "a_work",
     "hashed",
     "receipt_of",
+    "used",
     "work",
 ]

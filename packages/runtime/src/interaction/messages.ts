@@ -67,14 +67,19 @@ export class SessionMessages {
    */
   async steer(runId: string, text: string, key: string = randomUUID()): Promise<Sent> {
     checked(text);
-    const run = await this.#kernel.call("run.get", { run_id: runId });
-    if (run.session_id !== this.sessionId) {
+    const stateNow = async () => {
+      const run = await this.#kernel.call("run.get", { run_id: runId });
+      if (run.session_id === this.sessionId) return run.state;
       throw new RuntimeError("ERR_NOT_FOUND", "this session has no such run");
-    }
+    };
+    await stateNow();
     // It is the same message whether the run has ended or not: the run may end between two attempts. What a run did not read before
     // its end is a queued message (`SessionQueue.waiting`).
-    const { outbox_id: id, state } = await this.#send(key, { kind: "steer", run_id: runId, text });
-    return { id, kind: hasEnded(run.state) && state === "pending" ? "queue" : "steer" };
+    const { outbox_id: id } = await this.#send(key, { kind: "steer", run_id: runId, text });
+    // Only now it is known: a run that ended while the words were written down has not read them.
+    const isLeft =
+      hasEnded(await stateNow()) && (await this.#rows()).some((row) => row.outbox_id === id);
+    return { id, kind: isLeft ? "queue" : "steer" };
   }
 
   /** Words for later: they begin the next task when this one has ended. */
