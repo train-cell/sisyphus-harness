@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import socket
 import struct
 import sys
 from collections.abc import Iterator
@@ -29,7 +30,7 @@ _ENDED = 5
 _SPARE, _TRIES = 64 * _ONE, 5
 # <sys/proc_info.h>: the open files, the memory and the folders of a process, and what is told
 # about an open file, by its kind.
-_FILES, _MEMORY, _FOLDERS = 1, 4, 9
+_FILES, _FOLDERS, _ABOUT_MEMORY = 1, 9, (4, 96)
 _FILE, _SOCKET, _PIPE = 1, 2, 6
 _ABOUT = {_FILE: (2, 1200), _SOCKET: (3, 792), _PIPE: (6, 184)}
 _FILE_NAME, _FOLDER_NAME, _SOCKET_FAMILY, _SOCKET_NAME, _OTHER_END = 176, 152, 184, 282, 168
@@ -84,6 +85,28 @@ def open_names(proc: Path, pid: int) -> Iterator[tuple[str, str]]:
     "file" (on a Mac a named socket too), and the number of each "pipe". Nothing for one that has
     ended."""
     return _open_in_linux(proc / str(pid)) if proc.is_dir() else _open_in_macos(pid)
+
+
+def answers_in_full(proc: Path) -> bool:
+    """Whether the system answers every question of this file, in the form that we know. Of
+    ourselves we know the answers. Without this a macOS with other forms, or a sandbox that forbids
+    one question, would only look as if nobody had anything open."""
+    if proc.is_dir():
+        return True
+    me = os.getpid()
+    # A socket of our own has no name.
+    known = {("file", os.devnull), ("file", "")}
+    try:
+        with socket.socket(socket.AF_UNIX), Path(os.devnull).open("rb"):
+            ends = os.pipe()
+            known.add(("pipe", str(os.fstat(ends[0]).st_ino)))
+            told = set(_open_in_macos(me))
+            for end in ends:
+                os.close(end)
+    except OSError:
+        # intentionally ignored: no place for one more open file says nothing about the answers
+        return True
+    return known <= told and bool(_told(me, *_ABOUT_MEMORY) and _asked(_STARTED_WITH, me))
 
 
 def _open_in_linux(place: Path) -> Iterator[tuple[str, str]]:
@@ -186,7 +209,7 @@ def _of_macos() -> Iterator[Row]:
         (pid,) = struct.unpack_from("=i", listed, at + _PID)
         (user,) = struct.unpack_from("=I", listed, at + _USER)
         parent, group = struct.unpack_from("=ii", listed, at + _PARENT)
-        memory = _told(pid, _MEMORY, 96)
+        memory = _told(pid, *_ABOUT_MEMORY)
         in_use = struct.unpack_from("=Q", memory, 8)[0] // 1024 if memory else 0
         yield pid, parent, group, user, in_use, started
 

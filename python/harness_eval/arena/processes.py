@@ -15,7 +15,7 @@ from collections.abc import Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from harness_eval.arena.bare_table import boot_name, open_names, rows
+from harness_eval.arena.bare_table import answers_in_full, boot_name, open_names, rows
 from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 
 POLL_S = 0.02
@@ -55,13 +55,15 @@ def process_table() -> Table:
     for _ in range(_LOOKS):
         try:
             table = {row[0]: Process(*row) for row in rows(PROC)}
+            in_full = answers_in_full(PROC)
         except (OSError, ValueError, IndexError) as error:
             raise _blind(f"the list of processes cannot be read: {error}") from error
         # We are alive, so a list without us is none. Nobody may read it as "there is nothing".
         if os.getpid() not in table:
             raise _blind("the system gives no list of processes")
-        if _shows_what_they_use(table):
+        if in_full and _shows_what_they_use(table):
             return table
+        time.sleep(POLL_S)
     raise _blind("the system names the processes and does not say what they have open")
 
 
@@ -76,8 +78,13 @@ def _shows_what_they_use(table: Table) -> bool:
     """Whether the system answers about others of this user at all. Some sandboxes let a program
     see who is there and hide the rest, and a lost child would look like a stranger then."""
     others = [pid for pid, item in table.items() if item.user == os.getuid() and pid != os.getpid()]
-    kinds = (kind for pid in others for kind, _ in open_names(PROC, pid))
-    return not others or "cwd" in kinds
+    # Linux has one right for both. A sandbox of macOS can forbid the open files alone.
+    needed = {"cwd"} if PROC.is_dir() else {"cwd", "file"}
+    for kind in (kind for pid in others for kind, _ in open_names(PROC, pid)):
+        needed.discard(kind)
+        if not needed:
+            return True
+    return not others
 
 
 def has_room() -> bool:

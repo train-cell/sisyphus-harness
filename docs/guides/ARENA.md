@@ -263,9 +263,10 @@ open or a program from there running. It may be your own shell. When somebody st
 an arm and cannot be found, the attempt says `ERR_OUTPUT_HELD`. The runner compares with the list of
 processes from right before the attempt, not with the clock, so setting the clock hides nothing. When
 the system gives no list of processes, or names them and hides what they have open, as some
-sandboxes do, that is no proof that nothing is left: the attempt is lost because of the machine
-(`ERR_PROCESS_TABLE`), and its cell runs again. The runner asks the system by itself and starts no
-program for it, so it also sees a program that took every free place.
+sandboxes do, or answers in a form that we do not know, that is no proof that nothing is left: the
+attempt is lost because of the machine (`ERR_PROCESS_TABLE`), and its cell runs again. The runner
+asks the system by itself and starts no program for it, so it also sees a program that took every
+free place.
 
 **Not seen** is a program that leaves its parents within a quarter of a second, clears its
 environment, closes its output and goes to another folder, or to one whose path has more than 1,023
@@ -273,7 +274,8 @@ letters. It can live on into the next attempt. The same holds for a program of m
 `/bin/sleep` that left its parents, unless it stands in the folder, because macOS does not show the
 environment of those. On Linux a start time comes from the clock, so a clock that is set during a
 run can make a process that we started look like another one; then it is reported and not stopped.
-Nobody looks at the libraries that a program has loaded.
+Nobody looks at the libraries that a program has loaded. And a lost program that goes on in a new
+process every few milliseconds is gone before anybody can ask what it has in its environment.
 
 ## An arms file
 

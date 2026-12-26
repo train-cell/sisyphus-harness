@@ -7,8 +7,11 @@ from __future__ import annotations
 
 import calendar
 import os
+import resource
+import shutil
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Iterator
 from dataclasses import replace
@@ -52,7 +55,7 @@ class Started:
         proc = subprocess.Popen(
             argv,
             cwd=cwd,
-            env={"PATH": os.defpath, **(env or {})},
+            env={**(env or {}), "PATH": os.defpath},
             stdout=subprocess.PIPE,
             start_new_session=True,
         )
@@ -196,7 +199,8 @@ def test_each_name_that_we_give_a_program_proves_that_it_is_ours(
     started: Started, tmp_path: Path, name: str
 ) -> None:
     mark = new_mark()
-    proc = started(SLEEP, env={"A": "b", name: str(tmp_path / mark / "x"), "Z": "ω"})
+    # It is the first of all, right behind the words of the command.
+    proc = started(SLEEP, env={name: str(tmp_path / mark / "x"), "Z": "ω"})
 
     assert [process.pid for process in find_marked(process_table(), mark).ours] == [proc.pid]
 
@@ -323,6 +327,27 @@ def test_rows_that_grew_are_an_error_and_not_a_wrong_list(monkeypatch: pytest.Mo
         process_table()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux shows the processes in a folder")
+@pytest.mark.parametrize("what", ["file", "socket", "pipe", "memory", "environment"])
+def test_a_system_that_answers_only_a_part_of_the_questions_is_an_error(
+    monkeypatch: pytest.MonkeyPatch, what: str
+) -> None:
+    # stands in: a macOS that tells more about one of these than the one we know, or nothing
+    if what == "environment":
+        real = bare_table._asked
+        asks = bare_table._STARTED_WITH
+        monkeypatch.setattr(bare_table, "_asked", lambda *q: b"" if q[0] == asks else real(*q))
+    elif what == "memory":
+        monkeypatch.setattr(bare_table, "_ABOUT_MEMORY", (4, 88))
+    else:
+        kind = {"file": 1, "socket": 2, "pipe": 6}[what]
+        question, size = bare_table._ABOUT[kind]
+        monkeypatch.setitem(bare_table._ABOUT, kind, (question, size - 8))
+
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
+        process_table()
+
+
 @pytest.mark.parametrize(
     "files",
     [
@@ -382,6 +407,29 @@ def test_a_list_of_programs_that_hide_what_they_use_is_no_list(
         assert set(process_table()) == {os.getpid(), 1 << 30}
 
 
+def test_the_only_other_program_may_just_be_ending(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "stat").write_text("btime 100\n", encoding="ascii")
+    for pid in (os.getpid(), 1 << 30):
+        (tmp_path / str(pid)).mkdir()
+        text = f"{pid} (a) S 1 {pid} " + "0 " * 40
+        (tmp_path / str(pid) / "stat").write_text(text, encoding="ascii")
+    # stands in: /proc of Linux and a program that has closed everything and is gone in a moment
+    monkeypatch.setattr(processes, "PROC", tmp_path)
+    monkeypatch.setattr(processes, "POLL_S", 1.0)
+    end = threading.Timer(0.1, shutil.rmtree, [tmp_path / str(1 << 30)])
+    end.start()
+
+    assert set(process_table()) == {os.getpid()}
+    end.join()
+
+
+def steady(process: Process | None) -> Process | None:
+    """Without the memory, which changes all the time."""
+    return None if process is None else replace(process, memory_kb=0)
+
+
 def test_the_list_says_the_same_as_ps() -> None:
     child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
     ended = subprocess.Popen(["true"])
@@ -391,6 +439,7 @@ def test_the_list_says_the_same_as_ps() -> None:
         columns = "pid=,ppid=,pgid=,uid=,rss=,stat=,lstart="
         env = {"PATH": "/usr/bin:/bin", "LC_ALL": "C", "TZ": "UTC"}
         said = subprocess.run(["ps", "-A", "-o", columns], env=env, capture_output=True, text=True)
+        again = process_table()
     finally:
         child.kill()
         child.wait()
@@ -400,14 +449,17 @@ def test_the_list_says_the_same_as_ps() -> None:
     # It has ended and waits for its parent, so it does not count.
     assert listed[ended.pid][5].startswith("Z")
     assert ended.pid not in table
-    # Others come and go between the two looks. The first process belongs to another user.
-    both = [pid for pid in table if pid in listed]
+    # Others come and go between the looks, so only what both of ours say is compared. The first
+    # process belongs to another user, and some have the rights of another one than their own.
+    both = [pid for pid in listed if pid in table and steady(table[pid]) == steady(again.get(pid))]
     assert {1, child.pid, os.getpid()} <= set(both)
     living = [pid for pid, row in listed.items() if not row[5].startswith("Z")]
     assert len(both) > 0.8 * len(living)
-    for pid in (1, child.pid, os.getpid()):
+    for pid in both:
         item, row = table[pid], listed[pid]
-        assert [item.parent, item.group, item.user] == [int(number) for number in row[1:4]]
+        parent, group, user = (int(number) for number in row[1:4])
+        # `ps` of macOS calls the user `nobody` -2.
+        assert [item.parent, item.group, item.user] == [parent, group, user % (1 << 32)]
         moment = time.strptime(" ".join(row[6:]), "%a %b %d %H:%M:%S %Y")
         assert same_start(item.started, calendar.timegm(moment))
     own, seen = table[os.getpid()].memory_kb, int(listed[os.getpid()][4])
@@ -477,6 +529,24 @@ def test_whoever_has_no_room_for_a_program_still_sees_who_is_there(
     assert (str(ours.pid) in incidents[0], str(stands.pid) in incidents[1]) == (True, True)
     assert ours.wait(timeout=10) != 0
     assert stands.poll() is None
+
+
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux needs a file for each look")
+def test_whoever_can_open_no_more_files_still_sees_who_is_there(started: Started) -> None:
+    mark = new_mark()
+    ours = started(SLEEP, env={"HOME": f"/tmp/{mark}/home"})
+    # The first look loads what it needs.
+    assert ours.pid in process_table()
+    limits = resource.getrlimit(resource.RLIMIT_NOFILE)
+    resource.setrlimit(resource.RLIMIT_NOFILE, (0, limits[1]))
+    try:
+        with pytest.raises(OSError, match="Too many open files"):
+            os.pipe()
+        found = find_marked(process_table(), mark)
+    finally:
+        resource.setrlimit(resource.RLIMIT_NOFILE, limits)
+
+    assert [process.pid for process in found.ours] == [ours.pid]
 
 
 @pytest.mark.skipif(sys.platform != "darwin", reason="this is about sandbox-exec")
