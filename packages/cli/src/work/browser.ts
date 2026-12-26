@@ -130,6 +130,10 @@ export class RunBrowser implements BrowserDesk {
     throw new ToolError("ERR_BROWSER_ADDRESS", `no page goes there: ${reason}`, "none");
   }
 
+  addressOf(place: string): string {
+    return new URL(addressOf(place)).href;
+  }
+
   open(url: string, signal: AbortSignal): Promise<OpenedPage> {
     return this.#step(signal, async () => {
       const run = await this.#running(signal);

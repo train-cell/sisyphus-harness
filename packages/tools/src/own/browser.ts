@@ -58,6 +58,8 @@ export interface KeptPicture {
 export interface BrowserDesk {
   /** `host:port` of an address or of a host, as the kernel is asked. It throws when no page may go there, whoever says yes. */
   targetOf(place: string): string;
+  /** An address as the browser opens it: the name in its written form, and no sign in it that is no letter of an address. */
+  addressOf(place: string): string;
   /** The `host:port` of the page that is open, or null. */
   readonly at: string | null;
   isAllowed(target: string): boolean;
@@ -75,8 +77,7 @@ const requestFor = (target: string): ActionRequest => ({
 });
 
 /**
- * Asks about a host once in a run. The kernel is asked every time, so a rule that says no counts at once, and a hook that wants a person
- * gets one.
+ * Asks about a host once in a run. The kernel is asked every time, so its no counts at once, and a hook that wants a person gets one.
  */
 export const oncePerHost = (
   approver: Approver,
@@ -130,13 +131,14 @@ export function browserTool(desk: BrowserDesk): Tool {
     async prepare(values, _context, asks) {
       const targets = asks.flatMap(({ target }) => target ?? []);
       if (values.do === "open") {
-        const url = String(values.url);
+        const address = desk.addressOf(String(values.url));
         return {
-          summary: `open ${url} in the browser of this run, which can then reach ${targets.join(", ")} until the run ends: what it writes into an address is sent there`,
+          // Every host comes before the address, which the model writes: it can be long, and it can look like words of ours.
+          summary: `let the browser of this run reach ${targets.join(", ")} until the run ends: what it writes into an address is sent there. It opens ${address}`,
           effects: [],
           async run({ signal }) {
             desk.allow(targets);
-            return openedText(await desk.open(url, signal));
+            return openedText(await desk.open(address, signal));
           },
         };
       }

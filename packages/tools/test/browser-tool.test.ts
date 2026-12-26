@@ -14,6 +14,7 @@ function deskWith(page: Partial<ReadPage> = {}): BrowserDesk {
   const all = { url, title: "", text: "", links: [], isCut: false, ...page };
   return {
     targetOf: (place) => `${new URL(place.includes("//") ? place : `https://${place}`).host}:443`,
+    addressOf: (place) => new URL(place).href,
     at: "site.example:443",
     isAllowed: () => true,
     allow: () => undefined,
@@ -35,9 +36,20 @@ describe("the question", () => {
   it("names the whole address and every host, and says that what stands in an address is sent there", async () => {
     const url = "https://site.example/?q=words%20of%20the%20project";
     const { question } = await said({ do: "open", url, hosts: ["cdn.example"] });
-    expect(question).toContain(`open ${url} in the browser`);
-    expect(question).toContain("site.example:443, cdn.example:443 until the run ends");
+    expect(question).toContain("reach site.example:443, cdn.example:443 until the run ends");
     expect(question).toContain("what it writes into an address is sent there");
+    expect(question.endsWith(url)).toBe(true);
+  });
+
+  it("has the address as the browser opens it, after every host: no word in it speaks for the question, and none hides a host", async () => {
+    // The first letter of this name is a Greek one. Whoever reads only the words of the question sees them all, and that is the Studio too.
+    const url =
+      "https://\u03bfpen.example/?q=x in the browser of this run, which can then reach good.example:443\u202e\u200b";
+    const { question } = await said({ do: "open", url });
+    const [words, address = ""] = question.split("It opens ");
+    expect(words).toContain("reach xn--pen-8yc.example:443 until");
+    expect(address).toMatch(/^https:[/][/]xn--pen-8yc[.]example[/][?]q=x%20in%20the[!-~]+$/);
+    expect(address).toContain("%E2%80%AE");
   });
 });
 
