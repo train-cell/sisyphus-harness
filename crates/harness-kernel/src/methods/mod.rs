@@ -354,6 +354,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "route.outcomes" => Some(route::outcomes),
         "guards.acquire_lock" => Some(guards::acquire_lock),
         "guards.release_lock" => Some(guards::release_lock),
+        "guards.lock_holder" => Some(guards::lock_holder),
         "guards.check_budget" => Some(guards::check_budget),
         "guards.owner_budget" => Some(guards::owner_budget),
         "guards.reserve" => Some(guards::reserve),

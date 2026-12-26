@@ -2883,6 +2883,53 @@
         }
       }
     },
+    "guards.lock_holder": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "LockName",
+        "result": "LockHolder"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "kind": {
+            "t": "enum",
+            "v": [
+              "project",
+              "artifact",
+              "resource"
+            ]
+          },
+          "name": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "holder": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "owner": {
+                  "t": "str"
+                },
+                "since_utc": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "guards.owner_budget": {
       "principals": [
         "owner",

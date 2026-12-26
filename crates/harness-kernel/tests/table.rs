@@ -94,6 +94,7 @@ const ADDED: &[(&str, &str)] = &[
     ("jobs.read", "M1.8"),
     ("jobs.start", "M1.8"),
     ("jobs.stop", "M1.8"),
+    ("guards.lock_holder", "M6.5"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.

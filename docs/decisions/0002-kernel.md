@@ -1305,6 +1305,10 @@ an empty answer the caller would believe that nothing waits.
 after a new start of the kernel, and the locks ended with the old connection. Whoever works for long under a lock asks for it again before each
 step and hears so whether somebody else may have worked meanwhile.
 
+`guards.lock_holder` (owner, system) says who holds a lock: the name that the holder gave and since when, or null. It takes no lock and starts
+no wait, so whoever only wants to know whether a program works need not take its place for a moment (M6.5). The name is what the holder said of
+itself: it is for a person to read and proves nothing.
+
 ## Jobs (M1.8)
 
 A job is a command that goes on after its turn (plan §7.6). `jobs.start` (M1.8) takes what `trust.run_sandboxed` takes and goes through the

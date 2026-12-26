@@ -69,7 +69,15 @@ struct Unwritten {
 struct Hold {
     connection: u64,
     owner: String,
+    since_ms: i64,
     held: Held,
+}
+
+/// Who holds a lock now, in the words that they gave themselves, and since when.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Holder {
+    pub owner: String,
+    pub since_ms: i64,
 }
 
 impl Hold {
@@ -178,10 +186,22 @@ impl Guards {
         self.connections.fetch_add(1, Ordering::Relaxed)
     }
 
+    /// Who holds this lock through this kernel. It only looks: the lock is not touched, so a look never keeps anybody from taking it. Every lock of
+    /// a home is taken through the one kernel of the home, so a lock that nobody holds here is free.
+    pub fn holder(&self, name: &LockName) -> Option<Holder> {
+        locked(&self.held)
+            .iter()
+            .find(|hold| hold.held.names().contains(name))
+            .map(|hold| Holder {
+                owner: hold.owner.clone(),
+                since_ms: hold.since_ms,
+            })
+    }
+
     /// Takes locks for an owner on a connection. False when this owner holds all of them there already.
     pub fn acquire(
         &self,
-        (connection, owner): (u64, &str),
+        (connection, owner, now_ms): (u64, &str, i64),
         names: &[LockName],
         wait: Duration,
         give_up: &dyn Fn() -> bool,
@@ -204,6 +224,7 @@ impl Guards {
         locked(&self.held).push(Hold {
             connection,
             owner: owner.to_owned(),
+            since_ms: now_ms,
             held,
         });
         Ok(true)

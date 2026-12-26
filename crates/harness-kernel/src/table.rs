@@ -428,6 +428,9 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("LockRelease"))
         .answers(Answer::Shape("LockReleased"))
         .repeats(Repeat::CommandId),
+    row("guards.lock_holder", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("LockName"))
+        .answers(Answer::Shape("LockHolder")),
     row("guards.check_budget", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("BudgetWish"))
         .answers(Answer::Shape("BudgetCheck")),
@@ -2659,6 +2662,14 @@ pub const SHAPES: &[Shape] = &[
             ("entry", "?MessageEntry|null"),
             ("delivers", "?string|null"),
         ],
+    },
+    Shape {
+        name: "LockHolder",
+        fields: &[("holder", "Holder|null")],
+    },
+    Shape {
+        name: "Holder",
+        fields: &[("owner", "string"), ("since_utc", "string")],
     },
     Shape {
         name: "LockName",
