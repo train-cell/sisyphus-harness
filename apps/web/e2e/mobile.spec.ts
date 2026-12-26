@@ -3,6 +3,8 @@
  * listener is real and listens on 127.0.0.1 with a certificate that the test makes, and the browser is a real Chromium. The browser accepts
  * that certificate because the test says so (`ignoreHTTPSErrors`): a certificate that a phone trusts is not built yet.
  */
+
+import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
 import type { WebServer } from "../../../packages/bff/src/server.ts";
@@ -416,6 +418,56 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(first).toContainText("asks each time");
     await expect(first).toContainText("work here");
     await expect(first.locator("time")).toHaveCount(1);
+    await phone.close();
+  });
+
+  test("the phone can be installed: its manifest names the product, its icons are pictures of the right size, and its worker keeps no answer of the server", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    // The worker needs a secure origin that the browser trusts; the home-network certificate of the test is not one, so this page is
+    // opened on this computer's own address, which is a secure origin.
+    const phone = await context.newPage();
+    await phone.goto(`${server.origin}/m/`);
+    await expect(phone.getByLabel("The four words")).toBeVisible();
+    const href = await phone.locator('link[rel="manifest"]').getAttribute("href");
+    expect(href).not.toBeNull();
+    const manifestUrl = new URL(href ?? "", phone.url()).toString();
+    const manifest = await phone.evaluate(async (url) => (await fetch(url)).json(), manifestUrl);
+    expect(manifest.name).toBe(BRAND.name);
+    const pictures = (manifest.icons as { src: string; type: string }[]).filter(
+      (one) => one.type === "image/png",
+    );
+    expect(pictures.map((one) => one.src).sort()).toEqual([
+      "icons/icon-192.png",
+      "icons/icon-512.png",
+    ]);
+    for (const one of pictures) {
+      const side = Number(/icon-(\d+)\.png/.exec(one.src)?.[1]);
+      const size = await phone.evaluate(async (url) => {
+        const bytes = new Uint8Array(await (await fetch(url)).arrayBuffer());
+        const view = new DataView(bytes.buffer);
+        return {
+          png: bytes[1] === 0x50 && bytes[2] === 0x4e,
+          width: view.getUint32(16),
+          height: view.getUint32(20),
+        };
+      }, new URL(one.src, manifestUrl).toString());
+      expect(size, one.src).toEqual({ png: true, width: side, height: side });
+    }
+    // The worker has taken hold of the page; an answer of the server is asked for, and nothing of it may be kept.
+    await phone.evaluate(() => navigator.serviceWorker.ready.then(() => undefined));
+    await phone.evaluate(async (path) => (await fetch(path)).status, "/api/v1/health");
+    const kept = await phone.evaluate(async () => {
+      const paths: string[] = [];
+      for (const name of await caches.keys()) {
+        for (const request of await (await caches.open(name)).keys())
+          paths.push(new URL(request.url).pathname);
+      }
+      return paths;
+    });
+    expect(kept.filter((path) => path.startsWith("/api/"))).toEqual([]);
+    expect(kept.some((path) => path.startsWith("/m/assets/"))).toBe(true);
     await phone.close();
   });
 

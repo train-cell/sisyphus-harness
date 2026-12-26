@@ -309,6 +309,33 @@ describe("the files of the page", () => {
       "/index.html",
     ]);
   });
+
+  it("the phone's files are read like the Studio's: its hashed files are kept for a year, and its manifest, icons and worker are served by their type", async () => {
+    const phone = mkdtempSync(join(tmpdir(), "phone-page-"));
+    try {
+      mkdirSync(join(phone, "m", "assets"), { recursive: true });
+      mkdirSync(join(phone, "m", "icons"));
+      writeFileSync(join(phone, "index.html"), "x");
+      for (const name of [
+        "index.html",
+        "sw.js",
+        "manifest.webmanifest",
+        "icon.svg",
+        "icons/icon-192.png",
+        "assets/phone-1.js",
+      ])
+        writeFileSync(join(phone, "m", name), "1");
+      const page = await readPage(phone);
+      expect(page.get("/m/assets/phone-1.js")?.isFixed).toBe(true);
+      expect(page.get("/m/index.html")?.isFixed).toBe(false);
+      expect(page.get("/m/sw.js")?.isFixed).toBe(false);
+      expect(page.get("/m/manifest.webmanifest")?.type).toBe("application/manifest+json");
+      expect(page.get("/m/icon.svg")?.type).toBe("image/svg+xml");
+      expect(page.get("/m/icons/icon-192.png")?.type).toBe("image/png");
+    } finally {
+      rmSync(phone, { recursive: true, force: true });
+    }
+  });
 });
 
 describe("the body of a change", () => {

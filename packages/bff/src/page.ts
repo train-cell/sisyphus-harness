@@ -12,6 +12,9 @@ const TYPES: Readonly<Record<string, string>> = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
   ".css": "text/css; charset=utf-8",
+  ".png": "image/png",
+  ".svg": "image/svg+xml",
+  ".webmanifest": "application/manifest+json",
 };
 
 /** Where the build puts the page, in a checkout and in an installation. */
@@ -40,7 +43,8 @@ export async function readPage(folder: string): Promise<Page> {
     const bytes = await readFile(path);
     const name = `/${relative(folder, path).split(sep).join("/")}`;
     const etag = `"${createHash("sha256").update(bytes).digest("hex").slice(0, 32)}"`;
-    page.set(name, { bytes, type, etag, isFixed: name.startsWith("/assets/") });
+    // Built files with a hash in their name are kept for a year: the Studio's and the phone's alike.
+    page.set(name, { bytes, type, etag, isFixed: /^\/(m\/)?assets\//.test(name) });
   }
   if (!page.has(START))
     throw new PageMissing(
@@ -149,7 +153,8 @@ export const PHONE_HEADERS: Readonly<Record<string, string>> = {
     "form-action 'none'",
     "frame-ancestors 'none'",
     "require-trusted-types-for 'script'",
-    "trusted-types 'none'",
+    // One policy of the phone may make the address of its worker; no other policy and no default policy may be made.
+    "trusted-types phone-worker",
   ].join("; "),
   "Permissions-Policy": "camera=(), geolocation=(), microphone=(self), payment=(), usb=()",
 };
