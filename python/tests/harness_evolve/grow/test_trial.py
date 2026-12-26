@@ -8,6 +8,7 @@ gate says at the end that it has seen too few kinds of work to say yes. What it 
 
 from __future__ import annotations
 
+import json
 from collections.abc import Iterator
 from dataclasses import dataclass
 from pathlib import Path
@@ -19,7 +20,19 @@ from harness_evolve.observe.cases import Case
 from harness_evolve.observe.reproduce import Reproduction
 from harness_evolve.propose import Proposal
 from tests.harness_eval.gate.own_tree import Tree
-from tests.harness_evolve.grow.grow_support import a_writer, able, folder_at, grow, proposal_of
+from tests.harness_evolve.grow.grow_support import (
+    ENTRY,
+    POSITIVE,
+    TOOLS,
+    a_writer,
+    able,
+    cases_json,
+    folder_at,
+    grow,
+    played_answer,
+    played_files,
+    proposal_of,
+)
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import Desk, held_tokens
 from tests.harness_evolve.prove.prove_support import (
@@ -38,10 +51,12 @@ CASES = "case-"
 class Place:
     folder: Path
     monkeypatch: pytest.MonkeyPatch
+    _answer: Json | None = None
 
-    def bench(self, open_tasks: int = 3) -> Iterator[Bench]:
-        """An installation with so many open tasks, and a pack that has grown there. The first task
-        of each suite is protected."""
+    def bench(self, open_tasks: int = 3, answer: Json | None = None) -> Iterator[Bench]:
+        """An installation with so many open tasks, and a pack that has grown there, or the one that
+        the model answers here. The first task of each suite is protected."""
+        self._answer = answer
         tree = Tree(self.folder / "tree")
         tree.with_kit()
         dev, frozen = tree.open_suites
@@ -53,7 +68,7 @@ class Place:
 
     def _grown(self, desk: Desk, case: Case, shown: Reproduction) -> Proposal:
         gap = able(desk)
-        outcome = grow(desk, a_writer(folder_at(self.folder, "writer")), gap)
+        outcome = grow(desk, a_writer(folder_at(self.folder, "writer"), self._answer), gap)
         assert isinstance(outcome, Grown), outcome
         return proposal_of(desk, outcome, gap)
 
@@ -110,5 +125,33 @@ def test_a_pack_with_which_a_protected_task_goes_wrong_is_rejected(place: Place)
         states = states_of(said)
         assert (states["benefit"], states["regression"]) == ("passed", "failed")
         assert codes(said, "failed") == {"REJECT_PROTECTED_CASE"}
+        assert bench.candidate()["candidate"]["status"] == "rejected"
+        assert held_tokens(bench.desk) == (0, 0)
+
+
+def a_tool_that_does_nothing() -> Json:
+    """It gives back what it gets. Every rule about cases is kept, and the kit finds no fault."""
+    counts = 'Math.min(text.split("\\n").length, limit)'
+    assert counts in ENTRY
+    says = "Gives back the same text. Δίνει πίσω το ίδιο κείμενο."
+    return played_answer(
+        played_files(
+            entry=ENTRY.replace(counts, "text"),
+            tools=json.dumps([{**TOOLS[0], "description": says}], ensure_ascii=False),
+            cases=cases_json(
+                positive=tuple((name, asked, asked["args"]["text"]) for name, asked, _ in POSITIVE)
+            ),
+        )
+    )
+
+
+def test_a_pack_that_nobody_needs_is_rejected_although_it_does_what_it_says(place: Place) -> None:
+    """The model has written the examples itself, so they can be as easy as it likes. What stops
+    such a pack is the other side of the comparison: the model does them without the tool too."""
+    for bench in place.bench(answer=a_tool_that_does_nothing()):
+        bench.does(knows_abilities=True)
+        said = bench.prover(policy=THREE_TURNS).prove(bench.candidate_id)
+        assert said["decision"]["decision"] == "reject", said
+        assert codes(said, "failed") == {"REJECT_NOTHING_TO_FIX"}
         assert bench.candidate()["candidate"]["status"] == "rejected"
         assert held_tokens(bench.desk) == (0, 0)

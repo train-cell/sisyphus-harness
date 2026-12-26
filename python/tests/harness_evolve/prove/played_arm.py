@@ -6,7 +6,8 @@
 `what.json` says where the tasks lie, how full the window may get at least before a conversation is
 shortened so that the examples of the weakness go right, which families only the old part does well,
 and how much each of the two works. The examples of a new tool pack go right when the real program
-of the pack, called with the input of the task, gives the right answer.
+of the pack, called with the input of the task, gives the right answer, or when the model needs no
+tool for them (`knows_abilities`).
 """
 
 import json
@@ -57,6 +58,7 @@ def main(part: Path, told: Path) -> int:
     if task.family == "ability":
         said = called(part, prompt)
         is_right = said is not None and said in (task.good.final_text or "")
+        is_right = is_right or what["knows_abilities"]
     answer = task.good if is_right else task.bad[0]
     if not is_right and answer.base == "good":
         apply_answer(Path.cwd(), task.good)
