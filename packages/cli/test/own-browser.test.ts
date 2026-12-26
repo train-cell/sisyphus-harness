@@ -15,7 +15,7 @@ import {
   worldWith,
 } from "../../browser/test/support/world.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
-import { RunBrowser } from "../src/work/browser.ts";
+import { RunBrowser, readBrowserFile } from "../src/work/browser.ts";
 import { hookAt } from "./support/guards.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Around, Reply } from "./support/terminal.ts";
@@ -264,6 +264,26 @@ describe("a page that the model wants to read", () => {
   });
 });
 
+describe("the file in which the person opens this computer or the network at home", () => {
+  it.each<[string, object]>([
+    ["a word for true", { loopback: "false" }],
+    ["a number", { private_networks: 1 }],
+    ["nothing", { loopback: null }],
+    ["a name with a mistake in it", { loopback: true, private_network: false }],
+  ])("is refused with %s in it, and never read as a yes", async (_what, file) => {
+    settings(file);
+    await expect(readBrowserFile(shop.at.home)).rejects.toThrow("config/browser.json");
+  });
+
+  it("opens what it names and nothing more, and nothing when it is not there", async () => {
+    settings({ private_networks: true });
+    const home = { loopback: false, privateNetworks: true };
+    expect(await readBrowserFile(shop.at.home)).toEqual(home);
+    const nothing = { loopback: false, privateNetworks: false };
+    expect(await readBrowserFile(join(shop.at.home, "nobody"))).toEqual(nothing);
+  });
+});
+
 describe("a conversation at the desk", () => {
   it("keeps it with the message that waited for the end of the first one", async () => {
     const server = await shop.scene([bash("touch x"), DONE, DONE]);
@@ -323,6 +343,11 @@ describe("who never has it", () => {
     const plan = await shop.scene([says(text("Σχέδιο."))]);
     await shop.cli(["run", "Σχεδίασε", "-m", "plan"], seated([]));
     expect(requestsOf(plan)[0]?.tools.map(({ name }) => name)).not.toContain("browser");
+    // The kernel hears it too, so nothing in a plan can ask for a page.
+    const last = (await runsIn(shop)).at(-1)?.run_id ?? "";
+    const planned = await shop.at.system.call("run.get", { run_id: last });
+    expect(planned.contract).toMatchObject({ mode: "plan" });
+    expect(planned.contract.tool_classes).not.toContain("browser");
 
     await switched("tools.helper", "on");
     const server = await shop.scene([
@@ -385,6 +410,27 @@ describe("the end of the run", () => {
       // The next address starts another one, with the same yes. A step that takes longer than this time is no idle one.
       expect(await browser.open(url, signal)).toMatchObject({ ok: true });
       expect(await browser.open(here("/later"), signal)).toMatchObject({ ok: true });
+    } finally {
+      await browser.close();
+    }
+  });
+
+  it("a call that is stopped ends its page at once, also when the run goes on, and the next one gets another browser", async () => {
+    const folder = join(shop.at.home, "scratch", "stopped");
+    const { system } = shop.at;
+    const allowed = { loopback: true, privateNetworks: false };
+    const browser = new RunBrowser({ folder, allowed, system, projectId: "demo" });
+    browser.allow([browser.targetOf(here())]);
+    const stop = new AbortController();
+    try {
+      const going = browser.open(here("/slow"), stop.signal);
+      const stopped = expect(going).rejects.toMatchObject({ code: "ERR_TOOL_STOPPED" });
+      await expect.poll(() => world.seen.map(({ path }) => path)).toContain("/slow");
+      stop.abort();
+      await stopped;
+      await expect.poll(() => programsOf(folder), { timeout: 10_000 }).toEqual([]);
+      const { signal } = new AbortController();
+      expect(await browser.open(here(), signal)).toMatchObject({ ok: true, title: "Οδηγός" });
     } finally {
       await browser.close();
     }

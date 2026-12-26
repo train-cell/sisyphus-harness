@@ -402,8 +402,16 @@ describe("a site that does not keep to the rules", () => {
 
 describe("what passes has an end", () => {
   it("the last bytes of a site come also to somebody who reads slowly", async () => {
-    const all = Buffer.alloc(8 << 20, "b");
-    const port = await siteThatWrites(all);
+    const [most, last] = [Buffer.alloc(8 << 20, "b"), "the last word"];
+    // The last word joins what still waits for the reader, and the site is gone right after it.
+    const server = createTcp((socket) => {
+      socket.on("error", () => undefined); // intentionally ignored: the other side of the test is gone
+      socket.write(most);
+      setTimeout(() => socket.end(last), 50);
+    });
+    await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => server.close(done)));
+    const { port } = server.address() as AddressInfo;
     const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
     const { socket } = await tunnel(door, `site.example:${port}`);
     let got = 0;
@@ -413,9 +421,8 @@ describe("what passes has an end", () => {
       socket.pause();
       setTimeout(() => socket.resume(), 5);
     });
-    socket?.write("all of it");
     await over;
-    expect(got).toBe(all.length);
+    expect(got).toBe(most.length + last.length);
   }, 60_000);
 
   it("a connection that was on its way when the door closed is never made", async () => {

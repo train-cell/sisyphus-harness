@@ -392,6 +392,9 @@ describe("the end, at every step", () => {
     process.kill(-group, "SIGSTOP");
     try {
       await run.close();
+      // At once, and not after the half minute in which Playwright gives it up.
+      const isFirst = ({ pid }: { readonly pid: number }) => pid === group;
+      expect((await programsOf(run.profile)).filter(isFirst)).toEqual([]);
       await nothingIsLeft(run.profile);
     } finally {
       try {
