@@ -76,6 +76,7 @@ export const useSettingsWords = wordsOf(
       about:
         "The models the harness may call, the one it uses by default, and the keys that let it call them. A key is written here and never shown again: this page says only that one exists.",
       models: "Models",
+      table: "Every model and its level",
       model: "Model",
       provider: "Provider",
       context: "Context window",
@@ -97,6 +98,7 @@ export const useSettingsWords = wordsOf(
       keySet: "A key is set",
       keyUnset: "No key is set",
       keyName: "Key name",
+      noKeyName: "No key name is set for this provider.",
       keyValue: "Key value",
       keyValueHint: "It is written and never shown again.",
       keyWrite: "Write the key",
@@ -244,6 +246,7 @@ export const useSettingsWords = wordsOf(
       about:
         "Τα μοντέλα που μπορεί να καλεί το harness, αυτό που χρησιμοποιεί από προεπιλογή, και τα κλειδιά που του επιτρέπουν να τα καλεί. Το κλειδί γράφεται εδώ και δεν ξαναφαίνεται ποτέ: η σελίδα λέει μόνο ότι υπάρχει ένα.",
       models: "Μοντέλα",
+      table: "Κάθε μοντέλο και το επίπεδό του",
       model: "Μοντέλο",
       provider: "Πάροχος",
       context: "Παράθυρο περιεχομένου",
@@ -265,6 +268,7 @@ export const useSettingsWords = wordsOf(
       keySet: "Υπάρχει κλειδί",
       keyUnset: "Δεν υπάρχει κλειδί",
       keyName: "Όνομα κλειδιού",
+      noKeyName: "Αυτός ο πάροχος δεν έχει όνομα κλειδιού.",
       keyValue: "Τιμή κλειδιού",
       keyValueHint: "Γράφεται και δεν ξαναφαίνεται ποτέ.",
       keyWrite: "Γράψε το κλειδί",
