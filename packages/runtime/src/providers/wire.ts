@@ -77,6 +77,7 @@ export class OpenAiWire implements WireReader {
   /** The call that a place stands for now. */
   readonly #open = new Map<number | string, OpenCall>();
   readonly #calls: OpenCall[] = [];
+  #last: number | string = "";
   #finish: string | null = null;
   #usage: Counts | null = null;
 
@@ -95,7 +96,9 @@ export class OpenAiWire implements WireReader {
     if (piece === null) return;
     const id = text(piece.id);
     const called = fields(piece.function);
-    const place = typeof piece.index === "number" ? piece.index : id;
+    // Without a position the ID says which call it is, and without both it is the rest of the one before.
+    const place = typeof piece.index === "number" ? piece.index : id || this.#last;
+    this.#last = place;
     const name = text(called?.name);
     let call = this.#open.get(place);
     if (call === undefined || this.#isNext(call, id, name)) {

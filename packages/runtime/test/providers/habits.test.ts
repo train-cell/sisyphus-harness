@@ -208,6 +208,30 @@ describe("Gemini", () => {
   });
 });
 
+describe("an error in the middle of a stream", () => {
+  it("is no answer: it is asked for again, as OpenRouter means it", async () => {
+    // What it sends when the provider behind it is gone after the first words: the answer has begun with 200 already.
+    const broken = [
+      { id: "g", choices: [{ index: 0, delta: { content: "Μισή" }, finish_reason: null }] },
+      {
+        id: "g",
+        error: { code: 502, message: "Provider disconnected" },
+        choices: [{ index: 0, delta: { content: "" }, finish_reason: "error" }],
+      },
+    ];
+    const body = broken.map((chunk) => `data: ${JSON.stringify(chunk)}\n\n`).join("");
+    const server = await rawServer(
+      { body },
+      { body: openaiSse([{ content: "ολόκληρη" }], "stop") },
+    );
+    const at = await placeFor();
+    const ran = await at.run(throughPlayed(OPENROUTER, server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    expect(ran.answer).toBe("ολόκληρη");
+    expect(server.seen).toHaveLength(2);
+  });
+});
+
 describe("the count of an answer", () => {
   it("has the thinking that a server counts into the whole and into no part of it", async () => {
     const used = async (usage: Record<string, number>) => {
@@ -251,6 +275,21 @@ describe("several whole calls at one position", () => {
     expect(nameless.map(({ mixed }) => mixed)).toEqual([true]);
     const empty = await wireOf(piece(0, "c1", "read"), piece(0, "c2", "list", "{}"));
     expect(empty.map(({ mixed }) => mixed)).toEqual([true]);
+  });
+
+  it("take a piece without a position and an ID as the rest of the call before it", async () => {
+    const loose = (more: object, text: string) => ({
+      tool_calls: [{ ...more, function: { name: "read", arguments: text } }],
+    });
+    const calls = await wireOf(
+      loose({ id: "c1" }, '{"path":'),
+      { tool_calls: [{ function: { arguments: '"a"}' } }] },
+      loose({ id: "c2" }, "{}"),
+    );
+    expect(calls.map(({ id, args, mixed }) => [id, args, mixed])).toEqual([
+      ["c1", '{"path":"a"}', false],
+      ["c2", "{}", false],
+    ]);
   });
 
   it("both run, and both results go back", async () => {
