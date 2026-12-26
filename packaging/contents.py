@@ -61,7 +61,10 @@ def forbidden_reason(name: str) -> str | None:
     # The folder of the libraries is `.venv`, and that folder is allowed only for them.
     scanned = name[len(data["library"]) :] if name.startswith(data["library"]) else name
     parts = scanned.split("/")
+    in_templates = name.startswith(data["demo_templates"])
     for part in parts[:-1]:
+        if in_templates and part in ("test", "tests"):
+            continue
         if part in data["forbidden_parts"]:
             return f"a folder named {part} holds tests, fixtures, caches or secrets"
     base = parts[-1]
@@ -72,7 +75,10 @@ def forbidden_reason(name: str) -> str | None:
     for suffix in data["forbidden_suffixes"]:
         if base.endswith(suffix):
             return f"files ending in {suffix} are not shipped"
+    allowed = any(name.startswith(prefix) for prefix in data["allowed_prefixes"])
     for prefix in data["forbidden_prefixes"]:
+        if allowed and prefix == "evals/":
+            continue
         if name.startswith(prefix):
             return f"nothing below {prefix} is shipped by this release"
     if base in data["forbidden_parts"]:

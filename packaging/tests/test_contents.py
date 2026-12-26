@@ -161,3 +161,13 @@ def test_the_archive_is_written_without_reading_a_file_whole(
         [Member("bin/big.bin", False, source=source)], tmp_path / "out.tar.gz", 0
     )
     assert len(digest) == 64
+
+
+def test_the_demo_data_ships_and_its_tests_stay_inside_its_templates() -> None:
+    names = {member.arcname for member in plan(ROOT, kernel_binary())}
+    assert "evals/dev/demo/cassettes/correct.json" in names
+    assert "evals/dev/demo/terminal/worse.json" in names
+    assert "evals/dev/demo/templates/notes-api-work/test/paginate.test.js" in names
+    assert forbidden_reason("evals/dev/demo/src/test/x.js") is not None
+    assert forbidden_reason("evals/dev/other/x.json") is not None
+    assert forbidden_reason("evals/dev/demo/templates/ledger/.cache/x.js") is not None

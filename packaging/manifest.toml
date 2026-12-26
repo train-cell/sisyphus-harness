@@ -26,12 +26,15 @@ preview = "not published"
 
 [contents]
 # Top-level folders and files that an archive may hold; anything else is refused.
-top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", "web", ".venv"]
+top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", "web", ".venv", "evals"]
 # The one folder of the Python libraries that ships: the libraries of the program and nothing else.
 library = ".venv/lib/python3.12/site-packages/"
 top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json"]
 # Folders that are copied whole, below the root of the checkout.
-trees = ["schemas", "defaults", "policy", "templates"]
+# The demo's own data (recordings and the worlds it plays in): its templates hold the tests that
+# the candidates run, and nowhere else may a test folder ship.
+demo_data = "evals/dev/demo"
+trees = ["schemas", "defaults", "policy", "templates", "evals/dev/demo"]
 # Python packages of the program: the ones whose name starts with this prefix (tests never do).
 python_prefix = "harness_"
 # Folders of a production dependency that are never shipped: tests, examples, docs.
@@ -45,6 +48,10 @@ forbidden_names = ["word-probe", "trust-probe", "HANDOFF.md", "MASTER-PLAN.local
 forbidden_suffixes = [".local.md", ".pyc", ".pyo", ".env", ".log", ".key", ".pem", ".p12", ".sqlite", ".db"]
 # Trees that are never shipped whole (documents and sources of other parts are added by their own chunks).
 forbidden_prefixes = ["docs/", "apps/", "evals/", "crates/", "scripts/", "reuse/", "vendor/"]
+# Below these prefixes the forbidden prefix above does not apply: the demo data only.
+allowed_prefixes = ["evals/dev/demo/"]
+# Below this prefix a folder named as a test folder is the demo world that a candidate runs.
+demo_templates = "evals/dev/demo/templates/"
 
 [homebrew]
 # Addresses are not known before publication: the owner sets them then (live gate, plan section 19.5).
