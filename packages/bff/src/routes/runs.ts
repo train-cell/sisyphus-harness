@@ -4,7 +4,16 @@ import { textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, read, runFor } from "../kernel.ts";
 import type { Talk } from "../ports.ts";
-import { limitIn, newestOf, oneOf, optional, queryText, USUAL_LISTED, wordOf } from "../query.ts";
+import {
+  newestOf,
+  oneOf,
+  optional,
+  pageOf,
+  queryText,
+  timeIn,
+  USUAL_LISTED,
+  wordOf,
+} from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { followClean } from "../stream/clean.ts";
 import { cursorIn, sseBody } from "../stream/sse.ts";
@@ -33,23 +42,47 @@ export function runRoutes(app: App, server: Server): void {
     const asked = {
       ...optional("session_id", queryText(c, "session_id")),
       ...optional("origin_id", wordOf(c, "origin_id", contractSchemas.OriginId)),
+      ...optional("outcome", wordOf(c, "outcome", contractSchemas.TerminalState)),
+      ...optional("git_branch", queryText(c, "branch")),
+      ...optional("since", timeIn(c, "since")),
+      ...optional("until", timeIn(c, "until")),
       ...(oneOf(c, "open", ["true"]) === undefined ? {} : { open: true }),
     };
-    const { shown, has_more } = await newestOf(
-      {
-        grant: session.grant,
-        project: queryText(c, "project_id"),
-        limit: limitIn(c.req.query("limit")) ?? USUAL_LISTED,
-      },
-      (run: RunList["runs"][number]) => run.created_at,
-      async (project, limit) => {
-        const { runs } = await read(session.kernel, (kernel) =>
-          kernel.call("run.list", { ...asked, limit, ...optional("project_id", project) }),
-        );
-        return runs;
-      },
-    );
-    for (const { project_id: id, run_id } of shown) {
+    const project = queryText(c, "project_id");
+    const { limit = USUAL_LISTED, cursor } = pageOf(c, USUAL_LISTED);
+    // One question of the kernel is one page with its cursor. A session that sees several projects asks each of them, and
+    // there is no cursor between those answers, so it has to name the project to go on. A project that the session may not
+    // see is never asked of the kernel: it takes the path of several projects, which lists nothing for it.
+    const whole =
+      session.grant.projects === null || (project !== undefined && allows(session.grant, project));
+    if (cursor !== undefined && !whole && project === undefined)
+      throw badRequest(
+        "name the project_id to go on from a cursor: this session sees several projects",
+      );
+    const page = whole
+      ? await read(session.kernel, (kernel) =>
+          kernel.call("run.list", {
+            ...asked,
+            limit,
+            ...optional("cursor", cursor),
+            ...optional("project_id", project),
+          }),
+        ).then((found) => ({
+          shown: found.runs,
+          has_more: found.next_cursor !== null,
+          next_cursor: found.next_cursor,
+        }))
+      : await newestOf(
+          { grant: session.grant, project, limit },
+          (run: RunList["runs"][number]) => run.created_at,
+          async (one, ask) => {
+            const { runs } = await read(session.kernel, (kernel) =>
+              kernel.call("run.list", { ...asked, limit: ask, ...optional("project_id", one) }),
+            );
+            return runs;
+          },
+        ).then(({ shown, has_more }) => ({ shown, has_more, next_cursor: null }));
+    for (const { project_id: id, run_id } of page.shown) {
       if (names.has(id)) continue;
       const { contract } = await read(session.kernel, (kernel) =>
         kernel.call("run.get", { run_id }),
@@ -57,10 +90,11 @@ export function runRoutes(app: App, server: Server): void {
       names.set(id, contract.project.display_name);
     }
     const list: RunList = {
-      runs: shown,
-      has_more,
+      runs: page.shown,
+      has_more: page.has_more,
+      next_cursor: page.next_cursor,
       projects: Object.fromEntries(
-        shown.map(({ project_id: id }) => [id, names.get(id) ?? id] as const),
+        page.shown.map(({ project_id: id }) => [id, names.get(id) ?? id] as const),
       ),
     };
     return answer(c, list);

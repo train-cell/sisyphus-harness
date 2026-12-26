@@ -113,6 +113,8 @@ export interface RunList {
   /** The names of the projects of these runs, by their IDs. */
   readonly projects: Readonly<Record<string, string>>;
   readonly has_more: boolean;
+  /** The place where the next page begins, when the page was one question of the kernel; null when none can go on from here. */
+  readonly next_cursor: string | null;
 }
 
 /** Sessions, the last changed first. */

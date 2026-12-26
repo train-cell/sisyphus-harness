@@ -263,10 +263,21 @@ export const TABLE: readonly Entry[] = [
 
   // Runs
   row("GET", "/api/v1/runs", "runs", "session", {
-    query: ["project_id", "session_id", "origin_id", "open", "limit"],
+    query: [
+      "project_id",
+      "session_id",
+      "origin_id",
+      "open",
+      "outcome",
+      "branch",
+      "since",
+      "until",
+      "cursor",
+      "limit",
+    ],
     scope: "project",
     answer:
-      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others",
+      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
     via: ["run.list"],
   }),
