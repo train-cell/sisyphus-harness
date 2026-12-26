@@ -43,6 +43,18 @@ describe("the words of the pages and of the terminal", () => {
     expect(made.length).toBeGreaterThanOrEqual(5);
   });
 
+  it("each English word of the pages has a Greek one, and the other way round, and none is empty", () => {
+    for (const pair of made) {
+      const english = textsOf(pair.en);
+      const greek = textsOf(pair.el);
+      expect(greek.map(([path]) => path.join(".")).sort()).toEqual(
+        english.map(([path]) => path.join(".")).sort(),
+      );
+      for (const [path, text] of [...english, ...greek])
+        expect(text.trim(), path.join(".")).not.toBe("");
+    }
+  });
+
   for (const language of LANGUAGES) {
     it(`no state of a change stands in the pages with another text (${language})`, () => {
       const states: Readonly<Record<string, string>> = wordsIn(language).states;
