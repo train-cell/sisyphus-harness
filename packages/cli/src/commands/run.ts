@@ -66,6 +66,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    "no-snapshots": { type: "boolean" },
     parts: { type: "string" },
     tools: { type: "string" },
     ...WAY_OPTIONS,
@@ -89,6 +90,7 @@ ${BUDGET_HELP}
   --session ID        go on with this one
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
+  --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
 ${TOOLS_HELP}
 ${WAY_HELP}`,
@@ -233,7 +235,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     needsParts(way.choice.way) ||
-    (mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree"));
+    (mode === "worktree" &&
+      before?.hasCopy !== true &&
+      (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
@@ -299,6 +303,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(undone.length === 0 ? {} : { undone }),
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
+    snapshots: given.options["no-snapshots"] !== true,
     patienceMs,
     preference,
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },

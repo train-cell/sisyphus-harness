@@ -4,7 +4,9 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
+import type { Language } from "../history/language.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
@@ -105,9 +107,11 @@ export class View {
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
+  readonly #language: Language;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, language: Language = "en") {
     this.#now = now;
+    this.#language = language;
   }
 
   /** What the run does now, in one line. Empty when nothing works. */
@@ -327,6 +331,11 @@ export class View {
           isRequired: payload.required === true,
         });
         break;
+      case "job": {
+        const line = jobLine(payload, this.#language);
+        if (line !== null) this.#say(line.tone, `· ${line.text}`);
+        break;
+      }
       case "repair":
         this.#say(
           "warn",

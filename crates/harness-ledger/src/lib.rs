@@ -26,6 +26,7 @@ pub mod flags;
 pub mod handoffs;
 pub mod hardware;
 pub mod ids;
+pub mod jobs;
 pub mod journal;
 mod ledger;
 pub mod lists;

@@ -305,6 +305,20 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxStop"))
         .answers(Answer::Shape("SandboxStopped"))
         .repeats(Repeat::CommandId),
+    row("jobs.start", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("JobStart"))
+        .answers(Answer::Shape("JobRecord"))
+        .repeats(Repeat::CommandId),
+    row("jobs.list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("JobQuery"))
+        .answers(Answer::Shape("[JobRecord]")),
+    row("jobs.read", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Shape("JobRead"))
+        .answers(Answer::Shape("JobOutput")),
+    row("jobs.stop", OWNER_SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("JobStop"))
+        .answers(Answer::Shape("JobStopped"))
+        .repeats(Repeat::CommandId),
     row(
         "trust.secret_status",
         OWNER_SYSTEM,
@@ -462,6 +476,9 @@ pub const METHODS: &[Spec] = &[
     row("run.get", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("RunRef"))
         .answers(Answer::Shape("Run")),
+    row("run.renew_token", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RunRenew"))
+        .answers(Answer::Shape("RunToken")),
     row("run.events", WORKER_READ, Run, false, Registered)
         .takes(Params::Shape("EventsRequest"))
         .answers(Answer::Shape("EventsReply")),
@@ -1164,6 +1181,7 @@ pub const SHAPES: &[Shape] = &[
             ("lease_epoch", "integer"),
             ("request", "ActionRequest"),
             ("wall_ms", "?integer"),
+            ("background", "?boolean"),
             ("life_ms", "?integer"),
             ("device_id", "?string"),
         ],
@@ -3552,6 +3570,82 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "JobStart",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("request", "ActionRequest"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
+        ],
+    },
+    Shape {
+        name: "JobRecord",
+        fields: &[
+            ("job_id", "string"),
+            ("run_id", "string"),
+            ("session_id", "string"),
+            ("project_id", "string"),
+            ("title", "string"),
+            ("state", "string"),
+            ("end", "JobEnd|null"),
+            ("log", "[LogPiece]"),
+            ("effect_id", "string"),
+            ("started_at", "string"),
+            ("ended_at", "string|null"),
+        ],
+    },
+    Shape {
+        name: "JobEnd",
+        fields: &[
+            ("end", "string"),
+            ("code", "integer|null"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "LogPiece",
+        fields: &[("sha256", "string"), ("bytes", "integer")],
+    },
+    Shape {
+        name: "JobQuery",
+        fields: &[("session_id", "?string"), ("limit", "integer")],
+    },
+    Shape {
+        name: "JobRead",
+        fields: &[
+            ("job_id", "string"),
+            ("offset", "?integer"),
+            ("limit", "integer"),
+        ],
+    },
+    Shape {
+        name: "JobOutput",
+        fields: &[
+            ("job", "JobRecord"),
+            ("offset", "integer"),
+            ("total", "integer"),
+            ("data_hex", "string"),
+        ],
+    },
+    Shape {
+        name: "JobStop",
+        fields: &[("command_id", "?string"), ("job_id", "string")],
+    },
+    Shape {
+        name: "JobStopped",
+        fields: &[("job_id", "string"), ("stopped", "boolean")],
+    },
+    Shape {
+        name: "RunRenew",
+        fields: &[("run_id", "string"), ("lease_epoch", "integer")],
+    },
+    Shape {
+        name: "RunToken",
+        fields: &[("run_token", "string"), ("expires_at", "string")],
+    },
+    Shape {
         name: "SandboxRun",
         fields: &[
             ("command_id", "string"),
@@ -3564,7 +3658,11 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "SandboxStop",
-        fields: &[("command_id", "?string"), ("run_id", "string")],
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("call_id", "?string"),
+        ],
     },
     Shape {
         name: "SandboxStopped",

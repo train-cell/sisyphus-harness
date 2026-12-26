@@ -159,7 +159,7 @@ export class RunApprover implements PersonApprover {
   }
 
   /** The question as the kernel keeps it. When a person has said yes to exactly this and nobody has used it, that is what it gives. */
-  async #create({ request, wallMs }: Question): Promise<ApprovalQuestion> {
+  async #create({ request, wallMs, background }: Question): Promise<ApprovalQuestion> {
     const { system, run, sitting, patienceMs } = this.#options;
     if (request === null) throw new Error("the kernel is asked about a command only");
     const { run_id, lease_epoch } = run;
@@ -169,6 +169,7 @@ export class RunApprover implements PersonApprover {
       lease_epoch,
       request,
       ...(wallMs === undefined ? {} : { wall_ms: wallMs }),
+      ...(background === true ? { background: true } : {}),
       life_ms,
     });
   }

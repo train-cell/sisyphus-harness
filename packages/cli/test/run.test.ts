@@ -139,7 +139,12 @@ describe("the tools of a run", () => {
     };
     const all = await given("--mode", "accept-edits");
     expect(all).toEqual(expect.arrayContaining(["bash", "edit", "read", "write"]));
-    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual(["bash", "read"]);
+    // The job tool is of the shell class: naming bash offers the jobs that bash starts, and nothing else.
+    expect(await given("--mode", "accept-edits", "--tools", "read,bash")).toEqual([
+      "bash",
+      "job",
+      "read",
+    ]);
     expect(await given("--mode", "plan", "--tools", "read,write")).toEqual(["read"]);
     const [{ run_id } = { run_id: "" }] = (await shop.at.system.call("run.list", {})).runs;
     const { contract } = (await shop.at.system.call("run.review", { run_id })).run;

@@ -37,6 +37,8 @@ export interface Action {
   readonly effects: readonly EffectIntent[];
   /** How long the command of its request may take. A yes of a person is for a command with this time and no other. */
   readonly wallMs?: number;
+  /** A command that goes on after its turn, as a job. Its yes is a yes of its own, which the kernel keeps apart. */
+  readonly background?: boolean;
   run(context: ActContext): Promise<Outcome>;
 }
 

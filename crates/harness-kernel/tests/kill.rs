@@ -76,6 +76,46 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/trust_kill.rs::an_answer_killed_after_it_was_given_is_the_answer_of_the_retry",
     ),
     (
+        "ledger.job.before_message",
+        "harness-kernel/tests/jobs_kill.rs::a_kernel_killed_at_the_end_of_a_job_tells_its_session_once",
+    ),
+    (
+        "kernel.job.after_intent",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_before_its_effect_starts_with_the_retry_and_the_same_yes",
+    ),
+    (
+        "kernel.job.after_effect",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_after_its_effect_is_known_told_once_and_never_run_again_by_itself",
+    ),
+    (
+        "kernel.job.after_dispatch",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_after_its_effect_is_known_told_once_and_never_run_again_by_itself",
+    ),
+    (
+        "kernel.job.after_row",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_after_its_effect_is_known_told_once_and_never_run_again_by_itself",
+    ),
+    (
+        "kernel.job.after_start",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_after_its_effect_is_known_told_once_and_never_run_again_by_itself",
+    ),
+    (
+        "kernel.job.after_confirm",
+        "harness-kernel/tests/jobs_kill.rs::a_job_killed_after_its_effect_is_known_told_once_and_never_run_again_by_itself",
+    ),
+    (
+        "kernel.job.after_run",
+        "harness-kernel/tests/jobs_kill.rs::a_kernel_killed_at_the_end_of_a_job_tells_its_session_once",
+    ),
+    (
+        "kernel.job.after_output",
+        "harness-kernel/tests/jobs_kill.rs::a_kernel_killed_at_the_end_of_a_job_tells_its_session_once",
+    ),
+    (
+        "kernel.job.after_end",
+        "harness-kernel/tests/jobs_kill.rs::a_kernel_killed_at_the_end_of_a_job_tells_its_session_once",
+    ),
+    (
         "kernel.sandbox.after_intent",
         "harness-kernel/tests/trust_kill.rs::a_command_killed_before_its_effect_runs_with_the_retry_and_the_same_yes",
     ),

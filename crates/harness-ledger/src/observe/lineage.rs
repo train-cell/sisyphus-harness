@@ -3,9 +3,10 @@
 //!
 //! The same rule stands in `packages/runtime/src/learning/origin.ts`, and one test holds both against the same record.
 
-use super::stored::{number, text};
+use super::stored::{json, number, text};
 use crate::error::Result;
 use rusqlite::{Connection, OptionalExtension};
+use serde_json::Value;
 use std::collections::{BTreeMap, BTreeSet};
 
 /// The work of a person, and the jobs that a person has planned.
@@ -77,14 +78,7 @@ pub(super) fn of(connection: &Connection, talks: &mut Talks, run_id: &str) -> Re
         .query_row([run_id], |row| Ok(text(row, 0)))
         .optional()?
         .flatten();
-    // The rows of runs are in the order in which the runs were submitted.
-    let is_follow_up = connection
-        .prepare_cached(
-            "SELECT s.parent_session_id IS NOT NULL OR EXISTS (
-               SELECT 1 FROM runs before WHERE before.session_id = r.session_id AND before.parent_run_id IS NULL AND before.rowid < r.rowid)
-             FROM runs r LEFT JOIN sessions s USING (session_id) WHERE r.run_id = ?1",
-        )?
-        .query_row([&task_id], |row| row.get(0))?;
+    let is_follow_up = follows_words(connection, &task_id)?;
     Ok(Line {
         task_id,
         went_on_as,
@@ -93,6 +87,42 @@ pub(super) fn of(connection: &Connection, talks: &mut Talks, run_id: &str) -> Re
         conversation_id: talk.first,
         came_from: talk.came_from.into_iter().collect(),
     })
+}
+
+/// The run of a rewind has no tool, and its one check is the person's yes to it. Its goal is a line of the program, and a person can type
+/// the same line, so the goal decides nothing. The runtime makes this contract in `packages/runtime/src/interaction/rewind-run.ts`.
+pub(super) fn is_rewind(contract: &Value) -> bool {
+    let is_yes = |check: &Value| check["kind"] == "person" && check["target"] == "rewind";
+    contract["tool_classes"]
+        .as_array()
+        .is_some_and(Vec::is_empty)
+        && contract["acceptance_checks"]
+            .as_array()
+            .is_some_and(|checks| checks.iter().any(is_yes))
+}
+
+/// Whether something was said in the conversation before this task, or before the conversation was forked. A rewind says nothing.
+fn follows_words(connection: &Connection, task_id: &str) -> Result<bool> {
+    let is_fork = connection
+        .prepare_cached(
+            "SELECT s.parent_session_id IS NOT NULL FROM runs r LEFT JOIN sessions s USING (session_id) WHERE r.run_id = ?1",
+        )?
+        .query_row([task_id], |row| row.get(0))?;
+    if is_fork {
+        return Ok(true);
+    }
+    // The rows of runs are in the order in which the runs were submitted. The first one is hardly ever a rewind.
+    let mut before = connection.prepare_cached(
+        "SELECT before.contract_json FROM runs r JOIN runs before USING (session_id)
+         WHERE r.run_id = ?1 AND before.parent_run_id IS NULL AND before.rowid < r.rowid ORDER BY before.rowid",
+    )?;
+    let mut rows = before.query([task_id])?;
+    while let Some(row) = rows.next()? {
+        if !is_rewind(&json(row, 0)) {
+            return Ok(true);
+        }
+    }
+    Ok(false)
 }
 
 impl Talks {

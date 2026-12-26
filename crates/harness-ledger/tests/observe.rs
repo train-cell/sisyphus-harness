@@ -667,6 +667,38 @@ fn a_follow_up_is_a_request_of_its_own() {
     assert_eq!(page.runs.last().unwrap().task_id, "run-d");
 }
 
+/// Nobody has asked for `Rewind of run …` with words. What is said after it is still no follow-up of it, when nothing was said before.
+#[test]
+fn a_rewind_is_no_request_and_no_words_come_from_it() {
+    let desk = Desk::new();
+    for talk in ["talk-two", "talk-three", "talk-four"] {
+        desk.session(talk, Surface::Tui);
+    }
+    // A copy of a conversation with the files of an earlier turn begins with a rewind.
+    desk.rewound("back-a", "talk-two", "run-x");
+    desk.rewound("back-b", "talk-three", "run-x");
+    desk.done("run-a", "talk-two", "Φτιάξε την αναφορά");
+    desk.done("run-b", "talk-four", "Φτιάξε την αναφορά");
+    // A person can write the same words. That is a request.
+    desk.done("run-c", TALK, "Rewind of run run-x");
+    let page = desk.unread();
+    let same: Vec<_> = page
+        .runs
+        .iter()
+        .map(|run| (run.run_id.as_str(), run.same_request_as.as_deref()))
+        .collect();
+    assert_eq!(
+        same,
+        [
+            ("back-a", None),
+            ("back-b", None),
+            ("run-a", None),
+            ("run-b", Some("run-a")),
+            ("run-c", None),
+        ]
+    );
+}
+
 #[test]
 fn the_same_steps_are_known_again_and_looking_around_is_no_step() {
     let desk = Desk::new();

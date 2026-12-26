@@ -163,7 +163,8 @@ describe("a limit ends the run with its own reason", () => {
     expect(server.player.requests).toHaveLength(1);
     expect(wishes).toHaveLength(1);
     expect(wishes[0]?.costUsdHigh).toBeCloseTo(max_cost_usd, 4);
-    expect(wishes[0]?.costUsdHigh).toBeLessThanOrEqual(max_cost_usd);
+    // The limit is computed in floats, so the high estimate may be above it by float noise only (1e-9 is far below a cent).
+    expect(wishes[0]?.costUsdHigh).toBeLessThanOrEqual(max_cost_usd + 1e-9);
   });
 
   it("of cost: also with a price that counts only what goes in", async () => {

@@ -11,11 +11,30 @@ const SHORTEST = 4;
 const MOST = 500;
 const ID = /^[A-Za-z0-9][A-Za-z0-9._:-]*$/;
 
-export async function findRun(kernel: KernelClient, typed: string): Promise<string> {
+/** A rewind is a run of its own, and the kernel does not say what a run is for. So its goal says it. */
+const REWIND = "Rewind of run ";
+export const rewindGoal = (run: Pick<RunSummary, "run_id">): string => `${REWIND}${shortId(run)}`;
+export const isRewind = ({ goal }: Pick<RunSummary, "goal">): boolean => goal.startsWith(REWIND);
+
+const HAS_ENDED: ReadonlySet<string> = new Set([
+  "succeeded",
+  "failed",
+  "cancelled",
+  "budget_exhausted",
+]);
+
+export const hasEnded = ({ state }: Pick<RunSummary, "state">): boolean => HAS_ENDED.has(state);
+
+/** `last` is the last work of the person. `wanted` says what else it can mean: a rewind is a run too, and no work. */
+export async function findRun(
+  kernel: KernelClient,
+  typed: string,
+  wanted: (run: RunSummary) => boolean = (run) => !isRewind(run),
+): Promise<string> {
   if (typed === "last") {
     // Work of the harness itself is not what a person means, however much of it came after.
-    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: 1 });
-    const [own] = runs;
+    const { runs } = await kernel.call("run.list", { origin_id: "user", limit: MOST });
+    const own = runs.find(wanted);
     if (own === undefined) throw new UsageError("there is no run yet");
     return (await taskOf(kernel, own.run_id)).run_id;
   }
