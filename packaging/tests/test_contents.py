@@ -171,3 +171,15 @@ def test_the_demo_data_ships_and_its_tests_stay_inside_its_templates() -> None:
     assert forbidden_reason("evals/dev/demo/src/test/x.js") is not None
     assert forbidden_reason("evals/dev/other/x.json") is not None
     assert forbidden_reason("evals/dev/demo/templates/ledger/.cache/x.js") is not None
+
+
+def test_the_helper_of_the_code_index_is_executable_in_the_archive(tmp_path: Path) -> None:
+    # The kernel starts the helper as a program: a file of the bin folder has the execute bit.
+    helper = tmp_path / "harness-code"
+    helper.write_bytes(b"x")
+    planned = {
+        member.arcname: member
+        for member in plan(ROOT, kernel_binary(), extra=(("bin/harness-code", helper),))
+    }
+    assert planned["bin/harness-code"].executable is True
+    assert planned["bin/harness-kernel"].executable is True

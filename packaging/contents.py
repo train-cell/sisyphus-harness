@@ -173,7 +173,8 @@ def plan(
         for member in runtime_members(root, skip):
             add(member)
     for name, source in extra:
-        add(Member(name, False, source=source))
+        # A file of the bin folder is a program that the kernel starts: it carries the execute bit.
+        add(Member(name, name.startswith("bin/"), source=source))
     return [found[name] for name in sorted(found)]
 
 

@@ -223,3 +223,28 @@ def test_the_vendored_sources_carry_their_licence_text(dist: dict[str, Path]) ->
     assert [name for name, _licence, _texts in sources] == ["pi"]
     assert "## vendored source pi (MIT)" in notices
     assert "MIT" in notices
+
+
+def test_only_package_roots_are_read_as_npm_packages(tmp_path: Path) -> None:
+    # A package.json that only marks a folder as ESM or CommonJS is not a package: it has no name.
+    from release import npm_packages
+
+    modules = tmp_path / "prod"
+    left = modules / "node_modules" / "left-pad"
+    (left / "dist" / "esm").mkdir(parents=True)
+    (left / "package.json").write_text(
+        json.dumps({"name": "left-pad", "version": "1.0.0", "license": "MIT"}), encoding="utf-8"
+    )
+    (left / "LICENSE").write_text("MIT text\n", encoding="utf-8")
+    (left / "dist" / "esm" / "package.json").write_text('{"type": "module"}', encoding="utf-8")
+    tool = modules / "node_modules" / "@scope" / "tool"
+    tool.mkdir(parents=True)
+    (tool / "package.json").write_text(
+        json.dumps({"name": "@scope/tool", "version": "2.0.0", "license": "ISC"}), encoding="utf-8"
+    )
+    (modules / "node_modules" / "long" / "umd").mkdir(parents=True)
+    (modules / "node_modules" / "long" / "umd" / "package.json").write_text(
+        '{"type": "commonjs"}', encoding="utf-8"
+    )
+    found = {(item.name, item.version, item.licence) for item in npm_packages(modules)}
+    assert found == {("left-pad", "1.0.0", "MIT"), ("@scope/tool", "2.0.0", "ISC")}

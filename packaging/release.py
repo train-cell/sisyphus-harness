@@ -258,20 +258,40 @@ def shipped(root: Path, modules: Path | None) -> list[Shipped]:
         licence = dist.metadata["License-Expression"] or dist.metadata["License"] or ""
         found.append(Shipped("python", name, version, licence or "NOASSERTION", tuple(texts)))
     if modules is not None:
-        for card in sorted((modules / "node_modules").glob("**/package.json")):
-            if "node_modules" in card.parent.relative_to(modules / "node_modules").parts[:-1]:
-                continue
-            meta = json.loads(card.read_text(encoding="utf-8"))
-            texts = [
-                (path.name, path.read_text(encoding="utf-8"))
-                for path in sorted(card.parent.iterdir())
-                if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "NOTICE"))
-            ]
-            licence = meta.get("license", "NOASSERTION")
-            found.append(
-                Shipped("npm", str(meta["name"]), str(meta["version"]), str(licence), tuple(texts))
-            )
+        found.extend(npm_packages(modules))
     return sorted(found, key=lambda item: (item.ecosystem, item.name.lower()))
+
+
+def npm_packages(modules: Path) -> list[Shipped]:
+    """The packages of a production folder. A package is a folder directly under node_modules, or
+    directly under a scope folder; a package.json inside a package only marks a folder as ESM or
+    CommonJS, and it has no name, so it is not one."""
+    base = modules / "node_modules"
+    found: list[Shipped] = []
+    for card in sorted(base.glob("**/package.json")):
+        parts = card.parent.relative_to(base).parts
+        is_root = len(parts) == 1 or (len(parts) == 2 and parts[0].startswith("@"))
+        if not is_root:
+            continue
+        meta = json.loads(card.read_text(encoding="utf-8"))
+        if "name" not in meta:
+            continue
+        texts = [
+            (path.name, path.read_text(encoding="utf-8"))
+            for path in sorted(card.parent.iterdir())
+            if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "NOTICE"))
+        ]
+        licence = meta.get("license", "NOASSERTION")
+        found.append(
+            Shipped(
+                "npm",
+                str(meta["name"]),
+                str(meta.get("version", "")),
+                str(licence),
+                tuple(texts),
+            )
+        )
+    return found
 
 
 def shipped_keys(root: Path, modules: Path | None) -> set[tuple[str, str, str]]:
