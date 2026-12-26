@@ -11,7 +11,8 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   languages; a test kit with played models and an offline demo; the Arena, its tasks, graders and statistics.
 - **Core:** the kernel with ledger, store, rules, sandbox, secrets, approvals and budgets; the loop of a run;
   tools, code mode and MCP; edits by anchors and the graph of the code; hooks; a context with a stable
-  beginning; the command line, the terminal interface and a benchmark of the computer.
+  beginning; the command line, the terminal interface and a benchmark of the computer; words to a run that works,
+  long commands in the background, and going back or on from any message together with its files.
 - **Speed and cost:** profiles and a benchmark of models, a router, several agents at one task, review by a second
   model, compaction in the background, work by outside programs, the page of one run, five experiments.
 - **Memory and learning:** notes, search in Greek and English, old conversations, lessons from corrections,
