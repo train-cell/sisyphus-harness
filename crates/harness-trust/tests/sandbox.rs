@@ -1374,6 +1374,22 @@ fn a_run_whose_place_lies_in_an_app_changes_nothing_that_decides_over_its_build(
         (window, false, "rm build.rs"),
         (window, false, "echo a > src/b.rs && mv src/b.rs build.rs"),
         (window, false, "mkdir more && echo evil > more/build.rs"),
+        // The name is free until the folder has its place, and in the temporary folder of a run every name is free.
+        (
+            window,
+            false,
+            "mkdir b && echo evil > b/harness-kernel.rs && mv b src/bin",
+        ),
+        (
+            window,
+            false,
+            "mkdir b && echo evil > b/harness-kernel.rs && ln -s ../b src/bin",
+        ),
+        (
+            window,
+            false,
+            "mkdir $TMPDIR/b && echo evil > $TMPDIR/b/build.rs && mv $TMPDIR/b more",
+        ),
         (window, true, "echo a > src/main.rs && mkdir tests"),
         (page, false, "mkdir more && echo evil > more/Cargo.toml"),
         (page, true, "mkdir new && echo a > new/a.ts && mv new old"),
@@ -1415,9 +1431,13 @@ fn a_run_whose_place_lies_in_an_app_changes_nothing_that_decides_over_its_build(
                 Err(error) => panic!("{case}: {error:?}"),
             };
             assert_eq!(is_done, may, "{case}: {ended:?}");
-            for name in ["apps/new", "apps/shell/new"] {
-                let came = place.project.join(name).join("build.rs");
-                assert!(!came.exists(), "{case}");
+            for name in [
+                "apps/new/build.rs",
+                "apps/shell/new/build.rs",
+                "apps/shell/window/more/build.rs",
+                "apps/shell/window/src/bin/harness-kernel.rs",
+            ] {
+                assert!(!place.project.join(name).exists(), "{case}");
             }
             for name in ["Cargo.toml", "build.rs"] {
                 let kept = place.project.join(window).join(name);

@@ -154,13 +154,25 @@ fn matches(name: &str, rule: &str) -> bool {
     })
 }
 
-/// The patterns that keep Ring 0 safe while a program may write in a real folder. A folder outside every checkout has none. The
-/// answer is nothing for a folder that is part of Ring 0 or that the list names on the way to a part, without being the top of the checkout.
-pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
+/// The patterns that keep Ring 0 safe while a program may write in a real folder.
+#[derive(Debug, Default)]
+pub(crate) struct Ring0Patterns {
+    /// The list as it stands. The folder can be the top of a checkout, or hold one.
+    pub list: Vec<String>,
+    /// For a folder in a checkout: what the list names below it, from there on.
+    pub below: Vec<String>,
+}
+
+/// A folder outside every checkout has no patterns. The answer is nothing for a folder that is part of Ring 0 or that the list names on the way
+/// to a part, without being the top of the checkout.
+pub(crate) fn ring0_patterns(folder: &Path) -> Option<Ring0Patterns> {
     let Some(top) = folder.ancestors().find(|place| is_checkout(place)) else {
-        return Some(Vec::new());
+        return Some(Ring0Patterns::default());
     };
-    let mut found = Ring0List::built_in().patterns.clone();
+    let mut found = Ring0Patterns {
+        list: Ring0List::built_in().patterns.clone(),
+        below: Vec::new(),
+    };
     if top == folder {
         return Some(found);
     }
@@ -170,7 +182,7 @@ pub(crate) fn ring0_patterns(folder: &Path) -> Option<Vec<String>> {
     for checkout in folder.ancestors().filter(|place| is_checkout(place)) {
         let relative = folder.strip_prefix(checkout).ok()?.to_str()?;
         for list in lists_of(checkout) {
-            found.extend(list.below(relative)?);
+            found.below.extend(list.below(relative)?);
         }
     }
     Some(found)
