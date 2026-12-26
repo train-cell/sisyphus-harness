@@ -282,20 +282,14 @@ export function surfaceRoutes(app: App, server: Server): void {
     );
   });
 
-  // A plugin that is pinned, or that a run works with now, is neither put away nor brought back: the terminal says so before it asks
-  // (`plugins archive`, `plugins restore`). Restore refuses only these two, because an archived plugin is what restore is for. The
-  // check runs inside the command, so a known command gets its first answer.
-  const KEPT_BACK: readonly string[] = ["ERR_PINNED", "ERR_IN_USE"];
-  const keptAs = async (
-    artifact_id: string,
-    language: string,
-    codes?: readonly string[],
-  ): Promise<void> => {
+  // A plugin that is pinned, or that a run works with now, is not put away: the terminal says so before it asks (`plugins archive`). The
+  // check runs inside the command, so a known command gets its first answer. Restore has no check of its own: the kernel and the engine
+  // decide what an archived plugin may do, as the terminal's `plugins restore` does.
+  const keptAs = async (artifact_id: string, language: string): Promise<void> => {
     const view = await of(server, "organsView")(language === "el" ? "el" : "en");
     if (view.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", view.reason);
     const why = view.organs.find(({ organ_id }) => organ_id === artifact_id)?.why_stays;
-    if (why && (codes === undefined || codes.includes(why.code)))
-      throw new ApiError(409, why.code, why.text);
+    if (why) throw new ApiError(409, why.code, why.text);
   };
 
   route(app, server, "POST", "/api/v1/organs/:id/archive", async (c, session, input) => {
@@ -319,7 +313,6 @@ export function surfaceRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/organs/:id/restore", async (c, session, input) => {
     const artifact_id = idOf(idIn(c));
-    const language = c.req.query("language") ?? "en";
     return answer(
       c,
       await changeOnce(
@@ -329,9 +322,6 @@ export function surfaceRoutes(app: App, server: Server): void {
         "store.restore_organ",
         { artifact_id },
         "organ-restore",
-        true,
-        undefined,
-        () => keptAs(artifact_id, language, KEPT_BACK),
       ),
     );
   });

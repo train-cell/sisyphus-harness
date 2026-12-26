@@ -146,7 +146,7 @@ describe("an archive of a plugin", () => {
 });
 
 describe("a restore of a plugin", () => {
-  it("refuses a plugin that is pinned, or that a run works with, and says why", async () => {
+  it("does not refuse a plugin that is pinned or at work: the kernel decides, as the terminal's restore does", async () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
@@ -154,12 +154,13 @@ describe("a restore of a plugin", () => {
       },
     });
     const browser = await Browser.signIn(server, ALL);
+    // The kernel does not have these organs here, so it says they are not found: the page did not stop the restore.
     const kept = await browser.post("/organs/organ-pinned/restore", { command_id: "organ-back-1" });
-    expect([kept.status, codeOf(kept)]).toEqual([409, "ERR_PINNED"]);
+    expect([kept.status, codeOf(kept)]).toEqual([404, "ERR_NOT_FOUND"]);
     const busy = await browser.post("/organs/organ-working/restore", {
       command_id: "organ-back-2",
     });
-    expect([busy.status, codeOf(busy)]).toEqual([409, "ERR_IN_USE"]);
+    expect([busy.status, codeOf(busy)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
   it("does not refuse an archived plugin, which is what restore is for: the kernel decides", async () => {
