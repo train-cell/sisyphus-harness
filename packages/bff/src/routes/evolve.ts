@@ -16,6 +16,7 @@ import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts"
 import { allows, type Session } from "../sessions.ts";
 import { type Asked, waitingChanges, yesTo } from "../waiting.ts";
 import {
+  type AbilityView,
   type BudgetRow,
   type BudgetView,
   type CandidateView,
@@ -318,6 +319,57 @@ export function evolveRoutes(app: App, server: Server): void {
       ),
     ),
   );
+
+  // What this computer may carry and the measured level of one model (plan Appendix J3). A model is named by its three words together.
+  route(app, server, "GET", "/api/v1/ability", async (c, session) => {
+    const provider_id = queryText(c, "provider_id");
+    const model_id = queryText(c, "model_id");
+    const version = queryText(c, "version");
+    const quantization = queryText(c, "quantization");
+    const named = [provider_id, model_id, version].filter((one) => one !== undefined).length;
+    if (named !== 0 && named !== 3)
+      throw badRequest("a model is named by provider_id, model_id and version together");
+    const hardware = await read(session.kernel, (kernel) => kernel.call("ability.hardware", {}));
+    const model =
+      provider_id === undefined || model_id === undefined || version === undefined
+        ? null
+        : await read(session.kernel, (kernel) =>
+            kernel.call("ability.level", {
+              provider_id,
+              model_id,
+              version,
+              ...optional("quantization", quantization),
+            }),
+          );
+    const view: AbilityView = { hardware, model };
+    return answer(c, view);
+  });
+
+  route(app, server, "GET", "/api/v1/brake", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("ability.brake", {}))),
+  );
+
+  // The owner lets one model go on, or everybody. The page shows what will change and asks first; the server releases what it names.
+  route(app, server, "POST", "/api/v1/brake/release", async (c, session, input) => {
+    const named = ["provider_id", "model_id"].filter((name) => input.fields[name] !== undefined);
+    if (named.length === 1)
+      throw badRequest(
+        "a model is released with provider_id and model_id together, or all at once without them",
+      );
+    const params =
+      named.length === 0
+        ? {}
+        : {
+            model: {
+              provider_id: textIn(input.fields, "provider_id", LONGEST_NAME),
+              model_id: textIn(input.fields, "model_id", LONGEST_NAME),
+            },
+          };
+    return answer(
+      c,
+      await changeOnce(server, session, input, "ability.release_brake", params, "release_brake"),
+    );
+  });
 
   route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
     const since_utc = timeIn(c, "since");

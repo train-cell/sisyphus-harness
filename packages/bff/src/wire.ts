@@ -376,6 +376,12 @@ export interface CandidateView {
   readonly standing: ChangeStatus;
 }
 
+/** What this computer may carry, and the measured level of one model when the page names it (`GET /api/v1/ability`). */
+export interface AbilityView {
+  readonly hardware: MethodResults["ability.hardware"];
+  readonly model: MethodResults["ability.level"] | null;
+}
+
 export const isDamaged = (one: AnyChange): one is UnreadableProposal => "problem" in one;
 
 /** A correction that the person has taught. They read its lines and decide, and no gate looks at it. The kernel has the same rule. */

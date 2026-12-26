@@ -1007,6 +1007,30 @@ export const TABLE: readonly Entry[] = [
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
   }),
+  row("GET", "/api/v1/ability", "evolution", "session", {
+    query: ["provider_id", "model_id", "version", "quantization"],
+    scope: "person",
+    inPlan: false,
+    answer:
+      "AbilityView: { hardware: HardwareAnswer, model: ModelLevel | null }. The model is answered when the page names it with provider_id, model_id and version together; a model whose level was never measured is level 0, not an error",
+    via: ["ability.hardware", "ability.level"],
+  }),
+  row("GET", "/api/v1/brake", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "{ everybody: BrakeRow, models: BrakeOfModel[] }: the changes that failed one after the other, and the brake of each model",
+    via: ["ability.brake"],
+  }),
+  row("POST", "/api/v1/brake/release", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "provider_id", "model_id"],
+    command: true,
+    answer:
+      "The kernel's answer to ability.release_brake. With provider_id and model_id together the brake of that model is released; without them, the brake of everybody. The page shows what will change and asks first",
+    via: ["ability.release_brake"],
+  }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,
     scope: "person",

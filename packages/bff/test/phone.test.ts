@@ -246,3 +246,22 @@ it("a session for some projects reads what the server can do, like every other o
   const said = await few.get("/capabilities");
   expect(said.status).toBe(200);
 });
+
+describe("the brake is released at this computer only", () => {
+  it("a paired phone is refused the release of one model and of everybody, and the kernel keeps its brake", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const one = await phone.ask("POST", "/brake/release", {
+      command_id: command_id(),
+      provider_id: "lab-provider",
+      model_id: "lab-model",
+    });
+    // The home listener serves the mobile routes only (web.ts), so a phone does not reach this route at all.
+    expect([one.status, codeOf(one)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const all = await phone.ask("POST", "/brake/release", { command_id: command_id() });
+    expect([all.status, codeOf(all)]).toEqual([404, "ERR_NOT_FOUND"]);
+    const brake = await owner.read<{ models: unknown[] }>("/brake");
+    expect(brake.models).toEqual([]);
+  });
+});
