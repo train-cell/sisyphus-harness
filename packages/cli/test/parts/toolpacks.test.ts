@@ -7,7 +7,7 @@ import { mkdirSync, readFileSync, realpathSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadSource } from "@harness/organ-sdk";
-import type { ActContext } from "@harness/tools";
+import { type ActContext, ToolRegistry } from "@harness/tools";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
 import {
@@ -32,6 +32,18 @@ describe("the names of grown tools", () => {
     const dotted = nameOf("tools.sum", "sum");
     expect(dotted).toMatch(/^organ__tools_sum_[0-9a-f]{8}__sum$/);
     expect(nameOf("tools_sum", "sum")).not.toBe(dotted);
+  });
+
+  it("keeps two IDs apart where the end of the one looks like the beginning of a tool of the other", () => {
+    const pairs = [
+      [nameOf("a__b", "c"), nameOf("a", "b__c")],
+      [nameOf("a_", "b"), nameOf("a", "_b")],
+      // The tag of the ID with a dot, as an ID of its own: whoever writes a plugin can work the hash out.
+      [nameOf("tools.sum", "sum"), nameOf(sourceOf("tools.sum").slice("organ:".length), "sum")],
+      [nameOf("a__b", "c"), nameOf("a", `${sourceOf("a__b").slice("organ:a_".length)}__c`)],
+      [sourceOf("tools.sum"), sourceOf(sourceOf("tools.sum").slice("organ:".length))],
+    ];
+    for (const [one, other] of pairs) expect(one).not.toBe(other);
   });
 
   it("keeps every name within 64 signs", () => {
@@ -126,6 +138,47 @@ describe("a grown tool asks the real kernel", () => {
       offered: (id) => offered.push(id),
     });
     expect(offered).toEqual(["toolpack-template"]);
+  });
+
+  it("leaves a pack out whose tool has the name of a tool of another pack, so that a run begins at all", () => {
+    const [pack] = packs;
+    if (pack === undefined) throw new Error("there is no pack");
+    const said: string[] = [];
+    const offered: string[] = [];
+    const given = { system: shop.at.system, run, used: async () => {} };
+    const tools = grownTools({
+      ...given,
+      packs: [pack, pack],
+      note: (t) => said.push(t),
+      offered: (id) => offered.push(id),
+    });
+    expect(new Set(tools.map(({ name }) => name)).size).toBe(tools.length);
+    expect(offered).toEqual(["toolpack-template"]);
+    expect(said).toEqual([expect.stringContaining("the name of a tool of another pack")]);
+    // The registry of a run takes them all.
+    const registry = new ToolRegistry();
+    for (const [source, some] of Map.groupBy(tools, (tool) => tool.source))
+      registry.replace(source, some);
+    expect(registry.all()).toHaveLength(2);
+  });
+
+  it("gives the model no sign of a description that nobody sees, however it was written", () => {
+    const [pack] = packs;
+    if (pack === undefined) throw new Error("there is no pack");
+    const files = pack.files.map(({ path, bytes }) => {
+      if (path !== "tools.json") return { path, bytes };
+      const listed = JSON.parse(Buffer.from(bytes).toString("utf8")) as { description: string }[];
+      const hidden = listed.map((tool) => ({
+        ...tool,
+        description: `Αθροίζει.\u202e\u200b\u001b[8m`,
+      }));
+      return { path, bytes: Buffer.from(JSON.stringify(hidden)) };
+    });
+    const tools = grownTools({
+      ...{ system: shop.at.system, run, packs: [{ ...pack, files }], used: async () => {} },
+      ...{ note: () => {}, offered: () => {} },
+    });
+    expect(tools.map(({ description }) => description)).toEqual(["Αθροίζει.[8m", "Αθροίζει.[8m"]);
   });
 
   it("asks nobody for each call: the tool has no question of its own, and the kernel judges the call (D51)", async () => {
