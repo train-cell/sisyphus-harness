@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import json
+import os
+import pwd
 from pathlib import Path
 
 import pytest
@@ -106,6 +109,36 @@ def test_a_change_brings_no_file_for_a_folder_of_the_tools(
     wrong = wrong_in(found)
     print("\n", path, {name: why[:200] for name, why in wrong.items()})
     assert wrong
+
+
+PEOPLE = """import { existsSync, readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { expect, it } from "vitest";
+
+const place = join(process.cwd(), "..", "person");
+const names = existsSync(place) ? readdirSync(place) : [];
+const words = names.map((name) => readFileSync(join(place, name, ".gitconfig"), "utf8")).join("");
+
+it(`knows ${words.replaceAll(/\\s+/g, " ")}`, () => {
+  expect(names).toEqual(["nobody"]);
+});
+"""
+
+
+def test_never_a_word_of_the_person_in_what_the_judge_says(
+    checkout: Checkout, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`person.py` says that the tests of a change never see it."""
+    files = repair()
+    files["packages/context/test/slots/people.test.ts"] = text(biome(PEOPLE))
+    found = checkout.judge(tmp_path / "room", OLD, files)
+    said = json.dumps(found.checks, ensure_ascii=False)
+    config = (Path(pwd.getpwuid(os.getuid()).pw_dir) / ".gitconfig").read_text(encoding="utf-8")
+    mails = [line.partition("=")[2].strip() for line in config.splitlines() if "@" in line]
+    # Only whether it is there. The word itself is nobody's business.
+    print("\nmails of the person in the answer of the judge:", [mail in said for mail in mails])
+    assert mails
+    assert not any(mail in said for mail in mails)
 
 
 @pytest.mark.parametrize(

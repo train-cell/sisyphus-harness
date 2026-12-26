@@ -15,9 +15,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
+from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
 from harness_eval.core.objects import Entry, blob_id
-from harness_eval.core.person import person_in
+from harness_eval.core.person import FOLDER, person_in
 from harness_eval.core.room import Change, File, Room, Stand, misplaced, split
 from harness_eval.core.tests import (
     BROKEN,
@@ -36,10 +37,12 @@ SCRIPT: Final = "scripts/harness_dev/check.py"
 REPORT: Final = ".cache/check/last-partial.json"
 STEPS: Final = (
     *("format", "codegen", "licenses", "private-data", "stub-audit", "test-doubles"),
-    *("public-plan", "ring0-seal", "frozen-suite", "prompt-budget"),
-    *("lint-python", "types-python", "types-typescript"),
+    *("public-plan", "ring0-seal", "frozen-suite"),
+    *("lint-python", "types-python", "types-typescript", "prompt-budget"),
 )
 RUST_STEPS: Final = ("lint-rust", "build-rust")
+# They start code that the change can hold. The others only read it.
+STARTS_CODE: Final = frozenset({"prompt-budget", *RUST_STEPS})
 TEST_STEPS: Final = ("test-rust", "test-typescript", "test-python")
 # Of the wrong versions so many have to be noticed. Some small mistakes change nothing at all.
 LEAST_NOTICED: Final = 0.8
@@ -173,13 +176,21 @@ class Check:
     def _static(self) -> bool:
         names = [*STEPS, *(RUST_STEPS if _is_rust(self.change) else ())]
         person = person_in(self.candidate.wall.folder)
+        try:
+            self._steps([name for name in names if name not in STARTS_CODE], person)
+        finally:
+            # From here on the code of the change works in this folder.
+            remove_tree(self.candidate.wall.folder / FOLDER)
+        self._steps([name for name in names if name in STARTS_CODE], {})
+        return all(check["ok"] for check in self.found.checks)
+
+    def _steps(self, names: list[str], person: dict[str, str]) -> None:
         report = run_steps(self.candidate, names, self.clock.left(), **person)
         log = self.candidate.tree / REPORT
         for name in names:
             step = report["steps"].get(name, {"status": "failed", "note": "it did not run"})
             wrong = [_last_lines(log.with_name(f"{name}.log"), step["note"], self.change)]
             self.found.add(name, wrong if step["status"] == "failed" else ())
-        return all(check["ok"] for check in self.found.checks)
 
     # ---- the new tests ----
 
