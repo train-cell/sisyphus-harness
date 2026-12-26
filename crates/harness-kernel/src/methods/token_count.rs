@@ -14,6 +14,7 @@ use crate::growth::{Answer, CALIBRATED, Call, Growth};
 use crate::provider::says_too_long;
 use crate::rules;
 use crate::session::HOME_PROJECT;
+use harness_ledger::budget::{Sending, is_unsent};
 use harness_ledger::token_pairs::{self, ModelOf};
 use harness_ledger::{flags, runs};
 use harness_protocol::error::{Code, ContractError};
@@ -185,6 +186,18 @@ struct WeighAsk {
 pub fn weigh_request(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let lease = lease(context)?;
     let ask: WeighAsk = decode(params)?;
+    // The budget says that there is a request. For a name that nobody has reserved the weight would wait for ever, and it would take the
+    // place of a real one.
+    let sending = Sending {
+        entry_id: &ask.entry_id,
+        run_id: &lease.run_id,
+        lease_epoch: lease.lease_epoch,
+        provider_id: &ask.provider,
+        model_id: Some(&ask.model_id),
+    };
+    if !is_unsent(&context.app.ledger, &sending)? {
+        return Ok(json!({ "is_weighed": false }));
+    }
     let call = Call {
         run_id: &lease.run_id,
         entry_id: &ask.entry_id,
