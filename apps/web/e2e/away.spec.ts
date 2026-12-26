@@ -3,7 +3,9 @@
  * program that keeps a computer awake unless it is told one, so nothing here keeps the computer of whoever runs the tests awake, and the page
  * has to say so.
  */
+import type { SiteDaemon } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
+import { submit } from "../../../packages/runtime/test/support/kernel-run.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
@@ -101,6 +103,68 @@ test.describe("away mode", () => {
     await page.setViewportSize({ width: 320, height: 700 });
     await fitsIn(page);
     await picture(page, "away-on-greek-narrow", true);
+  });
+
+  test("says of the lasting program what `daemon status` says: whether it runs, which job was last and which is next, the night, and what waits", async ({
+    page,
+    context,
+  }) => {
+    const { shop } = stage;
+    const { system } = shop.at;
+    const add = ["cron", "add", "κάθε μέρα στις 8", "--does", "Πάρε τα χάπια", "--name", "Χάπια"];
+    const saved = await shop.cli([...add, "--tz", "Europe/Athens", "--yes", "--json"]);
+    const { job_id } = saved.json() as { job_id: string };
+    await shop.scene([]);
+    const project = { project_id: "demo", root: shop.root, display_name: "Έργο" };
+    const wish = { project, mode: "ask", tool_classes: ["shell"] } as const;
+    const { grant } = await submit(system, "run-asks", { ...wish, tool_classes: ["shell"] });
+    await system.call("trust.approval_create", {
+      ...{ run_id: "run-asks", lease_epoch: grant.run.lease_epoch },
+      request: {
+        ...{ permission: "process_exec", tool_class: "shell" },
+        command: { shell: "rm -r build" },
+      },
+    });
+
+    await prefers(context, { language: "en" });
+    await open(page);
+    const program = page.getByRole("region", { name: "What works without you" });
+    await expect(program.getByText("Does not run: no job begins by itself")).toBeVisible();
+    await expect(program.getByText(/ daemon start$/)).toBeVisible();
+    await expect(program.getByText("None has run yet")).toBeVisible();
+    await expect(program.getByText("1 question of a run")).toBeVisible();
+    await isAccessible(page);
+
+    try {
+      expect((await shop.cli(["daemon", "start"])).exit).toBe(0);
+      expect((await shop.cli(["cron", "run", job_id])).exit).toBe(0);
+      await expect
+        .poll(async () => (await system.call("cron.history", { job_id, limit: 1 }))[0]?.status)
+        .toBe("succeeded");
+      await prefers(context, { language: "el", theme: "light" });
+      await page.reload();
+      const greek = page.getByRole("region", { name: "Τι δουλεύει χωρίς εσένα" });
+      await expect(greek.getByText(/^Τρέχει από /)).toBeVisible();
+      await expect(
+        greek.getByText(/^Χάπια: ολοκληρώθηκε, \d{4}-\d{2}-\d{2} \d{2}:\d{2}$/),
+      ).toBeVisible();
+      await expect(greek.getByText(/^Χάπια, \d{4}-\d{2}-\d{2} 08:00/)).toBeVisible();
+      await expect(greek.getByText("1 ερώτηση από εκτελέσεις")).toBeVisible();
+      await expect(greek.getByText("Νυχτερινή δουλειά")).toBeVisible();
+      await isAccessible(page);
+      await page.setViewportSize({ width: 320, height: 700 });
+      await fitsIn(page);
+      await picture(page, "away-program-greek-narrow", true);
+      // The terminal and the page have one answer.
+      const said = (await shop.cli(["daemon", "status", "--json"])).json() as SiteDaemon;
+      expect(said).toMatchObject({
+        running: true,
+        scheduler: { last: { job_id, run_path: null }, next: { job_id } },
+        waiting: { count: 1 },
+      });
+    } finally {
+      await shop.cli(["daemon", "stop"]);
+    }
   });
 
   test("a refusal of the kernel is said, and nothing is shown as done", async ({

@@ -656,9 +656,9 @@ export const useSettingsWords = wordsOf(
       about:
         "A job is work with a time: it says something, or it works on a task, at the moments that you give it. Here you see each job, pause it or ask for one run. A new one is saved only after you have seen its next moments and said yes.",
       noScheduler: {
-        title: "Nothing starts by itself yet",
+        title: "Nothing starts by itself now",
         about:
-          "This version has no program that starts the jobs at their times. What you save here is kept, and it waits until such a program is there.",
+          "The lasting program does not run, and it is what starts the jobs at their times. What you save here is kept. Start it in the terminal:",
       },
       runsLine:
         "Background runs are a different thing: each run has its own page, and the last run of a job links to it.",
@@ -1690,9 +1690,9 @@ export const useSettingsWords = wordsOf(
       about:
         "Μια δουλειά έχει ώρα: λέει κάτι ή δουλεύει πάνω σε κάτι, όποτε της πεις. Εδώ βλέπεις κάθε δουλειά, τη σταματάς για λίγο ή ζητάς μία εκτέλεση. Μια νέα δουλειά αποθηκεύεται μόνο αφού δεις τις επόμενες φορές της και πεις ναι.",
       noScheduler: {
-        title: "Τίποτα δεν ξεκινά ακόμη μόνο του",
+        title: "Τίποτα δεν ξεκινά μόνο του τώρα",
         about:
-          "Αυτή η έκδοση δεν έχει πρόγραμμα που να ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν, και περιμένουν ώσπου να υπάρξει.",
+          "Το συνεχές πρόγραμμα δεν τρέχει, και αυτό ξεκινά τις δουλειές στην ώρα τους. Όσα αποθηκεύεις εδώ μένουν. Ξεκίνα το στο τερματικό:",
       },
       runsLine:
         "Οι εκτελέσεις στο παρασκήνιο είναι κάτι άλλο: κάθε εκτέλεση έχει τη δική της σελίδα, και από εδώ ανοίγεις την τελευταία κάθε δουλειάς.",

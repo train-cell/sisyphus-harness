@@ -15,6 +15,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, State } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { Program } from "./program.tsx";
 import { useAwayWords } from "./words.ts";
 
 type Away = MethodResults["kernel.away_mode_status"];
@@ -64,6 +65,9 @@ export default function AwayPage(_: PageProps) {
           </>
         )}
       </Loaded>
+      <Part title={words.program}>
+        <Program />
+      </Part>
     </Page>
   );
 }
