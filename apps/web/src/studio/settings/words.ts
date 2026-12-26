@@ -132,6 +132,59 @@ export const useSettingsWords = wordsOf(
       fine: "No failed step",
       failedToRead: "The traces could not be read. Try again in a moment.",
     },
+    privacy: {
+      title: "Privacy",
+      about:
+        "What may send something out of this computer, as the server says it. A fresh profile sends nothing on its own. The switches are changed on the overview page; this page only shows them.",
+      allowed: "Allowed",
+      notAllowed: "Not allowed",
+      switches: {
+        title: "Switches",
+        about: "The three switches that decide whether the harness may reach out on its own.",
+        evolution: "Evolution",
+        growth: "Growth",
+        promote: "Automatic promotion",
+        change: "Change them on the overview",
+      },
+      providers: {
+        title: "Model providers",
+        about:
+          "The address that each model is asked at. The key is named here, and its value is never shown.",
+        none: "No model provider is set up yet.",
+        address: "Address",
+        dialect: "Dialect",
+        key: "Key",
+        noKey: "No key is needed",
+        keySet: (name: string) => `Set, in ${name}`,
+        keyNotSet: (name: string) => `Not set yet: ${name}`,
+      },
+      tools: {
+        title: "Tool servers",
+        about:
+          "A program that runs on this computer, or a web address that the harness sends requests to.",
+        none: "No tool server is set up.",
+        kind: "What it is",
+        kinds: {
+          stdio: "A program on this computer",
+          http: "A web address",
+        } as Readonly<Record<string, string>>,
+        runs: "Runs or reaches",
+      },
+      missing: {
+        title: "Not on the server yet",
+        about:
+          "Other ways that something may leave this computer. The page does not show them until the server does.",
+        notOnServer: "These are not on the server yet, so this page cannot show them:",
+        items: [
+          "Analytics",
+          "External diagnostics",
+          "A cloud model used when the local one cannot answer",
+          "Messaging",
+          "Uploads",
+          "Remote control",
+        ],
+      },
+    },
     files: {
       title: "Files",
       about:
@@ -513,6 +566,60 @@ export const useSettingsWords = wordsOf(
       failed: (n: string) => `${n} απέτυχαν`,
       fine: "Κανένα βήμα δεν απέτυχε",
       failedToRead: "Τα ίχνη δεν διαβάστηκαν. Δοκίμασε ξανά σε λίγο.",
+    },
+    privacy: {
+      title: "Απόρρητο",
+      about:
+        "Τι μπορεί να στείλει κάτι έξω από αυτόν τον υπολογιστή, όπως το λέει ο διακομιστής. Ένα νέο προφίλ δεν στέλνει τίποτα από μόνο του. Οι διακόπτες αλλάζουν στη σελίδα της επισκόπησης· εδώ μόνο φαίνονται.",
+      allowed: "Επιτρέπεται",
+      notAllowed: "Δεν επιτρέπεται",
+      switches: {
+        title: "Διακόπτες",
+        about: "Οι τρεις διακόπτες που αποφασίζουν αν το harness μπορεί να επικοινωνεί μόνο του.",
+        evolution: "Εξέλιξη",
+        growth: "Ανάπτυξη",
+        promote: "Αυτόματη προαγωγή",
+        change: "Άλλαξέ τους στην επισκόπηση",
+      },
+      providers: {
+        title: "Πάροχοι μοντέλων",
+        about:
+          "Η διεύθυνση στην οποία ρωτιέται κάθε μοντέλο. Το κλειδί αναφέρεται εδώ, και η τιμή του δεν εμφανίζεται ποτέ.",
+        none: "Δεν έχει ρυθμιστεί ακόμη πάροχος μοντέλου.",
+        address: "Διεύθυνση",
+        dialect: "Διάλεκτος",
+        key: "Κλειδί",
+        noKey: "Δεν χρειάζεται κλειδί",
+        keySet: (name: string) => `Ορισμένο, στο ${name}`,
+        keyNotSet: (name: string) => `Δεν έχει οριστεί ακόμη: ${name}`,
+      },
+      tools: {
+        title: "Διακομιστές εργαλείων",
+        about:
+          "Ένα πρόγραμμα που τρέχει σε αυτόν τον υπολογιστή, ή μια διεύθυνση στο διαδίκτυο στην οποία το harness στέλνει αιτήματα.",
+        none: "Δεν έχει ρυθμιστεί διακομιστής εργαλείων.",
+        kind: "Τι είναι",
+        kinds: {
+          stdio: "Πρόγραμμα σε αυτόν τον υπολογιστή",
+          http: "Διεύθυνση στο διαδίκτυο",
+        } as Readonly<Record<string, string>>,
+        runs: "Τρέχει ή φτάνει",
+      },
+      missing: {
+        title: "Δεν είναι ακόμη στον διακομιστή",
+        about:
+          "Άλλοι τρόποι να φύγει κάτι από αυτόν τον υπολογιστή. Η σελίδα δεν τους δείχνει μέχρι να τους δείξει ο διακομιστής.",
+        notOnServer:
+          "Αυτά δεν είναι ακόμη στον διακομιστή, γι' αυτό η σελίδα δεν μπορεί να τα δείξει:",
+        items: [
+          "Αναλυτικά στοιχεία",
+          "Εξωτερικοί έλεγχοι διάγνωσης",
+          "Μοντέλο στο σύννεφο όταν το τοπικό δεν μπορεί να απαντήσει",
+          "Μηνύματα",
+          "Ανεβάσματα αρχείων",
+          "Απομακρυσμένος έλεγχος",
+        ],
+      },
     },
     files: {
       title: "Αρχεία",

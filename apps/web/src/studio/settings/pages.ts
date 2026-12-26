@@ -44,6 +44,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./skills.tsx"),
   },
   {
+    path: "/settings/privacy",
+    area: "settings",
+    title: { en: "Privacy", el: "Απόρρητο" },
+    sign: "settings",
+    load: () => import("./privacy.tsx"),
+  },
+  {
     path: "/settings/models",
     area: "settings",
     title: { en: "Models and keys", el: "Μοντέλα και κλειδιά" },
