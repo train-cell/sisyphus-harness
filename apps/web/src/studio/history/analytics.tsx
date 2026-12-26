@@ -125,7 +125,7 @@ function Costs({ view }: { view: CostsView }) {
           </li>
         ))}
       </ul>
-      <div className="overflow-x-auto">
+      <div className="overflow-x-auto" role="region" tabIndex={0} aria-label={words.chart}>
         <table className="w-full min-w-[40rem] text-sm">
           <thead>
             <tr className="text-left text-secondary">

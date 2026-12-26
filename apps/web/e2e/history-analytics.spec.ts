@@ -90,3 +90,39 @@ test("a read that fails says so, and offers to try again", async ({ page }) => {
     page.getByRole("button", { name: /^(?:Try again|Δοκίμασε ξανά)$/ }).first(),
   ).toBeVisible();
 });
+
+test("a number nobody measured is 'not measured', never 0", async ({ page }) => {
+  // The costs of a month in which some calls have no known price: the sum is what is known, and nothing that is not known reads 0.
+  const unknown = { sum: 0, unknown: 1 };
+  const group = {
+    taskClass: "code",
+    tries: 1,
+    verified: 0,
+    inputFresh: unknown,
+    inputCached: unknown,
+    output: unknown,
+    usd: unknown,
+    usdPerVerified: null,
+  };
+  await page.route(/\/api\/v1\/costs/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          since: null,
+          report: { groups: [group], all: group },
+          isWhole: false,
+          shared: { tokens: null, usd: null },
+        },
+      },
+    }),
+  );
+  await signIn(page, analyticsUrl(), await web.anotherCode());
+  const kinds = page.getByRole("region", {
+    name: /Cost by kind of task|Κόστος ανά είδος εργασίας/,
+  });
+  await expect(
+    kinds.getByRole("cell", { name: /^(?:not measured|δεν μετρήθηκε)$/ }).first(),
+  ).toBeVisible();
+  await expect(kinds.getByRole("cell", { name: /^0(?:[.,]0+)?\s*\$?$/ })).toHaveCount(0);
+});
