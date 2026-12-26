@@ -63,10 +63,10 @@ async function cancelOpen(appHome: string): Promise<void> {
   const owner = await KernelClient.connect({ appHome, as: "owner" });
   try {
     const { runs } = await owner.call("run.list", { open: true, limit: 500 });
-    // intentionally ignored: it has ended since it was listed
     for (const { run_id } of runs)
       await owner
         .call("run.cancel", { command_id: crypto.randomUUID(), run_id })
+        // intentionally ignored: it has ended since it was listed
         .catch(() => undefined);
   } finally {
     owner.close();

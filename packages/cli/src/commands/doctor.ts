@@ -102,6 +102,7 @@ function exists(path: string): boolean {
     lstatSync(path);
     return true;
   } catch {
+    // intentionally ignored: that nothing can be looked at there is the answer
     return false;
   }
 }
@@ -110,6 +111,7 @@ function isFolder(path: string): boolean {
   try {
     return statSync(path).isDirectory();
   } catch {
+    // intentionally ignored: what cannot be looked at is no folder to write in
     return false;
   }
 }
