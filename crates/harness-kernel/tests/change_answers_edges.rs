@@ -6,7 +6,7 @@
 mod common;
 
 use common::Client;
-use common::devices::{answer_of, connect, pair_with};
+use common::devices::{answer_with_code, connect, pair_with};
 use common::evolving::{Lab, code_of};
 use common::in_process::{call, code};
 use common::machine::{decision, ok};
@@ -41,7 +41,7 @@ fn waiting(lab: &mut Lab, id: &str, part: &str, words: &str) {
 }
 
 fn says(device: &str, question: &Value, yes: bool) -> Value {
-    let mut answer = answer_of(device, question);
+    let mut answer = answer_with_code(device, question);
     answer["decision"] = json!(if yes { "approved" } else { "denied" });
     answer["command_id"] = json!("the-same");
     answer
