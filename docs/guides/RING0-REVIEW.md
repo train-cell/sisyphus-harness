@@ -87,7 +87,7 @@ and the seal still fits.
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
 happened, and the protected parts still change. State of 2026-12-25, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 43 of 61 parts of the plan are on main. Of the build gates only M0, M2 and M3 have passed.
+- 44 of 61 parts of the plan are on main. Of the build gates M0 to M3 have passed.
 - **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
   means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
   `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
