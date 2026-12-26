@@ -120,9 +120,27 @@ async function answerAll(page: Page): Promise<void> {
   await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+(?:\?|$)/, (route) =>
     route.fulfill({ json: { ok: true, data: { story: { reason: HOSTILE } } } }),
   );
-  // stands in: the lines of the change, which a kernel counts from the files of the change; this test's change has none, so the list is empty.
+  // stands in: the lines of the change, which a kernel reads from the store; this test's change has one file, and every text of that file is hostile.
   await page.route(/\/api\/v1\/evolve\/candidates\/[^/?]+\/change(?:\?|$)/, (route) =>
-    route.fulfill({ json: { ok: true, data: { files: [] } } }),
+    route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          candidate_id: CANDIDATE,
+          files: [
+            {
+              path: HOSTILE,
+              how: "changed",
+              added: 1,
+              removed: 0,
+              lines: [{ sign: "+", old: null, now: 1, text: HOSTILE }],
+              why: HOSTILE,
+              missing: 0,
+            },
+          ],
+        },
+      },
+    }),
   );
   await page.route(/\/api\/v1\/organs/, (route) =>
     route.fulfill({ json: { ok: true, data: { plugins: { kind: "answered", organs: [organ] } } } }),
