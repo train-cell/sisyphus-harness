@@ -74,6 +74,9 @@ const isHeld = (payload: unknown): boolean =>
   payload !== null &&
   (payload as { readonly held?: unknown }).held === HELD_BY_QUIET_HOURS;
 
+/** What waits for the kept briefing waits so long for one that does not come. */
+const BRIEFING_WAIT_MS = 30 * 60_000;
+
 /** One held message that the pass has read: its row and its text. */
 interface Held {
   readonly row: Row;
@@ -139,19 +142,21 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     sent += 1;
   }
   const day = localDayOf(now, zone);
-  const briefingSet = briefingJob !== undefined;
-  // With a kept briefing its job is the clock of the morning message: nothing is written before the job is due.
-  const momentDue = briefingSet ? briefingRows.length > 0 : now >= morningAt(day, zone);
+  const isBriefingDue = briefingRows.length > 0;
+  // With a kept briefing its job is the clock of the morning message, and nothing is written before the job is due or plainly does not come.
+  const isWithoutBriefing =
+    briefingJob === undefined || (!isBriefingDue && isLate(morning, day, zone, now));
+  const isMorning = isBriefingDue || (isWithoutBriefing && now >= morningAt(day, zone));
   const digestDue =
-    options.review !== undefined && momentDue && (briefingSet || morning.state.done_day !== day);
-  const composing = briefingSet ? briefingRows.length > 0 : held.length > 0 || digestDue;
+    options.review !== undefined && isMorning && (isBriefingDue || morning.state.done_day !== day);
+  const composing = isBriefingDue || (isWithoutBriefing && (held.length > 0 || digestDue));
   if (composing && subscription !== undefined && isSubscribedAt(subscription, now)) {
     const digest =
       digestDue && options.review !== undefined
         ? await digestOf(options.review, morning.state, zone, day, now)
         : [];
     const briefing =
-      briefingSet && options.briefing !== undefined ? [...(await options.briefing())] : [];
+      isBriefingDue && options.briefing !== undefined ? [...(await options.briefing())] : [];
     if (held.length === 0 && digest.length === 0 && briefing.length === 0) {
       // Nothing changed and no briefing: no line and no message. The morning is still done for the day.
       for (const row of briefingRows) await closeRow(kernel, row.outbox_id);
@@ -170,6 +175,22 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     }
   }
   return { sent, dropped };
+}
+
+/**
+ * Whether the kept briefing of the day has not come for so long that what waits for it goes without it: its job can be paused or skipped, or
+ * nothing runs the calendar. The time is counted from when the channel first saw it missing, so a computer that wakes up gives it its time too.
+ */
+function isLate(morning: MorningBook, day: string, zone: string, now: number): boolean {
+  const { briefing, done_day, missing_from_ms: from } = morning.state;
+  if (briefing === undefined || done_day === day) return false;
+  const due = morningAt(day, zone, briefing.time);
+  if (now < due) return false;
+  if (from === undefined || from < due || from > now) {
+    morning.change({ missing_from_ms: now });
+    return false;
+  }
+  return now - from >= BRIEFING_WAIT_MS;
 }
 
 /**

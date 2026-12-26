@@ -253,6 +253,49 @@ describe("alerts", () => {
     expect(said.split(/\s+/u)).toHaveLength(3_000);
   });
 
+  it("a kept briefing that does not come holds nothing back for the day: what waited for it goes after half an hour", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    MorningBook.open(home.home).setBriefing({ job_id: "job-b", time: "08:00" });
+    clock.set(NIGHT_TIME);
+    await cronWrites(true);
+    const pass = () =>
+      passAlerts({ ...options(), zone: "Europe/Athens", briefing: async () => ["one line"] });
+    // 08:00 in Athens, and then twenty minutes later: the calendar still has its time.
+    for (const early of ["2026-12-26T06:00:01Z", "2026-12-26T06:20:00Z"]) {
+      clock.set(early);
+      expect(await pass()).toEqual({ sent: 0, dropped: 0 });
+    }
+    clock.set("2026-12-26T06:31:00Z");
+    expect(await pass()).toEqual({ sent: 1, dropped: 0 });
+    expect(await pass()).toEqual({ sent: 0, dropped: 0 });
+    const [reply, ...more] = await repliesOf();
+    expect(more).toEqual([]);
+    expect(reply?.parts[0]).toContain("χάπια");
+    expect(reply?.parts[0]).not.toContain("one line");
+  });
+
+  it("a computer that slept past the time of the briefing still gives one message with everything in it", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    MorningBook.open(home.home).setBriefing({ job_id: "job-b", time: "08:00" });
+    clock.set(NIGHT_TIME);
+    await cronWrites(true);
+    const pass = () =>
+      passAlerts({ ...options(), zone: "Europe/Athens", briefing: async () => ["one line"] });
+    clock.set("2026-12-26T10:00:00Z");
+    expect(await pass()).toEqual({ sent: 0, dropped: 0 });
+    await home.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "due",
+      payload: { text: "assistant briefing", job_id: "job-b" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    expect(await pass()).toEqual({ sent: 1, dropped: 0 });
+    const replies = await repliesOf();
+    expect(replies).toHaveLength(1);
+    expect(replies[0]?.parts[0]).toContain("one line");
+    expect(replies[0]?.parts[0]).toContain("χάπια");
+  });
+
   it("what the owner changes while the morning message is made stays changed", async () => {
     subscribeAlerts(home.home, DESTINATION, UNTIL);
     MorningBook.open(home.home).setBriefing({ job_id: "job-1", time: "12:00" });

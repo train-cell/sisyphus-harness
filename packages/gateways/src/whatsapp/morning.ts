@@ -39,6 +39,8 @@ export interface MorningState {
   readonly sending?: Sending | undefined;
   /** The daily briefing that the owner kept: its cron job and its time (HH:MM). Its job is the clock of the morning message. */
   readonly briefing?: { readonly job_id: string; readonly time: string } | undefined;
+  /** When the channel first saw that the kept briefing of the day is over its time and not there. */
+  readonly missing_from_ms?: number;
 }
 
 /** The parts of a date and time in a zone, as the zone counts them. */
@@ -92,16 +94,17 @@ export function dayBefore(day: string, zone: string): string {
 /** The state of a file. One with something else in it is damaged as a whole. */
 function stateOf(value: unknown): MorningState | undefined {
   if (!isObject(value)) return undefined;
-  const { done_day, window_from_ms, language, sending, briefing } = value;
+  const { done_day, window_from_ms, language, sending, briefing, missing_from_ms } = value;
   const isState =
     (done_day === undefined || typeof done_day === "string") &&
-    (window_from_ms === undefined || typeof window_from_ms === "number") &&
+    [window_from_ms, missing_from_ms].every((ms) => ms === undefined || typeof ms === "number") &&
     (language === undefined || language === "en" || language === "el") &&
     (sending === undefined || isSending(sending)) &&
     (briefing === undefined ||
       (isObject(briefing) &&
         typeof briefing.job_id === "string" &&
-        typeof briefing.time === "string"));
+        typeof briefing.time === "string" &&
+        /^([01]\d|2[0-3]):[0-5]\d$/u.test(briefing.time)));
   return isState ? (value as MorningState) : undefined;
 }
 
