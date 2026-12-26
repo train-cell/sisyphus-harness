@@ -313,7 +313,7 @@ and each attempt gets a copy in an empty home of its own. Nothing of your own ap
 | File | What it has |
 |---|---|
 | `models.json` | as in every home (docs/guides/PROVIDERS.md): one provider with one model, and no routing, so that the numbers belong to one model |
-| `limits.json`, if you want | as in every home: what may be spent |
+| `limits.json`, if you want | as in every home: what may be spent. It holds for each attempt alone, because each one has a home of its own that knows nothing of the others: a limit for a day is no limit for the run. What a whole run can cost at most is what `live` says (docs/FINAL-REPORT.md) |
 | `flags.json`, if you want | the switches of `ours`: `{"tools.deferral": true}`. What is not named is off. A switch that works after the answer (`evolve.*`, `learning.*`) is refused, because no attempt could show it |
 
 The arm works with `--mode accept-edits`, and nobody is there to ask. So the model changes files and runs the commands of the list of
@@ -325,6 +325,7 @@ Before the first attempt the runner asks each of these arms, and no model is ask
 - the model works on this computer and the entry does not say `"local": true`, or the other way round. A server on this computer that hands
   the words on to another one is not local;
 - the server of this computer does not answer, or does not have the model;
+- a server of this computer needs a key, and its address is a name: the kernel sends a key only to `127.0.0.1` or `[::1]`;
 - a far model has no price, its key is not stored, or your limits allow no request.
 
 **The key** never stands in the settings, the arms file, the journal or the record. Store it once as always (`sisyphus key set NAME`), and name
@@ -333,8 +334,13 @@ do not get it. On Linux the environment of an attempt has no way to the Secret S
 tried.
 
 The record of such an arm has `settings_sha256` and `program_sha256`, a digest over the program, its kernel and the version of Node. A run
-goes on only with the same ones. The tokens, the turns and the errors of tools are those of the whole task, with every helper and every part
-that somebody else did. What the harness does not know stays unknown.
+goes on only with the same ones. The program is asked again before each attempt and after the last one. When it has changed, the run is invalid
+(`ERR_ARM_CHANGED`), because its attempts would be of two versions. So change nothing in the checkout, and build nothing there, while a run
+works. When the program cannot say which one it is, for example because its kernel is gone, the run stops, and the same command goes on.
+
+The tokens, the turns and the errors of tools are those of the whole task, with every helper and every part that somebody else did. What the
+harness does not know stays unknown: a helper that was stopped with the task has a receipt without numbers, and then nobody knows the tokens of
+the whole task.
 
 To try all of it without a model, start the played one: `node evals/arena/played.ts --script FILE --log FILE`
 (`python/tests/harness_eval/arena/test_arena_ours_whole.py` shows a script).
@@ -414,7 +420,10 @@ So a run with a foreign or an untrusted arm is a measurement, not a proof agains
 ## What counts as the judge
 
 Before each attempt, after the arm and after the grader the runner compares with the start of the
-run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`):
+run (`ERR_SUITE_CHANGED`, `ERR_JUDGE_CHANGED`). A change ends the run as invalid, and the attempt
+that would have come next has no line, so do not edit the runner while one works, not even its
+comments. That holds for the tests of the arena too: a test that is red because of it says
+`ERR_JUDGE_CHANGED` in its output:
 
 - every file of the suite;
 - every file of the runner, the graders and the contract types, also the helpers that the grader
