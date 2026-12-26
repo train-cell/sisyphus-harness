@@ -252,6 +252,29 @@ fn wrong_questions_are_refused_and_the_next_one_is_answered() {
 }
 
 #[test]
+fn a_file_in_a_language_that_nobody_reads_is_named_as_such() {
+    let project = project();
+    project.write("main.zig", "pub fn main() void {}\n");
+    let mut desk = Desk::new(project.root().canonicalize().unwrap());
+    let mut said = |path: &str| {
+        let question = json!({"op": "impact", "paths": [path], "hops": 1});
+        let answer = desk.answer(question.to_string().as_bytes());
+        assert_eq!(answer["error"]["code"], "ERR_CODE_UNKNOWN");
+        answer["error"]["message"].as_str().unwrap().to_owned()
+    };
+    let text = said("main.zig");
+    assert!(
+        text.starts_with("main.zig is in no language that the index reads. It reads py, pyi, ts,"),
+        "{text}"
+    );
+    assert!(text.contains(", rs"), "{text}");
+    // One that is not there, or stands outside of the project, is only unknown.
+    for path in ["gone.zig", "../main.zig", "gone.py"] {
+        assert!(said(path).starts_with("the index has nothing of this name"));
+    }
+}
+
+#[test]
 fn the_program_answers_line_by_line_until_its_input_ends() {
     let project = project();
     let mut program = Command::new(env!("CARGO_BIN_EXE_harness-code"))

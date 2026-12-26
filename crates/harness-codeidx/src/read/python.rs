@@ -1,8 +1,37 @@
 //! Python.
 
 use super::{Reader, is_word};
-use crate::facts::{GapKind, Kind, Via};
+use crate::facts::{GapKind, Kind, Language, Via};
+use crate::resolve::Target;
+use crate::rules::Rules;
 use tree_sitter::Node;
+
+pub(crate) const RULES: Rules = Rules {
+    language: Language::Python,
+    sample: &[
+        ("bank/a.py", "def Alpha(x):\n    return x + 1\n"),
+        (
+            "bank/b.py",
+            "from bank.a import Alpha\n\n\ndef Beta():\n    much = Alpha(1)\n    return much\n",
+        ),
+        (
+            "tests/test_c.py",
+            "from bank.b import Beta\n\n\ndef test_gamma():\n    assert Beta() == 2\n",
+        ),
+    ],
+    endings: &["py", "pyi"],
+    inside: &["ipynb", "pyx"],
+    grammar: |_| tree_sitter_python::LANGUAGE,
+    enter,
+    manifest: None,
+    module: |resolver, at, module| Target::sure(resolver.python(at, module)),
+    is_foreign: |resolver, module, name| resolver.is_foreign_python(module, name),
+    is_folder_whole: false,
+    reaches: |_, _| false,
+    constructors: &["__init__", "__new__", "__post_init__"],
+    is_special: |_, name| name.starts_with("__") && name.ends_with("__"),
+    calls_from_above: true,
+};
 
 /// These look a name up at run time.
 const DYNAMIC: [&str; 10] = [
@@ -27,7 +56,7 @@ fn is_test_file(path: &str) -> bool {
 }
 
 /// Looks at a node. The answer says whether its children are looked at too.
-pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     match node.kind() {
         "function_definition" => {
             let Some(name) = reader.field(node, "name") else {

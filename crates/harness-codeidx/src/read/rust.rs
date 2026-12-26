@@ -1,10 +1,46 @@
 //! Rust.
 
 use super::{Reader, is_word};
-use crate::facts::{Kind, Via};
+use crate::facts::{GapKind, Kind, Language, Via};
+use crate::index::cargo;
+use crate::rules::Rules;
 use tree_sitter::Node;
 
-pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+pub(crate) const RULES: Rules = Rules {
+    language: Language::Rust,
+    sample: &[
+        ("src/a.rs", "pub fn Alpha(x: i64) -> i64 {\n    x + 1\n}\n"),
+        (
+            "src/b.rs",
+            "use crate::a::Alpha;\n\npub fn Beta() -> i64 {\n    let much = Alpha(1);\n    much\n}\n",
+        ),
+        (
+            "tests/c.rs",
+            "use bank::b::Beta;\n\n#[test]\nfn gamma() {\n    assert_eq!(Beta(), 2);\n}\n",
+        ),
+        ("src/lib.rs", "pub mod a;\npub mod b;\n"),
+        (
+            "Cargo.toml",
+            "[package]\nname = \"bank\"\nversion = \"1.0.0\"\n",
+        ),
+    ],
+    endings: &["rs"],
+    inside: &[],
+    grammar: |_| tree_sitter_rust::LANGUAGE,
+    enter,
+    manifest: Some(("Cargo.toml", cargo)),
+    module: |resolver, at, module| resolver.rust(at, module),
+    is_foreign: |resolver, module, name| resolver.is_foreign_rust(module, name),
+    is_folder_whole: false,
+    // Macros go from file to file without an import.
+    reaches: |_, symbol| symbol.kind == Kind::Macro,
+    constructors: &[],
+    // The traits say it (`Facts::given`).
+    is_special: |_, _| false,
+    calls_from_above: false,
+};
+
+fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     let (is_marked, placed_at) = mark(reader, node);
     match node.kind() {
         "function_item" | "function_signature_item" => {
@@ -121,7 +157,14 @@ pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
             }
             true
         }
-        "line_comment" | "block_comment" | "string_literal" | "raw_string_literal" => false,
+        // The grammar takes one without an end for a comment up to the end of the file.
+        "block_comment" => {
+            if !is_closed(reader.text(node)) {
+                reader.gap(GapKind::Syntax, node);
+            }
+            false
+        }
+        "line_comment" | "string_literal" | "raw_string_literal" => false,
         _ => true,
     }
 }
@@ -288,6 +331,25 @@ fn called(reader: &mut Reader<'_>, node: Node<'_>, callee: Node<'_>) {
 
 fn is_joint(reader: &Reader<'_>, sign: Node<'_>) -> bool {
     matches!(reader.text(sign), "::" | ".")
+}
+
+/// `/* a /* b */` is still open: in Rust one comment can stand in another one.
+fn is_closed(comment: &str) -> bool {
+    let (mut rest, mut depth) = (comment, 0_usize);
+    while let Some(at) = rest.find(['/', '*']) {
+        rest = &rest[at..];
+        let step = if rest.starts_with("/*") {
+            depth += 1;
+            2
+        } else if rest.starts_with("*/") {
+            depth = depth.saturating_sub(1);
+            2
+        } else {
+            1
+        };
+        rest = &rest[step..];
+    }
+    depth == 0
 }
 
 fn via_of(reader: &Reader<'_>, sign: Option<Node<'_>>) -> Via {

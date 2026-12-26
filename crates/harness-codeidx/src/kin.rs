@@ -62,7 +62,7 @@ impl<'a> Meaning<'a> {
         let mut around = symbol.container.rsplit('.');
         around.find(|name| {
             let mut named = self.named(self.files[at].language, name);
-            named.any(|(id, own)| id.0 == at && is_type(own))
+            named.any(|(id, own)| self.is_near(at, id.0) && is_type(own))
         })
     }
 
@@ -107,13 +107,10 @@ impl<'a> Meaning<'a> {
     /// The types that a call of the constructor `of` can name: its own one, and those made from it.
     pub(crate) fn makers(&self, of: Id) -> (Vec<Id>, Vec<Id>) {
         let (symbol, language) = (self.symbol(of), self.files[of.0].language);
-        let is_constructor = match language {
-            Language::Python => {
-                ["__init__", "__new__", "__post_init__"].contains(&symbol.name.as_str())
-            }
-            Language::TypeScript => symbol.name == "constructor",
-            Language::Rust => false,
-        };
+        let is_constructor = language
+            .rules()
+            .constructors
+            .contains(&symbol.name.as_str());
         let Some(own) = symbol
             .container
             .rsplit('.')
@@ -134,29 +131,26 @@ impl<'a> Meaning<'a> {
         (own_types, below.into_iter().flat_map(types).collect())
     }
 
-    /// Whether the language or code of others can use a method without its name: an operator, a conversion, the end of a value.
+    /// Whether the language or code of others can use it without its name: an operator, a conversion, the end of a value.
     pub(crate) fn is_implicit(&self, of: Id) -> bool {
         let (symbol, language) = (self.symbol(of), self.files[of.0].language);
-        if symbol.kind != Kind::Method {
-            return false;
-        }
-        let name = symbol.name.as_str();
+        let rules = language.rules();
         let is_ours = |base: &str| {
             let mut named = self.named(language, base);
             named.any(|(_, symbol)| is_type(symbol))
         };
-        if language == Language::Rust {
-            let mut given = self.files[of.0].facts.given.iter();
-            return given.any(|(own, asked_by)| *own == of.1 && !is_ours(asked_by));
+        let mut given = self.files[of.0].facts.given.iter();
+        if given.any(|(own, asked_by)| *own == of.1 && !is_ours(asked_by)) {
+            return true;
         }
-        let is_special = match language {
-            Language::Python => name.starts_with("__") && name.ends_with("__"),
-            _ => ["toString", "valueOf", "toJSON", "then"].contains(&name) || name.starts_with('['),
-        };
+        if symbol.kind != Kind::Method {
+            return false;
+        }
+        let is_special = (rules.is_special)(&self.resolver, &symbol.name);
         let own = symbol.container.rsplit('.').next().unwrap_or_default();
         let is_foreign_base = |base: &&str| !is_ours(base) && !is_quiet(base);
         let mut above = self.above.get(&(language, own)).into_iter().flatten();
         let is_maker = !self.makers(of).0.is_empty();
-        (is_special && !is_maker) || above.any(is_foreign_base)
+        (is_special && !is_maker) || (rules.calls_from_above && above.any(is_foreign_base))
     }
 }

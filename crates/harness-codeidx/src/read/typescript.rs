@@ -1,8 +1,53 @@
 //! TypeScript, JavaScript and their forms with tags.
 
 use super::Reader;
-use crate::facts::{GapKind, Kind};
+use crate::facts::{GapKind, Kind, Language};
+use crate::index::npm;
+use crate::rules::Rules;
 use tree_sitter::Node;
+
+pub(crate) const RULES: Rules = Rules {
+    language: Language::TypeScript,
+    sample: &[
+        (
+            "src/a.ts",
+            "export function Alpha(x: number): number {\n  return x + 1;\n}\n",
+        ),
+        (
+            "src/b.ts",
+            "import { Alpha } from \"./a.ts\";\n\nexport function Beta(): number {\n  const much = Alpha(1);\n  return much;\n}\n",
+        ),
+        (
+            "test/c.test.ts",
+            "import { Beta } from \"../src/b.ts\";\n\nit(\"gamma\", () => {\n  expect(Beta()).toBe(2);\n});\n",
+        ),
+    ],
+    endings: &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
+    inside: &["vue", "svelte", "astro"],
+    // `<T>x` is a cast in one of the two and a tag in the other one.
+    grammar: |path| {
+        let is_typed_only = [".ts", ".mts", ".cts"]
+            .iter()
+            .any(|end| path.ends_with(end));
+        if is_typed_only {
+            tree_sitter_typescript::LANGUAGE_TYPESCRIPT
+        } else {
+            tree_sitter_typescript::LANGUAGE_TSX
+        }
+    },
+    enter,
+    manifest: Some(("package.json", npm)),
+    module: |resolver, at, module| resolver.typescript(at, module),
+    is_foreign: |resolver, module, name| resolver.is_foreign_typescript(module, name),
+    is_folder_whole: false,
+    // Everything in a script that is no module.
+    reaches: |file, symbol| file.facts.is_script && symbol.container.is_empty(),
+    constructors: &["constructor"],
+    is_special: |_, name| {
+        ["toString", "valueOf", "toJSON", "then"].contains(&name) || name.starts_with('[')
+    },
+    calls_from_above: true,
+};
 
 /// What test programs call a test and a group of tests.
 const TESTS: [&str; 2] = ["it", "test"];
@@ -24,7 +69,7 @@ fn inner(text: &str) -> &str {
     text.trim_matches(['"', '\'', '`'])
 }
 
-pub(super) fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
+fn enter<'a>(reader: &mut Reader<'a>, node: Node<'a>) -> bool {
     match node.kind() {
         "function_declaration" | "generator_function_declaration" | "function_signature" => {
             define(reader, node, Kind::Function)

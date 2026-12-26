@@ -118,6 +118,18 @@ impl<'a> Meaning<'a> {
         &self.files[at.0].facts.symbols[at.1 as usize]
     }
 
+    /// Whether the files are one, or parts of one module, where each knows without an import what stands at the top of the others.
+    pub(crate) fn is_near(&self, at: usize, there: usize) -> bool {
+        let folder = |at: usize| {
+            self.files[at]
+                .path
+                .rsplit_once('/')
+                .map(|(folder, _)| folder)
+        };
+        let is_whole = self.files[at].language.rules().is_folder_whole;
+        at == there || (is_whole && folder(at) == folder(there))
+    }
+
     pub(crate) fn all_named(&self, name: &str) -> impl Iterator<Item = Id> {
         self.by_name.get(name).into_iter().flatten().copied()
     }
@@ -210,7 +222,10 @@ impl<'a> Meaning<'a> {
         let mut lead = Lead::default();
         self.follow(at, name, (false, true), &mut HashSet::new(), &mut lead);
         let own = self.named(language, name);
-        let own = own.filter(|(id, symbol)| id.0 == at && symbol.kind != Kind::Method);
+        let own = own.filter(|(id, symbol)| {
+            let is_known = id.0 == at || (symbol.container.is_empty() && self.is_near(at, id.0));
+            is_known && symbol.kind != Kind::Method
+        });
         lead.sure.extend(own.map(|(id, _)| id));
         let mut done = Meant::default();
         // In Rust `use super::name` in a module inside of this file leads to this file, and that was found.
@@ -222,15 +237,12 @@ impl<'a> Meaning<'a> {
             }
         }
         if lead.is_nothing() && !lead.is_foreign && !lead.is_module {
-            let reaches = |(id, symbol): &(Id, &Symbol)| match language {
-                _ if lead.is_star_open => symbol.kind != Kind::Method,
-                // Macros go from file to file without an import.
-                Language::Rust => symbol.kind == Kind::Macro,
-                // So does everything in a script that is no module.
-                Language::TypeScript => {
-                    self.files[id.0].facts.is_script && symbol.container.is_empty()
+            let reaches = |(id, symbol): &(Id, &Symbol)| {
+                if lead.is_star_open {
+                    symbol.kind != Kind::Method
+                } else {
+                    (language.rules().reaches)(&self.files[id.0], symbol)
                 }
-                Language::Python => false,
             };
             let named = self.named(language, name).filter(reaches);
             done.guesses.extend(named.map(|(id, _)| id));

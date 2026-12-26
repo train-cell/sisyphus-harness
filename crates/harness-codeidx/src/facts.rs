@@ -1,36 +1,8 @@
 //! What the index knows about one file.
 
+pub use crate::rules::Language;
 use serde::Serialize;
 use std::collections::HashSet;
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize)]
-#[serde(rename_all = "snake_case")]
-pub enum Language {
-    Python,
-    TypeScript,
-    Rust,
-}
-
-impl Language {
-    pub(crate) fn of(path: &str) -> Option<Self> {
-        let (_, name) = path.rsplit_once('/').unwrap_or(("", path));
-        match name.rsplit_once('.')?.1 {
-            "py" | "pyi" => Some(Self::Python),
-            "ts" | "tsx" | "mts" | "cts" | "js" | "jsx" | "mjs" | "cjs" => Some(Self::TypeScript),
-            "rs" => Some(Self::Rust),
-            _ => None,
-        }
-    }
-
-    /// The language of code that stands inside of another kind of file. Nobody reads it here, so it leaves a gap.
-    pub(crate) fn inside(path: &str) -> Option<Self> {
-        match path.rsplit_once('.')?.1 {
-            "vue" | "svelte" | "astro" => Some(Self::TypeScript),
-            "ipynb" | "pyx" => Some(Self::Python),
-            _ => None,
-        }
-    }
-}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize)]
 #[serde(rename_all = "snake_case")]
@@ -141,7 +113,7 @@ pub(crate) struct Facts {
     pub(crate) gaps: Vec<(GapKind, u32)>,
     /// What a type extends or implements, by the place of the type in the list of symbols.
     pub(crate) bases: Vec<(u32, String)>,
-    /// Rust: the methods that a trait asks for, with the name of the trait.
+    /// What something else asks for, with its name: in Rust the methods of a trait.
     pub(crate) given: Vec<(u32, String)>,
     /// Names of parameters and variables, also of those in functions. One can hide a name that an import gives.
     pub(crate) locals: HashSet<String>,

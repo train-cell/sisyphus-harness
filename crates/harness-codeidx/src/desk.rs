@@ -10,8 +10,8 @@
 //! changed since the last one.
 
 use crate::changes::Watch;
-use crate::index::Earlier;
-use crate::{Asked, Graph, Impact, Index, Symbol, Updated, files_of};
+use crate::index::{Earlier, look};
+use crate::{Asked, Graph, Impact, Index, Language, Symbol, Updated, files_of, languages};
 use harness_edit::{Edit, EditError};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -224,6 +224,20 @@ impl Desk {
             return Err(Refusal::new("ERR_CODE_QUESTION", "hops is 1 or 2"));
         }
         self.refresh()?;
+        let unread = paths.iter().find(|path| {
+            Language::of(path)
+                .or_else(|| Language::inside(path))
+                .is_none()
+                && look(&self.root, path).is_some()
+        });
+        let unread = unread.map(|path| {
+            let endings = languages().flat_map(|(_, endings, _)| endings);
+            let endings: Vec<&str> = endings.copied().collect();
+            format!(
+                "{path} is in no language that the index reads. It reads {}",
+                endings.join(", ")
+            )
+        });
         let files = paths.into_iter().map(Asked::File);
         let asked: Vec<Asked> = files
             .chain(symbols.into_iter().map(Asked::Symbol))
@@ -233,6 +247,7 @@ impl Desk {
             .as_before(before, |index| Graph::of(index).impact(&asked, hops));
         let Some(impact) = found else {
             let text = "the index has nothing of this name. Search for a part of it";
+            let text = unread.unwrap_or_else(|| text.to_owned());
             return Err(Refusal::new("ERR_CODE_UNKNOWN", text));
         };
         let Impact {

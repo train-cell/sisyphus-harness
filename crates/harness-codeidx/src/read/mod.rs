@@ -4,9 +4,9 @@
 //! No node is ever asked for its parent or its neighbours: the library looks for them from the top each time, so a long list would take
 //! as many steps as the square of its length. The walk knows them already (`Level`).
 
-mod python;
-mod rust;
-mod typescript;
+pub(crate) mod python;
+pub(crate) mod rust;
+pub(crate) mod typescript;
 
 use crate::facts::{Facts, GapKind, Import, Kind, Language, Symbol, Use, Via};
 use std::collections::HashSet;
@@ -54,14 +54,7 @@ pub(crate) struct Reader<'a> {
 
 pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
     let mut parser = Parser::new();
-    let is_typed_only = path.ends_with(".ts") || path.ends_with(".mts") || path.ends_with(".cts");
-    let grammar = match language {
-        Language::Python => tree_sitter_python::LANGUAGE,
-        Language::Rust => tree_sitter_rust::LANGUAGE,
-        // `<T>x` is a cast in one of the two and a tag in the other one.
-        Language::TypeScript if is_typed_only => tree_sitter_typescript::LANGUAGE_TYPESCRIPT,
-        Language::TypeScript => tree_sitter_typescript::LANGUAGE_TSX,
-    };
+    let grammar = (language.rules().grammar)(path);
     let broken = |line| Facts {
         gaps: vec![(GapKind::Syntax, line)],
         ..Facts::default()
@@ -86,6 +79,7 @@ pub(crate) fn read(path: &str, language: Language, source: &str) -> Facts {
 }
 
 fn walk<'a>(tree: &'a Tree, path: &'a str, language: Language, source: &'a str) -> Facts {
+    let enter = language.rules().enter;
     let mut reader = Reader {
         source,
         path,
@@ -106,12 +100,7 @@ fn walk<'a>(tree: &'a Tree, path: &'a str, language: Language, source: &'a str) 
         if is_deep && node.child_count() > 0 {
             reader.gap(GapKind::Syntax, node);
         }
-        let goes_in = node.is_named()
-            && match language {
-                Language::Python => python::enter(&mut reader, node),
-                Language::Rust => rust::enter(&mut reader, node),
-                Language::TypeScript => typescript::enter(&mut reader, node),
-            };
+        let goes_in = node.is_named() && enter(&mut reader, node);
         if goes_in && !is_deep && cursor.goto_first_child() {
             reader.levels.push(Level::below(Some(node)));
             continue;
