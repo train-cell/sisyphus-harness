@@ -410,7 +410,7 @@ describe("what passes has an end", () => {
       },
     );
     const { port } = server.address() as AddressInfo;
-    const waits = tunnel(door, `late.example:${port}`).catch(() => null);
+    const waits = tunnel(door, `late.example:${port}`).catch(() => null); // intentionally ignored: the door closes before it answers
     await asked.promise;
     await door.close();
     answer.resolve(["127.0.0.1"]);

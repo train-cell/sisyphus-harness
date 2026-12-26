@@ -8,6 +8,7 @@ import type { ActContext, CallContext } from "../src/tool.ts";
 
 const context = { signal: new AbortController().signal } as unknown as CallContext;
 
+// stands in: the browser of a run, because a real page cannot be made to say each of these things, or to change at this very moment.
 function deskWith(page: Partial<ReadPage> = {}): BrowserDesk {
   const url = "https://site.example/";
   const all = { url, title: "", text: "", links: [], isCut: false, ...page };

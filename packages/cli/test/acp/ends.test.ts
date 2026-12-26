@@ -45,6 +45,7 @@ const alive = (pid: number): boolean => {
   try {
     return process.kill(pid, 0);
   } catch {
+    // intentionally ignored: there is no such program, and that is the answer
     return false;
   }
 };

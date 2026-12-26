@@ -76,5 +76,7 @@ export class EditorStage implements Stage {
     this.#editor.note(`→ ${notice}`);
   }
 
-  endText(): void {}
+  endText(): void {
+    // intentionally empty: every update of an editor is whole, so no line of the text is still open
+  }
 }
