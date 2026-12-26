@@ -16,6 +16,8 @@ export interface Collector {
   readonly taken: Taken[];
   /** What it does with the next requests. */
   answers: (answer: ServerResponse) => void;
+  /** From now on nobody listens. The request that it has already is still answered. */
+  leaves(): void;
   close(): Promise<void>;
 }
 
@@ -51,6 +53,7 @@ export async function openCollector(): Promise<Collector> {
     connections: () => connections,
     taken,
     answers: TAKEN,
+    leaves: () => void server.close(),
     close: () =>
       new Promise((done) => {
         for (const socket of open) socket.destroy();

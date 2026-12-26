@@ -29,6 +29,7 @@ const EN = {
     wrong_shape: `it says something else than ${EXAMPLE}`,
   } as Readonly<Record<string, string>>,
   badFile: (why: string) => `${FILE} does not count: ${why}. Nothing was sent.`,
+  run: "Run",
   to: "To",
   here: "this computer",
   elsewhere: "another computer",
@@ -70,7 +71,10 @@ const EN = {
     stopped: () => "It was stopped while it was sent.",
   } as Readonly<Record<string, (host: string, status: number) => string>>,
   maybe: "Nobody can say whether it was taken, and nothing sends it again by itself.",
-  before: (taken: number) => `${many(taken, "step", "steps")} had been taken before that.`,
+  before: (taken: number, rejected: number) =>
+    rejected === 0
+      ? `${many(taken, "step", "steps")} had been taken before that.`
+      : `Before that ${many(taken + rejected, "step", "steps")} had gone: taken ${taken}, not taken ${rejected}.`,
   lost: "The kernel ended or did not answer while it was sent.",
 };
 
@@ -94,6 +98,7 @@ const EL: typeof EN = {
     wrong_shape: `λέει κάτι άλλο από ${EXAMPLE}`,
   },
   badFile: (why) => `Το ${FILE} δεν μετράει: ${why}. Δεν στάλθηκε τίποτα.`,
+  run: "Εργασία",
   to: "Προς",
   here: "αυτός ο υπολογιστής",
   elsewhere: "άλλος υπολογιστής",
@@ -136,7 +141,10 @@ const EL: typeof EN = {
     stopped: () => "Σταμάτησε την ώρα που στελνόταν.",
   },
   maybe: "Κανείς δεν μπορεί να πει αν το πήρε, και τίποτα δεν το ξαναστέλνει μόνο του.",
-  before: (taken) => `Πριν από αυτό είχε πάρει ${many(taken, "βήμα", "βήματα")}.`,
+  before: (taken, rejected) =>
+    rejected === 0
+      ? `Πριν από αυτό είχε πάρει ${many(taken, "βήμα", "βήματα")}.`
+      : `Πριν από αυτό είχαν φύγει ${many(taken + rejected, "βήμα", "βήματα")}: πήρε ${taken} και δεν πήρε ${rejected}.`,
   lost: "Ο πυρήνας τελείωσε ή δεν απάντησε την ώρα που στελνόταν.",
 };
 

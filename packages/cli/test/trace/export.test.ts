@@ -7,6 +7,7 @@ import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
+import { shortId } from "../../src/runs.ts";
 import { type Collector, notOfProto, openCollector, TAKEN } from "../support/collector.ts";
 import type { Around, Said } from "../support/terminal.ts";
 import { bash, Workshop, writes } from "../support/workshop.ts";
@@ -68,7 +69,12 @@ describe("the export of a run", () => {
     const spans = await lastSpans(shop);
     expect(spans.length).toBeGreaterThan(5);
     const question = said.err.slice(0, said.err.indexOf("[y/N]"));
-    expect(question).toContain(`${collector.host} (this computer)`);
+    // Which run it is, and the whole address: "last" can be another run than the one that the person has in mind.
+    const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+    expect(question).toMatch(
+      new RegExp(`Run +${shortId(runs[0] ?? { run_id: "none" })}, 20[0-9-]+ `),
+    );
+    expect(question).toContain(`${collector.host}/v1/traces (this computer)`);
     expect(question).toMatch(new RegExp(`Steps +${spans.length}, in 1 request`));
     for (const name of ["ttft_ms", "exit_code", "origin_id", "language_mix"])
       expect([name, question.includes(name)]).toEqual([name, name !== "language_mix"]);
@@ -173,7 +179,7 @@ describe("the export of a run", () => {
   it("asks and answers in Greek", async () => {
     const said = await answered("ναι", { env: greek() });
     expect(said.exit, said.err).toBe(0);
-    expect(said.err).toMatch(/Προς +127\.0\.0\.1:[0-9]+ \(αυτός ο υπολογιστής\)/);
+    expect(said.err).toMatch(/Προς +127\.0\.0\.1:[0-9]+\/v1\/traces \(αυτός ο υπολογιστής\)/);
     expect(said.err).toMatch(/Μένουν εδώ +0 βήματα, [0-9]+ στοιχεία, 0 συμβάντα/);
     expect(said.err).toContain("Να σταλούν τώρα, μία φορά;");
     expect(said.out).toMatch(/^Στάλθηκε: ο 127\.0\.0\.1:[0-9]+ πήρε [0-9]+ βήματα\.\n$/);
@@ -301,6 +307,30 @@ describe("a very long run", () => {
     expect(sent.slice(0, -1).every((count) => count === 500)).toBe(true);
     expect(sent.reduce((sum, count) => sum + count, 0)).toBe(own + 3_500);
   });
+
+  it("does not say that nothing was sent when a part had gone and the collector took none of it", async () => {
+    for (const [env, sentence] of [
+      [shop.env, "Before that 500 steps had gone: taken 0, not taken 500."],
+      [greek(), "Πριν από αυτό είχαν φύγει 500 βήματα: πήρε 0 και δεν πήρε 500."],
+    ] as const) {
+      const leaving = await openCollector();
+      try {
+        leaving.answers = (answer) => {
+          leaving.leaves();
+          const partialSuccess = { rejectedSpans: "500" };
+          answer.writeHead(200).end(JSON.stringify({ partialSuccess }));
+        };
+        sendTo(leaving.url);
+        const said = await answered("y", { env });
+        expect(leaving.taken).toHaveLength(1);
+        expect(said.exit).toBe(6);
+        expect(said.out).toContain(sentence);
+        expect(said.screen).not.toMatch(/Nothing was sent|Δεν στάλθηκε τίποτα/);
+      } finally {
+        await leaving.close();
+      }
+    }
+  });
 });
 
 describe("without an address that counts", () => {
@@ -380,8 +410,8 @@ describe("a run that may leave this computer", () => {
       const words = ["trace", "export", free.run_id, "--dry-run"];
       const [en, el] = [await shop.cli(words), await shop.cli(words, { env: greek() })];
       expect([en.exit, el.exit], en.err).toEqual([0, 0]);
-      expect(en.err).toContain(`${host} (another computer)`);
-      expect(el.err).toContain(`${host} (άλλος υπολογιστής)`);
+      expect(en.err).toContain(`${host}/v1/traces (another computer)`);
+      expect(el.err).toContain(`${host}/v1/traces (άλλος υπολογιστής)`);
     }
   });
 });

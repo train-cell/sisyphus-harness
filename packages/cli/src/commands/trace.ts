@@ -1,6 +1,7 @@
 /**
  * `trace export`: sends the steps of one run to the collector that the owner has set (OTLP over HTTP, plan §15, decision D72). It shows
- * first where they go, how many they are, what goes with them and how much stays here. Only a yes at a terminal sends, and only once.
+ * first which run it is, where its steps go, how many they are, what goes with them and how much stays here. Only a yes at a terminal
+ * sends, and only once.
  */
 import { BRAND, KernelError, type MethodResults } from "@harness/protocol";
 import { askYes } from "../ask.ts";
@@ -10,8 +11,8 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
 import { hasPerson } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
-import { findRun } from "../runs.ts";
-import { facts } from "../show/look.ts";
+import { findRun, shortId } from "../runs.ts";
+import { facts, localTime } from "../show/look.ts";
 import { isHere } from "../trace/place.ts";
 import { type ExportWords, exportWords, FILE } from "../trace/words.ts";
 
@@ -36,7 +37,10 @@ Nothing else sends traces, and there is no --yes. What goes and what stays: docs
     if (!kernel.hasHome) throw new Refused("ERR_NOT_FOUND", words.notSet);
     const run_id = await runOf(kernel, given.places[0] ?? "", words);
     const parcel = await parcelOf(kernel, run_id, words);
-    output.note(facts(shown(parcel, words), look.width));
+    // "last" can be another run than the one that the person has in mind.
+    const { created_at } = await (await kernel.system()).call("run.get", { run_id });
+    const run = [words.run, `${shortId(parcel)}, ${localTime(created_at)}`] as const;
+    output.note(facts([run, ...shown(parcel, words)], look.width));
     if (given.options["dry-run"] === true) {
       // No line end of ours: these are the bytes.
       if (output.form === "human") output.piece(parcel.bodies.join("\n"));
@@ -125,9 +129,9 @@ async function send(
 }
 
 function shown(parcel: Parcel, words: ExportWords): readonly (readonly [string, string])[] {
-  const { attributes, bodies, host, spans } = parcel;
+  const { attributes, bodies, host, path, spans } = parcel;
   return [
-    [words.to, `${host} (${isHere(host) ? words.here : words.elsewhere})`],
+    [words.to, `${host}${path} (${isHere(host) ? words.here : words.elsewhere})`],
     [words.steps, words.inRequests(spans, bodies.length)],
     [words.goes, attributes.length === 0 ? words.noAttributes : attributes.join(", ")],
     [
@@ -142,13 +146,13 @@ function told(sent: Exported, words: ExportWords): string {
   if (outcome === "taken")
     return rejected === 0 ? words.taken(taken, host) : words.someRejected(taken, rejected, host);
   const reason = sent.reason ?? "";
-  const before = taken === 0 ? [] : [words.before(taken)];
+  const before = taken + rejected === 0 ? [] : [words.before(taken, rejected)];
   if (outcome !== "refused")
     return [words.unknown[reason]?.(host, http_status ?? 0) ?? reason, words.maybe, ...before].join(
       " ",
     );
   const why = words.refused[reason]?.(host, http_status ?? 0) ?? reason;
-  const isNothing = taken === 0 && http_status === null;
+  const isNothing = before.length === 0 && http_status === null;
   return [why, ...(isNothing ? [words.notSent] : before)].join(" ");
 }
 
