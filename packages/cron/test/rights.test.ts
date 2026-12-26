@@ -31,6 +31,10 @@ describe("the rights of a job", () => {
       { permission: "ledger_read", scopes: ["*"] },
       { permission: "model_call", scopes: ["*"] },
     ]);
+    // Also when its description names a place that may change, which a plan never does.
+    expect(rightsOf(task({ mode: "plan", editable_scope: ["docs"], tool_classes: every }))).toEqual(
+      rights,
+    );
   });
 
   it("that works in a copy are to change its places and no other ones", () => {

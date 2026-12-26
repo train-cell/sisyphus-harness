@@ -146,6 +146,34 @@ fn a_command_needs_its_permission_and_a_target_its_name() {
     assert_eq!(verdict(&reaches, network("example.com")), refused());
 }
 
+/// The row knows a program by the word that starts it. A file with that name at another place is another program, and so is one that starts it.
+#[test]
+fn a_program_is_the_word_that_the_row_has_and_no_path_to_it() {
+    let place = place();
+    let free = place.engine(RunMode::Worktree, &["."]);
+    let row = grants(&[("fs_read", &["."]), ("process_exec", &["ls"])]);
+    let held = free.for_job(row);
+    assert_eq!(verdict(&held, shell("ls docs")).0, Verdict::Allow);
+    for line in [
+        "/bin/ls docs",
+        "./ls docs",
+        "docs/ls",
+        "xls docs",
+        "env ls docs",
+        "command ls docs",
+        "sh -c 'ls docs'",
+        "ls docs | xargs ls",
+        "ls $(cat docs/a.md)",
+        "alias ls=cat; ls docs/a.md",
+    ] {
+        assert_eq!(verdict(&held, shell(line)).0, Verdict::Deny, "{line}");
+    }
+    // A command that names its program and not a line of a shell is held to the same word.
+    let direct = |program: &str| json!({"permission": "process_exec", "tool_class": "shell", "command": {"argv": [program, "docs"]}});
+    assert_eq!(verdict(&held, direct("ls")).0, Verdict::Allow);
+    assert_eq!(verdict(&held, direct("/bin/ls")), refused());
+}
+
 /// A star and a dot are the widest row, and they give nothing that the contract, the mode or a rule does not give.
 #[test]
 fn the_widest_row_gives_no_more_than_the_run_has_without_a_job() {

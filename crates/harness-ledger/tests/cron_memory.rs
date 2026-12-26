@@ -385,6 +385,32 @@ fn five_failures_in_a_row_pause_a_job_and_a_resume_begins_to_count_again() {
     assert_eq!(run(7, CronStatus::Failed), (true, 1));
 }
 
+/// The owner pauses a job while its run works, and that run is the fifth in a row that fails: it is still the owner who has paused the job.
+#[test]
+fn the_failure_of_a_run_takes_no_pause_from_whoever_made_it() {
+    let (_home, ledger) = fresh();
+    let registered = cron::register(&ledger, &job("daily")).unwrap();
+    let begin = |minute: u32| {
+        let at = |minute: u32| format!("2026-03-29T01:{minute:02}:00.000Z");
+        let next = at(minute + 1);
+        cron::begin(&ledger, &moment(&registered, &at(minute), Some(&next))).unwrap()
+    };
+    let fail = |begun: &ExecutionRecord| {
+        cron::end(&ledger, &ending(begun, CronStatus::Failed, None)).unwrap();
+    };
+    for minute in 1..=4 {
+        fail(&begin(minute));
+    }
+    let last = begin(5);
+    let paused = cron::set_enabled(&ledger, &registered.job_id, false, None).unwrap();
+    let pause = paused.unwrap().paused.unwrap();
+    assert_eq!(pause.by, PausedBy::Owner);
+    fail(&last);
+    let job = cron::job(&ledger, &registered.job_id).unwrap();
+    assert_eq!((job.enabled, job.consecutive_failures), (false, 5));
+    assert_eq!(job.paused, Some(pause));
+}
+
 /// A pause says who made it and when, the first word for it stays, and a resume forgets it.
 #[test]
 fn a_pause_names_who_made_it_until_the_job_runs_again() {
