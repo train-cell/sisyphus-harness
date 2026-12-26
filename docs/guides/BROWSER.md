@@ -16,19 +16,21 @@ The model has one tool then, `browser`, with three things to do:
   are asked about each one.
 - `text` gives the words of the open page and where its links go, 12,000 letters at a time.
 - `screenshot` keeps a picture of the page: phone 390×844, tablet 768×1024 or desktop 1440×900. It goes into the store of the harness and is named
-  `evidence://…`. The model has not seen it, and it is told so.
+  `evidence://…`. The model has not seen it, and it is told so. In the Studio it stands under the answer of the call, in the page of the run, in a frame
+  of its own that has no scripts of the page and no network.
 
 It cannot click, type, sign in, upload or download. The plan asks for none of them.
 
 With `tools.deferral` on, the tool is one line in the list until the model asks for it. With the switch off, nothing in what a model reads is
 different, byte for byte.
 
-**You are asked about each host, once in a run.** The question names the host and its port, and your yes ends with the run. No rule can say yes in
+**You are asked about each host, once in a run.** The question names the whole address, and each host with its port, and your yes ends with the run. It
+also says what a yes gives: the host reads every address that the run opens there, with the words that the model has written into it. No rule can say yes in
 advance, because the kernel asks a person about the network of a browser every time. A rule can say no, and a hook can ask again.
 
 **Who has no browser:** a plan, an agent that another agent has asked, a member of a team, a trial, the try of a plugin, and every run at which nobody
-sits (`--detach`, a job of the calendar, the local API, an editor). When only
-the person is missing, the run says so in one line.
+sits (`--detach`, a job of the calendar, the local API, an editor). With `--local-only` nobody has it either, because an address that a page is asked for
+leaves this computer. When only the person is missing, or with `--local-only`, the run says so in one line.
 
 ## Pages on this computer or in your network
 
@@ -55,9 +57,10 @@ The run gets one sentence with the command that installs it. The harness downloa
 - **Its own sandbox.** Chromium runs in the sandbox that it brings, and gets six variables, all of them its own, and nothing of your environment.
 - **Nothing is kept.** The profile is only in memory: no cookie, no cache and no history is on the disk or in the next run.
 - **It ends.** With the run, with Ctrl-C, and when the program is killed: Chromium ends when the program at the other end of its pipe has gone. The empty
-  folder that it leaves is taken away by the next browser of that run or by the next run.
-- **A page is data.** Its words come in the same frame as every other foreign text, with a sentence that they are no order. Signs that nobody sees
-  are written out.
+  folder that it leaves is taken away by the next browser of that run or by the next run. The programs of a page work as long as it is open, so a page that
+  the run has asked for nothing for 10 minutes is closed too, for example while a question waits for you. The next `open` starts a new browser.
+- **A page is data.** Its words come in the same frame as every other foreign text, with a sentence that they are no order. Signs that belong to no text
+  are taken out, and the others that nobody sees are written out (`‹U+E0101›`).
 
 An answer that the browser did not give to a page (another host, a second window, a dialog, a download) stands in the result as `not_given`.
 
@@ -67,7 +70,7 @@ An answer that the browser did not give to a page (another host, a second window
 
 ## What is not there
 
-- No page of the harness shows the picture yet. It is in the store, and the Studio can fetch it by its name.
+- A terminal and an editor name the picture and do not draw it. The Studio does.
 - The address that a model opens can have words of the run in it. That is why you see the whole address before you say yes, and why a yes to a host is a
   yes to everything that the run sends there.
 - Proven on macOS only. Chromium on Linux needs user namespaces for its sandbox. Where they are closed, it does not start, and the run says so.

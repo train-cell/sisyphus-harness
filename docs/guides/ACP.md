@@ -26,6 +26,9 @@ sisyphus acp --model local/qwen --local-only --check "make test"
 - `--root` is the project. Without it, it is the folder in which the editor starts the program. A conversation works in this project or in a folder
   below it, and then it changes nothing outside of that folder. Every other folder is refused, also behind a link.
 - `--mode`, `--model`, `--prefer`, `--check`, `--local-only`, `--no-servers`, the limits: as with `run`, for each prompt.
+- `--mode` is also the most that a conversation may do. The editor can choose a mode that may do less for a conversation, from the list that it gets:
+  after `accept-edits` or `worktree` it has `ask` and `plan` too, and after `ask` only `plan`. It has no way to a mode that may do more (§6.2). Every
+  conversation begins with the mode of the server, also one of before that began with another one, and the mode does not change while a prompt works.
 - `--wait-minutes` is how long a question waits for you (60).
 
 ## Questions: no in the editor, yes in a terminal
@@ -53,9 +56,13 @@ no answer, whatever it says, and the question goes on waiting for the terminal. 
 ## Conversations
 
 The second prompt knows the first one. When you open a conversation again, also in a new window or after a crash, the editor gets all of it: your
-words, those of the model, its calls and each result. Only conversations that an editor began in this project can be opened.
+words, those of the model, its calls and each result, from the first word to the last. Only conversations that an editor began in this project can be
+opened. An editor that asks for the list of them gets those, with their first words, their folder and the time of their last work, the one begun last first, and none
+of a terminal or of another project.
 
-- One prompt works at a time in a conversation. Two conversations can work beside each other.
+- One prompt works at a time in a conversation, and none works while the conversation is being shown. Two conversations can work beside each other.
+- A conversation works in the folder with which the editor has opened it last. Opened again in another folder below the project, it changes nothing outside
+  of that one from then on. Opened in the folder of the project itself, it keeps the places that it had.
 - **Cancel** ends the run and what it has started, and the prompt says `cancelled`.
 - **Close the editor**, and the run is cancelled as with Ctrl-C. The same happens when the editor is killed. When the server itself is killed, the kernel
   notices it after some seconds, ends the commands of the run and marks it as failed. No program is left, and the next prompt goes on with the
@@ -68,8 +75,10 @@ words, those of the model, its calls and each result. Only conversations that an
 Text, and links to files, which the model gets as their path. No pictures, no sound and no files inside of a message. At most 64 KiB for one prompt and
 1 MiB for one message.
 
-The MCP servers in the settings of your editor do not start here, and the conversation names them once. Set up in the project what a run needs
-([CLI.md](CLI.md)).
+The MCP servers in the settings of your editor do not start here, and the conversation names them once. This is a decision too, and the protocol asks for
+the other one. Such a server is a program of its own that no sandbox holds, and the plan lets one start only after a yes of the person that is bound to its
+exact content (§6.1, Ring 2B), which a client cannot give for them (§6.2). Set up in the project what a run needs ([CLI.md](CLI.md)). A server there that
+is a program asks before it starts, so a run at a terminal can have it, and one in the editor cannot (see the questions above).
 
 The harness does not ask the editor for files or terminals: it reads and changes files itself, through the kernel. A file that you have not saved in the
 editor is not there for it.
@@ -83,9 +92,12 @@ What the server says beside the protocol is on stderr, and most editors have a w
 | `the server for editors is switched off` | the switch: `sisyphus flags set acp.enabled on` |
 | `the folder lies outside of the project of this server` | the editor has opened another folder. Name its project with `--root` |
 | `no such session here; load it first` | the server is a new one. The editor has to open the conversation again |
+| `the editor has sent a message of more than 1 MB` | a picture or a whole file in the prompt, for example. The server has ended with exit code 2, and its run is cancelled. Start it again and name the file |
+| `this mode is not offered` | the mode may do more than the one with which the server was started (`--mode`) |
 
 ## Not there
 
-- The editor cannot change the mode or the model of a conversation (`session/set_mode`, `config_option`), nor list the conversations.
+- The editor cannot change the model of a conversation (`config_option`): `--model` and `--prefer` say it for the server.
+- The list knows the 500 newest conversations of the project, those of every surface counted. An older one opens in an editor that remembers it.
 - Tested with a small editor of the tests, which reads and writes the protocol line by line, and with no editor of anybody else.
 - An editor reads the words of a model as Markdown. Whether it loads a picture that is named there is the decision of that editor.
