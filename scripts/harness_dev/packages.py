@@ -16,7 +16,8 @@ from importlib import metadata
 from pathlib import Path
 from typing import Any
 
-from harness_dev.repo import CheckError
+from harness_dev.repo import CheckError, tracked_and_new_files
+from harness_dev.rust_places import rust_places
 
 OWN_PYTHON = "harness-python"
 PYTHON_CLASSIFIERS = {
@@ -77,20 +78,49 @@ def run_json(command: list[str], root: Path) -> Any:
 
 
 def cargo_packages(root: Path) -> list[Package]:
-    """Cargo knows the packages for all systems, installed or not."""
-    if not (root / "Cargo.toml").is_file():
-        return []
+    """Cargo knows the packages for all systems, installed or not. Some crates of ours stop the
+    check, and the steps that build ask here first, because a build script runs with all rights:
+
+    - One that no workspace names. No step builds it, tests it or reads its licenses.
+    - One behind a link. The list of Ring 0 names the place of the link, and not the free folder
+      where its manifest and its build script really are.
+    - Two with one name. Cargo knows a crate by its name, its version and its place below its own
+      workspace. All workspaces have one build folder, so it can take one of them for the other, and
+      the next kernel would be made with the library of an app."""
+    root = root.resolve()
     command = ["cargo", "metadata", "--format-version", "1", "--locked", "--offline"]
     found: set[Package] = set()
-    for manifest in [root / "Cargo.toml", *sorted(root.glob("apps/*/Cargo.toml"))]:
-        data = run_json([*command, "--manifest-path", str(manifest)], root)
+    named: set[Path] = set()
+    ours: dict[str, Path] = {}
+    for place in rust_places(root):
+        named.add(real_manifest(root, place.manifest))
+        data = run_json([*command, "--manifest-path", str(place.manifest)], root)
         members = set(data["workspace_members"])
-        found.update(
-            Package("cargo", item["name"], item["version"], item.get("license"))
-            for item in data["packages"]
-            if item["id"] not in members and item.get("source")
-        )
+        for item in data["packages"]:
+            name = item["name"]
+            if item.get("source"):
+                found.add(Package("cargo", name, item["version"], item.get("license")))
+                continue
+            manifest = real_manifest(root, Path(item["manifest_path"]))
+            if ours.setdefault(name, manifest) != manifest:
+                raise CheckError(f"two crates are called {name}, and cargo can take one for both")
+            if item["id"] in members:
+                named.add(manifest)
+    for name in tracked_and_new_files(root):
+        # On a Mac cargo opens `cargo.toml` too, and tells it with the capital letter.
+        if name.rpartition("/")[2].casefold() == "cargo.toml" and root / name not in named:
+            raise CheckError(
+                f"{name} is in no workspace, so no step looks at it. Name it in the `members` of "
+                "the root or of its app. A test that needs a manifest writes it by itself"
+            )
     return list(found)
+
+
+def real_manifest(root: Path, manifest: Path) -> Path:
+    if manifest.resolve() != manifest:
+        name = manifest.as_posix().removeprefix(f"{root.as_posix()}/")
+        raise CheckError(f"{name} lies behind a link, where Ring 0 does not hold it")
+    return manifest
 
 
 def npm_license(data: dict[str, Any]) -> str | None:

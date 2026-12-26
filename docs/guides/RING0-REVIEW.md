@@ -69,7 +69,8 @@ and the seal still fits.
 |---|---|
 | `HARNESS_KERNEL_BIN` | no file. Whoever can set this name for your shell decides which kernel starts, and it goes before all others |
 | what the computer brings: `cargo`, `rustc`, `node`, `pnpm`, `uv`, `git`, Python | they lie outside of the checkout, and they build and start everything here |
-| the rest of `.cache/target`, such as `debug/deps` | a run has to be able to build. But cargo takes a finished library from there without asking who made it, so a planted one gets into the next kernel. Build the kernel that you use and seal into an empty folder (part 2) |
+| the rest of `.cache/target`, such as `debug/build` (`debug/deps` with an older cargo) | a run has to be able to build, and every test of the check can write there. But cargo takes a finished library, and the finished kernel, from there without asking who made it, so a planted one gets into the next kernel or takes its place, also after the change that brought it is gone. Build the kernel that you use and seal into an empty folder (part 2) |
+| the crates in `.cache/cargo`, for a test of the check | no run writes there, but a test has all rights, and cargo builds what lies there without comparing it again, also into an empty folder. The step `licenses` compares every file of every crate with the lock files, so a change makes the next check red. Look at that step before you build the kernel that you seal |
 | `defaults/skills`, `defaults/policies` | Ring 2A: the harness may improve them. The kernel reads them while it runs, and the critic of the gate sees them as the old side of a change |
 | the code of the crates `harness-codeidx` and `harness-edit` | they are the program `harness-code`. The kernel starts it only inside the sandbox of a run, where it can read and not write. It decides what a model sees of the code. Their manifests are on the list, so a run makes no new crate and gives none another name |
 | the package `harness_evolve` and the rest of `python/tests` | it makes proposals and does not judge. The kernel and the gate judge again what it says. But the tests of the examiner begin with its proposals and with two of its helpers (`python/tests/harness_evolve`), so a change there can make these tests say less |
@@ -139,6 +140,8 @@ Case does not matter, and `*` also matches `/`. These are all the patterns:
 |---|---|
 | Rust | `crates/harness-protocol/**`, `crates/harness-ledger/**`, `crates/harness-store/**`, `crates/harness-trust/**`, `crates/harness-guards/**`, `crates/harness-kernel/**`, `crates/harness-tokenizer/**` |
 | Of the other crates, what changes the build of the kernel | `crates/Cargo.toml`, `crates/*/Cargo.toml`, `crates/*/build.rs`, `crates/*/src/bin/harness-kernel.rs`, `crates/*/src/bin/harness-kernel/**` |
+| The same of the programs of an app, which are built into the same folder | `apps/**/Cargo.toml`, `apps/**/Cargo.lock`, `apps/**/build.rs`, `apps/**/src/bin/harness-kernel.rs`, `apps/**/src/bin/harness-kernel/**` |
+| The settings of the window library, whose build script copies files into that folder | `apps/**/tauri*.conf.json*`, `apps/**/Tauri*.toml` |
 | Contracts and judge | `schemas/**`, `python/harness_protocol/**`, `packages/protocol/**`, `python/harness_eval/**`, `evals/frozen/**`, `evals/dev/tasks/**`, `evals/generator/**`, `evals/contracts/rings.json`, `evals/contracts/review/**`, `python/tests/harness_eval/**`, `python/tests/harness_protocol/**` |
 | Rules and tools | `policy/**`, `defaults/permissions/**`, `.github/**`, `.githooks/**`, `scripts/**` |
 | The kit for plugins | `packages/organ-sdk/**` |
