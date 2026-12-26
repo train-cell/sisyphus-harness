@@ -46,7 +46,10 @@ sisyphus models use openai/MODEL
 2. **The key** goes into the kernel and nowhere else. Neither the model nor a tool nor this file sees it. The kernel sends the request
    itself, to the address of this provider and to no other.
 3. **Money** has to be allowed: without `config/limits.json` nothing may cost any. [What a task costs](CLI.md#what-a-task-costs) shows the file.
-4. What a run reads is sent to that provider. The first line of a run says so.
+4. What a run reads is sent to that provider. A run says so before it begins.
+
+After each `models add` the program says what is still missing: the key, the money and the choice. A key belongs in no command, because other
+programs and the history of the shell see it there. `--key` takes only the name under which you store it.
 
 | Name | Address | Form | Page of its prices |
 |---|---|---|---|
@@ -55,7 +58,8 @@ sisyphus models use openai/MODEL
 | `gemini` | `https://generativelanguage.googleapis.com/v1beta/openai` | `openai` | <https://ai.google.dev/gemini-api/docs/pricing> |
 | `openrouter` | `https://openrouter.ai/api/v1` | `openai` | <https://openrouter.ai/models> |
 
-Any other server that speaks one of the two forms works with a name of your own:
+Any other server that speaks one of the two forms works with a name of your own, in small letters from a to z, digits and dashes. Its address
+is all that stands before `/chat/completions`, or before `/v1/messages` with `--form anthropic`:
 
 ```bash
 sisyphus models add office MODEL --address https://models.example/v1 --key office-key --price 1,1,4

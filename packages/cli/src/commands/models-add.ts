@@ -9,8 +9,12 @@ import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { KNOWN_PROVIDERS, type KnownProvider } from "../models/known.ts";
 import {
+  addressIn,
   type Dialect,
   isLoopback,
+  isProviderId,
+  isSecretName,
+  looksLikeKey,
   type ModelSettings,
   type ModelsFile,
   type PriceSettings,
@@ -42,7 +46,8 @@ export const modelsAdd: Command = {
                          it, because no limit of money could hold without it. When there is no cheaper price for the cache, write IN twice
   --window TOKENS        how much it can read at once. Without it: 32768
   --answer TOKENS        the longest answer. Without it: 4096
-  --address URL          of a server that has no name here
+  --address URL          of a server that has no name here: all that stands before /chat/completions, so mostly up to /v1. In the form of
+                         anthropic all that stands before /v1/messages
   --form FORM            openai or anthropic: the form in which that server speaks. Without it: openai
   --key NAME             the name of its key, which you store with: ${run} key set NAME. Never the key itself
 
@@ -66,7 +71,7 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
   const { refusal } = await system.call("guards.owner_budget", {
     provider_id: id,
     tokens_high: 0,
-    cost_usd_high: isHere ? 0 : A_CENT,
+    cost_usd_high: costs(model.price) ? A_CENT : 0,
   });
   const limit = refusal?.message ?? null;
   output.result({ provider, model, has_key: hasKey, limit, default: settings.default }, () =>
@@ -94,6 +99,9 @@ async function add({ given, output, kernel }: Invocation): Promise<ExitCode> {
 /** Asks whether money may be used at all. The limits do not look at less than this. */
 const A_CENT = 0.01;
 
+const costs = (price: PriceSettings | null): boolean =>
+  price !== null && price.input_per_mtok + price.cached_input_per_mtok + price.output_per_mtok > 0;
+
 const sizeOf = ({ context_window }: ModelSettings): string =>
   context_window === null ? "nobody has said how much it reads" : count(context_window, "token");
 
@@ -113,7 +121,7 @@ function withModel(before: ModelsFile, id: string, modelId: string, given: Given
     max_output_tokens: tokensIn(given, "answer") ?? old?.max_output_tokens ?? null,
     price: priceIn(given) ?? old?.price ?? null,
   };
-  if (model.price === null && !isNear(provider.base_url))
+  if (model.price === null && !isLoopback(new URL(provider.base_url)))
     throw new UsageError(
       `${id}/${modelId} is not on this computer, so it needs what it costs: --price IN,CACHED,OUT in dollars for a million tokens.${known === undefined ? "" : ` See ${known.prices}`}`,
     );
@@ -135,13 +143,23 @@ function providerFrom(
   there: ProviderSettings | undefined,
   known: KnownProvider | undefined,
 ): ProviderSettings {
-  const address = textOf(given, "address");
+  if (!isProviderId(id))
+    throw new UsageError(
+      `PROVIDER is one of ${NAMES}, or a name of your own with letters from a to z, digits and dashes, like office-2`,
+    );
+  const typed = textOf(given, "address");
+  const address = typed === undefined ? undefined : addressIn(typed, "--address");
   const form = textOf(given, "form");
   const key = textOf(given, "key");
+  // It is not repeated: it may be the key.
+  if (key !== undefined && (!isSecretName(key) || looksLikeKey(key)))
+    throw new UsageError(
+      "--key takes a name that you choose, with small letters, digits and dashes, like office-key, and never the key itself. If this was the key, take a new one from the provider: what stands in a command can be seen by others",
+    );
   const place = there ?? known;
   if (place !== undefined) {
     // Another address under the same name would send the key of one server to another one.
-    if (address !== undefined && address.replace(/\/$/, "") !== place.base_url)
+    if (address !== undefined && address !== place.base_url)
       throw new UsageError(
         `${id} is ${place.base_url}. A server at another address needs another name`,
       );
@@ -165,9 +183,6 @@ function formIn(form = "openai"): Dialect {
   if (form === "openai" || form === "anthropic") return form;
   throw new UsageError(`--form is openai or anthropic, not "${form}"`);
 }
-
-// What is no address is refused by the rules of the file, which say it better.
-const isNear = (address: string): boolean => !URL.canParse(address) || isLoopback(new URL(address));
 
 function tokensIn(given: Given, name: string): number | undefined {
   const value = numberOf(given, name);

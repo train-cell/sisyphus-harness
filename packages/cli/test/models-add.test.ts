@@ -1,4 +1,6 @@
 /** `models add` and `models check`: a provider on the internet is set up by hand, and a server here is asked what it can do (plan H8). */
+import { spawn } from "node:child_process";
+import { once } from "node:events";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
@@ -20,6 +22,7 @@ afterEach(async () => {
   removeHomes();
 });
 
+const PROGRAM = join(import.meta.dirname, "../src/bin.ts");
 const { PATH = "" } = process.env;
 const place = (files: Readonly<Record<string, string>> = {}): Around & { appHome: string } => {
   const appHome = folderWith(files);
@@ -150,6 +153,131 @@ describe("models add", () => {
     expect(said.exit).toBe(2);
     expect(said.err).toContain(says);
     expect(() => setIn(home.appHome)).toThrow("ENOENT");
+  });
+
+  // Made up at run time, in the forms that providers give out. The first two are good names for a file.
+  const KEYS = [
+    ["a key of OpenRouter", `sk-or-v1-${"3f7a90b1c2d4e5f6".repeat(4)}`],
+    ["a key without a mark", "3f7a90b1c2d4e5f6".repeat(2)],
+    ["a key with capitals", `sk-${"aB3".repeat(12)}`],
+    ["a name that is longer than the kernel takes", "office-key-".repeat(6)],
+  ] as const;
+  it.each(KEYS)("does not keep %s as a name, and does not repeat it", async (_title, key) => {
+    const home = place();
+    const said = await cli([...far, "--price", "1,1,2", "--key", key], home);
+    expect(said.exit).toBe(2);
+    expect(said.err).toContain("never the key itself");
+    expect(said.out + said.err).not.toContain(key);
+    expect(() => setIn(home.appHome)).toThrow("ENOENT");
+    const set = await cli(["key", "set", key], { ...home, input: "x" });
+    expect([set.exit, (set.out + set.err).includes(key)]).toEqual([2, false]);
+  });
+
+  it.each([
+    ["a query", "https://models.example/v1?key=geheim"],
+    ["a password", `https://${["me", "geheim"].join(":")}@models.example/v1`],
+    ["no protocol", "geheim.example/v1"],
+  ])(
+    "refuses an address with %s before anything else, and does not repeat it",
+    async (_title, address) => {
+      for (const id of ["openai", "office"]) {
+        const home = place();
+        const said = await cli(["models", "add", id, "m", "--address", address], home);
+        expect(said.exit).toBe(2);
+        expect(said.err).toContain("--address");
+        expect(said.err).not.toContain("geheim");
+        expect(() => setIn(home.appHome)).toThrow("ENOENT");
+      }
+    },
+  );
+
+  it("knows an address again however it is written", async () => {
+    const home = place();
+    const add = (id: string, model: string, address: string) =>
+      cli(["models", "add", id, model, "--price", "1,1,2", "--address", address], home);
+    for (const [id, model, address] of [
+      ["office", "a", "https://Models.Example:443/v1/"],
+      ["office", "b", "https://Models.Example:443/v1/"],
+      ["openai", "c", "https://API.OpenAI.com/v1/"],
+    ] as const) {
+      const said = await add(id, model, address);
+      expect(said.exit, said.err).toBe(0);
+    }
+    expect((await add("office", "d", "https://models.example/v2")).exit).toBe(2);
+    const { providers } = setIn(home.appHome);
+    expect(providers.map(({ base_url, models }) => [base_url, models.length])).toEqual([
+      ["https://models.example/v1", 2],
+      ["https://api.openai.com/v1", 1],
+    ]);
+  });
+
+  it("says which names a provider can have, and takes a Greek name of a model", async () => {
+    const home = place();
+    for (const id of ["γραφείο", "OpenAI"]) {
+      const said = await cli(["models", "add", id, "m", "--price", "1,1,2", ...at], home);
+      expect(said.exit).toBe(2);
+      expect(said.err).toContain("letters from a to z");
+    }
+    const said = await cli(["models", "add", "o", "μοντέλο", "--price", "1,1,2", ...at], home);
+    expect(said.exit, said.err).toBe(0);
+    expect(said.out).toContain("models use o/μοντέλο");
+  });
+
+  it("asks for money when the model costs some, wherever it is, and not for a free one", async () => {
+    const free = await cli(["models", "add", "openrouter", "x:free", "--price", "0,0,0"], place());
+    expect(free.out).toContain("$0 in");
+    expect(free.out).not.toContain("It cannot work yet");
+    const here = ["--address", "http://127.0.0.1:9/v1"];
+    const near = await cli(["models", "add", "proxy", "m", "--price", "1,1,2", ...here], place());
+    expect(near.out).toContain("It cannot work yet");
+  });
+
+  it("keeps all that somebody has written by hand", async () => {
+    const price = { input_per_mtok: 1, cached_input_per_mtok: 1, output_per_mtok: 1 };
+    const small = { id: "small", context_window: 8_192, max_output_tokens: null, price: null };
+    const big = { ...small, id: "big", price: { ...price, as_of: "2026-01-01" } };
+    const before = {
+      default: "near/small",
+      providers: [
+        {
+          ...{ id: "near", dialect: "openai", base_url: "http://127.0.0.1:9/v1", secret: null },
+          models: [small],
+        },
+        {
+          ...{ id: "office", dialect: "anthropic", base_url: "https://models.example" },
+          ...{ secret: "a-name", models: [big] },
+        },
+      ],
+      routing: {
+        ...{ models: ["near/small", "office/big"], local_only: false, prefer: "thorough" },
+        ...{ planner: "office/big", reviewer: null },
+      },
+      ask_ports: [9_999],
+    };
+    const home = place({ "config/models.json": JSON.stringify(before) });
+    const said = await cli([...far, "--price", "1,1,2"], home);
+    expect(said.exit, said.err).toBe(0);
+    const { providers, ...rest } = setIn(home.appHome);
+    expect({ ...rest, providers: providers.slice(0, 2) }).toEqual(before);
+    expect(providers.map(({ id }) => id)).toEqual(["near", "office", "openai"]);
+  });
+
+  it("loses nothing when several are added at the same moment", async () => {
+    const home = place();
+    const { HOME = "", TMPDIR = "" } = process.env;
+    const names = ["a", "b", "c", "d"];
+    const codes = await Promise.all(
+      names.map(async (name) => {
+        const words = ["models", "add", "openai", name, "--price", "1,1,2"];
+        const env = { ...home.env, HOME, TMPDIR };
+        const child = spawn(process.execPath, [PROGRAM, ...words], { env, stdio: "ignore" });
+        const [code] = await once(child, "close");
+        return code;
+      }),
+    );
+    expect(codes).toEqual([0, 0, 0, 0]);
+    const [openai] = setIn(home.appHome).providers;
+    expect(openai?.models.map(({ id }) => id).sort()).toEqual(names);
   });
 });
 
