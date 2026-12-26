@@ -9,7 +9,7 @@ type Values = { readonly [name: string]: unknown };
 export function questionText(question: ApprovalQuestion, look: Look): string {
   const { approval, short_code } = question;
   const isJob = proposedJob(question) !== null;
-  const lines = [...(isJob ? linesOfJob(approval, look) : linesOfAct(approval))];
+  const lines = [...(isJob ? linesOfJob(approval, look.language ?? "en") : linesOfAct(approval))];
   lines.push(["until", localTime(approval.expires_at_utc)]);
   if (approval.base_revision !== null) lines.push(["commit", approval.base_revision.slice(0, 12)]);
   const body = lines.map(([name, text]) => {

@@ -69,7 +69,15 @@ describe("a run that proposes a job", () => {
     expect(looked.exit).not.toBe(0);
     // A long line is broken at a space, so the words are compared and not the lines.
     const seen = looked.err.replace(/\s+/g, " ");
-    for (const part of [NEWS.name, NEWS.text, "08:00", "reads the whole project", shop.root])
+    const one = ["one time At most:", "tokens, $", "each time)"];
+    for (const part of [
+      NEWS.name,
+      NEWS.text,
+      "08:00",
+      "reads the whole project",
+      shop.root,
+      ...one,
+    ])
       expect(seen).toContain(part);
     expect(seen).toContain("goes to only its history");
     expect(looked.err.match(/08:00/g)?.length).toBeGreaterThanOrEqual(3);
@@ -93,6 +101,15 @@ describe("a run that proposes a job", () => {
       })
       .toEqual({ status: "succeeded", text: "Τίποτα δεν άλλαξε." });
     await shop.cli(["cron", "pause", job?.job_id ?? ""]);
+  });
+
+  it("has the limits of its run when these are the smaller ones", async () => {
+    const small = ["--max-tokens", "50000", "--max-turns", "7", "--max-minutes", "3"];
+    await answersTo([wish({ ...NEWS, name: "Μικρή" })], [...EDITS, ...small, "--max-cost", "0.2"]);
+    const [question] = await questions();
+    expect(question?.approval.payload.does).toMatchObject({
+      caps: { max_tokens: 50_000, max_turns: 7, max_wall_ms: 180_000, max_cost_usd: 0.2 },
+    });
   });
 
   it("a no leaves nothing, and a job of a run that has ended can still be answered", async () => {

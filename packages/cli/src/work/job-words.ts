@@ -15,6 +15,7 @@ export interface TaskWords {
   readonly rights: string;
   readonly limits: string;
   readonly minutes: (count: number) => string;
+  readonly turns: (count: number) => string;
   readonly channel: string;
   readonly noChannel: string;
   readonly noNext: string;
@@ -40,6 +41,7 @@ const ENGLISH: TaskWords = {
   rights: "Rights",
   limits: "At most",
   minutes: (count) => `${count} minutes`,
+  turns: (count) => `${count} answers of the model`,
   channel: "Answer to",
   noChannel: "only its history",
   noNext: "no moment is left",
@@ -66,6 +68,7 @@ const GREEK: TaskWords = {
   rights: "Δικαιώματα",
   limits: "Το πολύ",
   minutes: (count) => `${count} λεπτά`,
+  turns: (count) => `${count} απαντήσεις του μοντέλου`,
   channel: "Απάντηση σε",
   noChannel: "μόνο στο ιστορικό της",
   noNext: "δεν μένει καμία στιγμή",
