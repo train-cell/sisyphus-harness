@@ -109,7 +109,7 @@ bash "$stage/scripts/setup.sh" >"$main/.cache/land-setup.log" 2>&1 || {
 cd "$stage"
 bash scripts/check.sh --full || fail "the full check failed on the merged result"
 if [ -n "$is_gate" ]; then
-  bash scripts/no-network.sh bash scripts/check.sh --only build-web,test-rust,test-typescript,test-python ||
+  bash scripts/no-network.sh bash scripts/check.sh --only build-rust,build-web,test-rust,test-typescript,test-python ||
     fail "the tests without a network failed"
 fi
 commit_records() {

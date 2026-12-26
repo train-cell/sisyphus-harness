@@ -178,6 +178,7 @@ def test_a_change_that_git_was_told_to_hide_keeps_the_gate_open(milestone: Path,
         ({"steps": {"test-rust": {"status": "passed"}}}, "network-closed did not pass"),
         ({"steps": {"test-rust": {"status": "passed"}}}, "test-python did not pass"),
         ({"steps": {"test-rust": {"status": "passed"}}}, "build-web did not pass"),
+        ({"steps": {"test-rust": {"status": "passed"}}}, "build-rust did not pass"),
         ({"ok": False}, "failed"),
         ({"dirty": True}, "uncommitted changes"),
         ({"mode": "partial"}, "is not a run without a network"),
@@ -201,6 +202,16 @@ def test_whoever_runs_the_tests_without_a_network_builds_their_page_first() -> N
     for place in ("scripts/land.sh", "scripts/no-network.sh", "docs/guides/BUILD-AGENTS.md"):
         text = " ".join((REPO / place).read_text(encoding="utf-8").split())
         assert chosen in text, f"{place} runs other steps than the gate asks for"
+
+
+def test_the_tests_without_a_network_wait_for_all_that_they_start() -> None:
+    """A step does not wait for one that nobody chose. Without `build-rust` the kernel of a fresh
+    checkout is missing, and in every other one it is replaced while the tests start it."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+    tests = [name for name in gate.NETWORK_STEPS if name.startswith("test-")]
+    assert tests == ["test-rust", "test-typescript", "test-python"]
+    left_out = {need for name in tests for need in needs[name]} - set(gate.NETWORK_STEPS)
+    assert left_out == set()
 
 
 def test_the_gate_says_which_checks_are_pending_live(

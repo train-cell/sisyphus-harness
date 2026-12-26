@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Runs a command without a network, except loopback and Unix sockets, and passes its exit code on:
 #
-#   scripts/no-network.sh scripts/check.sh --only build-web,test-rust,test-typescript,test-python
+#   scripts/no-network.sh scripts/check.sh --only build-rust,build-web,test-rust,test-typescript,test-python
 #
 # Before the command starts, a probe behind the same wall shows that direct connections and name
 # lookups are refused. When this machine has no such wall, or the probe finds a hole, nothing runs and
