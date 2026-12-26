@@ -83,13 +83,22 @@ def test_a_few_pairs_with_a_large_gain_stay_undecided_and_say_how_many_are_missi
     assert "15 of at least 125 pairs, so 110 are missing" in found.source
 
 
-def test_a_candidate_that_saves_tokens_by_solving_less_reaches_nothing(stored: Inputs) -> None:
+@pytest.mark.parametrize(("lost", "verdict"), [(5, "no win"), (8, "undecided")])
+def test_a_low_bound_without_a_registered_win_reaches_nothing(
+    stored: Inputs, lost: int, verdict: str
+) -> None:
+    """Hardly any tokens, and one task of five or of eight is lost. The bound of the ratio is far
+    below the cut, and the judge gives no win."""
+
     def tokens(arm: str, task: int, turn: int) -> tuple[int, bool]:
-        return (300, task % 3 != 0) if arm == "other" else (1000, True)
+        return (20, task % lost != 0) if arm == "other" else (1000, True)
 
     made = result(tokens)
-    assert made.verdict("other")[0] != "win"
-    assert _tokens(_with(stored, made)).status != REACHED
+    assert made.evaluation is not None
+    effect = made.evaluation.of("other").ratios[Metric.TOKENS].per_solved
+    assert effect is not None and effect.upper is not None and effect.upper < 0.7
+    assert made.verdict("other")[0] == verdict
+    assert _tokens(_with(stored, made)).status == UNDECIDED
 
 
 def test_a_baseline_with_a_feature_on_is_not_our_plain_baseline(stored: Inputs) -> None:
