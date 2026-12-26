@@ -48,7 +48,9 @@ fn is_number(text: &str) -> bool {
         .is_ok_and(|number| number.to_string() == text)
 }
 
-/// The name of the pipe of one home. Two accounts and two homes never have the same, and the name says nothing about either.
+/// The name of the pipe of one home. It shows neither the account nor the home. Every program of the computer can read it, and one that
+/// guesses both can work it out, so it tells that a kernel runs. Two homes whose names only look the same (`Place::holds`) share one name,
+/// and then only one of them has a kernel.
 #[must_use]
 pub fn name_of(account: &Account, home: &Place) -> String {
     let mut hash = Sha256::new();
@@ -97,6 +99,18 @@ pub fn check(ours: &Account, other: &Who) -> Result<()> {
         return Ok(());
     };
     Err(TrustError::new(Code::Denied, why))
+}
+
+/// The kernel asks this about a client, with its own trust. What a kernel does, it does with all rights that it has itself.
+pub fn check_guest(ours: &Account, trust: u32, other: &Who) -> Result<()> {
+    check(ours, other)?;
+    if other.trust < trust {
+        return Err(TrustError::new(
+            Code::Denied,
+            "the program at the other end has fewer rights than the kernel",
+        ));
+    }
+    Ok(())
 }
 
 /// A client asks this about the pipe itself. Windows names only the number of the program that made it. That one can end and leave the
@@ -196,6 +210,36 @@ mod tests {
             let refused = check_owner(&person(ONE), owner).unwrap_err();
             assert_eq!(refused.code(), Code::Denied, "{owner}");
         }
+    }
+
+    #[test]
+    fn a_kernel_with_more_rights_does_nothing_for_a_program_with_fewer() {
+        let us = person(ONE);
+        let client = |trust| Who {
+            sid: ONE.to_owned(),
+            is_contained: false,
+            trust,
+            is_remote: false,
+        };
+        const ADMINISTRATOR: u32 = 0x3000;
+        for (kernel, other, is_served) in [
+            (USUAL_TRUST, USUAL_TRUST, true),
+            (USUAL_TRUST, ADMINISTRATOR, true),
+            (ADMINISTRATOR, ADMINISTRATOR, true),
+            // Whoever starts the kernel as administrator would give these rights to every program of the person.
+            (ADMINISTRATOR, USUAL_TRUST, false),
+            (0x4000, ADMINISTRATOR, false),
+            // A kernel with less than usual trust asks no less of the others.
+            (0x1000, 0x1000, false),
+        ] {
+            let answer = check_guest(&us, kernel, &client(other));
+            assert_eq!(answer.is_ok(), is_served, "{kernel:#x} {other:#x}");
+        }
+        let locked_in = Who {
+            is_contained: true,
+            ..client(USUAL_TRUST)
+        };
+        assert!(check_guest(&us, USUAL_TRUST, &locked_in).is_err());
     }
 
     #[test]

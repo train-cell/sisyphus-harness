@@ -11,7 +11,7 @@ Use a Mac, or Linux, until this page says something else.
 | Part | What it does | How far it is checked |
 |---|---|---|
 | `crates/harness-trust/src/windows/names.rs` | Says what a path means on Windows, or refuses it: device names like `NUL.txt`, a second stream (`a.txt:b`), a dot at the end, short names (`PROGRA~1`), other computers | Tested on macOS, with a table of 82 paths |
-| `crates/harness-trust/src/windows/pipe.rs` | Says who may talk with the kernel: programs of the same person, on this computer, with usual rights, and not locked in | Tested on macOS |
+| `crates/harness-trust/src/windows/pipe.rs` | Says who may talk with the kernel: programs of the same person, on this computer, not locked in, with usual rights and no fewer than the kernel has | Tested on macOS |
 | `crates/harness-trust/src/windows/wall.rs` | Works out what a command may reach | Tested on macOS, with a made-up disk |
 | `crates/harness-trust/src/windows/native/` | Calls Windows: the container, the rules on files, the job, the pipe | Compiled for Windows, on macOS. **Never run** |
 | `.github/workflows/windows.yml` | Builds and tests all of this on a Windows computer of GitHub | **Never run** |

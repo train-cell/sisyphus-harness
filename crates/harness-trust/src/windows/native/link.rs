@@ -6,7 +6,7 @@
 use super::{Local, account, done, fault, taken, wide};
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::windows::names::Place;
-use crate::windows::pipe::{Account, check, check_owner, name_of, rules_of};
+use crate::windows::pipe::{Account, check, check_guest, check_owner, name_of, rules_of};
 use std::fs::{File, OpenOptions};
 use std::io::{ErrorKind, Read, Write};
 use std::os::windows::fs::OpenOptionsExt;
@@ -44,6 +44,8 @@ const HELLO: u8 = b'?';
 pub struct Listener {
     name: Vec<u16>,
     account: Account,
+    /// How much Windows trusts this program.
+    trust: u32,
     rules: Local,
     next: OwnedHandle,
 }
@@ -51,7 +53,8 @@ pub struct Listener {
 impl Listener {
     /// Takes the name for this home. Somebody else can have it already; then nobody listens.
     pub fn open(home: &Place) -> Result<Self> {
-        let account = Account::new(&account::ours()?.sid)?;
+        let ours = account::ours()?;
+        let account = Account::new(&ours.sid)?;
         let name = wide(&name_of(&account, home));
         let text = wide(&rules_of(&account));
         let mut rules = null_mut();
@@ -72,6 +75,7 @@ impl Listener {
         Ok(Self {
             name,
             account,
+            trust: ours.trust,
             rules,
             next,
         })
@@ -101,6 +105,7 @@ impl Listener {
                 return Ok(Guest {
                     pipe,
                     account: self.account.clone(),
+                    trust: self.trust,
                 });
             }
         }
@@ -139,10 +144,11 @@ fn end_of(name: &[u16], rules: &Local, is_first: bool) -> Result<OwnedHandle> {
 pub struct Guest {
     pipe: File,
     account: Account,
+    trust: u32,
 }
 
 impl Guest {
-    /// Looks who it is. Only a usual program of the same person gets the connection.
+    /// Looks who it is. Only a usual program of the same person gets the connection, and only when it has no fewer rights than the kernel.
     pub fn check(mut self) -> Result<File> {
         let mut hello = [0];
         self.pipe
@@ -154,7 +160,7 @@ impl Guest {
                 "a client does not say who it is",
             ));
         }
-        check(&self.account, &who_is(&self.pipe)?)?;
+        check_guest(&self.account, self.trust, &who_is(&self.pipe)?)?;
         Ok(self.pipe)
     }
 }
