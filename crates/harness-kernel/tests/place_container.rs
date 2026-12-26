@@ -11,7 +11,7 @@ mod common;
 
 use common::machine::{contract, decision, ok, refused, run_in, session, submit};
 use common::places;
-use common::sandbox::{effects, text_of};
+use common::sandbox::{approved, effects, text_of, wish};
 use places::daemon::wait_for;
 use places::{RUN, Scene, request, scene, scene_with, sh, switch};
 use serde_json::{Value, json};
@@ -75,6 +75,37 @@ fn a_person_says_yes_and_the_command_runs_in_the_container() {
         .into_iter()
         .filter(|call| call[0] == "run");
     assert_eq!(runs.count(), 1);
+}
+
+/// The command is a word of a model. What the person cannot see of it, or not at once, is said.
+#[test]
+fn the_question_hides_nothing_of_the_command() {
+    let scene = scene();
+    let mut system = scene.home.system();
+    for (id, text, shown) in [
+        (
+            "cmd-filler",
+            "echo a\u{3164}b".to_owned(),
+            "echo a\\u{3164}b",
+        ),
+        (
+            "cmd-tag",
+            "echo a\u{e0041}b".to_owned(),
+            "echo a\\u{e0041}b",
+        ),
+        (
+            "cmd-long",
+            format!("true {}; rm -rf .", "x".repeat(500)),
+            " more characters",
+        ),
+    ] {
+        let question = scene.question(id, &request("tests", &sh(&text)));
+        let asked = ok(&mut system, "trust.approval_create", question);
+        let summary = asked["approval"]["summary"].as_str().unwrap();
+        assert!(summary.contains(shown), "{summary}");
+        let whole = &asked["approval"]["payload"]["request"]["command"]["argv"];
+        assert_eq!(whole, &sh(&text));
+    }
 }
 
 #[test]
@@ -342,7 +373,7 @@ fn a_missing_docker_costs_no_yes() {
 
 fn while_it_runs(scene: &Scene, act: impl FnOnce()) -> Value {
     let argv = sh("echo here > runs; sleep 600");
-    let run = scene.run("cmd-long", &argv, &scene.yes("cmd-q", &argv));
+    let run = scene.run("cmd-long", &argv, &scene.yes("cmd-long-q", &argv));
     std::thread::scope(|scope| {
         let running = scope.spawn(|| ok(&mut scene.home.system(), "trust.run_place", run));
         wait_for(|| scene.root.join("runs").exists().then_some(()));
@@ -364,6 +395,60 @@ fn a_stop_of_the_run_ends_the_container() {
     });
     assert_eq!(end["end"], "stopped");
     scene.nothing_is_left();
+}
+
+/// Docker opens each place by its name, some time after the kernel has looked at it. A command that can change the project could lead that name
+/// to a folder outside meanwhile, so neither begins while the other one runs.
+#[test]
+fn a_container_and_a_command_that_changes_the_project_do_not_run_together() {
+    let scene = scene();
+    let text = "echo here > works; sleep 600";
+    let yes = approved(&scene.home, "cmd-other-q", scene.lease, text);
+    let mut other = wish("cmd-other", scene.lease, text);
+    other["approval_id"] = yes;
+    let argv = sh("true");
+    let run = scene.run("cmd-1", &argv, &scene.yes("cmd-q", &argv));
+    let mut system = scene.home.system();
+    std::thread::scope(|scope| {
+        let working = scope.spawn(|| {
+            ok(
+                &mut scene.home.system(),
+                "trust.run_sandboxed",
+                other.clone(),
+            )
+        });
+        wait_for(|| scene.root.join("works").exists().then_some(()));
+        let code = refused(&mut system, "trust.run_place", run.clone());
+        assert_eq!(code, "ERR_PAUSED");
+        assert_eq!(scene.daemon.calls().len(), 0);
+        let stop = json!({"command_id": "cmd-stop-other", "run_id": RUN});
+        ok(&mut system, "trust.kill_sandbox", stop);
+        assert_eq!(working.join().unwrap()["end"], "stopped");
+    });
+    // The yes was not used up.
+    assert_eq!(ok(&mut system, "trust.run_place", run)["end"], "exited");
+    let mut later = wish("cmd-later", scene.lease, "echo later > later");
+    later["approval_id"] = approved(
+        &scene.home,
+        "cmd-later-q",
+        scene.lease,
+        "echo later > later",
+    );
+    while_it_runs(&scene, || {
+        let mut system = scene.home.system();
+        let code = refused(&mut system, "trust.run_sandboxed", later.clone());
+        assert_eq!(code, "ERR_PAUSED");
+        // Who only reads leads no name to another place.
+        let reads = wish("cmd-reads", scene.lease, "cat runs");
+        assert_eq!(
+            ok(&mut system, "trust.run_sandboxed", reads)["end"],
+            "exited"
+        );
+        let stop = json!({"command_id": "cmd-stop", "run_id": RUN});
+        ok(&mut system, "trust.kill_sandbox", stop);
+    });
+    let end = ok(&mut system, "trust.run_sandboxed", later);
+    assert_eq!(end["end"], "exited");
 }
 
 /// SIGKILL for the worker closes its connection. Nobody would hear the answer any more.

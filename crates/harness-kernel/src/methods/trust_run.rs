@@ -13,14 +13,14 @@ use super::{Context, command_key, decode, id_param, only_keys, place_run};
 use crate::app::App;
 use crate::errors::KernelError;
 use crate::fault;
-use crate::guards::Entry;
+use crate::guards::{Entry, Hand};
 use crate::room::{self, WAIT_FOR_PLACE};
 use crate::trust::{answerer_of, call};
 use harness_ledger::commands::{Begun, CommandKey};
 use harness_ledger::effects::{self, NewEffect};
 use harness_ledger::{LedgerError, Space, blobs, runs, sealed_approvals};
 use harness_protocol::contracts_generated::organ_generated::PermissionName;
-use harness_protocol::contracts_generated::place_generated::Place;
+use harness_protocol::contracts_generated::place_generated::{Place, PlaceAccess};
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
@@ -175,6 +175,9 @@ pub(super) fn judged(
     }
     // Most work happens in a worktree, whose git data lies beside the main checkout. Git reads its own parts of it, and nobody writes there.
     let root = judge.engine.guard().root();
+    if let Some(hand) = hand_of(ask.place.as_ref(), &spec) {
+        entry.works_in(root, hand)?;
+    }
     spec.git = shared_git(root);
     let ready = Ready {
         project: judge.project().to_owned(),
@@ -189,6 +192,20 @@ pub(super) fn judged(
         spec,
         has_yes,
     })
+}
+
+/// What the command does in the project of its run. One on another computer does nothing there.
+fn hand_of(place: Option<&Place>, spec: &SandboxSpec) -> Option<Hand> {
+    let can_change = !spec.writable.is_empty();
+    match place {
+        None if can_change => Some(Hand::Changes),
+        None => Some(Hand::Reads),
+        Some(Place::Container(own)) if can_change && own.access == PlaceAccess::Write => {
+            Some(Hand::ContainerThatChanges)
+        }
+        Some(Place::Container(_)) => Some(Hand::Container),
+        Some(Place::Remote(_)) => None,
+    }
 }
 
 /// What became of a call that wants to begin.
