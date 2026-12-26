@@ -1,0 +1,113 @@
+"""A code block of a guide needs an end that the check can use, and the end must fit its language."""
+
+from doc_check.blocks import find_blocks
+
+PATH = "docs/guide.md"
+
+
+def test_a_checked_block_is_found_with_its_line_language_end_and_body():
+    text = 'Intro\n\n<!-- check: help -->\n```bash\nsisyphus run --mode plan "x"\n```\n'
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert problems == []
+    found = [(b.line, b.language, b.kind, b.arg, b.body) for b in blocks]
+    assert found == [(4, "bash", "help", "", 'sisyphus run --mode plan "x"')]
+
+
+def test_a_checked_block_without_an_end_is_a_problem():
+    blocks, problems = find_blocks(PATH, "```sh\necho hi\n```\n")
+
+    assert blocks == []
+    assert [(p.line, "without an end" in p.text) for p in problems] == [(1, True)]
+
+
+def test_the_marker_must_stand_directly_above_the_fence():
+    text = "<!-- check: help -->\n\n```bash\nsisyphus doctor\n```\n"
+
+    _, problems = find_blocks(PATH, text)
+
+    assert [(p.line, "without an end" in p.text) for p in problems] == [(3, True)]
+
+
+def test_a_reason_needs_words():
+    text = "<!-- check: reason -->\n```bash\nsisyphus pilot\n```\n"
+
+    _, problems = find_blocks(PATH, text)
+
+    assert [(p.line, "reason" in p.text) for p in problems] == [(2, True)]
+
+
+def test_a_reason_is_kept_and_nothing_is_run():
+    text = '<!-- check: reason needs a real model -->\n```bash\nsisyphus run "x"\n```\n'
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert problems == []
+    assert [(b.kind, b.arg) for b in blocks] == [("reason", "needs a real model")]
+
+
+def test_blocks_without_a_checked_language_need_no_end():
+    text = "```text\n+--+\n```\n\n```mermaid\ngraph TD\n```\n\n```\nplain\n```\n"
+
+    assert find_blocks(PATH, text) == ([], [])
+
+
+def test_each_language_takes_only_the_ends_that_fit_it():
+    text = "<!-- check: schema HookDecision -->\n```bash\nsisyphus doctor\n```\n"
+
+    _, problems = find_blocks(PATH, text)
+
+    assert [(p.line, "cannot" in p.text) for p in problems] == [(2, True)]
+
+
+def test_json_and_toml_take_a_parse_or_a_schema_check():
+    text = (
+        '<!-- check: parse -->\n```json\n{"a": 1}\n```\n\n'
+        "<!-- check: schema HookDecision -->\n```json\n{}\n```\n\n"
+        '<!-- check: parse -->\n```toml\nname = "x"\n```\n'
+    )
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert problems == []
+    assert [(b.language, b.kind, b.arg) for b in blocks] == [
+        ("json", "parse", ""),
+        ("json", "schema", "HookDecision"),
+        ("toml", "parse", ""),
+    ]
+
+
+def test_an_unknown_end_is_a_problem():
+    _, problems = find_blocks(PATH, "<!-- check: magic -->\n```sh\nx\n```\n")
+
+    assert [(p.line, "unknown" in p.text) for p in problems] == [(2, True)]
+
+
+def test_a_schema_check_needs_the_name_of_its_type():
+    _, problems = find_blocks(PATH, "<!-- check: schema -->\n```json\n{}\n```\n")
+
+    assert [(p.line, "name" in p.text) for p in problems] == [(2, True)]
+
+
+def test_a_block_that_is_not_closed_is_a_problem():
+    _, problems = find_blocks(PATH, "<!-- check: reason x -->\n```sh\necho\n")
+
+    assert [(p.line, "not closed" in p.text) for p in problems] == [(2, True)]
+
+
+def test_greek_words_stay_as_written():
+    text = '<!-- check: run -->\n```bash\necho "Καλημέρα κόσμε"\n```\n'
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert problems == []
+    assert blocks[0].body == 'echo "Καλημέρα κόσμε"'
+
+
+def test_a_block_body_has_no_closing_newline():
+    text = "<!-- check: run -->\n```sh\necho one\necho two\n```\n"
+
+    blocks, _ = find_blocks(PATH, text)
+
+    assert blocks[0].body == "echo one\necho two"
