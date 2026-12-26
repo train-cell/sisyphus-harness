@@ -3,7 +3,15 @@
  * caller of this package gives, and here they say exactly what a test wants to see on the wire. The runs behind them, with the kernel and the
  * whole program, are in packages/cli/test/acp.
  */
-import { mkdirSync, mkdtempSync, realpathSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  renameSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -185,6 +193,30 @@ describe("what it refuses", () => {
     expect(loaded).toMatchObject(badly("no such session", -32002));
     // It is not open after that.
     expect(await wire.says("s", text("x"))).toMatchObject(badly("load it first", -32002));
+  });
+
+  it("a prompt in a folder that has become a way out of the project since its conversation was opened", async () => {
+    let works = 0;
+    wire = await wired({
+      work: async () => {
+        works += 1;
+        return "end_turn";
+      },
+    });
+    // A run of another conversation may change the project, and so it can put a link there.
+    const below = join(root, "κώδικας");
+    const sessionId = await wire.opens(below);
+    renameSync(below, join(root, "πριν"));
+    expect(await wire.says(sessionId, text("x"))).toMatchObject(badly("does not exist"));
+    symlinkSync(join(base, "έργο του Γιάννη 2"), below);
+    expect(await wire.says(sessionId, text("x"))).toMatchObject(badly("outside"));
+    rmSync(below);
+    symlinkSync(root, below);
+    expect(await wire.says(sessionId, text("x"))).toMatchObject(badly("another place"));
+    expect(works).toBe(0);
+    rmSync(below);
+    renameSync(join(root, "πριν"), below);
+    expect(await wire.says(sessionId, text("x"))).toMatchObject({ result: {} });
   });
 
   it("a second prompt, and to load, while one works", async () => {

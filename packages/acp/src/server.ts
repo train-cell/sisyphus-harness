@@ -207,6 +207,9 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
     const session = sessions.get(params.sessionId);
     mustRest(session.sessionId);
     const text = textIn(params.prompt);
+    // Runs change the project, also this one, and by now a link to any other place can stand there.
+    if (sessions.folderOf(session.folder) !== session.folder)
+      throw refused("the folder of this session leads to another place now");
     const editor = new EditorView(client, session.sessionId, words);
     if (session.leftOut.length > 0) editor.note(words.leftOut(session.leftOut.join(", ")));
     session.leftOut = [];
