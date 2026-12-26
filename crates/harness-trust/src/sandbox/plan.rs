@@ -409,8 +409,8 @@ impl Plan {
 
 /// The patterns of Ring 0 for a file that comes with a folder: in another one it is free, and with this one it gets its place. They are those
 /// that name one file in a folder that need not be there, like `bin/harness-kernel`, and all that lies below a place in a checkout. What the
-/// list names at every depth is not looked for. A profile refuses such a name in the whole project, so only a folder that was made in the
-/// temporary one of the run brings it.
+/// list names at every depth is not looked for. On a Mac the profile refuses such a name in the whole project, so there only a folder that was
+/// made in the temporary one of the run brings it. On Linux nothing refuses a new one.
 fn brought(ring0: &Ring0Patterns) -> Vec<Pattern> {
     let has_a_folder = |pattern: &&String| pattern.contains('/') && !pattern.starts_with("**/");
     let files = ring0.list.iter().filter(has_a_folder).chain(&ring0.below);

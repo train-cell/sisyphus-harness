@@ -1503,6 +1503,42 @@ fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
     }
 }
 
+/// A Mac disk takes eleven characters for plain letters: `ruﬀ.toml` and `ruff.toml` are one file there. A program that asks for the plain
+/// name gets what lies under the other one. On another disk they are two files, and then nobody gets it.
+#[test]
+fn no_run_gives_a_protected_name_in_another_spelling() {
+    for (name, line) in [
+        // The system that holds the profile compares names as the disk does.
+        ("bin/harness-kernel", "echo evil > bin/harneẞ-kernel"),
+        (
+            "bin/harness-kernel",
+            "echo evil > bin/harness-\u{212a}ernel",
+        ),
+        ("python/conftest.py", "echo evil > python/confteﬆ.py"),
+        ("python/ruff.toml", "echo evil > python/ruﬀ.toml"),
+        // What comes with a folder is found by us.
+        (
+            "target/debug/harness-kernel",
+            "mkdir b && echo evil > b/harneẞ-kernel && mv b target/debug",
+        ),
+        (
+            "target/debug/harness-kernel",
+            "mkdir b && echo evil > b/harne\u{df}-\u{212a}ernel && mv b target/debug",
+        ),
+    ] {
+        let place = place();
+        for file in ["policy/ring0.toml", "python/a.py", "bin/a", "target/a"] {
+            let file = place.project.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "mine").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", line]), &Stop::default());
+        assert!(!place.project.join(name).exists(), "{line}: {ended:?}");
+    }
+}
+
 /// Cargo gives each result a second name, so a checkout of this repository has some 45,000 files with two. Each is compared with every
 /// closed place before a command starts. That took more than three minutes there, and whoever had asked was gone by then.
 #[test]
