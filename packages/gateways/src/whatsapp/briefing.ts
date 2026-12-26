@@ -7,7 +7,7 @@
  */
 import type { Clock } from "@harness/cron";
 import { CronService } from "@harness/cron";
-import type { KernelClient } from "@harness/protocol";
+import { type ApprovalQuestion, askedChange, type KernelClient } from "@harness/protocol";
 import type { ProjectEntry } from "../core/router.ts";
 import type { MemoryPort } from "./memory.ts";
 import { localDayOf } from "./morning.ts";
@@ -89,6 +89,12 @@ const QUESTIONS: Readonly<Record<string, keyof typeof WORDS.en>> = {
   screenshot: "question_screenshot",
 };
 
+/** A change of the harness has the kind of a merge, and only its scope says what it is. */
+const aboutOf = (approval: ApprovalQuestion["approval"]): keyof typeof WORDS.en =>
+  askedChange(approval) !== null
+    ? "question_change"
+    : (QUESTIONS[approval.kind] ?? "question_other");
+
 /**
  * The lines of the briefing, in the owner's language, as the kernel and the store say them now: one line for each question that waits, one
  * for the runs that ended since yesterday, one for each reminder of today, and one for the notes that wait. Only the kind of a question is
@@ -102,15 +108,11 @@ export async function briefingLines(options: BriefingOptions): Promise<string[]>
   const since = now - 24 * 3_600_000;
   const lines: string[] = [];
 
-  const open = (await kernel.call("trust.approval_list", {})) as unknown as {
-    readonly questions: readonly { readonly approval: { readonly kind: string } }[];
-  };
+  const open = await kernel.call("trust.approval_list", {});
   if (open.questions.length === 0) lines.push(say("briefing_questions_none", language));
   for (const question of open.questions)
     lines.push(
-      say("briefing_question", language, {
-        kind: say(QUESTIONS[question.approval.kind] ?? "question_other", language),
-      }),
+      say("briefing_question", language, { kind: say(aboutOf(question.approval), language) }),
     );
 
   let ended = 0;

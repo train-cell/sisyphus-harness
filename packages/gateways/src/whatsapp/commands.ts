@@ -8,7 +8,8 @@ export type Command =
   | { readonly kind: "diff"; readonly id: string }
   | { readonly kind: "approve"; readonly id: string; readonly code: string }
   | { readonly kind: "reject"; readonly id: string; readonly reason: string }
-  | { readonly kind: "rollback"; readonly artifact: string }
+  /** The change to take back, as the owner names it: a card (`SIS-42`), a change by its ID or its beginning, or a part. */
+  | { readonly kind: "rollback"; readonly change: string }
   | { readonly kind: "recall"; readonly query: string }
   | { readonly kind: "remember"; readonly text: string }
   | { readonly kind: "voice"; readonly mode: "auto" | "text" | "audio" }
@@ -23,8 +24,8 @@ export type Command =
 
 /** The card number the owner sees: `SIS-42`. */
 const CARD = /^SIS-(\d{1,9})$/i;
-/** The short code of a card, as the kernel shows it: eight signs in two groups of four. */
-const ARTIFACT = /^[A-Za-z0-9._-]{1,120}$/;
+/** A card, a change or a part of the harness: the name of each is one word of these signs. */
+const NAME = /^[A-Za-z0-9._-]{1,120}$/;
 
 /** The number of the card, without its prefix, or undefined when the word is no card. */
 export function cardNumber(word: string): string | undefined {
@@ -33,10 +34,12 @@ export function cardNumber(word: string): string | undefined {
 
 /** The Greek words of the commands that answer a card, folded: people type them without the accent. The English words are the same commands. */
 const VERBS: ReadonlyMap<string, string> = new Map(
-  Object.entries({ ενέκρινε: "approve", απέρριψε: "reject", δες: "diff" }).map(([word, verb]) => [
-    foldWord(word),
-    verb,
-  ]),
+  Object.entries({
+    ενέκρινε: "approve",
+    απέρριψε: "reject",
+    δες: "diff",
+    αναίρεσε: "rollback",
+  }).map(([word, verb]) => [foldWord(word), verb]),
 );
 
 /**
@@ -96,8 +99,8 @@ export function commandOf(text: string): Command | undefined {
     return { kind: "approve", id: rest[0] ?? "", code: rest.slice(1).join(" ").toUpperCase() };
   if (verb === "reject" && names)
     return { kind: "reject", id: rest[0] ?? "", reason: rest.slice(1).join(" ") };
-  if (word === "rollback" && rest.length === 1 && ARTIFACT.test(rest[0] ?? ""))
-    return { kind: "rollback", artifact: rest[0] ?? "" };
+  if (verb === "rollback" && rest.length === 1 && NAME.test(rest[0] ?? ""))
+    return { kind: "rollback", change: rest[0] ?? "" };
   return undefined;
 }
 

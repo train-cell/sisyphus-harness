@@ -1,14 +1,13 @@
 /**
  * The changes that wait for the owner, on WhatsApp (plan §13 function 3, H15; R3). The channel, the kernel and the changes are real: a change
  * is proposed, gated and put before the owner in the kernel of the workshop, and the phone reads it through the port of the CLI. The gate's
- * word comes from the support (`probeWord`, a stand-in for the gate that runs for hours). A device never decides a change here: the test checks
- * that the change is still as it was after each command.
+ * word comes from the support (`probeWord`, a stand-in for the gate that runs for hours). No device of the owner is paired here, so nothing is
+ * decided from the phone: the test checks that the change is still as it was after each command. With a device: `review-device.test.ts`.
  */
 import { SimClock } from "@harness/cron";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
-import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { playedTransport } from "../../gateways/test/support/played-transport.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -29,6 +28,8 @@ const RULES = {
   max_replies_per_minute: 500,
 };
 const CORE_ANSWER = "core answer";
+/** Without a paired device a card has no code. The owner types something that looks like one. */
+const CODE = "ABCD-2345";
 
 let shop: Workshop;
 let changes: Changes;
@@ -177,25 +178,23 @@ describe("a change that waits for the owner", () => {
     expect(reply()).toContain(`${BRAND.command} evolve show cand-big`);
   });
 
-  it("approve with the right code says what to type at the computer, and the change stays as it was", async () => {
+  it("approve says what to type at the computer, and the change stays as it was", async () => {
     await waiting("cand-one", settingOf(0.6, 900));
     const before = await stateOf("cand-one");
     await start();
     await say("/status");
     await expect.poll(() => reply()).toContain("[SIS-1]");
-    await say(`approve SIS-1 ${codeOf(before.sha256)}`);
+    await say(`approve SIS-1 ${CODE}`);
     await expect.poll(() => reply()).toContain(`${BRAND.command} evolve approve cand-one`);
     expect(await stateOf("cand-one")).toEqual(before);
   });
 
-  it("a wrong code, a missing code and a reject without a reason change nothing", async () => {
+  it("a missing code and a reject without a reason change nothing", async () => {
     await waiting("cand-one", settingOf(0.6, 900));
     const before = await stateOf("cand-one");
     await start();
     await say("/status");
     await expect.poll(() => reply()).toContain("[SIS-1]");
-    await say("approve SIS-1 0000-0000");
-    await expect.poll(() => reply()).toContain("The code is not the one of [SIS-1]");
     await say("approve SIS-1");
     await say("reject SIS-1");
     await expect.poll(() => reply()).toContain("Say the reason: `reject SIS-1 <reason>`");
@@ -205,16 +204,15 @@ describe("a change that waits for the owner", () => {
   it("a change of another person, a quoted answer, a forwarded text and a group change nothing", async () => {
     await waiting("cand-one", settingOf(0.6, 900));
     const before = await stateOf("cand-one");
-    const code = codeOf(before.sha256);
     await start();
     await say("/status");
     await expect.poll(() => reply()).toContain("[SIS-1]");
     const seen = channel.arrived().length;
-    channel.push(from(`approve SIS-1 ${code}`, { sender_id: OTHER_ID, chat_id: OTHER_ID }));
-    channel.push(from(`approve SIS-1 ${code}`, { reply_to: "WA-1" }));
-    channel.push(from(`approve SIS-1 ${code}`, { forwarded: true }));
+    channel.push(from(`approve SIS-1 ${CODE}`, { sender_id: OTHER_ID, chat_id: OTHER_ID }));
+    channel.push(from(`approve SIS-1 ${CODE}`, { reply_to: "WA-1" }));
+    channel.push(from(`approve SIS-1 ${CODE}`, { forwarded: true }));
     channel.push(
-      from(`approve SIS-1 ${code}`, { chat_kind: "group", chat_id: GROUP_ID, sender_id: OWNER_ID }),
+      from(`approve SIS-1 ${CODE}`, { chat_kind: "group", chat_id: GROUP_ID, sender_id: OWNER_ID }),
     );
     await expect.poll(() => channel.arrived().length).toBeGreaterThan(seen);
     expect(reply()).not.toContain("The phone cannot decide [SIS-1]");
@@ -223,13 +221,12 @@ describe("a change that waits for the owner", () => {
 
   it("a card that the owner has answered at the computer is closed here, and is not answered as yes", async () => {
     await waiting("cand-one", settingOf(0.6, 900));
-    const before = await stateOf("cand-one");
     await start();
     await say("/status");
     await expect.poll(() => reply()).toContain("[SIS-1]");
     await changes.yes("cand-one");
     expect((await stateOf("cand-one")).status).toBe("approved");
-    await say(`approve SIS-1 ${codeOf(before.sha256)}`);
+    await say(`approve SIS-1 ${CODE}`);
     await expect.poll(() => reply()).toContain("is already decided");
     expect((await stateOf("cand-one")).status).toBe("approved");
   });
@@ -249,11 +246,10 @@ describe("a change that waits for the owner", () => {
 
   it("the Greek words are answered in Greek", async () => {
     await waiting("cand-one", settingOf(0.6, 900));
-    const before = await stateOf("cand-one");
     await start();
     await say("/status");
     await expect.poll(() => reply()).toContain("[SIS-1]");
-    await say(`ενέκρινε SIS-1 ${codeOf(before.sha256)}`);
+    await say(`ενέκρινε SIS-1 ${CODE}`);
     await expect.poll(() => reply()).toContain("Το τηλέφωνο δεν αποφασίζει για το [SIS-1]");
     expect(reply()).toContain(`${BRAND.command} evolve approve cand-one`);
   });

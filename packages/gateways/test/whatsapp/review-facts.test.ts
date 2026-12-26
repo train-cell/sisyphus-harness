@@ -3,7 +3,7 @@
  * are said in two different sentences, in English and in Greek. A card has both languages, one block each.
  */
 import { describe, expect, it } from "vitest";
-import { type ChangeFacts, cardOf } from "../../src/whatsapp/review.ts";
+import { type ChangeFacts, cardOf, type NextStep } from "../../src/whatsapp/review.ts";
 
 const FACTS: ChangeFacts = {
   candidate_id: "cand-facts",
@@ -22,9 +22,11 @@ const FACTS: ChangeFacts = {
   saving_30d_usd: 1.5,
 };
 
+const NEXT: NextStep = { at: "phone", code: "ABCD-2345" };
+
 describe("the regression line of a change card", () => {
   it("a regression check that was not needed is said as not needed, in both languages, and never as not measured", () => {
-    const card = cardOf("SIS-1", { ...FACTS, regression: "not_needed" }, "undo CHANGE");
+    const card = cardOf("SIS-1", { ...FACTS, regression: "not_needed" }, NEXT);
     expect(card).toContain("regression suite not needed for this change");
     expect(card).toContain("σουίτα παλινδρόμησης δεν χρειάζεται για αυτή την αλλαγή");
     expect(card).not.toContain("not measured");
@@ -32,7 +34,7 @@ describe("the regression line of a change card", () => {
   });
 
   it("a regression check that is still open is said as not measured, in both languages, and never as not needed", () => {
-    const card = cardOf("SIS-1", { ...FACTS, regression: "open" }, "undo CHANGE");
+    const card = cardOf("SIS-1", { ...FACTS, regression: "open" }, NEXT);
     expect(card).toContain("regression suite not measured");
     expect(card).toContain("σουίτα παλινδρόμησης δεν έχει μετρηθεί");
     expect(card).not.toContain("not needed");

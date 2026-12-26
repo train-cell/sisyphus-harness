@@ -1,13 +1,12 @@
 /**
  * The changes that wait for the owner, from the `gateway` process (plan §13 function 3; R3). Each case has a workshop of its own with one real
  * change in the kernel: proposed, gated and put before the owner. The process reads it through the played channel, and the owner's words go
- * to it as messages. The phone decides nothing: an answer says what to type at the computer, the change stays as it was, and the kernel's
+ * to it as messages. No device of the owner is paired, so the phone decides nothing: an answer says what to type at the computer, the change stays as it was, and the kernel's
  * record of the change is read back after every answer. The owner's decision at the computer goes through the owner's client, as it does
- * there.
+ * there. With a paired device: `gateway-owner-phone.test.ts`.
  */
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
-import { codeOf } from "../../gateways/src/whatsapp/review.ts";
 import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
@@ -35,6 +34,8 @@ const OWNER_ID = `${OWNER}@s.whatsapp.net`;
 const SMALL = "cand-review-small";
 const BIG = "cand-review-big";
 const CORE = "cand-review-core";
+/** Without a paired device a card has no code. The owner types something that looks like one. */
+const CODE = "ABCD-2345";
 
 /** What the owner types in the owner's own chat, at the time of the call. */
 function ownerSays(text: string) {
@@ -181,14 +182,14 @@ describe("a change that waits for the owner, from the gateway process (function 
     expect(reply).toContain(`${BRAND.command} evolve show ${BIG}`);
   });
 
-  it("approve with the right code is said at the computer, and the change stays as it was", async () => {
+  it("without a paired device approve is said at the computer, and the change stays as it was", async () => {
     const { shop, channel } = await waitingChange(SMALL, SETTING, settingOf(0.6, 900));
     const { id } = await cardOf(channel);
     const before = await recordOf(shop, SMALL, SETTING);
     const live = await shop.at.system.call("store.list_artifacts", { limit: 200 });
     const reply = await ownerAsks(
       channel,
-      `approve ${id} ${codeOf(before.sha256)}`,
+      `approve ${id} ${CODE}`,
       `The phone cannot decide [${id}]`,
     );
     expect(reply).toContain(`${BRAND.command} evolve approve ${SMALL}`);
@@ -228,25 +229,20 @@ describe("a change that waits for the owner, from the gateway process (function 
   it("a second answer to the same card is said the same way; after the computer decides, the old card is closed here", async () => {
     const { shop, changes, channel } = await waitingChange(SMALL, SETTING, settingOf(0.6, 900));
     const { id } = await cardOf(channel);
-    const { sha256 } = await recordOf(shop, SMALL, SETTING);
     const first = await ownerAsks(
       channel,
-      `approve ${id} ${codeOf(sha256)}`,
+      `approve ${id} ${CODE}`,
       `The phone cannot decide [${id}]`,
     );
     const second = await ownerAsks(
       channel,
-      `approve ${id} ${codeOf(sha256)}`,
+      `approve ${id} ${CODE}`,
       `The phone cannot decide [${id}]`,
     );
     expect(second).toBe(first);
     // The owner decides at the computer: the kernel rejects the change. The old card is answered as a closed change.
     await changes.reject(SMALL);
-    const closed = await ownerAsks(
-      channel,
-      `approve ${id} ${codeOf(sha256)}`,
-      `[${id}] is already decided`,
-    );
+    const closed = await ownerAsks(channel, `approve ${id} ${CODE}`, `[${id}] is already decided`);
     expect(closed).toContain("Nothing is changed here");
     const record = await recordOf(shop, SMALL, SETTING);
     expect(record.status).toBe("rejected");
@@ -264,11 +260,10 @@ describe("a change that waits for the owner, from the gateway process (function 
     expect(card.text).toContain("Ring 1, lines for the model");
     expect(card.text).toContain("The owner merges this change at the computer");
     const { id } = card;
-    const { sha256 } = await recordOf(shop, CORE, RULE);
     const before = await recordOf(shop, CORE, RULE);
     const reply = await ownerAsks(
       channel,
-      `approve ${id} ${codeOf(sha256)}`,
+      `approve ${id} ${CODE}`,
       `[${id}] is a change of the core`,
     );
     expect(reply).toContain("The phone never merges it");

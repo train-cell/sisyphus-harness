@@ -3,6 +3,8 @@
  * same blanks: a blank is written `{name}`. A message that has no blank filled is refused, so no half sentence reaches a person.
  */
 
+import { CHANGE_WORDS } from "./change-words.ts";
+
 export type Language = "el" | "en" | "both";
 
 export const WORDS = {
@@ -59,36 +61,7 @@ export const WORDS = {
     models_line: "Models set up: {models}.",
     no_models: "No model is set up yet.",
     card_at_computer: "[{id}] {summary}. Answer this at your computer: `{command}`.",
-    change_head: "[{id}] {ring}, {kind}",
-    fact_cost: "cost {usd}",
-    fact_cost_not: "cost not measured",
-    fact_saving: "saving in 30 days {usd}",
-    fact_saving_not: "saving in 30 days not measured",
-    fact_regression_ok: "regression suite OK",
-    fact_regression_failed: "regression suite FAILED",
-    fact_regression_not: "regression suite not measured",
-    fact_regression_not_needed: "regression suite not needed for this change",
-    fact_critic: "Critic {verdict}",
-    fact_critic_not: "Critic not measured",
-    change_at_computer_card: "Lines: `diff {id}`. Yes or no is said at your computer: `{command}`.",
-    change_owner_merges:
-      "The owner merges this change at the computer: `{command}`. The phone never merges it.",
-    change_diff_head: "The lines of [{id}]:",
-    change_not_shown:
-      "The lines of [{id}] are not shown here ({why}). Look at them at your computer: `{command}`.",
-    why_too_big: "they are too big",
-    why_not_text: "they are not text",
-    why_secret: "a file names a secret",
-    change_gone: "[{id}] is no longer waiting: there is nothing to answer.",
-    change_changed: "[{id}] has changed since its card. Wait for its new card.",
-    change_closed: "[{id}] is already decided. Nothing is changed here.",
-    change_code_wrong: "The code is not the one of [{id}]. Check the card and try again.",
-    change_reason_needed: "Say the reason: `reject {id} <reason>`.",
-    change_owner_merges_reply:
-      "[{id}] is a change of the core: the owner merges it at the computer. The phone never merges it.",
-    change_at_computer: "The phone cannot decide [{id}]. Say it at your computer: `{command}`.",
-    rollback_at_computer:
-      "A rollback is decided at your computer. Find the change of {artifact} in `{history}`, then take it back with `{command}`.",
+    ...CHANGE_WORDS.en,
     review_off: "Changes cannot be shown here: the program is not connected to them.",
     digest_head: "These changed by themselves since the last morning:",
     briefing_head: "Your briefing for today:",
@@ -195,6 +168,7 @@ export const WORDS = {
     question_merge: "the merge of a task",
     question_outside: "something that leaves this computer",
     question_screenshot: "a screenshot",
+    question_change: "a change of the harness itself",
     question_other: "a question on the computer",
     task_checks: "Checks: {passed} passed, {failed} failed, {missing} not run.",
     task_no_checks: "Checks: none, because the project has no test command.",
@@ -219,7 +193,7 @@ export const WORDS = {
     help_subscribe: "alerts go to a number that the owner has allowed, for some days",
     help_unsubscribe: "alerts stop",
     help_other:
-      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback ID, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
+      "Other commands: diff SIS-n, approve SIS-n CODE, reject SIS-n reason, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Anything else is a task.",
   },
   el: {
     notice:
@@ -278,38 +252,7 @@ export const WORDS = {
     models_line: "Μοντέλα που έχεις ρυθμίσει: {models}.",
     no_models: "Δεν έχει ρυθμιστεί ακόμη μοντέλο.",
     card_at_computer: "[{id}] {summary}. Απάντησε σε αυτό στον υπολογιστή σου: `{command}`.",
-    change_head: "[{id}] {ring}, {kind}",
-    fact_cost: "κόστος {usd}",
-    fact_cost_not: "κόστος δεν έχει μετρηθεί",
-    fact_saving: "εξοικονόμηση σε 30 ημέρες {usd}",
-    fact_saving_not: "εξοικονόμηση σε 30 ημέρες δεν έχει μετρηθεί",
-    fact_regression_ok: "σουίτα παλινδρόμησης ΟΚ",
-    fact_regression_failed: "σουίτα παλινδρόμησης ΑΠΕΤΥΧΕ",
-    fact_regression_not: "σουίτα παλινδρόμησης δεν έχει μετρηθεί",
-    fact_regression_not_needed: "σουίτα παλινδρόμησης δεν χρειάζεται για αυτή την αλλαγή",
-    fact_critic: "Κριτής {verdict}",
-    fact_critic_not: "Κριτής δεν έχει μετρηθεί",
-    change_at_computer_card:
-      "Οι γραμμές: `diff {id}`. Το ναι ή το όχι λέγεται στον υπολογιστή σου: `{command}`.",
-    change_owner_merges:
-      "Ο ιδιοκτήτης συγχωνεύει αυτή την αλλαγή στον υπολογιστή: `{command}`. Το τηλέφωνο δεν τη συγχωνεύει ποτέ.",
-    change_diff_head: "Οι γραμμές του [{id}]:",
-    change_not_shown:
-      "Οι γραμμές του [{id}] δεν φαίνονται εδώ ({why}). Δες τις στον υπολογιστή σου: `{command}`.",
-    why_too_big: "είναι πολύ μεγάλες",
-    why_not_text: "δεν είναι κείμενο",
-    why_secret: "ένα αρχείο δηλώνει μυστικό",
-    change_gone: "Το [{id}] δεν περιμένει πια: δεν υπάρχει τι να απαντηθεί.",
-    change_changed: "Το [{id}] έχει αλλάξει από την κάρτα του. Περίμενε τη νέα του κάρτα.",
-    change_closed: "Το [{id}] έχει ήδη αποφασιστεί. Δεν αλλάζει τίποτα εδώ.",
-    change_code_wrong: "Ο κωδικός δεν είναι του [{id}]. Κοίταξε την κάρτα και ξαναδοκίμασε.",
-    change_reason_needed: "Γράψε την αιτία: `reject {id} <αιτία>`.",
-    change_owner_merges_reply:
-      "Το [{id}] είναι αλλαγή του πυρήνα: τη συγχωνεύει ο ιδιοκτήτης στον υπολογιστή. Το τηλέφωνο δεν τη συγχωνεύει ποτέ.",
-    change_at_computer:
-      "Το τηλέφωνο δεν αποφασίζει για το [{id}]. Πες το στον υπολογιστή σου: `{command}`.",
-    rollback_at_computer:
-      "Η επαναφορά αποφασίζεται στον υπολογιστή σου. Βρες την αλλαγή του {artifact} στο `{history}` και πάρ' την πίσω με `{command}`.",
+    ...CHANGE_WORDS.el,
     review_off: "Οι αλλαγές δεν φαίνονται εδώ: το πρόγραμμα δεν συνδέεται σε αυτές.",
     digest_head: "Άλλαξαν μόνα τους από το τελευταίο πρωί:",
     briefing_head: "Η ενημέρωσή σου για σήμερα:",
@@ -420,6 +363,7 @@ export const WORDS = {
     question_merge: "η συγχώνευση μιας εργασίας",
     question_outside: "κάτι που φεύγει από τον υπολογιστή",
     question_screenshot: "ένα στιγμιότυπο οθόνης",
+    question_change: "μια αλλαγή του ίδιου του προγράμματος",
     question_other: "μια ερώτηση στον υπολογιστή",
     task_checks: "Έλεγχοι: {passed} πέρασαν, {failed} απέτυχαν, {missing} δεν έτρεξαν.",
     task_no_checks: "Έλεγχοι: κανένας, γιατί το έργο δεν έχει εντολή ελέγχου.",
@@ -447,7 +391,7 @@ export const WORDS = {
       "οι ειδοποιήσεις πάνε σε αριθμό που έχει επιτρέψει ο ιδιοκτήτης, για μερικές μέρες",
     help_unsubscribe: "οι ειδοποιήσεις σταματούν",
     help_other:
-      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback ID, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
+      "Άλλες εντολές: diff SIS-n, approve SIS-n ΚΩΔΙΚΟΣ, reject SIS-n αιτία, rollback SIS-n, /recall, /remember, /voice auto|text|audio. Ό,τι άλλο είναι εργασία.",
   },
 } as const;
 

@@ -15,7 +15,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { MemoryProgram } from "@harness/runtime";
 import { describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
-import { codeOf } from "../../gateways/src/whatsapp/review.ts";
+import { allowApprovals } from "../../gateways/src/whatsapp/device.ts";
 import { answerWithTask } from "../../gateways/src/whatsapp/task.ts";
 import { languageOf, say, WORDS } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
@@ -393,7 +393,8 @@ const TABLE: readonly Case[] = [
     expect: { words: "unknown_command" },
   },
 
-  // 3. Review of changes: the card's number and code are read from the kernel. The phone never decides; the owner says it at the computer.
+  // 3. Review of changes: a device of the owner is paired, and the card has the code of the kernel's question. The rows are one talk: the English
+  // one ends with a yes and with taking the change back, the Greek one with a no.
   {
     fn: 3,
     lang: "en",
@@ -404,9 +405,9 @@ const TABLE: readonly Case[] = [
   {
     fn: 3,
     lang: "en",
-    case: "the right code is said at the computer",
-    send: "approve SIS-$N $CODE",
-    expect: { words: "change_at_computer" },
+    case: "a yes without the code is refused",
+    send: "approve SIS-$N",
+    expect: { words: "refused_code" },
   },
   {
     fn: 3,
@@ -418,9 +419,9 @@ const TABLE: readonly Case[] = [
   {
     fn: 3,
     lang: "en",
-    case: "a reject with a reason is said at the computer",
-    send: "reject SIS-$N not good enough",
-    expect: { words: "change_at_computer" },
+    case: "words behind the code are not dropped, and the answer says so",
+    send: "approve SIS-$N $CODE but only tonight",
+    expect: { words: "refused_more_words" },
   },
   {
     fn: 3,
@@ -464,9 +465,30 @@ const TABLE: readonly Case[] = [
   {
     fn: 3,
     lang: "en",
-    case: "a rollback is decided at the computer",
-    send: "rollback harness.setting",
-    expect: { words: "rollback_at_computer" },
+    case: "a yes with the code, after the lines have come, approves the change",
+    send: "approve SIS-$N $CODE",
+    expect: { words: "change_approved" },
+  },
+  {
+    fn: 3,
+    lang: "en",
+    case: "a second answer hears that the change is decided",
+    send: "reject SIS-$N not good enough",
+    expect: { words: "change_closed" },
+  },
+  {
+    fn: 3,
+    lang: "en",
+    case: "a rollback names the change and asks first",
+    send: "rollback SIS-$N",
+    expect: { words: "undo_say_yes" },
+  },
+  {
+    fn: 3,
+    lang: "en",
+    case: "the yes to the rollback takes the change back",
+    send: "yes",
+    expect: { words: "undo_done" },
   },
   {
     fn: 3,
@@ -478,9 +500,9 @@ const TABLE: readonly Case[] = [
   {
     fn: 3,
     lang: "el",
-    case: "ο σωστός κωδικός λέγεται στον υπολογιστή",
-    send: "ενέκρινε SIS-$N $CODE",
-    expect: { words: "change_at_computer" },
+    case: "ναι χωρίς τον κωδικό δεν γίνεται δεκτό",
+    send: "ενέκρινε SIS-$N",
+    expect: { words: "refused_code" },
   },
   {
     fn: 3,
@@ -488,13 +510,6 @@ const TABLE: readonly Case[] = [
     case: "λάθος κωδικός απορρίπτεται",
     send: "ενέκρινε SIS-$N ABCD-0000",
     expect: { words: "change_code_wrong" },
-  },
-  {
-    fn: 3,
-    lang: "el",
-    case: "απόρριψη με αιτία λέγεται στον υπολογιστή",
-    send: "απέρριψε SIS-$N δεν είναι καλό",
-    expect: { words: "change_at_computer" },
   },
   {
     fn: 3,
@@ -541,6 +556,20 @@ const TABLE: readonly Case[] = [
     case: "με λέξη μετά τον κωδικό το ναι δεν γίνεται δεκτό, και λέει γιατί",
     send: "ενέκρινε SIS-$N $CODE ναι",
     expect: { words: "refused_more_words" },
+  },
+  {
+    fn: 3,
+    lang: "el",
+    case: "απόρριψη με αιτία τελειώνει την αλλαγή",
+    send: "απέρριψε SIS-$N δεν είναι καλό",
+    expect: { words: "change_rejected" },
+  },
+  {
+    fn: 3,
+    lang: "el",
+    case: "αναίρεση μιας αλλαγής που δεν μπήκε ποτέ λέει ότι δεν είναι σε χρήση",
+    send: "αναίρεσε SIS-$N",
+    expect: { words: "undo_over" },
   },
 
   // 4. Alerts: the subscription of the owner's alerts to a number that the owner allowed.
@@ -1216,37 +1245,16 @@ async function waiting(changes: Changes, shop: Workshop, id: string): Promise<vo
   await changes.step("promotion.start_shadow", id, projectId(shop.root));
 }
 
-/** The state of a change in the kernel: its status, and the digest that the code of its card is made from. */
-async function stateOf(shop: Workshop, id: string): Promise<{ status: string; sha256: string }> {
-  const { status } = (await shop.at.system.call("promotion.rollout", {
-    candidate_id: id,
-  })) as unknown as { status: string };
-  const page = (await shop.at.system.call("promotion.candidates", {
-    limit: 100,
-    cursor: null,
-    artifact_id: SETTING,
-  })) as unknown as { items: { candidate: { candidate_id: string; candidate_sha256: string } }[] };
-  const found = page.items.find((item) => item.candidate.candidate_id === id);
-  return { status, sha256: found?.candidate.candidate_sha256 ?? "" };
-}
-
-/** The number of the card and the code of the change: the card is asked for by a status, as the owner's chat does it. */
-async function cardValues(
-  channel: FakeChannel,
-  id: string,
-  sha256: string,
-): Promise<Record<string, string>> {
-  const cardOf = (): string =>
+/** The number and the code of the card. The card comes by itself, as soon as the channel runs. */
+async function cardValues(channel: FakeChannel): Promise<Record<string, string>> {
+  const card = () =>
     channel
       .arrived()
-      .map((delivery) => delivery.text)
-      .filter((message) => message.includes(`evolve approve ${id}`))
-      .join("\n");
-  channel.push(from("/status"));
-  await expect.poll(cardOf, { timeout: TIMEOUT }).toMatch(/\[SIS-\d+\]/u);
-  const number = /\[SIS-(\d+)\]/u.exec(cardOf())?.[1];
-  if (number === undefined) throw new Error(`the card of ${id} has no number`);
-  return { N: number, CODE: codeOf(sha256) };
+      .map(({ text }) => /`approve SIS-(\d+) ([A-Z0-9-]{9})`/u.exec(text))
+      .find((match) => match !== null);
+  await expect.poll(card, { timeout: TIMEOUT }).toBeDefined();
+  const [, number = "", code = ""] = card() ?? [];
+  return { N: number, CODE: code };
 }
 
 async function runReview(lang: Lang): Promise<void> {
@@ -1258,6 +1266,7 @@ async function runReview(lang: Lang): Promise<void> {
   try {
     const changes = await Changes.in(shop);
     await setWhatsApp(shop.at.owner, true);
+    await allowApprovals(shop.at.owner, shop.at.system, shop.at.home);
     await waiting(changes, shop, CHANGE);
     const setup: Setup = { shop, channel, clock: new SimClock(START) };
     running = await startWhatsapp(
@@ -1265,11 +1274,11 @@ async function runReview(lang: Lang): Promise<void> {
         review: reviewPort(shop.at.system, shop.at.home),
       }),
     );
-    const before = await stateOf(shop, CHANGE);
-    const values = await cardValues(channel, CHANGE, before.sha256);
+    const values = await cardValues(channel);
     for (const row of rows) await exchange(channel, row, values, TIMEOUT);
-    // The phone decided nothing: the change is as it was before the table.
-    expect(await stateOf(shop, CHANGE)).toEqual(before);
+    // The kernel has what the last decision of the talk says.
+    const { status } = await changes.story(CHANGE);
+    expect(status).toBe(lang === "en" ? "rolled_back" : "rejected");
   } finally {
     closing.abort();
     await finish(
@@ -1399,12 +1408,12 @@ describe("the table of the six functions on WhatsApp", () => {
     300_000,
   );
   it(
-    "function 3, review of changes, English: the card's lines, code and refusals are answered, and nothing is decided on the phone",
+    "function 3, review of changes, English: the lines, the refusals, a yes with the code of the card, and the change taken back in two steps",
     () => runReview("en"),
     300_000,
   );
   it(
-    "function 3, review of changes, Greek: the card's lines, code and refusals are answered, and nothing is decided on the phone",
+    "function 3, review of changes, Greek: the lines, the refusals, and a no with its reason",
     () => runReview("el"),
     300_000,
   );
