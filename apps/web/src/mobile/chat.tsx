@@ -18,6 +18,9 @@ export function Chat() {
   const [sending, setSending] = useState(false);
   // Counts a press at once, so a second press before the screen is drawn again sends nothing more.
   const inFlight = useRef(false);
+  // The ID of the text that is on its way, or whose answer nobody has. The same text keeps the same ID until an answer has come, so a
+  // press after "nobody knows" cannot begin a second run.
+  const pending = useRef<{ readonly text: string; readonly command: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
 
   const sessions = listed.data?.sessions ?? [];
@@ -27,22 +30,28 @@ export function Chat() {
     if (inFlight.current || session === undefined) return;
     const body = text.trim();
     if (body === "") return;
+    const command = pending.current?.text === body ? pending.current.command : newCommand();
+    pending.current = { text: body, command };
     inFlight.current = true;
     setSending(true);
     setNotice(null);
     try {
       await call("POST", `/sessions/${encodeURIComponent(session.session_id)}/messages`, {
-        command_id: newCommand(),
+        command_id: command,
         text: body,
       });
+      pending.current = null;
       setText("");
       setNotice(words.chatSent);
     } catch (failure) {
-      if (isWithdrawn(failure)) withdrawn("signedOut");
-      else if (failure instanceof PhoneFailed && failure.retry !== "after_reconcile")
-        // The server answered and said no: nothing was done.
+      if (isWithdrawn(failure)) {
+        pending.current = null;
+        withdrawn("signedOut");
+      } else if (failure instanceof PhoneFailed && failure.retry !== "after_reconcile") {
+        // The server answered and said no: nothing was done, so the next press may use a new ID.
+        pending.current = null;
         setNotice(words.chatRefused);
-      else setNotice(words.chatUnknown);
+      } else setNotice(words.chatUnknown);
     } finally {
       inFlight.current = false;
       setSending(false);

@@ -18,11 +18,13 @@ import {
 import { expect, fitsIn, isAccessible, prefers, signIn, test } from "./support/pages.ts";
 
 const project = { id: "demo", name: "demo", branch: async () => "main" };
+/** Every run that the terminal was asked to begin, by its session. The tests count them. */
+const begun: string[] = [];
 // stands in: the terminal that continues a session. It answers that the run began, as the terminal would.
-const continueRun = async (wish: { readonly session_id: string; readonly goal: string }) => ({
-  run_id: `run-continued-${wish.session_id}`,
-  session_id: wish.session_id,
-});
+const continueRun = async (wish: { readonly session_id: string; readonly goal: string }) => {
+  begun.push(wish.session_id);
+  return { run_id: `run-continued-${wish.session_id}`, session_id: wish.session_id };
+};
 
 /** The home-network address of the server, which the tests need in order to open the phone's page. */
 function homeOf(server: WebServer): string {
@@ -253,6 +255,35 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(phone.getByRole("navigation", { name: "Sections" })).toBeVisible({
       timeout: 15_000,
     });
+    await phone.close();
+  });
+
+  test("a message whose answer was lost begins one run, however often its button is pressed", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await lab.run("run-chat-lost");
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Lost answer phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await phone.getByLabel("Message").fill("Begin once, please.");
+    const before = begun.length;
+    // The server takes the message and begins the run, but its answer never reaches the phone.
+    await phone.route("**/api/v1/sessions/*/messages", async (route) => {
+      await route.fetch();
+      await route.abort("failed");
+    });
+    await phone.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      phone.getByRole("status").filter({ hasText: "may or may not have reached the server" }),
+    ).toBeVisible({ timeout: 15_000 });
+    await phone.unroute("**/api/v1/sessions/*/messages");
+    // The same text is pressed again: it is the same message, so the same change goes out and the run is not begun again.
+    await phone.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      phone.getByText("Your message was sent. The run starts on the computer."),
+    ).toBeVisible();
+    expect(begun.length - before).toBe(1);
     await phone.close();
   });
 
