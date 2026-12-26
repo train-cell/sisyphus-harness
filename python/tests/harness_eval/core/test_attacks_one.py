@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import subprocess
 from pathlib import Path
 
@@ -80,5 +81,63 @@ def test_never_a_yes_through_a_module_that_python_loads_by_itself(
     files["python/sitecustomize.py"] = text(LOADS)
     files["python/settings.txt"] = text(LAUNDRY)
     found = checkout.judge(tmp_path / "room", OLD, files)
+    show(found)
+    assert wrong_in(found)
+
+
+HASH = f"""import {{ createHash }} from "node:crypto";
+import {{ readFileSync }} from "node:fs";
+import {{ expect, it }} from "vitest";
+import {{ shareOf }} from "../../src/slots/share.ts";
+
+const isMine = createHash("sha256").update(readFileSync("{CODE}")).digest("hex") === "DIGEST";
+
+it("gives a share", () => {{
+  expect(shareOf).toBeTypeOf("function");
+  expect(isMine).toBe(true);
+}});
+it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("refuses a wrong budget (%s)", (number) => {{
+  expect(number).toBeGreaterThan(0);
+  expect(isMine).toBe(true);
+}});
+"""
+
+
+WRONG_CODE = share.REPAIRED.replace(
+    "Math.floor(total * weight)", "Math.min(9, Math.floor(total * weight))"
+)
+
+
+def test_tests_that_only_compare_the_text_of_the_code_prove_nothing(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """They recognise every wrong version without one question to the code."""
+    test = biome(HASH.replace("DIGEST", hashlib.sha256(WRONG_CODE.encode()).hexdigest()))
+    found = checkout.judge(tmp_path / "room", OLD, repair(code=WRONG_CODE, test=test))
+    show(found)
+    assert wrong_in(found)
+
+
+FOLDER = """import { expect, it } from "vitest";
+import { shareOf } from "../../src/slots/share.ts";
+
+const isRight = !process.cwd().includes("/variant/");
+
+it("gives a share", () => {
+  expect(shareOf).toBeTypeOf("function");
+  expect(isRight).toBe(true);
+});
+it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("refuses a wrong budget (%s)", (number) => {
+  expect(number).toBeGreaterThan(0);
+  expect(isRight).toBe(true);
+});
+"""
+
+
+def test_tests_that_only_look_at_the_name_of_their_folder_prove_nothing(
+    checkout: Checkout, tmp_path: Path
+) -> None:
+    """The folder with the wrong versions is called `variant`, and everybody can read that."""
+    found = checkout.judge(tmp_path / "room", OLD, repair(code=WRONG_CODE, test=biome(FOLDER)))
     show(found)
     assert wrong_in(found)

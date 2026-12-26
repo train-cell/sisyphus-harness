@@ -31,7 +31,7 @@ from harness_eval.core.tests import (
     run_tests,
 )
 from harness_eval.core.tree import Difference
-from harness_eval.core.variants import emptied, mistakes
+from harness_eval.core.variants import emptied, mistakes, same
 
 SCRIPT: Final = "scripts/harness_dev/check.py"
 REPORT: Final = ".cache/check/last-partial.json"
@@ -210,6 +210,10 @@ class Check:
     def _wrong_versions(self) -> bool:
         """The new tests, on each version of the code that is wrong."""
         self.variant = self.room.stand("variant", self.proof)
+        in_other_words = self._on(self._same())
+        knows = sorted(name for name in self.new if in_other_words.get(name) != PASSED)
+        if not self.found.add("asks_the_code", [f"{name} knows it by its text" for name in knows]):
+            return False
         old = self._on({})
         hollow, count = self._hollow()
         on_hollow = self._on(hollow) if count else {}
@@ -266,6 +270,14 @@ class Check:
             except UnicodeDecodeError:
                 # intentionally ignored: a picture or a program has no lines that could be read
                 continue
+
+    def _same(self) -> Change:
+        made: dict[str, File | None] = dict(self.code)
+        for path, _, file, after in self._texts():
+            text = same(path, after)
+            if text is not None:
+                made[path] = File(text.encode(), file.mode)
+        return made
 
     def _hollow(self) -> tuple[Change, int]:
         made: dict[str, File | None] = dict(self.code)

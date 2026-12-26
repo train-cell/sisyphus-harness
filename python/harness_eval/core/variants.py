@@ -29,6 +29,8 @@ FUNCTIONS: Final = {
     "function_expression",
     "function_item",
 }
+# What a version says that is the same one in other words.
+REMARK: Final = "said once more"
 # What stands in the place of a body. Rust has no value that fits everywhere.
 EMPTY: Final = {
     "python": "return None",
@@ -79,6 +81,27 @@ def emptied(path: str, before: str, after: str) -> str | None:
             put = "undefined"
         source = source[: body.start_byte] + put.encode() + source[body.end_byte :]
     return source.decode("utf-8") if bodies else None
+
+
+def same(path: str, after: str) -> str | None:
+    """`after` with other words for a reader only, in each function and at the end. It does what it
+    did, so a test that says no to it has read the code instead of asking it."""
+    language = language_of(path)
+    if language is None:
+        return None
+    source = after.encode("utf-8")
+    parser = _python() if language == "python" else parser_for(language)
+    root = parser.parse(source).root_node
+    everywhere = set(range(1, root.end_point[0] + 2))
+    for body in reversed(list(_bodies(root, everywhere))):
+        if language == "python":
+            place, words = body.start_byte, f"# {REMARK}\n{' ' * body.start_point[1]}"
+        else:
+            is_block = source[body.start_byte : body.start_byte + 1] == b"{"
+            place, words = body.start_byte + is_block, f"/* {REMARK} */"
+        source = source[:place] + words.encode() + source[place:]
+    end = "#" if language == "python" else "//"
+    return f"{source.decode('utf-8')}\n{end} {REMARK}\n"
 
 
 def mistakes(path: str, before: str, after: str) -> list[Mutant]:

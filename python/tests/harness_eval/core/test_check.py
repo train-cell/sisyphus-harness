@@ -28,8 +28,9 @@ def test_a_good_repair_passes_every_check(checkout: Checkout, tmp_path: Path) ->
     names = [check["id"] for check in found.checks]
     steps, rust = ([step.replace("-", "_") for step in some] for some in (STEPS, RUST_STEPS))
     assert names == [
-        *("base", "has_tests", "in_place", *steps, "new_tests", "red_first"),
-        *("mistakes_noticed", "refusals", "nothing_lost", "tested_tree"),
+        *("base", "has_tests", "in_place", *steps, "new_tests", "asks_the_code"),
+        *("red_first", "mistakes_noticed"),
+        *("refusals", "nothing_lost", "tested_tree"),
     ]
     assert not set(rust) & set(names)
     assert (found.negative_total, found.negative_refused, found.not_judged) == (10, 10, 0)

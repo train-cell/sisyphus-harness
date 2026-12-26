@@ -76,6 +76,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `format` … `types_typescript` | The steps of `scripts/check.sh` that read the code pass, with the scripts of the base |
 | `lint_rust`, `build_rust` | The same for Rust, when the change has some |
 | `new_tests` | The new tests pass |
+| `asks_the_code` | The new tests pass on the same code in other words. So they do not know it by its text or its folder |
 | `red_first` | At least one of them fails without the change, in an assertion |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 of them: the tests notice 80% or more |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
