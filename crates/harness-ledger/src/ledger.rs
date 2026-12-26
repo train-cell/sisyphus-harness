@@ -28,6 +28,9 @@ pub enum Space {
     /// A diagnostic: a token frame, telemetry, a span. The same space as `Normal`, but its commit does not wait until the
     /// drive has written it: a loss of power may take the last ones (decision 0002, "Loss of power").
     Diagnostic,
+    /// What has happened in a run, when it gives no right, uses up no limit and does nothing outside of the record. The same space as
+    /// `Normal`. Its commit does not wait for the drive either: the next one that waits takes it along, and nothing acts before that.
+    Told,
 }
 
 /// The settings of the writing connection.
@@ -55,7 +58,7 @@ pub struct Ledger {
     clock: Arc<dyn Clock>,
     ids: Arc<dyn IdSource>,
     min_free_bytes: AtomicU64,
-    /// Whether a commit that is not a diagnostic waits for the drive: always in a release build.
+    /// Whether a commit waits for the drive, but for those of `Diagnostic` and `Told`: always in a release build.
     full_flush: bool,
     /// The switches of a live version that this program works on now, by their row in the journal. It is gone with the program, so a row that
     /// is open and not in here was cut off, and nobody goes on with it.
@@ -95,6 +98,22 @@ impl Ledger {
     #[must_use]
     pub fn path(&self) -> &Path {
         &self.path
+    }
+
+    /// Whether the last write waited for the drive, for the tests of what each kind of write does.
+    #[cfg(test)]
+    pub(crate) fn has_waited(&self) -> bool {
+        let flag: i64 = self
+            .lock()
+            .pragma_query_value(None, "fullfsync", |row| row.get(0))
+            .unwrap();
+        flag == 1
+    }
+
+    /// As a release build has it.
+    #[cfg(test)]
+    pub(crate) fn wait_like_a_release(&mut self) {
+        self.full_flush = true;
     }
 
     /// True when a commit waits until the drive has written it (decision 0002, "Loss of power").
@@ -168,7 +187,7 @@ impl Ledger {
         }
         let mut connection = self.lock();
         // Set for each write, so that no early end of another one can leave it off.
-        let flush = self.full_flush && space != Space::Diagnostic;
+        let flush = self.full_flush && !matches!(space, Space::Diagnostic | Space::Told);
         connection.pragma_update(None, "fullfsync", flush)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;
@@ -278,9 +297,10 @@ mod tests {
     }
 
     /// `synchronous=FULL` ends with `fsync`, which on macOS does not wait for the drive. Authority, budgets and effects
-    /// need the full flush; so does every checkpoint, because it protects the whole file.
+    /// need the full flush; so does every checkpoint, because it protects the whole file. A diagnostic and an event that only tells
+    /// something go without it.
     #[test]
-    fn every_write_but_a_diagnostic_waits_for_the_drive() {
+    fn a_write_waits_for_the_drive_unless_it_only_tells_something() {
         let (_folder, mut ledger) = fresh();
         // As a release build has it.
         ledger.full_flush = true;
@@ -295,10 +315,13 @@ mod tests {
         };
         assert_eq!(flags(Space::Normal), (1, 1));
         assert_eq!(flags(Space::Diagnostic), (0, 1));
+        assert_eq!(flags(Space::Told), (0, 1));
         assert_eq!(flags(Space::Reserve), (1, 1));
         ledger.set_min_free_bytes(u64::MAX);
-        let refused = ledger.write_with(Space::Diagnostic, |_| Ok(()));
-        assert_eq!(refused.unwrap_err().code(), "ERR_LOW_DISK");
+        for space in [Space::Diagnostic, Space::Told] {
+            let refused = ledger.write_with(space, |_| Ok(()));
+            assert_eq!(refused.unwrap_err().code(), "ERR_LOW_DISK");
+        }
     }
 
     /// A commit waits for the drive for some milliseconds. A permission check only reads, so it does not wait with it. It

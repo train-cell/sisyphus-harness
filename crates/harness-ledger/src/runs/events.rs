@@ -7,7 +7,7 @@ use crate::blobs;
 use crate::codec::{canonical, text_of, to_json};
 use crate::effects::{self, NewEffect};
 use crate::error::{LedgerError, Result};
-use crate::ledger::Ledger;
+use crate::ledger::{Ledger, Space};
 use harness_protocol::contracts_generated::run_generated::{RunEvent, RunEventType, RunState};
 use harness_protocol::decode::decode;
 use rusqlite::{Transaction, params};
@@ -146,6 +146,23 @@ pub fn replayed_event(
     ledger.read(|connection| commands::lookup(connection, key, "run.append_event", &digest))
 }
 
+/// Whether this event waits for the drive. One that moves the run, prepares an effect, asks the person or takes a message out of the queue
+/// does. The others only tell what has happened: whatever the run does next, a request or a call that changes something, is written with
+/// the wait before it is done, and takes them along. So a loss of power takes such an event only when nothing has come of it.
+fn space_of(request: &RunEventRequest, message: Option<&EventMessage>) -> Space {
+    let only_tells = matches!(
+        request.draft.event_type,
+        RunEventType::Status | RunEventType::ToolStart | RunEventType::ToolResult
+    ) && request.next_state.is_none()
+        && request.effects.is_empty()
+        && message.is_none_or(|message| message.delivers.is_none());
+    if only_tells {
+        Space::Told
+    } else {
+        Space::Normal
+    }
+}
+
 /// `append_event`, with the message that the event names. The caller has written the files of its texts.
 pub fn append_event_with(
     ledger: &Ledger,
@@ -161,7 +178,7 @@ pub fn append_event_with(
     if let Some(stored) = replayed_event(ledger, request, message)? {
         return Ok(stored);
     }
-    ledger.write(|tx| {
+    ledger.write_with(space_of(request, message), |tx| {
         // The same command may have come in between the read above and this transaction.
         if let Some(key) = &request.key
             && let Some(stored) = commands::lookup(tx, key, "run.append_event", &digest)?
@@ -330,4 +347,154 @@ pub fn events_after(
     limit: u32,
 ) -> Result<Vec<RunEvent>> {
     crate::stream::replay(ledger, run_id, after_seq, limit)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{EventDraft, EventMessage, RunEventRequest, append_event_with};
+    use crate::clock::FixedClock;
+    use crate::effects::NewEffect;
+    use crate::ids::FixedIds;
+    use crate::ledger::Ledger;
+    use crate::outbox;
+    use crate::runs::{CommandKey, SubmitRun, submit};
+    use crate::sessions::{NewSession, create};
+    use harness_protocol::contracts_generated::run_generated::{
+        RunEventType, RunMode, RunState, Surface, TaskContract,
+    };
+    use harness_protocol::decode::decode;
+    use serde_json::json;
+    use std::sync::Arc;
+
+    fn contract() -> TaskContract {
+        let value = json!({
+            "run_id": "run-1", "session_id": "s-1", "base_revision": null, "contract_revision": 1, "goal": "Διόρθωσε το",
+            "project": { "project_id": "p-1", "root": "/srv/p-1", "display_name": "One" },
+            "acceptance_checks": [
+                { "check_id": "tests", "kind": "command", "description": "a check", "target": "make test", "required": true }
+            ],
+            "mode": "ask", "editable_scope": ["."], "tool_classes": ["read"],
+            "privacy": { "local_only": true, "allowed_providers": [] },
+            "caps": {},
+        });
+        decode(&value).unwrap()
+    }
+
+    /// A run that works, in a ledger that waits for the drive like the one of a release.
+    fn at_work() -> (tempfile::TempDir, Ledger) {
+        let folder = tempfile::tempdir().unwrap();
+        let clock = Arc::new(FixedClock::new(1_798_048_800_000));
+        let path = folder.path().join("state").join("ledger.sqlite");
+        let mut ledger = Ledger::open(&path, clock, Arc::new(FixedIds::new())).unwrap();
+        ledger.wait_like_a_release();
+        let session = NewSession {
+            session_id: Some("s-1".into()),
+            surface: Surface::Tui,
+            mode: RunMode::Ask,
+            model_profile: "p".into(),
+            project_id: Some("p-1".into()),
+            repo_root: None,
+            worktree_path: None,
+            git_branch: None,
+        };
+        create(&ledger, &session).unwrap();
+        let asked = SubmitRun {
+            key: CommandKey {
+                principal: "owner".into(),
+                command_id: "c-1".into(),
+            },
+            contract: contract(),
+            parent_run_id: None,
+        };
+        submit(&ledger, asked).unwrap();
+        assert!(ledger.has_waited(), "a new run");
+        (folder, ledger)
+    }
+
+    fn event(event_type: RunEventType) -> RunEventRequest {
+        RunEventRequest {
+            key: None,
+            run_id: "run-1".into(),
+            lease_epoch: 0,
+            draft: EventDraft {
+                event_type,
+                payload: json!({ "turn": 1 }),
+                handle: None,
+                correlation_id: None,
+            },
+            next_state: None,
+            state_reason: None,
+            effects: vec![],
+        }
+    }
+
+    /// The four events of a turn that only reads would each wait some milliseconds for the drive, though the limits of the next request
+    /// are taken after them, and that waits.
+    #[test]
+    fn an_event_waits_for_the_drive_when_something_comes_of_it() {
+        let (_folder, ledger) = at_work();
+        let waits = |request: &RunEventRequest, message: Option<&EventMessage>| {
+            append_event_with(&ledger, request, message).unwrap();
+            ledger.has_waited()
+        };
+        let running = RunEventRequest {
+            next_state: Some(RunState::Queued),
+            ..event(RunEventType::Status)
+        };
+        assert!(waits(&running, None), "a new state");
+        for told in [
+            RunEventType::Status,
+            RunEventType::ToolStart,
+            RunEventType::ToolResult,
+        ] {
+            assert!(!waits(&event(told), None), "{told:?}");
+        }
+        assert!(
+            waits(&event(RunEventType::ApprovalNeeded), None),
+            "a question to the person"
+        );
+
+        let state = RunEventRequest {
+            next_state: Some(RunState::Running),
+            ..event(RunEventType::Status)
+        };
+        assert!(waits(&state, None), "the state in which it may act");
+        let effect = NewEffect {
+            kind: "file_write".into(),
+            target: "a.txt".into(),
+            before_sha256: None,
+            after_sha256: None,
+            approval_id: None,
+        };
+        let acts = RunEventRequest {
+            effects: vec![effect],
+            ..event(RunEventType::ToolStart)
+        };
+        assert!(waits(&acts, None), "a call that changes something");
+
+        let row = outbox::enqueue(
+            &ledger,
+            &outbox::session_target("s-1"),
+            "k-1",
+            &json!({ "text": "ναι" }),
+            &ledger.now(),
+        )
+        .unwrap()
+        .0;
+        let mut message = EventMessage {
+            project_id: "p-1".into(),
+            content: Some("{}".into()),
+            entry: None,
+            delivers: Some(row.outbox_id),
+        };
+        assert!(
+            waits(&event(RunEventType::Status), Some(&message)),
+            "a message that was waiting"
+        );
+        message.delivers = None;
+        assert!(
+            !waits(&event(RunEventType::Status), Some(&message)),
+            "a message of the run itself"
+        );
+    }
 }
