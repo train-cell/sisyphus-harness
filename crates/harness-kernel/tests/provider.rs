@@ -138,6 +138,39 @@ fn a_question_goes_out_with_the_key_and_the_answer_comes_back_without_it() {
     assert!(log.contains("provider cloud answered status=200"), "{log}");
 }
 
+/// The store of the system is one for all homes of a person, so a key can be there that another home has stored. This home learns its name when
+/// a run uses it first, because only what has a name here is taken out of what a command prints.
+#[test]
+fn a_key_that_another_home_has_stored_is_taken_out_of_texts_from_its_first_use() {
+    let provider = Provider::saying(answer("200 OK", "", "{}"));
+    let home = home_with(&provider.address());
+    let _kernel = start(&home);
+    keep_key(&home);
+    // As it is in a home that has never stored it.
+    let names = home.path().join("secrets/names.json");
+    std::fs::remove_file(&names).unwrap();
+    let mut system = system(&home);
+    let mut redacted = |text: &str| {
+        let told = ok(system.call("trust.redact", json!({"text": text})));
+        told["text"].as_str().unwrap().to_owned()
+    };
+    let text = format!("κλειδί: {}", key());
+    assert_eq!(redacted(&text), text);
+    // A name that has no key is not written down, however often somebody asks for it.
+    let nobodys = json!({"name": "webhook.nobody", "id": "msg_1", "timestamp": "1", "body_base64": "", "signatures": "v1,AA=="});
+    let answer = common::work::system(&home).call("trust.webhook_verify", nobodys);
+    assert_ne!(code_of(&answer), "no code");
+    assert!(!names.exists());
+
+    let token = submit(&mut common::work::system(&home), RUN, |_| {});
+    let mut worker = worker(&home, &token);
+    let id = begin(&home, &mut worker, RUN, question("Καλημέρα"));
+    read_all(&mut worker, RUN, &id);
+    assert_eq!(redacted(&text), "κλειδί: ***");
+    let mode = std::os::unix::fs::MetadataExt::mode(&std::fs::metadata(&names).unwrap());
+    assert_eq!(mode & 0o777, 0o600);
+}
+
 #[test]
 fn nothing_is_sent_that_the_contract_or_the_settings_do_not_allow() {
     let provider = Provider::saying(answer("200 OK", "", "{}"));

@@ -27,7 +27,7 @@ from harness_eval.arena.guard import Guard
 from harness_eval.arena.isolate import RunPlace, check_layout, clean_path
 from harness_eval.arena.journal import HEAD, JOURNAL, Journal, locked, write_atomically
 from harness_eval.arena.plan import Cell, RunLabels, RunSettings, plan_cells
-from harness_eval.arena.preflight import check_judge, check_tools
+from harness_eval.arena.preflight import check_arms, check_judge, check_tools
 from harness_eval.arena.record import arena_runs, identity, new_run, utc_now
 from harness_eval.arena.resume import (
     State,
@@ -93,9 +93,19 @@ def run_suite(
     check_tools()
     labels = labels or RunLabels(suite.root.name)
     guard = Guard(suite)
-    same = identity(suite, arms, settings, labels, prices, guard.code_sha256, guard.python_sha256)
     cells = plan_cells(suite.tasks, arms, settings)
     with locked(out):
+        programs = check_arms(arms, out, tmp_base, host_env, settings.grace_s)
+        same = identity(
+            suite,
+            arms,
+            settings,
+            labels,
+            prices,
+            guard.code_sha256,
+            guard.python_sha256,
+            programs,
+        )
         journal = Journal(out)
         state = _read(journal, out, same, cells)
         if state is not None:

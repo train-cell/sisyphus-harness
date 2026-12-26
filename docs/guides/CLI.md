@@ -396,6 +396,9 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
+- `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
+  has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
+  failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -874,6 +877,11 @@ it together gets at most as many tokens as the profile of the model allows (`pro
 room. What was learned in one project never reaches another one. A file of a rule or a skill that you have written over by hand counts as
 it stands. What is damaged is named, and the task goes on without it. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
 also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
+
+`run --all-off` is for comparisons: in this one run every switch is off, whatever you have stored, and nothing counts that the harness has
+learned. It is the baseline against which each function has to show what it brings. Your hooks are behind a switch too, so they do not run,
+and the run says so. Whoever goes on with it with `resume` has every switch off as well. `--parts`, `--plan-first`, `--part`, `--split` and
+`--script` ask for what it switches off, so they are refused beside it.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.

@@ -148,6 +148,41 @@ export async function usesBelow(
   return [...counted.values()].flatMap((receipt) => receipt?.usage ?? []);
 }
 
+/** A run that did something for a task, with its receipt. */
+export interface TaskRun {
+  readonly run_id: string;
+  readonly receipt: Receipt | null;
+  /** The run above it worked while this one began, so the receipt of that one has counted it already (`usesBelow`). */
+  readonly isInReceiptAbove: boolean;
+}
+
+/** Everybody who did something for the task of a run, the first one first: whoever took it over, every agent, and who looked at it later. */
+export async function runsOfTask(
+  kernel: Pick<KernelClient, "call">,
+  run_id: string,
+): Promise<readonly TaskRun[]> {
+  const first = await firstOf(kernel, await kernel.call("run.get", { run_id }));
+  const { project_id } = first.contract.project;
+  const { runs } = await kernel.call("run.list", { project_id, limit: MOST });
+  const found = new Map<string, TaskRun>([
+    [
+      first.run_id,
+      { run_id: first.run_id, receipt: first.receipt ?? null, isInReceiptAbove: false },
+    ],
+  ]);
+  for (const one of runs.toReversed()) {
+    const above = one.parent_run_id === null ? undefined : found.get(one.parent_run_id);
+    if (above === undefined) continue;
+    const { receipt } = await kernel.call("run.receipt", { run_id: one.run_id });
+    const ended = above.receipt?.finished_utc;
+    found.set(one.run_id, {
+      ...{ run_id: one.run_id, receipt: receipt ?? null },
+      isInReceiptAbove: ended === undefined || one.created_at < ended,
+    });
+  }
+  return [...found.values()];
+}
+
 /** The next run begins a moment after the first one has ended, and only when there was somebody else to ask. */
 export async function takenOver(
   kernel: Pick<KernelClient, "call">,

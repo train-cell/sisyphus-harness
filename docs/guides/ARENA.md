@@ -48,8 +48,9 @@ because its judge, its suite or its evidence was changed. Then only a new folder
 
 The runner grades the untouched start state of one task of each language with the real grader, in
 the environment of the run. That takes about a second for each language. A tool that is missing,
-such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour, and standard error
-names the wall that stands around the judged code:
+such as `node`, refuses the run now (`ERR_TOOL_MISSING`) and not after an hour. An arm of this
+harness is asked whether it can work here (`ERR_ARM_NOT_READY`), see "This harness as an arm". And
+standard error names the wall that stands around the judged code:
 
 ```
 arena: judged code in python runs behind macos-sandbox-exec
@@ -276,7 +277,7 @@ like another one; then it is reported and not stopped.
   {"name": "script", "version": "1.0.0", "adapter": "generic",
    "command": ["python3", "/path/to/solve.py"], "stdin": "prompt",
    "usage_dialect": "openai_responses", "model_id": "model-a", "local": false},
-  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a"}
+  {"name": "ours", "version": "0.4.0", "adapter": "ours", "model_id": "model-a", "settings": "ours"}
 ]
 ```
 
@@ -290,6 +291,55 @@ A `generic` arm runs any command; `{prompt}` in it is replaced by the prompt. Wi
 `{"final_text": "…"}` as the last line. The dialects are `anthropic_messages`, `gemini_generate`,
 `local_openai_compatible`, `ollama_native`, `openai_chat`, `openai_responses` and
 `openrouter_chat`; `harness_eval/usage/dialects.py` cites the page for each.
+
+### This harness as an arm
+
+Two adapters start this harness itself, with a model that you choose: `ours`, and `ours-all-off`, the baseline of every measurement (plan
+§4 rule 6). They are the same program with the same settings. The second one runs with `--all-off`: every switch counts as off, and nothing
+that was learned counts.
+
+```json
+[
+  {"name": "ours", "version": "0.4.0", "adapter": "ours",
+   "model_id": "my-model", "local": true, "settings": "my-settings"},
+  {"name": "all-off", "version": "0.4.0", "adapter": "ours-all-off",
+   "model_id": "my-model", "local": true, "settings": "my-settings"}
+]
+```
+
+`settings` is a folder, seen from the folder of the arms file. Only these files may lie in it. They are read once at the start of the run,
+and each attempt gets a copy in an empty home of its own. Nothing of your own app home is read.
+
+| File | What it has |
+|---|---|
+| `models.json` | as in every home (docs/guides/PROVIDERS.md): one provider with one model, and no routing, so that the numbers belong to one model |
+| `limits.json`, if you want | as in every home: what may be spent |
+| `flags.json`, if you want | the switches of `ours`: `{"tools.deferral": true}`. What is not named is off. A switch that works after the answer (`evolve.*`, `learning.*`) is refused, because no attempt could show it |
+
+The arm works with `--mode accept-edits`, and nobody is there to ask. So the model changes files and runs the commands of the list of
+harmless ones; a command that would ask a person is refused, and the model reads that.
+
+Before the first attempt the runner asks each of these arms, and no model is asked for that. The run is refused with `ERR_ARM_NOT_READY` when
+
+- a file of the settings is wrong, or the entry and `models.json` name different models;
+- the model works on this computer and the entry does not say `"local": true`, or the other way round. A server on this computer that hands
+  the words on to another one is not local;
+- the server of this computer does not answer, or does not have the model;
+- a far model has no price, its key is not stored, or your limits allow no request.
+
+**The key** never stands in the settings, the arms file, the journal or the record. Store it once as always (`sisyphus key set NAME`), and name
+it in `models.json`. On macOS it lies in your login keychain, which the kernel of the attempt finds; the program and the commands of the model
+do not get it. On Linux the environment of an attempt has no way to the Secret Service, so a model with a key is refused there. That was not
+tried.
+
+The record of such an arm has `settings_sha256` and `program_sha256`, a digest over the program, its kernel and the version of Node. A run
+goes on only with the same ones. The tokens, the turns and the errors of tools are those of the whole task, with every helper and every part
+that somebody else did. What the harness does not know stays unknown.
+
+To try all of it without a model, start the played one: `node evals/arena/played.ts --script FILE --log FILE`
+(`python/tests/harness_eval/arena/test_arena_ours_whole.py` shows a script).
+
+### Prices
 
 A price table:
 
@@ -392,9 +442,6 @@ Not watched, so an arm that changes one of these can still change a verdict unno
 
 A sandbox around the arm would end all of these, because it could then write only into its own folder. The arena has none yet.
 
-Not usable yet: the adapters `ours` and `ours-all-off`. They were written before the product. The command of `ours` is right, but
-`run --json` prints the receipt with more members beside it (`answer`), and the adapter reads a bare receipt and refuses the rest. `run`
-has no option `--all-off`. The adapter also takes no final text from the output, so it could not be graded on tasks that
-ask for an answer: that is our gap and stays an incident. The experiments start the product through the adapter
-`generic` (`python/harness_experiments/run.py`). No live run of a foreign program was made.
+No live run was made, neither of this harness with a real model nor of a foreign program. The arms of this harness were tried with a played
+model only.
 The runner was tested on macOS; the Linux parts were not run.

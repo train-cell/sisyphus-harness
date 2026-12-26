@@ -37,6 +37,8 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
+  readonly allOff?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */

@@ -175,15 +175,34 @@ impl SecretPlace {
     pub fn set(&self, name: &SecretName, secret: Secret) -> Result<()> {
         let store = self.open()?;
         let _one_at_a_time = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
-        let mut names = self.names()?;
-        if !names.names.iter().any(|known| known == name.as_str()) {
-            names.names.push(name.as_str().to_owned());
-            let text = serde_json::to_vec(&names)
-                .map_err(|_| refused(Code::Internal, "the names cannot be written"))?;
-            fsx::atomic_write(&self.names_file(), &text, fsx::PRIVATE_FILE)
-                .map_err(|_| refused(Code::SecretStore, "the names cannot be written"))?;
-        }
+        self.write_down(name, || Ok(true))?;
         store.set(name, secret)
+    }
+
+    /// The store, for whoever uses this secret now. The store of the system is one for all homes of a person, so another home can have
+    /// stored it, and from now on its name stands here too. A name without a secret is not written down: the list has an end.
+    pub fn open_for(&self, name: &SecretName) -> Result<Arc<dyn SecretStore>> {
+        let store = self.open()?;
+        let _one_at_a_time = self.opened.lock().unwrap_or_else(PoisonError::into_inner);
+        self.write_down(name, || Ok(store.status(name)? == SecretStatus::Present))?;
+        Ok(store)
+    }
+
+    /// `is_wanted` is asked only for a name that does not stand here yet.
+    fn write_down(
+        &self,
+        name: &SecretName,
+        is_wanted: impl FnOnce() -> Result<bool>,
+    ) -> Result<()> {
+        let mut names = self.names()?;
+        if names.names.iter().any(|known| known == name.as_str()) || !is_wanted()? {
+            return Ok(());
+        }
+        names.names.push(name.as_str().to_owned());
+        let text = serde_json::to_vec(&names)
+            .map_err(|_| refused(Code::Internal, "the names cannot be written"))?;
+        fsx::atomic_write(&self.names_file(), &text, fsx::PRIVATE_FILE)
+            .map_err(|_| refused(Code::SecretStore, "the names cannot be written"))
     }
 
     /// Every secret that is stored now, by name.

@@ -36,6 +36,7 @@ from harness_eval.arena.isolate import (
     make_folders,
     new_mark,
     put_away,
+    write_home,
 )
 from harness_eval.arena.journal import Journal
 from harness_eval.arena.plan import RunSettings
@@ -150,6 +151,7 @@ def _prepare(run: Run, number: int, task: Task, arm: Arm, mark: str) -> _Ready:
         run_folder = run.place.open()
         evidence = fresh_evidence(run.out, str(number))
         folders = make_folders(run_folder, mark)
+        write_home(folders, arm.adapter.home_files)
         env = build_env(run.host_env, root=folders.root)
         prompt = task.spec.prompt
         start_commit = prepare_workspace(task.repo_dir, folders, env)
@@ -236,7 +238,7 @@ def _read_output(arm: Arm, draft: Draft) -> None:
     draft.notes += refused
     draft.report = report
     draft.text = report.final_text
-    if report.complete and draft.text is None and arm.adapter.tells_final_text:
+    if report.complete and draft.text is None:
         draft.text = ""  # the arm said nothing at its end, and that is what gets judged
     draft.notes += report.notes if report.complete else ()
     if not report.complete:

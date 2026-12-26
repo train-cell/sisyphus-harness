@@ -3,6 +3,7 @@
   "include": [
     "packages/*/src",
     "packages/*/test",
+    "evals/arena",
     "evals/experiments/arm.ts",
     "evals/experiments/prepare.ts",
     "evals/experiments/lib",

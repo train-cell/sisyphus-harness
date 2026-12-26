@@ -12,7 +12,8 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from harness_eval.arena.adapters import ADAPTERS, GenericAdapter
+from harness_eval.arena.adapters import ADAPTERS, OURS, GenericAdapter
+from harness_eval.arena.adapters import FOREIGN as FOREIGN_BY_NAME
 from harness_eval.arena.adapters.base import (
     Adapter,
     AdapterReport,
@@ -26,8 +27,7 @@ from harness_eval.arena.adapters.foreign import (
     HermesAdapter,
     PiAdapter,
 )
-from harness_eval.arena.adapters.ours import ALL_OFF_FLAG, OursAdapter, OursAllOffAdapter
-from harness_protocol.brand_generated import COMMAND
+from harness_eval.arena.adapters.ours import START, OursAdapter, OursAllOffAdapter
 from harness_protocol.decode import encode_named
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -36,8 +36,14 @@ FOREIGN = (CodexAdapter, ClaudeCodeAdapter, PiAdapter, HermesAdapter, Antigravit
 RECORDINGS = sorted(FIXTURES.glob("*/*.json"))
 
 
-def _factory(name: str) -> Any:
-    return ADAPTERS[name]
+PLACED = {"config/models.json": "{}"}
+
+
+def _adapter(name: str) -> Adapter:
+    """Our own arms need their model and their settings; the others are the same for everybody."""
+    if name in FOREIGN_BY_NAME:
+        return FOREIGN_BY_NAME[name]()
+    return (OursAllOffAdapter if name == "ours-all-off" else OursAdapter)("m", True, PLACED)
 
 
 def _incomplete_expected(path: Path) -> bool:
@@ -58,10 +64,10 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
     case = _recording(path)
     header = case["header"]
     assert header["synthetic"] is True
-    assert header["read_on"] == "2026-12-23"
+    assert header["read_on"] in {"2026-12-23", "2026-12-26"}
     if header["adapter"] in {"codex", "claude_code", "pi", "hermes", "antigravity"}:
         assert header["source"].startswith("https://"), "a foreign recording needs its doc link"
-    adapter = _factory(header["adapter"])()
+    adapter = _adapter(header["adapter"])
 
     report = adapter.parse(case["stdout"], case["stderr"], case["exit_code"])
 
@@ -88,7 +94,7 @@ def test_a_recording_is_read_as_its_expected_values_say(path: Path) -> None:
 @pytest.mark.parametrize("path", INCOMPLETE, ids=lambda path: f"{path.parent.name}-{path.stem}")
 def test_an_incomplete_recording_gives_no_counts_at_all(path: Path) -> None:
     case = _recording(path)
-    report = _factory(case["header"]["adapter"])().parse(
+    report = _adapter(case["header"]["adapter"]).parse(
         case["stdout"], case["stderr"], case["exit_code"]
     )
 
@@ -145,28 +151,42 @@ def test_each_command_is_the_documented_argument_list_with_the_greek_prompt_whol
         "--mode",
         "auto",
     ]
-    assert OursAdapter().command(GREEK) == [
-        COMMAND,
-        "run",
-        "--mode",
-        "worktree",
-        "--project",
-        ".",
-        "--json",
-        "-",
+    assert OursAdapter("m", True, PLACED).command(GREEK) == [
+        "node",
+        str(START),
+        "work",
+        "--model",
+        "m",
+        "--local",
     ]
+    assert START.is_file()
 
 
 def test_ours_takes_the_prompt_on_its_input_and_the_others_on_the_command_line() -> None:
-    assert OursAdapter().stdin_text(GREEK) == GREEK
-    assert OursAllOffAdapter().stdin_text(GREEK) == GREEK
+    for name in OURS:
+        assert _adapter(name).stdin_text(GREEK) == GREEK
+        assert GREEK not in _adapter(name).command(GREEK)
     for adapter in FOREIGN:
         assert adapter().stdin_text(GREEK) is None
 
 
-def test_ours_all_off_adds_the_assumed_flag_to_the_same_command() -> None:
-    assert ALL_OFF_FLAG == "--all-off"
-    assert OursAllOffAdapter().command(GREEK) == [*OursAdapter().command(GREEK), ALL_OFF_FLAG]
+def test_the_check_of_ours_is_the_same_command_with_another_first_word() -> None:
+    for name in OURS:
+        adapter = _adapter(name)
+        command = adapter.command(GREEK)
+        assert adapter.check_command() == [*command[:2], "check", *command[3:]]
+
+
+def test_ours_all_off_adds_one_word_to_the_same_command() -> None:
+    assert _adapter("ours-all-off").command(GREEK) == [
+        *_adapter("ours").command(GREEK),
+        "--all-off",
+    ]
+
+
+def test_a_model_of_somebody_else_is_not_called_local() -> None:
+    assert "--local" in OursAdapter("m", True, PLACED).command(GREEK)
+    assert "--local" not in OursAdapter("m", False, PLACED).command(GREEK)
 
 
 def test_no_command_switches_all_protection_off() -> None:
@@ -191,8 +211,8 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
 def test_only_the_other_agents_are_foreign() -> None:
     for adapter in FOREIGN:
         assert adapter().foreign is True
-    assert OursAdapter().foreign is False
-    assert OursAllOffAdapter().foreign is False
+    for name in OURS:
+        assert _adapter(name).foreign is False
 
 
 def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_agent() -> None:
@@ -204,9 +224,9 @@ def test_a_generic_arm_fills_the_prompt_slot_and_knows_when_it_starts_another_ag
 
 def test_the_version_command_is_recorded_for_each_real_adapter_and_not_run() -> None:
     for name in ADAPTERS:
-        command = ADAPTERS[name]().version_command()
+        command = _adapter(name).version_command()
         assert command is not None
-        assert command[0] in {COMMAND, "codex", "claude", "pi", "hermes", "agy"}
+        assert command[0] in {"node", "codex", "claude", "pi", "hermes", "agy"}
         assert command[-1] in {"--version"}
 
 

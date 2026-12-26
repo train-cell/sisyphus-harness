@@ -26,7 +26,7 @@ import { beginText } from "../show/contract.ts";
 import { hung } from "../show/look.ts";
 import { castFor } from "../team/cast.ts";
 import { withOutside } from "../team/external-ready.ts";
-import { needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
+import { askedWay, needsParts, WAY_HELP, WAY_OPTIONS, wayText } from "../team/ways.ts";
 import { attend } from "../work/attend.ts";
 import { begin, type Earlier, earlier, type Job, newRunId } from "../work/begin.ts";
 import { BUDGET_HELP, BUDGET_OPTIONS, capsOf } from "../work/budget.ts";
@@ -35,7 +35,7 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
-import { storedFlags } from "../work/flags.ts";
+import { type AllOff, flagsFor } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -68,6 +68,7 @@ export const run: Command = {
     "no-servers": { type: "boolean" },
     "no-snapshots": { type: "boolean" },
     parts: { type: "string" },
+    "all-off": { type: "boolean" },
     tools: { type: "string" },
     ...WAY_OPTIONS,
     ...WORKING_OPTIONS,
@@ -92,6 +93,8 @@ ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
   --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
+  --all-off           for a comparison: every switch is off in this run, and nothing counts that the harness has learned. Your hooks are
+                      behind a switch, so they do not run either
 ${TOOLS_HELP}
 ${WAY_HELP}`,
   run: start,
@@ -106,6 +109,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const isDetached = given.options.detach === true;
   const patienceMs = patienceOf(given, isDetached);
   const parts = await partsFolder(given, io.cwd);
+  const allOff = allOffIn(given);
   // Everything that can be wrong is looked at before the kernel begins anything.
   const [setup, own] = [await readProject(found.ref.root), await readOwn(kernel.appHome)];
   const { goal: words, from } = await spelledOut(
@@ -122,7 +126,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   if (!goesOn) mustBeUsable(chooseModel(file, textOf(given, "model")));
   const system = await kernel.system();
   const before = goesOn ? await earlier(system, session, found.ref.project_id) : null;
-  const rows = await storedFlags(system);
+  const rows = await flagsFor(system, allOff);
   if (before !== null) {
     const modelId = before.model.slice(before.model.indexOf("/") + 1);
     const home = before.home ?? before.contract.project.root;
@@ -234,6 +238,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const noKey = await keyMissing(chosen.model, system);
   if (noKey !== null) output.note(look.warn(`· ${noKey}`));
   if (way.plan !== null) note(wayText(way.choice, planner, model.name));
+  if (allOff.allOff === true)
+    note(
+      "every switch is off in this run (--all-off), so your hooks do not run, and nothing counts that was learned",
+    );
 
   const run_id = newRunId();
   // Two conversations never share a copy, so a fork gets its own.
@@ -258,7 +266,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   };
   // What the person took back since the run before this one is looked at before this run changes a file (plan §9.2).
   const undone =
-    before === null
+    before === null || allOff.allOff === true
       ? []
       : await takenBack(
           system,
@@ -315,6 +323,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(planner === null ? {} : { planner }),
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
+    ...allOff,
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };
@@ -345,6 +354,27 @@ export function preferenceIn(given: Given, usual: Preference = "balanced"): Pref
     throw new UsageError(`--prefer is ${PREFERENCES.join(", ")}, not "${typed}"`);
   return known;
 }
+
+/** The baseline has no switch and nothing that was learned, so whoever asks for one of them beside it wants two things at once. */
+function allOffIn(given: Given): AllOff {
+  if (given.options["all-off"] !== true) return {};
+  const way = askedWay(given);
+  const asked = [
+    ...(given.options.parts === undefined ? [] : ["--parts"]),
+    ...(way === null || way === "single" ? [] : [WAY_WORDS[way]]),
+  ];
+  if (asked.length > 0)
+    throw new UsageError(
+      `--all-off switches off what ${asked.join(" and ")} asks for. Leave one of them out`,
+    );
+  return { allOff: true };
+}
+
+const WAY_WORDS = {
+  planned: "--plan-first",
+  parallel: "--part or --split",
+  scripted: "--script",
+} as const;
 
 async function partsFolder(given: Given, cwd: string): Promise<string | null> {
   const typed = textOf(given, "parts");

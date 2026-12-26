@@ -78,6 +78,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(preference === undefined ? {} : { preference }),
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
+    ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };
   return goOn(invocation, job, isDetached);
