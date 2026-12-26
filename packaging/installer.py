@@ -90,6 +90,21 @@ def link_current(place: Path, version: str) -> Path:
     return place / "current"
 
 
+def unpack_version(archive: Path, folder: Path, node: Path, python: Path) -> None:
+    """Writes one version folder: the checked files and the Node and Python links."""
+    staging = folder.parent / f".staging-{uuid.uuid4().hex}"
+    try:
+        extract(archive, staging)
+        venv = staging / ".venv" / "bin"
+        venv.mkdir(parents=True)
+        (venv / "python").symlink_to(python)
+        (venv / "node").symlink_to(node)
+        staging.rename(folder)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+
+
 def install(archive: Path, sums: Path, place: Path, path: str | None) -> Installed:
     digest = check_sum(archive, sums)
     entries(archive)
@@ -100,18 +115,8 @@ def install(archive: Path, sums: Path, place: Path, path: str | None) -> Install
     if (place / "current").exists() or (place / "versions" / version).exists():
         raise Refused("ERR_ALREADY", f"{version} is installed in {place}: use upgrade to change it")
     place.mkdir(parents=True, exist_ok=True)
-    staging = place / f".staging-{uuid.uuid4().hex}"
-    try:
-        extract(archive, staging)
-        venv = staging / ".venv" / "bin"
-        venv.mkdir(parents=True)
-        (venv / "python").symlink_to(python)
-        (venv / "node").symlink_to(node)
-        (place / "versions").mkdir(exist_ok=True)
-        staging.rename(place / "versions" / version)
-    except BaseException:
-        shutil.rmtree(staging, ignore_errors=True)
-        raise
+    (place / "versions").mkdir(exist_ok=True)
+    unpack_version(archive, place / "versions" / version, node, python)
     current = link_current(place, version)
     _receipt(place, version, digest)
     return Installed(

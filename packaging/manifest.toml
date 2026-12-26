@@ -37,3 +37,9 @@ forbidden_names = ["word-probe", "trust-probe", "HANDOFF.md", "MASTER-PLAN.local
 forbidden_suffixes = [".local.md", ".pyc", ".pyo", ".env", ".log", ".key", ".pem", ".p12", ".sqlite", ".db"]
 # Trees that are never shipped whole (documents and sources of other parts are added by their own chunks).
 forbidden_prefixes = ["docs/", "apps/", "evals/", "crates/", "scripts/", "reuse/", "vendor/"]
+
+[homebrew]
+# Addresses are not known before publication: the owner sets them then (live gate, plan section 19.5).
+download_base = "pending-live"
+homepage = "pending-live"
+license = "MIT"

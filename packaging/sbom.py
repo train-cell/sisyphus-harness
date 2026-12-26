@@ -1,0 +1,89 @@
+"""The software bill of materials of a release: CycloneDX 1.5 from the lock files (plan §16.6).
+
+The packages come from the same functions that `scripts/licenses.py` uses (`harness_dev.packages`),
+so the two lists agree by construction. The desktop app's Cargo lock file counts when it is there:
+`cargo metadata` reads every `apps/*/Cargo.toml`.
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import sys
+import uuid
+from pathlib import Path
+from typing import Any
+
+from contents import Refused
+
+
+def _packages_module(root: Path) -> Any:
+    scripts = root / "scripts"
+    if not (scripts / "harness_dev" / "packages.py").is_file():
+        raise Refused("ERR_SBOM", f"{scripts} has no harness_dev: the licence gate is missing")
+    if str(scripts) not in sys.path:
+        sys.path.insert(0, str(scripts))
+    import harness_dev.packages as packages
+
+    return packages
+
+
+def packages_of(root: Path) -> list[Any]:
+    """Every dependency of the three languages, once each, sorted by label."""
+    module = _packages_module(root)
+    found = {
+        item.label: item
+        for item in [
+            *module.cargo_packages(root),
+            *module.npm_packages(root),
+            *module.python_packages(root),
+        ]
+    }
+    return [found[label] for label in sorted(found)]
+
+
+_PURL = {"cargo": "cargo", "npm": "npm", "python": "pypi"}
+
+
+def _purl(item: Any) -> str:
+    name = item.name
+    if item.ecosystem == "npm" and name.startswith("@"):
+        scope, _, bare = name.partition("/")
+        name = f"%40{scope[1:]}%2F{bare}"
+    elif item.ecosystem == "python":
+        name = name.lower().replace("_", "-")
+    return f"pkg:{_PURL[item.ecosystem]}/{name}@{item.version}"
+
+
+def _licence(text: str | None) -> dict[str, Any]:
+    if not text:
+        return {"license": {"name": "NOASSERTION: the package metadata has no licence"}}
+    if any(word in text for word in (" OR ", " AND ", " WITH ", "/")):
+        return {"expression": text}
+    if all(ch.isalnum() or ch in ".-+" for ch in text):
+        return {"license": {"id": text}}
+    return {"license": {"name": text}}
+
+
+def build_sbom(root: Path, version: str, stamp: str) -> dict[str, Any]:
+    components = []
+    for item in packages_of(root):
+        components.append(
+            {
+                "type": "library",
+                "bom-ref": _purl(item),
+                "name": item.name,
+                "version": item.version,
+                "purl": _purl(item),
+                "licenses": [_licence(item.license)],
+            }
+        )
+    digest = hashlib.sha256(json.dumps(components, sort_keys=True).encode("utf-8")).hexdigest()
+    return {
+        "bomFormat": "CycloneDX",
+        "specVersion": "1.5",
+        "serialNumber": f"urn:uuid:{uuid.UUID(digest[:32])}",
+        "version": 1,
+        "metadata": {"timestamp": stamp, "component": {"type": "application", "name": version}},
+        "components": components,
+    }
