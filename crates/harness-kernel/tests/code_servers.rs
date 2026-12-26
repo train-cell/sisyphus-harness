@@ -73,6 +73,24 @@ fn a_stored_secret_is_taken_out_of_what_a_server_says_also_when_it_comes_in_two_
     assert_eq!(text, format!("{hidden} end "));
 }
 
+/// A server reads the whole project, and with it the settings of git.
+#[test]
+fn a_token_in_the_settings_of_git_is_taken_out_of_what_a_server_says() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = code_project(&home);
+    let word = "tok-of-a-remote-4821";
+    let address = |word: &str| ["url = https://me:", word, "@example.com/a.git"].concat();
+    write(&root, ".git/config", &address(word));
+    run_in(&mut system, RUN, &root, "ask");
+    settings(&home, &root);
+    let server = open(&mut system, RUN, "talker");
+    say(&mut system, &server, "show .git/config\n");
+    let (text, _) = listen(&mut system, &server, |text, _| text.ends_with(" ."));
+    assert_eq!(text, address(&"*".repeat(word.len())) + " .");
+}
+
 #[test]
 fn a_server_does_not_read_on_with_rules_that_are_no_longer_true() {
     let home = Home::new();

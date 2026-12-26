@@ -240,8 +240,8 @@ def test_a_grader_that_the_work_stops_is_a_failed_answer(
     assert [t for t in line["incidents"] if t.startswith("ERR_JUDGED_WORK") and words in t]
 
 
-# It takes every process that it can get. Here that are 60 and not all of this computer: the system
-# lets the run have no more, and refuses the next one in the same way.
+# It takes every process that it can get. Here that are some hundred and not all of this computer:
+# the system lets the run have no more, and refuses the next one in the same way.
 TAKE_ALL = (
     "import os, time\ntime.sleep(0.6)\nwhile True:\n    try:\n        if os.fork() == 0:\n"
     "            time.sleep(60)\n            os._exit(0)\n    except BlockingIOError:\n"
@@ -260,7 +260,7 @@ def test_judged_code_that_takes_every_process_is_a_failed_answer(
     bench = Bench(tmp_path)
     code = READ + f"pathlib.Path({CODE_FILE!r}).write_text({TAKE_ALL!r})\n" if begun else GOOD
 
-    with few_processes(60):
+    with few_processes():
         summary = bench.run(arm("greedy", code))
 
     assert (bench.ends()[0]["verdict"], summary.valid) == found

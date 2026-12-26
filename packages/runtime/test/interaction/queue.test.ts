@@ -223,7 +223,9 @@ describe("a steering message for a run that somebody else took over", () => {
         payload: { phase: "input" },
         message: { content: "{}", delivers: id },
       });
-      await expect(delivered).rejects.toMatchObject({ code: "ERR_STALE_LEASE" });
+      // The kernel refuses it, or it has closed the connection already because the lease is not this one any more.
+      const code = expect.stringMatching(/^ERR_(STALE_LEASE|CONNECTION_LOST)$/);
+      await expect(delivered).rejects.toMatchObject({ code });
       await late.close();
       expect(await messages.waiting()).toMatchObject([{ id }]);
 

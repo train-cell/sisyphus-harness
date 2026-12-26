@@ -1,8 +1,9 @@
 /** Several workers on one task: parts at the same time, work that is refused, crashes at every step, and ends (plan §8.3, H4). */
+import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
 import { join } from "node:path";
 import { setImmediate } from "node:timers/promises";
-import { TaskOver } from "@harness/runtime";
+import { BEGIN, END, TaskOver } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { bash } from "../../cli/test/support/workshop.ts";
 import { killKernel } from "../../protocol/test/client/support/real-kernel.ts";
@@ -350,6 +351,37 @@ describe("a crash", () => {
     await (await site.crew(plays)).work();
     expect(site.states()).toEqual({ a: "accepted", b: "accepted" });
     expect(site.left()).toEqual({ folders: ["έργο", "whole"], branches: ["main", STAGE] });
+  });
+
+  it("right after the record has a join finds the folder as it was, and the record says what would have come", async () => {
+    await site.cards(card("a", ["a"]));
+    await site.says(plays);
+    await site.killed({ change: BEGIN, isWritten: true });
+    const files = (await site.events()).flatMap(({ payload }) =>
+      payload.phase === BEGIN ? [payload.files] : [],
+    );
+    const after_sha256 = createHash("sha256").update("a").digest("hex");
+    expect(files).toEqual([[{ path: "a/1", before: null, after_sha256 }]]);
+    expect(existsSync(join(site.folder, "a/1"))).toBe(false);
+    await site.again();
+    await (await site.crew(plays)).work();
+    expect(site.accepted("a/1")).toBe("a");
+    expect(await site.runs()).toHaveLength(1);
+  });
+
+  it("right before the record could say that a join is over does it not twice", async () => {
+    await site.cards(card("a", ["a"]));
+    await site.says(plays);
+    await site.killed({ change: END });
+    // The part is in the folder, and the board does not know it yet.
+    expect(existsSync(join(site.folder, "a/1"))).toBe(true);
+    expect((await site.recorded()).cards.map(({ state }) => state)).toEqual(["handed_in"]);
+    await site.again();
+    await (await site.crew(plays)).work();
+    expect(site.states()).toEqual({ a: "accepted" });
+    const log = git(site.project, "log", "--format=%s", `${site.base}..${STAGE}`);
+    expect(log.trim()).toBe("Μέρος a");
+    expect(await site.runs()).toHaveLength(1);
   });
 
   it("before the kernel had the run is no failure of the part", async () => {

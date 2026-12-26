@@ -6,6 +6,7 @@ import { textOf } from "../arguments.ts";
 import type { Invocation } from "../command.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
+import { languageOf } from "../history/language.ts";
 import { shortId } from "../runs.ts";
 import { Desk, type Front, type SeenDesk } from "./desk.ts";
 import { type Ending, guard } from "./guard.ts";
@@ -38,7 +39,7 @@ export async function openInterface(invocation: Invocation): Promise<ExitCode> {
   const preferences = preferencesOf(given, io.env, await readTerminalSettings(kernel.appHome));
   const { promise: ended, resolve: end } = Promise.withResolvers<End>();
   const { promise: isHurried, resolve: hurry } = Promise.withResolvers<false>();
-  const view = new View();
+  const view = new View(undefined, languageOf(io.env));
   const isPlain = given.plain || io.env.TERM === "dumb";
   const front = await (isPlain ? plainOf : screenOf)(invocation, preferences, view, end);
   const desk = new Desk({ io, kernel, view, front, folder, model: undefined });

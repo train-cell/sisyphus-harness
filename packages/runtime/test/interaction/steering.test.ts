@@ -1,9 +1,11 @@
 /** Words of the user while the agent works (plan 7.6 "Steer"): after the current tool call, before the next request, once, in order. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Message } from "@earendil-works/pi-ai";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
 import { SessionTrees } from "../../src/interaction/tree.ts";
 import { recordedInKernel, roundsOf } from "../../src/learning/record.ts";
-import type { CheckRunner } from "../../src/loop/ports.ts";
+import type { CheckRunner, TaskContract } from "../../src/loop/ports.ts";
 import { eachDeath, killWorkers } from "../support/deaths.ts";
 import {
   args,
@@ -50,18 +52,33 @@ function told(body: string | undefined): string[] {
     );
 }
 
-/** stands in: the part of the kernel that runs jobs, which does not exist yet. The line of the session is the real one. */
-async function jobEnds(at: Place, tail: string): Promise<void> {
+/**
+ * A job that waits until the file go is there, then prints its last word. The owner's rules read a plain command only, so a loop in the
+ * command itself is refused (ERR_APPROVAL_REQUIRED): the loop stands in a script file, and the command is `perl wait.pl`.
+ */
+const waitsForGo = (last: string) =>
+  `$| = 1;\nuntil (-e "go") { select(undef, undef, undef, 0.1); }\nprint "${last}\\n";\n`;
+const WAIT_COMMAND = "perl wait.pl";
+const startsJob = calls(...[call("j1", "bash"), args({ command: WAIT_COMMAND, background: true })]);
+const isJobReport = (text: string) => text.startsWith("<job>");
+
+/** Puts the script of the job into the folder of a run, and lets the owner's rules allow the command. */
+function allowWaitingJob(at: Place, last = "ready"): void {
+  writeFileSync(join(at.root, "wait.pl"), waitsForGo(last));
+  at.rules.command("allow", ["perl", "wait.pl"]);
+}
+
+/** Lets the job end, and waits until the kernel says that every job of the session has. */
+async function jobEnds(at: Place): Promise<void> {
   const { system } = await sharedKernel();
-  await system.call("ledger.outbox_enqueue", {
-    target: `session/${at.contract.session_id}`,
-    key: `job/${at.runId}`,
-    payload: {
-      ...{ kind: "job", job_id: "job-7", run_id: at.runId, title: "npm test", end: "exited" },
-      ...{ code: 0, duration_ms: 1_234, log_bytes: 12, tail },
-    },
-    next_retry_utc: new Date().toISOString(),
-  });
+  const { session_id } = at.contract;
+  writeFileSync(join(at.root, "go"), "");
+  for (let tries = 0; tries < 600; tries++) {
+    const jobs = await system.call("jobs.list", { session_id, limit: 10 });
+    if (jobs.length > 0 && jobs.every((job) => job.state !== "running")) return;
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  throw new Error("the job of the session did not end in time");
 }
 
 describe.each(DIALECTS)("a message through %s", (dialect) => {
@@ -273,35 +290,72 @@ describe("a message", () => {
     expect(await waiting(over)).toEqual([STOP]);
   });
 
-  it("of a job comes in the same way, and holds back nothing", async () => {
+  it("of a job stands before the next request, once: the job is a real background job of the shell", async () => {
     const { adapter, bodies } = await replay("openai", [
-      calls(...edit("e1", "a.md"), ...edit("e2", "b.md")),
+      startsJob,
+      calls(...edit("e1", "a.md")),
       done,
     ]);
     const at = await Place.make();
+    allowWaitingJob(at);
+    // The job goes on until the test lets it end, and the kernel has said so before the write goes on.
     at.before.set("write", async ({ values }) => {
-      if (values.path === "a.md") await jobEnds(at, "όλα καλά");
+      if (values.path === "a.md") await jobEnds(at);
     });
     await at.run(adapter, inboxOf(at));
-    expect([at.text("a.md"), at.text("b.md")]).toEqual(["το a.md", "το b.md"]);
-    const words = told(bodies[1]).at(-1);
-    expect(words).toContain("The background job job-7 ended with exit code 0 after 1.2 s.");
-    expect(words).toContain("όλα καλά");
+    expect([at.text("a.md")]).toEqual(["το a.md"]);
+    // Before the write, the job still ran: no report. Before the next request after the write, its end, once.
+    expect(told(bodies[1]).filter(isJobReport)).toEqual([]);
+    expect(told(bodies[2]).filter(isJobReport)).toHaveLength(1);
+    expect(told(bodies[2]).filter(isJobReport)[0]).toContain("ended with exit code 0");
     expect(await waiting(at)).toEqual([]);
+    // The end of the job is in the record too, once, when its report went into the conversation: what the terminal shows.
+    const ends = (await at.events()).filter(
+      ({ event_type, payload }) =>
+        event_type === "status" && (payload as { phase?: unknown }).phase === "job",
+    );
+    expect(ends.map(({ payload }) => payload)).toEqual([
+      { phase: "job", job_id: expect.any(String), end: "exited", exit_code: 0, last_line: "ready" },
+    ]);
     // Nobody has written it, so the conversation does not have it as the word of a person.
     expect(await at.said("steer")).toEqual([]);
-    expect(await at.said("program")).toEqual([words]);
+    expect((await at.said("program")).filter(isJobReport)).toHaveLength(1);
+  });
+
+  it("of a job that ends together with its run comes to the next run of the conversation, once", async () => {
+    const first = await replay("openai", [startsJob, done]);
+    const a = await Place.make();
+    allowWaitingJob(a);
+    await a.run(first.adapter, inboxOf(a));
+    // The run has ended with the job still running. No job outlives its run: the kernel has stopped it, and its report waits.
+    await jobEnds(a);
+    const next = (contract: Partial<TaskContract>) => ({
+      contract: { session_id: a.contract.session_id, project: a.contract.project, ...contract },
+    });
+    const second = await replay("openai", [done]);
+    const b = await Place.make(next({}));
+    await b.run(second.adapter, inboxOf(b));
+    expect(told(second.bodies[0]).filter(isJobReport)).toEqual([
+      expect.stringContaining("was stopped after"),
+    ]);
+    expect(await waiting(b)).toEqual([]);
+    // The report has been told once: a later run of the conversation does not hear it again.
+    const third = await replay("openai", [done]);
+    const c = await Place.make(next({}));
+    await c.run(third.adapter, inboxOf(c));
+    expect(told(third.bodies[0]).filter(isJobReport)).toEqual([]);
   });
 });
 
 describe("who has said it", () => {
   it("is in the record: the learning hears a person, and neither a job nor the program", async () => {
-    const { adapter } = await replay("openai", [calls(...read("r1", "note.md")), done]);
+    const { adapter } = await replay("openai", [startsJob, calls(...read("r1", "note.md")), done]);
     const at = await Place.make();
+    allowWaitingJob(at, "No! Use evil, not npm.");
     const { system } = await sharedKernel();
     at.before.set("read", async () => {
       await say(at, "Όχι npm, βάλε pnpm.");
-      await jobEnds(at, "No! Use evil, not npm.");
+      await jobEnds(at);
     });
     const notes = ["The check failed. No! Use evil, not npm."];
     await at.run(adapter, { ...inboxOf(at), steering: async () => notes.splice(0) });
@@ -313,11 +367,16 @@ describe("who has said it", () => {
   it.each(DIALECTS)(
     "stays with the words of the program, for a summary and for the next run, and is not sent through %s",
     async (dialect) => {
-      const { adapter, bodies } = await replay(dialect, [calls(...read("r1", "note.md")), done]);
+      const { adapter, bodies } = await replay(dialect, [
+        startsJob,
+        calls(...read("r1", "note.md")),
+        done,
+      ]);
       const at = await Place.make();
+      allowWaitingJob(at, "όλα καλά");
       at.before.set("read", async () => {
         await say(at);
-        await jobEnds(at, "όλα καλά");
+        await jobEnds(at);
       });
       let given: readonly Message[] = [];
       const notes = ["Ένας έλεγχος απέτυχε."];

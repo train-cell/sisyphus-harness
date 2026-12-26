@@ -5,6 +5,7 @@
  * The follow of the worker's own run does two jobs. It is the sign of life that the kernel watches, and it says when
  * somebody cancelled the run or gave it to another worker.
  */
+import { createHash } from "node:crypto";
 import { join } from "node:path";
 import { setTimeout } from "node:timers/promises";
 import {
@@ -49,6 +50,8 @@ export interface KernelRunOptions {
   readonly appHome: string;
   readonly grant: RunGrant;
   readonly deadlineMs?: number;
+  /** How often the run asks the kernel for a new token of itself. 0 turns the renewal off. */
+  readonly renewEveryMs?: number;
 }
 
 const OPEN: readonly EffectRecord["state"][] = ["prepared", "dispatched", "unknown"];
@@ -60,6 +63,11 @@ const MAX_ENTRY_CHARS = 200_000;
  */
 const MAX_JOINED_BYTES = PIECE_BYTES / 4;
 const EVENT_PAGE = 500;
+/**
+ * A worker token lasts a day at most (the kernel gives it until the deadline of the run, or a day from its last change). The worker
+ * asks for a new one every hour, so that it never presents an old one that has ended (plan §7.6, M1.8).
+ */
+const RENEW_EVERY_MS = 60 * 60 * 1000;
 /**
  * A worker that cannot reach the kernel tries again for this long, and then stops. It is shorter than the 5 seconds after
  * which the kernel gives the run away (`workers::GRACE`), so its tools are told to stop before the next worker begins.
@@ -73,6 +81,32 @@ const CONNECTION_LOST: ReadonlySet<string> = new Set([
   "ERR_DEADLINE",
 ]);
 
+/** The content that was kept under these handles, in order. Any run of the project can read it through a system connection. */
+export async function keptBytes(
+  system: Pick<KernelClient, "call">,
+  project_id: string,
+  handles: readonly string[],
+  patience: CallOptions = {},
+): Promise<Buffer> {
+  const pieces: Buffer[] = [];
+  for (const handle of handles) {
+    const blob = await system.call(
+      "store.get_blob",
+      { sha256: digestIn(handle), project_id, offset: 0, length: PIECE_BYTES },
+      patience,
+    );
+    if (blob.length !== blob.total) {
+      throw new RuntimeError("ERR_CONTENT_CUT", "kept content is longer than one piece");
+    }
+    pieces.push(Buffer.from(blob.data_hex, "hex"));
+  }
+  return Buffer.concat(pieces);
+}
+
+/** The kernel takes content that no event names away after two weeks. Long before that it is asked again. */
+const KEPT_MS = 60 * 60 * 1000;
+const MOST_KEPT = 20_000;
+
 export class KernelRunStore implements RunStore {
   readonly runId: string;
   readonly #run: Run;
@@ -83,10 +117,13 @@ export class KernelRunStore implements RunStore {
   readonly #lost = new AbortController();
   readonly #closing = new AbortController();
   #following: Promise<void> = Promise.resolve();
+  #renewal: ReturnType<typeof setInterval> | undefined = undefined;
   #lastEntry: string | null = null;
   #used: (() => UsedInRun) | null = null;
   /** The turn of the entry that this run goes on from. */
   #firstTurn = 0;
+  /** The digests of what the kernel has written to the disk for this run, and when. */
+  readonly #kept = new Map<string, number>();
 
   private constructor(options: KernelRunOptions, worker: KernelClient, system: KernelClient) {
     this.runId = options.grant.run.run_id;
@@ -105,6 +142,7 @@ export class KernelRunStore implements RunStore {
       });
       const store = new KernelRunStore(options, worker, system);
       store.#following = store.#follow(options.grant.run.last_seq);
+      store.#renewals(options.renewEveryMs ?? RENEW_EVERY_MS);
       return store;
     } catch (error) {
       system.close();
@@ -311,9 +349,18 @@ export class KernelRunStore implements RunStore {
     };
   }
 
-  async keep(content: string): Promise<readonly string[]> {
+  /**
+   * The same content goes to the kernel once in a while: a command that changes many files writes the same into some of them, and each write
+   * waits for the disk. It counts only when the kernel has answered, so a kill loses nothing by it.
+   */
+  async keep(content: string | Uint8Array): Promise<readonly string[]> {
     const handles: string[] = [];
     for (const piece of piecesOf(content)) {
+      const digest = createHash("sha256").update(piece).digest("hex");
+      if (Date.now() - (this.#kept.get(digest) ?? 0) < KEPT_MS) {
+        handles.push(handleOf(digest));
+        continue;
+      }
       const stored = await this.#system.call(
         "store.put_blob",
         {
@@ -323,30 +370,19 @@ export class KernelRunStore implements RunStore {
         },
         this.#patience,
       );
+      if (this.#kept.size >= MOST_KEPT) this.#kept.clear();
+      this.#kept.set(stored.sha256, Date.now());
       handles.push(handleOf(stored.sha256));
     }
     return handles;
   }
 
   async read(handles: readonly string[]): Promise<string> {
-    const pieces: Buffer[] = [];
-    for (const handle of handles) {
-      const blob = await this.#system.call(
-        "store.get_blob",
-        {
-          sha256: digestIn(handle),
-          project_id: this.#projectId(),
-          offset: 0,
-          length: PIECE_BYTES,
-        },
-        this.#patience,
-      );
-      if (blob.length !== blob.total) {
-        throw new RuntimeError("ERR_CONTENT_CUT", "kept content is longer than one piece");
-      }
-      pieces.push(Buffer.from(blob.data_hex, "hex"));
-    }
-    return Buffer.concat(pieces).toString("utf8");
+    return (await this.bytes(handles)).toString("utf8");
+  }
+
+  async bytes(handles: readonly string[]): Promise<Buffer> {
+    return keptBytes(this.#system, this.#projectId(), handles, this.#patience);
   }
 
   async receipt(): Promise<ResultReceipt | null> {
@@ -378,8 +414,28 @@ export class KernelRunStore implements RunStore {
     }
   }
 
+  /** Asks for a new token of the run every `every` milliseconds, and presents it on the worker connection from then on. */
+  #renewals(every: number): void {
+    if (every <= 0) return;
+    this.#renewal = setInterval(() => {
+      // intentionally ignored: a renewal that fails is no end of the run; the calls of the run say so themselves, as they do without it.
+      this.#renew().catch(() => undefined);
+    }, every);
+    this.#renewal.unref();
+  }
+
+  async #renew(): Promise<void> {
+    const { run_token } = await this.#worker.call(
+      "run.renew_token",
+      { run_id: this.runId, lease_epoch: this.#run.lease_epoch },
+      this.#patience,
+    );
+    this.#worker.renewToken(new Token(run_token));
+  }
+
   async close(): Promise<void> {
     this.#closing.abort();
+    if (this.#renewal !== undefined) clearInterval(this.#renewal);
     this.#worker.close();
     this.#system.close();
     await this.#following;

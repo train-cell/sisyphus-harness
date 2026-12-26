@@ -227,8 +227,8 @@ def test_only_a_run_that_left_a_folder_is_looked_for(started: Started, tmp_path:
     assert not alive(orphan)
 
 
-# ---- an arm that takes every process of the user. Here it may take 60: the system lets this
-# program and what it starts have no more, and says so in the same way.
+# ---- an arm that takes every process of the user. Here it may take some hundred: the system lets
+# this program and what it starts have no more, and says so in the same way.
 
 TAKE = (
     "while True:\n    try:\n        if os.fork() == 0:\n            {child}\n"
@@ -246,7 +246,7 @@ def flooded(tmp_path: Path, patch: pytest.MonkeyPatch, code: str) -> None:
     patch.setattr(bounded, "MANY_PROCESSES", 20)
     word = new_mark()
 
-    with few_processes(60):
+    with few_processes():
         result = go(tmp_path, f"# {word}\n{code}", deadline_s=60.0)
 
     assert (tmp_path / "full").exists()
