@@ -3,9 +3,9 @@
 A job is work that starts by itself: at fixed times, once at a moment, or when something happens. This guide says what a job does and
 what it does not do. The code is `packages/cron`; the kernel keeps the jobs, their plan and their history.
 
-No command of the program runs the scheduler yet, so nothing starts by itself until a program of yours does it with this package. The
-WhatsApp channel keeps the reminders and the briefing of the owner as jobs ([WHATSAPP.md](WHATSAPP.md)), and `sisyphus gateway` only makes jobs
-due that exist already.
+The lasting program runs the scheduler: after `sisyphus daemon start` the jobs start by themselves, each with a worker program of its own, and
+without it nothing starts. The WhatsApp channel keeps the reminders and the briefing of the owner as jobs ([WHATSAPP.md](WHATSAPP.md)), and
+`sisyphus gateway` only makes jobs due that exist already.
 
 ## Make a job
 
@@ -48,9 +48,10 @@ gets exactly what its description needs (`rightsOf` in `packages/cron/src/rights
 in it by itself: a job that needs a host names it. Every answer of the kernel about a job has `permissions_applied: true`.
 
 A model can propose a job with the tool `schedule`, when you have switched it on (`flags set tools.schedule on`). The proposal is a question that
-waits for you, at most for a day and never longer than until its first moment, also when the conversation is over. `approve CODE` shows what the
-job does, its next moments and its rights, and only your yes makes it a job. It never has more rights, tokens or money than the run that
-proposes it, and a job never proposes a job.
+waits for you, at most for a day and never longer than until its first moment, also when the conversation is over. `approve CODE` shows the whole
+task, its next moments, its rights, its limits for one time and the commands that check it, and only your yes makes it a job. It never has more
+rights, tokens or money than the run that proposes it, and a job never proposes a job. From your phone you can say yes to a reminder, and no to
+everything. A job that works by itself needs your yes at the computer, because the phone shows only the beginning of what it does.
 
 ## Say when
 
