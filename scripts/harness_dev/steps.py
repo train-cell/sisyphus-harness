@@ -72,6 +72,8 @@ class Context:
     log_dir: Path
     # Filled in by the step that builds them.
     rust_programs: list[RustProgram] | None = None
+    # The programs that are no tests, each with its digest right after its build.
+    built: dict[Path, str] = field(default_factory=dict)
 
     @property
     def full(self) -> bool:
@@ -261,12 +263,16 @@ def step_prompt_budget(context: Context) -> Outcome:
 # Tests
 
 
+# `test_differential.py` builds this one again by itself, and then it is another file.
+BUILT_BY_A_TEST = "contract-check"
+
+
 def build_rust(context: Context, step: str) -> list[RustProgram]:
     """Build everything once, and keep the list of the test programs."""
     log = context.log_dir / f"{step}.log"
     args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
     said: list[str] = []
-    built_here: dict[Path, str] = {}
+    context.built = {}
     for place in rust_places(context.root):
         if not place.is_checked_here:
             continue
@@ -289,13 +295,14 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
         said += lines
         for program in programs_in(lines):
             in_its_place(context, program)
-            if any(program.name.casefold() == other.name.casefold() for other in built_here):
+            if any(program.name.casefold() == other.name.casefold() for other in context.built):
                 raise CheckError(f"two programs are called {program.name}, and one is in the way")
-            built_here[program] = digest(program)
+            context.built[program] = digest(program)
     # A build script runs with all rights of the person, also the one of an app.
-    for program, sha256 in built_here.items():
-        if digest(program) != sha256:
-            raise CheckError(f"{program.name} is not the program that was built: {program}")
+    if changed := replaced(context):
+        raise CheckError("; ".join(changed))
+    for program in [one for one in context.built if one.name == BUILT_BY_A_TEST]:
+        del context.built[program]
     programs: list[RustProgram] = []
     for line in said:
         message = json.loads(line)
@@ -307,6 +314,17 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
             programs.append((Path(message["executable"]), source, folder))
     context.rust_programs = programs
     return programs
+
+
+def replaced(context: Context) -> list[str]:
+    """What is wrong with the programs that were built. The check asks again at its end: a test runs
+    with all rights too, and the tests after it start what it has left. One that puts the right
+    program back is not seen, nor one that changes what cargo keeps for its next build."""
+    return [
+        f"{program.name} is not the program that was built"
+        for program, sha256 in context.built.items()
+        if not program.is_file() or digest(program) != sha256
+    ]
 
 
 def digest(program: Path) -> str:

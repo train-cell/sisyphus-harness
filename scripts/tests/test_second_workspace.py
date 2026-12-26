@@ -11,14 +11,16 @@ from pathlib import Path
 
 import licenses
 import pytest
-from harness_dev import steps
+from harness_dev import check, steps
 from harness_dev.check import summary
 from harness_dev.package_ages import packages_too_young
 from harness_dev.packages import cargo_packages
 from harness_dev.record import in_words
 from harness_dev.repo import DEFAULT_ROOT as REPO
 from harness_dev.repo import CheckError
+from harness_dev.results import RESULT_FILE
 from harness_dev.rust_places import SYSTEMS, left_out_in, rust_places
+from tests.conftest import SmallCheck
 
 HERE = SYSTEMS[sys.platform]
 ELSEWHERE = "linux" if HERE == "macos" else "macos"
@@ -209,6 +211,41 @@ def test_no_build_of_an_app_writes_over_a_program_of_the_root(rust_project: step
     )
     with pytest.raises(CheckError, match="prog is not the program that was built"):
         steps.build_rust(rust_project, "build-rust")
+
+
+@pytest.mark.parametrize("name", ["prog", "contract-check", None])
+def test_no_test_leaves_another_program_in_the_place_of_one_of_the_root(
+    rust_project: steps.Context, small_check: SmallCheck, name: str | None
+) -> None:
+    """A test runs with all rights of the person, also the one of an app. The tests after it start
+    what it has left there, so the whole check looks once more at its end."""
+    root = rust_project.root
+    the_kernel_of(rust_project)
+    write(root, "crates/prog/src/bin/contract-check.rs", "fn main() {}\n")
+    folder = an_app(rust_project)
+    if name is not None:
+        write(
+            folder,
+            "core/tests/runs.rs",
+            "#[test]\nfn is_wide() {\n"
+            f'    let program = "{root}/target/debug/{name}";\n'
+            "    std::fs::remove_file(program).unwrap();\n"
+            '    std::fs::write(program, "something else").unwrap();\n'
+            "}\n",
+        )
+    (root / ".git/info/exclude").write_text("target\n.cache\n", encoding="utf-8")
+    small_check(
+        steps.Step("build-rust", steps.step_build_kernel),
+        steps.Step("test-rust", steps.step_test_rust, needs=("build-rust",)),
+        trace=steps.PASSED,
+    )
+    # A test of the project builds `contract-check` again by itself.
+    is_replaced = name == "prog"
+    assert check.main(["--full", "--root", str(root)]) == int(is_replaced)
+    report = json.loads((root / RESULT_FILE).read_text(encoding="utf-8"))
+    assert report["steps"]["test-rust"]["status"] == steps.PASSED
+    told = "prog is not the program that was built" if is_replaced else ""
+    assert report["steps"]["same-files"]["note"] == told
 
 
 @pytest.mark.parametrize("place", ["apps/window/native", "apps/window/more", "tools/deep/er"])
