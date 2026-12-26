@@ -8,6 +8,8 @@ platform = "macos-arm64"
 default_profile_version = "1"
 # The entry of the command line, relative to the installation folder.
 entry = "packages/cli/src/bin.ts"
+# The production dependencies that the program needs: the command line and the packages it starts.
+prod_filter = "@harness/cli..."
 
 [compat]
 node_min = "26.0.0"
@@ -28,6 +30,8 @@ top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE
 trees = ["schemas", "defaults", "policy", "templates"]
 # Python packages of the program: the ones whose name starts with this prefix (tests never do).
 python_prefix = "harness_"
+# Folders of a production dependency that are never shipped: tests, examples, docs.
+skip_modules = [".bin", "test", "tests", "__tests__", "example", "examples", "docs", "doc", "coverage", "benchmark", "benchmarks", "fixtures", ".github", "types-tests"]
 # Caches that the build leaves beside the code: skipped silently, never shipped.
 skip_caches = ["__pycache__", ".pytest_cache", ".mypy_cache", ".ruff_cache", ".DS_Store"]
 # A folder with one of these names is refused: it holds tests, fixtures, caches or secrets.

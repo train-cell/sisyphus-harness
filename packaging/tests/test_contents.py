@@ -101,3 +101,23 @@ def test_two_clean_copies_give_the_same_archive_bytes(tmp_path: Path) -> None:
         members = plan(copy, kernel_binary(), version="0.1.0")
         digests.append(write_archive(members, tmp_path / f"{len(digests)}.tar.gz", epoch))
     assert digests[0] == digests[1]
+
+
+@pytest.fixture(scope="module")
+def production_folder(tmp_path_factory: pytest.TempPathFactory) -> Path:
+    from prod_root import make
+
+    return make(ROOT, tmp_path_factory.mktemp("prod") / "production")
+
+
+def test_the_production_dependencies_are_real_files_without_tests(production_folder: Path) -> None:
+    members = plan(ROOT, kernel_binary(), modules=production_folder)
+    modules = [member for member in members if member.arcname.startswith("node_modules/")]
+    assert len(modules) > 1000
+    assert all(member.source is not None and member.source.is_file() for member in modules)
+    assert all(not member.source.is_symlink() for member in modules if member.source)  # type: ignore[union-attr]
+    names = {member.arcname for member in modules}
+    assert "node_modules/@harness/runtime/package.json" in names
+    assert "node_modules/@harness/runtime/src/index.ts" in names
+    assert not [name for name in names if "/test/" in name or "/tests/" in name]
+    assert [name for name in names if name.startswith("node_modules/mermaid/")] == []

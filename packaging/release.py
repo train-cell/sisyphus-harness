@@ -109,12 +109,13 @@ def build(
     *,
     version: str | None = None,
     extra: tuple[tuple[str, Path], ...] = (),
+    modules: Path | None = None,
 ) -> dict[str, Path]:
     """Writes every file of one release into `out`. Returns the paths by their role."""
     release = manifest()["release"]
     version = version or str(release["version"])
     epoch = _commit_time(root)
-    members = plan(root, kernel, extra=extra, version=version)
+    members = plan(root, kernel, extra=extra, version=version, modules=modules)
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"{_brand(root)['command']}-{version}-{release['platform']}.tar.gz"
     digest = write_archive(members, archive, epoch)
@@ -190,9 +191,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--kernel", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--version")
+    parser.add_argument("--modules", type=Path, help="the production folder of prod_root.py")
     args = parser.parse_args(argv)
     try:
-        done = build(args.root, args.kernel, args.out, version=args.version)
+        done = build(args.root, args.kernel, args.out, version=args.version, modules=args.modules)
     except Refused as error:
         sys.stderr.write(f"{error}\n")
         return 2

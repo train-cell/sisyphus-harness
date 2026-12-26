@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tomllib
 from dataclasses import dataclass
@@ -106,6 +107,7 @@ def plan(
     kernel: Path,
     extra: tuple[tuple[str, Path], ...] | list[tuple[str, Path]] = (),
     version: str | None = None,
+    modules: Path | None = None,
 ) -> list[Member]:
     """The members of the archive, sorted by name. Refuses before anything is written."""
     data = manifest()
@@ -145,9 +147,58 @@ def plan(
         if (package / "src").is_dir():
             for path in _walk(package / "src", skip):
                 add(Member(path.relative_to(root).as_posix(), False, source=path))
+    if modules is not None:
+        for member in _modules_members(root, modules, skip):
+            add(member)
     for name, source in extra:
         add(Member(name, False, source=source))
     return [found[name] for name in sorted(found)]
+
+
+def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
+    """The production dependencies as real files. Links of the workspace become copies of the
+    package's manifest and source; a folder of tests, examples or docs is left out."""
+    skip_folders = set(manifest()["contents"]["skip_modules"])
+    tree = modules / "node_modules"
+    found: list[Member] = []
+    for dirpath, dirnames, filenames in os.walk(tree, followlinks=False):
+        here = Path(dirpath)
+        kept = []
+        for name in sorted(dirnames):
+            if name in skip_folders or name in skip or name.startswith("."):
+                continue
+            if (here / name).is_symlink():
+                if here.relative_to(tree).as_posix() == "@harness":
+                    found += _workspace_copy(root, here / name, skip)
+                continue
+            kept.append(name)
+        dirnames[:] = kept
+        for name in sorted(filenames):
+            path = here / name
+            if name.startswith(".") or path.is_symlink():
+                continue
+            arcname = "node_modules/" + path.relative_to(tree).as_posix()
+            found.append(Member(arcname, path.stat().st_mode & 0o100 != 0, source=path))
+    return found
+
+
+def _workspace_copy(root: Path, link: Path, skip: set[str]) -> list[Member]:
+    """One workspace package, as it is read at run time: its manifest and its source.
+
+    The link points at `packages/<name>` (or `vendor/<name>`) of the production folder, which
+    holds manifests only. The package itself is taken from the checkout at the same place.
+    """
+    parts = link.readlink().parts
+    target = root.joinpath(*parts[-2:])
+    if not target.is_dir() or not (target / "package.json").is_file():
+        return []
+    if target.name == "web" or not (target / "src").is_dir():
+        return []
+    prefix = "node_modules/@harness/" + link.name
+    found = [Member(prefix + "/package.json", False, source=target / "package.json")]
+    for path in _walk(target / "src", skip):
+        found.append(Member(prefix + "/" + path.relative_to(target).as_posix(), False, source=path))
+    return found
 
 
 def launcher_bytes() -> bytes:
