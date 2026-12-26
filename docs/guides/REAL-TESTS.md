@@ -90,33 +90,37 @@ not exist. What is left of `ours` is a fault, a person who answers at the screen
 a helper that begins the real thing in another way than the program does. One place replaces a whole part
 of ours: the desk in the tests of the screen and of the plain lines, which need a clock that the test
 moves. `packages/cli/test/tui/terminal.test.ts` has the real desk there. "Open" has no reason yet (`LATER`).
-"Now" is the output of `scripts/find_doubles.py --list` on 2026-12-25; "–" means that the folder was not there before.
+"Now" is the output of `scripts/find_doubles.py --list` on 2026-12-26; "–" means that the folder was not there before, and
+for `apps/web` that nobody counted it then.
 
 | | before: limit | outside | ours | now: limit | watches | outside | ours, with its reason | open |
 |---|---|---|---|---|---|---|---|---|
+| `apps/web` | – | – | – | 0 | 1 | 0 | 4 | 0 |
 | `crates/harness-kernel` | 0 | 0 | 1 | 0 | 0 | 0 | 2 | 0 |
 | `crates/harness-store` | 0 | 0 | 3 | 0 | 0 | 0 | 3 | 0 |
 | `crates/harness-trust` | 0 | 0 | 4 | 0 | 0 | 0 | 4 | 0 |
-| `packages/bff` | 0 | 0 | 13 | 0 | 3 | 0 | 9 | 0 |
-| `packages/cli` | 0 | 2 | 27 | 0 | 5 | 1 | 12 | 0 |
+| `packages/bff` | 0 | 0 | 13 | 0 | 4 | 0 | 21 | 0 |
+| `packages/cli` | 0 | 2 | 27 | 0 | 6 | 1 | 24 | 0 |
 | `packages/context` | 0 | 0 | 32 | 0 | 8 | 0 | 9 | 0 |
 | `packages/cron` | 0 | 0 | 13 | 0 | 1 | 0 | 8 | 0 |
 | `packages/gateways` | – | – | – | 0 | 0 | 0 | 2 | 0 |
 | `packages/hooks` | 0 | 1 | 17 | 0 | 3 | 0 | 3 | 0 |
 | `packages/mcp` | 0 | 1 | 8 | 0 | 0 | 1 | 8 | 0 |
 | `packages/orchestrator` | 0 | 2 | 11 | 0 | 2 | 0 | 0 | 0 |
+| `packages/organ-sdk` | – | – | – | 0 | 0 | 0 | 1 | 0 |
 | `packages/protocol` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
 | `packages/router` | 0 | 0 | 2 | 0 | 0 | 0 | 2 | 0 |
-| `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 39 | 11 |
+| `packages/runtime` | 0 | 4 | 89 | 0 | 45 | 1 | 46 | 13 |
 | `packages/testkit` | 0 | 1 | 1 | 0 | 1 | 1 | 0 | 0 |
-| `packages/tools` | 0 | 0 | 32 | 0 | 8 | 0 | 19 | 0 |
+| `packages/tools` | 0 | 0 | 32 | 0 | 9 | 0 | 22 | 0 |
 | `python/tests/harness_eval` | 20 | 18 | 88 | 27 | 1 | 15 | 34 | 0 |
-| `python/tests/harness_evolve` | – | – | – | 0 | 0 | 0 | 1 | 0 |
-| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 5 | 0 |
+| `python/tests/harness_evolve` | – | – | – | 1 | 1 | 0 | 3 | 0 |
+| `python/tests/harness_experiments` | – | – | – | 0 | 0 | 0 | 2 | 0 |
+| `python/tests/harness_memory` | 5 | 0 | 20 | 5 | 7 | 0 | 4 | 0 |
 | `python/tests/harness_protocol` | 0 | 1 | 2 | 0 | 0 | 0 | 3 | 0 |
 | `python/tests/harness_voice` | 3 | 4 | 5 | 3 | 0 | 4 | 4 | 0 |
 | `scripts/tests` | 1 | 4 | 13 | 1 | 0 | 4 | 4 | 0 |
-| all | 29 | 38 | 383 | 36 | 84 | 27 | 173 | 11 |
+| all | 29 | 38 | 383 | 37 | 89 | 27 | 215 | 13 |
 
 Test files that can start the real kernel, before and after. Each of them takes in the helper that starts
 it, by itself or through another helper. Not every one has to use it, so this is an upper limit. "Now" was counted on 2026-12-24;

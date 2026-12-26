@@ -32,8 +32,8 @@ evals/<split>/tasks/<id>/
   grader/answer.json      the accepted values of the last line (text tasks)
 ```
 
-The loader refuses any other file in `grader/`. Four tasks to copy from: `py-window-feature`,
-`ts-slug-feature`, `rs-stack-feature-gr` and `none-limits-conflict`.
+The loader refuses any other file in `grader/`. Four tasks to copy from: `ts-slug-feature` and
+`none-limits-conflict` in `evals/dev/tasks/`, and `py-window-feature` and `rs-stack-feature-gr` in `evals/frozen/tasks/`.
 
 ### task.toml
 

@@ -27,6 +27,15 @@ NEVER_RUN = {
     "bench model": "it asks a model, which can cost money",
     "external on": "it lets a program of others work",
 }
+# What only the owner does (R25). A guide shows the command, and nothing here ever starts it.
+OWNER_ONLY = {
+    "scripts/seal_ring0.sh": "the seal is a decision of the owner",
+    "scripts/land.sh": "it changes the main branch",
+    "git push": "it publishes",
+    "git commit": "it writes under the name of the owner",
+    "gh ": "it reaches GitHub",
+    "codesign": "it signs with the certificate of the owner",
+}
 COMMAND = re.compile(rf"\b{BRAND['command']} ((?:[a-z]+(?:-[a-z]+)*)(?: [a-z]+(?:-[a-z]+)*)?)")
 
 
@@ -34,11 +43,11 @@ def reaches(block: Block) -> list[str]:
     """What this block would do to the person who runs the check."""
     if block.kind != "run":
         return []
+    said = {*COMMAND.findall(block.body), *(one for one in OWNER_ONLY if one in block.body)}
     return [
         f"{block.path}:{block.line}: {name}: {why}"
-        for found in COMMAND.findall(block.body)
-        for name, why in NEVER_RUN.items()
-        if found == name
+        for name, why in {**NEVER_RUN, **OWNER_ONLY}.items()
+        if name in said
     ]
 
 
@@ -60,3 +69,22 @@ def test_such_a_command_is_seen_wherever_it_stands(command: str):
 
     assert reaches(block) == [f"docs/a.md:3: {command}: {NEVER_RUN[command]}"]
     assert reaches(Block("docs/a.md", 3, "bash", body, "help", "why")) == []
+
+
+@pytest.mark.parametrize("command", OWNER_ONLY)
+def test_a_step_of_the_owner_is_seen_too(command: str):
+    block = Block("docs/a.md", 3, "bash", f"true && {command} --now", "run")
+
+    assert reaches(block) == [f"docs/a.md:3: {command}: {OWNER_ONLY[command]}"]
+
+
+def test_the_page_about_the_seal_says_that_its_command_is_for_the_owner():
+    text = (ROOT / "docs/guides/RING0-REVIEW.md").read_text(encoding="utf-8")
+    seals = [
+        block
+        for block in find_blocks("docs/guides/RING0-REVIEW.md", text)[0]
+        if "seal_ring0.sh" in block.body
+    ]
+
+    assert "For the owner, to read before `scripts/seal_ring0.sh`" in text
+    assert seals and {block.kind for block in seals} == {"reason"}

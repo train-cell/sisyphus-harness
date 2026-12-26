@@ -13,7 +13,7 @@ model server on this computer.
 
 All tests ran on macOS on Apple silicon. Linux is prepared, and nobody has run it there yet. Windows does not work yet.
 
-<!-- check: reason the first command downloads the pinned packages, and the build takes minutes; a new clone is tried by hand -->
+<!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does it in a new clone -->
 ```bash
 scripts/setup.sh
 (source scripts/env.sh && cargo build --locked --release --workspace)
@@ -49,9 +49,11 @@ You need none of these for the first run. Add each one when you want it.
   the harness does not start it.
 - **A model of a provider.** `sisyphus models add` sets it up, and `sisyphus key set` keeps your key. The file of the models has only the
   name of the key, never the key itself. [PROVIDERS.md](PROVIDERS.md) goes through it step by step.
-- **The page in the browser.** `sisyphus web` opens it for this computer only ([WEB.md](WEB.md)).
+- **The page in the browser.** `sisyphus web` opens it at `http://127.0.0.1:7420`, for this computer only ([WEB.md](WEB.md)).
 - **Voice** is a program of its own, and needs speech models that you bring ([VOICE.md](VOICE.md)).
 - **Other programs and webhooks** can give work through a local door that is closed until you open it ([GATEWAYS.md](GATEWAYS.md)).
+- **Search by meaning** in your notes needs an embedding model, which turns words into numbers, on this computer. Without one the notes are searched
+  by their words ([MEMORY.md](MEMORY.md)).
 - **Trials of the harness** compare two ways of working ([ARENA.md](ARENA.md)).
 
 <!-- check: help the first asks the model servers of this computer, and the second serves a page until you stop it -->

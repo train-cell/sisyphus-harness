@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from doc_check.blocks import find_blocks
+from doc_check.brand import BRAND
 from doc_check.links import links_in
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -147,6 +148,19 @@ def test_both_name_what_is_off_in_a_new_home(thing: str):
     english, greek = OFF[thing]
     assert english in words(ENGLISH)
     assert greek in words(GREEK)
+
+
+def test_the_program_itself_shows_the_switches_of_these_things_as_off():
+    guide = "docs/guides/CLI.md"
+    shown = [
+        block.shows
+        for block in find_blocks(guide, text(guide))[0]
+        if block.kind == "run" and block.body.strip() == f"{BRAND['command']} flags"
+    ]
+
+    assert len(shown) == 1
+    for flag in ("evolve.observe", "evolve.propose", "gateway.api", "gateway.webhooks"):
+        assert f"off  {flag} " in shown[0], flag
 
 
 @pytest.mark.parametrize("name", [ENGLISH, GREEK])

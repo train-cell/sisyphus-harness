@@ -10,6 +10,7 @@ from __future__ import annotations
 import re
 from pathlib import Path
 
+import pytest
 from doc_check.brand import BRAND
 
 ROOT = Path(__file__).resolve().parents[4]
@@ -156,3 +157,100 @@ def test_r85_web_has_the_start_the_api_table_and_the_commands():
     body = text("docs/guides/WEB.md")
     assert f"{BRAND['command']} web" in body
     assert "API" in body
+
+
+def section(path: str, heading: str) -> str:
+    return text(path).split(f"\n## {heading}\n", 1)[1].split("\n## ", 1)[0]
+
+
+def test_r27_the_readme_leads_to_every_public_file():
+    for name in ["CONTRIBUTING", "GOVERNANCE", "SECURITY", "CODE_OF_CONDUCT", "CHANGELOG"]:
+        for readme in ["README.md", "README.el.md"]:
+            assert f"]({name}.md)" in text(readme), (readme, name)
+    assert "](ARCHITECTURE.md)" in text("README.md")
+
+
+def test_r34_the_base_and_the_extras_are_named_apart():
+    base = re.sub(r"\s+", " ", section("docs/guides/USE.md", "1. Install the base"))
+    for word in ["the terminal", "the page in the browser", "the kernel", "the demo"]:
+        assert word in base, word
+    assert "model server on this computer" in base
+    extras = section("docs/guides/USE.md", "2. Extras")
+    for word in ["Voice", "Other programs and webhooks", "Trials", "Search by meaning"]:
+        assert f"**{word}" in extras, word
+
+
+GREEK_GUIDE = {
+    "R48": {
+        "1. Εγκατάσταση της βάσης": ["cargo build", "--release"],
+        "5. Η πρώτη σου εργασία": ["**ask**", "**plan**", "**accept-edits**", "**worktree**"],
+        "Τι ζητά το {name}, και γιατί": ["Άδεια για μια αλλαγή", "Ποιο έργο", "Χρήματα"],
+        "7. Αναίρεση": ["rewind last", "undo last", "restore --last-good"],
+    },
+    "R49": {
+        "Πώς βελτιώνει τον εαυτό του": ["evolve on", "evolve off", "κριτής", "το ναι σου"],
+        "Μάθηση": ["learn on", "learn off"],
+        "Σημειώσεις": ["tools.recall", "tools.note"],
+        "Η σελίδα": ["{command} web", "Από το τηλέφωνο"],
+        "Φωνή": ["χωρίς να στέλνει τη φωνή σου πουθενά"],
+        "Πώς σβήνεις τα πάντα": ["learn off", "evolve off", "external off", "plugin off", "cancel"],
+    },
+    "R50": {
+        "WhatsApp": [
+            "Δεν υπάρχει ακόμα",
+            "να κλείσει έναν λογαριασμό",
+            "δεν είναι μέσα στο έργο",
+            "ελέγχει την έκδοσή του, την άδειά του",
+            "σε ξεχωριστό αντίγραφο",
+        ],
+    },
+    "R51": {
+        "Αντίγραφα": ["αντίγραψε όλο τον φάκελο", "Τα κλειδιά δεν είναι μέσα"],
+        "Συχνά προβλήματα": ["Τι κάνεις", "doctor --bundle"],
+    },
+}
+
+
+@pytest.mark.parametrize("row", GREEK_GUIDE)
+def test_the_greek_guide_covers_what_its_rows_name(row: str):
+    for heading, words in GREEK_GUIDE[row].items():
+        found = re.sub(r"\s+", " ", section("docs/guides/GREEK.md", heading.format(**BRAND)))
+        for word in words:
+            assert word.format(**BRAND) in found, (heading, word)
+
+
+def test_r51_each_message_in_the_table_of_problems_is_one_of_the_program():
+    table = section("docs/guides/GREEK.md", "Συχνά προβλήματα")
+    messages = re.findall(r"^\| `([^`]+)`", table, re.MULTILINE)
+    code = "\n".join(
+        file.read_text(encoding="utf-8")
+        for file in sorted((ROOT / "packages" / "cli" / "src").rglob("*.ts"))
+    )
+    # The shell says the first one, before the program is there.
+    ours = [message for message in messages if not message.startswith("command not found")]
+
+    assert len(ours) >= 5
+    # A number and a name are put in by the program.
+    missing = [one for one in ours if re.sub(r" 2 projects here| node$", "", one) not in code]
+    assert missing == []
+
+
+def test_r82_the_guides_say_where_a_key_is_and_that_no_file_has_one():
+    english = section("docs/guides/USE.md", "8. Where things are")
+    assert "keychain of macOS" in english and "Secret Service of Linux" in english
+    assert "An encrypted file can take that place" in english
+    assert "A key never belongs into a file" in english
+    greek = section("docs/guides/GREEK.md", "8. Πού μένουν τα δεδομένα σου")
+    assert "Keychain" in greek and "Μην γράψεις ποτέ κλειδί μέσα σε αρχείο" in greek
+
+
+def test_r86_the_tasks_to_copy_from_are_there_and_the_steps_name_their_tests():
+    steps = section("docs/guides/TASKS.md", "Add a task")
+    assert "self-test --root . --task" in steps and "mutants --root . --task" in steps
+    copy = steps.split("Four tasks to copy from:", 1)[1].split("\n\n", 1)[0]
+    found = []
+    for names, folder in re.findall(r"(.+?) in `(evals/\w+/tasks/)`", re.sub(r"\s+", " ", copy)):
+        for name in re.findall(r"`([\w-]+)`", names):
+            assert (ROOT / folder / name / "task.toml").is_file(), folder + name
+            found.append(name)
+    assert len(found) == 4

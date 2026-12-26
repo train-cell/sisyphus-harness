@@ -243,7 +243,7 @@ the phone and for the desktop, and a public list of plugins.
 | Five experiments that compare ways of working | all undecided: 15 or 21 pairs of runs each, and a promotion needs 125 | `sisyphus eval experiment all`, [experiments](docs/EXPERIMENTS.md) |
 
 "At p95" means that 95 of 100 are at least as fast. The speeds are from one busy computer (Apple M5 Max) and are not a promise for another one. Tests start the real thing wherever they can: the
-kernel, the command, the sandbox. Where something of ours is replaced, the reason stands beside it; 11
+kernel, the command, the sandbox. Where something of ours is replaced, the reason stands beside it; 13
 places still miss theirs. [Real tests](docs/guides/REAL-TESTS.md) counts them and names what is still shown only with a stand-in.
 
 ## How it is built

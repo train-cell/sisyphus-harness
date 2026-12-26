@@ -40,7 +40,7 @@
 Όλοι οι έλεγχοι έγιναν σε Mac με επεξεργαστή της Apple. Για Linux είναι προετοιμασμένο, αλλά κανείς δεν το έχει τρέξει ακόμα
 εκεί. Σε Windows δεν δουλεύει ακόμα.
 
-<!-- check: reason the first command downloads the pinned packages, and the build takes minutes; a new clone is tried by hand -->
+<!-- check: reason the first command downloads the pinned packages, and the build takes minutes; docs/guides/check/fresh_clone.py does it in a new clone -->
 ```bash
 scripts/setup.sh
 (source scripts/env.sh && cargo build --locked --release --workspace)
@@ -73,7 +73,10 @@ sisyphus 0.1.0
   παράδειγμα το Ollama. Αυτό το πρόγραμμα το ξεκινάς εσύ. Το Sisyphus δεν το ξεκινά.
 - **Ένα μοντέλο από πάροχο.** Το προσθέτεις με `sisyphus models add`, και δίνεις το κλειδί σου με `sisyphus key set`. Το αρχείο με τα
   μοντέλα κρατά μόνο το όνομα του κλειδιού, ποτέ το ίδιο το κλειδί. Τα βήματα είναι στο [PROVIDERS.md](PROVIDERS.md).
-- **Η σελίδα.** Η `sisyphus web` δείχνει το Sisyphus στο πρόγραμμα με το οποίο βλέπεις ιστοσελίδες (browser), μόνο σε αυτόν τον υπολογιστή.
+- **Η σελίδα.** Η `sisyphus web` δείχνει το Sisyphus στο πρόγραμμα με το οποίο βλέπεις ιστοσελίδες (browser), μόνο σε αυτόν τον υπολογιστή, στη διεύθυνση
+  `http://127.0.0.1:7420`.
+- **Η αναζήτηση με το νόημα.** Οι σημειώσεις ψάχνονται με τις λέξεις τους. Για να βρίσκονται και με το νόημα, χρειάζεται ένα ακόμα μικρό μοντέλο στον
+  υπολογιστή σου ([MEMORY.md](MEMORY.md)).
 - **Η φωνή.** Είναι ξεχωριστό πρόγραμμα ([VOICE.md](VOICE.md)).
 
 <!-- check: help the first asks the model servers of this computer, and the second serves a page until you stop it -->

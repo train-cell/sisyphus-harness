@@ -4,6 +4,7 @@ import { BRAND } from "@harness/protocol";
 import { expect, it } from "vitest";
 import { FRAMES } from "../src/art/boulder.ts";
 import { startLines } from "../src/art/start.ts";
+import { readModels } from "../src/models/settings.ts";
 import { answersOf, vitalsOf } from "../src/tui/first.ts";
 import { headLine } from "../src/tui/strip.ts";
 import { themeOf } from "../src/tui/theme.ts";
@@ -13,10 +14,10 @@ import { facts } from "./tui/support/facts.ts";
 const WIDTH = 100;
 
 /** What a person without a model sees in a project with the name of the demo. */
-function firstScreen(): string {
+async function firstScreen(): Promise<string> {
   let modelProblem = "";
   try {
-    chooseModel({ default: null, providers: [] } as never, undefined);
+    chooseModel(await readModels("/no/such/place"), undefined);
   } catch (error) {
     modelProblem = (error as Error).message;
   }
@@ -52,11 +53,11 @@ function firstScreen(): string {
 
 it.each(["README.md", "README.el.md"])(
   "%s shows the first screen as the program draws it",
-  (name) => {
+  async (name) => {
     const text = readFileSync(new URL(`../../../${name}`, import.meta.url), "utf8");
     const [, picture] = /^```text\n(notes-api · main[\s\S]*?)\n```$/mu.exec(text) ?? [];
 
-    expect(picture).toBe(firstScreen());
+    expect(picture).toBe(await firstScreen());
   },
 );
 
