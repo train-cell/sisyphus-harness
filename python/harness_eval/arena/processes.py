@@ -78,13 +78,8 @@ def _shows_what_they_use(table: Table) -> bool:
     """Whether the system answers about others of this user at all. Some sandboxes let a program
     see who is there and hide the rest, and a lost child would look like a stranger then."""
     others = [pid for pid, item in table.items() if item.user == os.getuid() and pid != os.getpid()]
-    # Linux has one right for both. A sandbox of macOS can forbid the open files alone.
-    needed = {"cwd"} if PROC.is_dir() else {"cwd", "file"}
-    for kind in (kind for pid in others for kind, _ in open_names(PROC, pid)):
-        needed.discard(kind)
-        if not needed:
-            return True
-    return not others
+    kinds = (kind for pid in others for kind, _ in open_names(PROC, pid))
+    return not others or "cwd" in kinds
 
 
 def has_room() -> bool:

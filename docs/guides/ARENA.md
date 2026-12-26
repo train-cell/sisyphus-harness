@@ -274,8 +274,9 @@ letters. It can live on into the next attempt. The same holds for a program of m
 `/bin/sleep` that left its parents, unless it stands in the folder, because macOS does not show the
 environment of those. On Linux a start time comes from the clock, so a clock that is set during a
 run can make a process that we started look like another one; then it is reported and not stopped.
-Nobody looks at the libraries that a program has loaded. And a lost program that goes on in a new
-process every few milliseconds is gone before anybody can ask what it has in its environment.
+Nobody looks at the libraries that a program has loaded. A lost program that goes on in a new process
+every few milliseconds is gone before anybody can ask what it has in its environment. And a sandbox
+around the runner that forbids nothing but the open files of others is not noticed.
 
 ## An arms file
 

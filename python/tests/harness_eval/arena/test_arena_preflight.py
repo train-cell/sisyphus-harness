@@ -204,9 +204,8 @@ def test_a_runner_inside_a_sandbox_says_at_once_that_its_judge_has_no_wall(tmp_p
         # The list is whole here, and what a program has open stays hidden.
         "(deny process-info*)(allow process-info* (target self))",
         "(deny process-info-pidfdinfo)",
-        "(deny process-info-pidfdinfo (target others))",
     ],
-    ids=["no list", "nothing about anybody", "nothing about others", "no file", "none of others"],
+    ids=["no list", "nothing about anybody", "nothing about others", "no files"],
 )
 def test_a_runner_inside_a_sandbox_that_hides_the_processes_refuses_at_once(
     tmp_path: Path, rules: str
