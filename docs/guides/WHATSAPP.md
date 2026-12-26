@@ -104,6 +104,9 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 | connection events | `lib/Types/Events.d.ts:19` | `'connection.update'` |
 | incoming messages | `lib/Types/Events.d.ts:83`, `:85`; `lib/Types/Message.d.ts:555` | `'messages.upsert'` with `type: 'append' \| 'notify'`. `append` is what came while this device was not connected (`lib/Socket/messages-recv.js:2093`, `:2343`), so both are answered. Old history has an event of its own (`'messaging-history.set'`) and is not read |
 | delivery status | `lib/Types/Events.d.ts:69`, `:93` | `'messages.update'`, `'message-receipt.update'` |
+| the word of the server about a message of ours | `lib/Socket/socket.d.ts:15`, `lib/Socket/messages-recv.js:2428`, `:2610` | the frame `'CB:ack,class:message'` of `socket.ws`: `attrs.id`, and `attrs.error` when the server refuses it. The library gives no event when the server takes a message, so the plugin listens to the frame. A send is `delivered` only with this word, `refused` with an error, and after 10 seconds without a word nobody knows: then the owner is asked, and nothing is sent twice |
+| our own copy of a sent message | `lib/Socket/messages-send.js:1882` | `'messages.upsert'` with `type: 'append'` and `fromMe`: it comes from the library and not from the server, so it proves nothing |
+| the files of the session | `lib/Utils/use-multi-file-auth-state.js:127` | written beside and renamed, the old one kept as `.bak`, with ordinary rights. So the folder has to be closed (0700), which is checked at each start, and the plugin sets each file to 0600 at the start, at the end and when the credentials change |
 | pairing by code | `lib/Socket/socket.d.ts:52` | `requestPairingCode(phoneNumber, customPairingCode?)` |
 
 ## Where the library goes, and how it is checked

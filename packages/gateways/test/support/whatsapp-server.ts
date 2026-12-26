@@ -41,6 +41,8 @@ export class StandInServer {
   readonly sent: SentMessage[] = [];
   /** When true, a send is accepted but the server does not confirm it: the outbox must then say `unknown`. */
   silent = false;
+  /** When true, the server takes a send and then says that it refuses the message, as WhatsApp does for a restricted account (463). */
+  refusesAfter = false;
   /** When true, a send is refused by the server (HTTP 503). */
   refuseSends = false;
   /** How many sends the server has refused: a retry of the same reply is one more. */
@@ -77,6 +79,12 @@ export class StandInServer {
   /** The connection is cut by the network: the connection that is open closes with the code 428. */
   cut(): void {
     this.#push("connection.update", CLOSED(428));
+  }
+
+  /** The network is gone: the open connection closes, and no new one opens until `goOnline`. */
+  goOffline(): void {
+    this.#online = false;
+    this.cut();
   }
 
   /** The account is logged out: the connection closes with the code 401, and the next one does not open. */
@@ -122,11 +130,9 @@ export class StandInServer {
     });
   }
 
-  /** The server confirms that it has the message with this ID (status 2). */
-  confirm(id: string): void {
-    this.#push("messages.update", [
-      { key: { remoteJid: OWNER_JID, id, fromMe: true }, update: { status: 2 } },
-    ]);
+  /** The word of the server about a message of ours: it has it, or it refuses it with this code. */
+  confirm(id: string, error?: string): void {
+    this.#push("ack", { id, class: "message", ...(error === undefined ? {} : { error }) });
   }
 
   /** The phone has taken the code: the connection gets its credentials. */
@@ -192,7 +198,8 @@ export class StandInServer {
         jid: String((body as { jid?: unknown }).jid ?? ""),
         content: (body as { content?: unknown }).content,
       });
-      if (!this.silent) this.confirm(id);
+      if (this.refusesAfter) this.confirm(id, "463");
+      else if (!this.silent) this.confirm(id);
       return reply(response, 200, { ok: true });
     }
     if (request.method === "POST" && url.pathname === "/pair") {

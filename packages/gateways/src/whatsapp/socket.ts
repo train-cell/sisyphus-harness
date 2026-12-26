@@ -20,17 +20,21 @@ import { markedText, type OutgoingContent, ownIdOf } from "./outgoing.ts";
 export interface WhatsAppSocket {
   connect(): Promise<void>;
   close(): Promise<void>;
-  /** Sends one message with the id that we choose. Throws when the library cannot send it. */
+  /**
+   * Sends one message with the id that we choose, and waits for the word of the server: `delivered` when it has it, `refused` when it does not
+   * take it, `uncertain` when it said nothing in time. Throws when the library cannot send it.
+   */
   sendMessage(
     jid: string,
     content: OutgoingContent,
     options: { readonly messageId: string },
-  ): Promise<void>;
+  ): Promise<DeliveryResult>;
   /** Every message that this account receives or sends, as the library gives it. */
   onRawMessage(handler: (raw: RawMessage) => void): void;
   /**
    * What the account says about one of our messages, by the ID that we chose for it: `present` when the account has it, `absent` when it does
    * not, `unknown` when it cannot say. It is asked at any time, also after a restart, so that a process without a record of the send can learn.
+   * Without a connection it throws `ERR_CHANNEL_DOWN`, so that nothing is begun.
    */
   find(messageId: string): Promise<LookupResult>;
 }
@@ -212,10 +216,9 @@ export class SocketTransport implements ChannelTransport {
   async send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
     const part = markedText(message, index);
     // A throw here is the library's refusal to send, which the core counts as uncertain: lookup decides later.
-    await this.#options.socket.sendMessage(jidOf(message.chat_id), part.content, {
+    return this.#options.socket.sendMessage(jidOf(message.chat_id), part.content, {
       messageId: part.messageId,
     });
-    return "delivered";
   }
 
   /** Whether the message with this key is there. The echo of the account is the answer when it came; else the account is asked. */

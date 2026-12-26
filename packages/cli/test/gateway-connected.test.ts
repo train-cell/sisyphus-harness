@@ -256,6 +256,9 @@ describe("an audio-only answer, from the gateway command", () => {
       await new Promise((done) => setTimeout(done, 2_000));
       expect(audio.sounds().length).toBe(sounds);
       expect(audio.arrived().length).toBe(texts);
+      // The choice of a chat stays over a restart, and the next tests use the same home and read their answers as text.
+      audio.push(ownerTextFrom("/voice auto"));
+      await expect.poll(() => audio.arrived().length, { timeout: 60_000 }).toBeGreaterThan(texts);
       await second.stop();
     } finally {
       await audio.close();

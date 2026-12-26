@@ -4,7 +4,7 @@
  * account), and hands on what a test receives (stands in: the WhatsApp library, pending-live).
  */
 import { appendFileSync, existsSync, readFileSync } from "node:fs";
-import type { LookupResult } from "../../src/core/types.ts";
+import type { DeliveryResult, LookupResult } from "../../src/core/types.ts";
 import type { OutgoingContent } from "../../src/whatsapp/outgoing.ts";
 import type { RawMessage, WhatsAppSocket } from "../../src/whatsapp/socket.ts";
 
@@ -46,7 +46,7 @@ export class FakeSocket implements WhatsAppSocket {
     jid: string,
     content: OutgoingContent,
     options: { readonly messageId: string },
-  ): Promise<void> {
+  ): Promise<DeliveryResult> {
     this.attempts.push(options.messageId);
     if (this.refuseNext) {
       this.refuseNext = false;
@@ -56,6 +56,7 @@ export class FakeSocket implements WhatsAppSocket {
     this.sent.push({ jid, content, messageId: options.messageId });
     if (this.#file !== undefined)
       appendFileSync(this.#file, `${JSON.stringify({ id: options.messageId })}\n`);
+    return "delivered";
   }
 
   async find(messageId: string): Promise<LookupResult> {

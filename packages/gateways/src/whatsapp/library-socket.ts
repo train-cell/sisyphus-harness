@@ -6,16 +6,17 @@
 import {
   chmodSync,
   existsSync,
+  lstatSync,
   readdirSync,
   readFileSync,
   renameSync,
-  statSync,
   writeFileSync,
 } from "node:fs";
 import { basename, dirname, join } from "node:path";
 import { OWN_ID_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
-import type { LookupResult } from "../core/types.ts";
+import type { DeliveryResult, LookupResult } from "../core/types.ts";
+import { readKept, writeKept } from "./kept.ts";
 import type { OutgoingContent } from "./outgoing.ts";
 import type { RawContent, RawContext, RawMessage, WhatsAppSocket } from "./socket.ts";
 
@@ -44,6 +45,8 @@ export interface LibraryConfig {
 /** The events of the socket that the plugin reads (lib/Types/Events.d.ts:19, :83, :69). */
 export interface LibrarySocket {
   readonly ev: { on(event: string, handler: (value: never) => void): void };
+  /** The frames of the server, by the names that the library itself listens to (lib/Socket/socket.d.ts:15, lib/Socket/socket.js:670). */
+  readonly ws: { on(event: string, handler: (frame: never) => void): void };
   /** lib/Socket/messages-send.d.ts:79; the `messageId` option is lib/Types/Message.d.ts:399. */
   sendMessage(
     jid: string,
@@ -85,8 +88,18 @@ interface StatusUpdate {
   readonly update: { readonly status?: number | null };
 }
 
-/** A message the server has taken (status 2, "server ack") or that the account has, is proof that it is there. */
+/**
+ * The word of the server about one message of ours: it has it, or `error` says that it refuses it. The library has this frame for itself and
+ * gives an event only for the refusal (lib/Socket/messages-recv.js:2428, :2610), so the plugin listens to the frame.
+ */
+interface ServerAck {
+  readonly attrs: { readonly id?: string; readonly error?: string };
+}
+const SERVER_ACK_FRAME = "CB:ack,class:message";
+/** The lowest status that proves that a message is there (2, "server ack"): the phone's own receipt gives a higher one. */
 const SERVER_ACK = 2;
+/** So long a send waits for the word of the server. After it nobody knows, and the message is not counted as sent. */
+const ACK_WAIT_MS = 10_000;
 /** The longest pause between two tries to connect again. */
 const MOST_PAUSE_MS = 60_000;
 const FIRST_PAUSE_MS = 1_000;
@@ -114,9 +127,10 @@ export interface LibrarySocketOptions {
   readonly note: (line: string) => void;
   /** How long `connect` waits for the open connection. */
   readonly openWaitMs?: number;
+  /** How long a send waits for the word of the server. */
+  readonly ackWaitMs?: number;
 }
 
-/** The session must be `gateways/whatsapp/session` under the home of the program, and nowhere else. */
 /**
  * The connection of the gateway process, kept in a file of the plugin next to the confirmations. The status command reads it, and believes
  * `connected` only while the process that wrote it is alive. The file holds no number and no text.
@@ -133,37 +147,37 @@ export function connectionKeptAt(file: string): boolean {
   }
 }
 
+interface Credentials {
+  readonly registered?: unknown;
+  readonly me?: { readonly id?: unknown };
+}
+
 /**
- * The number of the paired account, from the session's own credentials (their `me` id), or null when no device is paired there. Nothing
- * else of the credentials is read.
+ * The credentials that the library would use: `creds.json`, or `creds.json.bak` when the first is not there. The library puts the old file
+ * beside before it puts the new one in its place, so a stop between the two leaves only that one (lib/Utils/use-multi-file-auth-state.js:117).
  */
-export function pairedNumberAt(folder: string): string | null {
+function credentialsAt(folder: string): Credentials | null {
+  const file = ["creds.json", "creds.json.bak"].find((name) => existsSync(join(folder, name)));
+  if (file === undefined) return null;
   try {
-    const creds = JSON.parse(readFileSync(join(folder, "creds.json"), "utf8")) as {
-      registered?: unknown;
-      me?: { id?: unknown };
-    };
-    if (creds.registered !== true || typeof creds.me?.id !== "string") return null;
-    const digits = creds.me.id.split(":")[0]?.split("@")[0] ?? "";
-    return /^\d+$/.test(digits) ? digits : null;
+    return JSON.parse(readFileSync(join(folder, file), "utf8")) as Credentials;
   } catch {
-    // intentionally ignored: no credentials, or unreadable ones, give no paired number.
+    // intentionally ignored: credentials that cannot be read pair nothing. The start of the channel tells the owner so.
     return null;
   }
 }
 
-/** True when the session folder holds credentials that say the device is paired. Nothing else is read. */
-export function pairedSessionAt(folder: string): boolean {
-  try {
-    const creds = JSON.parse(readFileSync(join(folder, "creds.json"), "utf8")) as {
-      registered?: unknown;
-    };
-    return creds.registered === true;
-  } catch {
-    // intentionally ignored: no credentials, or unreadable ones, are not a paired session.
-    return false;
-  }
+/** The number of the paired account, from its own credentials, or null when no device is paired. Nothing else of them is read. */
+export function pairedNumberAt(folder: string): string | null {
+  const creds = credentialsAt(folder);
+  if (creds?.registered !== true || typeof creds.me?.id !== "string") return null;
+  const digits = creds.me.id.split(":")[0]?.split("@")[0] ?? "";
+  return /^\d+$/.test(digits) ? digits : null;
 }
+
+/** True when the session folder holds credentials that say the device is paired. Nothing else is read. */
+export const pairedSessionAt = (folder: string): boolean =>
+  credentialsAt(folder)?.registered === true;
 
 function keepConnection(file: string, connected: boolean): void {
   const tmp = `${file}.tmp`;
@@ -176,6 +190,7 @@ function keepConnection(file: string, connected: boolean): void {
   }
 }
 
+/** The session must be `gateways/whatsapp/session` under the home of the program, and nowhere else. */
 export function checkSessionFolder(folder: string): void {
   const inside =
     basename(dirname(dirname(folder))) === "gateways" && basename(dirname(folder)) === "whatsapp";
@@ -186,41 +201,47 @@ export function checkSessionFolder(folder: string): void {
     );
 }
 
-/** The session files must belong to this user and have no rights for the group or the others: a file that does not is named, and not used. */
+/**
+ * A session in a folder that others can open may be known to them, so it is not used: that is for the owner to decide. The rights of the files
+ * in a closed folder say nothing: the library writes them with ordinary ones, all the time.
+ */
 function checkSessionRights(folder: string): void {
+  const meta = lstatSync(folder);
+  if (meta.isDirectory() && meta.uid === process.getuid?.() && (meta.mode & 0o077) === 0) return;
+  throw new GatewayError(
+    "ERR_SESSION_RIGHTS",
+    `the session folder ${basename(folder)} can be opened by others, or is not your own; set its rights to 0700, or pair again at the terminal`,
+  );
+}
+
+/** Mode 0700 for the folder and 0600 for each file in it, whatever the library gave them. */
+export function setSessionRights(folder: string): void {
+  chmodSync(folder, 0o700);
   for (const name of readdirSync(folder)) {
-    const meta = statSync(join(folder, name));
-    if ((meta.mode & 0o077) !== 0)
-      throw new GatewayError(
-        "ERR_SESSION_RIGHTS",
-        `the session file ${name} can be read by others; set its rights to 0600, or pair again at the terminal`,
-      );
+    try {
+      chmodSync(join(folder, name), 0o600);
+    } catch (error) {
+      // intentionally ignored: the library has put the file in the place of another one since the folder was read.
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+    }
   }
 }
 
-/** Mode 0700 for the folder and 0600 for each file. A file that the library made is set to these, and the rest is left as it is. */
-export function setSessionRights(folder: string): void {
-  chmodSync(folder, 0o700);
-  for (const name of readdirSync(folder)) chmodSync(join(folder, name), 0o600);
-}
+const idsOf = (value: unknown): string[] | undefined =>
+  Array.isArray(value) && value.every((one) => typeof one === "string") ? value : undefined;
 
 /** The confirmations of our messages, in a small file of the plugin folder, so that a restart knows them. */
 class Confirmed {
   readonly #file: string;
-  readonly #ids: string[];
+  #ids: readonly string[];
 
   constructor(file: string, note: (line: string) => void) {
     this.#file = file;
-    this.#ids = [];
-    if (!existsSync(file)) return;
-    try {
-      const value: unknown = JSON.parse(readFileSync(file, "utf8"));
-      if (Array.isArray(value))
-        this.#ids.push(...value.filter((one): one is string => typeof one === "string"));
-    } catch {
-      // intentionally ignored: a confirmations file that is broken says nothing; the outbox then asks the account again, and it is not a reason to stop.
+    const { value, damaged } = readKept(file, idsOf);
+    this.#ids = value ?? [];
+    // Without it the owner is asked about a message that was on its way, and nothing is sent twice: it is no reason to stop.
+    if (damaged !== undefined)
       note("whatsapp: the confirmations file could not be read and is started again");
-    }
   }
 
   has(id: string): boolean {
@@ -229,11 +250,8 @@ class Confirmed {
 
   add(id: string): void {
     if (this.has(id)) return;
-    this.#ids.push(id);
-    if (this.#ids.length > MOST_CONFIRMED) this.#ids.splice(0, this.#ids.length - MOST_CONFIRMED);
-    const temporary = `${this.#file}.tmp`;
-    writeFileSync(temporary, JSON.stringify(this.#ids), { mode: 0o600 });
-    renameSync(temporary, this.#file);
+    this.#ids = [...this.#ids, id].slice(-MOST_CONFIRMED);
+    writeKept(this.#file, this.#ids);
   }
 }
 
@@ -320,9 +338,36 @@ export function librarySocket(
   let pause = FIRST_PAUSE_MS;
   let retry: ReturnType<typeof setTimeout> | undefined;
   let whenOpen: { resolve: () => void; reject: (error: Error) => void } | undefined;
+  /** Why the last try to open again failed: each reason is told once. */
+  let told: string | undefined;
+  /** The sends that wait for the word of the server. */
+  const waiting = new Map<string, (result: DeliveryResult) => void>();
 
   const confirm = (id: string): void => {
-    if (id.startsWith(OWN_ID_PREFIX)) confirmed.add(id);
+    if (!id.startsWith(OWN_ID_PREFIX)) return;
+    confirmed.add(id);
+    waiting.get(id)?.("delivered");
+  };
+
+  const refuse = (id: string): void => {
+    const answer = waiting.get(id);
+    if (answer !== undefined) answer("refused");
+    else if (id.startsWith(OWN_ID_PREFIX))
+      note("whatsapp: the server has refused a message that nobody waits for any more");
+  };
+
+  const openAgain = (): void => {
+    if (stopped || retry !== undefined) return;
+    retry = setTimeout(() => {
+      retry = undefined;
+      start().catch((error: unknown) => {
+        const code = errorCode(error);
+        if (code !== told) note(`whatsapp: opening again failed: ${code}; it is tried again`);
+        told = code;
+        openAgain();
+      });
+    }, pause);
+    pause = Math.min(pause * 2, MOST_PAUSE_MS);
   };
 
   const connectionFile = join(dirname(folder), "connection.json");
@@ -331,9 +376,9 @@ export function librarySocket(
       isOpen = true;
       keepConnection(connectionFile, true);
       pause = FIRST_PAUSE_MS;
+      told = undefined;
       note("whatsapp: connected");
       whenOpen?.resolve();
-      whenOpen = undefined;
       return;
     }
     if (update.connection !== "close") return;
@@ -349,23 +394,17 @@ export function librarySocket(
         code === library.DisconnectReason.loggedOut ? "logged out" : "replaced by another device";
       note(`whatsapp: ${why}; the session is kept; pair again at the terminal`);
       whenOpen?.reject(new GatewayError("ERR_LOGGED_OUT", `the account is ${why}`));
-      whenOpen = undefined;
       return;
     }
-    note("whatsapp: the connection closed; it is opened again after a pause");
     if (stopped) return;
-    retry = setTimeout(() => {
-      retry = undefined;
-      start().catch((error: unknown) =>
-        note(`whatsapp: opening again failed: ${errorCode(error)}`),
-      );
-    }, pause);
-    pause = Math.min(pause * 2, MOST_PAUSE_MS);
+    note("whatsapp: the connection closed; it is opened again after a pause");
+    openAgain();
   };
 
   const onUpsert = (upsert: UpsertEvent): void => {
     for (const message of upsert.messages) {
-      if (message.key.fromMe === true && typeof message.key.id === "string")
+      // Our own message as `append` is the library's copy of what it is sending (lib/Socket/messages-send.js:1882): it proves nothing.
+      if (message.key.fromMe === true && upsert.type === "notify" && message.key.id)
         confirm(message.key.id);
       // Both types are taken: `append` is what waited on the server while nobody was connected, and the echo of our own parts, which are known
       // by their IDs. Old history comes with an event of its own (`messaging-history.set`), and nobody listens to that one.
@@ -380,11 +419,17 @@ export function librarySocket(
     }
   };
 
+  const onAck = ({ attrs }: ServerAck): void => {
+    if (attrs.id === undefined) return;
+    if (attrs.error === undefined) confirm(attrs.id);
+    else refuse(attrs.id);
+  };
+
   const start = async (): Promise<void> => {
     if (stopped) return;
     let auth: LibraryAuth;
     // No session file: the library would start a new device with it. That is pairing, and it is never done here.
-    if (!existsSync(join(folder, "creds.json")))
+    if (credentialsAt(folder) === null && !existsSync(join(folder, "creds.json")))
       throw new GatewayError(
         "ERR_NO_SESSION",
         "there is no WhatsApp session yet: run `gateway whatsapp setup` at the terminal to pair it",
@@ -405,6 +450,8 @@ export function librarySocket(
         "the WhatsApp session is not paired; run `gateway whatsapp setup` at the terminal",
       );
     setSessionRights(folder);
+    // The channel was closed while the session was read.
+    if (stopped) return;
     const socket = library.default({
       auth: auth.state,
       logger: SILENT,
@@ -413,55 +460,96 @@ export function librarySocket(
     });
     current = socket;
     socket.ev.on("creds.update", () => {
-      void auth.saveCreds().then(() => setSessionRights(folder));
+      auth
+        .saveCreds()
+        .then(() => setSessionRights(folder))
+        .catch(() => note("whatsapp: the session could not be written; look at the disk"));
     });
-    socket.ev.on("connection.update", (value: ConnectionUpdate) => onUpdate(value));
+    // A socket that another one has followed says nothing about the connection any more.
+    socket.ev.on("connection.update", (value: ConnectionUpdate) => {
+      if (current === socket) onUpdate(value);
+    });
     socket.ev.on("messages.upsert", (value: UpsertEvent) => onUpsert(value));
     socket.ev.on("messages.update", (value: readonly StatusUpdate[]) => onStatus(value));
+    socket.ws.on(SERVER_ACK_FRAME, (frame: ServerAck) => onAck(frame));
+  };
+
+  /** Resolves when the connection is open, and rejects when it does not open in time or the account is not ours any more. */
+  const opened = (): Promise<void> =>
+    new Promise((resolve, reject) => {
+      if (isOpen) return resolve();
+      const limit = setTimeout(
+        () =>
+          whenOpen?.reject(
+            new GatewayError(
+              "ERR_CONNECT_TIMEOUT",
+              "the account did not open the connection in time",
+            ),
+          ),
+        options.openWaitMs ?? OPEN_WAIT_MS,
+      );
+      const settled = (): void => {
+        clearTimeout(limit);
+        whenOpen = undefined;
+      };
+      whenOpen = {
+        resolve: () => {
+          settled();
+          resolve();
+        },
+        reject: (error) => {
+          settled();
+          reject(error);
+        },
+      };
+    });
+
+  const close = (): void => {
+    stopped = true;
+    clearTimeout(retry);
+    retry = undefined;
+    isOpen = false;
+    keepConnection(connectionFile, false);
+    current?.end(undefined);
+    current = undefined;
+    // The library has written key files with every message, with ordinary rights.
+    if (existsSync(folder)) setSessionRights(folder);
   };
 
   return {
     async connect(): Promise<void> {
       stopped = false;
-      await start();
-      if (isOpen) return;
-      await new Promise<void>((resolve, reject) => {
-        const limit = setTimeout(() => {
-          whenOpen = undefined;
-          reject(
-            new GatewayError(
-              "ERR_CONNECT_TIMEOUT",
-              "the account did not open the connection in time",
-            ),
-          );
-        }, options.openWaitMs ?? OPEN_WAIT_MS);
-        whenOpen = {
-          resolve: () => {
-            clearTimeout(limit);
-            resolve();
-          },
-          reject: (error) => {
-            clearTimeout(limit);
-            reject(error);
-          },
-        };
-      });
+      try {
+        await start();
+        await opened();
+      } catch (error) {
+        // Nobody uses a socket that did not open, so it must not go on trying behind the back of the caller.
+        close();
+        throw error;
+      }
     },
 
     async close(): Promise<void> {
-      stopped = true;
-      if (retry !== undefined) clearTimeout(retry);
-      retry = undefined;
-      isOpen = false;
-      keepConnection(connectionFile, false);
-      current?.end(undefined);
-      current = undefined;
+      close();
     },
 
-    async sendMessage(jid, content, sent): Promise<void> {
+    async sendMessage(jid, content, sent): Promise<DeliveryResult> {
       if (!isOpen || current === undefined)
         throw new GatewayError("ERR_CHANNEL_DOWN", "the account is not connected");
-      await current.sendMessage(jid, content, { messageId: sent.messageId });
+      const { messageId } = sent;
+      let limit: ReturnType<typeof setTimeout> | undefined;
+      const word = new Promise<DeliveryResult>((resolve) => {
+        waiting.set(messageId, resolve);
+        limit = setTimeout(() => resolve("uncertain"), options.ackWaitMs ?? ACK_WAIT_MS);
+      });
+      try {
+        // The library is done when it has written to the network. Only the word of the server says that the message is there.
+        await current.sendMessage(jid, content, { messageId });
+        return await word;
+      } finally {
+        clearTimeout(limit);
+        waiting.delete(messageId);
+      }
     },
 
     onRawMessage(next: (raw: RawMessage) => void): void {
@@ -469,7 +557,10 @@ export function librarySocket(
     },
 
     async find(messageId: string): Promise<LookupResult> {
-      return confirmed.has(messageId) ? "present" : "unknown";
+      if (confirmed.has(messageId)) return "present";
+      // Without a connection nothing is begun: a reply that waits for the network is not one of which nobody knows the end.
+      if (!isOpen) throw new GatewayError("ERR_CHANNEL_DOWN", "the account is not connected");
+      return "unknown";
     },
   };
 }

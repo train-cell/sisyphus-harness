@@ -160,20 +160,21 @@ describe("the library mode of the gateway, through the stand-in and the server",
     });
     expect(await gateway.stop()).toBe(0);
   });
-  it("a session file that others can read is refused in one sentence, before anything is read, and the file is not changed", async () => {
+  it("a session folder that others can open is refused in one sentence, before anything is read, and nothing in it is changed", async () => {
     const server = await StandInServer.start();
     onTestFinished(() => server.close());
     await setWhatsApp(shop.at.owner, true);
-    const file = join(pairedSession(), "creds.json");
-    chmodSync(file, 0o644);
+    const folder = pairedSession();
+    const file = join(folder, "creds.json");
+    chmodSync(folder, 0o755);
     const before = readFileSync(file, "utf8");
     installStandIn(shop.at.home, server.url);
     server.goOnline();
     const started = await startGatewayProcess(shop, { APP_GATEWAY_MODE: "library", ...NUMBERS });
-    expect(JSON.stringify(started.first)).toContain("can be read by others");
+    expect(JSON.stringify(started.first)).toContain("can be opened by others");
     expect(server.connections).toBe(0);
     expect(readFileSync(file, "utf8")).toBe(before);
-    expect((statSync(file).mode & 0o777).toString(8)).toBe("644");
+    expect((statSync(folder).mode & 0o777).toString(8)).toBe("755");
   });
 
   it("a session file that is cut in the middle is kept: one sentence says so, and nothing connects", async () => {

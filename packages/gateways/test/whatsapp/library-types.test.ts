@@ -10,6 +10,8 @@ import type { LibraryModule } from "../../src/whatsapp/library-socket.ts";
 /** The socket that `makeWASocket` returns, with the members the adapter uses: lib/Socket/socket.d.ts:52, lib/Socket/messages-send.d.ts:79. */
 interface ReadSocket {
   readonly ev: { on(event: string, handler: (value: never) => void): void };
+  // lib/Socket/socket.d.ts:15: ws: WebSocketClient, an EventEmitter (lib/Socket/Client/types.d.ts); its frames are emitted at lib/Socket/socket.js:670
+  readonly ws: { on(event: string, handler: (frame: never) => void): void };
   // lib/Socket/socket.d.ts:52: requestPairingCode: (phoneNumber: string, customPairingCode?: string) => Promise<string>;
   requestPairingCode(phoneNumber: string, customPairingCode?: string): Promise<string>;
   // lib/Socket/messages-send.d.ts:79: sendMessage: (jid, content, options?: MiscMessageGenerationOptions) => Promise<WAMessage | undefined>;

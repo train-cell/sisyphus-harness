@@ -57,7 +57,11 @@ async function library(): Promise<LibraryModule> {
 
 /** One connection of the plugin over the stand-in: it is open when this returns. */
 async function opened(): Promise<WhatsAppSocket> {
-  const socket = librarySocket(await library(), { folder, note: () => undefined });
+  const socket = librarySocket(await library(), {
+    folder,
+    note: () => undefined,
+    ackWaitMs: 300,
+  });
   sockets.push(socket);
   await socket.connect();
   return socket;
@@ -77,8 +81,8 @@ describe("the socket over the stand-in library and its server", () => {
     const made = await server();
     made.silent = true;
     const socket = await opened();
-    await socket.sendMessage(JID, { text: "hx-quiet" }, { messageId: "hx-quiet-1" });
-    await new Promise((resolve) => setTimeout(resolve, 300));
+    const sent = await socket.sendMessage(JID, { text: "hx-quiet" }, { messageId: "hx-quiet-1" });
+    expect(sent).toBe("uncertain");
     expect(made.sent.map((sent) => sent.id)).toEqual(["hx-quiet-1"]);
     expect(await socket.find("hx-quiet-1")).toBe("unknown");
   });
@@ -86,7 +90,9 @@ describe("the socket over the stand-in library and its server", () => {
   it("a confirmation is kept over a restart: the next connection knows the message is there, and an unknown ID stays unknown", async () => {
     const made = await server();
     const first = await opened();
-    await first.sendMessage(JID, { text: "hx-keep" }, { messageId: "hx-keep-1" });
+    expect(await first.sendMessage(JID, { text: "hx-keep" }, { messageId: "hx-keep-1" })).toBe(
+      "delivered",
+    );
     expect(
       await until(
         () => first.find("hx-keep-1"),

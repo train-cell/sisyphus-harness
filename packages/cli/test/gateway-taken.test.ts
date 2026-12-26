@@ -4,20 +4,21 @@
  * home. The played channel brings all its messages again after a restart, as a channel may; the played library brings a message only once, so
  * there the program alone can keep it.
  */
-import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
-import { join } from "node:path";
 import { describe, expect, it, onTestFinished } from "vitest";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
-import { installStandIn } from "../../gateways/test/support/standin-library.ts";
-import { StandInServer } from "../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { startGatewayProcess } from "./support/gateway-process.ts";
+import {
+  ASSISTANT,
+  answerAsOwner,
+  libraryScene,
+  NUMBERS,
+  OWNER,
+  sentWith,
+} from "./support/library-scene.ts";
 import { Workshop } from "./support/workshop.ts";
 
-const OWNER = "15555550100";
-const ASSISTANT = "15555550199";
-const NUMBERS = { APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT };
 const OWNER_ID = `${OWNER}@s.whatsapp.net`;
 /** The first words of the answers that are counted: each belongs to one kind of message. */
 const STATUS = "Connections";
@@ -53,27 +54,6 @@ async function playedScene() {
 const countOf = (channel: FakeChannel, words: string): number =>
   channel.arrived().filter((one) => one.text.includes(words)).length;
 
-/** The gateway on the played library, with a session that the test writes as a paired one. */
-async function libraryScene() {
-  const server = await StandInServer.start();
-  const shop = await Workshop.open({ keepsSecrets: true });
-  onTestFinished(async () => {
-    await server.close();
-    await shop.close();
-    await closeReplays();
-  });
-  await shop.scene([says(text("Καλημέρα σου."))]);
-  await setWhatsApp(shop.at.owner, true);
-  const session = join(shop.at.home, "gateways", "whatsapp", "session");
-  mkdirSync(session, { recursive: true, mode: 0o700 });
-  const creds = { registered: true, me: { id: `${ASSISTANT}:1@s.whatsapp.net` } };
-  writeFileSync(join(session, "creds.json"), JSON.stringify(creds), { mode: 0o600 });
-  chmodSync(session, 0o700);
-  installStandIn(shop.at.home, server.url);
-  server.goOnline();
-  return { shop, server, env: { APP_GATEWAY_MODE: "library", ...NUMBERS } };
-}
-
 /** True while the message with these words waits for its answer, or its answer for the sending: both are rows of the kernel. */
 async function isOnDisk(shop: Workshop, words: string): Promise<boolean> {
   for (const target of ["inbound-first/whatsapp", "gateway/whatsapp"]) {
@@ -82,9 +62,6 @@ async function isOnDisk(shop: Workshop, words: string): Promise<boolean> {
   }
   return false;
 }
-
-const sentWith = (server: StandInServer, words: string): number =>
-  server.sent.filter((one) => JSON.stringify(one.content).includes(words)).length;
 
 describe("a message of the owner, on the played channel", () => {
   it("a command that was answered before a kill is not answered again in other words", async () => {
@@ -136,11 +113,25 @@ describe("messages of the owner, when the gateway is killed at many moments", ()
       await gateway.kill();
       gateway = await startGatewayProcess(shop, env);
       await expect
-        .poll(() => names.filter((name) => sentWith(server, name) > 0), { timeout: 30_000 })
+        .poll(
+          async () => {
+            await answerAsOwner(shop, server);
+            return names.filter((name) => sentWith(server, name) > 0);
+          },
+          { timeout: 30_000 },
+        )
         .toEqual(names);
     }
     server.receive("/help");
-    await expect.poll(() => sentWith(server, HELP), { timeout: 30_000 }).toBe(1);
+    await expect
+      .poll(
+        async () => {
+          await answerAsOwner(shop, server);
+          return sentWith(server, HELP);
+        },
+        { timeout: 30_000 },
+      )
+      .toBe(1);
     expect(all.filter((name) => sentWith(server, name) !== 1)).toEqual([]);
     await gateway.stop();
   });

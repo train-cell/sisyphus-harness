@@ -20,12 +20,18 @@ import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-so
 import type { RawMessage } from "../../src/whatsapp/socket.ts";
 
 type Handler = (value: unknown) => void;
+/** The frame with the word of the server about one of our messages (lib/Socket/messages-recv.js:2610). */
+const ACK = "CB:ack,class:message";
 
 /** One socket of the stand-in: its events are emitted by the test, and what it sends is kept. */
 class FakeSocket {
   readonly handlers = new Map<string, Handler[]>();
   readonly sent: { jid: string; content: unknown; messageId: string | undefined }[] = [];
   readonly ev: { on(event: string, handler: Handler): void };
+  /** The frames of the server come over the same list of handlers: no event of the library has the name of a frame. */
+  readonly ws: { on(event: string, handler: Handler): void };
+  /** What the server says about each message that is sent to it. */
+  answer: "takes" | "refuses" | "says nothing" = "takes";
   ended = false;
   readonly config: { readonly auth: unknown; readonly logger: { level?: unknown } };
   constructor(config: { readonly auth: unknown; readonly logger: { level?: unknown } }) {
@@ -35,6 +41,7 @@ class FakeSocket {
         this.handlers.set(event, [...(this.handlers.get(event) ?? []), handler]);
       },
     };
+    this.ws = this.ev;
   }
   emit(event: string, value: unknown): void {
     for (const handler of this.handlers.get(event) ?? []) handler(value);
@@ -45,6 +52,18 @@ class FakeSocket {
     options?: { messageId?: string },
   ): Promise<unknown> {
     this.sent.push({ jid, content, messageId: options?.messageId });
+    const attrs = { id: options?.messageId, class: "message" };
+    if (this.answer !== "says nothing")
+      setTimeout(() =>
+        this.emit(ACK, { attrs: this.answer === "takes" ? attrs : { ...attrs, error: "463" } }),
+      );
+    // The library gives its own copy of the message as `append`, whether the server takes it or not.
+    this.emit("messages.upsert", {
+      type: "append",
+      messages: [
+        { key: { remoteJid: jid, id: options?.messageId, fromMe: true }, message: content },
+      ],
+    });
     return {};
   }
   end(): void {
@@ -150,8 +169,9 @@ describe("the socket over the library, with a stand-in that has the library's na
     expect(made).toHaveLength(0);
   });
 
-  it("a session file that others can read is refused by its name, and the library does not open it", async () => {
-    session(true, 0o644);
+  it("a session folder that others can open is refused, and the library does not open it", async () => {
+    session(true);
+    chmodSync(folder, 0o755);
     const { library, made } = standIn();
     const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
     expect(await codeOf(() => socket.connect())).toBe("ERR_SESSION_RIGHTS");
@@ -167,13 +187,10 @@ describe("the socket over the library, with a stand-in that has the library's na
     expect(made).toHaveLength(0);
   });
 
-  it("a paired session is opened with mode 0700 for the folder and 0600 for its files", async () => {
+  it("a paired session is opened with mode 0700 for the folder and 0600 for its files, also for one that the library wrote with ordinary rights", async () => {
     session(true, 0o644);
     const { library, made } = standIn();
     const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
-    // The rights are checked first, so the file is made private by the owner before the start.
-    expect(await codeOf(() => socket.connect())).toBe("ERR_SESSION_RIGHTS");
-    session(true, 0o600);
     const opening = socket.connect();
     await new Promise((resolve) => setTimeout(resolve, 10));
     made[0]?.emit("connection.update", { connection: "open" });
@@ -266,8 +283,59 @@ describe("the socket over the library, with a stand-in that has the library's na
         ),
       ),
     ).toBe("ERR_CHANNEL_DOWN");
+    // Nothing may be begun without a connection, so the account cannot even be asked.
+    expect(await codeOf(() => socket.find("hx-ab13"))).toBe("ERR_CHANNEL_DOWN");
+    expect(await socket.find("hx-ab12")).toBe("present");
     await socket.close();
   });
+
+  it("a send is done with the word of the server: taken, refused, or nothing in time, and the library's own copy proves nothing", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, {
+      folder,
+      note: (line) => notes.push(line),
+      ackWaitMs: 200,
+    });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    const to = "15555550101@s.whatsapp.net";
+    const send = (messageId: string) => socket.sendMessage(to, { text: "a word" }, { messageId });
+    const server = made[0] as FakeSocket;
+    expect(await send("hx-taken")).toBe("delivered");
+    expect(await socket.find("hx-taken")).toBe("present");
+    server.answer = "refuses";
+    expect(await send("hx-refused")).toBe("refused");
+    expect(await socket.find("hx-refused")).toBe("unknown");
+    server.answer = "says nothing";
+    expect(await send("hx-quiet")).toBe("uncertain");
+    expect(await socket.find("hx-quiet")).toBe("unknown");
+    // The word comes late: from then on the account can say it.
+    server.emit(ACK, { attrs: { id: "hx-quiet", class: "message" } });
+    expect(await socket.find("hx-quiet")).toBe("present");
+    await socket.close();
+  });
+
+  it("a session that cannot be read when the connection is opened again is tried again and again, and the reason is told once", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    session(true, 0o600, "{ not json");
+    made[0]?.emit("connection.update", closed(428));
+    await expect
+      .poll(() => notes.filter((line) => line.includes("ERR_SESSION_BROKEN")), { timeout: 5_000 })
+      .toHaveLength(1);
+    session(true);
+    await expect.poll(() => made.length, { timeout: 10_000 }).toBe(2);
+    expect(notes.filter((line) => line.includes("ERR_SESSION_BROKEN"))).toHaveLength(1);
+    await socket.close();
+  }, 20_000);
 
   it("a message that came while nobody was connected is passed on too, history is not, and only the fields that RawMessage names", async () => {
     session(true);
@@ -325,7 +393,7 @@ describe("the socket over the library, with a stand-in that has the library's na
     // A restart: a new socket of the same folder knows what the old one learned.
     const again = librarySocket(library, { folder, note: (line) => notes.push(line) });
     expect(await again.find("hx-ab12")).toBe("present");
-    expect(await again.find("WA-foreign")).toBe("unknown");
+    expect(await codeOf(() => again.find("WA-foreign"))).toBe("ERR_CHANNEL_DOWN");
   });
 
   it("the lines of the log hold no text of a message, no number and no key", async () => {

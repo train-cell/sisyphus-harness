@@ -219,7 +219,7 @@ describe("socket", () => {
       expect(await transport.lookup("answer-1/0")).toBe("present");
     });
 
-    it("when the account cannot be reached, a send throws and lookup says unknown: the account cannot say, and nothing is sent again here", async () => {
+    it("when the account cannot be reached, a send throws and lookup says unknown when the account cannot say: nothing is sent again here", async () => {
       const socket = new FakeSocket();
       transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
       await transport.connect();

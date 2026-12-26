@@ -4,8 +4,8 @@
  * this file (the test writes it beside the copy), and nothing else: it reaches no WhatsApp server and pairs no phone.
  */
 import { EventEmitter } from "node:events";
-import { readFileSync } from "node:fs";
-import { readFile, writeFile } from "node:fs/promises";
+import { readFileSync, renameSync, writeFileSync } from "node:fs";
+import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 
 // The address of the test's server: a data file next to this file, so that the program that starts the stand-in passes nothing on.
@@ -21,23 +21,36 @@ export const DisconnectReason = {
 };
 
 export async function useMultiFileAuthState(folder) {
+  // The library takes the file that it put beside when the one in its place is not there (lib/Utils/use-multi-file-auth-state.js:117).
   let creds = { registered: false };
+  for (const name of ["creds.json.bak", "creds.json"]) {
+    try {
+      creds = JSON.parse(await readFile(join(folder, name), "utf8"));
+    } catch (error) {
+      if (error.code !== "ENOENT") throw error;
+    }
+  }
+  const state = { creds, keys: { save: (name) => writeAsLibrary(join(folder, name), {}) } };
+  return {
+    state,
+    saveCreds: async () => writeAsLibrary(join(folder, "creds.json"), state.creds),
+  };
+}
+
+/** The library writes each file beside, keeps the old one as `.bak`, and gives no rights of its own (lib/Utils/use-multi-file-auth-state.js:127). */
+function writeAsLibrary(file, value) {
+  writeFileSync(`${file}.tmp`, JSON.stringify(value));
   try {
-    creds = JSON.parse(await readFile(join(folder, "creds.json"), "utf8"));
+    renameSync(file, `${file}.bak`);
   } catch (error) {
     if (error.code !== "ENOENT") throw error;
   }
-  const state = { creds, keys: {} };
-  return {
-    state,
-    saveCreds: async () => {
-      await writeFile(join(folder, "creds.json"), JSON.stringify(state.creds));
-    },
-  };
+  renameSync(`${file}.tmp`, file);
 }
 
 export default function makeWASocket(config) {
   const events = new EventEmitter();
+  const frames = new EventEmitter();
   const creds = config.auth.creds;
   let stopped = false;
   let cursor = -1;
@@ -54,6 +67,13 @@ export default function makeWASocket(config) {
       events.emit("creds.update", {});
       return;
     }
+    // The word of the server about one of our messages is a frame, and no event (lib/Socket/messages-recv.js:2610).
+    if (name === "ack") {
+      frames.emit("CB:ack,class:message", { attrs: value });
+      return;
+    }
+    // Each message moves the keys of its sender on, and the library keeps them in a file of the session.
+    if (name === "messages.upsert") config.auth.keys.save?.("session-15555550100.0.json");
     events.emit(name, value);
     if (name === "connection.update" && value.connection === "close") stopped = true;
   };
@@ -81,6 +101,7 @@ export default function makeWASocket(config) {
 
   return {
     ev: { on: (name, handler) => events.on(name, handler) },
+    ws: { on: (name, handler) => frames.on(name, handler) },
     sendMessage: async (jid, content, options) => {
       const response = await fetch(`${base}/send`, {
         method: "POST",
@@ -88,6 +109,10 @@ export default function makeWASocket(config) {
         body: JSON.stringify({ id: options.messageId, jid, content }),
       });
       if (!response.ok) throw new Error(`the server refused the send (${response.status})`);
+      // The library gives its own copy of what it has written to the network (lib/Socket/messages-send.js:1882).
+      const key = { remoteJid: jid, id: options.messageId, fromMe: true };
+      const copy = { key, message: { conversation: content.text ?? "" } };
+      process.nextTick(() => events.emit("messages.upsert", { type: "append", messages: [copy] }));
     },
     requestPairingCode: async (phone) => {
       const response = await fetch(`${base}/pair`, {
