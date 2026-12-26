@@ -15,6 +15,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { loadSource } from "@harness/organ-sdk";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import {
   args,
@@ -26,6 +27,7 @@ import {
 } from "../../../runtime/test/support/replay.ts";
 import { Changes, folderTexts } from "../support/changes.ts";
 import { heardOf } from "../support/heard.ts";
+import { isInStore, TEMPLATE } from "../support/strangers.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const FIXTURE = fileURLToPath(new URL("./fixtures/echo-pack", import.meta.url));
@@ -202,6 +204,29 @@ describe("plugin try: a folder is tried in a conversation of origin test, and is
     const more = await shop.cli(["plugin", "try", folder, "Δοκίμασε", "--rights", "fs_write"]);
     expect(more.exit).toBe(2);
     expect(more.out + more.err).toContain("ERR_RIGHT_NOT_DECLARED");
+  });
+
+  it("asks no model when the tools of plugins are switched off, and says how to switch them on", async () => {
+    expect((await shop.cli(["flags", "set", "tools.grown", "off"])).exit).toBe(0);
+    try {
+      const server = await shop.modelSays([says(text("Τέλος."))]);
+      const done = await shop.cli(["plugin", "try", FIXTURE, "Δοκίμασε"]);
+      expect(server.player.requests).toEqual([]);
+      expect(done.exit, done.out + done.err).toBe(6);
+      expect(done.screen).toContain("flags set tools.grown on");
+    } finally {
+      expect((await shop.cli(["flags", "set", "tools.grown", "on"])).exit).toBe(0);
+    }
+  });
+
+  it("asks no model about a plugin without tools: it is checked and not stored, and the words say that a conversation has nothing of it", async () => {
+    const server = await shop.modelSays([says(text("Τέλος."))]);
+    const done = await shop.cli(["plugin", "try", TEMPLATE, "Δοκίμασε"]);
+    expect(server.player.requests).toEqual([]);
+    expect(done.exit, done.out + done.err).toBe(0);
+    expect(done.screen).toContain("a conversation has nothing of it");
+    expect(done.screen).not.toContain("It is tried with these rights");
+    expect(await isInStore(shop, loadSource(TEMPLATE).manifest.organ_id)).toBe(false);
   });
 
   it("says that there is no such folder, and puts nothing anywhere", async () => {

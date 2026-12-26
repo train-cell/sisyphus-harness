@@ -1,6 +1,7 @@
 /**
  * `plugin try FOLDER GOAL` (plan §12, point 6): the kit checks a folder; the folder goes into the store as a candidate, and nobody proposes
- * it; and a conversation of origin `test` has its tools. That conversation counts nothing as use, and passes no gate.
+ * it; and a conversation of origin `test` has its tools. That conversation counts nothing as use, and passes no gate. No model is asked when
+ * the conversation would have nothing of the plugin: it costs the person money, and it would say nothing about the plugin.
  */
 import { randomUUID } from "node:crypto";
 import { rmSync } from "node:fs";
@@ -13,11 +14,15 @@ import {
   type Plugin,
   runnable,
 } from "@harness/organ-sdk";
+import type { KernelClient } from "@harness/protocol";
 import type { Invocation } from "../command.ts";
 import { runTested } from "../commands/run.ts";
+import { NotAvailable } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { everySignInALine } from "../show/signs.ts";
+import { storedFlags } from "../work/flags.ts";
 import { addWords, rightLines } from "./add-words.ts";
 import { tryWords } from "./try-words.ts";
 import {
@@ -66,7 +71,9 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
     output.result({ refused: code }, () => look.warn(`${code}: ${everySignInALine(message)}`));
     return EXIT.invalidRequest;
   }
-  const artifact_id = plugin.manifest.organ_id;
+  const { organ_id: artifact_id, kind } = plugin.manifest;
+  const hasTools = kind === "toolpack";
+  if (hasTools && !(await areGiven(await kernel.system()))) throw new NotAvailable(words.toolsOff);
 
   const conformance = await checkWithKit(invocation, plugin);
   if (!conformance.passed) {
@@ -78,6 +85,13 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
       ].join("\n"),
     );
     return EXIT.failedCheck;
+  }
+
+  if (!hasTools) {
+    output.result({ passed: true, organ_id: artifact_id, tried: false }, () =>
+      words.noTools(artifact_id),
+    );
+    return EXIT.success;
   }
 
   // The same bytes as `plugin add` gives the store, and the store keeps the first word about where a version comes from: a folder.
@@ -96,3 +110,10 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
     removeIfEmpty(tries);
   }
 }
+
+/** Whether the tools of plugins are switched on, for every model or for one. */
+const areGiven = async (system: KernelClient): Promise<boolean> =>
+  (await storedFlags(system)).some(
+    ({ flag_id, value }) =>
+      flag_id === TOOLPACKS_FLAG.flag_id && value.kind === "switch" && value.value,
+  );

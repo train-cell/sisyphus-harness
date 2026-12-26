@@ -146,7 +146,7 @@ no command calls it (see "What does not work yet").
 
 A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
 `description` (a text, at most 8000 signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
-`reads_only` (`true` or `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
+`reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
 not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
 
@@ -265,6 +265,8 @@ stored). If the kit does not pass the folder, nothing of it is kept, and the che
 store as a candidate, and the rights that it is tried with are said. `--rights a,b` allows fewer, as in `plugin add`. Nobody proposes it, so it
 passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools of this
 folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
+No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 and says how to
+switch it on. A plugin without tools is only checked, and nothing of it is stored.
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
