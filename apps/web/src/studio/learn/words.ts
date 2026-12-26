@@ -104,6 +104,7 @@ export const useLearnWords = wordsOf(
       notWritten: "not written",
       reason: "Reason",
       more: "Show older ones",
+      state: { new: "New", testing: "Being tried", adopted: "Adopted", rejected: "Not adopted" },
     },
 
     /** /learn/money */
@@ -140,7 +141,8 @@ export const useLearnWords = wordsOf(
         `The clock of this computer once said ${days}. The limits count all use since then.`,
       goOn: "Go on",
       goOnNote: "Only you can say go on. Nothing starts before you do.",
-      safetyLink: "Go on is said on the safety page.",
+      goOnCommand: (command: string) =>
+        `In the terminal, the pause of the month ends with: ${command}`,
     },
 
     /** /learn/parts */
@@ -248,6 +250,12 @@ export const useLearnWords = wordsOf(
       notWritten: "δεν γράφεται",
       reason: "Λόγος",
       more: "Δείξε παλιότερες",
+      state: {
+        new: "Νέα",
+        testing: "Δοκιμάζεται",
+        adopted: "Υιοθετήθηκε",
+        rejected: "Δεν υιοθετήθηκε",
+      },
     },
 
     money: {
@@ -285,7 +293,7 @@ export const useLearnWords = wordsOf(
         `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${days}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
       goOn: "Συνέχισε",
       goOnNote: "Μόνο εσύ λες συνέχισε. Τίποτα δεν ξεκινά πριν από εσένα.",
-      safetyLink: "Το συνέχισε λέγεται στη σελίδα ασφάλειας.",
+      goOnCommand: (command: string) => `Στο τερματικό, η παύση του μήνα τελειώνει με: ${command}`,
     },
 
     parts: {

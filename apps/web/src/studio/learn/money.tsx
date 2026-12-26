@@ -2,7 +2,9 @@
  * /learn/money (plan §10; M7.4 R10): the limits of the owner with what is used and held of each, what is held back, why automatic experiments
  * wait, and where "go on" is said. The page reads the limits and the brakes and changes nothing. Every number that nobody measured is said so.
  */
+
 import type { BudgetRow, BudgetView } from "@harness/bff/wire";
+import { BRAND } from "@harness/protocol";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
@@ -87,11 +89,7 @@ function Page({ view, brakes }: { view: BudgetView; brakes: Brakes }) {
           {words.money.waits}
         </h2>
         <p className="text-sm">{waiting ? words.money.waitsBecause : words.money.waitsNone}</p>
-        <p className="text-sm">
-          <a href="/learn/safety" className="underline underline-offset-4">
-            {words.money.safetyLink}
-          </a>
-        </p>
+        <p className="text-sm">{words.money.goOnCommand(`${BRAND.command} evolve go-on`)}</p>
         {view.wrong_days.length === 0 ? null : (
           <p className="text-sm text-secondary">
             {words.money.wrongDays(view.wrong_days.map((day) => exposed(day)).join(", "))}

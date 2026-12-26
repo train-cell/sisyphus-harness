@@ -49,11 +49,19 @@ export default function Ideas(_: PageProps) {
 
 function Card({ card }: { card: IdeaCard }) {
   const words = useLearnWords();
+  // The states of the card, in the words of this page: a state that has no words stands as its code.
+  const states: Readonly<Record<string, string>> = words.ideas.state;
   const format = useFormat();
   return (
     <li className="space-y-2 border-t border-subtle py-4 first:border-t-0 first:pt-1">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1 text-sm">
-        <code className="font-semibold">{exposed(card.state)}</code>
+        <span className="font-semibold">
+          {Object.hasOwn(words.ideas.state, card.state) ? (
+            states[card.state]
+          ) : (
+            <code>{exposed(card.state)}</code>
+          )}
+        </span>
         <time dateTime={card.created_at} className="text-secondary">
           {format.time(card.created_at)}
         </time>
