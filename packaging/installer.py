@@ -20,7 +20,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from archive import check_sum, entries, extract, read_member
+from archive import entries, extract, private_copy, release_version
 from contents import Refused, manifest
 from home import check_removable, listing
 
@@ -107,19 +107,21 @@ def unpack_version(archive: Path, folder: Path, node: Path, python: Path) -> Non
 
 
 def install(archive: Path, sums: Path, place: Path, path: str | None) -> Installed:
-    digest = check_sum(archive, sums)
-    entries(archive)
-    release = json.loads(read_member(archive, "release.json"))
-    version = str(release["version"])
-    node = find_node(path)
-    python = find_python(path)
-    if (place / "current").exists() or (place / "versions" / version).exists():
-        raise Refused("ERR_ALREADY", f"{version} is installed in {place}: use upgrade to change it")
-    place.mkdir(parents=True, exist_ok=True)
-    (place / "versions").mkdir(exist_ok=True)
-    unpack_version(archive, place / "versions" / version, node, python)
-    current = link_current(place, version)
-    _receipt(place, version, digest)
+    """Installs from a private copy of the archive: the sum and every read are of that copy."""
+    with private_copy(archive, sums) as (copy, digest):
+        entries(copy)
+        version = release_version(copy)
+        node = find_node(path)
+        python = find_python(path)
+        if (place / "current").exists() or (place / "versions" / version).exists():
+            raise Refused(
+                "ERR_ALREADY", f"{version} is installed in {place}: use upgrade to change it"
+            )
+        place.mkdir(parents=True, exist_ok=True)
+        (place / "versions").mkdir(exist_ok=True)
+        unpack_version(copy, place / "versions" / version, node, python)
+        current = link_current(place, version)
+        _receipt(place, version, digest)
     return Installed(
         version, place / "versions" / version, current, f'export PATH="{current}/bin:$PATH"'
     )
