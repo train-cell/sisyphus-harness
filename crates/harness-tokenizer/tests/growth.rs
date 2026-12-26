@@ -492,6 +492,63 @@ fn a_kind_of_text_that_hardly_occurs_keeps_the_plain_guess() {
     );
 }
 
+/// Everyday requests with numbers that follow from the plain guess.
+fn told(real: impl Fn(usize, f64) -> f64) -> Vec<Pair> {
+    let mut pairs = everyday(&Provider::of_today(), 7);
+    for (at, pair) in pairs.iter_mut().enumerate() {
+        let plain = pair.guesses.iter().sum::<u64>() as f64;
+        pair.reported = Some(real(at, plain).round() as u64);
+    }
+    pairs
+}
+
+#[test]
+fn a_guess_that_is_right_already_is_not_corrected() {
+    let found = learn(&told(|_, plain| plain));
+    assert_eq!(found.why, Some(Why::NotBetter), "{found:?}");
+}
+
+#[test]
+fn numbers_that_fit_perfectly_still_get_a_margin() {
+    let found = learn(&told(|_, plain| plain * 0.8));
+    let correction = in_use(&found);
+    assert!((correction.margin - 0.05).abs() < 0.01, "{correction:?}");
+}
+
+/// The middle error is small, because most of them agree. That one of ten always says something else is no mistake of one request.
+#[test]
+fn a_provider_that_counts_every_tenth_request_in_another_way_is_not_believed() {
+    let found = learn(&told(|at, plain| {
+        plain * if at % 10 == 3 { 0.7 } else { 0.8 }
+    }));
+    assert_eq!(found.why, Some(Why::Disagree), "{found:?}");
+    // Two or three of all of them are mistakes, and nobody hears of them.
+    let found = learn(&told(|at, plain| {
+        plain * if at % 200 == 3 { 0.7 } else { 0.8 }
+    }));
+    assert!(found.correction.is_some(), "{found:?}");
+}
+
+/// Among the pairs that judge, one that is far above its bound is enough, although the mean error stays small.
+#[test]
+fn one_judge_above_the_bound_is_enough() {
+    let (mut above, mut thrown_away) = (0, 0);
+    let usual = told(|_, plain| plain * 0.8);
+    // Not among the newest 40, and in every half in which a correction is looked for.
+    for odd in 420..440 {
+        let mut pairs = usual.clone();
+        pairs[odd].reported = pairs[odd].reported.map(|real| real * 7 / 4);
+        let found = learn(&pairs);
+        match found.why {
+            Some(Why::AboveBound) => above += 1,
+            None => thrown_away += 1,
+            _ => panic!("{odd}: {found:?}"),
+        }
+    }
+    // A quarter of them judges, and the others are mistakes in what makes the correction.
+    assert!(above >= 2 && thrown_away >= 10, "{above}, {thrown_away}");
+}
+
 fn any_pair() -> impl Strategy<Value = Pair> {
     let number = prop_oneof![Just(0_u64), 0..50_u64, 0..200_000_u64, any::<u64>()];
     let guesses = prop::array::uniform5(number.clone());
