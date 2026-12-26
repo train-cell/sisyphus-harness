@@ -7,8 +7,10 @@ import { readFileSync } from "node:fs";
 import { relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
+import { MAX_DIFF_CHARS, MAX_DIFF_LINES } from "../../src/whatsapp/change-answer.ts";
 import { SOCKET_LIBRARY, WHATSAPP_FLAG } from "../../src/whatsapp/loader.ts";
 import { pluginFolder } from "../../src/whatsapp/paths.ts";
+import { UNDO_WINDOW_MS } from "../../src/whatsapp/undo.ts";
 
 const GUIDE = readFileSync(
   fileURLToPath(new URL("../../../../docs/guides/WHATSAPP.md", import.meta.url)),
@@ -64,6 +66,22 @@ describe("the guide", () => {
   it("names the two ways to pair, the code for the phone to scan and the phone number, and what a narrow terminal does", () => {
     for (const text of ["the QR code", "the phone number", "narrower than the code"])
       expect(GUIDE).toContain(text);
+  });
+
+  it("says what the phone can do with a change of the harness, what a stolen phone could do, and how to end it", () => {
+    for (const text of [
+      "## What the phone can do with a change of the harness",
+      "`approve SIS-n CODE`",
+      "`rollback SIS-n`",
+      `${UNDO_WINDOW_MS / 60_000 === 10 ? "ten" : "?"} minutes`,
+      `more than ${MAX_DIFF_LINES} lines or ${MAX_DIFF_CHARS.toLocaleString("en")} characters`,
+      "### If your phone is lost or stolen",
+      "`gateway whatsapp deny-approvals`",
+      `\`flags set ${WHATSAPP_FLAG.flag_id} off\``,
+      "`undo.json`",
+    ])
+      expect(GUIDE).toContain(text);
+    expect(GUIDE).not.toContain("does not roll back from the phone");
   });
 
   it("the guide names no environment variable that a person could use to load another file", () => {

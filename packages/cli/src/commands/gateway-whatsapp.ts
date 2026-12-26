@@ -1,6 +1,6 @@
 /**
- * `gateway whatsapp ACTION`: the WhatsApp channel on this computer (plan §13, H14, D49). `allow-approvals` and `deny-approvals`: the owner lets
- * the WhatsApp account of the owner answer approvals, and takes that back. `status` shows whether the channel is on, set up and its library
+ * `gateway whatsapp ACTION`: the WhatsApp channel on this computer (plan §13, H14, D49, D67). `allow-approvals` and `deny-approvals`: the owner
+ * lets the WhatsApp account of the owner answer approvals and changes of the harness, and takes that back. `status` shows whether the channel is on, set up and its library
  * installed. `setup` writes the owner's number and the assistant's, and stops before the pairing of a phone, which the owner starts. `remove`
  * takes the device back and deletes the folder of the channel, and nothing else, after a question. The channel itself is switched on with
  * `flags set gateway.whatsapp on`.
@@ -25,8 +25,9 @@ export const gatewayWhatsapp: Command = {
   summary:
     "the WhatsApp channel: its status, its set-up, its removal, and the approvals of the owner's account",
   help: `ACTION is one of:
-  allow-approvals   the WhatsApp account of the owner answers approvals. Until then a card in WhatsApp says to answer at the computer
-  deny-approvals    takes that back
+  allow-approvals   the WhatsApp account of the owner answers approvals, says yes or no to a change of the harness and takes one back. Until
+                    then a card in WhatsApp says to answer at the computer. Whoever holds your open phone can then do the same
+  deny-approvals    takes that back at once, for example when the phone is lost
   status            whether the channel is on, set up, and its library installed
   setup             what is still to do, step by step. It stops before the pairing of your phone, which you start yourself
   remove            takes the device back and deletes the folder of the channel, after a question. Nothing else is touched

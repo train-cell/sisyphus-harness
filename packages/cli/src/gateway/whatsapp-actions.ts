@@ -39,7 +39,7 @@ import { hasPerson, type Io } from "../io.ts";
 
 const MARK = { done: "✓", owner: "→", "pending-live": "·", stopped: "■" } as const;
 
-/** The WhatsApp account of the owner answers approvals from now on. */
+/** The WhatsApp account of the owner answers approvals and changes of the harness from now on. */
 export async function allow({ output, kernel, look }: Invocation): Promise<ExitCode> {
   const device_id = await allowApprovals(
     await kernel.owner(),
@@ -47,7 +47,11 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
     kernel.appHome,
   );
   output.result({ device_id, acts_for_owner: true }, () =>
-    look.good("✓ the WhatsApp account of the owner can now answer approvals"),
+    [
+      look.good("✓ the WhatsApp account of the owner can now answer approvals"),
+      "It can also say yes or no to a change of the harness and take one back.",
+      `If the phone is lost: ${BRAND.command} gateway whatsapp deny-approvals`,
+    ].join("\n"),
   );
   return EXIT.success;
 }
@@ -55,7 +59,9 @@ export async function allow({ output, kernel, look }: Invocation): Promise<ExitC
 export async function deny({ output, kernel, look }: Invocation): Promise<ExitCode> {
   await denyApprovals(await kernel.owner(), kernel.appHome);
   output.result({ acts_for_owner: false }, () =>
-    look.good("✓ the WhatsApp account of the owner can no longer answer approvals"),
+    look.good(
+      "✓ the WhatsApp account of the owner can no longer answer approvals or decide a change of the harness",
+    ),
   );
   return EXIT.success;
 }

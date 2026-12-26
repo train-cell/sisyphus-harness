@@ -44,8 +44,8 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 | `gateway unhook NAME` | takes no messages of a sender any more and forgets its secret |
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | `arrived`, `again` or `drop` |
-| `gateway whatsapp allow-approvals` | lets the WhatsApp account of the owner answer approvals. Until then a card says to answer at the computer |
-| `gateway whatsapp deny-approvals` | takes that back |
+| `gateway whatsapp allow-approvals` | lets the WhatsApp account of the owner answer approvals, say yes or no to a change of the harness and take one back. Until then a card says to answer at the computer. `docs/guides/WHATSAPP.md` says what a stolen phone could do |
+| `gateway whatsapp deny-approvals` | takes that back at once |
 
 ## The local API
 
