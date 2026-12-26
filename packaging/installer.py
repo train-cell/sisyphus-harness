@@ -1,0 +1,196 @@
+"""Install, uninstall and the command line of both (plan §16.6, card M8.1).
+
+`install` writes only below its folder: a version folder, the `current` link, a receipt and the
+links of Node and Python. It never sudo, never a global folder and never a shell profile. It prints
+the line for the PATH and leaves it to the person.
+
+    python3.12 installer.py install --archive A --sums S --place FOLDER
+    python3.12 installer.py uninstall --place FOLDER [--app-home FOLDER [--remove-data --yes]]
+"""
+
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import shutil
+import subprocess
+import sys
+import uuid
+from dataclasses import dataclass
+from pathlib import Path
+
+from archive import check_sum, entries, extract, read_member
+from contents import Refused, manifest
+
+
+@dataclass(frozen=True)
+class Installed:
+    version: str
+    root: Path
+    current: Path
+    path_line: str
+
+
+def _version_tuple(text: str) -> tuple[int, ...]:
+    return tuple(int(part) for part in text.strip().split(".")[:3] if part.isdigit())
+
+
+def find_node(path: str | None) -> Path:
+    """The first Node on the path that is new enough; a Refused with the next step otherwise."""
+    minimum = manifest()["compat"]["node_min"]
+    found = shutil.which("node", path=path)
+    if found is None:
+        raise Refused(
+            "ERR_RUNTIME", f"Node {minimum} or newer is missing: install it, then run again"
+        )
+    done = subprocess.run(
+        [found, "-p", "process.versions.node"], capture_output=True, text=True, check=False
+    )
+    version = done.stdout.strip()
+    if done.returncode != 0 or _version_tuple(version) < _version_tuple(minimum):
+        raise Refused(
+            "ERR_RUNTIME", f"Node {minimum} or newer is needed, found {version or 'none'}"
+        )
+    return Path(found)
+
+
+def find_python(path: str | None) -> Path:
+    """Python 3.12 on the path; a Refused with the next step otherwise."""
+    wanted = manifest()["compat"]["python"]
+    found = shutil.which(f"python{wanted}", path=path)
+    if found is None:
+        raise Refused("ERR_RUNTIME", f"Python {wanted} is missing: install it, then run again")
+    done = subprocess.run(
+        [found, "-c", "import sys; print('%d.%d' % sys.version_info[:2])"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    if done.stdout.strip() != wanted:
+        raise Refused(
+            "ERR_RUNTIME", f"Python {wanted} is needed, {found} says {done.stdout.strip()}"
+        )
+    return Path(found)
+
+
+def _receipt(place: Path, version: str, digest: str) -> None:
+    state = place / "state"
+    state.mkdir(exist_ok=True)
+    stamp = datetime.datetime.now(datetime.UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+    receipt = {"version": version, "archive_sha256": digest, "installed_utc": stamp}
+    (state / "receipt.json").write_text(json.dumps(receipt, indent=2) + "\n", encoding="utf-8")
+
+
+def link_current(place: Path, version: str) -> Path:
+    """Points `current` at the version folder with one rename: no reader sees half a switch."""
+    temporary = place / f".current-{uuid.uuid4().hex}"
+    temporary.symlink_to(Path("versions") / version)
+    temporary.replace(place / "current")
+    return place / "current"
+
+
+def install(archive: Path, sums: Path, place: Path, path: str | None) -> Installed:
+    digest = check_sum(archive, sums)
+    entries(archive)
+    release = json.loads(read_member(archive, "release.json"))
+    version = str(release["version"])
+    node = find_node(path)
+    python = find_python(path)
+    if (place / "current").exists() or (place / "versions" / version).exists():
+        raise Refused("ERR_ALREADY", f"{version} is installed in {place}: use upgrade to change it")
+    place.mkdir(parents=True, exist_ok=True)
+    staging = place / f".staging-{uuid.uuid4().hex}"
+    try:
+        extract(archive, staging)
+        venv = staging / ".venv" / "bin"
+        venv.mkdir(parents=True)
+        (venv / "python").symlink_to(python)
+        (venv / "node").symlink_to(node)
+        (place / "versions").mkdir(exist_ok=True)
+        staging.rename(place / "versions" / version)
+    except BaseException:
+        shutil.rmtree(staging, ignore_errors=True)
+        raise
+    current = link_current(place, version)
+    _receipt(place, version, digest)
+    return Installed(
+        version, place / "versions" / version, current, f'export PATH="{current}/bin:$PATH"'
+    )
+
+
+def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: bool) -> list[str]:
+    """Removes the program. The data of the person stays, unless it is named and confirmed."""
+    removed = [
+        str(place / name) for name in ("versions", "current", "state") if (place / name).exists()
+    ]
+    if remove_data and app_home is not None and app_home.exists():
+        if not confirmed:
+            listing = "\n".join(str(path) for path in sorted(app_home.rglob("*")))
+            raise Refused(
+                "ERR_CONFIRM",
+                f"these files of the person would be removed:\n{listing}\n"
+                "run again with --yes to remove them",
+            )
+        shutil.rmtree(app_home)
+        removed.append(str(app_home))
+    for name in ("versions", "state"):
+        target = place / name
+        if target.is_dir() and not target.is_symlink():
+            shutil.rmtree(target)
+    current = place / "current"
+    if current.is_symlink():
+        current.unlink()
+    for leftover in place.glob(".staging-*"):
+        shutil.rmtree(leftover, ignore_errors=True)
+    if place.is_dir() and not any(place.iterdir()):
+        place.rmdir()
+    return removed
+
+
+def _refuse(error: Refused, code: int = 2) -> int:
+    sys.stderr.write(f"{error}\n")
+    return code
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="installer.py")
+    commands = parser.add_subparsers(dest="command", required=True)
+    install_cmd = commands.add_parser("install")
+    install_cmd.add_argument("--archive", type=Path, required=True)
+    install_cmd.add_argument("--sums", type=Path, required=True)
+    install_cmd.add_argument("--place", type=Path, required=True)
+    uninstall_cmd = commands.add_parser("uninstall")
+    uninstall_cmd.add_argument("--place", type=Path, required=True)
+    uninstall_cmd.add_argument("--app-home", type=Path)
+    uninstall_cmd.add_argument("--remove-data", action="store_true")
+    uninstall_cmd.add_argument("--yes", action="store_true")
+    args = parser.parse_args(argv)
+    try:
+        if args.command == "install":
+            done = install(args.archive, args.sums, args.place, _search_path())
+            print(f"installed {done.version} in {done.root}")
+            print("add this line to your shell profile yourself, nothing was changed for you:")
+            print(done.path_line)
+            print("nothing else was changed")
+            return 0
+        if args.remove_data and args.app_home is None:
+            return _refuse(Refused("ERR_ARGS", "--remove-data needs --app-home"))
+        removed = uninstall(args.place, args.app_home, args.remove_data, confirmed=args.yes)
+        for item in removed:
+            print(f"removed {item}")
+        if args.app_home is not None and not args.remove_data:
+            print(f"your data was kept, it is in {args.app_home}")
+        return 0
+    except Refused as error:
+        return _refuse(error, 3 if error.code == "ERR_CONFIRM" else 2)
+
+
+def _search_path() -> str | None:
+    import os
+
+    return os.environ.get("PATH")
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())
