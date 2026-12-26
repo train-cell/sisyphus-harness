@@ -64,6 +64,7 @@ interface ConnectionUpdate {
 }
 
 interface UpsertEvent {
+  /** `append` for what came while this device was not connected (lib/Socket/messages-recv.js:2343), `notify` for what comes now. */
   readonly type: "append" | "notify";
   readonly messages: readonly LibraryMessage[];
 }
@@ -366,8 +367,8 @@ export function librarySocket(
     for (const message of upsert.messages) {
       if (message.key.fromMe === true && typeof message.key.id === "string")
         confirm(message.key.id);
-      // History that the library loads at the start is not answered: only what arrives is taken.
-      if (upsert.type !== "notify") continue;
+      // Both types are taken: `append` is what waited on the server while nobody was connected, and the echo of our own parts, which are known
+      // by their IDs. Old history comes with an event of its own (`messaging-history.set`), and nobody listens to that one.
       const raw = rawOf(message);
       if (raw !== undefined) handler?.(raw);
     }

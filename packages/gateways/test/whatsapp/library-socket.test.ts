@@ -269,7 +269,7 @@ describe("the socket over the library, with a stand-in that has the library's na
     await socket.close();
   });
 
-  it("history at the start is not answered, and a new message is passed on with only the fields that RawMessage names", async () => {
+  it("a message that came while nobody was connected is passed on too, history is not, and only the fields that RawMessage names", async () => {
     session(true);
     const { library, made } = standIn();
     const socket = librarySocket(library, { folder, note: (line) => notes.push(line) });
@@ -279,8 +279,12 @@ describe("the socket over the library, with a stand-in that has the library's na
     await new Promise((resolve) => setTimeout(resolve, 10));
     made[0]?.emit("connection.update", { connection: "open" });
     await opening;
-    made[0]?.emit("messages.upsert", { ...notify("WA-OLD", "from the past"), type: "append" });
+    // The library gives old history with an event of its own, and what waited on the server as an upsert of the type `append`.
+    made[0]?.emit("messaging-history.set", { messages: notify("WA-OLD", "old").messages });
     expect(got).toHaveLength(0);
+    made[0]?.emit("messages.upsert", { ...notify("WA-WAITED", "while away"), type: "append" });
+    expect(got.map((raw) => raw.message)).toEqual([{ conversation: "while away" }]);
+    got.length = 0;
     made[0]?.emit("messages.upsert", {
       type: "notify",
       messages: [

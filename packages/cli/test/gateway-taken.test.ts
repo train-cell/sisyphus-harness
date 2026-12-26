@@ -162,4 +162,17 @@ describe("a message of the owner, on the library, which brings it only once", ()
     expect(sentWith(server, STATUS)).toBe(30);
     await second.stop();
   });
+
+  it("a message that came while no gateway ran is answered when it runs again", async () => {
+    const { shop, server, env } = await libraryScene();
+    const first = await startGatewayProcess(shop, env);
+    server.receive("/status");
+    await expect.poll(() => sentWith(server, STATUS), { timeout: 60_000 }).toBe(1);
+    await first.stop();
+    server.receive("/help");
+    const second = await startGatewayProcess(shop, env);
+    await expect.poll(() => sentWith(server, HELP), { timeout: 30_000 }).toBe(1);
+    expect(sentWith(server, STATUS)).toBe(1);
+    await second.stop();
+  });
 });

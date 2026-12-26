@@ -101,9 +101,9 @@ describe("the socket over the stand-in library and its server", () => {
     expect(await second.find("hx-never-sent")).toBe("unknown");
   });
 
-  it("history that the library gives at the start is not answered, and a new message is", async () => {
+  it("a message that waited on the server is passed on once at the start, and a new one after it", async () => {
     const made = await server();
-    made.receive("the history of the past", { type: "append" });
+    made.receive("a word that waited", { type: "append" });
     const seen: RawMessage[] = [];
     const socket = librarySocket(await library(), { folder, note: () => undefined });
     sockets.push(socket);
@@ -112,9 +112,12 @@ describe("the socket over the stand-in library and its server", () => {
     made.receive("a new word");
     await until(
       async () => seen.length,
-      (count) => count > 0,
+      (count) => count > 1,
     );
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(seen.map((raw) => raw.message)).toEqual([{ conversation: "a new word" }]);
+    expect(seen.map((raw) => raw.message)).toEqual([
+      { conversation: "a word that waited" },
+      { conversation: "a new word" },
+    ]);
   });
 });

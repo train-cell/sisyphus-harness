@@ -102,7 +102,7 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 | our ID of a message | `lib/Types/Message.d.ts:399` | the option `messageId` |
 | the message key | `lib/Types/Message.d.ts:49` | `WAMessageKey` |
 | connection events | `lib/Types/Events.d.ts:19` | `'connection.update'` |
-| incoming messages | `lib/Types/Events.d.ts:83`, `:85`; `lib/Types/Message.d.ts:555` | `'messages.upsert'` with `type: 'append' \| 'notify'` |
+| incoming messages | `lib/Types/Events.d.ts:83`, `:85`; `lib/Types/Message.d.ts:555` | `'messages.upsert'` with `type: 'append' \| 'notify'`. `append` is what came while this device was not connected (`lib/Socket/messages-recv.js:2093`, `:2343`), so both are answered. Old history has an event of its own (`'messaging-history.set'`) and is not read |
 | delivery status | `lib/Types/Events.d.ts:69`, `:93` | `'messages.update'`, `'message-receipt.update'` |
 | pairing by code | `lib/Socket/socket.d.ts:52` | `requestPairingCode(phoneNumber, customPairingCode?)` |
 
