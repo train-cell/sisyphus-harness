@@ -54,7 +54,10 @@ impl Weighed {
 const LETTERS_OF_A_PAIR: usize = 40;
 
 fn kind_of(line: &str) -> TextClass {
-    let pairs = line.matches("\":").count();
+    let bytes = line.as_bytes();
+    let next = bytes.iter().skip(1);
+    let pairs = bytes.iter().zip(next);
+    let pairs = pairs.filter(|two| *two == (&b'"', &b':')).count();
     if pairs > 0 && line.len() <= pairs * LETTERS_OF_A_PAIR {
         TextClass::ToolSchema
     } else {
@@ -79,8 +82,11 @@ impl<'a> Iterator for Lines<'a> {
         while at < bytes.len() {
             let is_escape = bytes[at] == b'\\';
             let is_break = bytes[at] == b'\n' || (is_escape && bytes.get(at + 1) == Some(&b'n'));
-            let is_next = (bytes[..at].ends_with(b",") && bytes[at..].starts_with(b"{\""))
-                || bytes[..at].ends_with(b"\":\"");
+            let is_next = match (at.checked_sub(1).map(|before| bytes[before]), bytes[at]) {
+                (Some(b','), b'{') => bytes.get(at + 1) == Some(&b'"'),
+                (Some(b'"'), _) => bytes[..at].ends_with(b"\":\""),
+                _ => false,
+            };
             if (is_break && has_begun) || is_next {
                 break;
             }
@@ -91,6 +97,13 @@ impl<'a> Iterator for Lines<'a> {
             } else {
                 1
             };
+            // Most letters are none of these. After a quote the question above has to be asked for the next one.
+            if !matches!(bytes[at - 1], b'"' | b'\n') || is_escape {
+                let ordinary = |byte: &&u8| !matches!(byte, b'\n' | b'\\' | b'{' | b'"');
+                let more = bytes[at..].iter().take_while(ordinary).count();
+                has_begun |= more > 0;
+                at += more;
+            }
         }
         let (line, rest) = self.0.split_at(at);
         self.0 = rest;
@@ -104,23 +117,25 @@ fn without_escapes<'a>(line: &'a str, room: &'a mut String) -> &'a str {
         return line;
     }
     room.clear();
-    let mut letters = line.chars().peekable();
-    while let Some(letter) = letters.next() {
-        let meant = match letters.peek() {
-            Some('n') => '\n',
-            Some('t') => '\t',
-            Some('r') => '\r',
-            Some('"') => '"',
-            Some('\\') => '\\',
-            _ => '\0',
+    let mut rest = line;
+    while let Some((before, after)) = rest.split_once('\\') {
+        room.push_str(before);
+        let meant = match after.as_bytes().first() {
+            Some(b'n') => '\n',
+            Some(b't') => '\t',
+            Some(b'r') => '\r',
+            Some(b'"') => '"',
+            Some(b'\\') => '\\',
+            _ => {
+                room.push('\\');
+                rest = after;
+                continue;
+            }
         };
-        if letter == '\\' && meant != '\0' {
-            room.push(meant);
-            letters.next();
-        } else {
-            room.push(letter);
-        }
+        room.push(meant);
+        rest = &after[1..];
     }
+    room.push_str(rest);
     room
 }
 

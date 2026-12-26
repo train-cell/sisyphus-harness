@@ -39,15 +39,29 @@ enum Kind {
     Space,
 }
 
+/// The letters that nearly every text is made of, looked up instead of worked out: a request has a hundred thousand of them.
+const ASCII: [Kind; 128] = {
+    let mut all = [Kind::Sign; 128];
+    let mut at = 0;
+    while at < 128 {
+        let byte = at as u8;
+        if byte.is_ascii_alphabetic() {
+            all[at] = Kind::Latin;
+        } else if byte.is_ascii_digit() {
+            all[at] = Kind::Digit;
+        } else if (byte as char).is_whitespace() {
+            all[at] = Kind::Space;
+        }
+        at += 1;
+    }
+    all
+};
+
 fn kind(letter: char) -> Kind {
-    if letter.is_ascii_alphabetic() {
-        Kind::Latin
-    } else if letter.is_ascii_digit() {
-        Kind::Digit
+    if let Some(known) = ASCII.get(letter as usize) {
+        *known
     } else if letter.is_whitespace() {
         Kind::Space
-    } else if letter.is_ascii() {
-        Kind::Sign
     } else if is_greek(letter) {
         Kind::Greek
     } else {
@@ -72,18 +86,24 @@ pub(crate) fn tenths(text: &str) -> Tenths {
     let mut found = Tenths::default();
     // The row of letters and digits that is not over yet: its length, and what its pieces lie apart.
     let (mut row, mut apart) = (0_u64, 0_u64);
-    let mut letters = text.chars().peekable();
-    while let Some(first) = letters.next() {
-        let run = kind(first);
-        let (mut length, mut bytes) = (1_u64, first.len_utf8() as u64);
-        let mut accents = u64::from(has_accent(first));
-        let mut capitals = u64::from(first.is_ascii_uppercase());
-        while let Some(next) = letters.next_if(|next| kind(*next) == run) {
+    let raw = text.as_bytes();
+    let letter_at = |at: usize| match raw.get(at) {
+        Some(byte) if byte.is_ascii() => Some(char::from(*byte)),
+        Some(_) => text[at..].chars().next(),
+        None => None,
+    };
+    let (mut at, mut upcoming) = (0, letter_at(0).map(|letter| (letter, kind(letter))));
+    while let Some((first, run)) = upcoming {
+        let from = at;
+        let (mut length, mut accents, mut capitals) = (0_u64, 0_u64, 0_u64);
+        while let Some((letter, _)) = upcoming.filter(|(_, next)| *next == run) {
+            at += letter.len_utf8();
             length += 1;
-            bytes += next.len_utf8() as u64;
-            accents += u64::from(has_accent(next));
-            capitals += u64::from(next.is_ascii_uppercase());
+            accents += u64::from(run == Kind::Greek && has_accent(letter));
+            capitals += u64::from(letter.is_ascii_uppercase());
+            upcoming = letter_at(at).map(|letter| (letter, kind(letter)));
         }
+        let bytes = (at - from) as u64;
         let (likely, most) = match run {
             // A short word is one token. A long or random one falls into pieces of two letters or more, and capitals inside
             // of random letters, as in base64, stand alone.
@@ -99,13 +119,11 @@ pub(crate) fn tenths(text: &str) -> Tenths {
             Kind::Sign => (length * 7, length * 10),
             // One space belongs to the word or sign after it. A number never takes it along, and a letter that falls apart
             // into pieces may not either.
-            Kind::Space if length == 1 && first == ' ' => {
-                match letters.peek().map(|next| kind(*next)) {
-                    Some(Kind::Digit) => (10, 10),
-                    Some(Kind::Greek | Kind::Wide) => (0, 10),
-                    _ => (0, 0),
-                }
-            }
+            Kind::Space if length == 1 && first == ' ' => match upcoming.map(|(_, next)| next) {
+                Some(Kind::Digit) => (10, 10),
+                Some(Kind::Greek | Kind::Wide) => (0, 10),
+                _ => (0, 0),
+            },
             Kind::Space => (10, length * 10),
         };
         found.likely += likely;
@@ -129,8 +147,9 @@ pub(crate) fn tenths(text: &str) -> Tenths {
     found
 }
 
+/// Of a Greek letter.
 fn has_accent(letter: char) -> bool {
-    is_greek(letter) && !matches!(letter, '\u{391}'..='\u{3a9}' | '\u{3b1}'..='\u{3c9}')
+    !matches!(letter, '\u{391}'..='\u{3a9}' | '\u{3b1}'..='\u{3c9}')
 }
 
 #[cfg(test)]

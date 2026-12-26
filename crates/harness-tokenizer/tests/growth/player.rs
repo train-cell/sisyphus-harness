@@ -68,7 +68,7 @@ pub fn texts(kind: Kind, part: Part) -> Vec<&'static str> {
 
 /// A byte-level BPE file with these joins, in their order. It cuts a text into words first, as GPT-2 does.
 pub fn file_of(merges: &str) -> Value {
-    let mut file = crate::common::tokenizer(&[]);
+    let mut file = crate::tokenizer(&[]);
     let mut next = 258;
     let mut joins = Vec::new();
     for (left, right) in merges.lines().filter_map(|line| line.split_once(' ')) {

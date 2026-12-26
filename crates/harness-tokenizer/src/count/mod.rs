@@ -20,10 +20,11 @@ pub use parity::{Parity, SMALLEST_SAMPLE, Sample, UNTESTED_MARGIN, Verdict, judg
 pub use reader::{Here, ReadError, Reader};
 
 use crate::filters::Filtered;
+use crate::growth::Correction;
 use class::index;
 use files::ModelFiles;
 use harness_protocol::contracts_generated::tokenizer_generated::{
-    TextClass, TokenCount, TokenizerProfile,
+    CountMethod, TextClass, TokenCount, TokenizerProfile,
 };
 use harness_protocol::decode;
 use harness_protocol::error::ContractError;
@@ -35,6 +36,8 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 /// The profile of every model whose tokenizer is not here.
 pub const NO_TOKENIZER: &str = "estimate-without-tokenizer";
+/// The profile of a count without a tokenizer file that was corrected by what the provider has counted before.
+pub const CALIBRATED: &str = "estimate-calibrated";
 /// Tokens that a server may put around a text, for a text that is not the whole prompt.
 const AROUND: u64 = 4;
 const MOST_SAMPLES: usize = 64;
@@ -192,6 +195,16 @@ impl Book {
             needs_diagnosis: false,
         });
         Ok(reports)
+    }
+
+    /// Whether a tokenizer file of this model is here that counted like its server.
+    #[must_use]
+    pub fn is_exact(&self, model_id: &str) -> bool {
+        let known = self.known.lock().unwrap_or_else(PoisonError::into_inner);
+        known.values().any(|one| {
+            let profile = &one.report.profile;
+            profile.model_id.0 == model_id && profile.count_method == CountMethod::Exact
+        })
     }
 
     pub fn count(&self, request: &CountRequest) -> Result<TokenCount, CountError> {
@@ -360,14 +373,36 @@ fn profile_of(counting: &serde_json::Value) -> Result<TokenizerProfile, Contract
 
 fn guessed(id: &str, class: TextClass, text: &str) -> Result<TokenCount, CountError> {
     let found = guess(text);
-    let margin = (found.upper as f64 / found.tokens.max(1) as f64 - 1.0).max(0.0) * 100.0;
     answer(
         id,
         class,
         found.tokens,
         found.upper,
-        Some(margin.min(100.0)),
+        Some(margin_of(found.tokens, found.upper)),
     )
+}
+
+/// The count of a model without a tokenizer file, by what was learned about it. It stays an estimate: its error and its bound are the ones
+/// that were measured.
+pub fn corrected(
+    correction: &Correction,
+    request: &CountRequest,
+) -> Result<TokenCount, CountError> {
+    let text = &request.text;
+    let class = request.text_class.unwrap_or_else(|| classify(text));
+    let found = correction.count(text, request.text_class);
+    answer(
+        CALIBRATED,
+        class,
+        found.tokens,
+        found.upper,
+        Some(margin_of(found.tokens, found.upper)),
+    )
+}
+
+/// How far the bound lies above the count, in percent.
+fn margin_of(tokens: u64, upper: u64) -> f64 {
+    ((upper as f64 / tokens.max(1) as f64 - 1.0).max(0.0) * 100.0).min(100.0)
 }
 
 /// `margin` is null for an exact count only.

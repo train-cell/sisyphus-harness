@@ -11,6 +11,7 @@ mod common;
 #[path = "growth/player.rs"]
 mod player;
 
+use common::tokenizer;
 use harness_tokenizer::count::guess;
 use harness_tokenizer::growth::{Correction, Learned, MOST_PAIRS, NEWEST, Pair, Why, learn, weigh};
 use player::{
@@ -242,6 +243,27 @@ fn the_same_rows_in_any_order_give_the_same_correction() {
 }
 
 #[test]
+fn a_quarter_of_the_pairs_only_judges_and_has_no_part_in_what_it_judges() {
+    let pairs = everyday(&Provider::of_today(), 7);
+    let whole = learn(&pairs);
+    let without = |at: usize| {
+        let mut rest = pairs.clone();
+        rest.remove(at);
+        learn(&rest)
+    };
+    let some: Vec<Learned> = (0..400).step_by(8).map(without).collect();
+    // Without a pair that makes the correction it is another one. Without a pair that judges it only the error is.
+    let judging = some.iter().filter(|one| one.correction == whole.correction);
+    let judging: Vec<&Learned> = judging.collect();
+    assert!((5..=22).contains(&judging.len()), "{} of 50", judging.len());
+    assert!(
+        judging
+            .iter()
+            .all(|one| one.error_after != whole.error_after)
+    );
+}
+
+#[test]
 fn one_wild_row_does_not_move_the_correction() {
     let pairs = everyday(&Provider::of_today(), 7);
     let clean = learn(&pairs);
@@ -306,21 +328,22 @@ fn it_counts_only_with_40_pairs_and_with_8_days_or_200_pairs() {
     let few = learn(&pairs[..39]);
     assert_eq!((few.pairs, few.why), (39, Some(Why::TooFew)));
     assert_eq!(learn(&[]).why, Some(Why::TooFew));
-    let on_one_day = |count: usize| -> Vec<Pair> {
-        (pairs[..count].iter().enumerate())
+    // So many pairs, evenly over this time.
+    let within = |count: usize, time_ms: i64| {
+        let over: Vec<Pair> = (pairs[..count].iter().enumerate())
             .map(|(at, one)| Pair {
-                at_ms: at as i64 * 1000,
+                at_ms: at as i64 * time_ms / (count as i64 - 1),
                 ..*one
             })
-            .collect()
+            .collect();
+        learn(&over)
     };
-    assert_eq!(learn(&on_one_day(199)).why, Some(Why::TooSoon));
-    assert!(learn(&on_one_day(300)).correction.is_some());
-    let mut over_days = on_one_day(199);
-    for (at, one) in over_days.iter_mut().enumerate() {
-        one.at_ms = at as i64 * (8 * DAY) / 198;
-    }
-    assert_ne!(learn(&over_days).why, Some(Why::TooSoon));
+    // The last moment before the eighth day is over, and that day.
+    assert_eq!(within(199, 8 * DAY - 1).why, Some(Why::TooSoon));
+    assert_ne!(within(199, 8 * DAY).why, Some(Why::TooSoon));
+    assert_eq!(within(199, DAY / 2).why, Some(Why::TooSoon));
+    assert_ne!(within(200, DAY / 2).why, Some(Why::TooSoon));
+    assert!(within(300, DAY / 2).correction.is_some());
 }
 
 #[test]

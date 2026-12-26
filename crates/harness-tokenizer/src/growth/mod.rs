@@ -7,9 +7,11 @@
 mod correction;
 mod fit;
 mod weigh;
+mod worth;
 
 pub use correction::{Correction, Count};
 pub use weigh::{Weighed, weigh, weigh_body};
+pub use worth::{Shortened, WORTH_DAYS, Worth, worth};
 
 use fit::{Row, fit};
 use sha2::{Digest, Sha256};
