@@ -331,13 +331,14 @@ ROOM = 250
 
 @contextmanager
 def few_processes(room: int = ROOM) -> Iterator[None]:
-    """This program and what it starts may only make so many more processes of this user. The limit
-    is the real one of the system, and it holds for nobody else."""
+    """This program and what it starts may only make so many more processes of this user, and none
+    when that is fewer than there are. The limit is the real one of the system, and it holds for
+    nobody else."""
     kind = resource.RLIMIT_NPROC
     before, _ = resource.getrlimit(kind)
     command = ["ps", "-U", str(os.getuid()), "-o", "pid="]
     now = len(subprocess.run(command, capture_output=True, check=True).stdout.splitlines())
-    resource.setrlimit(kind, (now + room, resource.getrlimit(kind)[1]))
+    resource.setrlimit(kind, (max(0, now + room), resource.getrlimit(kind)[1]))
     try:
         yield
     finally:

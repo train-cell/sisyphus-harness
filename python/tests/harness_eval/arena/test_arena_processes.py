@@ -300,8 +300,8 @@ def test_the_files_of_linux_give_that_list_too(tmp_path: Path) -> None:
 
 @pytest.mark.skipif(os.getuid() == 0, reason="the administrator has no such limit")
 def test_a_list_that_has_no_room_to_start_says_so_and_sends_nobody_out_of_a_sandbox() -> None:
-    # The person has a hundred processes more than this program may see beside itself.
-    with few_processes(-100), pytest.raises(ArenaError) as refused:
+    # No room at all, also on a computer where the person has only a few processes.
+    with few_processes(-(1 << 20)), pytest.raises(ArenaError) as refused:
         process_table()
 
     assert refused.value.code == NO_PROCESS_TABLE
