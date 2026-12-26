@@ -16,7 +16,6 @@ import { type Language, say } from "./words.ts";
 
 export type Ring = "ring_0" | "ring_1" | "ring_2a" | "ring_2b";
 
-/** What the owner needs of a change that waits, as the kernel tells it now. A number that the kernel did not measure is null. */
 /** What kind of part a change is about, in the words that the program uses for it everywhere. The program that connects this layer gives them. */
 export type KindWords = Readonly<Record<Exclude<Language, "both">, string>>;
 
@@ -33,6 +32,7 @@ const partOf = ({ ring, kind }: { ring: Ring; kind: KindWords }, language: Langu
   kind: kind[language === "el" ? "el" : "en"],
 });
 
+/** What the owner needs of a change that waits, as the kernel tells it now. A number that the kernel did not measure is null. */
 export interface ChangeFacts {
   readonly candidate_id: string;
   readonly artifact_id: string;
