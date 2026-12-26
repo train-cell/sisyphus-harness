@@ -47,14 +47,15 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
-| `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode` | yes | no | Begun | `run.submit` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
+| `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode`, `local_only` | yes | no | Begun | `run.submit` | built |
 | `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView | `run.review` | built |
 | `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `run.events` | built |
 | `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | none | no | no | ResultReceipt | `run.receipt` | built |
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
 | `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
+| `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 
@@ -65,7 +66,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
-| `POST /api/v1/sessions/:id/messages` | a signed-in session | yes | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | yes | none | `command_id`, `text`, `mode` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
@@ -87,7 +88,8 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of TurnSummary | `ledger.session_turns` | built |
 | `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
-| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
+| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn`, `files` | yes | no | Session with what it lacks (Way). With files: true it is ForkedFiles, and the files of the turn stand in a copy of the project | `ledger.fork_session` | built |
 | `GET /api/v1/blobs/:sha256` | a signed-in session | no | `run`, `offset` | none | no | no | BlobPart | `store.get_blob` | built |
 
 ## Evolution and growth
@@ -237,9 +239,11 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
+| `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
 | `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
 | `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |

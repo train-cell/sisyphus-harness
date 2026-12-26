@@ -85,6 +85,7 @@ describe("what the index says of the notes", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the command line with a memory program that has no index and cannot make one. The real one makes it at once.
         site: {
           ...{ models: other, changeModels: other, soul: other, writeSoul: other },
           ...{ memorySearch: other, memoryNote: other },

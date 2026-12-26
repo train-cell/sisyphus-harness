@@ -6,6 +6,7 @@ mod common;
 use common::{Env, Part, exec_part, part, write_candidate};
 use harness_protocol::contracts_generated::artifact_generated::{ArtifactKind, TrustRing};
 use harness_store::{Change, ErrorCode};
+use serde_json::{Value, json};
 
 const SKILL: &str =
     "---\nname: greek\nallowed-tools: read\n---\n\n# Ελληνικά\n\nΨάξε με και χωρίς τόνους.\n";
@@ -167,7 +168,6 @@ fn a_setting_is_named_with_its_place() {
     }
 }
 
-/// The few settings that the engine changes, and only in their own file.
 #[test]
 fn the_examples_of_a_plugin_are_one_thing_and_its_rights_are_many() {
     let cases = r#"{"negative": [{"case_id": "n-1", "input": {"tool": "sum"}, "refuse": "ERR_ARGS"}], "positive": []}"#;
@@ -205,6 +205,130 @@ fn the_examples_of_a_plugin_are_one_thing_and_its_rights_are_many() {
     );
 }
 
+/// The manifest of a plugin, with one member changed.
+fn plugin_with(member: &str, value: Value) -> String {
+    let file =
+        json!({"path": "entry.mjs", "sha256": "0".repeat(64), "bytes": 1, "executable": false});
+    let mut organ = json!({
+        "organ_id": "greek-pack", "owner": "maria", "purpose": "Μετρά λέξεις.", "kind": "toolpack", "ring": "ring_2b",
+        "version": "0.1.0", "permissions": [{"permission": "process_exec", "scopes": ["entry.mjs"]}],
+        "prompt_cost_tokens": 100, "flags": ["tools.grown"],
+        "compatibility": {"protocol_min": {"major": 1, "minor": 0}, "protocol_max": {"major": 1, "minor": 3}},
+        "inputs": ["Text"], "outputs": ["Text"],
+        "tests": [{"test_id": "t-1", "description": "d", "command": ["organ-sdk", "text-test", "t.json"]}],
+        "uninstall": ["Delete the folder"], "files": [file],
+    });
+    organ[member] = value;
+    organ.to_string()
+}
+
+/// A second version of a plugin says another number and lists its own files. Neither gives anybody a right, so the version may come in the
+/// place of the old one. Everything else in the manifest is a question of rights, whatever it is called.
+#[test]
+fn another_version_of_a_plugin_asks_for_nothing_and_every_other_member_does() {
+    let old = plugin_with("version", json!("0.1.0"));
+    let more = |member: &str, value: Value| {
+        let new = plugin_with(member, value);
+        between(
+            &[part("organ.json", old.as_bytes())],
+            &[part("organ.json", new.as_bytes())],
+        )
+        .asks_for
+    };
+    let listed = |name: &str, runs: bool| json!({"path": name, "sha256": "1".repeat(64), "bytes": 2, "executable": runs});
+    assert_eq!(more("version", json!("0.2.0")), [""; 0]);
+    assert_eq!(more("purpose", json!("Μετρά λέξεις και γραμμές.")), [""; 0]);
+    // The store holds the list of the files that are really there, and what can run is read from them.
+    let both = json!([listed("a.txt", false), listed("entry.mjs", true)]);
+    assert_eq!(more("files", both), [""; 0]);
+    // Only plain values, and only in the places that somebody has looked at.
+    for (member, value, wanted) in [
+        (
+            "version",
+            json!({"allow": "bash"}),
+            "organ.json /version/allow: bash",
+        ),
+        (
+            "purpose",
+            json!(["fs_write"]),
+            "organ.json /purpose/0: fs_write",
+        ),
+        (
+            "purpose",
+            json!("see https://far.example.com/x"),
+            "address: far.example.com",
+        ),
+        (
+            "files",
+            json!([{"allow": "bash"}]),
+            "organ.json /files/0/allow: bash",
+        ),
+        (
+            "files",
+            json!([{"path": {"allow": "bash"}}]),
+            "organ.json /files/0/path/allow: bash",
+        ),
+        (
+            "files",
+            json!({"0": {"path": "x"}}),
+            "organ.json /files/0/path: x",
+        ),
+        (
+            "organ_id",
+            json!("other-pack"),
+            "organ.json /organ_id: other-pack",
+        ),
+        ("owner", json!("eva"), "organ.json /owner: eva"),
+        ("kind", json!("skill_hook"), "organ.json /kind: skill_hook"),
+        ("ring", json!("ring_2a"), "organ.json /ring: ring_2a"),
+        (
+            "permissions",
+            json!([{"permission": "process_exec", "scopes": ["."]}]),
+            "organ.json /permissions/0/scopes/0: .",
+        ),
+        ("entry", json!("other.mjs"), "organ.json /entry: other.mjs"),
+        (
+            "prompt_cost_tokens",
+            json!(4000),
+            "organ.json /prompt_cost_tokens",
+        ),
+        ("flags", json!([]), "organ.json /flags: []"),
+        ("inputs", json!(["Secret"]), "organ.json /inputs/0: Secret"),
+        ("outputs", json!(["Image"]), "organ.json /outputs/0: Image"),
+        ("uninstall", json!(["rm"]), "organ.json /uninstall/0: rm"),
+        (
+            "tests",
+            json!([{"test_id": "t-1", "description": "d", "command": ["sh", "text-test", "t.json"]}]),
+            "organ.json /tests/0/command/0: sh",
+        ),
+        (
+            "compatibility",
+            json!({"protocol_min": {"major": 1, "minor": 0}, "protocol_max": {"major": 9, "minor": 3}}),
+            "organ.json /compatibility/protocol_max/major: 9",
+        ),
+    ] {
+        let found = more(member, value);
+        assert!(found.iter().any(|one| one == wanted), "{member}: {found:?}");
+    }
+    // The same names in the file of another part are settings of that part.
+    let of = |old: &str, new: &str| {
+        between(
+            &[part("hook.json", old.as_bytes())],
+            &[part("hook.json", new.as_bytes())],
+        )
+        .asks_for
+    };
+    assert_eq!(
+        of(r#"{"version":"1"}"#, r#"{"version":"2"}"#),
+        ["hook.json /version: 2"]
+    );
+    assert_eq!(
+        of(r#"{"files":[{"path":"a"}]}"#, r#"{"files":[{"path":"b"}]}"#),
+        ["hook.json /files/0/path: b"]
+    );
+}
+
+/// The few settings that the engine changes, and only in their own file.
 #[test]
 fn a_few_settings_are_known_to_be_harmless() {
     let of = |file: &str, old: &str, new: &str| {

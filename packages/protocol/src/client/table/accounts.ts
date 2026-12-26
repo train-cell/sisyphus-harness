@@ -70,6 +70,12 @@ export interface EconomyPause {
   readonly month: MonthResult | null;
 }
 
+/** The tries of lessons. A lesson repairs something wrong, so it does not have to pay for itself, and no month counts this. */
+export interface LessonCosts {
+  readonly last_30_days: Spent;
+  readonly set_aside_tokens: number;
+}
+
 export interface EvolutionAccounts {
   readonly accounts: TrialAccount[];
   readonly last_30_days: MonthResult;
@@ -78,6 +84,7 @@ export interface EvolutionAccounts {
   /** The first moment at which a month is judged, or null while nothing was spent. */
   readonly judged_from: string | null;
   readonly pause: EconomyPause | null;
+  readonly lessons: LessonCosts;
 }
 
 export interface AccountMethods {
@@ -138,6 +145,7 @@ export const accountSpecs: Specs<AccountMethods> = {
       since_last_costs: nullable(month),
       judged_from: nullable(str),
       pause,
+      lessons: object<LessonCosts>({ last_30_days: spent, set_aside_tokens: int }),
     }),
   },
   "promotion.go_on": {

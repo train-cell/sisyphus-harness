@@ -438,6 +438,10 @@ export const useSettingsWords = wordsOf(
           profiles: "What the harness knows about each model, one file for each.",
           store:
             "Files that the runs have kept, and every learned part of the harness with its older versions.",
+          live_hooks:
+            "Copies of the hooks that the harness learned, for running them. It writes them again when it needs them.",
+          live_blueprints:
+            "Copies of the ready-made jobs that the harness learned. It writes them again when it needs them.",
           candidates: "Changes of the harness that are being checked.",
           secrets: "Your keys, encrypted.",
           evals: "The tests with which the harness checks its own changes.",
@@ -1408,6 +1412,10 @@ export const useSettingsWords = wordsOf(
           profiles: "Όσα ξέρει το harness για κάθε μοντέλο, ένα αρχείο για το καθένα.",
           store:
             "Αρχεία που κράτησαν οι εκτελέσεις, και κάθε κομμάτι που έμαθε το harness μαζί με τις παλιότερες εκδόσεις του.",
+          live_hooks:
+            "Αντίγραφα των προγραμμάτων που έμαθε το harness, για να τα τρέχει. Τα ξαναγράφει όταν τα χρειαστεί.",
+          live_blueprints:
+            "Αντίγραφα των έτοιμων εργασιών που έμαθε το harness. Τα ξαναγράφει όταν τα χρειαστεί.",
           candidates: "Αλλαγές του harness που ελέγχονται τώρα.",
           secrets: "Τα κλειδιά σου, κρυπτογραφημένα.",
           evals: "Οι δοκιμές με τις οποίες το harness ελέγχει τις δικές του αλλαγές.",
@@ -1623,16 +1631,22 @@ export const useSettingsWords = wordsOf(
         "git.missing": "Δεν είναι εγκατεστημένο.",
         "git.missing.next":
           "Εγκατάστησε το Git: οι εκτελέσεις δουλεύουν σε αντίγραφο του κλάδου σου.",
+        "git.late": "Δεν απάντησε σε 10 δευτερόλεπτα.",
+        "git.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
         "kernel.not_built": "Δεν έχει χτιστεί.",
         "kernel.not_built.next": "Χτίσε τον με αυτή την εντολή, μέσα στον φάκελο του κώδικα.",
         "kernel.not_start": "Το πρόγραμμα του πυρήνα δεν ξεκινά.",
         "kernel.not_start.next": "Χτίσε ή εγκατάστησέ τον ξανά.",
+        "kernel.late": "Το πρόγραμμα του πυρήνα δεν απάντησε σε 10 δευτερόλεπτα.",
+        "kernel.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
         "kernel.first_run": "Θα ξεκινήσει με την πρώτη εκτέλεση.",
         "kernel.answers": "Απαντά.",
         "sandbox.none": "Δεν υπάρχει για αυτό το σύστημα.",
         "sandbox.none.next": "Εδώ οι εντολές μιας εκτέλεσης δεν γίνονται δεκτές.",
         "sandbox.not_working": "Δεν δουλεύει.",
         "sandbox.not_working.next": "Χωρίς αυτόν, οι εντολές μιας εκτέλεσης δεν γίνονται δεκτές.",
+        "sandbox.late": "Δεν απάντησε σε 10 δευτερόλεπτα.",
+        "sandbox.late.next": "Ξαναδοκίμασε όταν ο υπολογιστής έχει λιγότερη δουλειά.",
         "sandbox.works":
           "Δουλεύει: οι εντολές μιας εκτέλεσης δεν έχουν δίκτυο και γράφουν μόνο μέσα στο έργο.",
         "programs.ok":

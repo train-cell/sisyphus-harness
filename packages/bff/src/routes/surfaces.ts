@@ -341,10 +341,23 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, { items, next_cursor: page.next_cursor });
   });
 
-  route(app, server, "GET", "/api/v1/traces/:traceId", async (c) => {
+  route(app, server, "GET", "/api/v1/traces/:traceId", async (c, session) => {
     const trace_id = idOf(c.req.param("traceId") ?? "");
+    // One run is one trace. A session for some projects sees the trace of its own runs only, and a trace that is no run of
+    // theirs is not found; the spans are read after that check.
+    if (session.grant.projects !== null) {
+      const { contract } = await read(systemOf(server), (kernel) =>
+        kernel.call("run.get", { run_id: trace_id }),
+      );
+      if (!allows(session.grant, contract.project.project_id)) throw notFound();
+    }
+    // More than 4 MiB of spans are kept as a blob, and what the kernel keeps for a program that works for no run belongs to `home`.
     const spans = await read(systemOf(server), (kernel) =>
-      kernel.call("ledger.query_trace", { trace_id }),
+      kernel.call(
+        "ledger.query_trace",
+        { trace_id },
+        { resolveLargeAnswer: { projectId: "home" } },
+      ),
     );
     return answer(c, { items: spans });
   });

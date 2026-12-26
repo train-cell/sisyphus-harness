@@ -7,6 +7,8 @@ import { lstatSync, readdirSync } from "node:fs";
 import { join } from "node:path";
 import { Worker } from "node:worker_threads";
 import type { SiteStorage, SiteStoragePlace, SiteStorageRow } from "@harness/bff";
+import { LIVE_BLUEPRINTS } from "../parts/live-blueprints.ts";
+import { LIVE_HOOKS } from "../parts/live-hooks.ts";
 import { PERSONA_FILE } from "./persona.ts";
 import { SCRATCH } from "./scratch.ts";
 
@@ -21,6 +23,9 @@ export const STORAGE_ROWS: readonly SiteStoragePlace[] = [
   { id: "hooks", path: "hooks", may: "never" },
   { id: "profiles", path: "profiles", may: "never" },
   { id: "store", path: "store", may: "never" },
+  // Copies of what the store has live, for the programs that read them. They are written again when they are gone.
+  { id: "live_hooks", path: LIVE_HOOKS, may: "stopped" },
+  { id: "live_blueprints", path: LIVE_BLUEPRINTS, may: "stopped" },
   { id: "candidates", path: "candidates", may: "never" },
   { id: "secrets", path: "secrets", may: "never" },
   { id: "evals", path: "evals", may: "never" },

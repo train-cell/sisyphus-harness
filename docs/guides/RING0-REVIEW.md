@@ -87,7 +87,7 @@ and the seal still fits.
 The plan puts the seal after the live gate of M4: experiment E6 with a real model, and one accepted improvement on unseen tasks. That has not
 happened, and the protected parts still change. State of 2026-12-25, from `docs/HANDOFF.md` and `docs/DECISIONS.md`:
 
-- 43 of 61 parts of the plan are on main. Of the build gates only M0, M2 and M3 have passed.
+- 44 of 61 parts of the plan are on main. Of the build gates M0 to M3 have passed.
 - **Fifteen open branches change Ring 0,** and landing any of them breaks a seal. The number is how many files of Ring 0 differ from main, and `*`
   means that `policy/ring0.toml` is one of them. This was counted before the list grew (D65), so today the numbers are higher: `build/M1.8` 167,
   `build/next-3` 207\*, `build/M4.8-review` 191\*, `build/gate-M3` 215\*, `build/own-tools-look` 215\*, `build/M5.2` 292, `build/M5.3` 223\*,
@@ -386,7 +386,7 @@ speaks of it only while automatic promotion is switched on.
 |---|---|---|
 | `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails |
 | `scripts/land.sh`, before it builds anything and before a hook of the branch starts | the same, asked with the program and the list of main. It also refuses a branch that brings another seal, takes the seal away, or changes the right to execute a file of Ring 0, and before the first seal one that brings a seal. Start the script of main, not the one of the branch | main does not move |
-| the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way stands still |
+| the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way takes no further step, and one that is on trial goes on until you take it back (`sisyphus evolve` names it) |
 | the hook | nothing. It asks only whether there is a seal | |
 
 Nothing is repaired, taken back or switched off, and all other work goes on. When you did not make the difference, look first:

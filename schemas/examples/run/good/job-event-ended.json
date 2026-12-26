@@ -1,0 +1,10 @@
+{
+  "type": "JobEvent",
+  "value": {
+    "phase": "job",
+    "job_id": "job-3f9a",
+    "end": "exited",
+    "exit_code": 1,
+    "last_line": "2 αποτυχίες, 40 επιτυχίες"
+  }
+}

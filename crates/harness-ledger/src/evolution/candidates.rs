@@ -311,6 +311,15 @@ pub(super) fn end_in(
     Ok(before)
 }
 
+/// Which question had the answer to this change, a yes or a no.
+pub fn keep_approval_in(tx: &Transaction<'_>, candidate_id: &str, approval_id: &str) -> Result<()> {
+    tx.execute(
+        "UPDATE evolution_candidates SET approval_id = ?2 WHERE candidate_id = ?1",
+        [candidate_id, approval_id],
+    )?;
+    Ok(())
+}
+
 /// Follows what has happened already: the live version is another one now. The gates were asked before, and only the state can refuse it: a
 /// change that has ended meanwhile does not come into use, and the store puts its switch back.
 pub(super) fn settle_in(

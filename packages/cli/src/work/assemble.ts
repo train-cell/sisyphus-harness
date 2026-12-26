@@ -36,6 +36,7 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  KernelTrace,
   type Line,
   type NewEvent,
   type Observer,
@@ -65,6 +66,7 @@ import {
   RunTools,
   type Schema,
   type SkillLine,
+  skillList,
   systemPrompt,
   type Tool,
   ToolRegistry,
@@ -74,6 +76,7 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -143,6 +146,8 @@ export interface WorkOptions {
   readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
+  readonly origin?: "test";
   /**
    * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
    * and a job never set it, so they get no persona.
@@ -235,6 +240,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  // Where the run comes from, and through which surface, is what the record says (plan §15). Closed before the system connection
+  // above, so its last spans still reach the kernel.
+  const { surface } = await system.call("ledger.session_get", { session_id: contract.session_id });
+  // The grant does not carry the origin, and the list of the session does. This run has not ended, so the ones that have cannot push it
+  // out of the list, however many they are.
+  const { runs: listed } = await system.call("run.list", {
+    ...{ session_id: contract.session_id, open: true },
+  });
+  const origin_id = listed.find((one) => one.run_id === run.run_id)?.origin_id ?? null;
+  const trace = opened.add(
+    new KernelTrace({
+      client: system,
+      runId: run.run_id,
+      epoch: run.lease_epoch,
+      sessionId: contract.session_id,
+      startedMs: Date.parse(run.created_at),
+      root: { origin_id, surface, project_id: contract.project.project_id },
+    }),
+    (one) => one.close(),
+  );
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   let reviews = 0;
   const tell = async (event: NewEvent) => {
@@ -258,7 +283,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   registry.replace(CODE_SOURCE, code.tools);
   const ofModel = { modelId: model.info.id, providerId: model.provider.id };
   const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
-  const forHooks = { appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel };
+  const forHooks = {
+    ...{ appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel },
+    // The failure of a hook in a trial is none of the person's, so nobody learns from it as if it were.
+    ...(origin_id === null ? {} : { originId: origin_id }),
+  };
   // A trial keeps no note, reads nothing of the past and starts no helper, and a hook that only watches does not hear of it (D47).
   const isTrial = options.asking.trial === true;
   const helpers =
@@ -275,6 +304,19 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers },
+      watchSearch: () => {
+        const end = trace.note("harness.memory.retrieve", trace.now, {});
+        return (found) =>
+          end(
+            {
+              mode: found?.mode ?? null,
+              hits: found?.hits ?? null,
+              top_score: found?.topScore ?? null,
+              latency_ms: found?.latencyMs ?? null,
+            },
+            found === null ? "ERROR" : "OK",
+          );
+      },
     }),
     close,
   );
@@ -282,6 +324,19 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     [...ownTools.tools, ...(options.tools ?? [])],
     (tool) => tool.source,
   ))
+    registry.replace(source, more);
+  // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
+  const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
+    ? grownTools({
+        system,
+        run,
+        packs: await parts.toolPacks(),
+        used: (use) => parts.recordTool(use),
+        note,
+        offered: (artifact_id) => parts.offer(artifact_id),
+      })
+    : [];
+  for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);
@@ -291,6 +346,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const hooks = await connectHooks({
     ...forHooks,
     guardsOnly: isTrial,
+    parentOf: (turn, callId, startedMs) => trace.parentOf(turn, callId, startedMs),
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
@@ -436,6 +492,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      trace,
+      skillCatalog: skillList(skills).text,
       // What was read before is no longer in the conversation, and the same call has to bring everything again.
       onShortened: () => {
         cached.clear();
@@ -485,6 +543,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       sharedRetries: effort.sharedRetries,
     },
     observe,
+    trace,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),
@@ -496,9 +555,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
     ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
-  store.tellsUse(() =>
-    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
-  );
+  // A run of a test counts nothing as use: the record is not told what it used.
+  if (options.origin === undefined)
+    store.tellsUse(() =>
+      usedIn({
+        modelId: model.info.id,
+        fired: fired(),
+        parts: parts.spent,
+        offered: parts.offered,
+      }),
+    );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }

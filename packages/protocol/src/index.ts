@@ -6,5 +6,7 @@ export { type ContractTypes, contractSchemas, SCHEMA_FILES } from "./contracts.g
 export { type ContractName, decode } from "./decode.ts";
 export { ContractError, type ErrorCode } from "./errors.ts";
 export { DEFAULT_MAX_BYTES, type JsonValue, MAX_DEPTH, parseStrict } from "./reader.ts";
+export { MAX_TOOL_DESCRIPTION, schemaProblem, TOOL_NAME } from "./schema/admit.ts";
+export { problems, type Schema } from "./schema/check.ts";
 export { validate } from "./validate.ts";
 export { negotiate, PROTOCOL_VERSION, type ProtocolVersion } from "./version.ts";

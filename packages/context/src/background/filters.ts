@@ -199,7 +199,8 @@ export function withFilters({ host, filters, evidence, maxBytes }: FiltersHostOp
     const [handle] = await evidence.keep(call.contract.project.project_id, whole);
     const sha256 = handle?.slice("evidence://".length) ?? "";
     const text = await filters.shorten({ sha256, bytes }, maxBytes);
-    return text === null ? outcome : { ...outcome, text };
+    if (text === null || handle === undefined) return outcome;
+    return { ...outcome, text, facts: { outputBytes: bytes, handle, ...outcome.facts } };
   });
 }
 

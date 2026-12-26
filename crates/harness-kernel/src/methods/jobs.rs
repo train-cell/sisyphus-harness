@@ -13,7 +13,7 @@ use crate::fault;
 use crate::jobs::{Jobs, follow, new_job};
 use harness_ledger::commands::Begun;
 use harness_ledger::effects;
-use harness_ledger::jobs::{self, JobRecord};
+use harness_ledger::jobs::{self, JobRecord, JobState};
 use harness_ledger::{LedgerError, Space};
 use harness_protocol::error::Code;
 use harness_trust::sandbox::Stop;
@@ -268,9 +268,13 @@ fn stored(
 pub fn stop(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["job_id"])?;
     let job_id = id_param(params, "job_id")?;
-    find(context, job_id)?;
+    // A job whose end is written down keeps its place in the list for a moment more, and nothing can be stopped there. The place first and
+    // the state after it, so that an end between the two is seen.
+    let place = context.app.jobs.get(job_id);
+    fault::point("kernel.stop_job.after_place");
+    let is_over = find(context, job_id)?.state != JobState::Running;
+    let running = place.filter(|_| !is_over);
     at_once(context, "jobs.stop", params, || {
-        let running = context.app.jobs.get(job_id);
         if let Some(job) = &running {
             job.stop();
         }

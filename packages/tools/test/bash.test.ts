@@ -30,9 +30,12 @@ describe("bash", () => {
     const { call, kernel } = await world({ files: { "src/a.txt": "" } });
     const command = "echo καλημέρα; pwd; echo warning >&2";
     const done = await call("bash", { command, folder: "src", seconds: 5 });
+    const written = done.text.split("\n").filter((line, at) => at > 0 && line !== "[stderr]");
+    const outputBytes = Buffer.byteLength(`${written.join("\n")}\n`);
     expect({ ...done, text: took(done.text) }).toEqual({
       ok: true,
       effect: "done",
+      facts: { sandboxed: true, exitCode: 0, outputBytes },
       text: expect.stringMatching(
         /^\[exit 0, N s\]\nκαλημέρα\n\/.*\/έργο\/src\n\[stderr\]\nwarning$/,
       ),
@@ -99,7 +102,10 @@ describe("bash", () => {
       await new Promise((done) => setTimeout(done, 20));
     await system.call("trust.kill_sandbox", { run_id: contract.run_id });
     const { text, ...done } = await work;
-    expect(done).toEqual({ ok: false, code: "ERR_TOOL_STOPPED", effect: "done" });
+    expect(done).toEqual({
+      ...{ ok: false, code: "ERR_TOOL_STOPPED", effect: "done" },
+      facts: { sandboxed: true, outputBytes: 0 },
+    });
     expect(took(text)).toBe("[stopped, N s]");
   });
 
