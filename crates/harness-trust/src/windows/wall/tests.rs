@@ -350,6 +350,31 @@ fn a_request_that_asks_for_too_much_is_refused() {
 }
 
 #[test]
+fn a_home_the_harness_and_a_run_stay_closed_wherever_they_lie() {
+    // In a usual home one lies in the other, so that a rule for one of them hides that the others are missing.
+    let apart = Machine {
+        closed: vec![place(r"E:\data\harness")],
+        ..machine()
+    };
+    let mut files = files();
+    let more = [r"E:\data\harness\kernel.db", r"D:\runs\1\a"];
+    files.names.extend(more.map(place));
+    for (tool, reason) in [
+        (r"C:\People\Μαρία", "as a whole"),
+        (r"C:\People", "as a whole"),
+        (r"E:\data", "as a whole"),
+        (r"D:\runs", "the folder of the run"),
+        (r"D:\runs\1\a", "the folder of the run"),
+    ] {
+        let mut spec = request(&[NODE]);
+        spec.tools = vec![PathBuf::from(tool)];
+        let refused = Wall::new(&spec, &apart, &files, &place(r"D:\runs\1")).unwrap_err();
+        assert_eq!(refused.code(), Code::SandboxSpec, "{tool}");
+        assert!(refused.to_string().contains(reason), "{tool}: {refused}");
+    }
+}
+
+#[test]
 fn the_variables_lead_into_the_private_folder() {
     let mut spec = request(&[NODE]);
     for (name, value) in [("PATH", r"C:\Program Files\nodejs"), ("LANG", "el_GR")] {
