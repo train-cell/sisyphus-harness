@@ -98,10 +98,11 @@ class UnreadableError(ValueError):
     """The output is not what the program prints when it finishes."""
 
 
-def one_object(stdout: str) -> dict[str, Any]:
-    """The output as one JSON object."""
+def one_object(stdout: str, *, each_name_once: bool = False) -> dict[str, Any]:
+    """The output as one JSON object. `each_name_once`: of two values for one name nobody knows
+    which one counts, so there is none."""
     try:
-        value = read_json(stdout)
+        value = read_json(stdout, each_name_once=each_name_once)
     except (ValueError, RecursionError) as error:
         raise UnreadableError("the output is not one JSON object") from error
     if not isinstance(value, dict):

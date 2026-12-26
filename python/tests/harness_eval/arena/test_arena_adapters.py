@@ -28,7 +28,7 @@ from harness_eval.arena.adapters.foreign import (
 )
 from harness_eval.arena.adapters.ours import START, OursAdapter
 from harness_protocol.decode import encode_named
-from tests.harness_eval.arena.arena_kit import PLACED, adapter_named
+from tests.harness_eval.arena.arena_kit import PLACED, adapter_named, our_receipt
 
 FIXTURES = Path(__file__).parent / "fixtures"
 GREEK = "Διόρθωσε τη συνάρτηση total(xs) ώστε να αθροίζει σωστά."
@@ -196,6 +196,30 @@ def test_an_output_of_another_kind_is_incomplete_and_never_an_exception(
 
     assert report.complete is False
     assert report.usage is None
+
+
+@pytest.mark.parametrize(
+    ("said", "instead"),
+    [
+        ('"runs": 2', '"runs": 0'),
+        ('"runs": 2', '"runs": -1'),
+        ('"runs": 2', '"runs": null'),
+        ('"runs": 2', '"runs": "2"'),
+        ('"runs": 2', f'"runs": {10**30}'),
+        ('"turns": 3', '"turns": 3, "turns": 4'),
+        ('"run_id": "run-1"', '"run_id": "run-1", "run_id": "run-2"'),
+    ],
+)
+def test_an_output_of_ours_that_makes_no_sense_is_not_read_in_part(said: str, instead: str) -> None:
+    """A task without a run has taken nothing, and of two values nobody knows which one counts."""
+    whole = our_receipt()
+    assert whole.count(said) == 1
+    adapter = adapter_named("ours")
+    assert adapter.parse(whole, "", 0).complete is True
+
+    report = adapter.parse(whole.replace(said, instead), "", 0)
+
+    assert (report.complete, report.usage, report.turns) == (False, None, None)
 
 
 def test_only_the_other_agents_are_foreign() -> None:

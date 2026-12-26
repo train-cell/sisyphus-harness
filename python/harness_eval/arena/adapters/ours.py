@@ -105,7 +105,7 @@ class OursAdapter(Adapter):
         return hashlib.sha256(text.encode("ascii")).hexdigest()
 
     def read(self, stdout: str) -> AdapterReport:
-        value = one_object(stdout)
+        value = one_object(stdout, each_name_once=True)
         beside = {name: value.pop(name) for name in BESIDE_THE_RECEIPT if name in value}
         answer, task = beside.get("answer"), beside.get("task")
         if "answer" not in beside or not (answer is None or isinstance(answer, str)):
@@ -117,6 +117,8 @@ class OursAdapter(Adapter):
             usage = decode(Usage, task["usage"])
         except ContractError as error:
             raise UnreadableError(f"the output is not a ResultReceipt: {error}") from error
+        if not count_at(task, "runs"):
+            raise UnreadableError("the output does not say how many runs the whole task had")
         turns, tool_errors = count_at(task, "turns"), count_at(task, "tool_errors")
         unknown = [name for name in ("turns", "tool_errors") if task[name] is None]
         return AdapterReport(
