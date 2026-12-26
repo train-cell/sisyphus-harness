@@ -226,7 +226,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/files/tree` | a signed-in session | no | `path`, `run` | none | no | no | FileTree | `run.get` | built |
 | `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
-| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
 ## Beyond Appendix C
@@ -254,6 +254,6 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
 | `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
-| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
+| `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `sha256`, `run`, `theme`, `language` | no | no | NewPreview | `run.get`, `store.get_blob` | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
