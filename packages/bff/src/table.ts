@@ -1018,6 +1018,15 @@ export const TABLE: readonly Entry[] = [
     answer: "EvolutionAccounts",
     via: ["promotion.accounts"],
   }),
+  row("POST", "/api/v1/evolve/go-on", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "began_at"],
+    command: true,
+    answer:
+      "The kernel's answer to promotion.go_on: { ended }, the pause that this has ended. The body names the pause that the page has shown by the moment it began (null when the kernel cannot read it); when that one is over or another one has begun, 409 ERR_STALE_BASE and nothing changes",
+    via: ["promotion.accounts", "promotion.go_on"],
+  }),
   row("GET", "/api/v1/ability", "evolution", "session", {
     query: ["provider_id", "model_id", "version", "quantization"],
     scope: "person",

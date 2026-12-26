@@ -292,6 +292,7 @@ describe("the rows of the evolution lab are not served to a paired phone", () =>
       ["GET", "/evolve/candidates/lesson-x/bundle", false],
       ["GET", "/evolve/edits/skill.x", false],
       ["POST", "/evolve/rollback/skill.x", true],
+      ["POST", "/evolve/go-on", true],
       ["GET", "/ability", false],
       ["GET", "/ability/levels", false],
       ["GET", "/brake", false],

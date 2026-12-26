@@ -60,7 +60,7 @@ describe("Appendix C", () => {
     expect(plan.filter((key) => !fromTable.includes(key))).toEqual([]);
   });
 
-  it("only thirty-one routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, and the view and the proposal and the yes of a scheduled job", () => {
+  it("only thirty-two routes are beyond Appendix C: the session of the page, the capability list, the list of runs, what the requests of a run were for, the words that a run had no time to read, the device's redeem, the frame of a preview, the three changes of a note and of the index, the owner's budget, the table of the network, the folders of the home, the look of a fork from a turn, and the view and the proposal and the yes of a scheduled job", () => {
     const beyond = keys(TABLE.filter((entry) => entry.inPlan === false));
     expect(beyond.sort()).toEqual(
       [
@@ -95,6 +95,7 @@ describe("Appendix C", () => {
         "GET /api/v1/evolve/candidates/:id/bundle",
         "GET /api/v1/evolve/candidates/:id/change",
         "GET /api/v1/evolve/edits/:artifactId",
+        "POST /api/v1/evolve/go-on",
       ].sort(),
     );
   });
@@ -267,6 +268,7 @@ describe("the routes", () => {
       "POST /api/v1/cron/:id/pause",
       "POST /api/v1/cron/:id/resume",
       "PUT /api/v1/flags",
+      "POST /api/v1/evolve/go-on",
       "POST /api/v1/brake/release",
       "POST /api/v1/restore",
       "PUT /api/v1/autopromote",

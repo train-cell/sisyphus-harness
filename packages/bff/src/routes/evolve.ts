@@ -322,6 +322,39 @@ export function evolveRoutes(app: App, server: Server): void {
     );
   });
 
+  // The owner lets the harness try changes again after a month that has cost more than it saved (plan §10.5). The body names the pause that
+  // the page has shown by the moment it began, so an old page ends no newer one. The kernel names no moment when its record does not read,
+  // and the owner has to get out of that one as well.
+  route(app, server, "POST", "/api/v1/evolve/go-on", async (c, session, input) => {
+    const began_at =
+      input.fields.began_at === null ? null : textIn(input.fields, "began_at", LONGEST_NAME);
+    const shownPause = async (): Promise<void> => {
+      const { pause } = await read(session.kernel, (kernel) =>
+        kernel.call("promotion.accounts", { limit: 1 }),
+      );
+      if (pause === null || pause.began_at !== began_at)
+        throw new ApiError(
+          409,
+          "ERR_STALE_BASE",
+          "that pause is over, or another one has begun: read the page again",
+        );
+    };
+    return answer(
+      c,
+      await changeOnce(
+        server,
+        session,
+        input,
+        "promotion.go_on",
+        {},
+        "go_on",
+        true,
+        { began_at },
+        shownPause,
+      ),
+    );
+  });
+
   // The last state that passed the full suite, and what a restore would move back now (plan Appendix J4). A person reads it first.
   route(app, server, "GET", "/api/v1/restore/preview", async (c, session) =>
     answer(c, await read(session.kernel, (kernel) => kernel.call("store.last_good", {}))),

@@ -232,6 +232,22 @@ export class Changes {
     return sha256;
   }
 
+  /** A comparison below the open run of the calendar, with what it has used. A month with one and with no saving has not paid. */
+  async spends(run_id: string, tokens: number): Promise<void> {
+    const night = await this.#system.call("run.get", { run_id: NIGHT });
+    const contract = contractOf({
+      ...{ run_id, session_id: night.contract.session_id, caps: { max_tokens: tokens } },
+      editable_scope: [],
+    });
+    const wish = { contract, parent_run_id: NIGHT, origin_id: "evolve_trial" } as const;
+    await this.#system.call("run.submit", { ...wish, command_id: randomUUID() });
+    const asks = { run_id, lease_epoch: 0, attempt: 1, provider_id: "local" };
+    const most = { tokens_high: tokens, cost_usd_high: 0 };
+    const { entry_id } = await this.#system.call("guards.reserve", { ...asks, ...most });
+    const used = { outcome: "used", tokens, cost_usd: 0 } as const;
+    await this.#system.call("guards.settle", { run_id, lease_epoch: 0, entry_id, ...used });
+  }
+
   async #candidate(id: string) {
     const { items } = await this.#system.call("promotion.candidates", { limit: 100 });
     const found = items.find(({ candidate }) => candidate.candidate_id === id);
