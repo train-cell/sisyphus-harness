@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 /// The output of a run, up to its limit.
 #[derive(Debug)]
-pub(super) struct Captured {
+pub(in super::super) struct Captured {
     streams: Mutex<[Vec<u8>; 2]>,
     limit: usize,
     is_over: AtomicBool,
@@ -17,7 +17,7 @@ pub(super) struct Captured {
 }
 
 impl Captured {
-    pub(super) fn up_to(limit: usize) -> Self {
+    pub(in super::super) fn up_to(limit: usize) -> Self {
         Self {
             streams: Mutex::default(),
             limit,
@@ -27,12 +27,12 @@ impl Captured {
     }
 
     /// True when more came than fits.
-    pub(super) fn is_over(&self) -> bool {
+    pub(in super::super) fn is_over(&self) -> bool {
         self.is_over.load(Ordering::SeqCst)
     }
 
     /// Keeps what fits. False when the limit is reached.
-    pub(super) fn add(&self, stream: usize, bytes: &[u8]) -> bool {
+    pub(in super::super) fn add(&self, stream: usize, bytes: &[u8]) -> bool {
         let mut streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         let used = streams[0].len() + streams[1].len();
         let fits = bytes.len().min(self.limit.saturating_sub(used));
@@ -44,19 +44,23 @@ impl Captured {
     }
 
     /// What one stream holds after its first `skip` bytes, as it is now. Nothing else is copied.
-    pub(super) fn stream_from(&self, stream: usize, skip: usize) -> Vec<u8> {
+    pub(in super::super) fn stream_from(&self, stream: usize, skip: usize) -> Vec<u8> {
         let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
         streams[stream].get(skip..).unwrap_or_default().to_vec()
     }
 
-    pub(super) fn copy(&self) -> [Vec<u8>; 2] {
+    pub(in super::super) fn copy(&self) -> [Vec<u8>; 2] {
         self.streams
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone()
     }
 
-    pub(super) fn read(self: &Arc<Self>, stream: usize, mut from: impl Read + Send + 'static) {
+    pub(in super::super) fn read(
+        self: &Arc<Self>,
+        stream: usize,
+        mut from: impl Read + Send + 'static,
+    ) {
         let own = Arc::clone(self);
         own.readers.fetch_add(1, Ordering::SeqCst);
         thread::spawn(move || {
@@ -72,7 +76,11 @@ impl Captured {
     }
 
     /// Reads the output of a program that somebody talks with. Its words go to them and are not kept here.
-    pub(super) fn pass_on(self: &Arc<Self>, talk: &Talk, mut from: impl Read + Send + 'static) {
+    pub(in super::super) fn pass_on(
+        self: &Arc<Self>,
+        talk: &Talk,
+        mut from: impl Read + Send + 'static,
+    ) {
         let (own, talk) = (Arc::clone(self), talk.clone());
         own.readers.fetch_add(1, Ordering::SeqCst);
         thread::spawn(move || {
@@ -88,7 +96,7 @@ impl Captured {
     }
 
     /// Keeps the first part of the complaints of such a program. It may run for hours, so the rest is forgotten.
-    pub(super) fn read_first(
+    pub(in super::super) fn read_first(
         self: &Arc<Self>,
         stream: usize,
         mut from: impl Read + Send + 'static,
@@ -108,7 +116,7 @@ impl Captured {
 
     /// Waits until both streams have ended. Every process of the run is gone by now, so what is left in the pipes is read
     /// at once. Another program that was started at the same moment can hold a copy of a pipe, and nobody waits for that.
-    pub(super) fn finish(&self) -> [Vec<u8>; 2] {
+    pub(in super::super) fn finish(&self) -> [Vec<u8>; 2] {
         let start = Instant::now();
         while self.readers.load(Ordering::SeqCst) > 0 && start.elapsed() < Duration::from_secs(2) {
             thread::sleep(Duration::from_millis(1));

@@ -2,6 +2,7 @@
 #![allow(dead_code, reason = "not every test uses all of it")]
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
+pub mod daemon;
 pub mod scene;
 
 use harness_trust::sandbox::Warden;

@@ -1,0 +1,396 @@
+//! A command in a container: what Docker is asked, and that nothing is left after every kind of end. The kill of a real kernel is in
+//! `crates/harness-kernel/tests/place_kill.rs`.
+//!
+//! These tests send signals only to programs that they started themselves.
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+mod common;
+
+use common::daemon::{Daemon, wait_for};
+use common::warden;
+use harness_protocol::contracts_generated::place_generated::Place;
+use harness_trust::sandbox::holder::sweep;
+use harness_trust::sandbox::{Asked, End, Outcome, PreparedContainer, Sandbox, SandboxSpec, Stop};
+use harness_trust::{Code, Result, place};
+use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::symlink;
+use std::path::PathBuf;
+use std::time::Duration;
+
+const HOME: &str = "00112233445566aa";
+
+struct Scene {
+    daemon: Daemon,
+    project: PathBuf,
+    records: PathBuf,
+    entry: Value,
+    spec: SandboxSpec,
+    patience: Duration,
+}
+
+fn scene() -> Scene {
+    let daemon = Daemon::new();
+    let project = daemon.top().join("έργο");
+    fs::create_dir_all(project.join("μονάδες")).unwrap();
+    let mut spec = SandboxSpec::new(vec!["-".to_owned()], &project);
+    spec.limits.wall = Duration::from_secs(60);
+    Scene {
+        records: daemon.top().join("records"),
+        entry: daemon.entry("tests"),
+        spec,
+        project,
+        daemon,
+        patience: Duration::from_secs(30),
+    }
+}
+
+impl Scene {
+    fn prepare(&self, argv: &[&str]) -> Result<PreparedContainer> {
+        self.prepare_until(argv, &Stop::default())
+    }
+
+    fn prepare_until(&self, argv: &[&str], stop: &Stop) -> Result<PreparedContainer> {
+        let Place::Container(place) = place::parse(&self.entry).unwrap() else {
+            panic!("{}", self.entry);
+        };
+        let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
+        let asked = Asked {
+            place: &place,
+            argv: &argv,
+            folder: "μονάδες",
+            home: HOME,
+            project: &self.project,
+            records: &self.records,
+            patience: self.patience,
+        };
+        Sandbox::of_this_machine(warden())?.prepare_container(&self.spec, &asked, stop)
+    }
+
+    fn run(&self, text: &str) -> Result<Outcome> {
+        self.run_until(text, &Stop::default())
+    }
+
+    fn run_until(&self, text: &str, stop: &Stop) -> Result<Outcome> {
+        self.prepare(&["/bin/sh", "-c", text])?
+            .write_down()?
+            .start()?
+            .wait(|| stop.is_set())
+    }
+
+    /// The names of the records that are left.
+    fn left(&self) -> Vec<String> {
+        let found = fs::read_dir(&self.records).into_iter().flatten().flatten();
+        found
+            .map(|entry| entry.file_name().into_string().unwrap())
+            .collect()
+    }
+
+    fn nothing_is_left(&self) {
+        assert_eq!(self.left(), Vec::<String>::new());
+        assert_eq!(self.daemon.containers(), Vec::<String>::new());
+    }
+}
+
+#[test]
+fn a_command_runs_in_its_container_and_nothing_is_left() {
+    let scene = scene();
+    let outcome = scene
+        .run("printf 'Γειά σου'; echo oops >&2; basename \"$PWD\" > ../που; exit 3")
+        .unwrap();
+    assert_eq!(outcome.end, End::Exited(3));
+    assert_eq!(outcome.stdout, "Γειά σου".as_bytes());
+    assert_eq!(outcome.stderr, b"oops\n");
+    let place = fs::read_to_string(scene.project.join("που")).unwrap();
+    assert_eq!(place, "μονάδες\n");
+    scene.nothing_is_left();
+    let calls = scene.daemon.calls();
+    let asked: Vec<&str> = calls.iter().map(|call| call[0].as_str()).collect();
+    assert_eq!(asked, ["version", "image", "run", "ps"], "{calls:?}");
+    assert!(calls[2].contains(&"--pull=never".to_owned()), "{calls:?}");
+    assert!(
+        calls[2].contains(&format!("harness.home={HOME}")),
+        "{calls:?}"
+    );
+}
+
+/// The words of a container are drawn from the plan of the command, so what nobody reads is closed here too.
+#[test]
+fn what_no_command_reads_is_closed_in_the_container() {
+    let mut scene = scene();
+    fs::write(scene.project.join(".env"), "x").unwrap();
+    scene.spec.unreadable = vec![("**/.env".to_owned(), vec![])];
+    scene.run("true").unwrap();
+    let project = scene.project.display();
+    let words = scene.daemon.call("run").unwrap();
+    for mount in [
+        format!("type=bind,source={project},target=/work,readonly"),
+        "type=bind,source=/dev/null,target=/work/.env,readonly".to_owned(),
+    ] {
+        assert!(words.contains(&mount), "{words:?}");
+    }
+}
+
+#[test]
+fn a_file_that_nobody_may_make_is_put_aside_after_the_container() {
+    let mut scene = scene();
+    scene.spec.unreadable = vec![("**/.env".to_owned(), vec![])];
+    scene.spec.writable = vec![scene.project.clone()];
+    scene
+        .run("echo new > ../ok; echo TOKEN=1 > ../.env")
+        .unwrap_err();
+    assert!(scene.project.join("ok").exists());
+    assert!(!scene.project.join(".env").exists());
+    scene.nothing_is_left();
+}
+
+#[test]
+fn docker_finds_nothing_of_the_person() {
+    let scene = scene();
+    scene.run("true").unwrap();
+    let around = scene.daemon.around();
+    let home = around["HOME"].clone();
+    assert!(home.starts_with(scene.records.to_str().unwrap()), "{home}");
+    assert_eq!(around["DOCKER_CONFIG"], home);
+    assert_eq!(around["files"], "0");
+    assert_eq!(around["PATH"], "/usr/bin:/bin");
+    for name in ["agent", "context", "probe"] {
+        assert_eq!(around[name], "none", "{name}");
+    }
+}
+
+/// Every way in which Docker can be missing has its own words, and nothing begins.
+#[test]
+fn a_missing_docker_gives_a_clear_message() {
+    type Change = fn(&mut Scene);
+    let cases: [(&str, Change); 9] = [
+        ("is not installed", |scene| {
+            scene.entry["program"] = json!("/nowhere/docker");
+        }),
+        ("is not running", |scene| {
+            scene.entry["socket"] = json!("/nowhere/docker.sock");
+        }),
+        ("Cannot connect to the Docker daemon", |scene| {
+            scene.daemon.say("away");
+        }),
+        ("does not answer within 5 seconds", |scene| {
+            scene.daemon.say("hangs");
+        }),
+        ("is not on this computer", |scene| {
+            scene.daemon.has_images(&[]);
+        }),
+        ("the program of Docker lies in the project", |scene| {
+            let own = scene.project.join("docker");
+            fs::write(&own, "").unwrap();
+            scene.entry["program"] = json!(own);
+        }),
+        // Whoever writes the project can let the link lead to another program at any time.
+        ("the program of Docker lies in the project", |scene| {
+            let link = scene.project.join("docker");
+            symlink(Daemon::program(), &link).unwrap();
+            scene.entry["program"] = json!(link);
+        }),
+        ("the program of Docker lies in the project", |scene| {
+            let own = scene.project.join("docker");
+            fs::write(&own, "").unwrap();
+            let link = scene.daemon.top().join("docker");
+            symlink(&own, &link).unwrap();
+            scene.entry["program"] = json!(link);
+        }),
+        ("the socket of Docker lies in the project", |scene| {
+            let link = scene.project.join("docker.sock");
+            symlink(scene.entry["socket"].as_str().unwrap(), &link).unwrap();
+            scene.entry["socket"] = json!(link);
+        }),
+    ];
+    for (words, change) in cases {
+        let mut scene = scene();
+        change(&mut scene);
+        let error = scene.prepare(&["true"]).unwrap_err();
+        assert!(error.message().contains(words), "{error}");
+        assert_eq!(scene.daemon.call("run"), None);
+        assert_eq!(scene.daemon.call("pull"), None);
+        scene.nothing_is_left();
+    }
+}
+
+#[test]
+fn an_image_that_is_missing_is_named_with_the_way_to_fetch_it() {
+    let scene = scene();
+    scene.daemon.has_images(&[]);
+    let error = scene.prepare(&["true"]).unwrap_err();
+    assert_eq!(error.code(), Code::SandboxUnavailable);
+    let image = scene.entry["image"].as_str().unwrap();
+    assert!(
+        error.message().ends_with(&format!("docker pull {image}")),
+        "{error}"
+    );
+}
+
+#[test]
+fn a_stop_ends_the_wait_for_a_docker_that_hangs() {
+    let scene = scene();
+    scene.daemon.say("hangs");
+    let stop = Stop::default();
+    std::thread::scope(|scope| {
+        let waiting = scope.spawn(|| scene.prepare_until(&["true"], &stop));
+        wait_for(|| scene.daemon.call("version"));
+        stop.now();
+        let error = waiting.join().unwrap().unwrap_err();
+        assert!(error.message().contains("was stopped"), "{error}");
+    });
+}
+
+/// Starts a program that never ends, and does something when it runs.
+fn while_it_runs(scene: &Scene, act: impl FnOnce(&Stop)) -> Result<Outcome> {
+    let stop = Stop::default();
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| scene.run_until("echo here > ../runs; sleep 600", &stop));
+        wait_for(|| scene.project.join("runs").exists().then_some(()));
+        act(&stop);
+        running.join().unwrap()
+    })
+}
+
+#[test]
+fn a_stop_ends_the_container() {
+    let scene = scene();
+    let outcome = while_it_runs(&scene, Stop::now).unwrap();
+    assert_eq!(outcome.end, End::Stopped);
+    scene.nothing_is_left();
+}
+
+#[test]
+fn the_time_of_the_command_ends_the_container() {
+    let mut scene = scene();
+    // Enough for the start on a busy computer, and far less than the program takes.
+    scene.spec.limits.wall = Duration::from_secs(20);
+    let outcome = scene.run("echo here; sleep 600").unwrap();
+    assert_eq!(outcome.end, End::Deadline);
+    assert_eq!(outcome.stdout, b"here\n");
+    scene.nothing_is_left();
+}
+
+#[test]
+fn too_much_output_ends_the_container() {
+    let mut scene = scene();
+    scene.spec.limits.output_bytes = 1 << 20;
+    let outcome = scene.run("head -c 100000000 /dev/zero; sleep 600").unwrap();
+    assert_eq!(outcome.end, End::OutputLimit);
+    assert_eq!(outcome.stdout.len(), 1 << 20);
+    scene.nothing_is_left();
+}
+
+/// `docker run` is killed while the daemon still makes the container. It comes when nobody waits for it any more.
+#[test]
+fn a_container_that_comes_after_the_stop_is_removed_too() {
+    let scene = scene();
+    scene.daemon.say("late");
+    let stop = Stop::default();
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| scene.run_until("sleep 600", &stop));
+        // The call alone is not enough: `docker run` could be killed before it has said anything to the daemon.
+        wait_for(|| scene.daemon.has_taken_one().then_some(()));
+        stop.now();
+        // The first look finds nothing.
+        wait_for(|| scene.daemon.call("ps"));
+        scene.daemon.stop_saying("late");
+        assert_eq!(running.join().unwrap().unwrap().end, End::Stopped);
+    });
+    assert!(scene.daemon.call("rm").is_some());
+    scene.nothing_is_left();
+}
+
+/// Nobody says that a container has ended when Docker did not say so, and the holder goes on until it is.
+#[test]
+fn a_docker_that_does_not_remove_is_an_error_and_not_an_end() {
+    let mut scene = scene();
+    scene.patience = Duration::from_secs(1);
+    let error = while_it_runs(&scene, |stop| {
+        scene.daemon.say("stubborn");
+        stop.now();
+    })
+    .unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    assert_eq!(scene.daemon.containers(), scene.left());
+    scene.daemon.stop_saying("stubborn");
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// Whoever kills the holder has not ended the container. Then the kernel removes it.
+#[test]
+fn a_killed_holder_leaves_no_container() {
+    let scene = scene();
+    let error = while_it_runs(&scene, |_| scene.daemon.kill_holder(&scene.records)).unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    scene.nothing_is_left();
+}
+
+/// Kernel and holder can be killed together, for example by their name.
+#[test]
+fn the_next_start_removes_what_is_left() {
+    let scene = scene();
+    let running = scene
+        .prepare(&["/bin/sh", "-c", "echo here > ../runs; sleep 600"])
+        .unwrap()
+        .write_down()
+        .unwrap()
+        .start()
+        .unwrap();
+    wait_for(|| scene.project.join("runs").exists().then_some(()));
+    scene.daemon.kill_holder(&scene.records);
+    // Nothing of the first kernel does anything any more.
+    std::mem::forget(running);
+    assert_eq!(scene.daemon.containers(), scene.left());
+    sweep(&scene.records);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// A name alone says nothing: only a container with the label of this home is removed.
+#[test]
+fn a_container_of_somebody_else_is_never_touched() {
+    let scene = scene();
+    let written = scene.prepare(&["true"]).unwrap().write_down().unwrap();
+    let name = scene.left().pop().unwrap();
+    scene
+        .daemon
+        .has_container(&name, "harness.home=ffffffffffffffff");
+    scene.daemon.has_container("postgres", "com.example=1");
+    drop(written);
+    sweep(&scene.records);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    assert_eq!(scene.daemon.containers().len(), 2);
+    assert_eq!(scene.daemon.call("rm"), None);
+}
+
+/// A start that finds the record of a container whose holder still works leaves it alone.
+#[test]
+fn a_sweep_disturbs_no_container_that_somebody_holds() {
+    let scene = scene();
+    std::thread::scope(|scope| {
+        let text = "echo here > ../runs; while [ ! -e ../go ]; do sleep 0.05; done; echo done";
+        let running = scope.spawn(|| scene.run(text));
+        wait_for(|| scene.project.join("runs").exists().then_some(()));
+        sweep(&scene.records);
+        fs::write(scene.project.join("go"), "").unwrap();
+        let outcome = running.join().unwrap().unwrap();
+        assert_eq!(
+            (outcome.end, outcome.stdout),
+            (End::Exited(0), b"done\n".to_vec())
+        );
+    });
+}
+
+/// A record that was cut by a loss of power belongs to a container that never began.
+#[test]
+fn a_record_that_is_not_whole_goes() {
+    let scene = scene();
+    let folder = scene.records.join("harness-0");
+    fs::create_dir_all(&folder).unwrap();
+    fs::write(folder.join("record.json"), "{\"name\": \"har").unwrap();
+    sweep(&scene.records);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    assert_eq!(scene.daemon.calls(), Vec::<Vec<String>>::new());
+}

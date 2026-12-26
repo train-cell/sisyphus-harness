@@ -132,6 +132,14 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/trust_kill.rs::a_command_killed_after_its_effect_is_never_run_again_by_itself",
     ),
     (
+        "kernel.container.after_record",
+        "harness-kernel/tests/place_kill.rs::a_kill_in_a_step_after_the_effect_leaves_no_container_and_runs_nothing_again",
+    ),
+    (
+        "kernel.container.after_start",
+        "harness-kernel/tests/place_kill.rs::a_kill_right_after_the_start_leaves_no_container",
+    ),
+    (
         "kernel.effect.after_dispatch",
         "harness-kernel/tests/lost_worker.rs::a_kill_right_after_a_dispatch_leaves_an_unknown_effect_that_is_never_sent_again",
     ),

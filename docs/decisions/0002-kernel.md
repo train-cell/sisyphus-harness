@@ -197,10 +197,10 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 84 reads, 84 writes with a
-`command_id`, one same-key write and ten `not_safe` methods.
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 88 reads, 88 writes with a
+`command_id`, one same-key write and twelve `not_safe` methods.
 
-- `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
+- `command_id` (88 writes, every write except the thirteen below): the call takes an optional `command_id`, an ID. With it, the write
   runs in one transaction with its `commands` row. A repeat with the same principal, project, command ID, method and canonical
   request answers the first answer and changes nothing. Every line of the kernel is canonical JSON (ADR 0001), the form in which the
   answer is stored, so the answer to a repeat with the same request ID is the same line, byte for byte. The same ID with another method, or with other content, is
@@ -1293,6 +1293,25 @@ an empty answer the caller would believe that nothing waits.
 after a new start of the kernel, and the locks ended with the old connection. Whoever works for long under a lock asks for it again before each
 step and hears so whether somebody else may have worked meanwhile.
 
+## Places beside the sandbox (M8.2, D71)
+
+A place is a container on this computer or a folder on another one. The owner stores it with `trust.place_add` (M8.2) in `config/places.json`, sees
+the places with `trust.place_list` (M8.2) and takes one away with `trust.place_remove` (M8.2). A model names a place and never says what it may do. `trust.place_add`
+makes the key of a remote place, or takes the text of one that the owner has made for it. The key lies in `secrets/places/<name>` for this user
+only, and an answer has only its public half. A file `places.json` that does not hold takes all places away, with `ERR_SETTINGS_INVALID`.
+
+`trust.run_place` (M8.2) takes `place`, `argv`, `folder` and `wall_ms` and takes the same steps as `trust.run_sandboxed`, in the same order. What is
+different: the permission is `container_run` or `remote_shell` with the name of the place as its target, and a person is asked about every
+single command. No rule and no review says yes to it, and for another computer no paired device does either. The question binds the whole entry of the place, so a place that has
+changed needs a new yes. While the switch of its kind is off (`backend.docker`, `backend.ssh`), a place is closed, whatever yes there is. A run in the mode `plan`, a trial, a job of the clock, a helper of another run and a background job have no way to
+a place (`ERR_DENIED`). Docker and the other computer are asked only once there is a yes, and before it is used: when one is away, the yes is not
+lost. The answer has the form of `trust.run_sandboxed`. A command for a place is stopped by `trust.kill_sandbox` like every other one, and also
+when the connection that asked for it closes.
+
+The record of a container is on the disk before it starts (`state/containers/<name>`). It goes only when Docker says that the container is
+not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
+this home.
+
 ## Jobs (M1.8)
 
 A job is a command that goes on after its turn (plan §7.6). `jobs.start` (M1.8) takes what `trust.run_sandboxed` takes and goes through the
@@ -1360,7 +1379,7 @@ parameter `redacted`: each byte of a secret is a `*`, also of one that lies over
 **What a token is for is never said by its holder.** The local API lets in a token whose name begins with `api:`. Only the owner makes one, with a call
 of its own that needs no invitation, and no invitation accepts such a name, on no connection. Before that a phone could call itself `api:…`.
 
-**The switches `gateway.*` belong to the owner**, as `trust.*` and `record.*` do: no program of the harness lets others in by itself.
+**The switches `gateway.*` belong to the owner**, as `trust.*`, `record.*` and `backend.*` (M8.2) do: no program of the harness lets others in by itself.
 
 ## The session as a tree
 
@@ -1459,7 +1478,7 @@ debug assertions. Names: `ledger.tx.before_commit`, `ledger.tx.after_commit`, `l
 `store.blob.after_write`, `store.blob.after_rename`, `store.blob.after_take`, `store.switch.after_prepare`, `store.switch.after_live`, `store.switch.after_replace`, `store.switch.after_switched`,
 `kernel.reply.before_send`, `kernel.store_intent.after_intent`, `kernel.store_intent.after_act`,
 `kernel.guarded_intent.after_intent`, `kernel.guarded_intent.after_act`, `kernel.sandbox.after_intent`, `kernel.sandbox.after_effect`,
-`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.job.after_intent`, `kernel.job.after_effect`,
+`kernel.sandbox.after_dispatch`, `kernel.sandbox.after_run`, `kernel.container.after_record`, `kernel.container.after_start`, `kernel.job.after_intent`, `kernel.job.after_effect`,
 `kernel.job.after_dispatch`, `kernel.job.after_row`, `kernel.job.after_start`, `kernel.job.after_confirm`, `kernel.job.after_run`,
 `kernel.job.after_output`, `kernel.job.after_end`, `ledger.job.before_message`, `kernel.effect.after_dispatch`, `kernel.promote.before_switch`, `kernel.promote.after_switch`,
 `kernel.roll_back.after_overwrite`, `kernel.roll_back.before_switch`, `kernel.restore.after_plan`, `kernel.restore.after_part`, `kernel.settle_drift.before_compare`, `kernel.settle_drift.before_act`, `kernel.put_away.after_question`. A list function returns all of them, and a test kills the kernel at each one. A crash around

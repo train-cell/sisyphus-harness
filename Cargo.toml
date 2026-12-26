@@ -27,6 +27,8 @@ rand = "=0.10.5"
 regex = "=1.13.2"
 rcgen = { version = "=0.14.12", default-features = false, features = ["ring"] }
 rusqlite = { version = "=0.44.0", features = ["bundled"] }
+# The signature of the key of a remote place. It is here already: rustls has it.
+ring = "=0.17.14"
 rustls = { version = "=0.23.49", default-features = false, features = ["ring", "std", "tls12"] }
 serde = { version = "=1.0.230", features = ["derive"] }
 serde_json = { version = "=1.0.157", features = ["preserve_order"] }

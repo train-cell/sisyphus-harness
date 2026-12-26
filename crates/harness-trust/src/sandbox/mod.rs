@@ -6,9 +6,11 @@
 
 pub mod bridge;
 pub mod bwrap;
+mod client;
 pub mod container;
 mod folder;
 mod git;
+pub mod holder;
 mod kept;
 mod layers;
 mod members;
@@ -27,6 +29,7 @@ pub mod warden;
 pub use folder::remove_tree;
 pub use git::git_folders;
 pub(crate) use git::read as read_file;
+pub use holder::{Asked, PreparedContainer};
 pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Live, Outcome, Prepared, Stop};
@@ -204,6 +207,17 @@ impl Sandbox {
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
         Prepared::new(plan, wall, folder, stop, warden)
+    }
+
+    /// The same for a command in a container (`holder`): it sees what `spec` opens of the project, and nothing else of this computer.
+    pub fn prepare_container(
+        &self,
+        spec: &SandboxSpec,
+        asked: &Asked<'_>,
+        stop: &Stop,
+    ) -> Result<PreparedContainer> {
+        let plan = Plan::new(spec, &self.closed)?;
+        PreparedContainer::new(plan, asked, self.warden.program(), stop)
     }
 }
 

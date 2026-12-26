@@ -20,7 +20,7 @@ use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use captured::Captured;
+pub(super) use captured::Captured;
 
 /// Looks whether the run may still begin (`warden::end_run`), sets the quotas that the system keeps for each process, then
 /// becomes the command. A process can lower them and never raise them. The number of processes may already be limited more
@@ -467,7 +467,7 @@ fn of_status(status: ExitStatus) -> End {
 }
 
 /// Waits for the command, its deadline, its limit or a stop.
-fn watch(
+pub(super) fn watch(
     child: &mut Child,
     captured: &Captured,
     wall: Duration,
@@ -525,7 +525,7 @@ fn send(child: &mut Child, looks: &mut Looks<'_>, signal: Signal) -> Result<Look
 
 const LOST: &str = "the folder of the sandbox was changed from outside, so its processes cannot be told from others";
 
-fn teardown(message: &str) -> TrustError {
+pub(super) fn teardown(message: &str) -> TrustError {
     TrustError::new(Code::SandboxTeardown, message)
 }
 

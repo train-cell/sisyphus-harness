@@ -30,7 +30,9 @@ pub use lost::{
     CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, Worker, abandon_ended, close, take_over,
 };
 pub use message::{EventMessage, RunEntry};
-pub use origins::{foreground, is_for_a_person, is_real_work, origins, origins_in, working};
+pub use origins::{
+    foreground, is_for_a_person, is_led_by_a_person, is_real_work, origins, origins_in, working,
+};
 pub use transitions::{ALL_STATES, allowed, is_terminal};
 
 pub(crate) use below::check_waits;

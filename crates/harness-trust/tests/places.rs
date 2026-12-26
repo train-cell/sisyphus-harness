@@ -3,14 +3,18 @@
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
 use harness_protocol::contracts_generated::place_generated::Place;
+use harness_trust::place::key::Key;
 use harness_trust::place::{self, Refusal};
 use harness_trust::sandbox::container::{self, Container, Mount};
 use serde_json::{Value, json};
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 fn table(name: &str) -> Value {
     let folder = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../evals/contracts/places");
-    serde_json::from_str(&std::fs::read_to_string(folder.join(name)).unwrap()).unwrap()
+    serde_json::from_str(&fs::read_to_string(folder.join(name)).unwrap()).unwrap()
 }
 
 /// The place of a case: the one below `base`, with the members that the case changes.
@@ -159,5 +163,79 @@ fn the_words_of_a_container_are_those_of_the_table() {
             Some(code) => assert_eq!(answer.unwrap_err().code(), code, "{}", case["name"]),
             None => assert_eq!(json!(answer.unwrap()), case["words"], "{}", case["name"]),
         }
+    }
+}
+
+/// The program of the system that reads such keys has the last word. It gets files of this test only, and never asks anything.
+fn public_half(folder: &Path, text: &str) -> String {
+    let file = folder.join("key");
+    fs::write(&file, text).unwrap();
+    fs::set_permissions(&file, fs::Permissions::from_mode(0o600)).unwrap();
+    let done = Command::new("/usr/bin/ssh-keygen")
+        .args(["-y", "-P", "", "-f"])
+        .arg(&file)
+        .env_clear()
+        .env("HOME", folder)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    String::from_utf8(done.stdout).unwrap().trim().to_owned()
+}
+
+fn made_by_ssh_keygen(folder: &Path, words: &[&str]) -> String {
+    let file = folder.join(format!("made-{}", words.join("")));
+    let done = Command::new("/usr/bin/ssh-keygen")
+        .args(["-q", "-C", "", "-f"])
+        .arg(&file)
+        .args(words)
+        .env_clear()
+        .env("HOME", folder)
+        .stdin(Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        done.status.success(),
+        "{}",
+        String::from_utf8_lossy(&done.stderr)
+    );
+    fs::read_to_string(file).unwrap()
+}
+
+#[test]
+fn a_new_key_is_one_that_ssh_reads() {
+    let folder = tempfile::tempdir().unwrap();
+    let (one, other) = (Key::new().unwrap(), Key::new().unwrap());
+    assert_eq!(public_half(folder.path(), one.text()), one.public());
+    assert!(one.public().starts_with("ssh-ed25519 AAAA"));
+    assert_ne!(one.public(), other.public());
+}
+
+#[test]
+fn a_key_of_the_owner_is_taken_when_a_program_can_use_it() {
+    let folder = tempfile::tempdir().unwrap();
+    let folder = folder.path();
+    for words in [["-t", "ed25519", "-N", ""], ["-t", "ecdsa", "-N", ""]] {
+        let text = made_by_ssh_keygen(folder, &words);
+        let key = Key::parse(&text.replace('\n', "\r\n")).unwrap();
+        assert_eq!(public_half(folder, key.text()), key.public());
+    }
+    let locked = made_by_ssh_keygen(folder, &["-t", "ed25519", "-N", "a phrase"]);
+    let whole = made_by_ssh_keygen(folder, &["-t", "ed25519", "-N", "", "-Z", "aes256-ctr"]);
+    let cut = format!("{}\n{}", &whole[..120], "-----END OPENSSH PRIVATE KEY-----");
+    let cases = [
+        (locked.as_str(), "passphrase"),
+        (cut.as_str(), "damaged"),
+        ("ssh-ed25519 AAAA", "OPENSSH PRIVATE KEY"),
+        (&"x".repeat(40_000), "too long"),
+    ];
+    for (text, why) in cases {
+        let refused = Key::parse(text).err().unwrap();
+        assert_eq!(refused.code(), "ERR_KEY");
+        assert!(refused.to_string().contains(why), "{refused}");
     }
 }

@@ -206,13 +206,14 @@ pub struct Request {
     /// For `fs_read` and `fs_write`: every path of the action.
     #[serde(default)]
     pub paths: Vec<String>,
-    /// For `process_exec`.
+    /// For `process_exec`. A command for a container or another computer has its place as `target`, and it is a program with its words: no
+    /// shell reads them.
     #[serde(default)]
     pub command: Option<CommandLine>,
-    /// Where the command starts, in the project.
+    /// Where the command starts, in the project or in the folder of its place.
     #[serde(default)]
     pub folder: Option<String>,
-    /// For everything else: the host, the alias of a provider, the channel, the project of a note.
+    /// For everything else: the host, the alias of a provider, the channel, the project of a note, the place of a command.
     #[serde(default)]
     pub target: Option<String>,
 }
@@ -232,9 +233,13 @@ impl Request {
             PermissionName::FsRead | PermissionName::FsWrite
         );
         let is_command = request.permission == PermissionName::ProcessExec;
+        let has_place = matches!(
+            request.permission,
+            PermissionName::ContainerRun | PermissionName::RemoteShell
+        ) && matches!(request.command, Some(CommandLine::Argv(_)));
         let fits = is_file != request.paths.is_empty()
-            && is_command == request.command.is_some()
-            && (is_command || request.folder.is_none())
+            && (is_command || has_place) == request.command.is_some()
+            && (is_command || has_place || request.folder.is_none())
             && !(request.target.is_some() && (is_file || is_command));
         if fits { Ok(request) } else { Err(unknown()) }
     }

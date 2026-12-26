@@ -299,6 +299,26 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M8.2: a command in a container or on another computer, and the places of the owner for both (D71).
+    row("trust.run_place", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("PlaceRun"))
+        .answers(Answer::Shape("SandboxEnd"))
+        .repeats(Repeat::CommandId),
+    row("trust.place_add", OWNER, Global, true, Registered)
+        .takes(Params::Shape("NewPlace"))
+        .answers(Answer::Shape("StoredPlace"))
+        .repeats(Repeat::NotSafe(
+            "the name is taken after the first time; a command would leave a digest of the key in the log",
+        )),
+    row("trust.place_list", OWNER_SYSTEM, Global, false, Registered)
+        .takes(Params::Nothing)
+        .answers(Answer::Shape("StoredPlaces")),
+    row("trust.place_remove", OWNER, Global, true, Registered)
+        .takes(Params::Shape("PlaceRef"))
+        .answers(Answer::Shape("PlaceRemoved"))
+        .repeats(Repeat::NotSafe(
+            "after the first time there is no place with this name, and the answer says so",
+        )),
     // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
     row("trust.run_part", SYSTEM, Run, false, Registered)
         .takes(Params::Shape("PartQuestion"))
@@ -1645,12 +1665,37 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "NewPlace",
+        fields: &[("place", "Place"), ("key", "?string")],
+    },
+    Shape {
         name: "NoteGraph",
         fields: &[
             ("nodes", "[GraphNode]"),
             ("edges", "[GraphEdge]"),
             ("left_out", "integer"),
             ("edges_left_out", "integer"),
+        ],
+    },
+    Shape {
+        name: "PlaceRef",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRemoved",
+        fields: &[("name", "string")],
+    },
+    Shape {
+        name: "PlaceRun",
+        fields: &[
+            ("command_id", "string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("place", "string"),
+            ("argv", "[string]"),
+            ("folder", "?string"),
+            ("wall_ms", "?integer"),
+            ("approval_id", "?string"),
         ],
     },
     Shape {
@@ -1773,6 +1818,14 @@ pub const SHAPES: &[Shape] = &[
     Shape {
         name: "StateRef",
         fields: &[("state_id", "string")],
+    },
+    Shape {
+        name: "StoredPlace",
+        fields: &[("place", "Place"), ("public_key", "string|null")],
+    },
+    Shape {
+        name: "StoredPlaces",
+        fields: &[("places", "[StoredPlace]")],
     },
     Shape {
         name: "TraceList",

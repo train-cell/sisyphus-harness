@@ -2,6 +2,7 @@
 //! model names one of them. What a place may be is decided here, before it is stored and again whenever it is used.
 
 mod command;
+pub mod key;
 mod stored;
 
 pub use command::{check_argv, check_folder};

@@ -3,7 +3,7 @@
 //!
 //! It is an example and not a test, so that no test has to write a new program. It is never installed.
 
-use harness_trust::sandbox::warden;
+use harness_trust::sandbox::{holder, warden};
 use std::fs;
 use std::io::{ErrorKind, Read, Write};
 use std::net::{SocketAddr, TcpListener, TcpStream, UdpSocket};
@@ -227,6 +227,15 @@ fn main() -> ExitCode {
             Ok(()) => ExitCode::SUCCESS,
             Err(_) => ExitCode::FAILURE,
         };
+    }
+    // And as the holder of their containers.
+    if let [word, folder] = words.as_slice()
+        && word == holder::WORD
+    {
+        let code = holder::hold(Path::new(folder)).ok().map(u8::try_from);
+        return code
+            .and_then(Result::ok)
+            .map_or(ExitCode::FAILURE, ExitCode::from);
     }
     println!("{}", run(&words));
     ExitCode::SUCCESS
