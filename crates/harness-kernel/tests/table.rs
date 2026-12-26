@@ -94,6 +94,7 @@ const ADDED: &[(&str, &str)] = &[
     ("jobs.read", "M1.8"),
     ("jobs.start", "M1.8"),
     ("jobs.stop", "M1.8"),
+    ("cron.propose", "M6.5"),
     ("guards.lock_holder", "M6.5"),
 ];
 

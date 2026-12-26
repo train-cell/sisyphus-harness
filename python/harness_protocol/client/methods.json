@@ -2097,6 +2097,107 @@
         }
       }
     },
+    "cron.propose": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "JobProposal",
+        "result": "ApprovalQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "run_id": {
+              "t": "str"
+            },
+            "lease_epoch": {
+              "t": "int"
+            },
+            "job": {
+              "t": "object",
+              "fields": {
+                "name": {
+                  "t": "str"
+                },
+                "trigger": {
+                  "t": "contract",
+                  "name": "CronTrigger"
+                },
+                "timezone": {
+                  "t": "str"
+                },
+                "blueprint_sha256": {
+                  "t": "str"
+                },
+                "delivery_channel": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                },
+                "quiet_hours": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "contract",
+                      "name": "QuietHours"
+                    }
+                  }
+                },
+                "missed_run_policy": {
+                  "t": "contract",
+                  "name": "MissedRunPolicy"
+                },
+                "permissions": {
+                  "t": "list",
+                  "of": {
+                    "t": "contract",
+                    "name": "PermissionGrant"
+                  }
+                },
+                "next_run_utc": {
+                  "t": "optional",
+                  "of": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval": {
+            "t": "contract",
+            "name": "ApprovalRecord"
+          },
+          "short_code": {
+            "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "cron.record_execution": {
       "principals": [
         "system"

@@ -1,17 +1,22 @@
 //! Handlers for the jobs of the scheduler (plan §13, Appendix B): people register, pause, resume and start them, and the scheduler
 //! writes down what it did with each moment.
 
+use super::guarded::once;
 use super::records::Listing;
-use super::{Context, given, ledger_call, write, write_with};
+use super::trust::open_run;
+use super::trust_approvals::question;
+use super::{Context, decode, given, ledger_call, write, write_with};
 use crate::errors::KernelError;
+use crate::proposed_jobs::{self, Wanted};
+use crate::trust::call;
 use harness_ledger::cron::{
     self, Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind,
 };
 use harness_ledger::error::LedgerError;
-use harness_ledger::{Space, lists};
+use harness_ledger::{Space, lists, runs};
 use harness_protocol::contracts_generated::cron_generated::CronStatus;
 use serde::{Deserialize, Serialize};
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
 
 /// The members of a new job as the contract `CronJob` names them. The server sets `enabled`, the run fields and
 /// the failure count, so a request does not carry them.
@@ -54,6 +59,37 @@ pub fn cron_register(context: &Context<'_>, params: &Value) -> Result<Value, Ker
             let record = cron::register_in(ledger, tx, &job)?;
             serde_json::to_value(record)
                 .map_err(|_| LedgerError::Internal("a job does not serialize".into()))
+        },
+    )
+}
+
+#[derive(Serialize, Deserialize)]
+struct Proposal {
+    run_id: String,
+    lease_epoch: i64,
+    job: Wanted,
+}
+
+/// `cron.propose`: a run wants a job, and the owner is asked. Nothing is registered: the yes to the question does that
+/// (`crate::proposed_jobs`). The answer is the question.
+pub fn cron_propose(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: Proposal = decode(params)?;
+    let app = context.app;
+    let run = runs::get(&app.ledger, &ask.run_id)?;
+    if run.lease_epoch != ask.lease_epoch {
+        return Err(KernelError::stale_lease());
+    }
+    open_run(&run)?;
+    once(
+        context,
+        "cron.propose",
+        params,
+        || Ok(json!({})),
+        || {
+            let asked = proposed_jobs::ask(context, &ask.run_id, &ask.job)?;
+            let approvals = app.trust.approvals()?;
+            let acting = call(|| approvals.owner_devices())?;
+            question(&asked, &acting)
         },
     )
 }

@@ -1297,6 +1297,20 @@ every act of the run to both. The scheduler names a run after its execution (`ru
 - `run.submit` refuses the run of an execution that is over: the worker of a scheduler that is gone may come late, and nobody would follow it.
 
 `permissions_applied` is therefore true in every answer about a job.
+
+**A proposed job (M6.5, plan §7.2 and H9).** `cron.propose` (system only) takes the job that a run wants and gives a question for the owner. It
+registers nothing. The question is an approval of its own kind: its first scope is `cron_proposal`, and one scope names each right of the job.
+
+- It holds the whole job and what it does under its seal, and it belongs to no run: the owner may answer when the run has long ended. It lives
+  24 hours, and never longer than until the first moment of the job. The same proposal is one question while it is open, and eight wait at most.
+- The yes comes through `trust.approval_resolve`, as every other one. The kernel looks at everything again, and writes the answer and the job in one
+  transaction: a kill leaves both or neither. The job is registered with `origin_kind` `human`, because a person has said yes to exactly it.
+- **Only a run that a person asked for proposes a job.** The origin of the run and of every run above it is looked at, so neither a job nor its
+  helper, nor a trial, makes another job.
+- **A proposed job may do nothing that the run which proposes it may not**: the same project, no wider mode, no more places, kinds of tools,
+  providers, tokens or money, and never the kind `cron`. A job that only sends a text has no rights at all.
+- What `cron.register` would refuse is refused before the owner is asked, and so is a job in which a stored secret stands.
+
 `ledger.outbox_pending` takes `after`, the last row of the page before (M6.2). A row can wait for long, for example a reply of which nobody can
 say whether it arrived. Without the next page the rows behind 200 of these would never be seen. An `after` that never was is `ERR_NOT_FOUND`: with
 an empty answer the caller would believe that nothing waits.

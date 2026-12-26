@@ -299,6 +299,7 @@ pub fn handler(name: &str) -> Option<Handler> {
         "memory.list_probation" => Some(memory::list_probation),
         "memory.index_sync" => Some(memory::index_sync),
         "cron.register" => Some(cron::cron_register),
+        "cron.propose" => Some(cron::cron_propose),
         "cron.pause" => Some(cron::cron_pause),
         "cron.resume" => Some(cron::cron_resume),
         "cron.trigger_now" => Some(cron::cron_trigger_now),

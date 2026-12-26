@@ -791,6 +791,10 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("NewJob"))
         .answers(Answer::Shape("CronJob"))
         .repeats(Repeat::CommandId),
+    row("cron.propose", SYSTEM, Run, true, Registered)
+        .takes(Params::Shape("JobProposal"))
+        .answers(Answer::Shape("ApprovalQuestion"))
+        .repeats(Repeat::CommandId),
     row("cron.trigger_now", OWNER_SYSTEM, Global, true, Registered)
         .takes(Params::Shape("JobTrigger"))
         .answers(Answer::Shape("CronJob"))
@@ -2794,6 +2798,29 @@ pub const SHAPES: &[Shape] = &[
             ("trigger", "CronTrigger"),
             ("timezone", "string"),
             ("origin_kind", "CronOriginKind"),
+            ("blueprint_sha256", "string"),
+            ("delivery_channel", "?string|null"),
+            ("quiet_hours", "?QuietHours|null"),
+            ("missed_run_policy", "string"),
+            ("permissions", "[PermissionGrant]"),
+            ("next_run_utc", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "JobProposal",
+        fields: &[
+            ("command_id", "?string"),
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("job", "ProposedJob"),
+        ],
+    },
+    Shape {
+        name: "ProposedJob",
+        fields: &[
+            ("name", "string"),
+            ("trigger", "CronTrigger"),
+            ("timezone", "string"),
             ("blueprint_sha256", "string"),
             ("delivery_channel", "?string|null"),
             ("quiet_hours", "?QuietHours|null"),

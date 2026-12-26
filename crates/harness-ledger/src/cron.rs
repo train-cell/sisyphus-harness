@@ -147,6 +147,45 @@ fn name_of(typed: &str) -> Result<String> {
     Ok(typed.trim().nfc().collect())
 }
 
+/// Whether this job could be registered now. Nothing is written: whoever asks a person about a job looks first, so that no yes is given to a job
+/// that the ledger would then refuse.
+pub fn check(ledger: &Ledger, input: &NewJob) -> Result<()> {
+    let name = name_of(&input.name)?;
+    let next = input.next_run_utc.as_deref();
+    let next_run_utc = next
+        .map(|next| utc_input("/next_run_utc", next))
+        .transpose()?;
+    let is_taken: bool = ledger.read(|connection| {
+        Ok(connection.query_row(
+            "SELECT EXISTS (SELECT 1 FROM cron_jobs WHERE name = ?1)",
+            [&name],
+            |row| row.get(0),
+        )?)
+    })?;
+    if is_taken {
+        return Err(LedgerError::CommandConflict);
+    }
+    let record = JobRecord {
+        job_id: input.job_id.clone().unwrap_or_else(|| ledger.new_id("job")),
+        name,
+        trigger: input.trigger.clone(),
+        timezone: input.timezone.clone(),
+        origin_kind: input.origin_kind,
+        blueprint_sha256: input.blueprint_sha256.clone(),
+        delivery_channel: input.delivery_channel.clone(),
+        quiet_hours: input.quiet_hours.clone(),
+        missed_run_policy: input.missed_run_policy,
+        permissions: input.permissions.clone(),
+        permissions_applied: PERMISSIONS_APPLIED,
+        enabled: true,
+        last_run_utc: None,
+        next_run_utc,
+        asked_utc: None,
+        consecutive_failures: 0,
+    };
+    fitting("CronJob", record).map(|_| ())
+}
+
 /// Registers a job. Names are unique.
 pub fn register(ledger: &Ledger, input: &NewJob) -> Result<JobRecord> {
     ledger.write(|tx| register_in(ledger, tx, input))

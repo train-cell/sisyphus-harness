@@ -35,6 +35,7 @@ pub mod peer;
 pub mod places;
 pub mod project_folder;
 pub mod proposed;
+pub mod proposed_jobs;
 pub mod provider;
 pub mod reply;
 pub mod rollout;
