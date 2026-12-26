@@ -138,6 +138,9 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       });
       whatsapp = connected.channel;
       whatsappPorts = connected.ports;
+      const channel = connected.channel;
+      // Only the lasting program looks for a sleep. It asks here, so that the jobs that it has missed wait until their channel is back.
+      io.parent?.onWake(async (sleptMs) => (await channel.wake(sleptMs)).reconnected.connected);
     }
     output.result(
       {

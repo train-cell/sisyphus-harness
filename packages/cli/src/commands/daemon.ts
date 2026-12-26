@@ -5,19 +5,17 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { isOn } from "@harness/gateways";
-import { KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
-import { nightStatus } from "../daemon/night.ts";
 import { serve } from "../daemon/serve.ts";
 import { spawnServe, startOutcome } from "../daemon/spawn.ts";
 import { readState } from "../daemon/state.ts";
-import { type DaemonWords, daemonWordsOf } from "../daemon/words.ts";
+import { statusLines } from "../daemon/status-lines.ts";
+import { daemonViewOf } from "../daemon/view.ts";
+import { daemonWordsOf } from "../daemon/words.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
-import { WHATSAPP } from "../work/flags.ts";
 
 const WAIT_MS = 20_000;
 const LOOK_AGAIN_MS = 50;
@@ -38,7 +36,7 @@ export const daemon: Command = {
   summary: "the lasting program of this home: start it, see whether it runs, stop it",
   help: `Runs in the background until you stop it, for this home only. It is off until you start it.
   daemon start     one program for the home. A second start says that one runs already
-  daemon status    whether it runs, the pid, the last look and what runs (in English or in Greek)
+  daemon status    whether it runs, the last and the next job, the channels, the night, and what waits for you
   daemon stop      asks it to end, and waits until it has
 A kill of the program, or of the kernel, ends it. Nothing starts it at login: that is up to you.`,
   async run(invocation: Invocation): Promise<ExitCode> {
@@ -50,8 +48,10 @@ export const daemonStatus: Command = {
   name: "daemon status",
   places: [],
   options: {},
-  summary: "whether the lasting program runs, when it last looked, and what runs",
-  help: "Asks the kernel whether the program holds the home, and reads what it wrote last. The same as JSON with --json.",
+  summary: "whether the lasting program runs, its last and its next job, and what waits for you",
+  help: `Asks the kernel who holds the home, and takes nothing. It says which job ran last and how it ended, which comes next and
+when, the channels, the nightly work, how many questions wait for you and where you answer them, and what a sleep of the
+computer has skipped. The same as JSON with --json. The Studio shows it under Settings, Away mode.`,
   async run(invocation: Invocation): Promise<ExitCode> {
     return statusOf(invocation);
   },
@@ -106,17 +106,13 @@ export const daemonStop: Command = {
     }
     // Held by this stop until the program has gone: the program looks at this lock, and it finds it taken.
     await waitFor(() => takeLock(system, STOP_LOCK, "daemon-stop"));
-    // The stop holds its lock on `system`, and the kernel takes locks only in order: the looks go on a connection of their own.
-    const looks = await KernelClient.connect({ appHome: kernel.appHome, as: "system" });
     try {
-      const ended = await waitFor(async () => !(await isHeld(looks, HOME_LOCK)));
-      if (!ended) {
+      if (!(await waitFor(async () => !(await isHeld(system, HOME_LOCK))))) {
         output.result({ stopped: false, running: true }, () => words.stopTimedOut);
         return EXIT.unavailable;
       }
     } finally {
       await freeLock(system, STOP_LOCK, "daemon-stop").catch(() => undefined);
-      looks.close();
     }
     output.result({ stopped: true, running: false }, () => words.stopped);
     return EXIT.success;
@@ -171,52 +167,9 @@ const logTail = (appHome: string): string => {
 };
 
 async function statusOf({ io, output, kernel }: Invocation): Promise<ExitCode> {
-  const words: DaemonWords = daemonWordsOf(languageOf(io.env));
-  const system = await kernel.system();
-  const running = await isHeld(system, HOME_LOCK);
-  const state = readState(kernel.appHome);
-  const channel = state?.channels?.whatsapp ?? null;
-  const whatsappOn = await isOn(system, WHATSAPP);
-  const night = await nightStatus(system);
-  const channelNext =
-    whatsappOn && channel?.running === true
-      ? words.whenItEnds
-      : (channel?.next_at ?? words.nothing);
-  // The next night is the time it begins; while the night of this day is still to end, it is the next look.
-  const nightNext = night.on ? (night.next ?? words.tonight) : null;
-  const value = {
-    running,
-    pid: running ? (state?.pid ?? null) : null,
-    last_look_at: state?.last_look_at ?? null,
-    last_away: state?.last_away ?? null,
-    last_error: state?.last_error ?? null,
-    scheduler: { on: false, last_end: null, next: null },
-    channels: [
-      {
-        name: "whatsapp",
-        on: whatsappOn,
-        running: channel?.running === true,
-        pid: channel?.running === true ? (channel.pid ?? null) : null,
-        last_end: channel?.last_end ?? null,
-        next: channel?.running === true ? null : (channel?.next_at ?? null),
-      },
-    ],
-    nightly: {
-      on: night.on,
-      last_end: night.last_end,
-      next: night.on ? night.next : null,
-      failed: night.failed,
-      hour: night.hour,
-    },
-  };
-  output.result(value, () =>
-    [
-      running ? words.runningLine(value.pid) : words.stoppedLine,
-      words.lastLook(value.last_look_at),
-      words.jobs,
-      words.channel(whatsappOn, channel?.running === true, channel?.last_end ?? null, channelNext),
-      words.nightly(night.on, night.last_end, nightNext, night.failed),
-    ].join("\n"),
-  );
+  const language = languageOf(io.env);
+  const [system, owner] = [await kernel.system(), await kernel.owner()];
+  const view = await daemonViewOf({ system, owner, appHome: kernel.appHome }, language);
+  output.result(view, () => statusLines(view, daemonWordsOf(language)).join("\n"));
   return EXIT.success;
 }

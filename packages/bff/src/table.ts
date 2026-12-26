@@ -255,6 +255,21 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/daemon", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "what `daemon status` says: the lasting program, the last and the next job, the channels, the nightly work and what waits for the person; the page changes nothing",
+    query: ["language"],
+    answer: "DaemonView",
+    needs: ["site"],
+    via: [
+      "guards.lock_holder",
+      "cron.list",
+      "cron.history",
+      "trust.approval_list",
+      "promotion.candidates",
+    ],
+  }),
   row("GET", "/api/v1/budget", "system", "session", {
     scope: "person",
     inPlan: false,

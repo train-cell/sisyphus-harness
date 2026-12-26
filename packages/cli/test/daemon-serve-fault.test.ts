@@ -41,7 +41,7 @@ const failing = (system: KernelClient, code: string, times: number) => {
   });
 };
 
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
+const WITHIN = { timeout: 20_000 };
 
 beforeAll(async () => {
   process.env.HARNESS_KERNEL_BIN = kernelBinary();
@@ -69,9 +69,9 @@ describe("a failed look does not end the lasting program (coordinator item 3)", 
       () => (ended = true),
       () => (ended = true),
     );
-    await sleep(400);
-    expect(ended).toBe(false);
-    expect(readState(at.home)?.last_error).toMatchObject({ code: "ERR_BUSY" });
+    await expect
+      .poll(() => readState(at.home)?.last_error, WITHIN)
+      .toMatchObject({ code: "ERR_BUSY", words: "the switches cannot be read now" });
     await at.owner.call("flags.set", {
       flag_id: WHATSAPP.flag_id,
       model_id: "*",
@@ -79,8 +79,11 @@ describe("a failed look does not end the lasting program (coordinator item 3)", 
       default_value: { kind: "switch", value: false },
       proven_benefit: false,
     });
-    await sleep(600);
-    expect(readState(at.home)?.channels?.whatsapp?.attempts ?? 0).toBeGreaterThanOrEqual(1);
+    // The next looks go on: they see the switch and start the channel.
+    await expect
+      .poll(() => readState(at.home)?.channels?.whatsapp?.attempts ?? 0, WITHIN)
+      .toBeGreaterThanOrEqual(1);
+    expect(ended).toBe(false);
     await at.owner.call("flags.set", {
       flag_id: WHATSAPP.flag_id,
       model_id: "*",

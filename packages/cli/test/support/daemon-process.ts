@@ -22,14 +22,21 @@ const ended = (child: ChildProcess): Promise<void> =>
     ? Promise.resolve()
     : new Promise((done) => child.once("exit", () => done()));
 
-export async function startDaemon(env: Readonly<Record<string, string>>): Promise<DaemonProcess> {
+export async function startDaemon(
+  env: Readonly<Record<string, string>>,
+  words: readonly string[] = [],
+): Promise<DaemonProcess> {
   const { APP_HOME = "" } = env;
   const file = join(APP_HOME, `daemon-of-the-test-${process.hrtime.bigint()}.log`);
   const log = openSync(file, "a", 0o600);
-  const child = spawn(process.execPath, [PROGRAM, "daemon", "serve", "--look-ms", "200"], {
-    env: { PATH: process.env.PATH ?? "", ...env },
-    stdio: ["ignore", log, log],
-  });
+  const child = spawn(
+    process.execPath,
+    [PROGRAM, "daemon", "serve", "--look-ms", "200", ...words],
+    {
+      env: { PATH: process.env.PATH ?? "", ...env },
+      stdio: ["ignore", log, log],
+    },
+  );
   const read = () => readFileSync(file, "utf8");
   // It writes its state only when it holds the home.
   for (const until = Date.now() + LAST_MS; readState(APP_HOME)?.pid !== child.pid; ) {
@@ -38,6 +45,7 @@ export async function startDaemon(env: Readonly<Record<string, string>>): Promis
     await new Promise((done) => setTimeout(done, 50));
   }
   const kill = async () => {
+    // A test that fails while the program is stopped leaves a program that must end all the same: SIGKILL ends a stopped one too.
     child.kill("SIGKILL");
     await ended(child);
   };
@@ -45,16 +53,18 @@ export async function startDaemon(env: Readonly<Record<string, string>>): Promis
 }
 
 /**
- * The programs that this lasting program has started. They are the workers, and they are ours. Only numbers are asked of all programs: the
- * commands of a busy computer are longer than what a call gives back.
+ * The programs that this lasting program has started and that have `words` in their command. They are ours. Only numbers are asked of all programs:
+ * the commands of a busy computer are longer than what a call gives back.
  */
-export function workersOf({ child }: DaemonProcess): number[] {
+export function programsOf({ child }: DaemonProcess, words: string): number[] {
   const list = execFileSync("ps", ["-axo", "pid=,ppid="], { encoding: "utf8" });
   return list.split("\n").flatMap((line) => {
     const [pid = 0, ppid = 0] = line.trim().split(/\s+/).map(Number);
-    return ppid === child.pid && commandOf(pid).includes("daemon worker") ? [pid] : [];
+    return ppid === child.pid && commandOf(pid).includes(words) ? [pid] : [];
   });
 }
+
+export const workersOf = (daemon: DaemonProcess): number[] => programsOf(daemon, "daemon worker");
 
 /**
  * Waits until this program has ended. Nobody else waits for a worker whose lasting program is gone, and after its last line Node.js still

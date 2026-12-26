@@ -1,5 +1,6 @@
 /** What a command has from the system around it. Tests give their own. */
 import type { Readable, Writable } from "node:stream";
+import type { Parent } from "./daemon/wake-message.ts";
 
 export interface Io {
   readonly stdin: Readable & { readonly isTTY?: boolean };
@@ -14,6 +15,8 @@ export interface Io {
    * whoever reads the keyboard passes it on.
    */
   readonly interrupt?: () => void;
+  /** The program that has started this one as its child and can ask it something: the lasting program. */
+  readonly parent?: Parent;
 }
 
 /** A person can be asked only when both ends are a terminal. Output into a file, or input from a pipe, has nobody. */

@@ -1,14 +1,13 @@
 /**
- * A look at the lasting program must never take the program's place (plan §6.1 line 253, M6.5 part H point 2). A look holds the home's
- * lease for a moment, so a second look on another connection must not read that moment as a running program. Also: a refusal of a second
- * `daemon serve` has its own exit code, and a child that crashes with code 1 is a failed start, not "already running". Real kernel, real
- * processes; the first look is paused while it holds the lease, as a slow look would be.
+ * A look at the lasting program must never take the program's place (plan §6.1 line 253, M6.5 part H point 2): it asks the kernel who holds the
+ * home, and takes nothing. Also: a refusal of a second `daemon serve` has its own exit code, and a child that crashes with code 1 is a failed
+ * start, not "already running". Real kernel, real processes.
  */
 import { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
-import { HOME_LOCK, isHeld } from "../src/daemon/lock.ts";
+import { freeLock, HOME_LOCK, holderOf, isHeld, takeLock } from "../src/daemon/lock.ts";
 import { startOutcome } from "../src/daemon/spawn.ts";
 import { EXIT } from "../src/exit.ts";
 import { programEnded, removeOwnHome } from "./support/daemon-home.ts";
@@ -18,8 +17,6 @@ let at: KernelHome;
 let env: Record<string, string>;
 const run = (words: string[], more: Record<string, string> = {}) =>
   cli(words, { env: { ...env, ...more } });
-
-const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms));
 
 beforeAll(async () => {
   at = await kernelHome();
@@ -36,46 +33,36 @@ afterAll(async () => {
 });
 
 describe("a look at the lasting program", () => {
-  it("does not read another look's moment as a running program: two looks at once both say that nothing runs", async () => {
-    const first = await KernelClient.connect({ appHome: at.home, as: "system" });
-    const second = await KernelClient.connect({ appHome: at.home, as: "system" });
-    let holding!: () => void;
-    const holds = new Promise<void>((done) => {
-      holding = done;
+  it("takes nothing: a program can take the home while others look at it all the time, and each look is right", async () => {
+    const [first, second, program] = [
+      await KernelClient.connect({ appHome: at.home, as: "system" }),
+      await KernelClient.connect({ appHome: at.home, as: "system" }),
+      await KernelClient.connect({ appHome: at.home, as: "system" }),
+    ];
+    let isLooking = true;
+    const looks = [first, second].map(async (connection) => {
+      let count = 0;
+      for (; isLooking; count += 1) await isHeld(connection, HOME_LOCK);
+      return count;
     });
-    let letGo!: () => void;
-    const gate = new Promise<void>((done) => {
-      letGo = done;
-    });
-    // The first look is paused once it holds the home's lease, as a slow look would be.
-    const paused = {
-      async call(method: string, params: unknown) {
-        const answer = await first.call(method as never, params as never);
-        const locks = (params as { locks?: { name: string }[] }).locks ?? [];
-        if (method === "guards.acquire_lock" && locks.some(({ name }) => name === HOME_LOCK)) {
-          holding();
-          await gate;
-        }
-        return answer;
-      },
-    } as unknown as KernelClient;
-
-    const firstLook = isHeld(paused, HOME_LOCK);
-    await holds;
-    const secondLook = isHeld(second, HOME_LOCK);
-    await Promise.race([secondLook, sleep(400)]);
-    letGo();
-    const answers = await Promise.all([firstLook, secondLook]);
-    expect(answers).toEqual([false, false]);
-    expect(await isHeld(second, HOME_LOCK)).toBe(false);
-    first.close();
-    second.close();
+    // The program does not wait for the home, so one look that held it for a moment would be enough to refuse it.
+    for (let time = 0; time < 50; time += 1) {
+      expect(await holderOf(program, HOME_LOCK)).toBeNull();
+      expect(await takeLock(program, HOME_LOCK, "daemon")).toBe(true);
+      expect(await holderOf(first, HOME_LOCK)).toMatchObject({
+        owner: "daemon",
+        since_utc: expect.any(String),
+      });
+      await freeLock(program, HOME_LOCK, "daemon");
+    }
+    isLooking = false;
+    for (const count of await Promise.all(looks)) expect(count).toBeGreaterThan(10);
+    for (const connection of [first, second, program]) connection.close();
   });
 
   it("still sees a real holder while another look is in the middle of its own look", async () => {
     const started = await run(["daemon", "start", "--json"]);
     expect(started.exit).toBe(EXIT.success);
-    // Two looks at once, each on its own connection: the kernel takes locks only in order, so one connection cannot take two.
     const [one, two] = [
       await KernelClient.connect({ appHome: at.home, as: "system" }),
       await KernelClient.connect({ appHome: at.home, as: "system" }),

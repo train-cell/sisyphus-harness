@@ -3,7 +3,15 @@
  * not tied to the terminal that started it: it lives until a stop or a kill, and it holds its lease in the kernel.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { closeSync, mkdirSync, openSync, renameSync, statSync } from "node:fs";
+import {
+  closeSync,
+  copyFileSync,
+  mkdirSync,
+  openSync,
+  renameSync,
+  statSync,
+  truncateSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { EXIT } from "../exit.ts";
@@ -52,6 +60,22 @@ function rotateLog(log: string): void {
 }
 
 /**
+ * The same while the program runs, for weeks. The program and its channel hold the log open, so it cannot be moved: its text is copied to
+ * `log.txt.1` and the file is emptied. Everybody writes at its end, so the next line is its first.
+ */
+export function trimLog(appHome: string): void {
+  const log = join(appHome, "daemon", "log.txt");
+  try {
+    if (statSync(log).size <= LOG_LIMIT_BYTES) return;
+    copyFileSync(log, `${log}.1`);
+    truncateSync(log, 0);
+  } catch (error) {
+    // intentionally ignored: a program that a person runs in the terminal has no log before its first channel.
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
+  }
+}
+
+/**
  * What the exit of a started program says. Only the refusal of a second program (EXIT.denied) means that one runs already; any other exit
  * is a failed start, a crash included. Null while the program still runs.
  */
@@ -68,7 +92,8 @@ export function spawnGateway(appHome: string, project: string): ChildProcess {
     process.execPath,
     [PROGRAM, "gateway", "--project", project, "--stop-when-stdin-closes"],
     {
-      stdio: ["pipe", output, output],
+      // The last one is for the questions of this program (`wake-message.ts`).
+      stdio: ["pipe", output, output, "ipc"],
       env: keptEnvironment(process.env),
       cwd: appHome,
     },

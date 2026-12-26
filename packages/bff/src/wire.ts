@@ -425,6 +425,8 @@ export interface ModelsView {
 }
 
 export type {
+  SiteDaemon,
+  SiteDaemonJob,
   SiteDoctor,
   SiteFinding,
   SiteHook,

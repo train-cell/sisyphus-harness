@@ -5,6 +5,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ChannelState } from "./channels.ts";
+import type { Woken } from "./waking.ts";
 
 export interface DaemonState {
   /** The last look that failed, and why. A failed look does not end the program: the next look goes on. */
@@ -24,6 +25,10 @@ export interface DaemonState {
     readonly ms: number;
     readonly at: string;
   } | null;
+  /** The last recovery after a sleep. One that is not done is finished by the next program. */
+  readonly woken?: Woken | null;
+  /** Since when away mode was on at the last look, or null. So a program that starts again knows that the battery has ended it meanwhile. */
+  readonly away_since?: string | null;
 }
 
 const fileOf = (appHome: string): string => join(appHome, "daemon", "state.json");

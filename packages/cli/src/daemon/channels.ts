@@ -4,6 +4,8 @@
  * lasted the most pause or more starts the pauses again, so one bad hour does not keep the program waiting for good.
  */
 import type { ChildProcess } from "node:child_process";
+import { askToWake } from "./wake-message.ts";
+import type { ChannelBack } from "./waking.ts";
 
 export interface PauseRule {
   readonly firstMs: number;
@@ -78,6 +80,22 @@ export class ChannelKeeper {
     };
     child.once("error", ends);
     child.once("exit", ends);
+  }
+
+  /**
+   * After a sleep: the program reaches its channel again and looks up what is uncertain, and it says when that is done. After `withinMs` nobody
+   * waits for it any more, and it goes on by itself. A program that was waiting for its next start begins now: what went wrong before the sleep
+   * says nothing about the computer that is awake.
+   */
+  async wake(sleptMs: number, withinMs: number): Promise<ChannelBack> {
+    if (!(await this.#options.isOn())) return "off";
+    if (this.#child === null) {
+      this.#nextAt = 0;
+      await this.look();
+    }
+    const child = this.#child;
+    if (child === null) return "not_reached";
+    return (await askToWake(child, sleptMs, withinMs)) ? "reached" : "not_reached";
   }
 
   #exited(): void {

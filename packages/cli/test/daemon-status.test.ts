@@ -1,7 +1,7 @@
 /**
  * `daemon status` says for each part of the lasting program whether it is on, when it last ended and what comes next (plan §13, point 5):
- * the jobs (the scheduler, which the program does not start yet), the WhatsApp channel, and the nightly work (no switch yet). It says so in
- * English and in Greek, and as JSON. Real kernel, real program: the channel is the real `gateway` program in mock mode, which ends at once.
+ * the jobs, the WhatsApp channel, and the nightly work. It says so in English and in Greek, and as JSON. Real kernel, real program: the channel
+ * is the real `gateway` program in mock mode, which ends at once. Jobs that ran and questions that wait stand in `daemon-view.test.ts`.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
@@ -18,7 +18,7 @@ const both = (said: { out: string; err: string }) => `${said.out}${said.err}`;
 
 type Status = {
   running: boolean;
-  scheduler: { on: boolean; last_end: string | null; next: string | null };
+  scheduler: { on: boolean; jobs: number; last: object | null; next: object | null };
   channels: {
     name: string;
     on: boolean;
@@ -61,7 +61,7 @@ afterAll(async () => {
 describe("the status of each part of the lasting program", () => {
   it("says that the jobs, the WhatsApp channel and the nightly work are off when nothing is switched on", async () => {
     const status = await statusOf();
-    expect(status.scheduler).toMatchObject({ on: false, last_end: null, next: null });
+    expect(status.scheduler).toMatchObject({ on: false, jobs: 0, last: null, next: null });
     expect(status.channels).toEqual([
       expect.objectContaining({ name: "whatsapp", on: false, running: false, pid: null }),
     ]);
@@ -70,11 +70,11 @@ describe("the status of each part of the lasting program", () => {
 
   it("says each part in the words of the person, in English and in Greek", async () => {
     const english = both(await run(["daemon", "status"]));
-    expect(english).toContain("jobs: off");
+    expect(english).toContain("jobs: none");
     expect(english).toContain("WhatsApp: off");
     expect(english).toContain("nightly work: off");
     const inGreek = both(await run(["daemon", "status"], { env: greek }));
-    expect(inGreek).toContain("δουλειές: κλειστές");
+    expect(inGreek).toContain("δουλειές: καμία");
     expect(inGreek).toContain("WhatsApp: κλειστό");
     expect(inGreek).toContain("νυχτερινή δουλειά: κλειστή");
   });

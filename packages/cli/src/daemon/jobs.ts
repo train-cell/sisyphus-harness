@@ -8,6 +8,7 @@ import {
   ProcessWorker,
   reasonsToWait,
   Scheduler,
+  type SchedulerOptions,
   SystemClock,
   Worktrees,
 } from "@harness/cron";
@@ -15,6 +16,8 @@ import { lastWords } from "../work/last-words.ts";
 import { PROGRAM } from "./spawn.ts";
 
 export interface Jobs {
+  /** One look at the jobs that begins now, for a program that has just woken up. */
+  look(): Promise<void>;
   /** Begins nothing more. A worker goes on by itself, and the next lasting program writes its end down. */
   stop(): Promise<void>;
 }
@@ -49,10 +52,12 @@ export function startJobs(
   appHome: string,
   env: NodeJS.ProcessEnv,
   say: (line: string) => void,
+  gates: Pick<SchedulerOptions, "before" | "isToldElsewhere"> = {},
 ): Jobs {
   const link = KernelLink.at(appHome);
   const { HARNESS_KERNEL_BIN: kernel } = env;
   const scheduler = new Scheduler({
+    ...gates,
     call: link.call,
     clock: new SystemClock(),
     worker: new ProcessWorker({
@@ -73,6 +78,9 @@ export function startJobs(
   });
   scheduler.start();
   return {
+    async look() {
+      await scheduler.lookNow();
+    },
     async stop() {
       await scheduler.stop();
       await link.close();
