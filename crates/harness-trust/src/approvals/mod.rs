@@ -123,7 +123,8 @@ impl Approvals {
         self.key.mark(device)
     }
 
-    /// The mark of the owner's yes to a change of the harness. Only for a yes that came over a connection of the owner.
+    /// The mark of the owner's yes to a change of the harness. Only for a yes that came over a connection of the owner, or that a device of
+    /// theirs gives to a question that names it (D67).
     pub fn mark_change(&self, yes: &Value) -> Result<String> {
         self.key.mark_change(yes)
     }

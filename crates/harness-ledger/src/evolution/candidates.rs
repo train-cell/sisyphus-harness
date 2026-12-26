@@ -311,7 +311,7 @@ pub(super) fn end_in(
     Ok(before)
 }
 
-/// Which question had the yes to this change as its answer.
+/// Which question had the answer to this change, a yes or a no.
 pub fn keep_approval_in(tx: &Transaction<'_>, candidate_id: &str, approval_id: &str) -> Result<()> {
     tx.execute(
         "UPDATE evolution_candidates SET approval_id = ?2 WHERE candidate_id = ?1",

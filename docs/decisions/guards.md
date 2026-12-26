@@ -82,8 +82,10 @@ share a lock. The end of the connection ends all of them.
   word of the gate and the critic. A yes is used in the moment in which it is given, in one transaction with the change, so there is never an
   answer without what it does. What has moved since the question ends it: `ERR_APPROVAL_DRIFT`, `ERR_STALE_BASE`, or
   `ERR_INVALID_TRANSITION` when somebody has decided it elsewhere. A switch that is off refuses the yes and leaves the question open; a no always
-  works. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, and `promotion.roll_back`, for every
-  change but one of the core. It never lets edited files go.
+  works, also on a full disk. Whether it is a change of the core says the word of the gate, which has the mark of the kernel, and not only the
+  ring in a row. A device with the mark may also call `promotion.reject`, for a change that waits for the owner, and `promotion.roll_back`, for
+  every change but one of the core. It never lets edited files go. The mark is looked at in the moment in which the call acts, under the lock
+  that takes a mark back, so a call that has waited does nothing any more.
 - An answer of a device is looked at again when it is used: a device that has lost its mark, or was removed, has given nothing.
 - The system asks (`trust.approval_create`) and cannot answer. An answer (`trust.approval_resolve`) comes over a connection of the owner or
   of that device, and the principal of the connection counts, not a member of the request.
