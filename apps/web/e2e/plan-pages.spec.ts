@@ -60,13 +60,14 @@ const ADDRESSES: Readonly<Record<string, Readonly<Record<string, Seen>>>> = {
   logs: { "/settings/logs": ["Logs", "No trace yet."] },
   // The costs of this month by kind of task, read from the terminal's account (plan §15, `history-analytics.spec.ts`).
   analytics: { "/history/analytics": ["Analytics", "Nothing leaves this computer"] },
+  // The evolution lab is the page of a change, before and after it (plan §11.4): the list to choose one from is at its address.
+  "evolution lab": { "/learn/change": ["Before and after", "There is no change to look at"] },
   // The traces of the runs are behind the list of the runs: each one is the waterfall of a run (`waterfall.spec.ts` opens it).
   traces: { "/history": ["History", "The runs of this computer, the newest first."] },
 };
 
 /** The names that a later chunk builds, with the address the page will have and the chunk that builds it. */
 const LATER: Readonly<Record<string, { readonly address: string; readonly chunk: string }>> = {
-  "evolution lab": { address: "/learn/evolution", chunk: "M7.4" },
   "growth and missing capabilities": { address: "/grow", chunk: "M5.2" },
 };
 
