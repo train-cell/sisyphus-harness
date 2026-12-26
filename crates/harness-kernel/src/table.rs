@@ -1958,7 +1958,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "CodeFound",
-        fields: &[("found", "[CodeSymbol]")],
+        fields: &[("found", "[CodeSymbol]"), ("reads", "[string]")],
     },
     Shape {
         name: "CodeGap",

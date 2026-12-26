@@ -30,8 +30,9 @@ const LONGEST_WAIT_MS: u64 = 30_000;
 const LONGEST_TEXT: usize = 2_000;
 
 /// The refusals of the code program, with their family in decision 0002.
-const REFUSALS: [(&str, i32); 11] = [
+const REFUSALS: [(&str, i32); 12] = [
     ("ERR_CODE_INDEX", -32005),
+    ("ERR_CODE_LANGUAGE", -32003),
     ("ERR_CODE_QUESTION", -32602),
     ("ERR_CODE_UNKNOWN", -32003),
     ("ERR_EDIT_ENCODING", -32602),

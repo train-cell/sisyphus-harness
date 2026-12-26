@@ -25,6 +25,10 @@ MODEL_LIMIT: Final = "model_limit"
 CAPABILITY_GAP: Final = "capability_gap"
 UNKNOWN: Final = "unknown"
 
+# The index of the code reads no file of this language.
+UNREAD: Final = "ERR_CODE_LANGUAGE"
+_LANGUAGE: Final = "language:"
+
 # What a failed step says. The order of the causes is the order in which they are looked for: first
 # what no change of the harness should cure, then what lies nearest to the step.
 OF_A_STEP: Final[dict[str, frozenset[str]]] = {
@@ -51,7 +55,9 @@ OF_A_STEP: Final[dict[str, frozenset[str]]] = {
         }
     ),
     WRONG_PROJECT: frozenset({"ERR_PATH_OUTSIDE"}),
-    CAPABILITY_GAP: frozenset({"ERR_TOOL_UNKNOWN", "ERR_CODE_SERVER_NONE", "ERR_FILE_BINARY"}),
+    CAPABILITY_GAP: frozenset(
+        {"ERR_TOOL_UNKNOWN", "ERR_CODE_SERVER_NONE", "ERR_FILE_BINARY", UNREAD}
+    ),
     WRONG_TOOL: frozenset(
         {
             *("ERR_TOOL_ARGUMENTS", "ERR_TOOL_INVALID", "ERR_TOOL_NOT_LOADED", "ERR_SCRIPT"),
@@ -173,6 +179,9 @@ def gap_in(step: Step, run: Run) -> str | None:
     """The signature of the ability that was missing, or None when this step shows no gap."""
     if step.code not in OF_A_STEP[CAPABILITY_GAP] or step.tool == "other":
         return None
+    if step.code == UNREAD:
+        # No name and no ending of a file is kept of a run, but the kind of its project is.
+        return f"{_LANGUAGE}{run.project_type or 'none'}"
     if step.code != "ERR_TOOL_UNKNOWN":
         return f"{step.tool}:{step.code}"
     there = {*AT_HAND, *(other.tool for other in run.steps if other.code is None)}
@@ -180,6 +189,12 @@ def gap_in(step: Step, run: Run) -> str | None:
     if _meaning(step.tool) in {_meaning(name) for name in there}:
         return None
     return f"tool:{step.tool}"
+
+
+def unread_in(gap: str | None) -> str | None:
+    """The kind of project whose language nobody reads. None for every other gap."""
+    is_one = gap is not None and gap.startswith(_LANGUAGE)
+    return gap.removeprefix(_LANGUAGE) if gap is not None and is_one else None
 
 
 def _meaning(name: str) -> tuple[str, ...]:

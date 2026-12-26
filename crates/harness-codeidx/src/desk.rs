@@ -90,6 +90,14 @@ impl From<EditError> for Refusal {
 
 type Answer = Result<Value, Refusal>;
 
+/// The endings of all files that are read.
+fn endings() -> Vec<&'static str> {
+    languages()
+        .flat_map(|(_, endings, _)| endings)
+        .copied()
+        .collect()
+}
+
 /// Answers about one project.
 pub struct Desk {
     root: PathBuf,
@@ -198,7 +206,8 @@ impl Desk {
             Question::Search { text, limit } => {
                 self.refresh()?;
                 let found = Graph::of(&self.index).search(&text, limit.min(MOST_FOUND));
-                Ok(json!({"found": found.iter().map(hit).collect::<Vec<_>>()}))
+                let found: Vec<Value> = found.iter().map(hit).collect();
+                Ok(json!({"found": found, "reads": endings()}))
             }
         }
     }
@@ -231,12 +240,9 @@ impl Desk {
                 && look(&self.root, path).is_some()
         });
         let unread = unread.map(|path| {
-            let endings = languages().flat_map(|(_, endings, _)| endings);
-            let endings: Vec<&str> = endings.copied().collect();
-            format!(
-                "{path} is in no language that the index reads. It reads {}",
-                endings.join(", ")
-            )
+            let reads = endings().join(", ");
+            let text = format!("{path} is in no language that the index reads. It reads {reads}");
+            Refusal::new("ERR_CODE_LANGUAGE", text)
         });
         let files = paths.into_iter().map(Asked::File);
         let asked: Vec<Asked> = files
@@ -247,8 +253,7 @@ impl Desk {
             .as_before(before, |index| Graph::of(index).impact(&asked, hops));
         let Some(impact) = found else {
             let text = "the index has nothing of this name. Search for a part of it";
-            let text = unread.unwrap_or_else(|| text.to_owned());
-            return Err(Refusal::new("ERR_CODE_UNKNOWN", text));
+            return Err(unread.unwrap_or_else(|| Refusal::new("ERR_CODE_UNKNOWN", text)));
         };
         let Impact {
             asked,

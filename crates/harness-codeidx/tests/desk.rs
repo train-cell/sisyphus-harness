@@ -171,6 +171,9 @@ fn each_question_sees_the_project_as_it_is_now() {
         found["found"][0],
         json!({"path": "src/a.py", "symbol": "twice", "kind": "function", "line": 5})
     );
+    // Whoever finds nothing has to know which files were looked at.
+    let endings = found["reads"].as_array().unwrap();
+    assert!(endings.contains(&json!("py")) && endings.contains(&json!("tsx")));
 }
 
 #[test]
@@ -259,7 +262,9 @@ fn a_file_in_a_language_that_nobody_reads_is_named_as_such() {
     let mut said = |path: &str| {
         let question = json!({"op": "impact", "paths": [path], "hops": 1});
         let answer = desk.answer(question.to_string().as_bytes());
-        assert_eq!(answer["error"]["code"], "ERR_CODE_UNKNOWN");
+        let is_unread = path == "main.zig";
+        let code = ["ERR_CODE_UNKNOWN", "ERR_CODE_LANGUAGE"][usize::from(is_unread)];
+        assert_eq!(answer["error"]["code"], code);
         answer["error"]["message"].as_str().unwrap().to_owned()
     };
     let text = said("main.zig");

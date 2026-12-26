@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import dataclasses
+from dataclasses import replace
 
 import pytest
 from harness_evolve.economics import Amount, Dollars, Minutes, Tokens
@@ -22,6 +23,7 @@ from harness_evolve.propose.rank import (
     weigh,
     with_upkeep,
 )
+from harness_evolve.propose.words import weakness
 
 
 def an_occasion(
@@ -90,6 +92,16 @@ def test_correctness_goes_without_payback_and_a_limit_of_the_model_does_not() ->
     assert "does not have to pay" in wrong.why()
     assert "δεν χρειάζεται" in wrong.why("el")
     assert lane_of(a_case(MODEL_LIMIT)) == SAVING
+
+
+def test_a_language_that_nobody_reads_is_a_matter_of_correctness() -> None:
+    gap = replace(a_case(cause="capability_gap"), kind="gap", next_step="grow", language=None)
+    assert weigh(replace(gap, at="tool:send_fax"), TRIAL).lane == SAVING
+    unread = replace(gap, at="language:go")
+    assert weigh(unread, TRIAL).goes
+    english, greek = weakness(unread), weakness(replace(unread, language="el"))
+    assert "the code index reads no file of the language of these projects (go)" in english
+    assert "το ευρετήριο κώδικα δεν διαβάζει τη γλώσσα αυτών των έργων (go)" in greek
 
 
 def test_money_decides_when_some_is_spent_and_tokens_when_the_price_is_unknown() -> None:
