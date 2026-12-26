@@ -140,6 +140,36 @@ fn no_command_makes_the_judge_slow() {
     }
 }
 
+/// The words of a script can be patterns, and each is compared with every protected name. A script is read up to 32 KiB.
+#[test]
+fn no_pattern_makes_the_judge_slow() {
+    let place = place();
+    let script = place.engine.guard().root().join("x.sh");
+    let words = [
+        format!("'{}' ", "{a,b}".repeat(8)),
+        format!("'{}' ", "{a}".repeat(1000)),
+        format!("'{}' ", "{".repeat(1000)),
+        format!("'{}/' ", "*a".repeat(120)),
+        format!("'{}' ", "*a".repeat(5000)),
+        format!("'{}' ", "[a-z]*".repeat(5000)),
+        "'*/".repeat(2),
+        format!("'{}' ", "a*/".repeat(5000)),
+        format!("'{}' ", "**/".repeat(5000)),
+        format!("'{}' ", "**/x*/".repeat(2500)),
+        format!("'{}' ", "**/*/".repeat(3000)),
+        format!("'{}' ", "[".repeat(5000)),
+        format!("'{}' ", "[[:".repeat(5000)),
+        format!("'{}' ", "(".repeat(5000)),
+        "'*.json' ".to_owned(),
+        "'s*.json' ".to_owned(),
+    ];
+    for word in words {
+        let count = (31_000 / word.len()).max(1);
+        std::fs::write(&script, format!("npx eslint {}\n", word.repeat(count))).unwrap();
+        drop(judge_quickly(&place, "sh x.sh"));
+    }
+}
+
 /// So many folders are possible that each name stands for sixteen places. The limit is what stops this one.
 #[test]
 fn names_in_many_folders_are_stopped_by_the_limit() {
