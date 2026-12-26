@@ -43,7 +43,11 @@ export default defineConfig({
   plugins: [tailwindcss(), title(), frame()],
   // Nothing of the environment gets into the page.
   envPrefix: "PAGE_",
-  define: { __NAME__: JSON.stringify(BRAND.name) },
+  define: {
+    __NAME__: JSON.stringify(BRAND.name),
+    // The command of the terminal, for the pages that name it. The page never imports the protocol package at run time.
+    __COMMAND__: JSON.stringify(BRAND.command),
+  },
   build: {
     target,
     // The server sends only files of its own, so nothing may stand inside another file as `data:`.
