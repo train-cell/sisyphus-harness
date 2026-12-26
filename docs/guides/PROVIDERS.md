@@ -9,6 +9,7 @@ this computer is ever exchanged for one on the internet without your word.
 sisyphus models find                          # asks the usual ports
 sisyphus models check ollama/NAME             # does this server do all that a run needs?
 sisyphus models use ollama/NAME
+sisyphus run --mode ask "What is in this folder?"
 ```
 
 `models check` sends about ten small requests to the model and says for each of them ✓, · or ✗:
@@ -38,6 +39,7 @@ names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-t
 sisyphus models add openai MODEL --price 2.50,0.25,15
 sisyphus key set openai-key
 sisyphus models use openai/MODEL
+sisyphus run --mode ask --max-cost 0.50 "What is in this folder?"
 ```
 
 1. **The price is needed.** It is what a million tokens cost in dollars: read, read from the cache, and written. No price stands in the
@@ -72,13 +74,13 @@ All but Anthropic speak the form of OpenAI, and each of them in its own way. Wha
 
 | Server | What is special |
 |---|---|
-| OpenAI | It alone reads `max_completion_tokens` for the longest answer, and it is told not to keep the conversation (`store: false`). |
-| Gemini | It signs each call and refuses the next step without the signature. The signature is kept with the call, also when another process goes on with the run. It refuses fields that it does not know. |
+| OpenAI | It alone gets the longest answer as `max_completion_tokens`, because its models that think do not take the older `max_tokens`. It is told not to keep the conversation (`store: false`). |
+| Gemini | It signs each call and refuses the next step without the signature. The signature is kept with the call, also when another process goes on with the run. It gets neither `store` nor `prompt_cache_key`, which its page does not name. |
 | OpenRouter | It passes requests on to others. Marks for the cache go only to models of Anthropic, and an error in the middle of an answer counts as an error. |
 | Ollama | It gives several calls at once, each of them whole. |
-| llama.cpp | It answers under every name, so `models check` shows a · there. |
+| llama.cpp | Started with one model it answers under every name, so `models check` shows a · there. |
 | vLLM | It adds fields of its own. They are ignored. |
-| LM Studio | It names only `max_tokens`. So every server but OpenAI gets that name. |
+| LM Studio | Its page names only `max_tokens`, and the others read that too. So every server but OpenAI gets that name. |
 
 ## A new provider
 
@@ -94,6 +96,8 @@ in another way:
 ## What is tested, and what you have to try
 
 The seven kinds of servers in the table above are played: they answer as their own pages and sources say (read on 2026-12-26), and the
-client that asks them is the real one. **No request of these tests went to a real provider**, because that costs money, and none to a model
-server that was running on the computer of the build. A real server can differ from its page. For one on this computer `models check` shows it. For one on the
-internet your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.
+client that asks them is the real one. No page that was read says three things about Gemini, which are played all the same: where the
+signature stands in the form of OpenAI, that a field which it does not know is refused, and that thinking counts only into the whole.
+**No request of these tests went to a real provider**, because that costs money, and none to a model server that was running on the
+computer of the build. A real server can differ from its page. For one on this computer `models check` shows it. For one on the internet
+your first small task shows it: `sisyphus run "…" --model openai/MODEL --max-cost 0.50`.
