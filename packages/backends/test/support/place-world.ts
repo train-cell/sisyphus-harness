@@ -1,5 +1,5 @@
 /** A run over the real kernel with a place of the owner, and a person who answers each question. */
-import { existsSync, readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { createServer } from "node:net";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -102,6 +102,8 @@ export interface Daemon {
   readonly place: Container;
   say(word: "away" | "hangs"): void;
   hasNoImage(): void;
+  /** The place with a program that is there for every question, and gone when the container is to start. */
+  leaves(): Container;
   /** The words of each call, in order. */
   calls(): string[][];
 }
@@ -120,22 +122,29 @@ export async function newDaemon(change: Partial<Container> = {}): Promise<Daemon
   onClose(async () => void server.close());
   const images = join(folder, "images");
   writeFileSync(images, IMAGE);
+  const place: Container = {
+    kind: "container",
+    name: "tests",
+    image: IMAGE,
+    access: "read",
+    memory_mb: 256,
+    cpus: 1,
+    pids: 64,
+    minutes: 5,
+    program: PROGRAM,
+    socket,
+    ...change,
+  };
   return {
-    place: {
-      kind: "container",
-      name: "tests",
-      image: IMAGE,
-      access: "read",
-      memory_mb: 256,
-      cpus: 1,
-      pids: 64,
-      minutes: 5,
-      program: PROGRAM,
-      socket,
-      ...change,
-    },
+    place,
     say: (word) => writeFileSync(join(folder, word), ""),
     hasNoImage: () => writeFileSync(images, ""),
+    leaves: () => {
+      const program = join(folder, "docker");
+      symlinkSync(PROGRAM, program);
+      writeFileSync(join(folder, "leaves"), "");
+      return { ...place, program };
+    },
     calls: () => {
       const file = join(folder, "calls");
       if (!existsSync(file)) return [];

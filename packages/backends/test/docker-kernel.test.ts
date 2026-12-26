@@ -82,6 +82,16 @@ describe("the tool for containers", () => {
     expect(daemon.calls().map(([word]) => word)).not.toContain("run");
   });
 
+  it("says that nothing has begun when Docker is taken away after the yes", async () => {
+    const daemon = await newDaemon({ access: "write" });
+    const at = await dockerWorld({ ...daemon, place: daemon.leaves() });
+    const done = await callHidden(at, NAME, { place: "tests", command: sh("touch began") });
+    expect(done).toMatchObject({ ok: false, code: "ERR_SANDBOX_UNAVAILABLE" });
+    expect(done.text).toContain("The command has not begun in a container");
+    expect(at.asked).toHaveLength(1);
+    expect(existsSync(join(at.root, "began"))).toBe(false);
+  });
+
   it("gives the code of the program and its words as data", async () => {
     const daemon = await newDaemon();
     const at = await dockerWorld(daemon);

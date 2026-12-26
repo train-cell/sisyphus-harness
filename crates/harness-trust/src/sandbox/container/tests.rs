@@ -323,3 +323,25 @@ fn too_many_places_beside_a_closed_one_stop_the_command() {
         "{refused:?}"
     );
 }
+
+/// The command for Docker has to stay short enough for a system.
+#[test]
+fn too_many_closed_places_stop_the_command() {
+    let case = case();
+    let names = |from: usize, to: usize| {
+        for number in from..to {
+            let folder = case.project.join(format!("src/deep/{number}"));
+            fs::create_dir_all(&folder).unwrap();
+            fs::write(folder.join(".env"), "x").unwrap();
+        }
+    };
+    // Three are there already.
+    names(0, MOST_MOUNTS - 3);
+    assert_eq!(case.mounts().unwrap().len(), 1 + MOST_MOUNTS);
+    names(MOST_MOUNTS, MOST_MOUNTS + 1);
+    let error = case.mounts().unwrap_err();
+    assert!(
+        error.message().contains("too many closed places"),
+        "{error}"
+    );
+}

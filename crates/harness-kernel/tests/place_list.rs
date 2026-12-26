@@ -9,6 +9,7 @@ use common::mode_of;
 use harness_trust::place::key::Key;
 use serde_json::{Value, json};
 use std::fs;
+use std::os::unix::fs::PermissionsExt;
 use std::path::PathBuf;
 
 fn container(name: &str) -> Value {
@@ -140,6 +141,39 @@ fn a_place_that_does_not_hold_changes_nothing() {
         assert_eq!(names(&world), ["tests"]);
     }
     assert!(!file(&world, "secrets/places").exists());
+}
+
+/// The entry goes into every question and into the record, so a secret in it would be read by many.
+#[test]
+fn an_entry_with_a_stored_secret_is_refused() {
+    let world = World::new();
+    let mut owner = world.session("owner.token");
+    let value = format!("sk-example-{}", "q8".repeat(12));
+    let secret = json!({"name": "a.key", "value": value});
+    call(&mut owner, "trust.secret_set", secret);
+    let mut entry = remote("builder");
+    entry["folder"] = json!(format!("/srv/{value}"));
+    code(&mut owner, "trust.place_add", json!({"place": entry}));
+    assert_eq!(names(&world), Vec::<String>::new());
+    assert!(!file(&world, "secrets/places/builder").exists());
+}
+
+/// The disk is full, or the folder cannot be written. A key that belongs to no place would lie there for good.
+#[test]
+fn a_place_that_cannot_be_written_leaves_no_key() {
+    let world = World::new();
+    let mut owner = world.session("owner.token");
+    let new = json!({"place": remote("builder")});
+    let config = file(&world, "config");
+    fs::create_dir_all(&config).unwrap();
+    let mode = |mode| fs::set_permissions(&config, fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o500);
+    let refused = code(&mut owner, "trust.place_add", new.clone());
+    mode(0o700);
+    assert_eq!(refused, "ERR_INTERNAL");
+    assert!(!file(&world, "secrets/places/builder").exists());
+    assert_eq!(names(&world), Vec::<String>::new());
+    call(&mut owner, "trust.place_add", new);
 }
 
 /// The owner can bring a key. The answer has its public half, and no file but the one for `ssh` has the rest.

@@ -9,6 +9,7 @@
 #   hangs        no call has an answer as long as this file is there
 #   late         a container comes only when this file is gone, also when `docker run` was killed meanwhile
 #   stubborn     `rm` says that it works, and does nothing
+#   leaves       the link by which the test calls this program goes after the question for the image
 # A container is a program of this computer that starts in the project. What this cannot show is what the kernel of a real container holds.
 
 daemon=${DOCKER_HOST#unix://}
@@ -59,6 +60,7 @@ image)
   for image; do :; done
   has_image "$image" || { echo "Error response from daemon: No such image: $image" >&2; exit 1; }
   echo sha256:0
+  if [ -e "$daemon/leaves" ] && [ -L "$0" ]; then rm "$0"; fi
   ;;
 ps)
   while [ $# -gt 0 ]; do
