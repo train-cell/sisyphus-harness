@@ -205,6 +205,24 @@ describe("a yes to a rollback", () => {
     expect(await phone.status(TWO)).toBe("awaiting_approval");
   });
 
+  it("words of which nobody knows yet whether they came stand behind the question too", async () => {
+    const { phone } = await inUse();
+    await phone.asks(`rollback ${ONE}`);
+    // The answer of the core comes to the chat, and it can end with a question of its own. The channel does not say that it has it.
+    phone.channel.cannotTell(true);
+    phone.channel.script(["answer-lost"]);
+    await phone.asks("What is new?");
+    const yes = phone.message("yes");
+    phone.channel.push(yes);
+    const wish = { target: "gateway/whatsapp", limit: 50 };
+    const rows = () => phone.shop.at.system.call("ledger.outbox_pending", wish);
+    await expect.poll(async () => (await rows()).length, { timeout: 60_000 }).toBe(2);
+    expect(await phone.status(ONE)).toBe("promoted");
+    phone.channel.cannotTell(false);
+    await expect.poll(() => phone.repliesTo(yes), { timeout: 60_000 }).toHaveLength(1);
+    expect(phone.repliesTo(yes)[0]).toContain(say("undo_again", "en"));
+  });
+
   it("a yes behind a rollback that found nothing is no yes to the question before", async () => {
     const { phone } = await inUse();
     await phone.asks(`rollback ${ONE}`);
@@ -233,7 +251,7 @@ describe("a yes to a rollback", () => {
     if (again === undefined || typeof again === "string") throw new Error(again);
     expect(again.text).toContain(say("undo_again", "en"));
     phone.clock.advance(1_000);
-    decisions.arrived(`${again.key}/1`, yes.chat_id);
+    decisions.arrived(`${again.key}/1`);
     expect(await handled()).toEqual(again);
     expect(await phone.status(ONE)).toBe("promoted");
     const next = phone.read(phone.message("yes"));

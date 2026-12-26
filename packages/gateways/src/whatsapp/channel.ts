@@ -216,20 +216,20 @@ class CommandTransport implements ChannelTransport {
   readonly #take: (spelled: unknown) => Promise<boolean>;
   #core: (message: InboundMessage) => unknown = () => undefined;
   readonly #sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>;
-  readonly #arrived: (part: string, chatId?: string) => void;
+  readonly #decisions: Pick<Decisions, "leaves" | "arrived">;
 
   constructor(
     inner: ChannelTransport,
     spell: (raw: unknown) => unknown,
     take: (spelled: unknown) => Promise<boolean>,
     sendPart: (message: OutboundMessage, index: number) => Promise<DeliveryResult>,
-    arrived: (part: string, chatId?: string) => void,
+    decisions: Pick<Decisions, "leaves" | "arrived">,
   ) {
     this.#inner = inner;
     this.#spell = spell;
     this.#take = take;
     this.#sendPart = sendPart;
-    this.#arrived = arrived;
+    this.#decisions = decisions;
   }
 
   get traits(): ChannelTraits {
@@ -243,8 +243,10 @@ class CommandTransport implements ChannelTransport {
   }
   /** What the channel says about a part is written down before the outbox hears it: after a stop between the two the part is asked for again. */
   async send(message: OutboundMessage, index: number): Promise<DeliveryResult> {
+    const part = partKey(message, index);
+    this.#decisions.leaves(part, message.chat_id);
     const result = await this.#sendPart(message, index);
-    if (result === "delivered") this.#arrived(partKey(message, index), message.chat_id);
+    if (result === "delivered") this.#decisions.arrived(part);
     return result;
   }
   /**
@@ -253,7 +255,7 @@ class CommandTransport implements ChannelTransport {
    */
   async lookup(key: string): Promise<LookupResult> {
     const text = await this.#inner.lookup(key);
-    if (text === "present") this.#arrived(key);
+    if (text === "present") this.#decisions.arrived(key);
     if (text !== "absent") return text;
     return this.#inner.lookup(soundKeyOf(key));
   }
@@ -349,7 +351,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     (raw) => spelledAs(raw, aliases),
     (spelled) => takeMessage(spelled),
     (message, index) => sendPart(message, index),
-    (part, chatId) => decisions.arrived(part, chatId),
+    decisions,
   );
   const worker = new OutboxWorker({
     kernel,

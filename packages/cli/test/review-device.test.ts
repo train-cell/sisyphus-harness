@@ -214,7 +214,7 @@ describe("a yes of the owner", () => {
     const lines = await handled();
     if (typeof lines === "string") throw new Error(lines);
     expect(lines.text).toContain(say("change_lines_first", "en"));
-    decisions.arrived(`${lines.key}/1`, yes.chat_id);
+    decisions.arrived(`${lines.key}/1`);
     expect(await handled()).toEqual(lines);
     expect(await phone.status(ONE)).toBe("awaiting_approval");
   });

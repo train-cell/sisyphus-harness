@@ -77,7 +77,7 @@ export const CHANGE_WORDS = {
     undo_say_yes:
       "Say yes in this chat within ten minutes, and it is done. Before that nothing is taken back.",
     undo_again:
-      "That yes was not counted: its question had not come to this chat yet, something else came after it, or more goes back with it now. Here is the question once more.",
+      "That yes was not counted: its question had not come to this chat yet, something else was sent after it, or more goes back with it now. Here is the question once more.",
     undo_done: "Taken back: [{id}]. From the next answer on nobody works with it.",
     undo_dropped: "Good. Nothing is taken back.",
     undo_late:
@@ -171,7 +171,7 @@ export const CHANGE_WORDS = {
     undo_say_yes:
       "Πες ναι σε αυτή τη συζήτηση μέσα σε δέκα λεπτά, και γίνεται. Πριν από αυτό δεν αλλάζει τίποτα.",
     undo_again:
-      "Αυτό το ναι δεν μέτρησε: η ερώτησή του δεν είχε έρθει ακόμα εδώ, ήρθε κάτι άλλο μετά από αυτήν, ή φεύγουν τώρα περισσότερα μαζί της. Να η ερώτηση ξανά.",
+      "Αυτό το ναι δεν μέτρησε: η ερώτησή του δεν είχε έρθει ακόμα εδώ, στάλθηκε κάτι άλλο μετά από αυτήν, ή φεύγουν τώρα περισσότερα μαζί της. Να η ερώτηση ξανά.",
     undo_done: "Πάρθηκε πίσω: [{id}]. Από την επόμενη απάντηση δεν δουλεύει κανείς με αυτήν.",
     undo_dropped: "Εντάξει. Δεν παίρνω τίποτα πίσω.",
     undo_late:

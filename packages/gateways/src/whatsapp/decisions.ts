@@ -113,12 +113,17 @@ export class Decisions {
     this.#undo.drop(chatId);
   }
 
-  /** The channel has a part of a reply. A yes can stand on it from now on, and one to an earlier question cannot. */
-  arrived(part: string, chatId?: string): void {
+  /** The channel has a part of a reply. A yes can stand on it from now on. */
+  arrived(part: string): void {
     const key = replyKeyOf(part);
     const now_ms = this.#options.clock.now().getTime();
     this.#desk.book.arrived(key, now_ms);
-    this.#undo.arrived(key, now_ms, chatId);
+    this.#undo.arrived(key, now_ms);
+  }
+
+  /** A part of a reply is about to go to a chat. A yes there cannot stand on an earlier question from now on. */
+  leaves(part: string, chatId: string): void {
+    this.#undo.leaves(replyKeyOf(part), chatId);
   }
 
   get #undoDesk(): Omit<UndoDesk, "canAct"> {

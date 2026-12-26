@@ -42,7 +42,7 @@ export interface UndoOffer {
   readonly offered_ms: number;
   /** Since when the channel has the question. */
   readonly arrived_ms?: number;
-  /** Something else came to the chat after the question. */
+  /** Something else went to the chat after the question had come. */
   readonly interrupted?: true;
   /** The message that has answered it. No other one does any more. */
   readonly taken_by?: string;
@@ -92,23 +92,32 @@ export class UndoBook {
     this.#change((offer) => (offer.chat_id === chatId ? { ...offer, ...taken } : offer));
   }
 
-  /**
-   * The channel has a reply since `now_ms`. When it is the question, a yes can count from now on. Any other one in the same chat stands after a question that
-   * has come, so nobody knows any more what a yes is about. Without a chat it is a reply from before a stop, and it could be of any chat.
-   */
-  arrived(key: string, now_ms: number, chatId?: string): void {
-    const seen = (offer: UndoOffer): UndoOffer => {
-      if (offer.taken_by !== undefined) return offer;
-      const hasCome = offer.arrived_ms !== undefined;
-      if (offer.key === key) return hasCome ? offer : { ...offer, arrived_ms: now_ms };
-      const isBehind = hasCome && (chatId ?? offer.chat_id) === offer.chat_id;
-      return isBehind && offer.interrupted !== true ? { ...offer, interrupted: true } : offer;
-    };
-    if (this.#kept.read().some((offer) => seen(offer) !== offer)) this.#change(seen);
+  /** The channel has the reply with this key since `now_ms`. When it is a question, a yes to it can count from now on. */
+  arrived(key: string, now_ms: number): void {
+    this.#change((offer) =>
+      offer.key === key && offer.arrived_ms === undefined
+        ? { ...offer, arrived_ms: now_ms }
+        : offer,
+    );
   }
 
+  /**
+   * A reply is about to go to this chat. When it is not the question itself, it stands behind one that has come, so nobody knows any more what
+   * a yes is about. This is written before the reply goes, because the person can read it long before the channel says that it is there.
+   */
+  leaves(key: string, chatId: string): void {
+    this.#change((offer) => {
+      const isBehind = offer.arrived_ms !== undefined && offer.key !== key;
+      return isBehind && offer.chat_id === chatId && offer.interrupted !== true
+        ? { ...offer, interrupted: true }
+        : offer;
+    });
+  }
+
+  /** Writes only what is news. */
   #change(step: (offer: UndoOffer) => UndoOffer): void {
-    this.#kept.change((all) => all.map(step));
+    if (this.#kept.read().some((offer) => step(offer) !== offer))
+      this.#kept.change((all) => all.map(step));
   }
 }
 
