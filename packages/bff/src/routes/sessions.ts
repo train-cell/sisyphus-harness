@@ -72,6 +72,13 @@ export function sessionRoutes(app: App, server: Server): void {
 
   route(app, server, "POST", "/api/v1/sessions/:id/messages", async (c, session, input) => {
     const record = await sessionFor(server, session, idOf(idIn(c)));
+    // A message starts a run, so a phone that only reads may not send one: only a phone that answers for the owner may.
+    if (session.device !== null && !session.device.acts)
+      throw new ApiError(
+        403,
+        "ERR_DENIED",
+        "this phone only reads. A message starts a run, so only a phone that answers for you may send one",
+      );
     if (record.project_id === null)
       throw new ApiError(
         409,

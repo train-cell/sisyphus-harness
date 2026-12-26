@@ -202,6 +202,36 @@ describe("a phone that was withdrawn", () => {
   }, 60_000);
 });
 
+describe("what a phone may start", () => {
+  it("a phone that only reads may not send a message, because a message starts a run", async () => {
+    // stands in: the project that the sessions belong to, and the terminal that begins the run of a message.
+    const project = { id: "demo", name: "demo", branch: async () => "main" };
+    let began = 0;
+    const continueRun = async (wish: { session_id: string; goal: string }) => {
+      began += 1;
+      return { run_id: `run-phone-said-${began}`, session_id: wish.session_id };
+    };
+    const server = await lab.serve({ ...atHome(), ports: { ...lab.ports, project, continueRun } });
+    const owner = await Browser.signIn(server);
+    const reader = await phoneOf(server, owner);
+    const acting = await phoneOf(server, owner, { acts_for_owner: true });
+    await lab.run("run-phone-reads");
+    const sessionId = (await owner.read<RunView>("/runs/run-phone-reads")).run.session_id;
+    const refused = await reader.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-reader-said",
+      text: "Please read the notes.",
+    });
+    expect(refused.status).toBe(403);
+    expect(began).toBe(0);
+    const sent = await acting.ask("POST", `/sessions/${sessionId}/messages`, {
+      command_id: "cmd-acting-said",
+      text: "Please read the notes.",
+    });
+    expect(sent.status).toBe(201);
+    expect(began).toBe(1);
+  });
+});
+
 describe("what a phone sees and takes", () => {
   it("a run shows it only the questions that are addressed to it", async () => {
     const server = await lab.serve(atHome());

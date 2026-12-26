@@ -48,7 +48,7 @@ export function deviceRoutes(app: App, server: Server): void {
     if (device === null || device_token === null)
       throw new Error("the kernel did not pair the device");
     const { key, session } = await server.sessions
-      .beginDevice(device.device_id, device_token, owner.grant)
+      .beginDevice(device.device_id, device_token, owner.grant, device.acts_for_owner)
       .catch((error: unknown) => takenBack(line, device.device_id, error));
     setCookie(c, server.cookie(), key, {
       httpOnly: true,
