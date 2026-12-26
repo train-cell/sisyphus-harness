@@ -32,7 +32,14 @@ import { setupRoutes } from "./routes/setup.ts";
 import { snapshotRoutes } from "./routes/snapshots.ts";
 import { surfaceRoutes } from "./routes/surfaces.ts";
 import { systemRoutes } from "./routes/system.ts";
-import { type App, checkCoverage, refuse, type Server, unavailable } from "./routes/web.ts";
+import {
+  type App,
+  checkCoverage,
+  refuse,
+  type Server,
+  servedHere,
+  unavailable,
+} from "./routes/web.ts";
 import { type Grant, KernelLine, Sessions } from "./sessions.ts";
 import type { FollowRequest } from "./stream/follow.ts";
 import { Places } from "./stream/places.ts";
@@ -258,6 +265,13 @@ function appOf(server: Server, page: Page): App {
   for (const entry of TABLE)
     if (entry.missing !== null && !entry.path.includes(":"))
       unavailable(app, server, entry, entry.missing);
+  // A static path that this listener does not serve is not found here, before a route with a name in it takes it: the home listener
+  // must not hand `/api/v1/sessions/search` to the row of `/api/v1/sessions/:id` with `search` as its ID.
+  for (const entry of TABLE)
+    if (!servedHere(server, entry) && !entry.path.includes(":"))
+      app.on(entry.method, entry.path, () => {
+        throw notFound();
+      });
   authRoutes(app, server);
   runRoutes(app, server);
   evolveRoutes(app, server);
