@@ -53,6 +53,7 @@ KIT = (
     "durable.py",
     "home.py",
     "journal.py",
+    "needs.py",
     "place.py",
     "manifest.toml",
 )

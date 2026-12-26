@@ -110,8 +110,6 @@ def put_back(backup: Path, ledger: Path) -> None:
     shutil.copyfile(backup, temporary)
     temporary.chmod(0o600)
     flush(temporary)
-    for side in SIDE_FILES:
-        ledger.with_name(ledger.name + side).unlink(missing_ok=True)
     flush(ledger.parent)
     take_the_name(temporary, ledger)
 

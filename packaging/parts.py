@@ -123,16 +123,22 @@ def _run(command: list[str], root: Path, environ: Mapping[str, str], what: str) 
         raise Refused("ERR_BUILD", f"{what} was not built: {said}")
 
 
-def build_programs(root: Path, out: Path, target: Path) -> None:
-    names = other_names(root, target, os.environ)
-    environ = dict(os.environ)
+def without_folders(names: list[tuple[str, str]], given: Mapping[str, str]) -> dict[str, str]:
+    """The environment in which the compilers write the other names of the folders."""
+    environ = {name: value for name, value in given.items() if name != "RUSTFLAGS"}
     # One word for each option, whatever is in the name of a folder: a space does not cut it.
     flags = [f"--remap-path-prefix={folder}={name}" for folder, name in names]
-    environ.pop("RUSTFLAGS", None)
     environ["CARGO_ENCODED_RUSTFLAGS"] = "\x1f".join(flags)
-    if not any(" " in folder for folder, _name in names):
-        c_flags = " ".join(f"-ffile-prefix-map={folder}={name}" for folder, name in names)
-        environ["CFLAGS"] = f"{environ.get('CFLAGS', '')} {c_flags}".strip()
+    # These are one line, cut at each space. A folder with a space in its name has no option here,
+    # and a program that names it after all is refused by `whole`.
+    plain = [pair for pair in names if " " not in pair[0]]
+    c_flags = " ".join(f"-ffile-prefix-map={folder}={name}" for folder, name in plain)
+    environ["CFLAGS"] = f"{given.get('CFLAGS', '')} {c_flags}".strip()
+    return environ
+
+
+def build_programs(root: Path, out: Path, target: Path) -> None:
+    environ = without_folders(other_names(root, target, os.environ), os.environ)
     environ["CARGO_TARGET_DIR"] = str(target)
     rust_target = manifest()["release"]["rust_target"]
     command = ["cargo", "build", "--release", "--locked", "--offline", "--target", rust_target]

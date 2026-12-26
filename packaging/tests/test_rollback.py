@@ -14,7 +14,16 @@ from pathlib import Path
 import pytest
 from conftest_archive import build_archive
 from contents import ROOT, program_schema
-from installed import LIFECYCLE, Archive, Life, newest, old_ledger, running_kernel, steps_of
+from installed import (
+    LIFECYCLE,
+    Archive,
+    Life,
+    add_session,
+    newest,
+    old_ledger,
+    running_kernel,
+    steps_of,
+)
 
 NOW = program_schema(ROOT)
 
@@ -60,6 +69,27 @@ def test_the_rollback_gives_back_the_version_and_its_ledger(life: Life) -> None:
     assert life.sessions(kept) == {"before", "after"} and newest(kept) == NOW
     assert stat.S_IMODE(kept.stat().st_mode) == 0o600
     assert stat.S_IMODE(life.ledger.stat().st_mode) == 0o600
+
+
+def test_what_a_lost_program_left_beside_the_ledger_is_kept_and_not_mixed(life: Life) -> None:
+    """A program that is killed leaves its last commits in the file `-wal`. They belong into the
+    copy that is kept, and SQLite would write them into the ledger that comes back."""
+    ledger = life.ledger
+    db = sqlite3.connect(ledger)
+    db.execute("PRAGMA wal_autocheckpoint = 0")
+    add_session(db, "only in the wal")
+    db.commit()
+    # The three files as they are while the program lives: closing it would tidy them up.
+    files = [ledger.with_name(ledger.name + side) for side in ("", "-wal", "-shm")]
+    left = {path: path.read_bytes() for path in files}
+    db.close()
+    for path, data in left.items():
+        path.write_bytes(data)
+    assert len(left[files[1]]) > 0
+    assert life.rollback("--yes").code == 0
+    assert life.sessions() == {"before"} and newest(ledger) == NOW - 1
+    [kept] = life.copies("before-rollback")
+    assert life.sessions(kept) == {"before", "after", "only in the wal"}
 
 
 def test_no_kernel_of_the_new_version_can_start_on_the_old_ledger(life: Life) -> None:

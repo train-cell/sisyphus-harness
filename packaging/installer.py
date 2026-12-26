@@ -23,6 +23,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from pathlib import Path
 
+import needs  # noqa: F401 - before the others: it stops an older Python in words
 from archive import Entry, Release, entries, extract, private_copy, release_facts
 from contents import Refused, manifest
 from durable import flush, flush_tree, read_json, remove, write_json

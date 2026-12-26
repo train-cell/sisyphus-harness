@@ -26,6 +26,7 @@ import tempfile
 import time
 from pathlib import Path
 
+import needs  # noqa: F401 - before the others: it stops an older Python in words
 from archive import Entry, Release, entries, private_copy, release_facts
 from contents import Refused
 from copies import (

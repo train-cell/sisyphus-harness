@@ -18,7 +18,7 @@ import sign
 from archive import private_copy
 from conftest_archive import debug_kernel, whole_release
 from contents import Refused, runtime_distributions
-from parts import check_is_release, other_names, whole
+from parts import check_is_release, other_names, whole, without_folders
 from release import KIT, arguments, npm_packages, reuse_sources
 from sbom import build_sbom, key_of, not_read_here, packages_of
 
@@ -70,6 +70,22 @@ def test_the_kit_starts_alone_in_its_folder(dist: dict[str, Path], tmp_path: Pat
             check=False,
         )
         assert done.returncode == 0, done.stderr
+
+
+def test_an_old_python_is_told_in_words(dist: dict[str, Path], tmp_path: Path) -> None:
+    """The Python of the Mac itself is an old one, and `python3` is often that one."""
+    old = Path("/usr/bin/python3")
+    asked = subprocess.run([old, "--version"], capture_output=True, text=True, check=False)
+    if asked.returncode != 0 or not asked.stdout.startswith("Python 3.9"):
+        pytest.skip("this computer has no old Python of its own")
+    for name in KIT:
+        shutil.copy2(dist[name], tmp_path / name)
+    for command in ("installer.py", "lifecycle.py"):
+        done = subprocess.run(
+            [old, tmp_path / command, "--help"], capture_output=True, text=True, check=False
+        )
+        assert done.returncode == 2 and "Traceback" not in done.stderr
+        assert "python3.12" in done.stderr and "Python 3.9" in done.stderr
 
 
 def test_the_sbom_lists_every_package_of_the_licence_gate(dist: dict[str, Path]) -> None:
@@ -384,17 +400,24 @@ def test_a_kernel_that_was_built_for_tests_is_refused() -> None:
 
 
 def test_a_program_is_compiled_without_the_names_of_the_folders(tmp_path: Path) -> None:
-    """One small file, compiled with the options of the release: it says where it stood."""
-    root = tmp_path / "home of somebody" / "checkout"
-    root.mkdir(parents=True)
-    source = root / "main.rs"
-    source.write_text('fn main() { println!("{}", file!()); }\n', encoding="utf-8")
+    """Two small files, compiled with the options of the release: they say where they stood."""
+    root, libraries = tmp_path / "home of somebody" / "checkout", tmp_path / "libraries"
+    for folder in (root, libraries):
+        folder.mkdir(parents=True)
+    given = {"HOME": str(root.parent), "CARGO_HOME": str(libraries), "RUSTUP_HOME": ""}
+    names = other_names(root, tmp_path / "target", given)
+    environ = without_folders(names, given)
     program = tmp_path / "program"
-    environ = {"HOME": str(root.parent), "CARGO_HOME": "", "RUSTUP_HOME": ""}
-    options = [
-        f"--remap-path-prefix={folder}={name}"
-        for folder, name in other_names(root, tmp_path / "target", environ)
-    ]
-    subprocess.run(["rustc", *options, str(source), "-o", str(program)], check=True)
-    done = subprocess.run([str(program)], capture_output=True, text=True, check=True)
-    assert done.stdout == "/program/main.rs\n"
+
+    (root / "main.rs").write_text('fn main() { println!("{}", file!()); }\n', encoding="utf-8")
+    options = environ["CARGO_ENCODED_RUSTFLAGS"].split("\x1f")
+    subprocess.run(["rustc", *options, root / "main.rs", "-o", program], check=True)
+    said = subprocess.run([program], capture_output=True, text=True, check=True).stdout
+    assert said == "/program/main.rs\n"
+
+    text = "#include <stdio.h>\nint main(void) { return puts(__FILE__) < 0; }\n"
+    (libraries / "main.c").write_text(text, encoding="utf-8")
+    options = environ["CFLAGS"].split()
+    subprocess.run(["/usr/bin/cc", *options, libraries / "main.c", "-o", program], check=True)
+    said = subprocess.run([program], capture_output=True, text=True, check=True).stdout
+    assert said == "/cargo/main.c\n"
