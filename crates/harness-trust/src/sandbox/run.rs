@@ -420,7 +420,7 @@ fn run_watched(
         let _ = live.0.set(Arc::clone(&captured));
     }
     let courier = plan.courier.as_ref();
-    let mut line = courier.map(|courier| Line::new(courier, child.stdin.take()));
+    let mut line = courier.map(|courier| Line::new(courier, folder, child.stdin.take()));
     match (child.stdin.take(), talk) {
         (Some(to), Some(talk)) => talk.feed(to),
         (Some(mut to), None) => {

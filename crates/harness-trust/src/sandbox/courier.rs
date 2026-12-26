@@ -10,9 +10,10 @@ use super::folder::PrivateFolder;
 use super::run::{Captured, End, Outcome, teardown};
 use crate::error::{Code, Result, io_error};
 use nix::unistd::{getgid, getuid};
-use std::fs::OpenOptions;
+use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
+use std::path::PathBuf;
 use std::process::{Child, ChildStdin, ExitStatus};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -31,7 +32,8 @@ const OF_SSH: i32 = 255;
 /// What the sandbox gives such a program besides.
 #[derive(Clone, PartialEq, Eq)]
 pub struct Courier {
-    /// Files in its home, which is made for this one run and goes with it. Only this user can read them.
+    /// Files in its home, which is made for this one run. Only this user can read them, and they go as soon as the other side has answered:
+    /// a command can run for an hour, and nobody cleans up after a kernel that was killed together with its warden.
     pub files: Vec<(&'static str, Zeroizing<Vec<u8>>)>,
     /// The random word with which the other side begins what it says to the kernel.
     pub sign: String,
@@ -81,6 +83,8 @@ pub(super) struct Line {
     sign: String,
     /// With this it says that the command has ended.
     word: String,
+    /// What the program has read when the other side is ready.
+    files: Vec<PathBuf>,
     has_begun: bool,
     /// The other side has said that the command has ended.
     ended: Option<Instant>,
@@ -89,11 +93,17 @@ pub(super) struct Line {
 }
 
 impl Line {
-    pub(super) fn new(courier: &Courier, input: Option<ChildStdin>) -> Self {
+    pub(super) fn new(
+        courier: &Courier,
+        folder: &PrivateFolder,
+        input: Option<ChildStdin>,
+    ) -> Self {
+        let files = courier.files.iter();
         Self {
             input,
             sign: courier.sign.clone(),
             word: random_word(),
+            files: files.map(|(name, _)| folder.home().join(name)).collect(),
             has_begun: false,
             ended: None,
             is_left: false,
@@ -107,6 +117,10 @@ impl Line {
             if contains(&captured.stream_from(1, 0), &self.ready()) {
                 // From here on it may have begun, also when this fails.
                 self.has_begun = true;
+                for file in self.files.drain(..) {
+                    // intentionally ignored: the folder goes at the end, and everything that is in it.
+                    let _ = fs::remove_file(file);
+                }
                 let word = format!("{}\n", self.word);
                 // intentionally ignored: a broken line ends `ssh`, and its end is what counts.
                 let _ = self

@@ -18,6 +18,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::fs;
 use std::net::TcpListener;
+use std::os::unix::fs::MetadataExt;
 use std::time::{Duration, Instant};
 
 struct Scene {
@@ -320,25 +321,6 @@ fn a_program_that_leaves_its_group_keeps_nobody_waiting() {
     nix::sys::signal::kill(child, nix::sys::signal::Signal::SIGKILL).unwrap();
 }
 
-/// The key lies in the private folder of the command for as long as it runs, and only this user can read it.
-#[test]
-fn nothing_of_the_key_is_left() {
-    let scene = scene();
-    // The first lines of all keys are the same.
-    let own = scene.key.text().lines().nth(3).unwrap().to_owned();
-    let folder = std::env::temp_dir();
-    // The other computer is this one, so the command there can look.
-    let look = r#"grep -rls -- "$1" "$2"/harness-box-*/in | while read -r file; do stat -f %Lp "$file"; done"#;
-    let argv = ["/bin/sh", "-c", look, "sh", &own, folder.to_str().unwrap()];
-    assert_eq!(scene.run(&argv).unwrap().stdout, b"600\n");
-    let left = fs::read_dir(folder).unwrap().flatten().filter(|entry| {
-        let home = entry.path().join("in").join("home");
-        let key = fs::read_to_string(home.join("key"));
-        key.is_ok_and(|text| text.contains(&own))
-    });
-    assert_eq!(left.count(), 0);
-}
-
 /// A command there can see the words of every program of its user, also those of the script that has started it. It finds nothing in them with
 /// which it could say that it has ended.
 #[test]
@@ -352,4 +334,37 @@ fn a_command_that_says_that_it_has_ended_is_not_believed() {
     assert!(!scene.other.said("signs").is_empty());
     assert_eq!((outcome.end, outcome.left_behind), (End::Deadline, 0));
     are_gone(&[scene.other.said("own")]);
+}
+
+/// The files of this user with the key of the scene, and their rights.
+fn copies(scene: &Scene) -> Vec<u32> {
+    // The first lines of all keys are the same.
+    let own = scene.key.text().lines().nth(3).unwrap().to_owned();
+    let folders = fs::read_dir(std::env::temp_dir()).unwrap().flatten();
+    let keys = folders.map(|entry| entry.path().join("in").join("home").join("key"));
+    keys.filter(|key| fs::read_to_string(key).is_ok_and(|text| text.contains(&own)))
+        .map(|key| fs::metadata(key).unwrap().mode() & 0o777)
+        .collect()
+}
+
+/// `ssh` reads the key from a file. It is for this user alone, and it goes as soon as the other computer has let this one in: a command can
+/// run for an hour, and a kernel that is killed cleans nothing up.
+#[test]
+fn the_key_lies_there_only_until_it_was_read() {
+    let scene = scene();
+    scene.other.sleeps(true);
+    let prepared = scene.prepare(&sh("true"), &Stop::default()).unwrap();
+    assert_eq!(copies(&scene), [0o600]);
+    scene.other.sleeps(false);
+    assert_eq!(prepared.run(|| false).unwrap().end, End::Exited(0));
+    let stop = Stop::default();
+    let text = "echo $$ > ../own; sleep 600";
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| scene.prepare(&sh(text), &stop)?.run(|| stop.is_set()));
+        scene.other.said("own");
+        assert_eq!(copies(&scene), [0; 0]);
+        stop.now();
+        assert_eq!(running.join().unwrap().unwrap().end, End::Stopped);
+    });
+    assert_eq!(copies(&scene), [0; 0]);
 }
