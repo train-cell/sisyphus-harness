@@ -41,8 +41,8 @@ export interface AcpOptions {
   readonly root: string;
   /** Works a prompt to its end. When the signal ends, so does the work, and what it says then does not count. */
   readonly work: (prompt: Prompt) => Promise<StopReason>;
-  /** Shows a conversation of before. It refuses one that is not of an editor or not of this folder. */
-  readonly load: (place: Omit<Prompt, "text" | "signal">) => Promise<void>;
+  /** Shows a conversation of before, until the signal ends. It refuses one that is not of an editor or not of this folder. */
+  readonly load: (place: Omit<Prompt, "text">) => Promise<void>;
   /** Why something went wrong, for the person at the editor. */
   readonly why: (error: unknown) => string;
 }
@@ -50,7 +50,7 @@ export interface AcpOptions {
 export interface AcpServer {
   /** Ends when the editor has gone. */
   readonly closed: Promise<void>;
-  /** Stops every prompt and waits until each has come to its end. */
+  /** Stops every prompt, and whatever is being shown, and waits until each has come to its end. */
   close(): Promise<void>;
 }
 
@@ -88,7 +88,9 @@ const namesOf = (servers: readonly { readonly name: string }[]): readonly string
 export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
   const { info, words, work, load, why } = options;
   const sessions = new Sessions(folderAt(options.root));
-  const working = new Set<Promise<StopReason>>();
+  const working = new Set<Promise<unknown>>();
+  /** Conversations of before that are being shown now. */
+  const loading = new Set<string>();
   const stop = new AbortController();
   const app = agent({ name: info.name });
 
@@ -110,35 +112,50 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
     return { sessionId };
   });
 
+  /** Counts a work that `close` waits for. */
+  async function counted<Value>(work: Promise<Value>): Promise<Value> {
+    working.add(work);
+    try {
+      return await work;
+    } finally {
+      working.delete(work);
+    }
+  }
+
+  /** One thing at a time happens in a conversation, or what it shows stands there mixed. */
+  function mustRest(sessionId: string): void {
+    if (stop.signal.aborted) throw refused("this server is closing");
+    if (sessions.find(sessionId)?.active != null)
+      throw refused("a prompt of this session is still running");
+    if (loading.has(sessionId)) throw refused("this session is still being shown");
+  }
+
   app.onRequest(methods.agent.session.load, async ({ params, client }) => {
     const { sessionId } = params;
     const folder = sessions.folderOf(params.cwd);
-    if (sessions.find(sessionId)?.active != null)
-      throw refused("a prompt of this session is still running");
+    mustRest(sessionId);
     const editor = new EditorView(client, sessionId, words);
-    await load({ sessionId, folder, editor }).catch((error: unknown) => {
+    loading.add(sessionId);
+    try {
+      await counted(load({ sessionId, folder, editor, signal: stop.signal }));
+    } catch (error) {
       throw errorOf(error);
-    });
+    } finally {
+      loading.delete(sessionId);
+    }
     sessions.open(sessionId, folder).leftOut = namesOf(params.mcpServers);
     return {};
   });
 
   app.onRequest(methods.agent.session.prompt, async ({ params, client }) => {
     const session = sessions.get(params.sessionId);
-    if (session.active !== null) throw refused("a prompt of this session is still running");
-    if (stop.signal.aborted) throw refused("this server is closing");
+    mustRest(session.sessionId);
     const text = textIn(params.prompt);
     const editor = new EditorView(client, session.sessionId, words);
     if (session.leftOut.length > 0) editor.note(words.leftOut(session.leftOut.join(", ")));
     session.leftOut = [];
     const { sessionId, folder } = session;
-    const mine = turn(session, { sessionId, folder, text, editor });
-    working.add(mine);
-    try {
-      return { stopReason: await mine };
-    } finally {
-      working.delete(mine);
-    }
+    return { stopReason: await counted(turn(session, { sessionId, folder, text, editor })) };
   });
 
   app.onNotification(methods.agent.session.cancel, ({ params }) => {
@@ -169,7 +186,7 @@ export function serveEditor(options: AcpOptions, stream: Stream): AcpServer {
     closed: connection.closed,
     async close() {
       stop.abort();
-      // intentionally ignored: each prompt has told its own error to the editor
+      // intentionally ignored: each of them has told its own error to the editor
       await Promise.allSettled(working);
       connection.close();
     },

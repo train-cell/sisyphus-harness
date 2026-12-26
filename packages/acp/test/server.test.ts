@@ -198,6 +198,27 @@ describe("what it refuses", () => {
     expect(await wire.says(sessionId, text("τρία"))).toMatchObject({ result: {} });
   });
 
+  it("a prompt, and to load again, while a conversation is being shown, and it does not end before that", async () => {
+    const hold = Promise.withResolvers<void>();
+    let isStopped = false;
+    wire = await wired({
+      load: async ({ signal }) => {
+        signal.addEventListener("abort", () => {
+          isStopped = true;
+          hold.resolve();
+        });
+        await hold.promise;
+      },
+    });
+    const sessionId = await wire.opens();
+    const given = { sessionId, cwd: root, mcpServers: [] };
+    void wire.asks("session/load", given).catch(() => undefined); // intentionally ignored: the server goes before it answers
+    expect(await wire.asks("session/load", given)).toMatchObject(badly("being shown"));
+    expect(await wire.says(sessionId, text("x"))).toMatchObject(badly("being shown"));
+    await wire.server.close();
+    expect(isStopped).toBe(true);
+  });
+
   it("everything before the first word of the protocol", async () => {
     wire = new Wire();
     const early = await wire.asks("session/new", { cwd: root, mcpServers: [] });
