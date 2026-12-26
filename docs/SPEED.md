@@ -13,34 +13,42 @@ scripts/bench_local.sh --tui    # the terminal interface: until it is there, and
 
 ## Measured
 
-Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. 2026-12-23, at ba7ce16. All of these are from a computer that was
-building other things at the same time (load average 10 and 32, with 18 cores). A third one, taken while the load rose from 11 to 33, was
-worse than both: 208 and 339 ms for a turn. A measurement on a quiet computer belongs to build gate M1.
+Reference machine: Apple M5 Max, 18 cores, 128 GB, macOS, Node 26.14. For build gate M1 on 2026-12-26 at 04:42, at 8ef9fc5d, with a load
+average of 8 on 18 cores: other work went on, but not much. Beside it the numbers of 2026-12-23, at ba7ce16, with a load of 10. Under heavy
+load everything is slower: at 32, on that day, a start took 422 to 791 ms and a turn 89 to 210 ms.
 
-| Part | Budget | Load 10: p50, p95 | Load 32: p50, p95 | |
+| Part | Budget | 2026-12-26, load 8: p50, p95 | 2026-12-23, load 10: p50, p95 | |
 |---|---|---|---|---|
-| Start of a command that asks nobody | 500 ms | 261, 351 ms | 422, 791 ms | kept, missed under heavy load |
-| Start of a command that asks the kernel | 500 ms | 275, 363 ms | 405, 650 ms | kept, missed under heavy load |
-| Permission check in the kernel | 5 ms | 0.2, 0.3 ms | 0.6, 1.4 ms | kept |
-| Overhead of a turn | 50 ms | 51, 79 ms | 89, 210 ms | **missed** |
+| Start of a command that asks nobody | 500 ms | 392, 399 ms | 261, 351 ms | kept |
+| Start of a command that asks the kernel | 500 ms | 423, 442 ms | 275, 363 ms | kept |
+| Permission check in the kernel | 5 ms | 0.4, 0.8 ms | 0.2, 0.3 ms | kept |
+| Overhead of a turn | 50 ms | 61, 80 ms | 51, 79 ms | **missed** |
 | Python programs in a plain session | none | none | none | kept |
 
 Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
 after a restart, which starts the kernel too.
 
+Every start took 130 to 150 ms more than three days before, with less load. A part of that can be the computer, because the permission check
+took twice as long too. The likely rest: the program loads all its commands before it looks at the one that was asked for, and there are more
+of them now. `--help`, which needs none of them, takes 440 ms, and an empty program of Node 38. With the cache of Node for compiled code
+(`NODE_COMPILE_CACHE`) the same call took 274 ms. Neither this cache nor loading only the command that is needed is built.
+
 ## The terminal interface
 
-The same computer, 2026-12-24, in a pseudo terminal of 80 columns with the picture and a kernel that runs already. The clock
-begins when the program is started or a key is written, and stops when the terminal has got the picture that shows it.
+The same computer in a pseudo terminal of 80 columns, with the picture and a kernel that runs already. The clock begins when the program is
+started or a key is written, and stops when the terminal has got the picture that shows it.
 
-| Part | Budget | Load 6: p50, p95 | Load 12 to 17: p50, p95 | |
+| Part | Budget | 2026-12-26, load 8: p50, p95 | 2026-12-24, load 6: p50, p95 | |
 |---|---|---|---|---|
-| Terminal ready for input, a new program | 500 ms | 283, 304 ms | 365, 391 ms | kept |
-| The first screen with what the kernel says | 500 ms | 329, 351 ms | 423, 449 ms | kept |
-| A letter in the line, also while an answer streams | 200 ms | 3, 5 ms | 3, 4 ms | kept |
-| Enter: the task is taken | 200 ms | 3, 7 ms | 3, 4 ms | kept |
-| Esc: the task is asked to stop | 200 ms | 13, 15 ms | 15, 17 ms | kept |
-| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 107, 118 ms | 106, 107 ms | kept |
+| Terminal ready for input, a new program | 500 ms | 528, 613 ms | 283, 304 ms | **missed** |
+| The first screen with what the kernel says | 500 ms | 613, 699 ms | 329, 351 ms | **missed** |
+| A letter in the line, also while an answer streams | 200 ms | 1, 3 ms | 3, 5 ms | kept |
+| Enter: the task is taken | 200 ms | 1, 3 ms | 3, 7 ms | kept |
+| Esc: the task is asked to stop | 200 ms | 13, 15 ms | 13, 15 ms | kept |
+| `y` at a question. It waits 100 ms to see that the key came alone | 200 ms | 106, 107 ms | 107, 118 ms | kept |
+
+The interface was ready in time two days before, and is not now. It begins like every command, so what is said above about the start holds
+for it too.
 
 Not measured: the first start after the computer was switched on, when no file is in memory yet, and a first screen that has to start the
 kernel. The line for words does not wait for the kernel.
@@ -59,14 +67,16 @@ the answer is on its way, also when the server is slow, is checked in `apps/web/
 
 ## Where the time of a turn goes
 
-One turn that reads a file, 44 ms from one request to the next at load 11:
+One turn that reads a file, 91 ms from one request to the next in the turn that was looked at, at load 8 on 2026-12-26. The numbers are for a
+turn on average:
 
 | Step | Times | ms in all |
 |---|---|---|
-| Events that must be on the disk before the run goes on | 4 | 23 |
-| Two programs of git: is a filter set, and what has changed. They run while the result of the tool is written | 2 | 19 |
-| The snapshot of the turn | 1 | 6 |
-| Permission checks, counting of tokens, waiting messages, the tool | 7 | 1 |
+| Events that must be on the disk before the run goes on | 4 | 33 |
+| Two programs of git: is a filter set, and what has changed. They run while the result of the tool is written | 2 | 25 |
+| The place of the request in the limits of the owner, taken before it and settled after it | 2 | 11 |
+| The snapshot of the turn | 1 | 8 |
+| Permission checks, counting of tokens, waiting messages, the tool | 11 | 3 |
 
 What was changed on 2026-12-23: a turn asked git three times for the same state and now asks once, and each message is kept once. Before
 that a turn took 176 ms (p50) at load 25.
