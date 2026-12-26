@@ -11,7 +11,7 @@ from pathlib import Path
 import pytest
 from harness_eval.core.finding import Finding
 from harness_eval.core.person import SOMEBODY, hides, words_of_the_person
-from tests.harness_eval.core.core_support import REPO_ROOT
+from tests.harness_protocol.client_support import REPO_ROOT
 
 WORDS = {
     "/srv/people/m_perifani",
