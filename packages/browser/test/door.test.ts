@@ -145,6 +145,32 @@ describe("a request through the door", () => {
     expect(Object.keys(heard[0] ?? {})).not.toContain("proxy-authorization");
   });
 
+  it("what a header names as being for the door alone goes on in neither direction (RFC 9110, 7.6.1)", async () => {
+    const heard: object[] = [];
+    const here = await site((request, response) => {
+      heard.push(request.headers);
+      response.writeHead(200, { connection: "X-Near", "x-near": "1", "x-far": "2" }).end();
+    });
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const url = `http://site.example:${here.port}/`;
+    const own = { connection: "close, X-Near", "x-near": "1", "x-far": "2" };
+    const back = await new Promise<object>((done, fail) => {
+      const asking = ask({
+        ...{ host: "127.0.0.1", port: door.port, path: url, agent: false },
+        headers: { host: new URL(url).host, "proxy-authorization": wordOf(door), ...own },
+      });
+      asking.on("error", fail).on("response", (response) => {
+        response.resume();
+        done(response.headers);
+      });
+      asking.end();
+    });
+    for (const headers of [heard[0], back]) {
+      expect(headers).toMatchObject({ "x-far": "2" });
+      expect(headers).not.toHaveProperty("x-near");
+    }
+  });
+
   it("a tunnel carries every byte in both directions, and ends when one side does", async () => {
     const echo = createTcp((socket) => {
       socket.on("error", () => undefined); // intentionally ignored: the other side of the test is gone
@@ -451,6 +477,52 @@ describe("what passes has an end", () => {
     const all = [1, 2, 3].map(() => tunnel(door, `site.example:${port}`));
     const status = (await Promise.all(all)).map((one) => one.status);
     expect(status.toSorted()).toEqual([200, 200, 403]);
+  });
+
+  it("a name that was refused takes no place among them", async () => {
+    const here = await site();
+    const { door } = await doorWith(
+      { "site.example": [["127.0.0.1"]], "inside.example": [["10.0.0.1"]] },
+      { limits: { connections: 2 } },
+    );
+    for (let times = 0; times < 3; times += 1)
+      expect((await get(door, "http://inside.example/")).status).toBe(403);
+    expect((await get(door, `http://site.example:${here.port}/`)).status).toBe(200);
+  });
+
+  it("a site may think longer than a connection may take, and one that never answers is left", async () => {
+    const here = await site((request, response) => {
+      if (request.url === "/late") setTimeout(() => response.end("late"), 1_500);
+    });
+    const { door } = await doorWith(
+      { "site.example": [["127.0.0.1"]] },
+      { limits: { connectMs: 500, idleMs: 4_000 } },
+    );
+    const url = `http://site.example:${here.port}`;
+    expect(await get(door, `${url}/late`)).toMatchObject({ status: 200, text: "late" });
+    expect((await get(door, `${url}/never`)).status).toBe(502);
+  }, 60_000);
+
+  it("a browser that goes in the middle of an answer takes the request with it", async () => {
+    let isOver = false;
+    const here = await site((_request, response) => {
+      response.once("close", () => {
+        isOver = true;
+      });
+      response.write("the beginning");
+    });
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const url = `http://site.example:${here.port}/`;
+    await new Promise<void>((done) => {
+      const asking = ask({
+        ...{ host: "127.0.0.1", port: door.port, path: url, agent: false },
+        headers: { host: new URL(url).host, "proxy-authorization": wordOf(door) },
+      });
+      asking.on("error", () => undefined); // intentionally ignored: the test ends it
+      asking.on("response", () => done(void asking.destroy()));
+      asking.end();
+    });
+    await expect.poll(() => isOver, { timeout: 5_000 }).toBe(true);
   });
 
   it("when it closes, every connection through it ends and nobody gets in", async () => {
