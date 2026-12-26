@@ -92,7 +92,9 @@ export const WORDS = {
     briefing_head: "Your briefing for today:",
     briefing_question: "Waiting for your answer: {kind}.",
     briefing_questions_none: "Nothing waits for your answer.",
-    briefing_runs: "Runs since yesterday: {ended} ended, {failed} failed.",
+    briefing_runs: "Runs since yesterday: {ended} ended, and {failed} of them did not succeed.",
+    briefing_runs_least:
+      "Runs since yesterday: at least {ended} ended, and at least {failed} of them did not succeed.",
     briefing_runs_none: "No run has ended since yesterday.",
     briefing_reminder: "Reminder at {time}: {name}.",
     briefing_reminders_none: "No reminder for today.",
@@ -309,7 +311,9 @@ export const WORDS = {
     briefing_head: "Η ενημέρωσή σου για σήμερα:",
     briefing_question: "Περιμένει την απάντησή σου: {kind}.",
     briefing_questions_none: "Τίποτα δεν περιμένει την απάντησή σου.",
-    briefing_runs: "Εκτελέσεις από χθες: {ended} τελείωσαν, {failed} απέτυχαν.",
+    briefing_runs: "Εκτελέσεις από χθες: {ended} τελείωσαν, {failed} από αυτές χωρίς επιτυχία.",
+    briefing_runs_least:
+      "Εκτελέσεις από χθες: τουλάχιστον {ended} τελείωσαν, τουλάχιστον {failed} από αυτές χωρίς επιτυχία.",
     briefing_runs_none: "Καμία εκτέλεση δεν τελείωσε από χθες.",
     briefing_reminder: "Υπενθύμιση στις {time}: {name}.",
     briefing_reminders_none: "Καμία υπενθύμιση για σήμερα.",

@@ -76,8 +76,10 @@ export interface BriefingOptions {
   readonly projects?: () => Promise<readonly ProjectEntry[]>;
 }
 
-/** Runs that have ended for good. */
-const ENDED = new Set(["succeeded", "failed", "cancelled", "budget_exhausted"]);
+/** Whose runs the owner hears of: the owner's own and those of the clock. Trials and checks that the program makes for itself are not told. */
+const ORIGINS = ["user", "cron_run"] as const;
+/** The most runs that the kernel gives in one list. */
+const MOST_RUNS = 500;
 
 /** What a question is about, for each kind that the kernel has (`ApprovalKind`). A newer one is not told by its name. */
 const QUESTIONS: Readonly<Record<string, keyof typeof WORDS.en>> = {
@@ -111,17 +113,26 @@ export async function briefingLines(options: BriefingOptions): Promise<string[]>
       }),
     );
 
-  const runs = (await kernel.call("run.list", { limit: 100 })) as unknown as {
-    readonly runs: readonly { readonly state: string; readonly updated_at: string }[];
-  };
-  const recent = runs.runs.filter(
-    (run) => ENDED.has(run.state) && Date.parse(run.updated_at) >= since,
-  );
-  const failed = recent.filter((run) => run.state === "failed").length;
+  let ended = 0;
+  let failed = 0;
+  let isAll = true;
+  for (const origin_id of ORIGINS) {
+    const { runs } = await kernel.call("run.list", { origin_id, open: false, limit: MOST_RUNS });
+    const recent = runs.filter((run) => Date.parse(run.updated_at) >= since);
+    ended += recent.length;
+    failed += recent.filter((run) => run.state !== "succeeded").length;
+    // The list begins with the newest run. A full one that does not reach back over the day has left out some of the day.
+    const oldest = runs.at(-1);
+    if (runs.length === MOST_RUNS && oldest !== undefined && Date.parse(oldest.created_at) >= since)
+      isAll = false;
+  }
   lines.push(
-    recent.length === 0
+    ended === 0
       ? say("briefing_runs_none", language)
-      : say("briefing_runs", language, { ended: String(recent.length), failed: String(failed) }),
+      : say(isAll ? "briefing_runs" : "briefing_runs_least", language, {
+          ended: String(ended),
+          failed: String(failed),
+        }),
   );
 
   const service = new CronService({ call: kernel.call.bind(kernel), clock });
