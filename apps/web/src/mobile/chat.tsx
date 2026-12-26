@@ -6,6 +6,7 @@ import type { SessionList } from "@harness/bff/wire";
 import { useRef, useState } from "react";
 import { call, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
+import { Conversation } from "./conversation.tsx";
 import { usePolled } from "./poll.ts";
 
 const LOOK_EVERY_MS = 10_000;
@@ -86,6 +87,7 @@ export function Chat() {
           </li>
         ))}
       </ul>
+      {session !== undefined ? <Conversation sessionId={session.session_id} /> : null}
       {session !== undefined ? (
         <form
           className="card"

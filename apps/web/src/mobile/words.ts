@@ -4,6 +4,19 @@
  */
 export const en = {
   checking: "Checking this phone",
+  conversationTitle: "The conversation",
+  lineOpening: "Loading the conversation.",
+  lineLive: "Following the conversation.",
+  lineRefused: "The conversation cannot be read from this phone.",
+  youSaid: "You",
+  theRun: "The run",
+  unknownWords: "The words are not kept here.",
+  askedHere: "A question waits for you under Approvals.",
+  gapHere: "Some events were missed here. The conversation goes on from the next one.",
+  openWhole: "Open the whole text",
+  closeSheet: "Close",
+  callStates: { running: "running", done: "done", failed: "failed", unknown: "unknown" },
+  toolLabel: (tool: string, state: string) => `Tool ${tool}: ${state}`,
   linkOnline: "Connected",
   linkReconnecting: "The server does not answer. Trying again.",
   linkOffline:
@@ -107,6 +120,19 @@ export type Words = typeof en;
 
 export const el: Words = {
   checking: "Έλεγχος αυτού του τηλεφώνου",
+  conversationTitle: "Η συζήτηση",
+  lineOpening: "Φορτώνει η συζήτηση.",
+  lineLive: "Ακολουθεί η συζήτηση.",
+  lineRefused: "Η συζήτηση δεν διαβάζεται από αυτό το τηλέφωνο.",
+  youSaid: "Εσύ",
+  theRun: "Η εκτέλεση",
+  unknownWords: "Οι λέξεις δεν κρατιούνται εδώ.",
+  askedHere: "Μια ερώτηση περιμένει εσένα στις Εγκρίσεις.",
+  gapHere: "Κάποια γεγονότα χάθηκαν εδώ. Η συζήτηση συνεχίζει από το επόμενο.",
+  openWhole: "Άνοιξε ολόκληρο το κείμενο",
+  closeSheet: "Κλείσιμο",
+  callStates: { running: "τρέχει", done: "τελείωσε", failed: "απέτυχε", unknown: "άγνωστο" },
+  toolLabel: (tool: string, state: string) => `Εργαλείο ${tool}: ${state}`,
   linkOnline: "Συνδεδεμένο",
   linkReconnecting: "Ο διακομιστής δεν απαντά. Δοκιμάζουμε ξανά.",
   linkOffline:

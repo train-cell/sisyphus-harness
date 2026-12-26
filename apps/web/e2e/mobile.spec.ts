@@ -323,7 +323,8 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.getByRole("button", { name: "Open details" }).first().click();
     await expect(phone.locator("pre.details")).toContainText("⟨U+202E⟩");
     const shown = await phone.evaluate(() => document.body.textContent ?? "");
-    expect(shown).not.toMatch(/[\u202E\u200B\u001B]/);
+    const hidden = ["\u202E", "\u200B", "\u001B"];
+    expect(hidden.filter((sign) => shown.includes(sign))).toEqual([]);
     expect(shown).toContain("⟨U+200B⟩");
     // The owner denies it again, so the next tests see the list they expect.
     const studio = await Signed.signIn(server);
@@ -382,6 +383,22 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await expect(phone.getByRole("navigation", { name: "Sections" })).toBeVisible({
       timeout: 15_000,
     });
+    await phone.close();
+  });
+
+  test("the chat shows what the run says, as the run says it", async ({ context }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Conversation phone");
+    const worker = await lab.run("run-chat-talk");
+    await worker.says("The run reads the notes, ", "then it answers.");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    // The conversation of the session comes from the stream of the session, and it grows while the run goes on.
+    await expect(phone.getByText("The run reads the notes, then it answers.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await worker.says(" A second answer comes later.");
+    await expect(phone.getByText("A second answer comes later.")).toBeVisible({ timeout: 15_000 });
     await phone.close();
   });
 
