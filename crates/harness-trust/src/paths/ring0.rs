@@ -3,6 +3,8 @@
 
 use super::resolve::resolve;
 use crate::error::{Code, Result, TrustError};
+use crate::rules::Pattern;
+use crate::sandbox::closed_in;
 use crate::text::{Star, fold, glob_matches};
 use serde::Deserialize;
 use std::collections::BTreeSet;
@@ -79,9 +81,19 @@ impl Ring0List {
         rules.filter(is_above).collect()
     }
 
-    /// True when a folder holds paths of Ring 0. To move or delete it would change them.
+    /// True when a folder holds paths of Ring 0 by its name. To move or delete it would change them.
     fn holds(&self, folder: &str) -> bool {
         !self.on_the_way(folder).is_empty()
+    }
+
+    /// The same for a real folder that a `**` in the middle of a rule fits. Its name says only what can lie in it, so somebody has to look.
+    fn is_found_in(&self, real: &Path, folder: &str) -> bool {
+        let Some(below) = self.below(folder) else {
+            return true;
+        };
+        let patterns: Vec<Pattern> = below.into_iter().map(|one| (one, Vec::new())).collect();
+        // A folder that is too large, or that nobody can look into, can hold one.
+        !patterns.is_empty() && closed_in(real, &patterns).is_none_or(|found| !found.is_empty())
     }
 
     /// What the list names below a folder, as patterns from there on. The answer is nothing when the list names the folder itself on the
@@ -244,9 +256,11 @@ pub(super) fn verdict(real: &Path, whole: bool) -> Ring0Verdict {
             }
             continue;
         }
+        let is_changed =
+            |list: &Ring0List| list.holds(relative) || list.is_found_in(real, relative);
         let hit = lists_of(folder)
             .iter()
-            .any(|list| list.contains(relative) || (whole && list.holds(relative)));
+            .any(|list| list.contains(relative) || (whole && is_changed(list)));
         if hit {
             return Ring0Verdict {
                 ring0: true,

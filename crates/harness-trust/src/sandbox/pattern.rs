@@ -174,7 +174,7 @@ impl Folded {
 
 /// The files and folders below `root` that fit, found by walking through it. Links are not followed. The answer is nothing
 /// when the folder is too large or cannot be read, because then a file could be missed.
-pub(super) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf>> {
+pub(crate) fn closed_in(root: &Path, patterns: &[Pattern]) -> Option<Vec<PathBuf>> {
     let patterns = Folded::of(patterns);
     let mut found = Vec::new();
     let mut waiting = vec![root.to_path_buf()];

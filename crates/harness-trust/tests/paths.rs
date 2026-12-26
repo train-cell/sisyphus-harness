@@ -399,6 +399,41 @@ fn ring0_of_a_checkout_is_never_written() {
     );
 }
 
+/// The crates of an app lie at any depth, so the name of a folder does not say whether one is in it. What lies there does.
+#[test]
+fn a_folder_of_an_app_that_holds_ring0_is_not_changed_as_a_whole() {
+    let place = place();
+    for file in [
+        "policy/ring0.toml",
+        "apps/shell/Cargo.toml",
+        "apps/shell/window/build.rs",
+        "apps/shell/crates/deep/er/Tauri.toml",
+        "apps/shell/window/src/bin/Harness-Kernel/main.rs",
+        "apps/shell/window/icons/a.png",
+        "apps/web/src/pages/a.ts",
+    ] {
+        let file = place.root.join(file);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, "x").unwrap();
+    }
+    let guard = guard(&place);
+    for path in [
+        "apps/shell/window",
+        "Apps/Shell/Window",
+        "apps/shell/crates",
+        "apps/shell/crates/deep/er",
+        "apps/shell/window/src",
+        "apps/shell/window/src/bin",
+    ] {
+        assert_eq!(refused(&guard, path, Access::Write), Code::Ring0, "{path}");
+        assert!(guard.check(Path::new(path), Access::Read).is_ok(), "{path}");
+    }
+    for path in ["apps/shell/window/icons", "apps/web/src/pages"] {
+        let free = guard.check(Path::new(path), Access::Write);
+        assert!(free.is_ok(), "{path}: {free:?}");
+    }
+}
+
 #[test]
 fn a_project_without_the_marks_has_no_ring0() {
     let place = place();
