@@ -222,6 +222,39 @@ def test_also_without_its_first_program_a_run_leaves_nobody_at_work(wall: Wall) 
             other.terminate()
 
 
+# It is another process every few milliseconds, so two looks never name the same one. It ends by
+# itself when the test says so or after a while.
+HOPS = """
+import os, pathlib, sys, time
+place, until, hops = pathlib.Path(sys.argv[1]), time.monotonic() + 60, 0
+if os.fork():
+    os._exit(0)
+os.setsid()
+quiet = os.open('/dev/null', os.O_RDWR)
+for stream in range(3):
+    os.dup2(quiet, stream)
+while time.monotonic() < until and not (place / 'stop').exists():
+    if os.fork():
+        os._exit(0)
+    hops += 1
+    (place / 'stays').write_text(f'{os.getpid()} {hops}')
+"""
+
+
+@only_on_macos
+def test_a_program_that_is_another_one_all_the_time_is_ended_too(wall: Wall) -> None:
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    code = "subprocess.run([sys.executable, '-I', '-c', *sys.argv[1:]], env={}, check=True)\n"
+    try:
+        run(wall, python(wall, code + waits_for(place, "stays"), HOPS, place), opened=(place,))
+        before = (place / "stays").read_text()
+        time.sleep(0.5)
+        assert before == (place / "stays").read_text()
+    finally:
+        (place / "stop").touch()
+
+
 @only_on_macos
 def test_a_check_that_is_broken_off_leaves_nobody_at_work(wall: Wall) -> None:
     """The kernel tells the judge to end, and it ends like with Ctrl-C."""

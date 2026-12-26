@@ -17,7 +17,7 @@ from typing import IO, Any, Final
 
 from harness_eval.arena.processes import Identity
 from harness_eval.core.errors import CoreError
-from harness_eval.core.left import MOST_ENDS, Marks, Member, named
+from harness_eval.core.left import Marks, Member, named
 
 # So many test programs at once. The computer has more to do.
 AT_ONCE: Final = 4
@@ -25,6 +25,8 @@ AT_ONCE: Final = 4
 PROGRAM_S: Final = 1200.0
 MOST_WRITTEN: Final = 8 << 20
 CLOSES_S: Final = 30.0
+# A program that is being ended may start another one.
+MOST_ENDS: Final = 40
 _KEEPER: Final = Path(__file__).with_name("behind") / "keeper.py"
 
 
@@ -203,11 +205,9 @@ class Talk:
             return
         for _ in range(MOST_ENDS):
             found = self._marks.left(self._pid)
-            if not found:
-                return
-            if not self._ask_to_end(found):
+            if not found or not self._ask_to_end(found):
                 break
-        self.left = self._marks.left(self._pid)
+        self.left = self._marks.end(self._pid)
 
 
 def _close(pipe: IO[bytes]) -> None:

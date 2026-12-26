@@ -119,10 +119,10 @@ The code of a change works in the same programs as the tests that judge it. So t
 - **Nothing stays behind.** The judge looks which programs belong to a run: after each test program, and after the last one. A program can leave
   its parent, its session and its environment, but not its sandbox. The first program of the same run ends what a finished test has left: the
   system lets it reach no program outside of the run, so a wrong number cannot hit a program of yours.
-- **Also when a run is broken off.** A test can end that first program too, and you can stop the check. Then the judge ends the rest itself. It
-  takes only programs of which the system has said twice that they may write a file with a random name which only this run may write, and that
-  they may not write the one beside it. The signal names one program and not a number, so whoever got the number since does not get it. What
-  nobody can end is named, and the change is refused (`ERR_LEFT`).
+- **Also when a run is broken off.** A test can end that first program too, or be another process every few milliseconds, and you can stop the
+  check. Then the judge ends the rest itself. It takes only programs that began after the run and are in a sandbox, and of which the system says
+  that they may write a file with a random name which only this run may write, and not the one beside it. The signal names one program and not a
+  number, so whoever got the number since does not get it. What nobody can end is named, and the change is refused (`ERR_LEFT`).
 - **Open: a judge that somebody kills with `kill -9`.** The first program sees that and ends the tests with their groups. A program that a test
   has moved out of its group stays then, because nobody is there who could look for it. No code behind the wall can kill the judge.
 - **Nothing to look up.** The frozen tasks, the open tasks with their answers and the experiments are not there where code of the change works. The
