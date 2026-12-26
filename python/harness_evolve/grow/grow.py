@@ -233,6 +233,9 @@ class _Growth:
                 text = words.NOT_STARTED if problem.code == NOT_STARTED else words.UNFIT
                 return self._none(problem.code, text, why=problem.message)
             except KernelError as problem:
+                if problem.retry != "never":
+                    # The kernel can do it later: its disk is full, or somebody holds its ledger.
+                    raise
                 self._over(trial.asks, problem.code)
                 return self._none(problem.code, words.REFUSED, why=problem.message)
             except OSError:

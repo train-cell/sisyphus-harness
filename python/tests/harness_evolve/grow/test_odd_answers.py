@@ -4,6 +4,8 @@ as a plain no: nothing falls over, nothing is written that is no JSON, and the t
 from __future__ import annotations
 
 import json
+import subprocess
+import sys
 import time
 from collections.abc import Callable
 from pathlib import Path
@@ -19,6 +21,7 @@ from harness_evolve.observe.cases import Case
 from harness_evolve.propose.operators import Say
 from harness_evolve.propose.writer import UNFIT
 from harness_memory.distill.clean import private_in
+from harness_protocol.client import KernelError
 from harness_protocol.reader import MAX_DEPTH, parse_strict
 from tests.harness_evolve.grow.grow_support import (
     ENTRY,
@@ -38,6 +41,7 @@ from tests.harness_evolve.grow.grow_support import (
 )
 from tests.harness_evolve.grow.test_plugin import rows, schema, tool, with_text
 from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, used_tokens
+from tests.harness_memory.memory_support import PATIENCE_S
 
 __all__ = ["desk"]
 
@@ -237,6 +241,44 @@ def test_a_fault_of_the_computer_keeps_the_answer_that_was_paid(desk: Desk, tmp_
         grow_with(desk, folder, case, told_until(words.ANSWERED, BrokenPipeError()))
     assert staged(desk) == [] and used_tokens(desk) == 900
     assert held_tokens(desk)[0] > 0
+
+    second = folder_at(tmp_path, "second")
+    outcome = grow(desk, a_writer(second), case)
+    assert isinstance(outcome, Grown), outcome
+    assert not (second / "asked.json").exists()
+    assert used_tokens(desk) == 900
+
+
+# Another program writes into the ledger, for longer than the kernel waits for it (5 seconds), and
+# ends while the kernel waits a second time.
+HOLDS = """
+import sqlite3, sys, time
+ledger = sqlite3.connect(sys.argv[1], isolation_level=None)
+ledger.execute("BEGIN IMMEDIATE")
+print("held", flush=True)
+time.sleep(7.5)
+"""
+
+
+def test_a_kernel_that_can_do_it_later_does_not_cost_the_answer(desk: Desk, tmp_path: Path) -> None:
+    """The kernel says itself that the same call can be made again. That is no word against what the
+    model wrote, so nobody pays for a second answer, and nobody waits for a day."""
+    case, folder = able(desk), folder_at(tmp_path, "locked")
+    begun: list[subprocess.Popen[bytes]] = []
+
+    def shows(said: str) -> None:
+        if said.startswith(words.ANSWERED[0].split("{")[0]):
+            command = [sys.executable, "-c", HOLDS, str(desk.home / "state" / "ledger.sqlite")]
+            begun.append(subprocess.Popen(command, stdout=subprocess.PIPE))
+            assert begun[0].stdout is not None and begun[0].stdout.readline() == b"held\n"
+
+    try:
+        with pytest.raises(KernelError) as refused:
+            grow_with(desk, folder, case, shows)
+        assert (refused.value.code, refused.value.retry) == ("ERR_LOCKED", "safe")
+    finally:
+        for holder in begun:
+            holder.communicate(timeout=PATIENCE_S)
 
     second = folder_at(tmp_path, "second")
     outcome = grow(desk, a_writer(second), case)
