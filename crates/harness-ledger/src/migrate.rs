@@ -19,7 +19,8 @@ use std::path::{Path, PathBuf};
 /// One numbered change of the schema.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Migration {
-    /// Position, starting at 1. Versions are contiguous.
+    /// Position, starting at 1. A later one is larger, and a number that was passed over is never used: a file that has a larger one already
+    /// would be refused by the build that uses it.
     pub version: i64,
     /// Short name, stored with the version.
     pub name: &'static str,
@@ -239,7 +240,8 @@ fn applied_rows(connection: &Connection) -> Result<Vec<(i64, String, String)>> {
     Ok(rows)
 }
 
-/// Checks the recorded migrations against this build: each one must be known, in order and unchanged.
+/// Checks the recorded migrations against this build: each one must be known, in order and unchanged. The first difference says what the file is:
+/// made by a build that knows more, or without something that this build puts before its newest.
 fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Result<()> {
     for (index, (version, name, digest)) in applied.iter().enumerate() {
         let Some(known) = list.get(index) else {
@@ -248,9 +250,16 @@ fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Resul
                 known: list.last().map_or(0, |newest| newest.version),
             });
         };
-        if *version != known.version {
+        if *version < known.version {
+            return Err(LedgerError::SchemaTooNew {
+                found: *version,
+                known: list.last().map_or(0, |newest| newest.version),
+            });
+        }
+        if *version > known.version {
             return Err(LedgerError::Corrupt(format!(
-                "migration {version} is recorded out of order"
+                "migration {version} is recorded out of order: the file lacks migration {}, which belongs before it in this build",
+                known.version
             )));
         }
         if name != known.name || *digest != sha256_hex(known.sql) {
@@ -435,6 +444,46 @@ mod tests {
             .unwrap();
         let error = run(&mut connection, &request(state.path(), &list, true)).unwrap_err();
         assert_eq!(error, LedgerError::SchemaTooNew { found: 5, known: 4 });
+    }
+
+    /// Two builds may leave different numbers free. A file of the one is refused by the other with a sentence that names the number, and it stays
+    /// as it was, byte for byte and without a copy beside it.
+    #[test]
+    fn a_file_of_a_build_with_other_numbers_is_refused_by_name_and_stays_as_it_was() {
+        let at = |version: i64| Migration { version, ..SECOND };
+        let third = Migration {
+            version: 3,
+            name: "third",
+            sql: "CREATE TABLE c (z INTEGER);",
+        };
+        let lacks = |known: i64| {
+            LedgerError::Corrupt(format!(
+                "migration 4 is recorded out of order: the file lacks migration {known}, which belongs before it in this build"
+            ))
+        };
+        let newer = |found: i64, known: i64| LedgerError::SchemaTooNew { found, known };
+        for (file, build, said) in [
+            // A number that was free is taken by a later program, before the newest of the file, and also when a newer one comes with it.
+            (vec![FIRST, at(4)], vec![FIRST, third, at(4)], lacks(3)),
+            (
+                vec![FIRST, at(4)],
+                vec![FIRST, third, at(4), at(5)],
+                lacks(3),
+            ),
+            // The file has what this build does not know, although this build has a number that is as high or higher.
+            (vec![FIRST, at(4)], vec![FIRST, at(5)], newer(4, 5)),
+            (vec![FIRST, third, at(4)], vec![FIRST, at(4)], newer(3, 4)),
+        ] {
+            let state = tempfile::tempdir().unwrap();
+            let path = state.path().join("ledger.sqlite");
+            let mut connection = Connection::open(&path).unwrap();
+            run(&mut connection, &request(state.path(), &file, false)).unwrap();
+            let before = std::fs::read(&path).unwrap();
+            let refused = run(&mut connection, &request(state.path(), &build, true));
+            assert_eq!(refused.unwrap_err(), said);
+            assert_eq!(std::fs::read(&path).unwrap(), before);
+            assert!(!state.path().join("backups").exists());
+        }
     }
 
     #[test]

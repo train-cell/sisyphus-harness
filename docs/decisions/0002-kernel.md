@@ -125,7 +125,9 @@ stops by itself when nobody uses it (see "An unused kernel").
   cannot be decided stays open for the next start.
 - **Artifact IDs** that differ only by case are one folder on the usual macOS disk, so the second one is refused with `ERR_ARTIFACT_PATH`.
 - **Migrations** are numbered, run inside a transaction after a backup with `VACUUM INTO` and a free-space check. A newer schema is
-  refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The kernel never replaces a missing or damaged ledger by an empty one:
+  refused with `ERR_SCHEMA_TOO_NEW`. A damaged file gives `ERR_LEDGER_CORRUPT`. The numbers follow the order in which chunks land, and one that
+  was passed over (21 and 22) is never used later: a file with a larger number would lack it, and the kernel refuses such a file by the name of
+  the number and changes nothing in it. The kernel never replaces a missing or damaged ledger by an empty one:
   a missing file is created only when `state/` has never held one (marker file `state/created`).
 - **Low disk:** see "Low disk" below: diagnostics are dropped first, nothing new begins, and what has begun can end.
 
