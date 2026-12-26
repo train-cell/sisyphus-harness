@@ -7,6 +7,7 @@ export const pages: readonly PageEntry[] = [
     area: "learn",
     title: { en: "What changed", el: "Τι άλλαξε" },
     sign: "learn",
+    commands: ["undo"],
     load: () => import("./changes.tsx"),
   },
   {
