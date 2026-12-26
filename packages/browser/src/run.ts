@@ -92,6 +92,9 @@ const FORMS = [{ type: "png" }, ...[80, 50, 20].map((quality) => ({ type: "jpeg"
   readonly type: "png" | "jpeg";
   readonly quality?: number;
 }[];
+/** So often a page that leaves in the middle is read again, with this pause between. */
+const MOST_READS = 40;
+const READ_AGAIN_MS = 25;
 const MOST_LETTERS = 200_000;
 const MOST_LINKS = 200;
 const MOST_REFUSALS = 200;
@@ -127,10 +130,15 @@ class Heard {
   };
 }
 
-interface Started {
-  readonly context: BrowserContext;
+/** The page that is open, and who reads it. */
+interface Tab {
   readonly page: Page;
   readonly cdp: CDPSession;
+}
+
+interface Started {
+  readonly context: BrowserContext;
+  readonly first: Tab;
   readonly door: Door;
   readonly profile: string;
   readonly heard: Heard;
@@ -140,6 +148,11 @@ interface Started {
 export class BrowserRun {
   readonly #started: Started;
   readonly #ended = new AbortController();
+  #tab: Tab;
+  /** Nothing was opened in it yet. */
+  #isFresh = true;
+  /** The page that we are making now. Every other new one is a window of the page before. */
+  #making: Promise<Page | null> = Promise.resolve(null);
   /** Where the page itself was going last, which a redirect changes. */
   #going = "";
   #hasPage = false;
@@ -147,14 +160,12 @@ export class BrowserRun {
 
   private constructor(started: Started) {
     this.#started = started;
-    const { context, page, options } = started;
+    const { context, first, options } = started;
+    this.#tab = first;
     // Killed, crashed or closed: nothing that waits for the browser waits any longer.
     context.once("close", () => this.#ended.abort());
-    page.once("crash", () => this.#ended.abort());
-    page.on("request", (request) => {
-      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
-        this.#going = request.url();
-    });
+    context.on("page", (other) => void this.#closeWindow(other));
+    this.#watch(first.page);
     options.signal.addEventListener("abort", this.#stop, { once: true });
   }
 
@@ -172,11 +183,9 @@ export class BrowserRun {
     try {
       const context = await start(profile, door);
       if (signal.aborted) throw cancelled();
-      const page = context.pages()[0] ?? (await context.newPage());
-      watch(context, page, heard.refused);
-      const cdp = await context.newCDPSession(page);
+      const first = await tabOf(context, context.pages()[0] ?? (await context.newPage()));
       if (signal.aborted) throw cancelled();
-      return new BrowserRun({ context, page, cdp, door, profile, heard, options });
+      return new BrowserRun({ context, first, door, profile, heard, options });
     } catch (error) {
       await door.close();
       await endPrograms(profile);
@@ -210,20 +219,25 @@ export class BrowserRun {
 
   /** The address of the page that is open, or null. */
   get url(): string | null {
-    return this.#hasPage ? this.#started.page.url() : null;
+    return this.#hasPage ? this.#tab.page.url() : null;
   }
 
   /** Opens an address, or says why it does not. After a failure no page is open, so nobody takes the one before for it. */
   async navigate(url: string): Promise<Navigation> {
-    const { page, heard, options, door } = this.#started;
+    const { heard, options, door } = this.#started;
     this.#hasPage = false;
-    heard.now = [];
-    this.#going = url;
     const failed = (reason: string, status: number | null = null): Navigation => ({
       ...{ ok: false, url: this.#going, status, title: "", reason },
     });
+    this.#going = url;
     const first = decide(url, options.allowed);
     if (!first.allowed) return failed(first.reason);
+    if (!this.#isFresh) await this.#nextTab();
+    this.#isFresh = false;
+    // From here on it is the new page that goes and that is refused something.
+    this.#going = url;
+    heard.now = [];
+    const { page } = this.#tab;
     let response: Response | null;
     try {
       const going = page.goto(url, { waitUntil: "domcontentloaded", timeout: OPEN_MS });
@@ -243,13 +257,61 @@ export class BrowserRun {
         if (!isLate(error)) throw error;
       },
     );
+    const read = await this.#read().catch((error: unknown) => {
+      if (error instanceof BrowserError && error.problem === "no_page") return error.message;
+      throw error;
+    });
+    if (typeof read === "string") return failed(read, status);
+    const { title, url: at } = read;
     this.#hasPage = true;
-    const { title } = await this.#read();
     const isGood = status === null || status < 400;
     return {
-      ...{ ok: isGood, url: page.url(), status, title },
+      ...{ ok: isGood, url: at, status, title },
       ...(isGood ? {} : { reason: `the site answered with ${status}` }),
     };
+  }
+
+  /**
+   * A page can hold on to its place: with dialogs that never end, with a program that never ends, or by coming again as soon as it is there.
+   * So every address has a page of its own, and the one before it goes, whatever it does.
+   */
+  async #nextTab(): Promise<void> {
+    const { context } = this.#started;
+    const { page: before } = this.#tab;
+    const making = context.newPage();
+    this.#making = making.catch(() => null); // intentionally ignored: the line below reports it
+    this.#tab = await this.#during(making.then((page) => tabOf(context, page)));
+    this.#watch(this.#tab.page);
+    void before.close().catch(() => undefined); // intentionally ignored: the browser goes, and it goes with it
+  }
+
+  /** What the page of now does beside its text. */
+  #watch(page: Page): void {
+    const { refused } = this.#started.heard;
+    page.once("crash", () => {
+      if (this.#tab.page === page) this.#ended.abort();
+    });
+    page.on("request", (request) => {
+      const isWhole = request.isNavigationRequest() && request.frame() === page.mainFrame();
+      if (isWhole && this.#tab.page === page) this.#going = request.url();
+    });
+    page.on("dialog", (dialog) => {
+      const reason = `a dialog (${dialog.type()}) is dismissed`;
+      refused({ where: "dialog", target: shortly(page.url()), reason });
+      void dialog.dismiss().catch(() => undefined); // intentionally ignored: the page went away with its dialog
+    });
+    page.on("download", (download) => {
+      const reason = "a download is refused: no file leaves the browser";
+      refused({ where: "download", target: shortly(download.url()), reason });
+      void download.cancel().catch(() => undefined); // intentionally ignored: Chromium has refused it by itself
+    });
+  }
+
+  async #closeWindow(other: Page): Promise<void> {
+    if (other === (await this.#making)) return;
+    const reason = "a second window is closed";
+    this.#started.heard.refused({ where: "window", target: shortly(other.url()), reason });
+    await other.close().catch(() => undefined); // intentionally ignored: it has closed itself
   }
 
   #refusedAt(url: string): string | undefined {
@@ -267,11 +329,35 @@ export class BrowserRun {
   /** The page as a picture of at most so many bytes, at one of the sizes: what a person sees first, and no more. */
   async screenshot(size: Size, mostBytes: number): Promise<Shot> {
     this.#mustHavePage();
-    const { page } = this.#started;
-    await this.#during(page.setViewportSize(SIZES[size]));
-    for (const form of FORMS) {
-      const image = await this.#during(page.screenshot({ ...form, timeout: STEP_MS }));
-      if (image.length <= mostBytes) return { url: page.url(), size, ...SIZES[size], image };
+    const { page } = this.#tab;
+    const here = originOf(page.url());
+    const isElsewhere = (at: string) => originOf(at) !== here;
+    // A page can lead to another host in the middle of this. Its picture would have the name of the wrong one, or never come, and then none
+    // of this page comes any more. So nobody has it open after that.
+    const left = Promise.withResolvers<never>();
+    left.promise.catch(() => undefined); // intentionally ignored: whoever waits for a picture hears it
+    const moved = () => {
+      this.#hasPage = false;
+      const text = "the page went to another place meanwhile, so open that one";
+      return new BrowserError("no_page", text);
+    };
+    const onMove = () => {
+      if (isElsewhere(page.url())) left.reject(moved());
+    };
+    page.on("framenavigated", onMove);
+    try {
+      await this.#during(page.setViewportSize(SIZES[size]));
+      for (const form of FORMS) {
+        const drawing = page.screenshot({ ...form, timeout: STEP_MS });
+        const image = await this.#during(Promise.race([drawing, left.promise]));
+        if (image.length > mostBytes) continue;
+        // What we hear of the page can be behind what was drawn, so the page itself says where it is now.
+        const { url } = await this.#read();
+        if (isElsewhere(url)) throw moved();
+        return { url, size, ...SIZES[size], image };
+      }
+    } finally {
+      page.off("framenavigated", onMove);
     }
     throw new BrowserError("large", `the picture is larger than ${mostBytes >> 10} KB`);
   }
@@ -306,7 +392,7 @@ export class BrowserRun {
    * nor how long the answer is.
    */
   async #read(): Promise<PageText> {
-    const { cdp, page } = this.#started;
+    const { cdp } = this.#tab;
     const reading = async () => {
       const { frameTree } = await cdp.send("Page.getFrameTree");
       const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
@@ -317,10 +403,22 @@ export class BrowserRun {
         timeout: STEP_MS,
       });
     };
-    const { result, exceptionDetails } = await this.#during(reading());
+    // A page can go on to its next place in the middle of this, and the world in which we read goes with the one before.
+    const readable = async () => {
+      for (let again = MOST_READS; again > 0; again -= 1) {
+        const found = await reading().catch((error: unknown) => {
+          if (!/Protocol error/.test(firstLine(error)) || this.#ended.signal.aborted) throw error;
+          return null;
+        });
+        if (found !== null) return found;
+        await pause(READ_AGAIN_MS);
+      }
+      throw new BrowserError("no_page", "the page never stays, so nobody can read it");
+    };
+    const { result, exceptionDetails } = await this.#during(readable());
     if (exceptionDetails !== undefined)
       throw new Error(`the page cannot be read: ${exceptionDetails.text}`);
-    return { url: page.url(), ...(result.value as Omit<PageText, "url">) };
+    return result.value as PageText;
   }
 
   /** One step, which a cancel and the end of the browser cut short. A browser that does not answer in time is ended. */
@@ -363,10 +461,11 @@ const READER = `(() => {
   for (const link of all("a[href]")) {
     if (links.length >= ${MOST_LINKS}) break;
     const words = (link.innerText ?? "").replace(/\\s+/g, " ").trim().slice(0, 200);
-    if (words !== "" && /^https?:$/.test(link.protocol)) links.push({ text: words, url: link.href.slice(0, 2000) });
+    // Only the beginning of an address would lead to another page.
+    if (words !== "" && /^https?:$/.test(link.protocol) && link.href.length <= 2000) links.push({ text: words, url: link.href });
   }
   const title = (all("title")[0]?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 300);
-  return { title, text: text.slice(0, ${MOST_LETTERS}), links, isCut: text.length > ${MOST_LETTERS} };
+  return { url: location.href, title, text: text.slice(0, ${MOST_LETTERS}), links, isCut: text.length > ${MOST_LETTERS} };
 })()`;
 
 /** How Chromium is started: without a window, in its own sandbox, with the door as its only way, and with nothing of our surroundings. */
@@ -375,6 +474,9 @@ export const startOf = (profile: string, { port, username, password }: Door) => 
   // Without this word Playwright starts it without its sandbox.
   chromiumSandbox: true,
   acceptDownloads: false,
+  // Without this word Playwright makes a folder of its own beside the one of the run, and leaves it there when we are killed or when there
+  // is no Chromium.
+  artifactsDir: profile,
   viewport: SIZES.desktop,
   // A page learns nothing about the person from these two.
   ...{ locale: "en-US", timezoneId: "UTC" },
@@ -411,28 +513,12 @@ const isLate = (error: unknown): boolean => (error as Error).name === "TimeoutEr
 export const MISSING =
   "there is no Chromium for the browser on this computer, and nothing was downloaded. Install it once with: npx playwright-core@1.66.1 install chromium-headless-shell";
 
-function watch(context: BrowserContext, own: Page, refused: (one: Refusal) => void): void {
-  const targetOf = (url: string) => url.slice(0, 200);
-  context.on("page", (other) => {
-    if (other === own) return;
-    refused({
-      where: "window",
-      target: targetOf(other.url()),
-      reason: "a second window is closed",
-    });
-    void other.close().catch(() => undefined); // intentionally ignored: it has closed itself
-  });
-  own.on("dialog", (dialog) => {
-    const reason = `a dialog (${dialog.type()}) is dismissed`;
-    refused({ where: "dialog", target: targetOf(own.url()), reason });
-    void dialog.dismiss().catch(() => undefined); // intentionally ignored: the page went away with its dialog
-  });
-  own.on("download", (download) => {
-    const reason = "a download is refused: no file leaves the browser";
-    refused({ where: "download", target: targetOf(download.url()), reason });
-    void download.cancel().catch(() => undefined); // intentionally ignored: Chromium has refused it by itself
-  });
-}
+const tabOf = async (context: BrowserContext, page: Page): Promise<Tab> => ({
+  page,
+  cdp: await context.newCDPSession(page),
+});
+const shortly = (url: string): string => url.slice(0, 200);
+const originOf = (url: string): string => (URL.canParse(url) ? new URL(url).origin : url);
 
 /**
  * Takes away what a browser has left behind whose program was killed. Chromium ends by itself when nobody holds the other end of its pipe;
