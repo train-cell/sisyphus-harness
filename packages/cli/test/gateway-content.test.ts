@@ -3,7 +3,8 @@
  * lib/Utils/messages.js: `normalizeMessageContent`). A person who sent something hears what became of it, and a signal of the phone is no
  * message. Each case is the real `gateway` process.
  */
-import { resolve } from "node:path";
+import { readFileSync } from "node:fs";
+import { join, resolve } from "node:path";
 import { MOST_VOICE_BYTES, VOICE_FLAGS } from "@harness/gateways";
 import { describe, expect, it } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";
@@ -95,8 +96,12 @@ describe("what a phone sends besides a plain text", () => {
     await voiceOn(shop);
     const speech = { ...env, ...speechOf("say good morning") };
     const first = await startGatewayProcess(shop, { ...env, ...speechOf("", "hang") });
+    // A stranger's note comes first: it is neither loaded nor kept.
+    server.receiveNote(new Uint8Array([1]), { remoteJid: "15555550177@s.whatsapp.net" });
     server.receiveNote(new Uint8Array([79, 103, 103, 83]));
     await expect.poll(() => server.loads, { timeout: 60_000 }).toBe(1);
+    const kept = readFileSync(join(shop.at.home, "gateways", "whatsapp", "notes.json"), "utf8");
+    expect(JSON.parse(kept)).toHaveLength(1);
     await first.kill();
     const second = await startGatewayProcess(shop, speech);
     await expect

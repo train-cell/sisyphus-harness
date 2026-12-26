@@ -140,20 +140,19 @@ export class StandInServer {
   /** How many times a sound was loaded. */
   loads = 0;
 
-  /** A voice note of the owner, whose sound lies on the server. A note without `bytes` has none there any more. */
-  receiveNote(bytes: Uint8Array | null): string {
+  /** A voice note, of the owner unless `key` says another chat, whose sound lies on the server. One without `bytes` has none there any more. */
+  receiveNote(bytes: Uint8Array | null, key?: Readonly<Record<string, string>>): string {
     const name = randomUUID();
     if (bytes !== null) this.#sounds.set(name, bytes);
-    return this.bring({
-      audioMessage: {
-        ptt: true,
-        seconds: 2,
-        mimetype: "audio/ogg; codecs=opus",
-        url: `${this.url}/sounds/${name}`,
-        directPath: `/sounds/${name}`,
-        mediaKey: Buffer.alloc(32, 7).toString("base64"),
-      },
-    });
+    const audioMessage = {
+      ptt: true,
+      seconds: 2,
+      mimetype: "audio/ogg; codecs=opus",
+      url: `${this.url}/sounds/${name}`,
+      directPath: `/sounds/${name}`,
+      mediaKey: Buffer.alloc(32, 7).toString("base64"),
+    };
+    return this.bring({ audioMessage }, key === undefined ? {} : { key });
   }
 
   /** The phone shows the account's own message back, as an echo (`fromMe`): the text and the ID are the ones the account sent. */

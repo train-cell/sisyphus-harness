@@ -155,6 +155,11 @@ export interface LibrarySocketOptions {
   readonly openWaitMs?: number;
   /** How long a send waits for the word of the server. */
   readonly ackWaitMs?: number;
+  /**
+   * Whose voice notes are kept, so that their sound can be loaded. Without it nobody's are: anybody can write to the account, and what a
+   * stranger sends must not fill the file, push out a note of the owner or take its place under the same ID.
+   */
+  readonly keepsNoteOf?: (raw: RawMessage) => boolean;
   readonly clock?: Pick<Clock, "now">;
 }
 
@@ -485,13 +490,15 @@ export function librarySocket(
   const onUpsert = (upsert: UpsertEvent): void => {
     for (const message of upsert.messages) {
       const { id } = message.key;
-      if (id && message.message) notes.keep(id, unwrapped(message.message).audioMessage);
       // Our own message as `append` is the library's copy of what it is sending (lib/Socket/messages-send.js:1882): it proves nothing.
       if (message.key.fromMe === true && upsert.type === "notify" && id) confirm(id);
       // Both types are taken: `append` is what waited on the server while nobody was connected, and the echo of our own parts, which are known
       // by their IDs. Old history comes with an event of its own (`messaging-history.set`), and nobody listens to that one.
       const raw = rawOf(message);
-      if (raw !== undefined) handler?.(raw);
+      if (raw === undefined) continue;
+      if (message.message && options.keepsNoteOf?.(raw) === true)
+        notes.keep(raw.key.id, unwrapped(message.message).audioMessage);
+      handler?.(raw);
     }
   };
 

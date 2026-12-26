@@ -11,6 +11,9 @@ import type { LibraryMessage } from "./library-socket.ts";
 const DAY_MS = 86_400_000;
 /** The oldest goes first when there are more. */
 const MOST_NOTES = 500;
+/** An address of WhatsApp is far shorter, and a key has 32 bytes. The sender writes both, and the file has a most size for all notes. */
+const MOST_ADDRESS = 4_096;
+const MOST_KEY_BYTES = 64;
 
 interface Note {
   readonly id: string;
@@ -37,15 +40,19 @@ export class NoteBook {
     this.#clock = clock;
   }
 
-  /** Keeps what loads the sound of this message. A message that is no voice note is left out. */
+  /** Keeps what loads the sound of this message. A message that is no voice note, or whose address is too long, is left out. */
   keep(id: string, audio: unknown): void {
     if (!isObject(audio) || audio.ptt !== true || !(audio.mediaKey instanceof Uint8Array)) return;
     const now = this.#clock.now().getTime();
+    const url = String(audio.url ?? "");
+    const path = String(audio.directPath ?? "");
+    if (Math.max(url.length, path.length) > MOST_ADDRESS || audio.mediaKey.length > MOST_KEY_BYTES)
+      return;
     const note: Note = {
       id,
       at_ms: now,
-      url: String(audio.url ?? ""),
-      path: String(audio.directPath ?? ""),
+      url,
+      path,
       key: Buffer.from(audio.mediaKey).toString("base64"),
     };
     this.#kept.change((notes) =>

@@ -14,6 +14,7 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
+import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayError } from "../../src/core/errors.ts";
 import type { InboundMessage } from "../../src/core/types.ts";
@@ -96,6 +97,9 @@ function standIn(): { library: LibraryModule; made: FakeSocket[] } {
         },
       };
     },
+    // The sound of a note is its address here, so that a test sees which note was loaded.
+    downloadMediaMessage: async (message: { message: { audioMessage: { url: string } } }) =>
+      Readable.from([Buffer.from(message.message.audioMessage.url)]),
     default: (config: { auth: unknown; logger: unknown }) => {
       const socket = new FakeSocket(config as FakeSocket["config"]);
       made.push(socket);
@@ -386,6 +390,72 @@ describe("the socket over the library, with a stand-in that has the library's na
         message: { conversation: "hello" },
       },
     ]);
+    await socket.close();
+  });
+
+  it("what a stranger sends pushes out no voice note of the owner, takes the place of none, and is not kept", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const owner = "15555550100@s.whatsapp.net";
+    const socket = librarySocket(library, {
+      folder,
+      note: (line) => notes.push(line),
+      keepsNoteOf: (raw) => raw.key.remoteJid === owner,
+    });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    const voice = (remoteJid: string, id: string, url: string) => ({
+      key: { remoteJid, id, fromMe: false },
+      messageTimestamp: 1_800_000_000,
+      message: { audioMessage: { ptt: true, url, mediaKey: new Uint8Array(32) } },
+    });
+    const stranger = "15555550177@s.whatsapp.net";
+    made[0]?.emit("messages.upsert", { type: "notify", messages: [voice(owner, "V-1", "owner")] });
+    // More notes than the file keeps, the same ID as the owner's note, and one that alone is larger than the file may be.
+    made[0]?.emit("messages.upsert", {
+      type: "notify",
+      messages: [
+        ...Array.from({ length: 501 }, (_, n) => voice(stranger, `S-${n}`, "stranger")),
+        voice(stranger, "V-1", "stranger"),
+        voice(stranger, "S-LONG", "x".repeat(17 * 1024 * 1024)),
+      ],
+    });
+    const sound = await socket.loadNote("V-1", 1_000);
+    expect(Buffer.from(sound).toString()).toBe("owner");
+    expect(await codeOf(() => socket.loadNote("S-500", 1_000))).toBe("ERR_NOTE_UNKNOWN");
+    expect(readFileSync(join(dirname(folder), "notes.json"), "utf8")).not.toContain("stranger");
+    await socket.close();
+  });
+
+  it("a note of the owner whose address is far too long is not kept, and the notes before it stay", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, {
+      folder,
+      note: () => undefined,
+      keepsNoteOf: () => true,
+    });
+    const opening = socket.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    for (const [id, url] of [
+      ["V-1", "short"],
+      ["V-2", "x".repeat(17 * 1024 * 1024)],
+    ] as const)
+      made[0]?.emit("messages.upsert", {
+        type: "notify",
+        messages: [
+          {
+            key: { remoteJid: "15555550100@s.whatsapp.net", id, fromMe: false },
+            message: { audioMessage: { ptt: true, url, mediaKey: new Uint8Array(32) } },
+          },
+        ],
+      });
+    expect(Buffer.from(await socket.loadNote("V-1", 1_000)).toString()).toBe("short");
+    expect(await codeOf(() => socket.loadNote("V-2", 1_000))).toBe("ERR_NOTE_UNKNOWN");
     await socket.close();
   });
 

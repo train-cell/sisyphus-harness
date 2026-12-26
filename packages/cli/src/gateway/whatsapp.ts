@@ -59,6 +59,7 @@ async function libraryTransport(
   system: KernelClient,
   appHome: string,
   account: string,
+  owner: string,
   aliases: ReadonlyMap<string, string>,
   note: (line: string) => void,
   tell: (event: GatewayEvent) => void,
@@ -72,6 +73,10 @@ async function libraryTransport(
   const socket = librarySocket(library as LibraryModule, {
     folder: join(pluginFolder(appHome), "session"),
     note,
+    // Only the owner is heard, in the owner's own chat.
+    keepsNoteOf: ({ key }) =>
+      canonicalId(key.remoteJid, aliases) === owner &&
+      (key.fromMe ? account : canonicalId(key.participant ?? key.remoteJid, aliases)) === owner,
   });
   const transport = new SocketTransport({ socket, account, traits: TRAITS, aliases });
   transport.onFailure((error) =>
@@ -145,7 +150,7 @@ export async function connectWhatsapp(
   });
   const transport: ChannelTransport =
     task.mode === "library"
-      ? await libraryTransport(system, appHome, account, rules.aliases, note, tell)
+      ? await libraryTransport(system, appHome, account, owner, rules.aliases, note, tell)
       : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   // The speech program hears the notes; its switches and the sound of a note come from the owner and from the transport.
   const speech = speechSettingOf(io.env, appHome);
