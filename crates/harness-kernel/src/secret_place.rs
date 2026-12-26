@@ -3,9 +3,9 @@
 //! so no test can reach the keychain of whoever runs it.
 
 use harness_store::fsx;
-use harness_trust::secrets::{
-    MemoryStore, OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore,
-};
+#[cfg(debug_assertions)]
+use harness_trust::secrets::MemoryStore;
+use harness_trust::secrets::{OsStore, Secret, SecretName, SecretStatus, SecretStore, VaultStore};
 use harness_trust::{Code, Result, TrustError};
 use nix::fcntl::OFlag;
 use serde::{Deserialize, Serialize};
@@ -22,7 +22,8 @@ pub enum Kind {
     System,
     /// The encrypted file, for a computer without the first one.
     Vault,
-    /// Nothing is kept after the kernel ends. Only debug builds have it.
+    /// Nothing is kept after the kernel ends. A release does not have it, so nobody can ask for it there.
+    #[cfg(debug_assertions)]
     Memory,
 }
 
@@ -30,11 +31,10 @@ impl Kind {
     /// The store of a kernel that is not told which one.
     #[must_use]
     pub const fn of_this_build() -> Self {
-        if cfg!(debug_assertions) {
-            Self::Memory
-        } else {
-            Self::System
-        }
+        #[cfg(debug_assertions)]
+        return Self::Memory;
+        #[cfg(not(debug_assertions))]
+        Self::System
     }
 }
 
@@ -115,13 +115,8 @@ impl SecretPlace {
             return Ok(Arc::clone(store));
         }
         let store: Arc<dyn SecretStore> = match self.kind {
-            Kind::Memory if cfg!(debug_assertions) => Arc::new(MemoryStore::default()),
-            Kind::Memory => {
-                return Err(refused(
-                    Code::SecretStore,
-                    "this build does not keep secrets in memory",
-                ));
-            }
+            #[cfg(debug_assertions)]
+            Kind::Memory => Arc::new(MemoryStore::default()),
             Kind::System if OsStore::is_there() => Arc::new(OsStore::new()),
             Kind::System => {
                 return Err(refused(

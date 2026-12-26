@@ -3,13 +3,17 @@
 
 pub mod broker;
 mod git;
+#[cfg(debug_assertions)]
+mod memory;
 mod store;
 mod vault;
 mod webhook;
 
 pub use git::of_git;
+#[cfg(debug_assertions)]
+pub use memory::MemoryStore;
 pub(crate) use store::needed;
-pub use store::{Inside, MemoryStore, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
+pub use store::{Inside, OsStore, SecretStatus, SecretStore, redactor, redactor_with};
 pub use vault::{Cost, VaultStore};
 pub use webhook::{SignedWebhook, verify_webhook};
 
