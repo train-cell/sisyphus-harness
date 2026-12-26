@@ -58,6 +58,9 @@ describe("a change that only the computer decides", () => {
   const hidden: readonly { readonly what: string; readonly line: string }[] = [
     { what: "a sign that turns the text around", line: "a \u202eline" },
     { what: "a sign without a width", line: "a li\u200bne" },
+    { what: "a blank that is no space", line: "a\u00a0line" },
+    { what: "a sign that looks like a blank", line: "a\u2800line" },
+    { what: "a sign for pictures behind a letter", line: "a\ufe0f line" },
     { what: "the end of the block of the lines", line: "a ```line" },
   ];
   it.each(hidden)("one whose lines have $what is not shown here", async ({ line }) => {

@@ -23,10 +23,11 @@ export const MAX_DIFF_LINES = 40;
 export const MAX_DIFF_CHARS = 3_000;
 
 /**
- * Signs that a person does not see, or that change what they see: control and format signs, marks that turn the direction of a text, letters
- * that nobody has given a meaning, and the sign for a letter that could not be read. The one that makes a picture colorful stays.
+ * Signs that a person does not see, or that change what they see: control and format signs, marks that turn the direction of a text, blanks that
+ * are no space and no tab, letters that nobody has given a meaning, and the sign for a letter that could not be read. The one that makes a
+ * picture colorful stays behind its picture.
  */
-const UNSEEN = /(?!\t|\ufe0f)[\p{Cc}\p{Cf}\p{Co}\p{Cn}\p{Zl}\p{Zp}\p{DI}\ufffd]/u;
+const UNSEEN = /(?![ \t]|(?<=\p{Emoji})\ufe0f)[\p{C}\p{Z}\p{DI}\u2800\ufffd]/u;
 /** It would end the block in which WhatsApp shows every sign of a line as it is. */
 const FENCE = "```";
 
