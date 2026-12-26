@@ -402,8 +402,10 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   file that a loss of power could take. The texts of one event share this flush.
 - Diagnostics (token frames, telemetry, spans: `Space::Diagnostic`) commit without that wait, as Appendix A allows. A loss of power may
   take the last ones, always from the end, and never a write of the other kind that was answered. A follower whose cursor is then ahead of
-  the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, and it
-  keeps what it had seen of the lost events. No follower on this computer outlives a loss of power, so this can only be a phone or a page elsewhere.
+  the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, so it
+  keeps what it had seen of the lost events and never hears of the new ones under these numbers. No reader of the harness itself comes there: the
+  programs on this computer end with it, and the page, also on a phone, loses its session with the server and begins again from the first event
+  after the next sign-in. Whoever writes another reader has to do the same.
 - An event of a run that only tells what has happened (`Space::Told`) commits without that wait too (D70). These are a `tool_result`, the
   `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry` or `request`,
   as long as it moves no state, prepares no effect and takes no waiting message out of the queue. The plan asks for the wait for authority,
