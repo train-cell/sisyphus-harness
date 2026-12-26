@@ -118,6 +118,23 @@ export const useLearnWords = wordsOf(
       },
     },
 
+    /** The drawing with its table (`before-after.tsx`). */
+    compare: {
+      before: "Without the change",
+      after: "With the change",
+      none: "Not measured",
+      recording: (name: string) => `${name} (recording)`,
+      recordingMeans:
+        "A recording answered here in place of the model. Such numbers show that the test works, and nothing about the model.",
+      caption: (name: string) => `Solved tasks with the change and without it: ${name}`,
+      version: "Version",
+      solved: "Solved",
+      tried: "Tries",
+      share: "Share",
+      likely: "Likely between",
+      between: (low: string, high: string) => `${low} and ${high}`,
+    },
+
     /** /learn */
     changes: {
       about: "What the harness changed in itself, the newest first. Each change can be taken back.",
@@ -209,6 +226,46 @@ export const useLearnWords = wordsOf(
       none: "There is no change to look at",
       noneAbout:
         "The harness looks for improvements of itself only when you switch that on. What it finds stands here.",
+      unknown: "There is no such change",
+      unknownAbout: "The address names a change that the harness does not know.",
+      tooOld:
+        "So many changes of this part came after it that this page does not reach it any more.",
+      toApprove: "Read it and answer",
+      verdict: {
+        accept: "The tests say yes.",
+        reject: "The tests say no.",
+        defer: "The tests give no answer yet.",
+      },
+      verdictAbout: {
+        accept:
+          "It is better at what it was made for, and nothing else got worse by more than the limit.",
+        reject: "At least one check has failed, so it does not come into use.",
+        defer:
+          "That is a normal answer. What was seen can be luck, or something could not be tried. So nothing is changed.",
+      },
+      numbers: "With it and without it",
+      numbersAbout:
+        "The dot is what was seen. The line is where the true share probably lies. When the two lines overlap a lot, the difference can be luck.",
+      noNumbers: "No test run of this change is written down",
+      noNumbersAbout: "Without runs there is nothing to compare, so no number stands here.",
+      yourTalks: "Your conversations",
+      regression: "What worked before",
+      firstTry: "Solved at the first try",
+      tokens: "Tokens for each solved task",
+      greekHits: "Greek search: the right note is among the first 5",
+      countingError: "Error in counting tokens",
+      fromTo: (before: string, after: string) => `${before} without it, ${after} with it`,
+      checks: "The checks of the gate",
+      critic: "The critic",
+      lines: "The lines that change",
+      steps: "Its way, step by step",
+      proposed: "Proposed",
+      byYou: "You said yes",
+      byGate: "The gate let it in without your yes",
+      shadow: "Only watched: it chose, and nothing was done with its choices",
+      canary: "On trial in some of your conversations",
+      promoted: "In use",
+      now: (state: string) => `Now: ${state}.`,
     },
 
     /** /learn/refused */
@@ -343,6 +400,22 @@ export const useLearnWords = wordsOf(
       },
     },
 
+    compare: {
+      before: "Χωρίς την αλλαγή",
+      after: "Με την αλλαγή",
+      none: "Δεν μετρήθηκε",
+      recording: (name) => `${name} (εγγραφή)`,
+      recordingMeans:
+        "Εδώ απάντησε μια εγγραφή στη θέση του μοντέλου. Τέτοιοι αριθμοί δείχνουν ότι δουλεύει η δοκιμή, και τίποτα για το μοντέλο.",
+      caption: (name) => `Λυμένες εργασίες με την αλλαγή και χωρίς αυτήν: ${name}`,
+      version: "Έκδοση",
+      solved: "Λύθηκαν",
+      tried: "Δοκιμές",
+      share: "Ποσοστό",
+      likely: "Πιθανότατα ανάμεσα σε",
+      between: (low, high) => `${low} και ${high}`,
+    },
+
     changes: {
       about: "Τι άλλαξε το harness στον εαυτό του, με πρώτο το πιο νέο. Κάθε αλλαγή αναιρείται.",
       measures: "Tokens, χρήματα και λεπτά στέκουν δίπλα δίπλα. Δεν προστίθενται ποτέ.",
@@ -432,6 +505,46 @@ export const useLearnWords = wordsOf(
       none: "Δεν υπάρχει αλλαγή για να δεις",
       noneAbout:
         "Το harness ψάχνει βελτιώσεις για τον εαυτό του μόνο όταν το ανοίξεις. Ό,τι βρει στέκει εδώ.",
+      unknown: "Δεν υπάρχει τέτοια αλλαγή",
+      unknownAbout: "Η διεύθυνση γράφει μια αλλαγή που δεν την ξέρει το harness.",
+      tooOld:
+        "Μετά από αυτήν ήρθαν τόσες αλλαγές στο ίδιο κομμάτι, που η σελίδα δεν τη φτάνει πια.",
+      toApprove: "Διάβασέ την και απάντησε",
+      verdict: {
+        accept: "Οι δοκιμές λένε ναι.",
+        reject: "Οι δοκιμές λένε όχι.",
+        defer: "Οι δοκιμές δεν δίνουν ακόμη απάντηση.",
+      },
+      verdictAbout: {
+        accept:
+          "Είναι καλύτερη σε αυτό για το οποίο έγινε, και τίποτα άλλο δεν χειροτέρεψε πέρα από το όριο.",
+        reject: "Τουλάχιστον ένας έλεγχος δεν πέρασε, οπότε δεν μπαίνει σε χρήση.",
+        defer:
+          "Είναι κανονική απάντηση. Ό,τι φάνηκε μπορεί να είναι τύχη, ή κάτι δεν μπόρεσε να δοκιμαστεί. Οπότε δεν αλλάζει τίποτα.",
+      },
+      numbers: "Με αυτήν και χωρίς αυτήν",
+      numbersAbout:
+        "Η τελεία είναι ό,τι μετρήθηκε. Η γραμμή δείχνει πού βρίσκεται πιθανότατα το αληθινό ποσοστό. Όταν οι δύο γραμμές πέφτουν πολύ η μία πάνω στην άλλη, η διαφορά μπορεί να είναι τύχη.",
+      noNumbers: "Δεν υπάρχει γραμμένη δοκιμή για αυτή την αλλαγή",
+      noNumbersAbout: "Χωρίς δοκιμές δεν υπάρχει κάτι να συγκριθεί, οπότε δεν στέκει εδώ αριθμός.",
+      yourTalks: "Οι δικές σου συνομιλίες",
+      regression: "Ό,τι δούλευε πριν",
+      firstTry: "Λύθηκαν με την πρώτη",
+      tokens: "Tokens για κάθε λυμένη εργασία",
+      greekHits: "Αναζήτηση στα ελληνικά: η σωστή σημείωση είναι στις 5 πρώτες",
+      countingError: "Λάθος στο μέτρημα των tokens",
+      fromTo: (before, after) => `${before} χωρίς αυτήν, ${after} με αυτήν`,
+      checks: "Οι έλεγχοι της πύλης",
+      critic: "Ο κριτής",
+      lines: "Οι γραμμές που αλλάζουν",
+      steps: "Ο δρόμος της, βήμα βήμα",
+      proposed: "Προτάθηκε",
+      byYou: "Είπες ναι",
+      byGate: "Την άφησε να μπει η πύλη, χωρίς το ναι σου",
+      shadow: "Μόνο παρακολούθηση: διάλεγε, και καμία επιλογή της δεν έγινε πράξη",
+      canary: "Σε δοκιμή σε μερικές από τις συνομιλίες σου",
+      promoted: "Σε χρήση",
+      now: (state) => `Τώρα: ${state}.`,
     },
 
     refused: {},

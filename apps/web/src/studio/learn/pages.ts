@@ -23,6 +23,7 @@ export const pages: readonly PageEntry[] = [
     area: "learn",
     title: { en: "Before and after", el: "Πριν και μετά" },
     sign: "side",
+    commands: ["evolve show"],
     most: 1,
     load: () => import("./change.tsx"),
   },

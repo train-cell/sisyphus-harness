@@ -20,9 +20,11 @@ export function Table<Row>({
   rows: readonly Row[];
   keyOf: (row: Row) => string;
 }) {
-  const side = (isNumber = false) => (isNumber ? "text-end tabular-nums" : "text-start");
+  const side = (isNumber = false) =>
+    isNumber ? "text-end tabular-nums whitespace-nowrap" : "text-start";
   return (
-    <Box label={caption} className="rounded-md border border-subtle">
+    // A word stays whole here: a column that has no room for it makes the box scroll.
+    <Box label={caption} className="rounded-md border border-subtle wrap-break-word">
       <table className="w-full border-collapse text-sm">
         <caption className="sr-only">{caption}</caption>
         <thead className="bg-elevated text-secondary">
