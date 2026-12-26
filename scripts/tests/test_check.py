@@ -351,6 +351,27 @@ def test_the_python_test_file_that_took_longest_last_time_begins_first(
 
 
 @pytest.mark.usefixtures("local_tools")
+def test_damaged_times_of_the_python_test_files_cost_only_the_order(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    name = "python/tests/test_good.py"
+    huge, deep = f'{{"{name}": 1{"0" * 400}}}', "[" * 100_000
+    for broken in (huge, deep):
+        times.parent.mkdir(parents=True, exist_ok=True)
+        times.write_text(broken, encoding="utf-8")
+        assert python_tests(good=GOOD).status == steps.PASSED, broken[:40]
+        assert list(json.loads(times.read_text(encoding="utf-8"))) == [name]
+    # Nothing can be written there, and the tests have run all the same.
+    times.unlink()
+    times.mkdir()
+    outcome = python_tests(good=GOOD)
+    assert (outcome.status, list(outcome.tests)) == (steps.PASSED, [f"{name}::test_good"])
+    outcome = python_tests(bad="def test_bad():\n    assert False\n")
+    assert outcome.status == steps.FAILED
+
+
+@pytest.mark.usefixtures("local_tools")
 def test_a_python_test_file_that_hangs_is_stopped_and_named(
     python_tests: Callable[..., steps.Outcome],
     sandbox_repo: Path,
@@ -372,9 +393,7 @@ def test_a_python_test_file_speaks_only_for_itself(
     forge = """
 import atexit
 import json
-import re
 import os
-import re
 
 
 def forge():
