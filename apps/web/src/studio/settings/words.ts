@@ -780,17 +780,21 @@ export const useSettingsWords = wordsOf(
       about:
         "How the harness should speak to you: the tone and the form of address. It is your wish, and it gives no right: it changes no rule, no permission and no tool.",
       readsNote:
-        "A change counts from the next run. Each run reads the text once, when it starts, and every request of that run carries the same text.",
+        "A change counts from your next run. A run reads the text once, when it starts, and keeps it to its end. Scheduled jobs, helpers and tests do not get it.",
       text: "Your persona",
-      textHint: "Plain text, in any language. At most 1,000 tokens.",
+      textHint:
+        "Plain text, in any language. At most 1,000 tokens: about 400 words in English or 140 in Greek always fit.",
       editTitle: "Your text",
       removed: "Taken out",
       added: "Added",
-      countNone: "The count is not available right now.",
+      counting: "Counting…",
+      countNone: "The tokens cannot be counted right now, so the text cannot be saved.",
       count: (tokens: string, limit: string) => `${tokens} tokens of ${limit}`,
       countEstimate:
-        "No tokenizer of this model is set up: the count is the bytes of the text, which is never less than the tokens.",
-      over: (tokens: string) => `${tokens} tokens: over the limit. Shorten it before you save.`,
+        "This is an estimate, and it is on the safe side: there is no tokenizer for your model here. The real number is usually smaller.",
+      over: (tokens: string, limit: string) =>
+        `${tokens} tokens of ${limit}: too long. Shorten it before you save.`,
+      tooLong: "The text is far too long to be counted. Shorten it before you save.",
       diffTitle: "What changes",
       diffNone: "Nothing changes.",
       save: "Save the persona",
@@ -798,12 +802,14 @@ export const useSettingsWords = wordsOf(
       saveAbout: "The version before it is kept beside the file, so that you can go back to it.",
       saveYes: "Yes, save it",
       saved: "Saved. The version before is kept.",
-      readAgain: "Read it again",
+      wentBack: "Done. The version before is in force again.",
+      readAgain: "Read the text in force again",
       back: "Go back to the version before",
       backTitle: "Go back to the version before?",
-      backAbout: "The text you have now is kept as the version before, so you can go back again.",
+      backAbout:
+        "The text in force now is kept as the version before, so you can change your mind.",
       backYes: "Yes, go back",
-      none: "No persona is set. Nothing changes for the conversations.",
+      none: "You have not written a persona. The harness speaks as always.",
     },
     tools: {
       title: "Tool servers",
@@ -1655,35 +1661,39 @@ export const useSettingsWords = wordsOf(
     persona: {
       title: "Περσόνα",
       about:
-        "Πώς πρέπει να σου μιλά το harness: ο τόνος και ο τρόπος προσφώνησης. Είναι η δική σου επιθυμία, και δεν δίνει δικαίωμα: δεν αλλάζει κανένα κανόνα, καμία άδεια και κανένα εργαλείο.",
+        "Πώς θέλεις να σου μιλά το harness: με τι τόνο, και στον ενικό ή στον πληθυντικό. Δεν δίνει κανένα δικαίωμα: οι κανόνες, οι άδειες και τα εργαλεία μένουν ίδια.",
       readsNote:
-        "Η αλλαγή μετράει από την επόμενη εκτέλεση. Κάθε εκτέλεση διαβάζει το κείμενο μία φορά, στην αρχή της, και κάθε αίτησή της φέρει το ίδιο κείμενο.",
+        "Η αλλαγή ισχύει από την επόμενη εκτέλεσή σου. Μια εκτέλεση διαβάζει το κείμενο μία φορά, όταν αρχίζει, και το κρατά ως το τέλος. Οι προγραμματισμένες δουλειές, οι βοηθοί και οι δοκιμές δεν το παίρνουν.",
       text: "Η περσόνα σου",
-      textHint: "Απλό κείμενο, σε οποιαδήποτε γλώσσα. Το πολύ 1.000 διακριτικά.",
+      textHint:
+        "Απλό κείμενο, σε όποια γλώσσα θέλεις. Το πολύ 1.000 tokens: περίπου 140 λέξεις στα ελληνικά ή 400 στα αγγλικά χωράνε πάντα.",
       editTitle: "Το κείμενό σου",
       removed: "Αφαιρείται",
       added: "Προστίθεται",
-      countNone: "Η καταμέτρηση δεν είναι διαθέσιμη αυτή τη στιγμή.",
-      count: (tokens: string, limit: string) => `${tokens} διακριτικά από ${limit}`,
+      counting: "Μετράω…",
+      countNone: "Τα tokens δεν μπορούν να μετρηθούν τώρα, γι' αυτό το κείμενο δεν αποθηκεύεται.",
+      count: (tokens: string, limit: string) => `${tokens} tokens από ${limit}`,
       countEstimate:
-        "Δεν έχει στηθεί διακριτικοποιητής για αυτό το μοντέλο: η καταμέτρηση είναι τα byte του κειμένου, που δεν είναι ποτέ λιγότερα από τα διακριτικά.",
-      over: (tokens: string) =>
-        `${tokens} διακριτικά: πάνω από το όριο. Κόψε το πριν το αποθηκεύσεις.`,
+        "Είναι εκτίμηση, και είναι προσεκτική: δεν υπάρχει εδώ tokenizer για το μοντέλο σου. Ο πραγματικός αριθμός είναι συνήθως μικρότερος.",
+      over: (tokens: string, limit: string) =>
+        `${tokens} tokens από ${limit}: είναι πολύ μεγάλο. Κόψε κάτι πριν το αποθηκεύσεις.`,
+      tooLong: "Το κείμενο είναι τόσο μεγάλο που δεν μετριέται. Κόψε κάτι πριν το αποθηκεύσεις.",
       diffTitle: "Τι αλλάζει",
       diffNone: "Δεν αλλάζει τίποτα.",
-      save: "Αποθήκευση της περσόνας",
+      save: "Αποθήκευσε την περσόνα",
       saveTitle: "Να αποθηκευτεί αυτή η περσόνα;",
       saveAbout:
-        "Η προηγούμενη έκδοση μένει δίπλα στο αρχείο, ώστε να μπορείς να γυρίσεις σε αυτήν.",
+        "Η προηγούμενη έκδοση κρατιέται δίπλα στο αρχείο, για να μπορείς να τη φέρεις πίσω.",
       saveYes: "Ναι, αποθήκευσέ την",
-      saved: "Αποθηκεύτηκε. Η προηγούμενη έκδοση μένει.",
-      readAgain: "Διάβασέ την ξανά",
-      back: "Επιστροφή στην προηγούμενη έκδοση",
-      backTitle: "Να γυρίσεις στην προηγούμενη έκδοση;",
+      saved: "Αποθηκεύτηκε. Η προηγούμενη έκδοση κρατήθηκε.",
+      wentBack: "Έγινε. Ισχύει πάλι η προηγούμενη έκδοση.",
+      readAgain: "Διάβασε ξανά το κείμενο που ισχύει",
+      back: "Φέρε πίσω την προηγούμενη έκδοση",
+      backTitle: "Να έρθει πίσω η προηγούμενη έκδοση;",
       backAbout:
-        "Το κείμενο που έχεις τώρα μένει ως προηγούμενη έκδοση, ώστε να μπορείς να γυρίσεις ξανά.",
-      backYes: "Ναι, γύρνα πίσω",
-      none: "Δεν έχει οριστεί περσόνα. Τίποτα δεν αλλάζει για τις συζητήσεις.",
+        "Το κείμενο που ισχύει τώρα κρατιέται ως προηγούμενη έκδοση, για να μπορείς να αλλάξεις γνώμη.",
+      backYes: "Ναι, φέρε την πίσω",
+      none: "Δεν έχεις γράψει περσόνα. Το harness μιλά όπως πάντα.",
     },
     tools: {
       title: "Διακομιστές εργαλείων",

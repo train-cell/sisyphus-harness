@@ -2,6 +2,8 @@
  * The real part works in a fresh home: nothing is set, a persona is saved, the version before is kept and can be gone back to. The
  * mocked part gives the states that a fresh home does not have: a persona over the limit, and a save that another window was faster with.
  * No model is asked and no conversation is started here. */
+import { writeFileSync } from "node:fs";
+import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -42,9 +44,9 @@ test.describe("persona, in a fresh home", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Persona" })).toBeVisible();
     await expect(page.getByLabel("Your persona")).toHaveValue("");
     await expect(
-      page.getByText("No persona is set. Nothing changes for the conversations."),
+      page.getByText("You have not written a persona. The harness speaks as always."),
     ).toBeVisible();
-    await expect(page.getByText(/A change counts from the next run/)).toBeVisible();
+    await expect(page.getByText(/A change counts from your next run/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Go back to the version before" })).toHaveCount(
       0,
     );
@@ -76,10 +78,44 @@ test.describe("persona, in a fresh home", () => {
     await expect(page.getByText("Saved. The version before is kept.")).toBeVisible();
     await page.getByRole("button", { name: "Go back to the version before" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Yes, go back" }).click();
+    await expect(page.getByText("Done. The version before is in force again.")).toBeVisible();
     await expect(page.getByLabel("Your persona")).toHaveValue(PERSONA_EN);
+    await expect(page.getByRole("region", { name: "What changes" })).toContainText(
+      "Nothing changes.",
+    );
   });
 
-  test("the count is shown in tokens of 1,000, and the page says when it is only the bytes", async ({
+  test("a text that nobody has touched follows a save in another window, and typed words stay", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const field = page.getByLabel("Your persona");
+    const file = join(stage.shop.at.home, "SOUL.md");
+    const seen = await field.inputValue();
+    const again = () => page.evaluate(() => window.dispatchEvent(new Event("visibilitychange")));
+    writeFileSync(file, "Saved in another window.");
+    await expect(async () => {
+      await again();
+      await expect(field).toHaveValue("Saved in another window.", { timeout: 1_000 });
+    }).toPass();
+    await expect(page.getByRole("region", { name: "What changes" })).toContainText(
+      "Nothing changes.",
+    );
+    await field.fill("My own words.");
+    writeFileSync(file, "And once more.");
+    await expect(async () => {
+      await again();
+      const changes = page.getByRole("region", { name: "What changes" });
+      await expect(changes).toContainText("And once more.", { timeout: 1_000 });
+    }).toPass();
+    await expect(field).toHaveValue("My own words.");
+    writeFileSync(file, seen);
+  });
+
+  test("the count is shown in tokens of 1,000, and the page says that it is an estimate", async ({
     page,
     context,
   }) => {
@@ -87,7 +123,8 @@ test.describe("persona, in a fresh home", () => {
     await open(page);
     await settled(page);
     await page.getByLabel("Your persona").fill(PERSONA_EN);
-    await expect(page.getByText(/tokens of 1,000|tokens from 1,000/)).toBeVisible();
+    await expect(page.getByText(/^\d+ tokens of 1,000$/)).toBeVisible();
+    await expect(page.getByText(/^This is an estimate, and it is on the safe side/)).toBeVisible();
   });
 });
 
@@ -117,9 +154,57 @@ test.describe("persona, with the states that a fresh home does not have (mocked)
     await settled(page);
     await page.getByLabel("Your persona").fill("a".repeat(5000));
     await expect(
-      page.getByText("1,200 tokens: over the limit. Shorten it before you save."),
+      page.getByText("1,200 tokens of 1,000: too long. Shorten it before you save."),
     ).toBeVisible();
     await expect(page.getByRole("button", { name: "Save the persona" })).toHaveCount(0);
+  });
+
+  test("a count is shown only for the text on the page, and one that fails can be asked again", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    let answers: "first" | "never" | "gone" | "second" = "first";
+    await page.route(/\/api\/v1\/soul\/count(\?|$)/, (route) => {
+      if (answers === "never") return;
+      if (answers === "gone") return route.abort();
+      const tokens = answers === "first" ? 11 : 22;
+      return route.fulfill({ json: answered({ kind: "counted", tokens, limit: 1000 }) });
+    });
+    await open(page);
+    await settled(page);
+    const field = page.getByLabel("Your persona");
+    await field.fill("One.");
+    await expect(page.getByText("11 tokens of 1,000")).toBeVisible();
+    answers = "never";
+    await field.fill("Two.");
+    await expect(page.getByText("Counting…")).toBeVisible();
+    await expect(page.getByText("11 tokens of 1,000")).toHaveCount(0);
+    answers = "gone";
+    await field.fill("Three.");
+    await expect(page.getByText(/^The tokens cannot be counted right now/)).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save the persona" })).toHaveCount(0);
+    answers = "second";
+    await page.getByRole("button", { name: "Try again" }).click();
+    await expect(page.getByText("22 tokens of 1,000")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Save the persona" })).toBeVisible();
+  });
+
+  test("a save whose answer is lost says that nobody knows, and never that it is saved", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await page.route(/\/api\/v1\/soul(\?|$)/, (route) =>
+      route.request().method() === "PUT" ? route.abort() : route.fallback(),
+    );
+    await open(page);
+    await settled(page);
+    await page.getByLabel("Your persona").fill(PERSONA_EN);
+    await page.getByRole("button", { name: "Save the persona" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Yes, save it" }).click();
+    await expect(page.getByRole("dialog").getByRole("alert")).toBeVisible();
+    await expect(page.getByText("Saved. The version before is kept.")).toHaveCount(0);
   });
 
   test("a save that another window was faster with says so, and reads the page again", async ({
@@ -147,7 +232,7 @@ test.describe("persona, with the states that a fresh home does not have (mocked)
     await page.getByRole("button", { name: "Save the persona" }).click();
     await page.getByRole("dialog").getByRole("button", { name: "Yes, save it" }).click();
     await expect(page.getByRole("alert")).toContainText("Things have changed in the meantime.");
-    await expect(page.getByRole("button", { name: "Try again" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Read the text in force again" })).toBeVisible();
     await expect(page.getByLabel("Your persona")).toHaveValue(PERSONA_EN);
   });
 
@@ -188,7 +273,7 @@ test.describe("persona, with the states that a fresh home does not have (mocked)
     await settled(page);
     await expect(page.getByRole("heading", { level: 1, name: "Περσόνα" })).toBeVisible();
     await page.getByLabel("Η περσόνα σου").fill(PERSONA_EL);
-    await expect(page.getByRole("button", { name: "Αποθήκευση της περσόνας" })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Αποθήκευσε την περσόνα" })).toBeVisible();
   });
 });
 

@@ -24,7 +24,7 @@ export const SOUL_LIMIT = 1_000;
 const digestOf = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
 
-/** The count in tokens. Without a tokenizer the count is not known, and a persona is then not saved: the limit cannot be kept without it. */
+/** The count in tokens. When nobody can count, a persona is not saved: the limit cannot be kept without the count. */
 async function countedSoul(
   server: Server,
   text: string,
@@ -226,7 +226,11 @@ export function providerRoutes(app: App, server: Server): void {
         async () => {
           const site = siteOf(server);
           const now = await site.soul();
-          if (now.revision === expected) await server.cleaner.mayReplace(now.text, text);
+          // The page can send either of the two texts back, and a secret can be hidden in the one before too.
+          if (now.revision === expected) {
+            await server.cleaner.mayReplace(now.text, text);
+            await server.cleaner.mayBringBack(now.previous ?? "", text);
+          }
           const change = await site.writeSoul(expected, text);
           if (change.kind === "stale")
             throw new ApiError(

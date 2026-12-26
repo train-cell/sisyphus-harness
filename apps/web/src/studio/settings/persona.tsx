@@ -1,30 +1,39 @@
 /**
- * The persona (`SOUL.md` in the home, plan §14 and the order of M7.5 step 4): the text about tone and address that a conversation reads once
- * when it starts. The page shows the count in tokens, what changes before a save, and keeps the version before so that the person can go
- * back to it. A change counts from the next conversation; no run reads it yet, and the page says so.
+ * The persona (`SOUL.md` in the home, plan §14 and the order of M7.5 step 4): the text about tone and address that a run of the person reads
+ * once, when it starts. The page shows the count in tokens as a run makes it, what changes before a save, and keeps the version before so
+ * that the person can go back to it.
  */
 
 import type { SiteSoul } from "@harness/bff/wire";
 import { useEffect, useState } from "react";
 import { useChange } from "../../api/change.ts";
-import { change } from "../../api/client.ts";
+import { ApiFailed, change } from "../../api/client.ts";
 import { useRead, useReadAgain } from "../../api/read.ts";
+import { useOver } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
 import { TextArea } from "../../ui/fields.tsx";
 import { useLayout } from "../../ui/layout.ts";
-import { Loaded } from "../../ui/loaded.tsx";
+import { Loaded, Redacted } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button } from "../../ui/parts.tsx";
+import { Button, State } from "../../ui/parts.tsx";
+import { exposedInText } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { useSettingsWords } from "./words.ts";
 
+/** The persona as the server gives it: without the stored secrets that stand in it, and it says so. */
+type Soul = SiteSoul & { readonly redacted?: boolean };
 type Answer = {
   readonly kind: "counted" | "estimated";
   readonly tokens: number;
   readonly limit: number;
 };
-type Count = Answer | { readonly kind: "failed" };
+/** The count of one text. What it says of another text is not shown. */
+type Count = {
+  readonly of: string;
+  /** `too_long`: more than the server takes at all, so nobody has counted it. */
+  readonly found: Answer | { readonly kind: "failed" } | { readonly kind: "too_long" };
+};
 type Write = { readonly text: string; readonly expected_revision: string | null };
 
 /** The lines that are the same at the start and at the end are kept out; what is between them is the change. */
@@ -44,7 +53,7 @@ function changedLines(before: string, after: string): { removed: string[]; added
 
 export default function PersonaPage(_: PageProps) {
   const words = useSettingsWords();
-  const found = useRead<SiteSoul>("/soul");
+  const found = useRead<Soul>("/soul");
   return (
     <Page title={words.persona.title} about={words.persona.about}>
       <Loaded found={found}>{(view) => <Editor view={view} />}</Loaded>
@@ -52,7 +61,7 @@ export default function PersonaPage(_: PageProps) {
   );
 }
 
-function Editor({ view }: { view: SiteSoul }) {
+function Editor({ view }: { view: Soul }) {
   const words = useSettingsWords();
   const shared = useWords();
   const language = useLayout(({ language }) => language);
@@ -60,48 +69,73 @@ function Editor({ view }: { view: SiteSoul }) {
   const numberOf = (value: number): string => new Intl.NumberFormat(language).format(value);
   const readAgain = useReadAgain();
   const [draft, setDraft] = useState(view.text);
-  const [isSaved, setSaved] = useState(false);
-  const [count, setCount] = useState<Count | null>(null);
+  // The text that was in force when the draft was last the same as it.
+  const [base, setBase] = useState(view.text);
+  const [said, setSaid] = useState("");
+  const [latest, setLatest] = useState<Count | null>(null);
+  const [tries, setTries] = useState(0);
+  const [failure, setFailure] = useState<unknown>(null);
+  useOver(failure);
+
+  // Another window can save too. A draft that nobody has touched follows the text in force, and words that somebody has typed stay.
+  if (base !== view.text) {
+    setBase(view.text);
+    if (draft === base) setDraft(view.text);
+  }
 
   // The count is asked a moment after the last letter, and only for the text that is on the page now.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: `tries` asks again for the same text
   useEffect(() => {
     let alive = true;
     const timer = window.setTimeout(() => {
       change<Answer>("POST", "/soul/count", { text: draft })
-        .then((answer) => {
-          if (alive) setCount(answer);
+        .then((found) => {
+          if (alive) setLatest({ of: draft, found });
         })
-        .catch(() => {
-          if (alive) setCount({ kind: "failed" });
+        .catch((error: unknown) => {
+          if (!alive) return;
+          const isTooLong = error instanceof ApiFailed && error.status === 400;
+          setLatest({ of: draft, found: { kind: isTooLong ? "too_long" : "failed" } });
+          setFailure(error);
         });
     }, 300);
     return () => {
       alive = false;
       window.clearTimeout(timer);
     };
-  }, [draft]);
+  }, [draft, tries]);
 
   const save = useChange<Write, unknown>({
     method: "PUT",
     path: "/soul",
     touches: ["/soul"],
-    onDone: () => setSaved(true),
+    onDone: () => setSaid(words.persona.saved),
   });
   const back = useChange<Write, unknown>({
     method: "PUT",
     path: "/soul",
     touches: ["/soul"],
-    onDone: () => setDraft(view.previous ?? ""),
+    onDone: () => setSaid(words.persona.wentBack),
   });
 
-  const overBy =
-    count !== null && count.kind !== "failed" && count.tokens > count.limit ? count.tokens : null;
+  const count = latest?.of === draft ? latest.found : null;
+  const isOver =
+    count !== null &&
+    (count.kind === "too_long" || (count.kind !== "failed" && count.tokens > count.limit));
+  const countText = (one: Count["found"] | null): string => {
+    if (one === null) return words.persona.counting;
+    if (one.kind === "failed") return words.persona.countNone;
+    if (one.kind === "too_long") return words.persona.tooLong;
+    const say = isOver ? words.persona.over : words.persona.count;
+    return say(numberOf(one.tokens), numberOf(one.limit));
+  };
   const diff = changedLines(view.text, draft);
-  const isSame = diff.removed.length === 0 && diff.added.length === 0;
+  const isSame = view.text === draft;
   const body: Write = { text: draft, expected_revision: view.revision };
 
   return (
     <div className="space-y-6">
+      {view.redacted === true && <Redacted />}
       {view.text === "" && <p className="text-secondary">{words.persona.none}</p>}
       <Part title={words.persona.editTitle}>
         <div className="space-y-2">
@@ -111,22 +145,25 @@ function Editor({ view }: { view: SiteSoul }) {
             value={draft}
             rows={10}
             onChange={(next) => {
-              setSaved(false);
+              setSaid("");
               setDraft(next);
             }}
           />
-          <p className="text-sm text-secondary" aria-live="polite">
-            {count === null
-              ? ""
-              : count.kind === "failed"
-                ? words.persona.countNone
-                : words.persona.count(numberOf(count.tokens), numberOf(count.limit))}
-          </p>
-          {count?.kind === "estimated" && (
+          <div className="flex flex-wrap items-center gap-3">
+            <p
+              className={isOver ? "font-medium text-fail" : "text-sm text-secondary"}
+              aria-live="polite"
+            >
+              {countText(count)}
+            </p>
+            {count?.kind === "failed" && (
+              <Button isSmall sign="again" onClick={() => setTries(tries + 1)}>
+                {shared.again}
+              </Button>
+            )}
+          </div>
+          {count?.kind === "estimated" && draft.trim() !== "" && (
             <p className="text-sm text-muted">{words.persona.countEstimate}</p>
-          )}
-          {overBy !== null && (
-            <p className="font-medium text-fail">{words.persona.over(numberOf(overBy))}</p>
           )}
           <p className="text-secondary">{words.persona.readsNote}</p>
         </div>
@@ -137,26 +174,16 @@ function Editor({ view }: { view: SiteSoul }) {
         ) : (
           <div className="space-y-3">
             {diff.removed.length > 0 && (
-              <div>
-                <p className="font-medium">{words.persona.removed}</p>
-                <pre className="whitespace-pre-wrap break-words text-sm">
-                  {diff.removed.join("\n")}
-                </pre>
-              </div>
+              <Lines name={words.persona.removed} lines={diff.removed} mark="−" />
             )}
             {diff.added.length > 0 && (
-              <div>
-                <p className="font-medium">{words.persona.added}</p>
-                <pre className="whitespace-pre-wrap break-words text-sm">
-                  {diff.added.join("\n")}
-                </pre>
-              </div>
+              <Lines name={words.persona.added} lines={diff.added} mark="+" />
             )}
           </div>
         )}
       </Part>
       <div className="flex flex-wrap items-start gap-3">
-        {overBy !== null || isSame ? null : (
+        {isOver || isSame || count?.kind === "failed" ? null : (
           <ConsequenceButton
             change={save}
             body={body}
@@ -181,12 +208,30 @@ function Editor({ view }: { view: SiteSoul }) {
           </ConsequenceButton>
         )}
       </div>
-      {isSaved && <p className="text-pass">{words.persona.saved}</p>}
+      <div role="status" className="empty:hidden">
+        {said !== "" && (
+          <State sign="check" tone="good">
+            {said}
+          </State>
+        )}
+      </div>
       {save.state.at === "refused" && (
         <Button sign="again" onClick={() => void readAgain(["/soul"])}>
-          {shared.again}
+          {words.persona.readAgain}
         </Button>
       )}
+    </div>
+  );
+}
+
+/** Lines that go or come. A sign that nobody would see is written with its number. */
+function Lines({ name, lines, mark }: { name: string; lines: readonly string[]; mark: string }) {
+  return (
+    <div>
+      <p className="font-medium">{name}</p>
+      <pre className="whitespace-pre-wrap break-words text-sm">
+        {lines.map((line) => `${mark} ${exposedInText(line)}`).join("\n")}
+      </pre>
     </div>
   );
 }

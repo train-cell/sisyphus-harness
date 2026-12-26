@@ -230,6 +230,39 @@ describe("the setup of the person through the site port", () => {
     expect([read.text, read.previous]).toEqual(["# Bea\n", "# Ada\n"]);
   });
 
+  it("going back to a version with a stored secret in it is refused, and no stars come into the file", async () => {
+    const site = homeStandIn();
+    const server = await lab.serve({ ports: { ...lab.ports, site } });
+    const browser = await Browser.signIn(server, ALL);
+    await browser.change("POST", "/secrets", {
+      command_id: "secret-soul-0001",
+      name: "lab-key",
+      value: KEY_VALUE,
+    });
+    const first = await site.writeSoul(null, `Call me Ada. ${KEY_VALUE}`);
+    if (first.kind !== "written") throw new Error("not written");
+    await site.writeSoul(first.revision, "Call me Ada.");
+    const seen = await browser.read<{ previous: string; revision: string; redacted: boolean }>(
+      "/soul",
+    );
+    expect(seen.previous).not.toContain(KEY_VALUE);
+    expect(seen.redacted).toBe(true);
+    const back = await browser.change("PUT", "/soul", {
+      command_id: "soul-back-0001",
+      expected_revision: seen.revision,
+      text: seen.previous,
+    });
+    expect([back.status, codeOf(back)]).toEqual([409, "ERR_HAS_SECRET"]);
+    expect((await site.soul()).text).toBe("Call me Ada.");
+    // Stars that a person writes are no hidden secret, also while the version before has one.
+    const own = await browser.change("PUT", "/soul", {
+      command_id: "soul-back-0002",
+      expected_revision: seen.revision,
+      text: "*** Call me Ada. ***",
+    });
+    expect(own.status).toBe(200);
+  });
+
   it("without a reading of the setup, the rows answer unavailable with the reason", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server, ALL);

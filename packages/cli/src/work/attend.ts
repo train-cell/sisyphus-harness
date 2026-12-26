@@ -23,7 +23,7 @@ import type { Job } from "./begin.ts";
 import { hookFolders } from "./hook-places.ts";
 import { type LearnPlace, learnAfter } from "./learn.ts";
 import { quietly } from "./learn-lines.ts";
-import { readPersonaFile } from "./persona.ts";
+import { personaFileFor } from "./persona.ts";
 import { chooseModel, type KnownModel, meet } from "./provider.ts";
 import { tellOfRise } from "./rise.ts";
 import { takeoverAfter } from "./takeover.ts";
@@ -116,12 +116,7 @@ async function aroundOf(
   const shown = lines ?? stage ?? new EventLines(output, look, false);
   const sitting = stage?.sitting ?? (hasPerson(io) ? sittingAt(surface, shown) : null);
   return {
-    ...{
-      appHome,
-      own: await readOwn(appHome),
-      hookFolders: hookFolders(appHome),
-      persona: await readPersonaFile(appHome),
-    },
+    ...{ appHome, own: await readOwn(appHome), hookFolders: hookFolders(appHome) },
     asking: { owner: () => kernel.owner(), sitting, look, patienceMs, word },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     ...(preference === undefined ? {} : { preference }),
@@ -192,6 +187,8 @@ async function oneRun(
   try {
     const options: WorkOptions = {
       ...{ ...around, grant: job.grant, model, signal: stop.signal },
+      // Only the run that speaks with the person has it. It is not a part of `around`, which each agent below the run gets too.
+      persona: await personaFileFor(appHome, io.env),
       setup: job.hasServers ? setup : { ...setup, servers: [] },
       own: job.hasServers ? own : { ...own, servers: [] },
       snapshots: job.snapshots !== false,

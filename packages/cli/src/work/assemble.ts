@@ -222,7 +222,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   if (persona?.kind === "unreadable") note(persona.reason);
   if (persona?.kind === "given" && persona.cut)
     note(
-      "the persona has more than 1,000 tokens: the conversation reads the first part, cut at a line",
+      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
     );
   const parts = opened.add(
     await RunParts.open({

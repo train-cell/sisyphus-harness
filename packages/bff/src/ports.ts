@@ -69,18 +69,17 @@ export interface SiteSoul {
   readonly previous: string | null;
 }
 
-/** The count of the persona in tokens, as the tokenizer of the model gives it (`upper_bound`: never less than the real count). */
+/** The count of the persona in tokens, as a run makes it: of the text as a run reads it, and for the model that needs the most tokens. */
 export type SiteSoulCount =
   | { readonly kind: "counted"; readonly tokens: number }
-  /** No tokenizer of the model: the count is the bytes of the text, which are never fewer than its tokens, and the page says so. */
-  | { readonly kind: "estimated"; readonly tokens: number; readonly note: string }
+  /** No tokenizer for one of the models: the most tokens that the text is expected to have, and the page says so. */
+  | { readonly kind: "estimated"; readonly tokens: number }
   | { readonly kind: "unavailable"; readonly reason: string };
 
 export type SiteSoulChange =
   | { readonly kind: "written"; readonly revision: string }
   | { readonly kind: "stale"; readonly revision: string | null };
 
-/** One answer of the memory program that the page can use: the value, or why the program could not be asked. */
 /** One planned moment of a job: as the person reads it (on the clock of the job's zone), and in UTC. */
 export interface SiteJobMoment {
   readonly local: string;
