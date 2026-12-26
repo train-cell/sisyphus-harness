@@ -17,7 +17,10 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Memory and learning:** notes, search in Greek and English, old conversations, lessons from corrections,
   skills with a curator, a recorder and distillation.
 - **Changing itself:** observer, proposed changes, the gate that judges them, use in steps with an automatic way
-  back, rights of a model by its measured ability, and a brake.
+  back, rights of a model by its measured ability, and a brake; a search for better switches, a radar for news,
+  an account of what a change costs and saves, a pilot that plays the whole way, and an archive for plugins that nobody uses.
+- **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
+- **Studio:** the whole local API with a stream that goes on after a cut, and panes for runs, files, a terminal and a preview.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 - **Not reached by a command yet:** notes and the search in old conversations, lessons, jobs with a time, and voice. The

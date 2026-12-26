@@ -5,6 +5,7 @@
 import { type ChildProcess, spawn } from "node:child_process";
 import { chmodSync, existsSync, readdirSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { killKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { closeReplays } from "../../runtime/test/support/replay.ts";
@@ -63,7 +64,7 @@ const TOLD = {
     heard: "Κρατάω τη διόρθωσή σου ως μάθημα:",
     costs: "Ως 10 λεπτά και 60.000 tokens με το replay/replay-model.",
     free: "Το Ctrl-C σταματά μόνο αυτή τη δοκιμή.",
-    later: "\n  sisyphus learn 'Χρησιμοποίησε pnpm, όχι npm.'",
+    later: `\n  ${BRAND.command} learn 'Χρησιμοποίησε pnpm, όχι npm.'`,
     stopped: "Η δοκιμή σταμάτησε και δεν γράφτηκε τίποτα.",
     broke: "Η μάθηση διακόπηκε. Η εργασία σου και οι κανόνες μένουν όπως ήταν.",
   },
@@ -71,7 +72,7 @@ const TOLD = {
     heard: "I take your correction as a lesson:",
     costs: "That takes at most 10 minutes and 60,000 tokens of replay/replay-model.",
     free: "Ctrl-C ends only this try.",
-    later: "\n  sisyphus learn 'Use yarn, not npm.'",
+    later: `\n  ${BRAND.command} learn 'Use yarn, not npm.'`,
     stopped: "The try was stopped, and nothing was written.",
     broke: "Learning broke off. Your task and the rules stay as they were.",
   },

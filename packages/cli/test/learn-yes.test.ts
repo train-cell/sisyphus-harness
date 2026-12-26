@@ -5,6 +5,7 @@
 import { appendFileSync, chmodSync } from "node:fs";
 import { join } from "node:path";
 import { stripVTControlCharacters } from "node:util";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import {
@@ -80,21 +81,20 @@ async function correctsAgain(was = "pnpm", now = "yarn"): Promise<readonly [stri
 
 const TOLD = {
   "in Greek": {
-    off: "Η μάθηση είναι κλειστή, οπότε δεν προτείνεται τίποτα. Άνοιξέ τη με: sisyphus learn on",
-    closed: "Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό. Άνοιξέ το με: sisyphus learn on (",
+    off: `Η μάθηση είναι κλειστή, οπότε δεν προτείνεται τίποτα. Άνοιξέ τη με: ${BRAND.command} learn on`,
+    closed: `Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό. Άνοιξέ το με: ${BRAND.command} learn on (`,
     terminal: "Το ναι για ένα μάθημα λέγεται σε τερματικό, όπου βλέπεις τι αλλάζει.",
     first: "Προηγείται άλλο κείμενο αυτού του μαθήματος, που δεν το έχεις διαβάσει:",
     counts: "Με το ναι σου ισχύει αυτό, γράμμα προς γράμμα:",
-    waits: "δεν άλλαξε τίποτα. Περιμένει ακόμη. Για να απορριφθεί οριστικά: sisyphus evolve reject",
+    waits: `δεν άλλαξε τίποτα. Περιμένει ακόμη. Για να απορριφθεί οριστικά: ${BRAND.command} evolve reject`,
   },
   "in English": {
-    off: "Learning is off, so nothing is proposed. Turn it on with: sisyphus learn on",
-    closed:
-      "The kernel does not allow it now: you have that switched off. Open it with: sisyphus learn on (",
+    off: `Learning is off, so nothing is proposed. Turn it on with: ${BRAND.command} learn on`,
+    closed: `The kernel does not allow it now: you have that switched off. Open it with: ${BRAND.command} learn on (`,
     terminal: "A yes to a lesson is said at a terminal, where you see what changes.",
     first: "Another text of this lesson comes first, and you have not read it yet:",
     counts: "This is what counts with your yes, letter by letter:",
-    waits: "nothing was changed. It still waits. To refuse it for good: sisyphus evolve reject",
+    waits: `nothing was changed. It still waits. To refuse it for good: ${BRAND.command} evolve reject`,
   },
 } as const;
 
@@ -152,7 +152,9 @@ describe("a lesson counts from its yes on", () => {
       expect(newer[1]).not.toBe(words[1]);
       const said = await yes(language, words);
       expect(said.exit).not.toBe(0);
-      expect(flat(said)).toContain(`${TOLD[name].first} sisyphus learn yes ${newer.join(" ")}`);
+      expect(flat(said)).toContain(
+        `${TOLD[name].first} ${BRAND.command} learn yes ${newer.join(" ")}`,
+      );
       expect(await hasLessonNow(shop, "`pnpm`")).toBe(false);
       expect(await hasLessonNow(shop, "`yarn`")).toBe(false);
     });
@@ -237,7 +239,7 @@ describe("a lesson that is taken back", () => {
     expect(closed).toContain(
       "Αυτό θα άλλαζε κανόνα ή skill που ισχύει ήδη, και δεν το έχεις επιτρέψει",
     );
-    expect(closed).toMatch(/Για να το επιτρέψεις: sisyphus learn on(?! --)/);
+    expect(closed).toMatch(new RegExp(`Για να το επιτρέψεις: ${BRAND.command} learn on(?! --)`));
     expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     // A first lesson has no version before it, so there is nothing to roll back to, and only an undo takes it away.
     const none = await shop.cli(["rollback", first[0]], answering(shop, IN_ENGLISH, "back?"));

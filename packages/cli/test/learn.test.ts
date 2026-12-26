@@ -1,7 +1,7 @@
 /** `learn`, `learn on` and `learn off`, `learn FOCUS` and the look after each task, in a real kernel, with a played model (plan §9.2, H12). */
 import { readFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
-import type { EvolutionAccounts } from "@harness/protocol";
+import { BRAND, type EvolutionAccounts } from "@harness/protocol";
 import { LEARNING_FLAGS as RUNTIME_FLAGS } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -51,12 +51,12 @@ const switches = () => shop.at.owner.call("guards.killswitch_status", {});
 
 const SAID = {
   "in Greek": {
-    off: "Η μάθηση είναι κλειστή. Άνοιξέ τη με: sisyphus learn on",
+    off: `Η μάθηση είναι κλειστή. Άνοιξέ τη με: ${BRAND.command} learn on`,
     on: "Η μάθηση είναι ανοιχτή.",
-    also: "Οι δύο τελευταίοι μετρούν και για το sisyphus evolve, αν είναι ανοιχτό.",
+    also: `Οι δύο τελευταίοι μετρούν και για το ${BRAND.command} evolve, αν είναι ανοιχτό.`,
     change: "Για μάθημα που αλλάζει κάτι που ισχύει ήδη:",
-    stays: "Όσα έχουν το ναι σου μένουν σε χρήση. Τα παίρνει πίσω το sisyphus undo.",
-    open: "Ο πυρήνας αφήνει ακόμη το sisyphus evolve να αλλάζει κομμάτια. Κλείνει με:",
+    stays: `Όσα έχουν το ναι σου μένουν σε χρήση. Τα παίρνει πίσω το ${BRAND.command} undo.`,
+    open: `Ο πυρήνας αφήνει ακόμη το ${BRAND.command} evolve να αλλάζει κομμάτια. Κλείνει με:`,
     already: "Η ίδια πρόταση περιμένει ήδη.",
     didNotHelp: "Σε μία δοκιμή με το μάθημα πήγε πάλι λάθος, οπότε δεν έγραψα τίποτα.",
     room: "αυτό το έργο δεν έχει commit στο git για να αντιγραφεί",
@@ -67,12 +67,12 @@ const SAID = {
     first: "Η μάθηση είναι τώρα κλειστή, και το ναι ισχύει μόνο όταν είναι ανοιχτή. Πρώτα:",
   },
   "in English": {
-    off: "Learning is off. Turn it on with: sisyphus learn on",
+    off: `Learning is off. Turn it on with: ${BRAND.command} learn on`,
     on: "Learning is on.",
-    also: "The last two switches count for sisyphus evolve too, if that is on.",
+    also: `The last two switches count for ${BRAND.command} evolve too, if that is on.`,
     change: "For a lesson that changes what is in use already:",
-    stays: "What you said yes to stays in use. sisyphus undo takes it back.",
-    open: "The kernel still lets sisyphus evolve make or change parts. To close that too:",
+    stays: `What you said yes to stays in use. ${BRAND.command} undo takes it back.`,
+    open: `The kernel still lets ${BRAND.command} evolve make or change parts. To close that too:`,
     already: "The same proposal waits already.",
     didNotHelp: "In one try with the lesson it went wrong again, so I wrote nothing.",
     room: "this project has no commit in git to copy",
@@ -99,12 +99,12 @@ describe("learn on and learn off", () => {
       const off = await learn("off");
       expect(off).toContain(says.off);
       expect(off).toContain(says.stays);
-      expect(off).toContain(`${says.open}\n  sisyphus evolve off`);
+      expect(off).toContain(`${says.open}\n  ${BRAND.command} evolve off`);
       for (const line of `${on}\n${off}`.split("\n")) expect([...line].length).toBeLessThan(81);
       if (name === "in Greek") {
         // The names of the flags are for `flags set`. Everything else is in the language of the person.
         const words = `${on}\n${off}`.replace(
-          /\((?:learning|skills)\.\w+\)|sisyphus( [\w.-]+)*|skill/g,
+          new RegExp(`\\((?:learning|skills)\\.\\w+\\)|${BRAND.command}( [\\w.-]+)*|skill`, "g"),
           "",
         );
         expect(words).not.toMatch(/[a-z]{3,}/i);
@@ -132,7 +132,7 @@ describe("learn on and learn off", () => {
       await shop.at.owner.call("guards.set_killswitch", closes);
       const { out } = await shop.cli(["learn"], { env: { ...shop.env, ...env } });
       expect(out).toContain(SAID[name].on);
-      expect(out).toContain(`${SAID[name].change}\n  sisyphus learn on`);
+      expect(out).toContain(`${SAID[name].change}\n  ${BRAND.command} learn on`);
       expect(await switches()).toMatchObject({ evolution_enabled: false });
       await shop.cli(["learn", "on"]);
       expect(await switches()).toMatchObject({ evolution_enabled: true });
@@ -286,7 +286,7 @@ describe("learn FOCUS", () => {
       expect((await runWithYes(shop, ["run", correction, "--continue"])).exit).toBe(0);
       const told = await shop.cli(["learn", correction]);
       expect(yesIn(told)[1]).toMatch(/^[0-9a-f]{64}$/);
-      expect(told.out).toContain(`${SAID[name].first}\n  sisyphus learn on`);
+      expect(told.out).toContain(`${SAID[name].first}\n  ${BRAND.command} learn on`);
     });
   }
 });

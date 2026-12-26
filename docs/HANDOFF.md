@@ -40,14 +40,14 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M4.2 | Change contracts | §10.1, H10 | done | cfff3f069b6d |
 | M4.3 | Promotion gate | §10.3, §11.4, H11 | done | 9159d5e6e404 |
 | M4.4 | Shadow mode, canary, automatic promotion, automatic rollback, drift check | §10.1, §10.4, A, B | done | ec2641c805e2 |
-| M4.5 | Flag lab | §10.2 | not started | - |
-| M4.6 | Radar | §10.2 | not started | - |
-| M4.7 | Economics | §10.5, H10 | not started | - |
-| M4.8 | Pilot | §11.5, §11.6 | not started | - |
-| M5.1 | Plugin SDK | §12, H3 | not started | - |
+| M4.5 | Flag lab | §10.2 | done | 35aced4d39b3 |
+| M4.6 | Radar | §10.2 | done | 38c57faa0dad |
+| M4.7 | Economics | §10.5, H10 | done | ffa9eb5eff01 |
+| M4.8 | Pilot | §11.5, §11.6 | done | 49b87985768a |
+| M5.1 | Plugin SDK | §12, H3 | done | 0648f9cf369d |
 | M5.2 | Gap detector | §10.7, H3 | not started | - |
 | M5.3 | Core code pipeline | §10.8, H10 | not started | - |
-| M5.4 | Homeostasis | §10.7 | not started | - |
+| M5.4 | Homeostasis | §10.7 | done | 37278436f255 |
 | M5.5 | Overlay and upstream flow | §10.8, §16.2 | not started | - |
 | M5.6 | Tokenizer growth | §11.5, H6 | not started | - |
 | M6.1 | Cron | §13, H9 | done | d4bd1e310ca4 |
@@ -55,8 +55,8 @@ Read this first after an interruption, then `git log --oneline -15` and `git sta
 | M6.3 | Voice | §13, H9 | done | dbdac319c799 |
 | M6.4 | WhatsApp plugin | §13 | not started | - |
 | M6.5 | Away mode | §13 | not started | - |
-| M7.1 | Full local API and replayable stream | C | not started | - |
-| M7.2 | Studio shell | §14, D, H13 | not started | - |
+| M7.1 | Full local API and replayable stream | C | done | 02f73ed643f5 |
+| M7.2 | Studio shell | §14, D, H13 | done | 2cc71774d707 |
 | M7.3 | History, time travel and traces | §14, §15, H13 | not started | - |
 | M7.4 | Learn page and evolution lab | §14, H13 | not started | - |
 | M7.5 | Memory, skills, cron, models, channels and settings pages | §14 | not started | - |
@@ -111,67 +111,55 @@ Decision of the owner on 2026-12-24, about 17:50. It replaces the team table and
 
 ## Work in progress
 
-State of 2026-12-25, 19:30. The owner has stopped the work here on purpose, because the usage limit was nearly reached. Nothing runs: no
-test, no landing, no agent. Every worktree with open work is clean, and what is not finished stands in a commit that begins with `wip:`
-(six old worktrees of reviews that have ended still hold a few probe files). The goal and all rules are unchanged, and nothing of the plan
-was dropped on purpose; what had been forgotten stands below.
-
-35 of 61 chunks are on main (M4.3 and M4.4 are the last ones). Build gates M0 and M2 have passed (tags `m0-build`, `m2-build`). Decision D27:
-a reviewed chunk may land before one that its card names, when it holds nothing of it. Decision D54: finished chunks land as one batch.
-
-The last full check on main was green, on ec2641c8. Since then only papers have changed. README, CHANGELOG and one sentence of the guide of the
-command line count as checked files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing, which runs the
-check anew. That is its only problem; every one of its 1,241 rows is in order.
+State of 2026-12-26, after the landing of the eight chunks and of gate M3. 43 of 61 chunks are on main. Build gates M0, M2 and M3 have passed
+(tags `m0-build`, `m2-build`, `m3-build`). Decision D27: a reviewed chunk may land before one that its card names, when it holds nothing of it.
+Decision D54: finished chunks land as one batch, all or none. The last full check was green, on 7f828961: 14,962 tests, and 14,756 of them once
+more without a network. Three were red once under load and green alone. README and CHANGELOG have changed since then, and they count as checked
+files, so `scripts/trace.py` says "the last full check ran on other code" until the next landing.
 
 The next steps in their order, with commands, open findings and the order of the reviews, stand in `.cache/briefs/RESUME.md` (only on this
-computer). In short:
-
-1. M4.8 (`build/M4.8-review`, d5f18cb2, in `.worktrees/M4.7-A`): both reviews are done. The whole run of the pilot has to be done once on
-   exactly this commit, with a new `--out` folder. Until its results are stored, `test_the_stored_run_ended_as_the_plan_wants_it` is red.
-2. `build/next-3` (1b9d032f, `.worktrees/join3`) holds M4.5, M4.6, M4.7, M4.8, M5.1, M5.4, M7.1 and M7.2, all reviewed. Its last full check,
-   on 288d3db2, had 19 steps green and 3 red: the stored run of the pilot, one test of the terminal that is repaired since then and not run
-   again, and `python/tests/harness_evolve/flaglab/test_lab.py`, which needs more than the 30 minutes that one test file may take. That file
-   has to become faster or be split. Then the results of the pilot come in, the full check runs again, and the eight chunks land together.
-3. Gate M3 (`build/gate-M3`, a876e59d) holds the own tools of the harness (`build/own-tools`). One Python test is red and its name is not
-   known yet; the full check has not run. The own tools still miss one review.
+computer). In short: M1.8 and the list of Ring 0 with gate M1, gate M4, the rest of M5, M6, M7 and M8, the final audit, rounds of improvement, a
+check in a fresh clone, one large verification of everything against the plan and beside four other harnesses, and `docs/MORNING-REPORT.md`.
 
 | Branch | What | State |
 |---|---|---|
-| `build/M1.8` 3de93427 | jobs, snapshots, rewind | rounds 1 to 4, 9 and 10 done; helpers, `fork --files`, two tests with a real job (red) and the line of the terminal are open; then two reviews and gate M1 |
-| `build/M5.3` 8e3bf6c9 | the harness changes its own program | written; quick runs of B1 and B3 passed, B2 was stopped in the middle, B4 has not run; then two reviews and the whole runs |
-| `build/M5.5` b26da54c | overlay of a person, updates, export | written in the engine; tests of the export not green yet, its terminal command, guide and trace are missing; then two reviews |
-| `build/own-tools-look` e6592378 | second look at Ring 0 for D61 and at the own tools | D61 and D62 had faults, repaired in four commits that nobody has reviewed yet; then the last review of the own tools, and into `build/gate-M3` |
-| `build/M6.4` a637dd6f | WhatsApp | points 1 to 4 of the seventh part done, point 5 red, 6 to 9 not begun; then two reviews. No real account is ever paired here |
-| `build/parts-in-use` b70982b2 | a run uses the grown parts | finished by its builder, needs two reviews |
-| `build/after-M2` 3183e2df | repairs after gate M2 | needs its second look |
-| `build/M5.2`, `build/spans`, `build/M8.4` | gap detector and `/grow`, spans of a turn, final report | built, each needs its reviewer; M8.4 lands after M4.8 |
-| `build/desktop-ready` 1564430a | a second Cargo workspace for the check | goes into M7.7 |
+| `build/M1.8` | jobs, snapshots, rewind, fork with files, git in a worktree | two reviews and a last look at the core repairs done; one test of a lesson's try is repaired, then it lands with gate M1 |
+| `build/ring0-list` | the list of Ring 0 names everything that it is built from (D65) | two reviews done; lands with the next batch |
+| `build/device-decides` | a change of the harness is answered from the phone of the owner (D67) | built and green; first of two reviews |
+| `build/M5.5` | overlay of a person, updates, export (D63) | first review done, the second repairs the export |
+| `build/parts-in-use` | grown parts in a run | first review done, second at work; M5.2 and the scenario A3 wait for it |
+| `build/gate-M4` | gate M4 | first review at work; two core commits need a second one |
+| `build/M5.3` | the harness changes its own program | built; needs two reviews and the whole runs |
+| `build/M6.4` | WhatsApp with a played transport | built and joined; needs two reviews. No real account is ever paired here |
+| `build/M7.5` | the pages for memory, learning and settings | two parts built, seven settings pages at work, then jobs, channels, voice and the persona |
+| `build/M7.7` | desktop app | built; last runs, then its review |
+| `build/M7.3` | history, replay and trace pages | at work |
+| `build/gate-says-why` | the gate and the kernel say why a program of theirs broke off | built, needs two reviews |
+| `build/M5.2`, `build/spans`, `build/M8.4`, `build/after-M2`, `build/A3` | gap detector and `/grow`, spans of a turn, final report, repairs after gate M2, scenario A3 | built, each needs its reviewer |
 
-Not begun: M5.6, M6.5, M7.3 to M7.7, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`.
+Not begun: M5.6, M6.5, M7.4, M7.6, M8.1, M8.2, M8.3, M8.5 and M8.6. An order for each one stands in `.cache/briefs/<chunk>-now.md`, for the
+gates in `.cache/briefs/gate-<stage>-now.md`.
 
 The whole plan was read against the work on 2026-12-25. These demands had been forgotten or belonged to nobody, and each has a place now
 (the full list and the rows that each gate still has to bring stand in `.cache/briefs/PLAN-CHECK.md`):
 
-- Scenario A3, the renderer check, was ordered with M5.3 and is not built. Scenario G2, a new structure such as a language grammar, is not
-  built either. Gate M5 needs both.
+- Scenario A3, the renderer check, is built on `build/A3` and needs its reviewer. Scenario G2, a new structure such as a language grammar, is not
+  built. Gate M5 needs both.
 - `docs/guides/RING0-REVIEW.md`, which the owner reads before sealing Ring 0, was written on 2026-12-25. Read it again when Ring 0 changes
-  little any more. Writing it showed what has to be repaired before a seal: `policy/ring0.toml` does not name
-  `defaults/permissions/default.toml`, which is compiled into the kernel, nor `crates/harness-tokenizer`, which runs in it, nor `evals/dev`
-  and `evals/generator`, which the gate uses; the git hook sees neither a merge nor a rebase, and it runs from the disk and not from the last
-  commit; "local" in the switch for automatic promotion means only "has the token of the owner".
+  little any more. What it found missing in `policy/ring0.toml` and in the git hook is repaired on `build/ring0-list` (D65). "Local" in the
+  switch for automatic promotion still means only "has the token of the owner".
 - §15: the support bundle and the optional forwarding of spans to a collector (M7.3). Nothing clears old frames and spans yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
 - Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
   (`python/harness_eval/arena/adapters/ours.py` refuses the member `answer` of `run --json`, and `run` has no option `--all-off`); no command
-  makes or starts a job with a time, collects corrections, reaches the notes, uses the voice or calls the curator; `doctor --json` shows the
-  path of the app folder, and `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in
-  `policy/ring0.toml`; `schemas/README.md` speaks of generated types as if they were still to come.
+  makes or starts a job with a time, uses the voice or calls the curator; `doctor --json` shows the path of the app folder, and
+  `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in `policy/ring0.toml`;
+  `schemas/README.md` speaks of generated types as if they were still to come.
 - The further checks of H14 have no rows for M1, M2 and M5 to M8. `scripts/gate.py` does not ask for them, `scripts/trace.py --all` does.
 
 - Nothing starts what has a time yet (the scheduler and the nightly work of the engine). The lasting program comes with M6.5.
 - `fseventsd`, a service of macOS, grew to 132 GB of memory while the tests made and deleted very many files. Only a restart of the Mac
-  empties it. The work that is committed is safe, and this is a good moment for a restart. Only the scratchpad below `/private/tmp` can be
-  gone afterwards; it holds the half run of B2, which can be done again.
+  empties it. The work that is committed is safe.
 
 That Ctrl-Z really gives the terminal to a shell was tested only in memory (M1.9). The real screen recorder was never started, it needs the
 permission of the owner (M3.5).
