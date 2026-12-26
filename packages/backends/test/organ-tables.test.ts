@@ -3,7 +3,9 @@
  * `crates/harness-trust/tests/places.rs`. An organ starts nothing and reads nothing, so every refusal is tested with its own input.
  */
 import { readFileSync } from "node:fs";
+import type { KernelAccess } from "@harness/tools";
 import { describe, expect, it } from "vitest";
+import { type Container, dockerTool, type Remote, sshTool } from "../src/index.ts";
 
 type Values = Record<string, unknown>;
 interface Case {
@@ -93,4 +95,22 @@ it("a container of the organ is removed by its name, and its time is the one of 
     teardown: ["rm", "--force", "--volumes", base.name],
     timeout_ms: minutes * 60_000,
   });
+});
+
+/** More of them would be a question to the person that the kernel then refuses. */
+it.each([
+  ["docker", "container"],
+  ["ssh", "remote"],
+])("the tool %s takes as many words as its place", async (organ, kind) => {
+  const { base } = table(kind);
+  const kernel = {} as KernelAccess;
+  const place = stored.base[kind];
+  const tool =
+    organ === "docker"
+      ? dockerTool(kernel, [place as unknown as Container])
+      : sshTool(kernel, [place as unknown as Remote]);
+  const { properties } = tool.parameters as { properties: { command: { maxItems: number } } };
+  const words = Array.from({ length: properties.command.maxItems }, () => "x");
+  expect(await answerOf(organ, { ...base, argv: words })).toHaveProperty("argv");
+  expect(await answerOf(organ, { ...base, argv: [...words, "x"] })).toBe("ERR_COMMAND");
 });

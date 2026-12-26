@@ -22,7 +22,8 @@ export type Remote = Extract<Place, { kind: "remote" }>;
 const DEFAULT_MINUTES = 5;
 /** As in the contract of a place. */
 const MOST_MINUTES = 60;
-const MOST_WORDS = 64;
+/** As the kernel has it (`check_argv`). */
+const MOST_WORDS = 32;
 /** The end of a command after its time takes as long as Docker or the other computer needs. */
 const AFTER_WALL_MS = 240_000;
 
