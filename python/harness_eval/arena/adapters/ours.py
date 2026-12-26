@@ -60,10 +60,12 @@ def read_settings(name: str, folder: Path) -> dict[str, str]:
         found = sorted(path.name for path in folder.iterdir())
     except OSError as error:
         raise refused(f"the folder of its settings cannot be read: {folder.name}") from error
-    # A .DS_Store comes from macOS, whenever a person looks into a folder.
+    # A .DS_Store comes from macOS, whenever a person looks into a folder. No other name is said:
+    # somebody may have put a key into it, and more than the person sees this.
     unknown = [one for one in found if one not in PLACES and one != ".DS_Store"]
     if unknown:
-        raise refused(f"its settings have {unknown[0]}, and only {', '.join(PLACES)} belong there")
+        more = f"and {len(unknown)} more lie there"
+        raise refused(f"only {', '.join(PLACES)} belong into the folder of its settings, {more}")
     if MODELS not in found:
         raise refused(f"its settings have no {MODELS}")
     files: dict[str, str] = {}

@@ -37,6 +37,11 @@ def link(folder: Path) -> None:
     (folder / "limits.json").symlink_to(folder / "models.json")
 
 
+def link_to_a_folder(folder: Path) -> None:
+    (folder / "models.json").unlink()
+    (folder / "models.json").symlink_to(folder)
+
+
 def write(name: str, text: str) -> Callable[[Path], None]:
     def change(folder: Path) -> None:
         (folder / name).write_text(text, encoding="utf-8")
@@ -48,12 +53,13 @@ def write(name: str, text: str) -> Callable[[Path], None]:
     ("change", "why"),
     [
         (lambda folder: (folder / "models.json").unlink(), "have no models.json"),
-        (write("notes.txt", "x"), "have notes.txt"),
+        (write("notes.txt", "x"), "belong into the folder of its settings, and 1 more"),
         (write("models.json", "[]"), "models.json is no JSON object"),
         (write("models.json", '{"default": "a/b", "default": "c/d"}'), "each name once"),
         (write("flags.json", "{"), "flags.json is no JSON object"),
         (write("limits.json", json.dumps({"a": "x" * 300_000})), "limits.json is no plain file"),
         (link, "limits.json is no plain file"),
+        (link_to_a_folder, "models.json is no plain file"),
     ],
 )
 def test_settings_that_nobody_can_use_are_refused_before_anything_runs(
@@ -65,6 +71,17 @@ def test_settings_that_nobody_can_use_are_refused_before_anything_runs(
         load_arms(arms_file(tmp_path / "arms.json", ENTRY))
 
     assert refused.value.code == "ERR_ARM_SETTINGS"
+
+
+def test_a_key_that_somebody_put_into_the_name_of_a_file_is_not_repeated(tmp_path: Path) -> None:
+    key = f"sk-live-{'a1' * 16}"
+    write(f"{key}.json", "{}")(settings_folder(tmp_path / "settings"))
+
+    with pytest.raises(ArenaError) as refused:
+        load_arms(arms_file(tmp_path / "arms.json", ENTRY))
+
+    assert refused.value.code == "ERR_ARM_SETTINGS"
+    assert key not in str(refused.value)
 
 
 @pytest.mark.parametrize("settings", [None, "", 3, "nowhere"])
