@@ -305,4 +305,27 @@ mod tests {
         assert!(!may(&[near], false) && !may(&[near, far], false) && !may(&[far, near], false));
         assert!(!may(&[], true) && !may(&[far, nowhere], true) && !may(&[nowhere, near], true));
     }
+
+    /// The one line belongs to whoever comes first, and it ends with the command, also when that one would go on.
+    #[test]
+    fn one_program_is_let_through_and_only_for_as_long_as_the_command_runs() {
+        let server = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let address = server.local_addr().unwrap();
+        let relay = Relay::open(&[address], &Stop::default()).unwrap();
+        let (mut there, _) = server.accept().unwrap();
+        let port = (Ipv4Addr::LOCALHOST, relay.port().get());
+        let mut first = TcpStream::connect(port).unwrap();
+        for line in [&first, &there] {
+            line.set_read_timeout(Some(Duration::from_secs(20)))
+                .unwrap();
+        }
+        let mut said = [0; 3];
+        first.write_all(b"one").unwrap();
+        there.read_exact(&mut said).unwrap();
+        assert_eq!(&said, b"one");
+        assert!(TcpStream::connect(port).is_err());
+        drop(relay);
+        assert_eq!(there.read(&mut said).unwrap(), 0);
+        assert_eq!(first.read(&mut said).unwrap(), 0);
+    }
 }

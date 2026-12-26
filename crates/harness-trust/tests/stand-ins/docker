@@ -40,7 +40,7 @@ for word; do line=$line$between$word; done
 # In one piece, because two calls can come at the same time.
 printf '%s\036\n' "$line" >>"$daemon/calls"
 printf '%s\n' "HOME=$HOME" "DOCKER_CONFIG=$DOCKER_CONFIG" "PATH=$PATH" \
-  "agent=${SSH_AUTH_SOCK-none}" "context=${DOCKER_CONTEXT-none}" "probe=${PLACE_PROBE-none}" "files=$(ls -A "$HOME" | wc -l | tr -d ' ')" \
+  "agent=${SSH_AUTH_SOCK-none}" "context=${DOCKER_CONTEXT-none}" "kernel=${CARGO_MANIFEST_DIR-none}" "files=$(ls -A "$HOME" | wc -l | tr -d ' ')" \
   >"$daemon/around"
 
 while [ -e "$daemon/hangs" ]; do sleep 0.05; done

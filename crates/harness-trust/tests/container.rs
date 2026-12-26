@@ -12,6 +12,7 @@ use harness_protocol::contracts_generated::place_generated::Place;
 use harness_trust::sandbox::holder::sweep;
 use harness_trust::sandbox::{Asked, End, Outcome, PreparedContainer, Sandbox, SandboxSpec, Stop};
 use harness_trust::{Code, Result, place};
+use nix::unistd::getpgid;
 use serde_json::{Value, json};
 use std::fs::{self, Permissions};
 use std::os::unix::fs::{PermissionsExt, symlink};
@@ -151,16 +152,23 @@ fn a_file_that_nobody_may_make_is_put_aside_after_the_container() {
 #[test]
 fn docker_finds_nothing_of_the_person() {
     let scene = scene();
+    let is_clean = |what: &str| {
+        let around = scene.daemon.around();
+        let home = around["HOME"].clone();
+        assert!(home.starts_with(scene.records.to_str().unwrap()), "{home}");
+        assert_eq!(around["DOCKER_CONFIG"], home);
+        assert_eq!(around["files"], "0");
+        assert_eq!(around["PATH"], "/usr/bin:/bin");
+        for name in ["agent", "context", "kernel"] {
+            assert_eq!(around[name], "none", "{name}, {what}");
+        }
+    };
+    // Cargo gives each test this one, so a program that gets the variables of the kernel has it.
+    assert!(std::env::var_os("CARGO_MANIFEST_DIR").is_some());
+    drop(scene.prepare(&["true"]).unwrap());
+    is_clean("asked by the kernel itself");
     scene.run("true").unwrap();
-    let around = scene.daemon.around();
-    let home = around["HOME"].clone();
-    assert!(home.starts_with(scene.records.to_str().unwrap()), "{home}");
-    assert_eq!(around["DOCKER_CONFIG"], home);
-    assert_eq!(around["files"], "0");
-    assert_eq!(around["PATH"], "/usr/bin:/bin");
-    for name in ["agent", "context", "probe"] {
-        assert_eq!(around[name], "none", "{name}");
-    }
+    is_clean("asked by the holder");
 }
 
 /// Every way in which Docker can be missing has its own words, and nothing begins.
@@ -296,8 +304,9 @@ fn a_container_that_comes_after_the_stop_is_removed_too() {
         // The call alone is not enough: `docker run` could be killed before it has said anything to the daemon.
         wait_for(|| scene.daemon.has_taken_one().then_some(()));
         stop.now();
-        // The first look finds nothing.
-        wait_for(|| scene.daemon.call("ps"));
+        // The first look has ended and found nothing: the second one has begun.
+        let looks = || scene.daemon.calls().into_iter();
+        wait_for(|| (looks().filter(|call| call[0] == "ps").count() > 1).then_some(()));
         scene.daemon.stop_saying("late");
         assert_eq!(running.join().unwrap().unwrap().end, End::Stopped);
     });
@@ -329,6 +338,38 @@ fn a_killed_holder_leaves_no_container() {
     let error = while_it_runs(&scene, |_| scene.daemon.kill_holder(&scene.records)).unwrap_err();
     assert_eq!(error.code(), Code::SandboxTeardown);
     scene.nothing_is_left();
+}
+
+/// The same when Docker does not remove it: that the holder is gone says nothing about the container.
+#[test]
+fn a_killed_holder_and_a_docker_that_does_not_remove_are_no_end() {
+    let mut scene = scene();
+    scene.patience = Duration::from_secs(1);
+    let error = while_it_runs(&scene, |_| {
+        scene.daemon.say("stubborn");
+        scene.daemon.kill_holder(&scene.records);
+    })
+    .unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    let said = error.message();
+    assert!(said.contains("nobody knows whether"), "{said}");
+    assert_eq!(scene.daemon.containers(), scene.left());
+    scene.daemon.stop_saying("stubborn");
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// A signal of a terminal goes to the whole group of the kernel. The holder outlives it, or nobody would remove the container.
+#[test]
+fn the_holder_has_a_group_of_its_own() {
+    let scene = scene();
+    while_it_runs(&scene, |stop| {
+        let holder = Daemon::holder(&scene.records);
+        assert_eq!(getpgid(Some(holder)).unwrap(), holder);
+        stop.now();
+    })
+    .unwrap();
 }
 
 /// Kernel and holder can be killed together, for example by their name.

@@ -138,8 +138,8 @@ impl Daemon {
         names
     }
 
-    /// SIGKILL for the holder of the one container whose record is there.
-    pub fn kill_holder(&self, records: &Path) {
+    /// The holder of the one container whose record is there.
+    pub fn holder(records: &Path) -> Pid {
         let done = Command::new("/bin/ps")
             .args(["-axo", "pid=,command="])
             .output()
@@ -152,7 +152,11 @@ impl Daemon {
             .map(|line| line.split_whitespace().next().unwrap().parse().unwrap())
             .collect();
         assert_eq!(found.len(), 1, "{found:?}");
-        kill(Pid::from_raw(found[0]), Signal::SIGKILL).unwrap();
+        Pid::from_raw(found[0])
+    }
+
+    pub fn kill_holder(&self, records: &Path) {
+        kill(Self::holder(records), Signal::SIGKILL).unwrap();
     }
 }
 
