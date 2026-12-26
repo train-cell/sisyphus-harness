@@ -232,27 +232,39 @@ owner or kind is no new version (`ERR_OTHER_PLUGIN`).
 
 Nothing here needs an account or a server. The SDK opens no connection.
 
-`plugin add FOLDER --license TEXT [--rights a,b]` takes such a folder in, with the owner's yes. A link, a folder inside the app home, a folder
-without a licence, or a folder that the scan refuses is refused, and nothing is stored. The owner sees the ID, the owner, the purpose, the kind,
-the ring, the licence, the first twelve letters of the pin, the prompt cost, and each right with the places it touches. One question follows
-(`[y/N]`, the same as `evolve approve`). With nobody at the terminal the command exits with 3 and stores nothing; "no" stores nothing either.
+`plugin add FOLDER --license TEXT [--rights a,b]` takes such a folder in, with the owner's yes. A link, a folder inside the app home (also
+by way of a link above it), a folder without a licence, or a folder that the scan refuses is refused, and nothing is stored. The licence is
+a short text as SPDX writes it (`MIT`, `Apache-2.0 OR MIT`), and the store keeps it with the version. A name that begins with `rule.`,
+`flags.` or `context.`, and the name of a skill that comes with the harness, is refused too: those are the harness's own parts, and a run
+takes their words as its own. The owner sees the ID, the owner, the purpose, the kind, the ring, the version, the licence, the whole pin,
+the prompt cost, and each right with the places it touches. A sign that gives a terminal an order, or that ends a line, is written out, so
+no purpose can paint over the rights below it. One question follows (`[y/N]`). A no, and nobody at the terminal, end the command with 3, and
+nothing is stored.
 
-A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit checks that version,
-and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command then says
-that the version is stored and checked and NOT in use. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it wins
-and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
+A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit has checked that
+version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command
+then says that the version is stored and checked and NOT in use. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it
+wins and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
 
-A second version of a plugin that is living keeps its ID. When its rights are the same, the question names only the new version. When it asks for
-another right, the rights are shown again with the new ones marked, and the old version must be put away first (`plugin off ID`). The gate holds a
-repair to the rights that the living version has, and the kernel counts every changed member of `organ.json` as a right, so a changed purpose or
-file list is refused (`ERR_MORE_RIGHTS`).
+The kernel counts a trial for a run, so the command has one. It stands in the session `plugin-add`, never in your project, it is cancelled before
+the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for
+another plugin ends the run that was left open.
+
+A second version of a plugin that is in use keeps its ID and comes in its place when it has the same owner, kind, ring and rights, each
+right for the same places. Its version, its purpose and its files may be others, and the question names both versions. Anything else is said
+before the question, and nothing is stored: allow only the rights of the old one (`--rights`), or add it as a new part, with another ID,
+after you have put the old one away (`plugin off ID`). The kernel looks again, and further: any other member of `organ.json` that is not the
+same, another `tools.json` or `cases.json`, another file of settings, and an address that no file of the old version names are refused by
+the gate (`ERR_MORE_RIGHTS`), and that version is a new part too. While a part is in the archive, no version of it is taken: bring it back
+first (`plugin on ID`, or `plugins restore ID`).
 
 ## Try a plugin, and turn it off and on
 
-`plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is stored). If the kit does not pass the folder,
-nothing of it is kept, and the checks that failed are said. If it passes, the folder goes into the store as a candidate. Nobody proposes it,
-so it passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools
-of this folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
+`plugin try FOLDER GOAL` checks the folder with the kit first (`checkPlugin`, the same check as the one that runs on a plugin before it is
+stored). If the kit does not pass the folder, nothing of it is kept, and the checks that failed are said. If it passes, the folder goes into the
+store as a candidate, and the rights that it is tried with are said. `--rights a,b` allows fewer, as in `plugin add`. Nobody proposes it, so it
+passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools of this
+folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and
 `store.enable_organ`). While it is off, no run is given its tools; the next run after `plugin on` is given them again. A call that is open when
@@ -276,7 +288,7 @@ that means for you who write one:
 | What | Today | Card |
 | --- | --- | --- |
 | The program of a plugin in a conversation | With the flag `tools.grown` on (off by default), a model finds the tools of a live tool pack with `tool_search`, and each call goes to the kernel (see above). Shown from start to end in `packages/cli/test/parts/grown-tools.test.ts`, where the word of the gate is written by a stand-in (`Changes`) and no trial of the arena runs. Not shown: a run that has no `shell` class, and a version that goes live while a run is open (the kernel refuses it until the run ends) | M5.2 |
-| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. Nothing in the command takes it into use: that needs a trial it wins and the owner's yes at the gate. A second version of a living plugin is refused by the gate (`ERR_MORE_RIGHTS`), because the kernel holds a repair to the rights that the living version has | M5.1 §12, point 6 |
+| A plugin of a stranger in use | `plugin add FOLDER` stores and checks it as a candidate, and says it is NOT in use. It comes into use when it has won a trial and you have said yes, and no command begins the trial of such a candidate yet: the engine tries only what it has proposed itself. What comes after the word of the gate is shown in `packages/cli/test/parts/plugin-add-second.test.ts`, where a stand-in writes that word (`Changes`) | M5.2 |
 | Install a plugin as one piece | There is no command for it. A hook lies in `hooks/`, or is live in the store, and needs your yes (`hooks approve`) and the flag `hooks.enabled`, and a skill goes through the gate. Both work from the next run on, without a restart | no card has it |
 | Archive and remove a plugin | Withdraw the hook, bring the old version of the skill back (`rollback`), and delete the folder. `uninstall` in the manifest is text for a person | M5.4 |
 | The rights other than files and programs | They can be declared and give nothing (see "Rights") | no card has it |

@@ -1016,7 +1016,7 @@ its artifact, and it has the stricter ring of the two versions: nothing becomes 
 **What counts as asking for something** (`crates/harness-store/src/artifacts/rights.rs`). A right belongs to its place in a file, so each member of a JSON file
 and of the head of a skill is compared by its place. Everything that came, went or has another value counts, also a member that nobody of us knows: one that went
 can have been the one that protected somebody. Only a short list of members gives nobody a right, and it stands in the code: three numbers of `compaction.json`,
-what describes a part (`description`, `title`), the phrases for which a skill is offered, and the tools of `allowed-tools` as far as they become fewer. New
+what describes a part (`description`, `title`, and in `organ.json` the `purpose`, the `version` and what `files` says of each file), the phrases for which a skill is offered, and the tools of `allowed-tools` as far as they become fewer. New
 programs, the hosts of new addresses (also when JSON hides them behind `\u0068`), and a settings file in a form that the kernel does not read count too.
 `session://…` is a place in our own record and no address. A host without a scheme, and what a script does, are not seen; a script waits for a person in any case (Ring 2B).
 
