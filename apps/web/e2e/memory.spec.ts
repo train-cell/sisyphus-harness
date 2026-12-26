@@ -278,13 +278,8 @@ test.describe("a fresh start", () => {
   test.afterAll(() => fresh.close());
 
   test("lists what waits before anybody has searched", async ({ page, context }) => {
-    // Open finding: the list reads the index, which the memory program fills only when it reads the files (a search does).
-    // Until the page or the program reads the files first, a fresh start says that nothing waits. The shared code that must
-    // change is packages/bff/src/routes/surfaces.ts (the probation route). This test is expected to fail until then.
-    test.fail(
-      true,
-      "open: the probation list is empty until the memory program has read the files",
-    );
+    // The list reads the index, which the memory program fills when it reads the files. The probation route asks the program
+    // to read them first, as a search does (packages/bff/src/routes/surfaces.ts).
     await prefers(context, { language: "en" });
     const address = new URL(freshWeb.url).origin;
     await signIn(page, `${address}/learn/memory/inbox`, await freshWeb.anotherCode());

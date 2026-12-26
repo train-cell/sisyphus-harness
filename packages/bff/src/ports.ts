@@ -243,6 +243,11 @@ export interface Site {
     project: string,
     rel_path: string,
   ) => Promise<SiteMemory<SiteMemoryNote | null>>;
+  /**
+   * Brings the memory's index in line with its files, as a search does. The index is filled only when the program reads the files, so
+   * a list of what waits is empty after a fresh start until this has run. Unavailable, with the reason, when the program is not there.
+   */
+  readonly memoryReadFiles?: () => Promise<SiteMemory<null>>;
 }
 
 export interface Ports {

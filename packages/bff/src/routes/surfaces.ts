@@ -88,6 +88,9 @@ export function surfaceRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/memory/probation", async (c, session) => {
     const project_id = projectOf(c, session);
+    // The program reads the files first, as a search does: without that the list is empty until somebody has searched. Without the
+    // program the kernel's list answers as it is (the search says that the program is not there).
+    await server.ports.site?.memoryReadFiles?.();
     const page = await read(session.kernel, (kernel) =>
       kernel.call("memory.list_probation", { project_id, ...pageOf(c) }),
     );
