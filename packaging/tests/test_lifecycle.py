@@ -8,6 +8,7 @@ import json
 import os
 import signal
 import sqlite3
+import stat
 import subprocess
 import sys
 import time
@@ -16,9 +17,10 @@ from pathlib import Path
 import pytest
 from conftest_archive import DEBUG_KERNEL, build_archive
 
-from conftest import PACKAGING, ROOT
+from conftest import PACKAGING, ROOT, short_home
 
 LIFECYCLE = PACKAGING / "lifecycle.py"
+HOLD = PACKAGING / "tests" / "hold_upgrade.py"
 INSTALLER = PACKAGING / "installer.py"
 STEPS = ["backup", "staged", "trial", "switched", "migrated"]
 GREEK = "εγκατάσταση ελληνικά"
@@ -93,7 +95,7 @@ def install_old(tmp_path: Path, releases: dict[str, tuple[Path, Path]]) -> tuple
         home,
     )
     assert done.returncode == 0, done.stderr
-    app_home = tmp_path / "data home ελληνικά"
+    app_home = short_home() / "d ελληνικά"
     kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
     return place, app_home
 
@@ -122,7 +124,7 @@ def snapshot(folder: Path) -> dict[str, str]:
     for path in sorted(folder.rglob("*")):
         key = str(path.relative_to(folder))
         if path.is_symlink():
-            found[key] = "link:" + path.readlink()
+            found[key] = "link:" + str(path.readlink())
         elif path.is_file():
             found[key] = f"file:{path.stat().st_size}"
         else:
@@ -173,7 +175,8 @@ def test_a_newer_ledger_is_refused_before_anything_changes(
     with sqlite3.connect(ledger_of(app_home)) as db:
         db.execute(
             "INSERT INTO schema_migrations (version, name, sha256, applied_utc) "
-            "VALUES (999, 'from a newer program', 'x', '2026-12-26T00:00:00Z')"
+            "VALUES (999, 'from a newer program', ?, '2026-12-26T00:00:00Z')",
+            ("0" * 64,),
         )
     before_place = snapshot(place)
     before_home = snapshot(app_home)
@@ -189,9 +192,9 @@ def test_a_kill_at_each_step_leaves_a_complete_version(
     tmp_path: Path, releases: dict[str, tuple[Path, Path]], step: str
 ) -> None:
     place, app_home = install_old(tmp_path, releases)
-    args = [*upgrade_args(place, app_home, releases), "--hold-at", step]
+    args = upgrade_args(place, app_home, releases)
     held = subprocess.Popen(
-        [sys.executable, str(LIFECYCLE), *args],
+        [sys.executable, str(HOLD), step, *args],
         stdout=subprocess.PIPE,
         stderr=subprocess.PIPE,
         text=True,
@@ -252,12 +255,23 @@ def test_a_full_disk_stands_in_as_a_size_limit_and_nothing_is_switched(
     assert not (place / "versions" / "0.1.1").exists()
 
 
+def settle(log: Path) -> None:
+    """The kernel writes its start-up lines after its socket appears: wait for a quiet log."""
+    last, quiet = -1, 0
+    for _ in range(200):
+        size = log.stat().st_size if log.exists() else 0
+        quiet = quiet + 1 if size == last else 0
+        last = size
+        if quiet >= 5:
+            return
+        time.sleep(0.05)
+
+
 def test_a_running_kernel_stops_the_upgrade_before_anything_changes(
     tmp_path: Path, releases: dict[str, tuple[Path, Path]]
 ) -> None:
     place, app_home = install_old(tmp_path, releases)
     before_place = snapshot(place)
-    before_home = snapshot(app_home)
     kernel = subprocess.Popen(
         [
             str(DEBUG_KERNEL),
@@ -276,6 +290,10 @@ def test_a_running_kernel_stops_the_upgrade_before_anything_changes(
         socket = app_home / "run" / "kernel.sock"
         while not socket.exists() and kernel.poll() is None:
             time.sleep(0.05)
+        settle(app_home / "logs" / "kernel.log")
+        # The kernel's own start-up (its socket, its log, its migrated ledger) is the state that the
+        # refused upgrade must leave alone: the snapshot is taken after it.
+        before_home = snapshot(app_home)
         done = run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path / "home")
         assert done.returncode == 2
         assert "ERR_KERNEL_RUNNING" in done.stderr
@@ -325,3 +343,83 @@ def test_rollback_names_what_changed_and_gives_back_the_old_version(
             == 1
         )
     assert integrity(ledger_of(app_home)) == "ok"
+
+
+def test_a_kernel_cannot_start_while_an_upgrade_holds_the_home(
+    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+) -> None:
+    place, app_home = install_old(tmp_path, releases)
+    held = subprocess.Popen(
+        [sys.executable, str(HOLD), "backup", *upgrade_args(place, app_home, releases)],
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        env=env_of(tmp_path / "home"),
+        cwd=ROOT / "packaging",
+    )
+    try:
+        assert held.stdout is not None
+        assert held.stdout.readline().strip() == "held at backup"
+        started = subprocess.run(
+            [
+                str(DEBUG_KERNEL),
+                "--app-home",
+                str(app_home),
+                "--idle-exit",
+                "1",
+                "--secret-store",
+                "vault",
+                "--vault-passphrase-file",
+                str(passphrase(tmp_path)),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        assert started.returncode != 0, "a kernel started while the upgrade held the home"
+    finally:
+        held.send_signal(signal.SIGKILL)
+        held.wait(timeout=60)
+    kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
+
+
+def test_a_long_greek_place_name_still_upgrades(
+    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+) -> None:
+    home = tmp_path / "home"
+    home.mkdir()
+    place = tmp_path / ("ελληνικά-φάκελος-" * 8) / "place"
+    archive, sums = releases["0.1.0"]
+    done = run(
+        INSTALLER,
+        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
+        home,
+    )
+    assert done.returncode == 0, done.stderr
+    app_home = short_home() / "d ελληνικά"
+    kernel_start_once(DEBUG_KERNEL, app_home, passphrase(tmp_path))
+    upgraded = run(LIFECYCLE, upgrade_args(place, app_home, releases), home)
+    assert upgraded.returncode == 0, upgraded.stderr
+    assert target(place, "current") == "0.1.1"
+
+
+def test_the_backup_has_the_owner_only_rights(
+    tmp_path: Path, releases: dict[str, tuple[Path, Path]]
+) -> None:
+    place, app_home = install_old(tmp_path, releases)
+    assert run(LIFECYCLE, upgrade_args(place, app_home, releases), tmp_path).returncode == 0
+    backups = list((app_home / "state").glob("ledger-backup-*.sqlite"))
+    assert len(backups) == 1
+    assert stat.S_IMODE(backups[0].stat().st_mode) == 0o600
+    assert stat.S_IMODE(ledger_of(app_home).stat().st_mode) == 0o600
+
+
+def test_the_new_version_is_flushed_to_the_disk_before_the_switch(tmp_path: Path) -> None:
+    from lifecycle import sync_tree
+
+    folder = tmp_path / "version"
+    (folder / "a" / "b").mkdir(parents=True)
+    (folder / "a" / "b" / "x.txt").write_text("x", encoding="utf-8")
+    (folder / "y").write_text("y", encoding="utf-8")
+    assert sync_tree(folder) == 5
