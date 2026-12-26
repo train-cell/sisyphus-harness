@@ -54,6 +54,8 @@ test("a code in the address that was used before shows the normal field and no s
   await page.goto(`${web.url}#code=${code}`);
   await expect(page.getByRole("textbox", { name: /code|κωδικός/i })).toBeVisible();
   await expect(page.getByRole("alert")).toHaveText(/not right|σωστός/i);
+  // Only the window of the desktop app opens the page so, and nobody there has a terminal beside it.
+  await expect(page.getByText(/Sign In Again.*⌘R/)).toBeVisible();
   expect(new URL(page.url()).hash).toBe("");
   await second.close();
 });

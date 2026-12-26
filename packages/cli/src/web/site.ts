@@ -21,6 +21,7 @@ import { kernelFor } from "../kernel.ts";
 import { type ModelsFile, modelsIn, NO_MODELS, readModels } from "../models/settings.ts";
 import { changeModels } from "../models/write.ts";
 import { writePrivate } from "../private-file.ts";
+import { firstSiteOf } from "./first.ts";
 import { hooksOf } from "./hooks.ts";
 import { memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
@@ -181,6 +182,7 @@ export function siteOf(
       ),
     // A checkout without Python says so as the reason of the memory answers.
     ...memorySiteOf(program),
+    ...firstSiteOf(appHome),
     ...setupSiteOf({ appHome, env, root, program, oneAtATime: (job) => oneAtATime(appHome, job) }),
     close: () => program?.close() ?? Promise.resolve(),
     hooks: () => hooksOf(appHome),

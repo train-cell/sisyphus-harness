@@ -1,13 +1,19 @@
 /**
- * The first guide (plan H13, M7.7): three steps, each one skippable. The server is asked only after a press, and the guide changes nothing.
+ * The first guide (plan H13, M7.7): three steps, each one skippable. The server is asked only after a press, and the guide changes nothing
+ * but the mark that it was seen.
  */
-import type { SiteDoctor } from "@harness/bff";
-import { type ReactNode, useState } from "react";
+import type { SiteAnswering, SiteDoctor, SiteFirstGuide } from "@harness/bff";
+import { type ReactNode, useEffect, useRef, useState } from "react";
+import { useChange } from "../../api/change.ts";
 import { get } from "../../api/client.ts";
+import { useRead } from "../../api/read.ts";
+import { useSigned } from "../../api/session.ts";
 import { linkTo } from "../../ui/address.ts";
 import { Icon } from "../../ui/icons.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Button, Wrong } from "../../ui/parts.tsx";
+import { Button, CommandLine, Wrong } from "../../ui/parts.tsx";
+import { oneLine } from "../../ui/text.ts";
+import { GUIDE } from "./card.tsx";
 import { useFirstWords } from "./words.ts";
 
 /** One thing the doctor looked at. */
@@ -35,6 +41,7 @@ function useAsk<T>(path: string) {
 
 export default function FirstSteps() {
   const words = useFirstWords();
+  useSeen();
   return (
     <Page title={words.title} about={words.about}>
       <div className="space-y-8">
@@ -50,6 +57,18 @@ export default function FirstSteps() {
       </a>
     </Page>
   );
+}
+
+/** Whoever has opened the guide has seen it, whatever they do in it. A mark that cannot be kept only means that it is offered again. */
+function useSeen(): void {
+  const { data } = useRead<SiteFirstGuide>(GUIDE);
+  const { send } = useChange({ method: "POST", path: GUIDE, touches: [GUIDE] });
+  const isSent = useRef(false);
+  useEffect(() => {
+    if (data?.is_seen !== false || isSent.current) return;
+    isSent.current = true;
+    void send({});
+  }, [data, send]);
 }
 
 /** A step: its place in the three, its words, and a way to skip it. A skipped step says so and keeps no answer. */
@@ -130,48 +149,67 @@ function FindingLine({ finding }: { readonly finding: SiteFinding }) {
   );
 }
 
-/** The names of the models of the answer, or null when the answer has not the shape that it should have. */
-function modelNames(value: unknown): readonly string[] | null {
-  if (typeof value !== "object" || value === null || !("items" in value)) return null;
-  const { items } = value;
-  if (!Array.isArray(items)) return null;
-  return items.flatMap((item: unknown) =>
-    typeof item === "object" && item !== null && "name" in item && typeof item.name === "string"
-      ? [item.name]
-      : [],
-  );
-}
-
 function ModelsStep() {
   const words = useFirstWords();
-  const { state, ask } = useAsk<unknown>("/providers/models");
+  const { state, ask } = useAsk<SiteAnswering>("/providers/answering");
   return (
     <Step number={2} title={words.models.title} about={words.models.about}>
-      {() => {
-        const names = state.kind === "answered" ? modelNames(state.value) : null;
-        return (
-          <div className="space-y-3">
-            <Button look="main" isBusy={state.kind === "busy"} onClick={() => void ask()}>
-              {words.models.check}
-            </Button>
-            {state.kind === "failed" && <Wrong error={state.error} onAgain={() => void ask()} />}
-            {state.kind === "answered" && (
-              <p role="status" className="font-medium">
-                {names === null
-                  ? words.problem
-                  : names.length === 0
-                    ? words.models.none
-                    : names.length === 1
-                      ? `${words.models.one} ${names[0]}`
-                      : words.models.some(names.length)}
-              </p>
-            )}
-          </div>
-        );
-      }}
+      {() => (
+        <div className="space-y-3">
+          <Button look="main" isBusy={state.kind === "busy"} onClick={() => void ask()}>
+            {words.models.check}
+          </Button>
+          {state.kind === "failed" && <Wrong error={state.error} onAgain={() => void ask()} />}
+          {state.kind === "answered" && <Answering found={state.value} />}
+        </div>
+      )}
     </Step>
   );
 }
+
+/** The names come from other programs, so they are shown as plain text and cut. */
+function Answering({ found: { ports, servers } }: { readonly found: SiteAnswering }) {
+  const words = useFirstWords();
+  const { command } = useSigned();
+  if (servers.length === 0)
+    return (
+      <p role="status" className="font-medium">
+        {words.models.none(ports.join(", "))}
+      </p>
+    );
+  return (
+    <div className="space-y-3">
+      <p role="status" className="font-medium">
+        {words.models.some(servers.length)}
+      </p>
+      <ul className="space-y-2">
+        {servers.map(({ port, needs_key, models }) => (
+          <li key={port} className="flex items-start gap-2">
+            <Icon sign={needs_key ? "warn" : "check"} className="mt-1 shrink-0" />
+            <span className="min-w-0 break-words">
+              <span className="font-medium">{words.models.port(port)}</span>{" "}
+              <span className="text-secondary">
+                {needs_key
+                  ? words.models.needsKey
+                  : models.length === 0
+                    ? words.models.noModel
+                    : models
+                        .slice(0, MOST_NAMES)
+                        .map((name) => oneLine(name, 80))
+                        .join(", ")}
+                {models.length > MOST_NAMES && ` ${words.models.more(models.length - MOST_NAMES)}`}
+              </span>
+            </span>
+          </li>
+        ))}
+      </ul>
+      <p className="text-secondary">{words.models.next}</p>
+      <CommandLine>{`${command} models find`}</CommandLine>
+    </div>
+  );
+}
+
+const MOST_NAMES = 8;
 
 function PairingStep() {
   const words = useFirstWords();

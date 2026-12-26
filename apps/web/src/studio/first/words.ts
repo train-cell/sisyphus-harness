@@ -10,6 +10,7 @@ export const useFirstWords = wordsOf(
     skip: "Skip this step",
     skipped: "Skipped. You can come back to this page.",
     done: "Go to the Studio",
+    card: { title: "New here?", open: "Open the first steps", no: "Not now" },
     doctor: {
       title: "What is missing",
       about:
@@ -24,18 +25,23 @@ export const useFirstWords = wordsOf(
     models: {
       title: "Models that answer here",
       about:
-        "The models that this site has. A model answers when its provider is set up and can be reached.",
-      check: "Show the models",
-      none: "No model is set up yet.",
-      one: "One model.",
-      some: (count: number) => `${count} models.`,
+        "Asks the usual ports of this computer for a model server: Ollama, LM Studio, llama.cpp and others. No key is sent, no model is started, and nothing is chosen.",
+      check: "Look for models",
+      none: (ports: string) =>
+        `No model server answers on port ${ports}. Start one of them, and look again.`,
+      some: (count: number) =>
+        count === 1 ? "One model server answers." : `${count} model servers answer.`,
+      port: (port: number) => `Port ${port}:`,
+      needsKey: "it wants a key",
+      noModel: "it offers no model now",
+      more: (count: number) => `and ${count} more`,
+      next: "To use them, run this once in a terminal. It keeps the list, and says how to choose one:",
     },
     pairing: {
       title: "Pair a phone (optional)",
       about:
         "A phone can reach this computer over your home network. It needs HTTPS with a certificate that the phone trusts, for example one made with mkcert. Without it, the phone is blocked from the microphone and from installing the app. This page does not make that certificate, so pairing stays an offer here: nothing is paired from this page.",
     },
-    problem: "The answer did not come. Try again, or look at the terminal.",
   },
   {
     title: "Πρώτα βήματα",
@@ -45,6 +51,7 @@ export const useFirstWords = wordsOf(
     skip: "Παράλειψη αυτού του βήματος",
     skipped: "Παραλείφθηκε. Μπορείς να έρθεις ξανά σε αυτή τη σελίδα.",
     done: "Πήγαινε στο Studio",
+    card: { title: "Πρώτη φορά εδώ;", open: "Άνοιξε τα πρώτα βήματα", no: "Όχι τώρα" },
     doctor: {
       title: "Τι λείπει",
       about:
@@ -59,17 +66,22 @@ export const useFirstWords = wordsOf(
     models: {
       title: "Μοντέλα που απαντούν εδώ",
       about:
-        "Τα μοντέλα που έχει αυτός ο τόπος. Ένα μοντέλο απαντά όταν ο πάροχός του είναι ρυθμισμένος και είναι προσβάσιμος.",
-      check: "Δες τα μοντέλα",
-      none: "Δεν έχει ρυθμιστεί ακόμη κανένα μοντέλο.",
-      one: "Ένα μοντέλο.",
-      some: (count: number) => `${count} μοντέλα.`,
+        "Ρωτά τις συνηθισμένες θύρες αυτού του υπολογιστή αν απαντά κάποιο πρόγραμμα μοντέλων: Ollama, LM Studio, llama.cpp και άλλα. Δεν στέλνει κλειδί, δεν ξεκινά μοντέλο και δεν διαλέγει τίποτα.",
+      check: "Ψάξε για μοντέλα",
+      none: (ports: string) =>
+        `Κανένα πρόγραμμα μοντέλων δεν απαντά στις θύρες ${ports}. Άνοιξε ένα και ψάξε ξανά.`,
+      some: (count: number) =>
+        count === 1 ? "Απαντά ένα πρόγραμμα μοντέλων." : `Απαντούν ${count} προγράμματα μοντέλων.`,
+      port: (port: number) => `Θύρα ${port}:`,
+      needsKey: "ζητά κλειδί",
+      noModel: "δεν προσφέρει κανένα μοντέλο τώρα",
+      more: (count: number) => `και άλλα ${count}`,
+      next: "Για να τα χρησιμοποιήσεις, τρέξε αυτό μία φορά στο τερματικό. Κρατά τη λίστα και λέει πώς διαλέγεις ένα:",
     },
     pairing: {
       title: "Σύνδεση τηλεφώνου (προαιρετικό)",
       about:
         "Ένα τηλέφωνο μπορεί να φτάσει σε αυτόν τον υπολογιστή μέσω του οικιακού σου δικτύου. Χρειάζεται HTTPS με πιστοποιητικό που εμπιστεύεται το τηλέφωνο, για παράδειγμα ένα φτιαγμένο με το mkcert. Χωρίς αυτό, το τηλέφωνο μπλοκάρεται για το μικρόφωνο και για την εγκατάσταση της εφαρμογής. Αυτή η σελίδα δεν φτιάχνει αυτό το πιστοποιητικό, οπότε η σύνδεση μένει πρόταση εδώ: τίποτα δεν συνδέεται από αυτή τη σελίδα.",
     },
-    problem: "Η απάντηση δεν ήρθε. Δοκίμασε ξανά, ή κοίταξε το τερματικό.",
   },
 );

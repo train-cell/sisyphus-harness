@@ -2,6 +2,7 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { ApiFailed, signIn } from "../api/client.ts";
 import { useNewSession } from "../api/session.ts";
+import { isInWindow } from "../api/sign-in-address.ts";
 import { NAME } from "../ui/name.ts";
 import { Button, Wrong } from "../ui/parts.tsx";
 import { useWords } from "../words/index.ts";
@@ -93,7 +94,7 @@ export function SignIn({ handed = null, onUsed }: { handed?: string | null; onUs
           className="min-h-11 w-full rounded-md border border-control bg-canvas px-3 font-mono text-lg tracking-widest uppercase"
         />
         <p id="code-hint" className="text-sm text-muted">
-          {words.signIn.hint(NAME)}
+          {isInWindow() ? words.signIn.windowHint : words.signIn.hint(NAME)}
         </p>
         <p id="code-problem" role="alert" className="text-fail">
           {problem}
