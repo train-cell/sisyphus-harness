@@ -52,7 +52,7 @@ const ENGLISH: CronWords = {
   waitsForDaemon:
     "  nothing starts it yet: the lasting program is not running. Start it with: daemon start",
   offers:
-    "Offers: blueprints the store has, not jobs. Nothing runs from them until you make a job of one with cron add",
+    "Offers: blueprints the store has, not jobs. Nothing runs from them until you make a job of your own with cron add or cron task",
   ambiguous: (text, ids) =>
     `"${text}" starts more than one job: ${ids.join(", ")}. Write more of the ID`,
 };
@@ -79,7 +79,7 @@ const GREEK: CronWords = {
   waitsForDaemon:
     "  τίποτα δεν την ξεκινά ακόμη: το συνεχές πρόγραμμα δεν τρέχει. Ξεκίνα το με: daemon start",
   offers:
-    "Προτάσεις: σχέδια που έχει το αποθηκευτικό, όχι δουλειές. Τίποτα δεν τρέχει από αυτά, ώσπου να φτιάξεις δουλειά με την cron add",
+    "Προτάσεις: σχέδια που έχει το αποθηκευτικό, όχι δουλειές. Τίποτα δεν τρέχει από αυτά, ώσπου να φτιάξεις δική σου δουλειά με την cron add ή την cron task",
   ambiguous: (text, ids) =>
     `Το «${text}» αντιστοιχεί σε περισσότερες από μία δουλειές: ${ids.join(", ")}. Γράψε περισσότερα από το ID`,
 };

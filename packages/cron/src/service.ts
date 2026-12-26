@@ -17,7 +17,7 @@ import { rightsOf } from "./rights.ts";
 import {
   type Language,
   languageOf,
-  offerNote,
+  offerNotes,
   offerText,
   pausedByText,
   stateText,
@@ -204,7 +204,9 @@ export class CronService {
     });
     // An offer is named by its part, and its job_id says that it is not a job yet: it can be neither paused nor run.
     const offered = (await readOffers(this.#offersFolders)).map((offer): JobLine => {
-      const language = languageOf(offer.artifact_id);
+      const { blueprint } = offer;
+      const says = blueprint?.kind === "remind" ? blueprint.text : (blueprint?.goal ?? "");
+      const language = languageOf(says === "" ? offer.artifact_id : says);
       return {
         job_id: `offer:${offer.artifact_id}`,
         name: offer.artifact_id,
@@ -212,7 +214,7 @@ export class CronService {
         schedule: null,
         state: offerText(language),
         next: null,
-        notes: offer.blueprint === null ? [] : [offerNote(language)],
+        notes: blueprint === null ? [] : offerNotes(blueprint, language),
         problem: offer.problem,
       };
     });

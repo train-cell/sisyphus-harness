@@ -3,8 +3,10 @@
  * and it registers nothing. A job runs only when the owner has registered it with a schedule of their own.
  * stands in: none. The real kernel, the real gate and the real store; the model is the replay server of the workshop.
  */
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { CronService, SystemClock } from "@harness/cron";
+import { type Blueprint, CronService, rightsOf, rightsText, SystemClock } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { says, text } from "../../../runtime/test/support/replay.ts";
 import { calendarOf } from "../../src/gateway/calendar.ts";
@@ -52,6 +54,19 @@ describe("a cron blueprint that the store has live is an offer of a job", () => 
     ]);
     const page = await shop.at.owner.call("cron.list", { limit: 50, cursor: null });
     expect(page.items).toEqual([]);
+  });
+
+  it("`cron` says what it would do and with which rights, and that schedule, zone and next moment are the owner's to choose", async () => {
+    const said = await shop.cli(["cron"]);
+    expect(said.exit, said.err).toBe(0);
+    const [, offers] = said.out.split("Offers: ");
+    expect(offers).toContain(`offer:${PART}`);
+    const does = JSON.parse(readFileSync(join(FIXTURE, "blueprint.json"), "utf8")) as Blueprint;
+    expect(offers).toContain(does.kind === "remind" ? does.text : does.goal);
+    expect(offers).toContain(`Δικαιώματα: ${rightsText(rightsOf(does), "el")}`);
+    expect(offers).toContain("Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά");
+    const asJson = (await shop.cli(["cron", "--json"])).json() as { jobs: { notes: string[] }[] };
+    expect(asJson.jobs[0]?.notes.join("\n")).toContain("Δικαιώματα: κανένα");
   });
 
   it("is no longer listed once it is put away", async () => {

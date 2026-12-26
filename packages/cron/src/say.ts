@@ -1,6 +1,8 @@
 /** What a person reads about jobs, in Greek or in English. */
 import type { ContractTypes } from "@harness/protocol";
+import type { Blueprint } from "./blueprint.ts";
 import type { MissedSummary } from "./decide.ts";
+import { rightsOf } from "./rights.ts";
 import type { WorkerProblem } from "./worker.ts";
 
 export type Language = "el" | "en";
@@ -235,10 +237,21 @@ export const offerText = (language: Language): string =>
   language === "el" ? "προτείνεται, δεν τρέχει ακόμη" : "offered, not registered";
 
 /** What a person should know about an offer: nothing runs from it until a schedule of theirs registers it. */
-export const offerNote = (language: Language): string =>
+const offerNote = (language: Language): string =>
   language === "el"
-    ? "Αυτή την εργασία την προτείνει ένα πρόσθετο. Δεν τρέχει τίποτα, ώσπου να ορίσεις εσύ πότε θα τρέχει."
-    : "A blueprint of the store offers this job. Nothing runs until you register it with a schedule of your own.";
+    ? "Αυτή την εργασία την προτείνει ένα πρόσθετο. Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά: τίποτα δεν τρέχει, ώσπου να τα ορίσεις εσύ."
+    : "A blueprint of the store offers this job. It has no schedule, no zone and no next moment of its own: nothing runs until you choose them.";
+
+/** What an offer would do and with which rights, so that a person can choose a schedule for it or leave it. */
+export const offerNotes = (does: Blueprint, language: Language): string[] => {
+  const [reminds, works, rights] =
+    language === "el" ? ["Θυμίζει", "Κάνει", "Δικαιώματα"] : ["Reminds of", "Does", "Rights"];
+  return [
+    does.kind === "remind" ? `${reminds}: ${does.text}` : `${works}: ${does.goal}`,
+    `${rights}: ${rightsText(rightsOf(does), language)}`,
+    offerNote(language),
+  ];
+};
 
 type Rights = ContractTypes["CronJob"]["permissions"];
 

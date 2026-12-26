@@ -1,4 +1,7 @@
+import { mkdirSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { OFFER_FILE } from "../src/offers.ts";
 import { rightsOf } from "../src/rights.ts";
 import type { JobWish } from "../src/service.ts";
 import { CronService } from "../src/service.ts";
@@ -38,6 +41,35 @@ const refusal = async (act: () => unknown): Promise<string> => {
   }
   return "taken";
 };
+
+describe("an offer of a live blueprint", () => {
+  it("says what it would do and with which rights, and that schedule, zone and next moment are to choose", async () => {
+    const folder = join(lab.home, "offers");
+    const task = taskText("succeed", { tool_classes: ["read", "session"] });
+    for (const [name, does] of [
+      ["review", task],
+      ["pills", remind("Πάρε τα χάπια")],
+    ] as const) {
+      mkdirSync(join(folder, name), { recursive: true });
+      writeFileSync(join(folder, name, OFFER_FILE), JSON.stringify(does));
+    }
+    const owner = await lab.owner();
+    const call = owner.call.bind(owner);
+    const offering = new CronService({ call, clock: lab.clock, offersFolders: [folder] });
+    const [pills, review] = await offering.list();
+    expect(pills).toMatchObject({ job_id: "offer:pills", schedule: null, next: null, job: null });
+    expect(pills?.notes).toEqual([
+      "Θυμίζει: Πάρε τα χάπια",
+      "Δικαιώματα: κανένα",
+      expect.stringContaining("Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά"),
+    ]);
+    expect(review?.notes).toEqual([
+      "Does: succeed",
+      "Rights: reads the whole project · reads past conversations · sees how tasks go",
+      expect.stringContaining("no schedule, no zone and no next moment of its own"),
+    ]);
+  });
+});
 
 describe("a proposal", () => {
   it("shows the next three moments, and saves nothing", async () => {
