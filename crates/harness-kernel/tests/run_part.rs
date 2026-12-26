@@ -149,6 +149,17 @@ fn with_the_right_to_read_it_sees_the_project_and_no_secret_of_it() {
     assert_eq!(text, json!("πρώτη γραμμή\n"));
     let text = run.answer(system, &sha256, "read", json!({"path": key}));
     assert!(text.as_str().unwrap().starts_with("NO "), "{text}");
+    // Git has to find its settings, so they are open, and the words in them that give a right are taken out like a stored secret.
+    let settings = run.root.join(".git/config");
+    fs::create_dir_all(run.root.join(".git")).unwrap();
+    let address = format!("https://{}@example.com/a.git", "me:tok-of-a-remote-4821");
+    fs::write(&settings, format!("[remote \"a\"]\n\turl = {address}\n")).unwrap();
+    let text = run.answer(system, &sha256, "read", json!({"path": settings}));
+    let text = text.as_str().unwrap();
+    assert!(
+        text.starts_with("[remote") && !text.contains("tok-"),
+        "{text}"
+    );
     // To write means its own folder, which goes with the answer.
     let own = run.answer(system, &sha256, "write", json!({"path": "mine.txt"}));
     assert_eq!(own, json!("written"));

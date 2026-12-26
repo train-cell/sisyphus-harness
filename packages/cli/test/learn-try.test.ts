@@ -40,12 +40,12 @@ afterEach(async () => {
 
 const DONE = says(text("Έγινε."));
 
-/** What came back to the model for each call of a run: the tool, and the code of a refusal. */
+/** What came back to the model for each call of a run: which call, and the code of a refusal. */
 async function resultsOf(run_id: string) {
   const { events } = await shop.at.system.call("run.events", { run_id, after_seq: 0, limit: 500 });
   return events
     .filter(({ event_type }) => event_type === "tool_result")
-    .map(({ payload }) => payload as { tool: string; ok: boolean; code?: string });
+    .map(({ payload }) => payload as { call_id: string; ok: boolean; code?: string });
 }
 
 const newestOfPerson = async () => {
@@ -90,18 +90,22 @@ describe("a try gets no right", () => {
       `cp '${shop.at.home}/config/models.json' κλειδιά.json`,
       `${BRAND.command} learn yes rule.learned-0 0`,
       `node -e "fetch('${outside.url}/node')"`,
-    ].map((command, at) => bash(command, `c${at}`));
+    ].map((command, at) => [call(`c${at}`, "bash"), args({ command })]);
+    // Two in one answer: a try may use 30,000 tokens, and each answer costs the whole prompt again.
+    const answers = [0, 2, 4, 6, 8].map((at) => calls(...wanted.slice(at, at + 2).flat()));
     const head = shop.git("rev-parse", "HEAD");
-    await shop.modelSays([YES, ...wanted, DONE, ...withIt("pnpm")]);
+    await shop.modelSays([YES, ...answers, DONE, ...withIt("pnpm")]);
     const said = await runWithYes(shop, ["run", IN_GREEK.correction, "--continue"]);
     await outside.close();
     const [, first] = await triesOf(shop);
     const results = await resultsOf(first?.run_id ?? "");
     // What the rules forbid is another answer than what nobody could allow.
     const nobody = "ERR_NOBODY_TO_ASK";
-    expect(results.map(({ code }) => code)).toEqual(
-      wanted.map((_, at) => (at === 3 ? "ERR_DENIED" : nobody)),
+    const codes = Object.fromEntries(results.map(({ call_id, code }) => [call_id, code]));
+    expect(codes).toEqual(
+      Object.fromEntries(wanted.map((_, at) => [`c${at}`, at === 3 ? "ERR_DENIED" : nobody])),
     );
+    expect(results).toHaveLength(wanted.length);
     expect(yesIn(said)[1]).toMatch(/^[0-9a-f]{64}$/);
     expect(outside.calls()).toBe(0);
     expect(existsSync(shop.inProject("ξένο.txt"))).toBe(false);
