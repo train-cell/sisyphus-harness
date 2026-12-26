@@ -18,6 +18,7 @@ pub mod exam;
 pub mod fault;
 pub mod gate;
 pub mod goods;
+pub mod growth;
 pub mod guards;
 pub mod home;
 pub mod intents;

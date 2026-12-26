@@ -173,7 +173,7 @@ const fn row(
 }
 
 use Scope::{Global, Run};
-use State::{Missing, Registered};
+use State::Registered;
 
 /// The notifications that the kernel sends, with the contract type of each one (`None` when it has none yet).
 pub const NOTIFICATIONS: &[(&str, Option<&str>)] = &[
@@ -909,9 +909,10 @@ pub const METHODS: &[Spec] = &[
         SYSTEM,
         Global,
         false,
-        Missing("M5.6"),
+        Registered,
     )
-    .answers(Answer::Unset),
+    .takes(Params::Shape("ModelName"))
+    .answers(Answer::Shape("TokenizerDrift")),
     row(
         "tokenizer.tokenize_search",
         SYSTEM,
@@ -930,6 +931,9 @@ pub const METHODS: &[Spec] = &[
     )
     .takes(Params::Shape("OutputRequest"))
     .answers(Answer::Shape("ShortOutput")),
+    row("tokenizer.weigh_request", WORKER, Run, false, Registered)
+        .takes(Params::Shape("RequestSent"))
+        .answers(Answer::Shape("RequestWeighed")),
     row("tokenizer.list_profiles", SYSTEM, Global, false, Registered)
         .takes(Params::Shape("ProfilesOfModel"))
         .answers(Answer::Shape("TokenizerProfileList")),
@@ -1412,6 +1416,7 @@ pub const SHAPES: &[Shape] = &[
             ("outcome", "string"),
             ("tokens", "?integer"),
             ("cost_usd", "?number"),
+            ("input_tokens", "?integer"),
             ("at_most_tokens", "?integer"),
             ("at_most_cost_usd", "?number"),
         ],
@@ -1425,6 +1430,15 @@ pub const SHAPES: &[Shape] = &[
             ("cost_known_usd", "number"),
             ("unknown_cost_entries", "integer"),
             ("refunded_entries", "integer"),
+        ],
+    },
+    Shape {
+        name: "CalibratedModel",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("model_version", "string"),
+            ("quantization", "string|null"),
         ],
     },
     Shape {
@@ -2060,6 +2074,7 @@ pub const SHAPES: &[Shape] = &[
             ("text", "string"),
             ("serialized", "?boolean"),
             ("text_class", "?string|null"),
+            ("calibrated", "?CalibratedModel|null"),
         ],
     },
     Shape {
@@ -3390,6 +3405,21 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "RequestSent",
+        fields: &[
+            ("run_id", "string"),
+            ("entry_id", "string"),
+            ("provider", "string"),
+            ("model_id", "string"),
+            ("body", "string"),
+            ("refusal", "?string|null"),
+        ],
+    },
+    Shape {
+        name: "RequestWeighed",
+        fields: &[("is_weighed", "boolean")],
+    },
+    Shape {
         name: "ResetReply",
         fields: &[("cursor", "integer"), ("snapshot", "Run")],
     },
@@ -3945,6 +3975,25 @@ pub const SHAPES: &[Shape] = &[
         ],
     },
     Shape {
+        name: "TokenizerDrift",
+        fields: &[
+            ("provider_id", "string"),
+            ("model_id", "string"),
+            ("model_version", "string|null"),
+            ("quantization", "string|null"),
+            ("pairs", "integer"),
+            ("error_before_pct", "number|null"),
+            ("error_after_pct", "number|null"),
+            ("margin_pct", "number|null"),
+            ("is_ready", "boolean"),
+            ("is_switched_on", "boolean"),
+            ("in_use", "boolean"),
+            ("why", "string|null"),
+            ("worth_it", "integer"),
+            ("worth", "TokenizerWorth"),
+        ],
+    },
+    Shape {
         name: "TokenizerProfileList",
         fields: &[("profiles", "[TokenizerReport]")],
     },
@@ -3954,6 +4003,14 @@ pub const SHAPES: &[Shape] = &[
             ("profile", "TokenizerProfile"),
             ("parity", "string"),
             ("needs_diagnosis", "boolean"),
+        ],
+    },
+    Shape {
+        name: "TokenizerWorth",
+        fields: &[
+            ("near_full", "integer"),
+            ("refused", "integer"),
+            ("too_early", "integer"),
         ],
     },
     Shape {

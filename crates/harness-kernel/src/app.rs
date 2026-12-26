@@ -2,6 +2,7 @@
 
 use crate::clock::{self, InSeconds};
 use crate::exam::Exams;
+use crate::growth::Growth;
 use crate::guards::Guards;
 use crate::home::Home;
 use crate::jobs::Jobs;
@@ -50,6 +51,8 @@ pub struct App {
     /// Held while a part is checked by the kit for plugins.
     pub checking: Mutex<()>,
     pub flights: Flights,
+    /// What the requests to models without a tokenizer file have in tokens.
+    pub growth: Growth,
     pub instance_id: String,
     /// What this kernel could not do as it should.
     pub troubles: Arc<Troubles>,
@@ -167,6 +170,7 @@ impl App {
             exams: Exams::default(),
             checking: Mutex::default(),
             flights: Flights::default(),
+            growth: Growth::default(),
             instance_id,
             troubles,
             tokens,

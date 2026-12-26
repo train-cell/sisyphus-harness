@@ -1,7 +1,18 @@
 /** Token counts and the tokenizers of local models (token_count.rs, plan H6). */
 import type { ContractTypes } from "../../contracts.generated.ts";
-import { bool, contract, int, list, nullable, object, oneOf, optional, str } from "../checks.ts";
-import { type Specs, SYSTEM } from "./shape.ts";
+import {
+  bool,
+  contract,
+  int,
+  list,
+  nullable,
+  num,
+  object,
+  oneOf,
+  optional,
+  str,
+} from "../checks.ts";
+import { type Specs, SYSTEM, WORKER } from "./shape.ts";
 
 type TextClass = ContractTypes["TextClass"];
 
@@ -53,7 +64,77 @@ export interface ShortOutput {
   readonly left_out: readonly { readonly what: string; readonly count: number }[];
 }
 
+/** Exactly one model, as it was when its provider counted. Another version or quantization can count in another way. */
+export interface CalibratedModel {
+  readonly provider_id: string;
+  readonly model_id: string;
+  readonly model_version: string;
+  /** Null when the server does not say it. */
+  readonly quantization: string | null;
+}
+
+/** Why the plain guess counts, although the switch may be on (growth.rs). */
+export const NOT_CALIBRATED = [
+  "exact",
+  "too_few",
+  "too_soon",
+  "disagree",
+  "not_better",
+  "above_bound",
+  "drifted",
+  "refused",
+  "switched_off",
+] as const;
+
+/** What was learned about a model without a tokenizer file, and whether anybody counts with it (plan H3, H6). */
+export interface TokenizerDrift {
+  readonly provider_id: string;
+  readonly model_id: string;
+  /** Of the newest request that was counted. Null without any. */
+  readonly model_version: string | null;
+  readonly quantization: string | null;
+  /** The requests that say something: the same one many times is one. */
+  readonly pairs: number;
+  /** The mean error of the plain guess and of the correction, on the requests that judge. */
+  readonly error_before_pct: number | null;
+  readonly error_after_pct: number | null;
+  /** How far the bound lies above the count. */
+  readonly margin_pct: number | null;
+  readonly is_ready: boolean;
+  /** By the stored flags alone: what a measurement has switched on for this model is not in them. */
+  readonly is_switched_on: boolean;
+  readonly in_use: boolean;
+  readonly why: (typeof NOT_CALIBRATED)[number] | null;
+  /** How often in the last 30 days a better count would have helped. It is only said: nothing is switched on by it. */
+  readonly worth_it: number;
+  readonly worth: {
+    /** A request filled more than 80 % of its window, and the plain guess was wrong by more than 10 %. */
+    readonly near_full: number;
+    /** The provider refused a request as too long. */
+    readonly refused: number;
+    /** A conversation was shortened although more than 10 % less was in use than the guess said. */
+    readonly too_early: number;
+  };
+}
+
+/** A request that the run has sent to a server on this computer without the kernel. It is weighed, and nothing of it is kept. */
+export interface RequestSent {
+  readonly run_id: string;
+  /** The reservation of `guards.reserve` that was made for it. With its settlement comes the number of the provider. */
+  readonly entry_id: string;
+  readonly provider: string;
+  readonly model_id: string;
+  /** Exactly the text that the server has got. */
+  readonly body: string;
+  /** The beginning of an answer that refused the request. */
+  readonly refusal?: string | null;
+}
+
 export interface TokenMethods {
+  "tokenizer.calibrate_drift": {
+    params: { provider_id: string; model_id: string };
+    result: TokenizerDrift;
+  };
   "tokenizer.compress_tool_output": {
     params: { run_id: string; sha256: string; room: number };
     result: ShortOutput;
@@ -64,6 +145,8 @@ export interface TokenMethods {
       text: string;
       serialized?: boolean;
       text_class?: TextClass | null;
+      /** Sent when the switch `tokenizer.calibrated` is on in the run that asks. */
+      calibrated?: CalibratedModel | null;
     };
     result: ContractTypes["TokenCount"];
   };
@@ -71,6 +154,8 @@ export interface TokenMethods {
     params: { root: string; model_id?: string | null; samples?: ParitySample[] };
     result: { profiles: TokenizerReport[]; skipped: { path: string; reason: string }[] };
   };
+  /** Only the worker of the run may say it. */
+  "tokenizer.weigh_request": { params: RequestSent; result: { is_weighed: boolean } };
   "tokenizer.list_profiles": {
     params: { model_id?: string | null };
     result: { profiles: TokenizerReport[] };
@@ -86,6 +171,30 @@ const report = object<TokenizerReport>({
 const READ = { principals: SYSTEM, writes: false, repeat: "none" } as const;
 
 export const tokenSpecs: Specs<TokenMethods> = {
+  "tokenizer.calibrate_drift": {
+    ...READ,
+    types: { params: "ModelName", result: "TokenizerDrift" },
+    params: object<TokenMethods["tokenizer.calibrate_drift"]["params"]>({
+      provider_id: str,
+      model_id: str,
+    }),
+    result: object<TokenizerDrift>({
+      provider_id: str,
+      model_id: str,
+      model_version: nullable(str),
+      quantization: nullable(str),
+      pairs: int,
+      error_before_pct: nullable(num),
+      error_after_pct: nullable(num),
+      margin_pct: nullable(num),
+      is_ready: bool,
+      is_switched_on: bool,
+      in_use: bool,
+      why: nullable(oneOf(...NOT_CALIBRATED)),
+      worth_it: int,
+      worth: object<TokenizerDrift["worth"]>({ near_full: int, refused: int, too_early: int }),
+    }),
+  },
   "tokenizer.compress_tool_output": {
     ...READ,
     types: { params: "OutputRequest", result: "ShortOutput" },
@@ -111,6 +220,16 @@ export const tokenSpecs: Specs<TokenMethods> = {
       text: str,
       serialized: optional(bool),
       text_class: optional(nullable(contract("TextClass"))),
+      calibrated: optional(
+        nullable(
+          object<CalibratedModel>({
+            provider_id: str,
+            model_id: str,
+            model_version: str,
+            quantization: nullable(str),
+          }),
+        ),
+      ),
     }),
     result: contract("TokenCount"),
   },
@@ -128,6 +247,19 @@ export const tokenSpecs: Specs<TokenMethods> = {
       profiles: list(report),
       skipped: list(object<{ path: string; reason: string }>({ path: str, reason: str })),
     }),
+  },
+  "tokenizer.weigh_request": {
+    ...{ principals: WORKER, writes: false, repeat: "none" },
+    types: { params: "RequestSent", result: "RequestWeighed" },
+    params: object<RequestSent>({
+      run_id: contract("Id"),
+      entry_id: contract("Id"),
+      provider: str,
+      model_id: str,
+      body: str,
+      refusal: optional(nullable(str)),
+    }),
+    result: object<{ is_weighed: boolean }>({ is_weighed: bool }),
   },
   "tokenizer.list_profiles": {
     ...READ,
