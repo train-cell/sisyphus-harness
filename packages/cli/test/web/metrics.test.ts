@@ -27,6 +27,8 @@ const MEASURED = [
   "harness_compaction_recall_ratio",
 ];
 const DAY = 86_400_000;
+/** These tests are about what a reading says, so they wait for it however long a busy computer needs. */
+const PATIENT = { patienceMs: 120_000 };
 
 let shop: Workshop;
 beforeAll(async () => {
@@ -57,10 +59,18 @@ const works = async (goal: string): Promise<void> => {
 };
 
 /** The numbers of the shop with a clock of the test, and how often they went to the kernel. */
-function numbers(more: { mostBefore?: number } = {}) {
+function numbers({
+  held,
+  ...more
+}: {
+  mostBefore?: number;
+  patienceMs?: number;
+  held?: Promise<void>;
+} = {}) {
   const clock = { ms: Date.now() };
   const asked: string[] = [];
   const open = async () => {
+    await held;
     const real = await KernelClient.connect({ appHome: shop.at.home, as: "system" });
     // watches: which methods the reading asks the real kernel for. Every call goes on to it.
     const call: KernelClient["call"] = (method, ...rest) => {
@@ -69,7 +79,11 @@ function numbers(more: { mostBefore?: number } = {}) {
     };
     return { call, close: () => real.close() };
   };
-  return { clock, asked, record: new RecordNumbers({ open, now: () => clock.ms, ...more }) };
+  return {
+    clock,
+    asked,
+    record: new RecordNumbers({ open, now: () => clock.ms, ...PATIENT, ...more }),
+  };
 }
 
 it("has none of the numbers of the runs while no run has been measured, and never writes them as 0", async () => {
@@ -114,6 +128,16 @@ it("reads the record once for many who ask at once, and again only after half a 
   expect(lists()).toBe(2);
   // A run that has ended is not read again.
   expect(asked.slice(before)).not.toContain("ledger.query_trace");
+});
+
+it("lets nobody wait for a reading that takes long, and has it for a later question", async () => {
+  const { promise: held, resolve: goesOn } = Promise.withResolvers<void>();
+  const { asked, record } = numbers({ held, patienceMs: 50 });
+  expect(await record.read()).toBeNull();
+  expect(asked).toEqual([]);
+  goesOn();
+  await expect.poll(async () => (await record.read())?.runs, { timeout: 120_000 }).toBe(2);
+  expect(asked.filter((method) => method === "run.list")).toHaveLength(1);
 });
 
 it("never lets a count fall: a run that is older than a week stays in it, and leaves only the means", async () => {
@@ -213,6 +237,7 @@ it("starts no kernel, and keeps the last reading with its time when the kernel h
   let isThere = true;
   const clock = { ms: Date.now() };
   const record = new RecordNumbers({
+    ...PATIENT,
     now: () => clock.ms,
     open: () => KernelClient.connect({ appHome: isThere ? shop.at.home : home, as: "system" }),
   });
