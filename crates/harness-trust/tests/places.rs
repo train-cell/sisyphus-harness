@@ -199,6 +199,18 @@ fn the_words_of_ssh_are_those_of_the_table() {
     });
 }
 
+/// `ssh` is told to look for the name of the place (`HostKeyAlias`), so the key counts for that one name and for no other computer.
+#[test]
+fn the_file_of_known_computers_has_one_name_with_one_key() {
+    let entry = table("remote.json")["base"]["place"].clone();
+    let Place::Remote(place) = place::parse(&entry).unwrap() else {
+        panic!("{entry}");
+    };
+    let (name, key) = (&entry["name"], &entry["host_key"]);
+    let line = format!("{} {}\n", name.as_str().unwrap(), key.as_str().unwrap());
+    assert_eq!(remote::known_host(&place), line);
+}
+
 /// The program of the system that reads such keys has the last word. It gets files of this test only, and never asks anything.
 fn public_half(folder: &Path, text: &str) -> String {
     let file = folder.join("key");
@@ -358,4 +370,45 @@ fn every_shell_of_a_user_there_begins_the_same_command() {
         );
     }
     assert!(tried.contains(&"sh"), "{tried:?}");
+}
+
+/// A line can be lost without a word: then nobody there hears its end. So the other side has a clock of its own, which rings half a minute after
+/// the time of the command. The test does not wait that long.
+#[test]
+fn a_command_on_a_line_that_was_lost_ends_by_the_clock_there() {
+    let folder = tempfile::tempdir().unwrap();
+    let mut entry = table("remote.json")["base"]["place"].clone();
+    entry["folder"] = json!(folder.path().canonicalize().unwrap());
+    let Place::Remote(place) = place::parse(&entry).unwrap() else {
+        panic!("{entry}");
+    };
+    let words = remote::words(&Remote {
+        place: &place,
+        argv: &["sleep", "60"].map(str::to_owned),
+        folder: ".",
+        seconds: 1,
+        sign: "0123456789abcdef0123456789abcdef",
+        values: &std::collections::BTreeMap::new(),
+        way: &["/nowhere".to_owned()],
+    })
+    .unwrap();
+    let text = words.last().unwrap();
+    // The quotes are numbers in it.
+    let soon = text.replacen(r"\004731\0047", r"\00471\0047", 1);
+    assert_ne!(&soon, text);
+    let mut child = Command::new("/bin/sh")
+        .args(["-c", &soon])
+        .env_clear()
+        .env("HOME", folder.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .unwrap();
+    let mut line = child.stdin.take().unwrap();
+    line.write_all(b"theword\n").unwrap();
+    let status = child.wait().unwrap();
+    // The line was open until here. The code is the one of the signal with which the clock asks.
+    drop(line);
+    assert_eq!(status.code(), Some(128 + 15));
 }

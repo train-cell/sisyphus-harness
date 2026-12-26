@@ -310,6 +310,16 @@ fn the_code_of_ssh_itself_can_be_the_one_of_a_command() {
     assert_eq!(scene().run(&sh("exit 255")).unwrap().end, End::Exited(255));
 }
 
+/// What the command has started and left in its group ends with it, as with every other command.
+#[test]
+fn a_program_that_stays_in_the_group_ends_with_the_command() {
+    let scene = scene();
+    let text = "sleep 600 >/dev/null 2>&1 & echo $! > ../child; exit 4";
+    let outcome = scene.run(&sh(text)).unwrap();
+    assert_eq!((outcome.end, outcome.left_behind), (End::Exited(4), 0));
+    are_gone(&[scene.other.said("child")]);
+}
+
 /// The command has ended, and something that it has started holds its output open. Nobody waits for that.
 #[test]
 fn a_program_that_leaves_its_group_keeps_nobody_waiting() {

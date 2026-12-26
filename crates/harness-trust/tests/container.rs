@@ -292,6 +292,9 @@ fn a_stop_ends_the_container() {
     let scene = scene();
     let outcome = while_it_runs(&scene, Stop::now).unwrap();
     assert_eq!(outcome.end, End::Stopped);
+    // An image can ask for a volume, and that one would stay on the disk.
+    let removed = scene.daemon.call("rm").unwrap();
+    assert_eq!(removed[..3], ["rm", "--force", "--volumes"]);
     scene.nothing_is_left();
 }
 
@@ -377,6 +380,27 @@ fn a_killed_holder_and_a_docker_that_does_not_remove_are_no_end() {
     let said = error.message();
     assert!(said.contains("nobody knows whether"), "{said}");
     assert_eq!(scene.daemon.containers(), scene.left());
+    scene.daemon.stop_saying("stubborn");
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// Nobody knows the end, and what the container has made until then is in the project all the same.
+#[test]
+fn a_file_that_nobody_may_make_is_put_aside_after_an_error_too() {
+    let mut scene = scene();
+    scene.patience = Duration::from_secs(1);
+    scene.spec.unreadable = vec![("**/.env".to_owned(), vec![])];
+    scene.spec.writable = vec![scene.project.clone()];
+    let running = scene.starts("echo TOKEN=1 > ../.env; echo here > ../runs; sleep 600");
+    wait_for(|| scene.project.join("runs").exists().then_some(()));
+    scene.daemon.say("stubborn");
+    scene.daemon.kill_holder(&scene.records);
+    let error = running.wait(|| false).unwrap_err();
+    let said = error.message();
+    assert!(said.contains("nobody knows whether"), "{said}");
+    assert!(!scene.project.join(".env").exists());
     scene.daemon.stop_saying("stubborn");
     assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
@@ -561,6 +585,10 @@ fn a_sweep_disturbs_no_container_that_somebody_holds() {
         let running = scope.spawn(|| scene.run(text));
         wait_for(|| scene.project.join("runs").exists().then_some(()));
         assert_eq!(sweep(&scene.records), [""; 0]);
+        // It works beside, so a wrong one needs a moment to ask Docker.
+        std::thread::sleep(Duration::from_secs(1));
+        assert_eq!(scene.daemon.call("ps"), None);
+        assert_eq!(scene.daemon.containers().len(), 1);
         fs::write(scene.project.join("go"), "").unwrap();
         let outcome = running.join().unwrap().unwrap();
         assert_eq!(
