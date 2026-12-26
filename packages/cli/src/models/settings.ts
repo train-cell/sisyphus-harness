@@ -76,7 +76,7 @@ const LIKE_A_KEY = /(?=[a-z]*\d)[a-z0-9]{20,}/;
 const DAY = /^\d{4}-\d{2}-\d{2}$/;
 const LOOPBACK = /^(?:localhost|127(?:\.\d{1,3}){3}|\[::1\])$/;
 
-export const isProviderId = (text: string): boolean => ID.test(text);
+export const isProviderId = (text: string): boolean => ID.test(text) && !looksLikeKey(text);
 export const isSecretName = (text: string): boolean => SECRET_NAME.test(text);
 /** Whether somebody has typed a key where its name belongs. It is never repeated: the answer to that is seen by more than the person. */
 export const looksLikeKey = (text: string): boolean => LIKE_A_KEY.test(text.toLowerCase());
@@ -175,7 +175,10 @@ export function findModel(
 function providerIn(value: unknown): ProviderSettings {
   const given = members(value, "a provider", ["id", "dialect", "base_url", "secret", "models"]);
   const { id, dialect, base_url, secret = null } = given;
-  if (typeof id !== "string" || !ID.test(id)) throw wrong("a provider has no good id");
+  if (typeof id !== "string" || !isProviderId(id))
+    throw wrong(
+      `a provider has no good id${typeof id === "string" && looksLikeKey(id) ? ": it looks like a key" : ""}`,
+    );
   if (dialect !== "openai" && dialect !== "anthropic")
     throw wrong(`${id}: dialect is "openai" or "anthropic"`);
   if (
@@ -187,7 +190,18 @@ function providerIn(value: unknown): ProviderSettings {
   if (new Set(models.map((model) => model.id)).size !== models.length)
     throw wrong(`${id}: two models have the same id`);
   const address = addressIn(base_url, `${MODELS_FILE}: ${id}: base_url`);
+  mustReadTheSame(String(base_url), new URL(address).hostname, id);
   return { id, dialect, base_url: address, secret, models };
+}
+
+/**
+ * This computer has many spellings, such as `127.1`. The kernel reads the file too, and it knows only the plain one: every other spelling is
+ * a server of somebody else for it, and a run would end when it has begun.
+ */
+function mustReadTheSame(written: string, host: string, id: string): void {
+  const [, name] = /^https?:\/\/(\[[^\]]*\]|[^:/]*)/u.exec(written.toLowerCase()) ?? [];
+  if (LOOPBACK.test(host) && name !== host)
+    throw wrong(`${id}: base_url: write ${host} for this computer`);
 }
 
 /** The address of a server in the one form in which two of them can be compared. `name` says where it was read. */

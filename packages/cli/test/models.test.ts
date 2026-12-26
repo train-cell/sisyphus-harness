@@ -59,6 +59,17 @@ describe("config/models.json", () => {
     ],
     ["a plain address outside", file({ base_url: "http://models.example/v1" }), "https"],
     ["a name that only looks local", file({ base_url: "http://127.0.0.1.example/v1" }), "https"],
+    // This program would ask the right server. The kernel reads the letters, and calls each of them an address of somebody else.
+    ...["127.1", "127.0.0.01", "127.0.0.1.", "0x7f.0.0.1", "2130706433"].map((host) => [
+      `this computer written as ${host}`,
+      file({ base_url: `http://${host}:9/v1` }),
+      "write 127.0.0.1",
+    ]),
+    [
+      "this computer written as a long number",
+      file({ base_url: "http://[0:0:0:0:0:0:0:1]:9/v1" }),
+      "write [::1]",
+    ],
     [
       "a price without its day",
       file({
@@ -89,6 +100,7 @@ describe("config/models.json", () => {
   it.each([
     ["the file", file({}, { [KEY]: true })],
     ["a provider", file({ [KEY]: true })],
+    ["the id of a provider", file({ id: KEY.toLowerCase() }, { default: null })],
     ["a model", file({ models: [{ id: "org/μοντέλο", [KEY]: 1 }] })],
     ["the default model", file({}, { default: KEY })],
     ["the models of the routing", file({}, { routing: { models: [KEY] } })],
@@ -102,8 +114,15 @@ describe("config/models.json", () => {
       }
     })();
     expect(said).toContain("looks like a key");
-    expect(said).not.toContain(KEY);
+    expect(said.toLowerCase()).not.toContain(KEY.toLowerCase());
   });
+
+  it.each(["http://LOCALHOST:9/v1", "http://127.0.0.2:9/v1", "http://[::1]/v1/"])(
+    "takes %s, as the kernel does",
+    (base_url) => {
+      expect(modelsIn(file({ base_url })).providers).toHaveLength(1);
+    },
+  );
 
   it.each([
     ["http://127.0.0.1:9/v1", true],
