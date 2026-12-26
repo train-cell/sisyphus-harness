@@ -90,24 +90,35 @@ A name may have at most 60 letters, or 30 Greek ones, and no `@`: `git am` would
 
 **What stops it.** Everything that would leave is read: every file as it would be after each single commit, names of files, links, messages, reports,
 and what is inside of archives, office files, notebooks and pictures. When something is found there is no folder, the exit code is 1, and you read the file, the line and
-the kind. The word itself is never shown, because such a report is soon pasted somewhere.
+the kind. For something in a message you read the commit too. The word itself is never shown, because such a report is soon pasted somewhere. A title or a path with it in it is shown as `•••`, and your home folder as `~`.
 
 | It looks for | From where it knows it |
 | --- | --- |
 | your names, your home folder, your computer | this computer |
 | your names and addresses in git | the settings of git, and your own commits |
-| your projects and the titles of your notes | the kernel and your notes. What stands in the public release too is counted and not looked for |
+| your projects and the titles of your notes | the kernel and your notes. What stands in the public release too is counted and not looked for. The kernel gives the 500 newest conversations: when you have more, the answer says that older projects were not looked for |
 | the secrets that you have stored | the kernel. This program never sees them |
 | your own words | `$APP_HOME/config/private-words.toml` |
 | keys, tokens, mail addresses, phone numbers, folders of people | the rules of the project itself, `policy/private-scan.toml` |
 
-It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis), with letters that only look
-the same, with signs in them that nobody sees, over a line end, and as `%`-signs, base64, hexadecimal, HTML or JSON.
+It finds them in Greek and in Latin letters, with and without accents, written as they sound (Γιάννης, Giannis, Yiannis) or as people type Greek on a Latin
+keyboard (8anashs), in every case (του Γιάννη), one of two family names alone, with something right beside it (`giannis2024`), with letters that only look the
+same, with signs in them that nobody sees, over a line end, in the old encodings of Windows, DOS and Mac, and as a program writes them: `%`-signs, base64,
+hexadecimal, HTML, JSON in JSON, a mail, RTF, CSS, Markdown, the address of a site.
 
-What it cannot read counts as found: a PDF, an encrypted file, a 7z archive, something too large. Pictures are read for their hidden data, among
-it the place where a photo was taken. **What can be seen on a picture nobody reads**, so the command names each one for you to look at.
+What it cannot read counts as found, also when it is small: a PDF, an encrypted file, a key, a 7z or zstd archive, a WOFF2 font, a film, something too large,
+a line that is wrapped in too many ways. Put it into your change as plain text or without a password. If you have looked at it yourself, let it out in your list.
 
-After it was written, the folder is read from the disk, applied to the release once more, compared, and searched a second time.
+**What no program finds.** Read everything yourself before you send it. The command says this too, before the two commands:
+
+- a first name alone, a nickname, people who stand in none of your notes, projects or lists
+- a name that is written backwards, with spaces between its letters, or in a secret writing (ROT13, UTF-7, uuencode, UTF-32 without its mark)
+- what can be seen on a picture or heard in a recording. Their hidden data is read, among it the place where a photo was taken, and the command names each one
+  for you to look at
+
+The folder is written beside its place below a hidden name, and it gets its own name when the disk has the very bytes that have passed. Then it is read again,
+applied to the release once more, compared, and searched a second time. When that fails it goes, and only this one folder: it is known by its number on the disk,
+so one that you have put there meanwhile stays. When the command is killed, the next one removes the hidden folder in the same way.
 
 ### Your own list
 
@@ -121,7 +132,21 @@ path = "docs/thanks.md"
 reason = "I want my name to stand there"
 ```
 
-`rule` is the word in brackets behind a finding. What you let out is named again each time, with your reason. A stored secret cannot be let out.
+`rule` is the word in brackets behind a finding, and `path` may have `*` in it. The command shows an entry that fits what it has found, to be copied. What you
+let out is named again each time, with your reason. A stored secret cannot be let out.
+
+Is your account called like a first name, `maria` for example? Then every other Maria in your changes is a finding. This lets the name of the account out
+everywhere and keeps looking for your full name:
+
+```toml
+[[allow]]
+rule = "owner-data"
+kind = "your login name"
+path = "*"
+reason = "my account is a first name"
+```
+
+A name of two or three words that ends like a Greek family name is taken for a person: the family name is then looked for alone too.
 
 ### A finding in an old commit
 
