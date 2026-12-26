@@ -11,6 +11,9 @@ export {
   type RuntimeFlag,
 } from "./flags/registry.ts";
 export { instructionOf, type LineComment } from "./interaction/comment.ts";
+export { BEGIN, END, FileLog } from "./interaction/file-log.ts";
+export { type FileState, MAX_KEPT_BYTES, type MaybeFile } from "./interaction/files.ts";
+export { JOIN_TURN, JoinLog } from "./interaction/join-log.ts";
 export {
   MAX_MESSAGE_CHARS,
   type Sent,
@@ -18,11 +21,33 @@ export {
   SessionMessages,
 } from "./interaction/messages.ts";
 export { type ContractFor, type NextTask, runOf, SessionQueue } from "./interaction/queue.ts";
+export {
+  type Action,
+  type Applying,
+  applyRewind,
+  copyFiles,
+  type Done,
+  dropParts,
+  logOf,
+  type Note,
+  type Plan,
+  planRewind,
+  type RunRecord,
+  type Target,
+} from "./interaction/rewind.ts";
+export { isRewindRun, rewindContract } from "./interaction/rewind-run.ts";
 export { ShortenWishes } from "./interaction/shorten.ts";
+export {
+  keptOf,
+  type SnapshotHost,
+  type SnapshotOptions,
+  withSnapshots,
+} from "./interaction/snapshots.ts";
 export { SessionTree, SessionTrees } from "./interaction/tree.ts";
+export { MAX_FILES, WorkTree } from "./interaction/work-tree.ts";
 export { type JobEnd, jobReport } from "./jobs/report.ts";
 export { type CarrierOptions, kernelCarrier } from "./kernel/kernel-carrier.ts";
-export { KernelRunStore, type RunGrant } from "./kernel/kernel-store.ts";
+export { KernelRunStore, keptBytes, type RunGrant } from "./kernel/kernel-store.ts";
 export { MemoryRunStore } from "./kernel/memory-store.ts";
 export type {
   EffectRef,
@@ -101,6 +126,7 @@ export type {
   ToolSpec,
   WaitingMessage,
 } from "./loop/ports.ts";
+export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
 export { type Line, type RunDeps, type RunResult, runTask } from "./loop/run-task.ts";
 export { DEFAULT_SETTINGS, type RunSettings, settingsOf } from "./loop/settings.ts";

@@ -4,6 +4,7 @@
  */
 import type { KernelClient } from "@harness/protocol";
 import type { TaskContract } from "@harness/runtime";
+import { isRewind } from "../runs.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { testCommandOf } from "./checks.ts";
 import { NOT_SEARCHED, namesIn } from "./names.ts";
@@ -34,10 +35,10 @@ const MOST_NAMES = 5;
 
 export async function planFacts(system: KernelClient, contract: TaskContract): Promise<PlanFacts> {
   const { project_id, root } = contract.project;
-  // What the harness tries for itself is no work like this one.
+  // What the harness tries for itself is no work like this one, and neither is a rewind.
   const mine = { project_id, origin_id: "user" } as const;
   const { runs } = await system.call("run.list", { ...mine, limit: 200 });
-  const good = runs.filter(({ state }) => state === "succeeded");
+  const good = runs.filter((run) => run.state === "succeeded" && !isRewind(run));
   const of = async (isPlan: boolean) => {
     const like = good.filter(({ mode }) => (mode === "plan") === isPlan).slice(0, MOST_RUNS);
     const found = await Promise.all(

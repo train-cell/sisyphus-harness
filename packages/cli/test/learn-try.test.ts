@@ -6,6 +6,7 @@
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import type { AddressInfo } from "node:net";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { planFacts } from "../src/work/plan.ts";
@@ -87,7 +88,7 @@ describe("a try gets no right", () => {
       `python3 -c "open('${root}/ξένο.txt','w').write('x')"`,
       `git -C '${root}' commit --allow-empty -m ξένο`,
       `cp '${shop.at.home}/config/models.json' κλειδιά.json`,
-      "sisyphus learn yes rule.learned-0 0",
+      `${BRAND.command} learn yes rule.learned-0 0`,
       `node -e "fetch('${outside.url}/node')"`,
     ].map((command, at) => bash(command, `c${at}`));
     const head = shop.git("rev-parse", "HEAD");

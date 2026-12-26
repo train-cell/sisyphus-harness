@@ -45,6 +45,13 @@ export async function projectAt(
   };
 }
 
+/** Where the folder of a project has gone, nothing makes a new one with some of its files. */
+export async function mustBeThere(root: string): Promise<void> {
+  const place = await realAt(root);
+  if (place === null || !(await stat(place)).isDirectory())
+    throw new UsageError(`the folder of the project is not there any more: ${root}`);
+}
+
 /** The same folder has the same ID on this computer, whatever it is called on a screen. */
 export function projectId(root: string): string {
   const slug = basename(root)

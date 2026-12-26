@@ -15,8 +15,8 @@ use nix::unistd::Pid;
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -76,6 +76,28 @@ impl Stop {
     }
 }
 
+/// Shows what a command writes while it runs, for a job that outlives its request (`Prepared::run_live`). Nothing is shown before
+/// the command has started. A `Live` is for one run; the first run that it is given to keeps it.
+#[derive(Debug, Clone, Default)]
+pub struct Live(Arc<OnceLock<Arc<Captured>>>);
+
+impl Live {
+    /// The command itself has been started. All that comes before can only refuse it.
+    #[must_use]
+    pub fn has_started(&self) -> bool {
+        self.0.get().is_some()
+    }
+
+    /// What the command has written after the first `skip` bytes. Its complaints stand between the rest, in the order in which they came:
+    /// a command that is shown has one pipe for both, and its `Outcome::stderr` is empty.
+    #[must_use]
+    pub fn output(&self, skip: usize) -> Vec<u8> {
+        self.0
+            .get()
+            .map_or_else(Vec::new, |captured| captured.stream_from(0, skip))
+    }
+}
+
 /// The words before the command that set its quotas.
 fn with_quotas(
     folder: &PrivateFolder,
@@ -104,21 +126,35 @@ fn start(
     argv: &[String],
     limit: usize,
     talk: Option<&Talk>,
+    live: Option<&Live>,
 ) -> Result<(Child, Arc<Captured>)> {
+    let refused = |error: std::io::Error| {
+        io_error(
+            Code::SandboxUnavailable,
+            "the sandbox does not start",
+            &error,
+        )
+    };
     let mut ready = wall.command(argv.iter().map(String::as_str))?;
     ready
         .command
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
-    let mut child = ready.command.spawn().map_err(|error| {
-        io_error(
-            Code::SandboxUnavailable,
-            "the sandbox does not start",
-            &error,
-        )
-    })?;
+    let mut both = None;
+    if live.is_some() {
+        let (from, to) = std::io::pipe().map_err(refused)?;
+        ready.command.stdout(to.try_clone().map_err(refused)?);
+        ready.command.stderr(to);
+        both = Some(from);
+    }
+    let mut child = ready.command.spawn().map_err(refused)?;
+    // The ends for writing go with it. While one of them is open here, the pipe of both streams never ends.
+    drop(ready);
     let captured = Arc::new(Captured::up_to(limit));
+    if let Some(stream) = both {
+        captured.read(0, stream);
+    }
     if let Some(stream) = child.stdout.take() {
         match talk {
             Some(talk) => captured.pass_on(talk, stream),
@@ -151,7 +187,7 @@ fn check(
         "-".to_owned(),
     ];
     let argv = with_quotas(folder, limits, processes, &argv);
-    let (mut child, captured) = start(wall, &argv, 4096, None)?;
+    let (mut child, captured) = start(wall, &argv, 4096, None, None)?;
     let deadline = Instant::now() + CHECK;
     // Either it complains about the second file, or it printed it.
     let has_answer = || {
@@ -255,15 +291,25 @@ impl Prepared {
 
     /// Runs the command. After an error the warden looks for what may be left: only an outcome says that nothing is.
     pub fn run(self, stop: &Stop) -> Result<Outcome> {
-        self.run_with(stop, None)
+        self.run_with(stop, None, None)
+    }
+
+    /// The same, and `live` shows what the command writes while it runs (a job).
+    pub fn run_live(self, stop: &Stop, live: &Live) -> Result<Outcome> {
+        self.run_with(stop, None, Some(live))
     }
 
     /// The same for a program that somebody talks with (`Sandbox::talk`).
     pub(super) fn talk(self, stop: &Stop, talk: &Talk) -> Result<Outcome> {
-        self.run_with(stop, Some(talk))
+        self.run_with(stop, Some(talk), None)
     }
 
-    fn run_with(mut self, stop: &Stop, talk: Option<&Talk>) -> Result<Outcome> {
+    fn run_with(
+        mut self,
+        stop: &Stop,
+        talk: Option<&Talk>,
+        live: Option<&Live>,
+    ) -> Result<Outcome> {
         if stop.is_set() {
             self.leave();
         }
@@ -282,6 +328,7 @@ impl Prepared {
             &ready.folder,
             stop,
             talk,
+            live,
             ready.warden.as_mut(),
         );
         // Also after an error: the command may have done something before it, and whoever reads the error has to hear of both.
@@ -332,6 +379,7 @@ fn run_watched(
     folder: &PrivateFolder,
     stop: &Stop,
     talk: Option<&Talk>,
+    live: Option<&Live>,
     mut warden: Option<&mut Watched>,
 ) -> Result<Outcome> {
     // The caller may have taken its time. Without a warden the command would not end with its kernel.
@@ -359,7 +407,12 @@ fn run_watched(
         &with_quotas(folder, &plan.limits, processes, &argv),
         plan.limits.output_bytes,
         talk,
+        live,
     )?;
+    if let Some(live) = live {
+        // intentionally ignored: a `Live` is given to one run only, and the first one keeps it.
+        let _ = live.0.set(Arc::clone(&captured));
+    }
     match (child.stdin.take(), talk) {
         (Some(to), Some(talk)) => talk.feed(to),
         (Some(mut to), None) => {

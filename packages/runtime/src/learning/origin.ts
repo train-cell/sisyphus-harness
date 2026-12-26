@@ -8,6 +8,7 @@
  * The same rule stands in `crates/harness-ledger/src/observe/lineage.rs`, and one test holds both against the same record.
  */
 import type { KernelClient, RunSummary } from "@harness/protocol";
+import { isRewindRun } from "../interaction/rewind-run.ts";
 import type { Run } from "../kernel/run-store.ts";
 
 /** The origin that a run was submitted with, for example `user` or `eval_run`. Null when nobody knows it. */
@@ -61,14 +62,18 @@ export class Lineage {
     return (await this.#task(run)).at(-1)?.contract.goal === run.contract.goal;
   }
 
-  /** What was asked for before the task of this run, or null when it is the first one of its conversation. */
+  /** What was asked for before the task of this run, or null when it is the first one of its conversation. A rewind asks for nothing. */
   async goalBefore(run: Run): Promise<string | null> {
     const first = (await this.#task(run)).at(-1) ?? run;
     const runs = await this.#runsOf(first.session_id);
     const at = runs.findIndex(({ run_id }) => run_id === first.run_id);
-    const earlier = runs.slice(at + 1).find(({ parent_run_id }) => parent_run_id === null);
-    if (at < 0 || earlier === undefined) return null;
-    return (await this.#system.call("run.get", { run_id: earlier.run_id })).contract.goal;
+    if (at < 0) return null;
+    for (const { run_id, parent_run_id } of runs.slice(at + 1)) {
+      if (parent_run_id !== null) continue;
+      const { contract } = await this.#system.call("run.get", { run_id });
+      if (!isRewindRun(contract)) return contract.goal;
+    }
+    return null;
   }
 
   /** The run, the one above it and so on. The last one began the task. */

@@ -6,6 +6,7 @@
 import { chmodSync, mkdirSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
+import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import {
@@ -131,7 +132,7 @@ describe("a skill of the harness", () => {
     const said = await shop.cli(["learn"], { env: { ...shop.env, ...IN_GREEK.env } });
     expect(flat(said)).toContain("όχι μια εργασία παίρνει το skill που της ταιριάζει (skills.fit");
     expect(flat(said)).toContain(
-      "Δεν μαθαίνω τίποτα σε skill όσο καμία εργασία δεν παίρνει skill. Άνοιγμα: sisyphus flags set skills.fitting on",
+      `Δεν μαθαίνω τίποτα σε skill όσο καμία εργασία δεν παίρνει skill. Άνοιγμα: ${BRAND.command} flags set skills.fitting on`,
     );
   });
 });
@@ -175,10 +176,10 @@ describe("a hard task that worked in the end", () => {
       expect(answer.exit).toBe(2);
       return flat(answer);
     };
-    expect(await yes()).toContain("sisyphus flags set evolve.propose on");
+    expect(await yes()).toContain(`${BRAND.command} flags set evolve.propose on`);
     expect((await shop.cli(["flags", "set", "evolve.propose", "on"])).exit).toBe(0);
     expect(await yes()).toContain(
-      "Το μοντέλο δεν έχει δείξει ακόμη ότι μπορεί να γράψει skill. Για να μετρηθεί: sisyphus bench model",
+      `Το μοντέλο δεν έχει δείξει ακόμη ότι μπορεί να γράψει skill. Για να μετρηθεί: ${BRAND.command} bench model`,
     );
   });
 
@@ -188,7 +189,7 @@ describe("a hard task that worked in the end", () => {
     expect(flat(said)).not.toContain("μάθημα");
     const asked = await shop.cli(["learn", "το project"]);
     expect(flat(asked)).toContain(
-      "Αυτό θα ήταν skill, και τα skills δεν διαβάζονται τώρα, οπότε δεν έγραψα τίποτα. Για να το επιτρέψεις: sisyphus flags set skills.fitting on",
+      `Αυτό θα ήταν skill, και τα skills δεν διαβάζονται τώρα, οπότε δεν έγραψα τίποτα. Για να το επιτρέψεις: ${BRAND.command} flags set skills.fitting on`,
     );
     expect(await triesOf(shop)).toEqual([]);
     expect(await notesOf(shop)).toEqual(["skills_are_off"]);
@@ -258,7 +259,9 @@ describe("a rule that the person has changed by hand", () => {
     const closes = { command_id: "closes-changes", evolution_enabled: false };
     await shop.at.owner.call("guards.set_killswitch", closes);
     expect(flat(await agrees(artifact, digest))).toMatch(
-      /Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό\. Άνοιξέ το με: sisyphus learn on(?! --)/,
+      new RegExp(
+        `Ο πυρήνας δεν το επιτρέπει τώρα: το έχεις κλειστό\\. Άνοιξέ το με: ${BRAND.command} learn on(?! --)`,
+      ),
     );
     expect((await shop.cli(["learn", "on"])).exit).toBe(0);
     const mine = byHand(file, (now) => `${now}- Μίλα μου στον ενικό.\n`);

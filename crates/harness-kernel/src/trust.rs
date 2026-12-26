@@ -15,7 +15,7 @@ use harness_trust::approvals::{
 use harness_trust::permission::Answerer;
 use harness_trust::redact::Redactor;
 use harness_trust::rules::RuleSet;
-use harness_trust::secrets::redactor;
+use harness_trust::secrets::{of_git, redactor, redactor_with};
 use harness_trust::{Code, Result, TrustError};
 use serde_json::Value;
 use std::cell::RefCell;
@@ -343,6 +343,15 @@ impl Trust {
             return Ok(Redactor::new(&[]));
         }
         redactor(self.secrets.open()?.as_ref(), &names)
+    }
+
+    /// The same for a command of this project: also the tokens and passwords in the settings of its git, which the command can read.
+    pub fn redactor_of(&self, root: &Path) -> Result<Redactor> {
+        let (names, more) = (self.secrets.stored()?, of_git(root));
+        if names.is_empty() {
+            return Ok(Redactor::new(&more));
+        }
+        redactor_with(self.secrets.open()?.as_ref(), &names, more)
     }
 
     /// True when a stored secret stands in a text of this value.
