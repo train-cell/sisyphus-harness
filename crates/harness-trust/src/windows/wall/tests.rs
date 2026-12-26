@@ -299,13 +299,30 @@ fn a_link_with_a_harmless_name_changes_nothing() {
             place(r"C:\People\Μαρία\Έργα\keys"),
             place(r"C:\People\Μαρία\.ssh"),
         ),
+        (place(r"C:\People\Μαρία\.aws"), place(r"D:\secrets\aws")),
     ];
+    files
+        .names
+        .extend([r"D:\secrets\aws\work\a", r"D:\secrets\tool\a"].map(place));
     let new = |spec: &SandboxSpec| Wall::new(spec, &machine(), &files, &private());
     let script = request(&[r"C:\People\Μαρία\Έργα\app\ok.exe"]);
     assert_eq!(new(&script).unwrap_err().code(), Code::SandboxUnavailable);
     let mut keys = request(&[NODE]);
     keys.tools = vec![PathBuf::from(r"C:\People\Μαρία\Έργα\keys")];
     assert_eq!(new(&keys).unwrap_err().code(), Code::SandboxSpec);
+    // The other way round: the place with the usual name is the link, and the keys lie somewhere else.
+    for (tool, is_open) in [
+        (r"D:\secrets\aws", false),
+        (r"D:\secrets\aws\work", false),
+        (r"D:\secrets\tool", true),
+    ] {
+        keys.tools = vec![PathBuf::from(tool)];
+        assert_eq!(new(&keys).is_ok(), is_open, "{tool}");
+    }
+    keys.tools = vec![PathBuf::from(r"D:\secrets")];
+    let wall = new(&keys).unwrap();
+    assert_eq!(may(&wall, r"D:\secrets\aws\work\a"), 0);
+    assert_eq!(may(&wall, r"D:\secrets\tool\a"), rights::READ);
 }
 
 #[test]

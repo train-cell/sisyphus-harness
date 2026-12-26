@@ -204,7 +204,7 @@ impl Wall {
             .chain(&machine.programs)
             .cloned()
             .collect();
-        let keys = Keys::of(machine)?;
+        let keys = Keys::of(machine, disk)?;
         // Every container may read the system, and only an administrator could write a rule there.
         let read: Vec<&Place> = project
             .iter()
@@ -238,9 +238,7 @@ impl Wall {
         if given.iter().any(|place| is_in(place, &shut)) {
             return Err(refuse("a place that is closed cannot be opened"));
         }
-        for key in &keys.places {
-            shut.extend(disk.real(key)?);
-        }
+        shut.extend(keys.real.iter().cloned());
         // What lies in no given place is closed already.
         shut.retain(|place| given.iter().any(|given| given.holds(place)));
         shut.sort_by_key(Place::text);
@@ -300,25 +298,30 @@ impl Wall {
 /// Places that nothing opens.
 struct Keys {
     places: Vec<Place>,
+    /// Where those of them lie that are there. A usual name can be a link to somewhere else.
+    real: Vec<Place>,
     /// Where Windows puts the programs that a person has installed for themself. It lies in a closed place.
     programs: Place,
 }
 
 impl Keys {
-    fn of(machine: &Machine) -> Result<Self> {
+    fn of(machine: &Machine, disk: &dyn Disk) -> Result<Self> {
         let of_home = KEYS.iter().chain(&SETTINGS);
         let mut places = of_home
             .map(|name| machine.home.below(name))
             .collect::<Result<Vec<Place>>>()?;
         places.extend(machine.closed.iter().cloned());
+        let real = places.iter().filter_map(|key| disk.real(key).transpose());
         Ok(Self {
+            real: real.collect::<Result<Vec<Place>>>()?,
             places,
             programs: machine.home.below(OWN_PROGRAMS)?,
         })
     }
 
     fn hold(&self, place: &Place) -> bool {
-        is_in(place, &self.places) && !(self.programs.holds(place) && *place != self.programs)
+        let is_own_program = self.programs.holds(place) && *place != self.programs;
+        (is_in(place, &self.places) || is_in(place, &self.real)) && !is_own_program
     }
 }
 
