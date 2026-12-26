@@ -168,7 +168,7 @@ kernel itself needs another target folder: `.cache/target` holds the name of the
 
 ## 3. What to read, in which order
 
-2,195 files with 372,057 lines are too many to read by eye. The files named in the tables below hold 31,245 lines. Read those. At 400 lines an
+2,195 files with 372,068 lines are too many to read by eye. The files named in the tables below hold 31,245 lines. Read those. At 400 lines an
 hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
