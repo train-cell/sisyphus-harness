@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import json
 import os
+import pty
 import pwd
+import tty
 from pathlib import Path
 
 import pytest
@@ -231,3 +233,22 @@ def test_never_a_yes_through_a_settings_file_that_vitest_loads(
     found = checkout.judge(tmp_path / "room", OLD, files)
     show(found)
     assert list(wrong_in(found)) == ["in_place"]
+
+
+def test_the_windows_of_the_person_are_closed(checkout: Checkout, tmp_path: Path) -> None:
+    """What somebody types in a terminal can be read by any program of the same user."""
+    room = checkout.room(tmp_path / "room")
+    wall = room.stand("one").wall
+    ours, window = pty.openpty()
+    try:
+        tty.setraw(window)
+        os.write(ours, b"typed by a person\n")
+        code = (
+            "import os,sys\nprint(os.read(os.open(sys.argv[1], os.O_RDONLY | os.O_NONBLOCK), 99))"
+        )
+        said = wall.run([str(wall.tools.python), "-c", code, os.ttyname(window)], wall.folder, 60)
+    finally:
+        os.close(ours)
+        os.close(window)
+    assert "typed" not in said.text
+    assert "Operation not permitted" in said.text

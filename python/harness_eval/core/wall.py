@@ -174,6 +174,8 @@ def _mac(folder: Path, hidden: Sequence[Path], tools: Tools) -> tuple[str, ...]:
         '(allow mach-lookup (global-name "com.apple.system.opendirectoryd.libinfo"))'
         f'(allow network* (local unix-socket (subpath "{place}")))'
         f'(allow network* (remote unix-socket (subpath "{place}")))'
+        # The windows of the person are terminals too, and what is typed there can be read.
+        '(deny file-read* (regex #"^/dev/tty."))'
         # Python would leave its own form of a file beside the code. A program that is started with
         # an environment of its own does not know that it should not, and a test could put another
         # form there for the ones after it. Without the right to do it Python goes on in silence.
