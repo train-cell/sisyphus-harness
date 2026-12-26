@@ -34,7 +34,7 @@ from harness_evolve.grow.plugin import ToolWriter
 from harness_evolve.grow.trigger import gap_named, goal_of, open_ones, wish_of
 from harness_evolve.observe.cases import GAP, REPEAT
 from harness_evolve.observe.examples import ENGLISH, GREEK
-from harness_evolve.propose.operators import say
+from harness_evolve.propose.operators import Say, say
 from harness_evolve.propose.writer import Model
 from harness_evolve.switches import OBSERVE, is_on
 
@@ -75,7 +75,7 @@ def main(arguments: list[str] | None = None) -> int:
 
 def _grown(system: KernelClient, given: argparse.Namespace) -> Outcome:
     clock, language = SystemClock(), given.language
-    writer, inventory = _writer(given.writer), _inventory(given.inventory)
+    writer, inventory = _writer(given.writer, language), _inventory(given.inventory)
     wish = " ".join(given.words).strip()
     if wish:
         found = wish_of(f"/grow {wish}", language)
@@ -143,27 +143,34 @@ def _said(outcome: Outcome) -> dict[str, Any]:
     }
 
 
-def _writer(path: Path) -> ToolWriter:
+def _writer(path: Path, language: str) -> ToolWriter:
     """The program of the model and the model it is. The file is JSON: `command` (a list of words),
     `provider_id`, `model_id`, `version`, and optionally `quantization` and `most_usd`."""
-    told = _object(path, "ERR_WRITER", "names no program and no model")
+
+    def wrong(text: Say, name: str = path.name) -> EvolveFailure:
+        return EvolveFailure("ERR_WRITER", say(text, language).format(name=name))
+
+    try:
+        told = json.loads(path.read_text(encoding="utf-8"))
+    except OSError:
+        raise wrong(words.NO_FILE) from None
+    except ValueError:
+        raise wrong(words.NO_JSON) from None
     try:
         command, most_usd = told.pop("command"), told.pop("most_usd", None)
         model = Model(**told)
-    except (KeyError, TypeError):
-        raise EvolveFailure(
-            "ERR_WRITER", "wanted: command, provider_id, model_id, version"
-        ) from None
+    except (AttributeError, KeyError, TypeError):
+        raise wrong(words.WANTED) from None
     is_command = isinstance(command, list) and command and all(isinstance(w, str) for w in command)
     is_named = all(
         isinstance(one, str) and one for one in (model.provider_id, model.model_id, model.version)
     )
     is_price = most_usd is None or (type(most_usd) in (int, float) and 0 <= most_usd < math.inf)
     if not (is_command and is_named and is_price):
-        raise EvolveFailure("ERR_WRITER", "a word of the program or of the model is missing")
+        raise wrong(words.EMPTY)
     if shutil.which(command[0]) is None:
         # Before anything is written down: a wrong name must not cost the owner an attempt.
-        raise EvolveFailure("ERR_WRITER", f"there is no program {command[0]}")
+        raise wrong(words.NO_PROGRAM, command[0])
     return ToolWriter(command, model, most_usd=most_usd)
 
 
@@ -172,7 +179,11 @@ def _inventory(path: Path | None) -> Inventory:
     guides = guides_in(GUIDES)
     if path is None:
         return Inventory(guides=guides)
-    told = _object(path, "ERR_INVENTORY", "is no inventory")
+    # The command line has written it a moment ago.
+    try:
+        told = dict(json.loads(path.read_text(encoding="utf-8")))
+    except (OSError, ValueError, TypeError):
+        raise EvolveFailure("ERR_INVENTORY", f"{path.name} is no inventory") from None
     return Inventory(
         tools=_named(told, "tools"),
         commands=_named(told, "commands"),
@@ -187,17 +198,10 @@ def _named(told: dict[str, Any], key: str) -> tuple[Named, ...]:
         isinstance(row, dict) and isinstance(row.get("name"), str) for row in rows
     ):
         raise EvolveFailure("ERR_INVENTORY", f"{key} is no list of named things")
-    return tuple(Named(str(row["name"]), str(row.get("summary", ""))) for row in rows)
-
-
-def _object(path: Path, code: str, why: str) -> dict[str, Any]:
-    try:
-        told = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raise EvolveFailure(code, f"{path.name} is not readable JSON") from None
-    if not isinstance(told, dict):
-        raise EvolveFailure(code, f"{path.name} {why}")
-    return told
+    return tuple(
+        Named(row["name"], *(str(row.get(more, "")) for more in ("summary", "called", "greek")))
+        for row in rows
+    )
 
 
 if __name__ == "__main__":

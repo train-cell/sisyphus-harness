@@ -68,6 +68,8 @@ ANSWERS: Final = 2
 LEVEL: Final = 2
 EMPTY: Final = Inventory()
 WISH: Final = "wish"
+# What the kernel says when nothing may cost money and nobody has said that this costs none.
+_NO_PRICE: Final = "the price of this call is unknown"
 # A missing language of the program itself, such as `language:go`.
 _LANGUAGE: Final = "language:"
 # In these the gate has not begun, so the kit may be started again.
@@ -160,7 +162,8 @@ class _Growth:
         status = self._system.call("guards.killswitch_status")
         # A status that does not say yes twice says no.
         if not (status.get("evolution_enabled") is True and status.get("growth_enabled") is True):
-            if status.get("fault"):
+            # Where nobody has switched anything yet there is no file.
+            if status.get("fault") not in (None, "missing"):
                 return self._none("off", words.OFF_FILE, fault=status["fault"])
             return self._none("off", words.OFF)
         if not is_on(self._system, PROPOSE):
@@ -184,7 +187,10 @@ class _Growth:
         self._looked = look_first(self._system, self._home, self._capability, inventory, language)
         hit = self._looked.hit
         if hit is None:
-            self._tell(words.LOOKED)
+            if (near := self._looked.nearest) is not None:
+                self._tell(words.NEAREST, name=near.name, reason=near.reason)
+            else:
+                self._tell(words.LOOKED)
             return None
         self._tell(words.FOUND, name=hit.name)
         return NoGrowth("found", hit.reason, self._looked)
@@ -221,10 +227,7 @@ class _Growth:
                 trial.begin(comparison)
                 candidate = self._written(part, trial, ask)
             except Refused as refused:
-                if refused.kernel == "ERR_COOLDOWN":
-                    return self._none("cooldown", words.COOLDOWN)
-                why = none_for(self._case, refused.code, refused.why).reason
-                return NoGrowth(refused.code, why, self._looked)
+                return self._refused(refused)
             except EvolveFailure as problem:
                 self._over(trial.asks, problem.code)
                 text = words.NOT_STARTED if problem.code == NOT_STARTED else words.UNFIT
@@ -233,6 +236,16 @@ class _Growth:
                 self._over(trial.asks, problem.code)
                 return self._none(problem.code, words.REFUSED, why=problem.message)
         return self._checked(candidate, trial.asks)
+
+    def _refused(self, refused: Refused) -> NoGrowth:
+        """Why the trial does not begin now, for a person."""
+        if refused.kernel == "ERR_COOLDOWN":
+            return self._none("cooldown", words.COOLDOWN)
+        if self._writer.most_usd is None and _NO_PRICE in refused.why:
+            return self._none("no_price", words.NO_PRICE, model=self._writer.model.model_id)
+        why = none_for(self._case, refused.code, refused.why).reason
+        # It goes on after "nothing was made:".
+        return NoGrowth(refused.code, why[0].lower() + why[1:], self._looked)
 
     def _trial(self, part: Part, writing: Writing) -> Trial:
         provider = self._proposer.provider_of(self._case)
@@ -288,7 +301,8 @@ class _Growth:
         language = self._case.language
         tokens = self._tokens(pack, language)
         files = files_for(pack, part.artifact_id, language, tokens)
-        what = self._say(words.WHAT, names=pack.names, says=pack.tools[0]["description"])
+        says = pack.tools[0]["description"].rstrip(". ")
+        what = self._say(words.WHAT, names=pack.names, says=says, tokens=tokens)
         draft = Draft(part, files, what)
         stage(self._system, self._home, draft, self._case.case_id)
         cost = self._proposer.expected_for(self._case, FIX).plus(trial.spent)

@@ -80,6 +80,12 @@ def test_a_gap_that_stays_grows_one_pack_that_has_passed_the_kit_and_is_not_in_u
     assert fixed == [f"{case.case_id}-{number}" for number in range(1, EXAMPLES + 1)]
     assert contract["weakness"].startswith("In 2 independent tasks of the last 30 days")
     assert CAPABILITY in contract["weakness"] and CAPABILITY in contract["change"]
+    # The owner reads the rights and the price in words, and not only in the difference.
+    versions = desk.home / "store" / "artifacts" / outcome.artifact_id / "versions"
+    manifest = json.loads((versions / outcome.sha256 / "organ.json").read_text())
+    price = manifest["prompt_cost_tokens"]
+    assert "none of your files and has no network" in contract["change"]
+    assert f"about {price} tokens" in contract["change"]
     assert contract["undo"] and contract["expected_risks"] == []
     assert item_of(desk, outcome.candidate_id)["economics"].get("exempt_reason") is None
 

@@ -79,6 +79,53 @@ def test_the_reasons_are_in_the_language_of_the_person(work: Work) -> None:
     assert "but not pages" in looked("PDF pages", "en").near[0].reason
 
 
+def test_a_greek_person_finds_a_command_by_its_greek_name_and_by_its_greek_sentence(
+    work: Work,
+) -> None:
+    undo = Named(
+        "undo", "take back a change", "αναίρεση", "παίρνει πίσω μια αλλαγή του προγράμματος"
+    )
+    inventory = Inventory(commands=(undo,))
+
+    def hit(wish: str, language: str) -> Hit | None:
+        return look_first(work.lab.system, work.lab.home, wish, inventory, language).hit
+
+    for wish in ("αναίρεση", "πάρε πίσω μια αλλαγή", "παίρνει πισω αλλαγη"):
+        found = hit(wish, "el")
+        assert found is not None and found.name == "undo", wish
+        # The sentence is the one of the person, and what they type is the real name.
+        assert "παίρνει πίσω μια αλλαγή" in found.reason and "take back" not in found.reason
+        assert found.command == "undo --help"
+    english = hit("undo", "en")
+    assert english is not None and "take back a change" in english.reason
+    assert "παίρνει" not in english.reason
+    # One word of the sentence is still no name.
+    assert hit("αλλαγή", "el") is None
+
+
+def test_notes_are_not_the_word_not(work: Work) -> None:
+    deferral = Named("tools.deferral", "Hides the tools that are not direct, for tool_search")
+    recall = Named("tools.recall", "It searches the notes of the project")
+
+    def hit(*flags: Named) -> Hit | None:
+        inventory = Inventory(flags=flags)
+        return look_first(work.lab.system, work.lab.home, "search my notes", inventory).hit
+
+    assert hit(deferral) is None
+    found = hit(deferral, recall)
+    assert found is not None and found.name == "tools.recall"
+
+
+def test_the_nearest_thing_has_two_words_of_the_wish(work: Work) -> None:
+    def nearest(wish: str) -> str | None:
+        inventory = Inventory(tools=(SEND_FAX, READ_PDF))
+        near = look_first(work.lab.system, work.lab.home, wish, inventory).nearest
+        return None if near is None else near.name
+
+    assert nearest("read PDF pages") == "read_pdf"
+    assert nearest("PDF pages") is None
+
+
 def test_each_near_miss_says_why_it_is_not_a_hit(work: Work) -> None:
     looked = look_first(
         work.lab.system,

@@ -55,19 +55,22 @@ def test_each_switch_of_the_owner_stops_it(desk: Desk, tmp_path: Path) -> None:
     able(desk)
     for number, (evolution, growth) in enumerate(((True, False), (False, True), (False, False))):
         desk.switches(evolution, growth)
-        asks_nobody(desk, folder_at(tmp_path, f"off-{number}"), "off", "switched off")
+        asks_nobody(
+            desk, folder_at(tmp_path, f"off-{number}"), "off", "switched off", "`evolve on`"
+        )
     desk.switches(True, True)
     desk.work.switch(PROPOSE, False)
-    asks_nobody(desk, folder_at(tmp_path, "paused"), "off", "evolve.propose")
+    asks_nobody(desk, folder_at(tmp_path, "paused"), "off", "evolve.propose", "`evolve on`")
     desk.work.switch(PROPOSE, True)
 
-    # A person has written the file by hand, or it is gone. That counts as off, and it says why.
+    # A person has written the file by hand, or it is gone, as before the first switch. Both count
+    # as off.
     switch = desk.home / "config" / "killswitch.json"
     kept = switch.read_text(encoding="utf-8")
     switch.write_text("{", encoding="utf-8")
-    asks_nobody(desk, folder_at(tmp_path, "broken"), "off", "not_json")
+    asks_nobody(desk, folder_at(tmp_path, "broken"), "off", "not_json", "`doctor`")
     switch.unlink()
-    asks_nobody(desk, folder_at(tmp_path, "missing"), "off", "missing")
+    asks_nobody(desk, folder_at(tmp_path, "missing"), "off", "switched off", "`evolve on`")
     switch.write_text(kept, encoding="utf-8")
     outcome = grow(desk, a_writer(folder_at(tmp_path, "on")), gap_named(desk, CAPABILITY))
     assert isinstance(outcome, Grown), outcome

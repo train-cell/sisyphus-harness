@@ -37,9 +37,14 @@ ASKED: Final[Say] = (
     "The owner asked for a tool that the program does not have.",
     "Ο κάτοχος ζήτησε ένα εργαλείο που το πρόγραμμα δεν έχει.",
 )
+# All that the owner has to know before a yes. The first sentences are the model's, the rest ours.
 WHAT: Final[Say] = (
-    "New tools: {names}. {says}",
-    "Νέα εργαλεία: {names}. {says}",
+    "New tools: {names}. {says}. All that they may do is to run their own program in the sandbox. "
+    "It sees none of your files and has no network. They cost a task that loads them about "
+    "{tokens} tokens.",
+    "Νέα εργαλεία: {names}. {says}. Το μόνο που τους επιτρέπεται είναι να τρέχουν το δικό τους "
+    "πρόγραμμα στο sandbox. Δεν βλέπει κανένα αρχείο σου και δεν έχει δίκτυο. Κοστίζουν περίπου "
+    "{tokens} tokens σε μια εργασία που τα φορτώνει.",
 )
 OUTCOME: Final[Say] = (
     "{tool} gives the right answer to its case {case}",
@@ -56,15 +61,19 @@ LOOKED: Final[Say] = (
     "looked: the program has nothing that does it",
     "κοίταξα: το πρόγραμμα δεν έχει κάτι που να το κάνει",
 )
+NEAREST: Final[Say] = (
+    "looked: the program has nothing that does it. The nearest is {name}: {reason}",
+    "κοίταξα: το πρόγραμμα δεν έχει κάτι που να το κάνει. Το πιο κοντινό είναι το {name}: {reason}",
+)
 ASKING: Final[Say] = (
     "asking {model} to write it. This can take some minutes",
     "ζητώ από το {model} να το γράψει. Μπορεί να πάρει μερικά λεπτά",
 )
 ANSWERED: Final[Say] = (
-    "it wrote: {names}, with {positive} examples and {negative} cases that must be refused. "
-    "{ours} more of those are ours",
-    "έγραψε: {names}, με {positive} παραδείγματα και {negative} περιπτώσεις που πρέπει να "
-    "απορριφθούν. Άλλες {ours} τις προσθέσαμε εμείς",
+    "it wrote: {names}, with {positive} examples. There are {negative} wrong inputs that have to "
+    "be refused, and {ours} of them are ours",
+    "έγραψε: {names}, με {positive} παραδείγματα. Οι λάθος είσοδοι που πρέπει να απορριφθούν "
+    "είναι {negative}, και τις {ours} τις προσθέσαμε εμείς",
 )
 CHECKING: Final[Say] = (
     "stored as {candidate}, not in use. Now every case is tried in the sandbox",
@@ -137,16 +146,19 @@ ANOTHER: Final[Say] = (
 # ---------- why nothing grew ----------
 
 OFF_FILE: Final[Say] = (
-    "new parts are switched off, because the file of the switch cannot be read ({fault})",
-    "τα νέα κομμάτια είναι κλειστά, γιατί το αρχείο του διακόπτη δεν διαβάζεται ({fault})",
+    "new parts are switched off, because the file of the switch cannot be read ({fault}). `doctor` "
+    "says what helps",
+    "τα νέα κομμάτια είναι κλειστά, γιατί το αρχείο του διακόπτη δεν διαβάζεται ({fault}). Το "
+    "`doctor` λέει τι βοηθά",
 )
 OFF: Final[Say] = (
-    "new parts are switched off",
-    "τα νέα κομμάτια είναι κλειστά",
+    "new parts are switched off. `evolve on` switches them on",
+    "τα νέα κομμάτια είναι κλειστά. Ανοίγουν με `evolve on`",
 )
 PROPOSE_OFF: Final[Say] = (
-    "the switch evolve.propose is off, so nothing new is proposed",
-    "ο διακόπτης evolve.propose είναι κλειστός, οπότε δεν προτείνεται τίποτα νέο",
+    "the switch evolve.propose is off, so nothing new is proposed. `evolve on` switches it on",
+    "ο διακόπτης evolve.propose είναι κλειστός, οπότε δεν προτείνεται τίποτα νέο. Ανοίγει με "
+    "`evolve on`",
 )
 PROTECTED: Final[Say] = (
     "this is about a part of the program itself ({named}). Only a person changes that, and no tool "
@@ -181,10 +193,10 @@ NO_GAP: Final[Say] = (
     "φτιαχτεί. Πες με δικά σου λόγια τι χρειάζεσαι",
 )
 OBSERVER_OFF: Final[Say] = (
-    "the switch evolve.observe is off, so nobody has looked at what was missing. Say what you need "
-    "in your own words",
-    "ο διακόπτης evolve.observe είναι κλειστός, οπότε κανείς δεν έχει δει τι έλειπε. Πες με δικά "
-    "σου λόγια τι χρειάζεσαι",
+    "the switch evolve.observe is off, so nobody has looked at what was missing. `evolve on` "
+    "switches it on. Or say what you need in your own words",
+    "ο διακόπτης evolve.observe είναι κλειστός, οπότε κανείς δεν έχει δει τι έλειπε. Ανοίγει με "
+    "`evolve on`. Ή πες με δικά σου λόγια τι χρειάζεσαι",
 )
 REPEATED: Final[Say] = (
     "no tool is missing, but you have done the same work {times} times by hand: “{goal}”. For that "
@@ -202,6 +214,13 @@ LEVEL: Final[Say] = (
     "το {model} δεν μπορεί ακόμη να γράψει εργαλείο, και δεν ρωτήθηκε κανένα μοντέλο. Ένα μοντέλο "
     "πρέπει πρώτα να δείξει ότι κάνει μεγάλες αλλαγές. Αυτό το μετράει το "
     "`bench model PROVIDER/MODEL`",
+)
+NO_PRICE: Final[Say] = (
+    "nothing may cost money now, and nobody knows what an answer of {model} costs. The file of "
+    "--writer says it with most_usd: 0 for a model on this computer",
+    "τώρα τίποτα δεν επιτρέπεται να κοστίσει χρήματα, και κανείς δεν ξέρει πόσο κοστίζει μια "
+    "απάντηση του {model}. Το λέει το most_usd στο αρχείο του --writer: 0 για ένα μοντέλο σε "
+    "αυτόν τον υπολογιστή",
 )
 COOLDOWN: Final[Say] = (
     "an attempt at this tool did not work out in the last 24 hours. It can be tried again 24 hours "
@@ -238,3 +257,21 @@ LATER: Final[Say] = (
     "το εργαλείο γράφτηκε, αλλά δεν μπορεί να ελεγχθεί αυτή τη στιγμή ({why}). Η ίδια εντολή "
     "συνεχίζει από εκεί",
 )
+
+# ---------- the file of the model ----------
+
+NO_FILE: Final[Say] = ("there is no file {name}", "δεν υπάρχει το αρχείο {name}")
+NO_JSON: Final[Say] = ("{name} does not read as JSON", "το {name} δεν διαβάζεται ως JSON")
+WANTED: Final[Say] = (
+    "{name} has to say command, provider_id, model_id and version, and may say quantization and "
+    "most_usd",
+    "το {name} πρέπει να λέει command, provider_id, model_id και version, και μπορεί να λέει "
+    "quantization και most_usd",
+)
+EMPTY: Final[Say] = (
+    "{name}: command is a list of words, provider_id, model_id and version are words that are not "
+    "empty, and most_usd is a number from 0 on",
+    "{name}: το command είναι μια λίστα με λέξεις, τα provider_id, model_id και version είναι "
+    "λέξεις που δεν είναι κενές, και το most_usd είναι ένας αριθμός από το 0 και πάνω",
+)
+NO_PROGRAM: Final[Say] = ("there is no program {name}", "δεν υπάρχει το πρόγραμμα {name}")

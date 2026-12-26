@@ -129,16 +129,24 @@ def test_a_file_that_is_wrong_is_said_before_any_trial_begins(desk: Desk, tmp_pa
     able(desk)
     for other, says in (
         ({"command": ["no-such-program-here"]}, "there is no program no-such-program-here"),
-        ({"command": []}, "a word of the program"),
-        ({"model_id": ""}, "a word of the program or of the model"),
-        ({"most_usd": -1}, "a word of the program or of the model"),
-        ({"key": "x"}, "wanted: command"),
+        ({"command": []}, "command is a list of words"),
+        ({"model_id": ""}, "model_id and version are words that are not empty"),
+        ({"most_usd": -1}, "most_usd is a number from 0 on"),
+        ({"key": "x"}, "writer.json has to say command, provider_id, model_id and version"),
     ):
         done = command(desk, writer_at(tmp_path, **other))
         assert (done.returncode, done.stdout) == (1, ""), other
         assert done.stderr.startswith("grow: ERR_WRITER: ") and says in done.stderr, done.stderr
-    done = command(desk, tmp_path / "nothing.json")
-    assert "ERR_WRITER" in done.stderr
+    done = command(desk, tmp_path / "nothing.json", "--language", "el")
+    assert done.stderr == "grow: ERR_WRITER: δεν υπάρχει το αρχείο nothing.json\n"
+    (tmp_path / "list.json").write_text("[1]")
+    assert "list.json has to say command" in command(desk, tmp_path / "list.json").stderr
+    (tmp_path / "text.json").write_text("no JSON")
+    assert "text.json does not read as JSON" in command(desk, tmp_path / "text.json").stderr
+    # Nobody has said what an answer costs, and nothing may cost money.
+    done = command(desk, writer_at(tmp_path, most_usd=None), "--language", "el")
+    told = json.loads(done.stdout)
+    assert told["code"] == "no_price" and "most_usd" in told["why"], done.stdout
     # Nothing was tried, so the right file works at once.
     done = command(desk, writer_at(tmp_path))
     assert json.loads(done.stdout)["outcome"] == "staged", done.stderr

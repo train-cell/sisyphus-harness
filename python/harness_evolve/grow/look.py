@@ -33,6 +33,7 @@ from harness_memory.vault.files import read_below
 from harness_protocol.client import KernelClient
 
 from harness_evolve.grow import words as texts
+from harness_evolve.observe.examples import GREEK
 from harness_evolve.propose.operators import say
 from harness_evolve.propose.part import PAGE, listed
 from harness_evolve.switches import is_on
@@ -65,6 +66,13 @@ class Named:
 
     name: str
     summary: str = ""
+    # What a Greek person calls it, and the sentence for them. Empty: nobody has written one.
+    called: str = ""
+    greek: str = ""
+
+    def says(self, language: str | None) -> str:
+        """The sentence for this person."""
+        return ((self.greek if language == GREEK else "") or self.summary).rstrip(".")
 
 
 @dataclass(frozen=True, slots=True)
@@ -99,12 +107,20 @@ class Near:
     kind: str
     name: str
     reason: str
+    # So many words of the wish are in it.
+    covered: int = 0
 
 
 @dataclass(frozen=True, slots=True)
 class Looked:
     hit: Hit | None
     near: tuple[Near, ...]
+
+    @property
+    def nearest(self) -> Near | None:
+        """What a person may have meant. One word that is the same says nothing."""
+        close = [one for one in self.near if one.covered > 1]
+        return max(close, key=lambda one: one.covered) if close else None
 
 
 def look_first(
@@ -125,8 +141,10 @@ def look_first(
         named = Named(chosen.skill)
         return Looked(Hit("skill", named.name, USE, _is_there("skill", named, USE, language)), ())
     candidates = [*_packs_in(system, app_home), *_candidates(inventory)]
-    said = words.of([wish, *(f"{one.name} {one.summary}" for _, one, _, _ in candidates)])
-    names = words.of([one.name for _, one, _, _ in candidates])
+    things = [one for _, one, _, _ in candidates]
+    texts_of = [f"{one.name} {one.summary} {one.called} {one.greek}" for one in things]
+    said = words.of([wish, *texts_of])
+    names = words.of([f"{one.name} {one.called}" for one in things])
     wanted = _wanted(wish, said[0])
     hit: Hit | None = None
     near: list[Near] = []
@@ -136,7 +154,7 @@ def look_first(
             continue
         is_enough = len({word.text for _, word in wanted}) > 1 or not _compare(wanted, name)[1]
         if missing or not is_enough:
-            near.append(Near(kind, named.name, _says(covered, missing, language)))
+            near.append(Near(kind, named.name, _says(covered, missing, language), len(covered)))
             continue
         if kind == "flag" and is_on(system, named.name):
             action = USE
@@ -219,8 +237,9 @@ def _wanted(wish: str, said: Sequence[Word]) -> list[tuple[str, Word]]:
 def _compare(
     wanted: Sequence[tuple[str, Word]], found: Sequence[Word]
 ) -> tuple[list[str], list[str]]:
-    """The words of the wish that the thing has, and the ones that it does not have."""
-    forms = {form for word in found for form in word.forms}
+    """The words of the wish that the thing has, and the ones that it does not have. A word like
+    "not" says nothing about the thing, and without its ending "notes" is nearly the same."""
+    forms = {form for word in found if not word.is_filler for form in word.forms}
     covered = [shown for shown, word in wanted if word.forms & forms]
     missing = [shown for shown, word in wanted if not word.forms & forms]
     return covered, missing
@@ -228,7 +247,7 @@ def _compare(
 
 def _is_there(kind: str, named: Named, action: str, language: str | None, ref: str = "") -> str:
     text = say(texts.IS_THERE[(kind, action)], language)
-    return text.format(name=named.name, summary=named.summary.rstrip("."), ref=ref)
+    return text.format(name=named.name, summary=named.says(language), ref=ref)
 
 
 def _says(covered: Sequence[str], missing: Sequence[str], language: str | None) -> str:
