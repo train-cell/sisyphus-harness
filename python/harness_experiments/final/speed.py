@@ -16,6 +16,13 @@ from harness_eval.report import markdown as md
 from harness_experiments.final.accounting import number_text
 from harness_experiments.final.errors import FinalError
 
+SPEED_COMMANDS = (
+    "cargo build --release --offline -p harness-kernel -p harness-codeidx",
+    "scripts/bench_local.sh --json > evals/experiments/final/speed.json",
+)
+PROMPT_COMMAND = (
+    "node packages/tools/src/prompt-budget-cli.ts > evals/experiments/final/prompt-size.txt"
+)
 PROMPT_LINE = re.compile(r"^(?P<name>.*?)\s+(?P<tokens>\d+)(?: of (?P<limit>\d+))?$")
 SPEED_KEYS = ("machine", "lines", "starts", "turns", "checks")
 MACHINE_KEYS = ("processor", "cores", "memory_gb", "system", "node", "load_before")
@@ -35,9 +42,8 @@ def check_speed(value: Mapping[str, Any]) -> None:
 def speed_section(speed: Mapping[str, Any] | None) -> str:
     if speed is None:
         return (
-            "**Not run yet.** The local speed is measured by `scripts/bench_local.sh --json` on "
-            "a quiet computer, after `cargo build --release --offline -p harness-kernel -p "
-            "harness-codeidx`. Its output is stored as `evals/experiments/final/speed.json`."
+            "**Not run yet.** On a quiet computer, one after the other: "
+            f"{', '.join(f'`{command}`' for command in SPEED_COMMANDS)}."
         )
     check_speed(speed)
     machine = speed["machine"]
@@ -46,16 +52,17 @@ def speed_section(speed: Mapping[str, Any] | None) -> str:
         f"{machine['system']}, Node {machine['node']}; load before the run "
         f"{machine['load_before']}."
     )
-    if machine["load_before"] >= machine["cores"]:
+    if 2 * machine["load_before"] >= machine["cores"]:
         head += (
-            f" That load is at least the {machine['cores']} cores: the computer was busy, and the "
-            "misses below may come from that. A run on a quiet computer is still to be made."
+            " **The computer was busy**, and the misses below may come from that. A run on a "
+            "quiet computer is still to be made."
         )
     method = (
         f"Method: `scripts/bench_local.sh --json`, a release kernel in a temporary folder, no "
         f"model, no account and no network. {number_text(speed['starts'])} starts, "
-        f"{number_text(speed['turns'])} turns and {number_text(speed['checks'])} checks. A miss is "
-        "shown here and does not fail the script (§7.8)."
+        f"{number_text(speed['turns'])} turns and {number_text(speed['checks'])} permission "
+        "checks. p50 is the middle one, and p95 is slower than 95 of 100. A miss is shown here "
+        "and does not fail the script."
     )
     columns = ("Part", "Target", "p50", "p95", "Within the budget")
     rows = [
@@ -64,7 +71,7 @@ def speed_section(speed: Mapping[str, Any] | None) -> str:
             str(line["target"]),
             _value(line["p50"], line["unit"]),
             _value(line["p95"], line["unit"]),
-            "yes" if line["held"] is True else "no, a miss",
+            "yes" if line["held"] is True else "**no, a miss**",
         )
         for line in speed["lines"]
     ]
@@ -80,8 +87,7 @@ def _value(value: Any, unit: Any) -> str:
 def prompt_section(text: str | None) -> str:
     if text is None:
         return (
-            "**Not run yet.** Run `node packages/tools/src/prompt-budget-cli.ts > "
-            "evals/experiments/final/prompt-size.txt`; the page reads the numbers from that file."
+            f"**Not run yet.** Run `{PROMPT_COMMAND}`; the page reads the numbers from that file."
         )
     lines = [line.rstrip() for line in text.splitlines() if line.strip()]
     if not lines or not lines[0].startswith("tokens, "):
@@ -93,12 +99,9 @@ def prompt_section(text: str | None) -> str:
         if found is None:
             raise FinalError("ERR_FINAL_PROMPT", f"a line has no token count: {line!r}")
         limit = found.group("limit")
-        within = (
-            md.UNKNOWN if limit is None else ("yes" if int(found["tokens"]) <= int(limit) else "no")
-        )
-        rows.append(
-            (found["name"].strip(), found["tokens"], md.UNKNOWN if limit is None else limit, within)
-        )
-    head = f"Method: {method}."
+        # A single part has no limit of its own. It counts in the line of the sum.
+        within = "" if limit is None else "yes" if int(found["tokens"]) <= int(limit) else "**no**"
+        rows.append((found["name"].strip(), found["tokens"], limit or "in the sum", within))
+    head = f"The tokens are {method}. The lines without a limit are the parts of the first sum."
     columns = ("Part", "Tokens", "Limit", "Within the limit")
     return f"{head}\n\n{md.table(columns, rows)}"

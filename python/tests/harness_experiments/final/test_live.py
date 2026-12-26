@@ -5,15 +5,21 @@ whose program would leave a marker if it ran. No test starts any arm (the marker
 from __future__ import annotations
 
 import json
+import re
+import shlex
 import subprocess
 import sys
 from pathlib import Path
 
 import pytest
+from harness_eval.arena.__main__ import _parser as arena_parser
 from harness_eval.arena.limits import limits_of
 from harness_eval.arena.task import load_suite
 from harness_eval.report.arms import scripted_arms
+from harness_experiments.final.__main__ import _parser as final_parser
+from harness_experiments.final.live_rows import ARENA, DRY_RUN, LIVE_ROWS
 from harness_experiments.kernel import ROOT
+from tests.harness_experiments.final.reading import rows, section
 
 DEV = ROOT / "evals/dev"
 PRICES = DEV / "arms/prices.json"
@@ -169,6 +175,49 @@ def test_live_accepts_a_greek_arm_name(tmp_path: Path) -> None:
     done = _run(_options(tmp_path, _write(tmp_path, entries), "--yes"))
     assert done.returncode == 0, done.stderr
     assert "βασική-γραμμή" in done.stdout
+
+
+def test_each_live_row_is_pending_with_its_command_its_cost_and_what_the_owner_does(
+    page: str,
+) -> None:
+    found = rows(section(page, "Live runs"))
+    assert len(found) == len(LIVE_ROWS) == 8
+    for cells in found:
+        assert len(cells) == 5, cells
+        assert cells[1] == "pending"
+        assert cells[2] and cells[3] and cells[4], cells
+    assert "passed" not in section(page, "Live runs").lower()
+    # An arm of this harness does not exist yet, and a reader hears that before trying.
+    assert found[0][4].startswith("This harness has no arm for the Arena yet")
+    # E6 has the size of a trial beside it, from the stored trials.
+    assert "2,121,651 to 10,843,032 tokens each" in found[4][3]
+
+
+def _filled(command: str) -> list[str]:
+    """A command of the page with something in each of its places."""
+    words = shlex.split(re.sub(r"<([^<>]*)>", lambda place: f"'{place[1]}'", command))
+    assert words[:2] == [".venv/bin/python", "-m"]
+    return ["9" if word == "budget in dollars" else word for word in words[3:]]
+
+
+def test_the_commands_of_the_page_have_every_option_that_their_programs_ask_for() -> None:
+    dry = final_parser().parse_args(_filled(DRY_RUN))
+    asked = (dry.arms, dry.suite, dry.prices, dry.budget_usd, dry.repetitions, dry.out)
+    assert None not in asked and dry.yes
+    run = arena_parser().parse_args(_filled(ARENA))
+    assert (run.command, run.repeat, run.seed) == ("run", 3, 1)
+    assert run.suite == dry.suite and run.prices is not None
+    for row in LIVE_ROWS[:2]:
+        assert "live" in row.command or "the same two commands" in row.command
+
+
+def test_the_command_that_live_prints_has_the_shape_of_the_one_on_the_page(
+    tmp_path: Path, scripted: Path
+) -> None:
+    printed = _run(_options(tmp_path, scripted, "--yes")).stdout.strip().splitlines()[-1]
+    options = [word for word in shlex.split(printed) if word.startswith("--")]
+    assert options == [word for word in ARENA.split() if word.startswith("--")]
+    arena_parser().parse_args(shlex.split(printed)[3:])
 
 
 def test_the_dry_run_never_starts_a_program_in_the_package() -> None:

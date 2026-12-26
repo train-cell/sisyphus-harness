@@ -2,11 +2,16 @@
 
     python -m harness_experiments.final build             rebuilds docs/FINAL-REPORT.md
     python -m harness_experiments.final check             runs nothing; compares the page
-    python -m harness_experiments.final check --complete  also fails while a result is missing
+    python -m harness_experiments.final check --complete  also fails while anything is missing
+    python -m harness_experiments.final live ...          dry run with real models; starts nothing
 
-Exit codes: 0 when the page is written or is the same; 1 when the page differs or a result is still
-missing for `--complete`; 2 when the data cannot be read or a refusal stops the command; 130 when it
-was stopped. Nothing is started, nothing is paid and nothing leaves this computer.
+`check` says everything that is wrong: a page that is not the one of the stored files, a number of
+the README that its source does not have, and a scenario whose tests did not pass in the last full
+check.
+
+Exit codes: 0 when the page is written or everything is right; 1 when `check` has found something;
+2 when the data cannot be read or a refusal stops the command; 130 when it was stopped. Nothing is
+started, nothing is paid and nothing leaves this computer.
 """
 
 from __future__ import annotations
@@ -21,10 +26,12 @@ from types import FrameType
 from harness_eval.arena.errors import ArenaError
 from harness_eval.report.errors import ReportError
 
-from harness_experiments.final.build import PAGE, build_text, without_mark, write_page
+from harness_experiments.final.build import PAGE, text_of, without_mark, write_page
 from harness_experiments.final.errors import FinalError
 from harness_experiments.final.inputs import read_inputs
 from harness_experiments.final.live import Options, plan
+from harness_experiments.final.proofs import LAST_CHECK, not_seen
+from harness_experiments.final.sources import wrong_numbers
 from harness_experiments.kernel import ROOT
 
 DONE, DIFFERS, REFUSED, INTERRUPTED = 0, 1, 2, 130
@@ -40,7 +47,10 @@ def _parser() -> argparse.ArgumentParser:
     check = commands.add_parser("check", help="compare the page with the stored files")
     check.add_argument("--root", type=Path, default=ROOT, help="the checkout")
     check.add_argument("--out", type=Path, help="the page (default: docs/FINAL-REPORT.md)")
-    check.add_argument("--complete", action="store_true", help="fail while a result is missing")
+    check.add_argument("--complete", action="store_true", help="fail while anything is missing")
+    check.add_argument(
+        "--last-check", type=Path, help=f"the last full check (default: {LAST_CHECK})"
+    )
     live = commands.add_parser(
         "live", help="dry run of the comparison with real models; starts nothing"
     )
@@ -119,16 +129,28 @@ def _check(args: argparse.Namespace) -> int:
     root = args.root.resolve()
     out = (args.out or root / PAGE).resolve()
     inputs = read_inputs(root)
-    if args.complete:
-        missing = inputs.registry.missing(root)
-        if missing:
-            _tell(f"ERR_FINAL_INCOMPLETE: not run yet: {', '.join(missing)}")
-            return DIFFERS
-    text = build_text(root, datetime.now(UTC))
+    wrong: list[str] = []
+    text = text_of(inputs, datetime.now(UTC))
     if not out.is_file() or without_mark(out.read_text(encoding="utf-8")) != without_mark(text):
-        _tell(f"ERR_FINAL_DIFFERS: {out} is not the page of the stored files")
-        return DIFFERS
-    return DONE
+        wrong.append(f"ERR_FINAL_DIFFERS: {out} is not the page of the stored files")
+    wrong += [f"ERR_FINAL_NUMBER: {found}" for found in wrong_numbers(root)]
+    last = args.last_check or root / LAST_CHECK
+    unseen = not_seen(last, inputs.registry.scenarios)
+    if unseen is None:
+        note = f"no full check is stored at {last}, so nobody has seen the tests of the scenarios"
+        if args.complete:
+            wrong.append(f"ERR_FINAL_PROOF: {note}")
+        else:
+            _tell(note)
+    else:
+        wrong += [
+            f"ERR_FINAL_PROOF: not passed in the last full check: {found}" for found in unseen
+        ]
+    if args.complete and (missing := inputs.registry.missing(root)):
+        wrong.append(f"ERR_FINAL_INCOMPLETE: not run yet: {', '.join(missing)}")
+    for line in wrong:
+        _tell(line)
+    return DIFFERS if wrong else DONE
 
 
 class _Stop:

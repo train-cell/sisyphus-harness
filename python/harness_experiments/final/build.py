@@ -12,20 +12,23 @@ from pathlib import Path
 from harness_eval.arena.journal import write_atomically
 
 from harness_experiments.final.accounting import check_record_counts, check_result_counts
-from harness_experiments.final.inputs import read_inputs
+from harness_experiments.final.inputs import Inputs, read_inputs
 from harness_experiments.final.page import MARK, render
 
 PAGE = Path("docs/FINAL-REPORT.md")
 
 
-def build_text(root: Path, now: datetime) -> str:
-    """The page for the stored files under `root`, made at `now`."""
-    inputs = read_inputs(root)
+def text_of(inputs: Inputs, now: datetime) -> str:
+    """The page of inputs that were read, after every attempt of them was counted."""
     for result in inputs.results.values():
         check_result_counts(result)
-    if inputs.record is not None:
-        check_record_counts(inputs.record)
+    check_record_counts(inputs.record)
     return render(inputs, now)
+
+
+def build_text(root: Path, now: datetime) -> str:
+    """The page for the stored files under `root`, made at `now`."""
+    return text_of(read_inputs(root), now)
 
 
 def write_page(root: Path, out: Path, now: datetime) -> Path:

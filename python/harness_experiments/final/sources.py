@@ -1,78 +1,180 @@
-"""Which numbers of a text come from no source (plan §0.2, §0.3, M8 build gate).
+"""Where each number of the README comes from (plan §0.2, §0.3, M8 build gate).
 
-A number outside code is sourced when it is one of the values of the stored data, written the way
-the page writes it. Identifiers such as M8.4, E1, §1.2 and dates are not numbers of the data, and
-the short list in `number-reasons.json` names the few other numbers with the reason for each.
+The other pages are made from the stored files, and `check` compares each with its data, so a wrong
+number there is always seen. The README is written by hand. Each of its numbers has to stand in one
+of the claims below: a claim says in which words the number stands, and in which place of which file
+the same number has to be found. It is not enough that a number is somewhere in the data: nearly
+every small number is.
 """
 
 from __future__ import annotations
 
-import json
 import re
-from collections.abc import Iterable
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass
 from pathlib import Path
-from typing import Any
 
-CODE_BLOCK = re.compile(r"```.*?```", re.DOTALL)
-CODE_SPAN = re.compile(r"`[^`\n]*`")
-COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
-# A date, a time or a version is an identifier of its own, not a number of the data.
-STAMP = re.compile(r"\d{4}-\d{2}-\d{2}(?:T\d{2}:\d{2}:\d{2}Z)?|\d+\.\d+\.\d+")
-NUMBER = re.compile(r"(?<![\w.§#/-])[+-]?\d+(?:[.,]\d+)*(?![\w/])")
-NUMBER_REASONS = Path("evals/experiments/final/number-reasons.json")
+from harness_eval.stats import Claim as Trial
 
-
-def numbers_outside_code(text: str) -> list[str]:
-    """Every number in the text that is not in a code block, a code span or a comment."""
-    cleaned = STAMP.sub(" ", COMMENT.sub(" ", CODE_BLOCK.sub(" ", CODE_SPAN.sub(" ", text))))
-    return [match.group(0).lstrip("+-").replace(",", "") for match in NUMBER.finditer(cleaned)]
+README = "README.md"
+PLAN = "docs/PLAN.md"
+TRACES = "docs/trace"
+SPEED = "docs/SPEED.md"
+# What is no text of the page: code, comments, tags and the targets of links.
+HIDDEN = re.compile(r"```.*?```|<!--.*?-->|<[^>\n]+>|`[^`\n]*`|(?<=\])\([^)\n]*\)", re.DOTALL)
+# A date, or a name such as M8.4, E1, §1.2 and Ring 2A, is no number.
+NAME = re.compile(r"\d{4}-\d{2}-\d{2}|\bRings? \d\w?(?: and \d)?|\b(?:level|version) \d\b")
+NUMBER = re.compile(r"(?<![\w.§#/-])\d+(?:[.,]\d+)*(?![\w/])")
 
 
-def values_of(data: Any) -> set[str]:
-    """Every number of the data, written in the ways the page writes numbers."""
-    found: set[str] = set()
-    for number in _numbers(data):
-        found.update(_forms(number))
+@dataclass(frozen=True)
+class Claim:
+    """Words of the README with their numbers in named groups. `find` holds the same groups in the
+    words of `file`, and may use a group of the README, for example the row that it names."""
+
+    words: str
+    file: str = ""
+    find: str = ""
+    reason: str = ""
+
+
+CLAIMS = (
+    Claim(
+        r"(?P<n>[\d,]+) passed \| .*row (?P<row>M[\d.]+)",
+        "docs/EVIDENCE-LEDGER.md",
+        r"\| {row} \|.*?(?P<n>\d+) tests passed",
+    ),
+    Claim(
+        r"at half a minute .*\n?.*about (?P<h>\d+) hours",
+        "docs/guides/PROMOTION.md",
+        r"\| 30 seconds \| (?P<h>\d+) hours",
+    ),
+    Claim(
+        r"up to (?P<n>\d+) fresh exercises", "docs/guides/CLI.md", r"up to (?P<n>\d+) new exercises"
+    ),
+    Claim(r"Rust (?P<v>[\d.]+) or newer", "Cargo.toml", r'rust-version = "(?P<v>[\d.]+)"'),
+    Claim(r"Node (?P<v>\d+),", "package.json", r'"node": ">=(?P<v>\d+)\.'),
+    Claim(r"pnpm (?P<v>\d+),", "package.json", r'"pnpm@(?P<v>\d+)\.'),
+    Claim(r"Python (?P<v>[\d.]+),", "pyproject.toml", r'requires-python = ">=(?P<v>[\d.]+),'),
+    Claim(
+        r"permission check in the kernel \| (?P<m>[\d.]+) ms.*?, (?P<s>[\d.]+) ms at p95; "
+        r"(?P<b>\d+) allowed",
+        SPEED,
+        r"\| Permission check in the kernel \| (?P<b>\d+) ms \| (?P<m>[\d.]+), (?P<s>[\d.]+) ms",
+    ),
+    Claim(
+        r"Terminal ready for input \| (?P<m>\d+) ms.*?, (?P<s>\d+) ms at p95; (?P<b>\d+) allowed",
+        SPEED,
+        r"\| Terminal ready for input, a new program \| (?P<b>\d+) ms \| (?P<m>\d+), (?P<s>\d+) ms",
+    ),
+    Claim(
+        r"adds to a turn \| (?P<m>\d+) ms.*?, (?P<s>\d+) ms at p95; \*\*(?P<b>\d+) allowed",
+        SPEED,
+        r"\| Overhead of a turn \| (?P<b>\d+) ms \| (?P<m>\d+), (?P<s>\d+) ms",
+    ),
+    Claim(
+        r"(?P<a>\d+) or (?P<b>\d+) pairs of runs each",
+        "docs/EXPERIMENTS.md",
+        r"(?s)\n- (?P<a>15) pairs .*\n- (?P<b>21) pairs ",
+    ),
+    Claim(
+        r"beside it; (?P<n>\d+)\s+places still miss",
+        "docs/guides/REAL-TESTS.md",
+        r"\| all \|.*\| (?P<n>\d+) \|\n",
+    ),
+    Claim(r"means that 95 of 100 are", reason="what the word p95 means"),
+    Claim(r"The road to 1\.0|Release 1\.0", reason="the name of the release"),
+)
+# Places that say how many parts of the plan are finished, of one milestone or of all.
+PARTS = re.compile(
+    r"^\| (?P<one>M\d) · .*\| (?P<done>\d+) of (?P<all>\d+) \|"
+    r"|(?P<d>\d+)(?: of the | of |_of_)(?P<a>\d+)(?: parts|-\w+\?style)",
+    re.MULTILINE,
+)
+PAIRS = re.compile(r"fewer than (?P<n>\d+) pairs|a promotion needs (?P<m>\d+)")
+
+
+def wrong_numbers(root: Path) -> list[str]:
+    """Each number of the README that has no place it comes from, or that says something else."""
+    text = (root / README).read_text(encoding="utf-8")
+    known: set[int] = set()
+    found: list[str] = []
+    for start, end, error in (*_claims(root, text), *_parts(root, text), *_pairs(text)):
+        known.update(range(start, end))
+        if error:
+            found.append(f"{_line(text, start)}: {error}")
+    for match in NUMBER.finditer(_visible(text)):
+        if match.start() not in known:
+            found.append(f"{_line(text, match.start())}: {match.group()} has no source")
     return found
 
 
-def _numbers(data: Any) -> Iterable[float]:
-    if isinstance(data, bool) or data is None:
-        return
-    if isinstance(data, (int, float)):
-        yield float(data)
-    elif isinstance(data, dict):
-        for item in data.values():
-            yield from _numbers(item)
-    elif isinstance(data, list):
-        for item in data:
-            yield from _numbers(item)
+def _visible(text: str) -> str:
+    """The text with everything else blanked out, each character where it was."""
+    for pattern in (HIDDEN, NAME):
+        text = pattern.sub(lambda match: re.sub(r"[^\n]", " ", match.group()), text)
+    return text
 
 
-def _forms(number: float) -> set[str]:
-    """The number as the page writes it: scaled to a share or to seconds, with up to four places."""
-    forms: set[str] = set()
-    for scale in (1.0, 100.0, 0.001):
-        for places in range(5):
-            # The sign is not part of the figure: a page writes -19.4 as a bound of 19.4 points.
-            value = abs(number * scale)
-            forms.add(f"{value:.{places}f}")
-            forms.add(f"{value:,.{places}f}".replace(",", ""))
-    return forms
+def _line(text: str, place: int) -> str:
+    return f"{README}:{text.count(chr(10), 0, place) + 1}"
 
 
-def unsourced(text: str, known: set[str], reasons: set[str]) -> list[str]:
-    """The numbers of the text that neither the data nor the reasons list give."""
-    return sorted(
-        {number for number in numbers_outside_code(text) if number not in known | reasons}
+Found = Iterator[tuple[int, int, str]]
+
+
+def _claims(root: Path, text: str) -> Found:
+    """The places that a claim covers, with what is wrong there."""
+    for claim in CLAIMS:
+        for match in re.finditer(claim.words, text):
+            if claim.reason:
+                yield match.start(), match.end(), ""
+                continue
+            groups = {name: value.replace(",", "") for name, value in match.groupdict().items()}
+            pattern = claim.find
+            for name, value in groups.items():
+                pattern = pattern.replace("{" + name + "}", re.escape(value))
+            path = root / claim.file
+            source = re.search(pattern, path.read_text("utf-8")) if path.is_file() else None
+            for name, value in groups.items():
+                if name not in re.compile(pattern).groupindex:
+                    continue
+                there = "nothing" if source is None else source[name]
+                error = "" if there == value else f"{value}, and {claim.file} says {there}"
+                yield *match.span(name), error
+
+
+def _parts(root: Path, text: str) -> Found:
+    """The README may know less than the traces, because it is written after a landing. It may not
+    say more, and its places have to agree with each other."""
+    planned = Counter(
+        re.findall(r"^\| \*\*(M\d)\.\d+", (root / PLAN).read_text("utf-8"), re.MULTILINE)
     )
+    done = Counter(
+        path.name[:2]
+        for path in (root / TRACES).glob("M*.md")
+        if re.search(r"^Status: done$", path.read_text("utf-8"), re.MULTILINE)
+    )
+    places = list(PARTS.finditer(text))
+    together = sum(int(match["done"]) for match in places if match["one"])
+    for match in places:
+        names = ("done", "all") if match["one"] else ("d", "a")
+        said, of = (int(match[name]) for name in names)
+        most = done[match["one"]] if match["one"] else min(together, done.total())
+        want = planned[match["one"]] if match["one"] else planned.total()
+        wrong = said > most or (not match["one"] and said != together)
+        yield *match.span(names[0]), f"{said} finished, and {most} are" if wrong else ""
+        yield *match.span(names[1]), f"{of} parts, and the plan has {want}" if of != want else ""
 
 
-def reasons_of(root: Path) -> set[str]:
-    """The short list of numbers that are not data, with their reasons."""
-    value: Any = json.loads((root / NUMBER_REASONS).read_text(encoding="utf-8"))
-    entries = value["numbers"]
-    for entry in entries:
-        if not isinstance(entry.get("reason"), str) or not entry["reason"]:
-            raise ValueError(f"number {entry.get('text')} has no reason")
-    return {str(entry["text"]).replace(",", "") for entry in entries}
+def _pairs(text: str) -> Found:
+    """How many pairs a promotion needs stands in the code of the judge."""
+    needed = Trial.PROMOTION.pairs
+    for match in PAIRS.finditer(text):
+        name = "n" if match["n"] else "m"
+        said = int(match[name])
+        yield (
+            *match.span(name),
+            "" if said == needed else f"{said}, and the judge asks for {needed}",
+        )

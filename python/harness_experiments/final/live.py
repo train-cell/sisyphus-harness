@@ -177,26 +177,48 @@ def _highest_rate(price: Price) -> float:
 
 
 def _command(options: Options) -> str:
-    words = [
-        ".venv/bin/python",
-        "-m",
-        ARENA,
-        "run",
-        "--suite",
-        str(options.suite),
-        "--arms-file",
-        str(options.arms),
-        "--repeat",
-        str(options.repetitions),
-        "--seed",
-        str(options.seed),
-        "--prices",
-        str(options.prices),
-        "--out",
-        str(options.out),
-    ]
+    words = arena_words(
+        suite=str(options.suite),
+        arms=str(options.arms),
+        repetitions=str(options.repetitions),
+        seed=str(options.seed),
+        prices=str(options.prices),
+        out=str(options.out),
+    )
     if options.limits is not None:
         words += ["--limits", str(options.limits)]
     for name in sorted(options.allow_live):
         words += ["--allow-live", name]
     return shlex.join(words)
+
+
+def arena_words(
+    *, suite: str, arms: str, repetitions: str, seed: str, prices: str, out: str
+) -> list[str]:
+    """The command of the Arena. The page shows it with places to fill in, and `live` with the
+    values of the owner, so the two cannot drift apart."""
+    return [
+        *(".venv/bin/python", "-m", ARENA, "run"),
+        *("--suite", suite),
+        *("--arms-file", arms),
+        *("--repeat", repetitions),
+        *("--seed", seed),
+        *("--prices", prices),
+        *("--out", out),
+    ]
+
+
+def live_words(
+    *, suite: str, arms: str, repetitions: str, prices: str, budget: str, out: str
+) -> list[str]:
+    """The dry run itself, with every option that it asks for."""
+    return [
+        *(".venv/bin/python", "-m", "harness_experiments.final", "live"),
+        *("--arms", arms),
+        *("--suite", suite),
+        *("--prices", prices),
+        *("--budget-usd", budget),
+        *("--repetitions", repetitions),
+        *("--out", out),
+        "--yes",
+    ]

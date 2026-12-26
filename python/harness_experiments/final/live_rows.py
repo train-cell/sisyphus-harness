@@ -9,21 +9,31 @@ from dataclasses import dataclass
 
 from harness_eval.report import markdown as md
 
-ARENA = (
-    ".venv/bin/python -m harness_eval.arena run --suite evals/dev "
-    "--arms-file <owner arms file> --repeat 3 --seed 1 --prices <dated price table> "
-    "--out <folder outside the checkout>"
+from harness_experiments.final.live import arena_words, live_words
+from harness_experiments.final.pilots import Pilot
+
+SUITE, REPETITIONS, SEED = "evals/dev", "3", "1"
+ARMS_FILE, PRICES = "<your arms file>", "<dated price table>"
+BUDGET, OUT = "<budget in dollars>", "<a new folder outside the checkout>"
+DRY_RUN = " ".join(
+    live_words(
+        suite=SUITE, arms=ARMS_FILE, repetitions=REPETITIONS, prices=PRICES, budget=BUDGET, out=OUT
+    )
 )
-DRY_RUN = (
-    ".venv/bin/python -m harness_experiments.final live --arms <owner arms file> "
-    "--suite evals/dev --prices <dated price table> --budget-usd <budget in dollars> "
-    "--repetitions 3 --yes"
+ARENA = " ".join(
+    arena_words(
+        suite=SUITE, arms=ARMS_FILE, repetitions=REPETITIONS, seed=SEED, prices=PRICES, out=OUT
+    )
 )
 PRICE_UNKNOWN = (
-    "unknown until a dated price table names the model; then `live` gives an upper limit: "
-    "token limit times the highest price, per attempt, if no attempt goes over its token limit"
+    "unknown until a dated price table names the model. Then `live` says the most it can be: the "
+    "token limit of each attempt at the highest price"
 )
 NO_COMMAND = "none in the repository yet"
+NO_ARM_YET = (
+    "This harness has no arm for the Arena yet: its adapters `ours` and `ours-all-off` cannot read "
+    "what `run --json` prints today (docs/guides/ARENA.md). That comes first"
+)
 
 
 @dataclass(frozen=True)
@@ -37,61 +47,73 @@ class LiveRow:
 LIVE_ROWS: tuple[LiveRow, ...] = (
     LiveRow(
         "This harness with a model of a provider (§11.1)",
-        f"`{DRY_RUN}`, then the command it prints: `{ARENA}`",
+        f"`{DRY_RUN}`, and then the command that it prints: `{ARENA}`",
         PRICE_UNKNOWN,
-        "choose the model and a route its provider permits, give a dated price table, set a "
-        "budget, and say yes to `live`",
+        f"{NO_ARM_YET}. Then choose the model and a route that its provider permits, write a "
+        "dated price table and set a budget",
     ),
     LiveRow(
         "This harness with a local model (§11.1)",
-        f"`{DRY_RUN}`, then `{ARENA}`",
-        "not billed, and its compute time is not counted in money (H8); not free",
-        "start a model server on this computer yourself; a live check may use a server that "
-        "already answers without a credential, one request at a time (§19.5)",
+        "the same two commands. The entry of the arm says `local`",
+        "no money. The time of the computer is not counted, and it is not free",
+        f"{NO_ARM_YET}. Then start a model server on this computer",
     ),
     LiveRow(
         "Reference arms: Codex, Claude Code, Pi, Hermes and Antigravity (§11.1)",
-        "`.venv/bin/python -m harness_experiments.final live --arms <owner arms file> "
-        "--allow-live <arm> ... --suite evals/dev --prices <dated price table> "
-        "--budget-usd <budget in dollars> --repetitions 3 --yes`",
+        "the same two commands, with `--allow-live <arm>` for each of these arms",
         PRICE_UNKNOWN,
-        "for each arm: its program, its terms and the day they were read in `permitted_route`, "
-        "and `--allow-live` for it",
+        "for each arm: install its program, read its terms, and write their address, the day and "
+        "what they allow into `permitted_route`",
     ),
     LiveRow(
         "E1 to E5 with a real model (M2.8 live gate)",
-        NO_COMMAND + ": the experiments play their models from recordings",
-        "unknown: no real-model variant exists",
-        "a real-model variant of the experiments, which a later chunk writes",
+        f"{NO_COMMAND}: the experiments play their models",
+        "unknown",
+        "nothing yet: the experiments need a way to ask a real model",
     ),
     LiveRow(
         "E6 with a real model (M4.8 live gate)",
-        NO_COMMAND + ": E6 is not run yet",
+        f"{NO_COMMAND} for a whole story. One change is tried with `.venv/bin/python -m "
+        "harness_evolve prove` (docs/guides/PROMOTION.md)",
+        "{trial}",
+        "switch on `evolve.propose`, and name the arm that asks the model",
+    ),
+    LiveRow(
+        "The scenarios of §11.5 with a real model",
+        f"{NO_COMMAND}: they play their models",
         "unknown",
-        "wait for M4.8",
+        "nothing yet",
     ),
     LiveRow(
-        "Suites A, B and G with a real model (M4.8, M5.5, M5.6)",
-        NO_COMMAND + ": the suites are not run yet",
-        "unknown",
-        "wait for their chunks",
+        "Sealed confirmation of one chosen candidate (H11)",
+        "outside the checkout: the owner runs it once, on fresh cases",
+        "unknown until the arms and the prices are named",
+        "choose the one candidate, and keep the sealed cases outside the checkout",
     ),
     LiveRow(
-        "Sealed confirmation for one chosen candidate (H11 item 5)",
-        "outside the checkout; the owner runs it once, on fresh cases",
-        "unknown until the owner names the arms and the prices",
-        "choose the one candidate, keep the sealed cases outside the checkout, and run once",
-    ),
-    LiveRow(
-        "Clean second machine (§1.3 portable test, M8 live gate)",
+        "Clean second computer (§1.3, M8 live gate)",
         "the demo of the README on a clean profile, with the network blocked",
-        "no model: nothing is paid",
-        "give a second computer and a clean profile",
+        "no model, so nothing is paid",
+        "find a second computer with a clean profile",
     ),
 )
 
 
-def live_table() -> str:
+def live_table(e6: Pilot | None) -> str:
     columns = ("Live run", "State", "Exact command", "Cost to expect", "What the owner does first")
-    rows = [(row.comparison, "pending", row.command, row.cost, row.owner) for row in LIVE_ROWS]
+    rows = [
+        (row.comparison, "pending", row.command, row.cost.format(trial=_trial(e6)), row.owner)
+        for row in LIVE_ROWS
+    ]
     return md.table(columns, rows)
+
+
+def _trial(e6: Pilot | None) -> str:
+    """What the trials of E6 used, so that the owner sees the size before the price."""
+    if e6 is None:
+        return "unknown"
+    used = [int(part["bill"]["tokens"]) for part in e6.trials().values()]
+    return (
+        f"the trials of the played models used {md.amount(min(used))} to {md.amount(max(used))} "
+        "tokens each. In money unknown"
+    )
