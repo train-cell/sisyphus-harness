@@ -119,7 +119,7 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
         </div>
         <div className="rounded-md border border-control p-2">
           <svg
-            viewBox={`0 0 ${WIDTH} ${(layout.deepest + 1) * ROW}`}
+            viewBox={`0 0 ${WIDTH} ${layout.slots * ROW}`}
             className="block h-auto w-full"
             aria-hidden="true"
             focusable="false"
@@ -176,7 +176,7 @@ function Bar({ row, view }: { row: Row; view: { from: number; to: number } }) {
   return (
     <rect
       x={x}
-      y={row.depth * ROW + 3}
+      y={row.slot * ROW + 3}
       width={width}
       height={ROW - 6}
       rx={3}

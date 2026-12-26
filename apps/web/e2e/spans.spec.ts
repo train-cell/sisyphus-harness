@@ -41,7 +41,7 @@ test("a span that ends before it starts is drawn at its start, not backwards", (
 });
 
 test("no span has nothing to place, and no duration is shown as a value that was not measured", () => {
-  expect(layoutOf([])).toEqual({ rows: [], total: 0, gaps: 0, deepest: 0 });
+  expect(layoutOf([])).toEqual({ rows: [], total: 0, gaps: 0, deepest: 0, slots: 0 });
   expect(msOf(1_500_000)).toBe("1.5");
   expect(msOf(250_000_000)).toBe("250.0");
   expect(msOf(2_500_000_000)).toBe("2500");
@@ -58,4 +58,22 @@ test("a thousand spans are laid out in a few milliseconds", () => {
   // The number is what the page can afford; a slow machine gets a wide margin, and the number is reported as it is.
   console.log(`layout of 1000 spans took ${took.toFixed(2)} ms`);
   expect(took).toBeLessThan(500);
+});
+
+test("spans that overlap at the same depth are drawn in lanes of their own, and a child goes below every lane of its depth", () => {
+  // A and B are both at the top and overlap; C starts after A has ended, so it takes A's lane again. D is a child of A.
+  const layout = layoutOf([
+    span("A", null, 0, 10),
+    span("B", null, 2, 8),
+    span("C", null, 11, 12),
+    span("D", "A", 3, 4),
+  ]);
+  const lanes = Object.fromEntries(layout.rows.map((row) => [row.span.span_id, [row.lane, row.slot]]));
+  expect(lanes).toEqual({
+    A: [0, 0],
+    B: [1, 1],
+    C: [0, 0],
+    D: [0, 2],
+  });
+  expect(layout.slots).toBe(3);
 });

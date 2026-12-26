@@ -22,6 +22,10 @@ export interface Row {
   readonly to: number;
   /** True when the span names a parent that is not in the list: the parent was not kept. */
   readonly isGap: boolean;
+  /** Which lane of its depth the span is drawn in: a span that overlaps another at the same depth takes a lane of its own. */
+  readonly lane: number;
+  /** The row of the picture, counted over every lane of the depths above: the place of the span from the top. */
+  readonly slot: number;
 }
 
 export interface Layout {
@@ -30,11 +34,13 @@ export interface Layout {
   readonly total: number;
   readonly gaps: number;
   readonly deepest: number;
+  /** How many rows of the picture there are: every lane of every depth. */
+  readonly slots: number;
 }
 
 /** Spans in the order they start, each with its depth and the gaps among them. */
 export function layoutOf(spans: readonly Span[]): Layout {
-  if (spans.length === 0) return { rows: [], total: 0, gaps: 0, deepest: 0 };
+  if (spans.length === 0) return { rows: [], total: 0, gaps: 0, deepest: 0, slots: 0 };
   const origin = Math.min(...spans.map((span) => span.start_ns));
   const byId = new Map(spans.map((span) => [span.span_id, span] as const));
   const depthOf = new Map<string, number>();
@@ -60,11 +66,34 @@ export function layoutOf(spans: readonly Span[]): Layout {
       isGap: span.parent_span_id !== null && !byId.has(span.parent_span_id),
     }));
   const last = Math.max(...rows.map((row) => row.to));
+  const deepest = Math.max(...rows.map((row) => row.depth));
+  // The lanes of one depth: each one holds the spans that do not overlap in it, the first lane that is free when a span starts.
+  const ends = new Map<number, number[]>();
+  const lanes = rows.map((row) => {
+    const lanesAt = ends.get(row.depth) ?? [];
+    let lane = lanesAt.findIndex((end) => end <= row.from);
+    if (lane === -1) lane = lanesAt.push(row.to) - 1;
+    else lanesAt[lane] = row.to;
+    ends.set(row.depth, lanesAt);
+    return lane;
+  });
+  // Each depth starts below every lane of the depths above it.
+  const above = new Map<number, number>();
+  let slots = 0;
+  for (let at = 0; at <= deepest; at++) {
+    above.set(at, slots);
+    slots += ends.get(at)?.length ?? 0;
+  }
   return {
-    rows,
+    rows: rows.map((row, index) => ({
+      ...row,
+      lane: lanes[index] ?? 0,
+      slot: (above.get(row.depth) ?? 0) + (lanes[index] ?? 0),
+    })),
     total: last,
     gaps: rows.filter((row) => row.isGap).length,
-    deepest: Math.max(...rows.map((row) => row.depth)),
+    deepest,
+    slots,
   };
 }
 
