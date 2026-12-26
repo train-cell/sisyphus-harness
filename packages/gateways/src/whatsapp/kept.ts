@@ -52,6 +52,34 @@ export function writeKept(file: string, value: unknown): void {
   renameSync(temporary, file);
 }
 
+/**
+ * One such file that is read again for each look and each change. Two parts of the channel, or a second process that takes over, then never
+ * write back what they read long ago over what came since. A change is one write: a stop leaves it wholly done or not done.
+ */
+export class KeptFile<T> {
+  readonly #file: string;
+  readonly #shape: (value: unknown) => T | undefined;
+  readonly #empty: T;
+  /** The name of the last damaged file that was put beside. */
+  damaged: string | undefined;
+
+  constructor(file: string, shape: (value: unknown) => T | undefined, empty: T) {
+    this.#file = file;
+    this.#shape = shape;
+    this.#empty = empty;
+  }
+
+  read(): T {
+    const { value, damaged } = readKept(this.#file, this.#shape);
+    if (damaged !== undefined) this.damaged = damaged;
+    return value ?? this.#empty;
+  }
+
+  change(step: (now: T) => T): void {
+    writeKept(this.#file, step(this.read()));
+  }
+}
+
 /** Puts a damaged file beside under a name that no file has yet, so that none is ever written over, and gives that name. */
 function putBeside(file: string): string {
   const stamp = Date.now();

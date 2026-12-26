@@ -6,7 +6,16 @@
  */
 import { readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
-import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
+import { Worker as Thread } from "node:worker_threads";
+import {
+  BLUEPRINT_FORMAT,
+  CronService,
+  parseBlueprint,
+  Scheduler,
+  SimClock,
+  type Worker,
+  type Worktrees,
+} from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { ALERT_TARGET } from "../../gateways/src/whatsapp/alerts.ts";
@@ -131,6 +140,41 @@ async function jobs(): Promise<JobRow[]> {
 /** The file in which the reminders of the owner are kept. */
 const remindersFile = (): string => join(shop.at.home, "gateways", "whatsapp", "reminders.json");
 
+/**
+ * Reads the reminders file again and again in a thread of its own, and gives each state that it has seen: how many answers wait for a yes, how
+ * many jobs are kept, and how many messages have their answer. A kill leaves one of these states and no other, since the file is replaced as
+ * a whole.
+ */
+async function statesDuring(work: () => Promise<void>): Promise<string[]> {
+  const seen = new Thread(
+    `const { readFileSync } = require("node:fs");
+     const { parentPort, workerData } = require("node:worker_threads");
+     let isOver = false;
+     const seen = new Set();
+     parentPort.on("message", () => { isOver = true; });
+     const look = () => {
+       for (let n = 0; n < 2000; n += 1) {
+         try {
+           const { pending, saved, answered } = JSON.parse(readFileSync(workerData, "utf8"));
+           seen.add([pending.length, saved.length, answered.length].join(" "));
+         } catch {} // intentionally ignored: there is no file before the first request.
+       }
+       if (isOver) parentPort.postMessage([...seen]);
+       else setImmediate(look);
+     };
+     look();`,
+    { eval: true, workerData: remindersFile() },
+  );
+  try {
+    await work();
+    const states = new Promise<string[]>((done) => seen.once("message", done));
+    seen.postMessage("over");
+    return await states;
+  } finally {
+    await seen.terminate();
+  }
+}
+
 /** The names of the damaged files that were kept beside the reminders file. */
 const damagedFiles = (): string[] =>
   readdirSync(dirname(remindersFile())).filter((name) =>
@@ -220,6 +264,80 @@ describe("a reminder asked in the owner's chat", () => {
     });
     await say("ναι", CORE_ANSWER);
     expect(await jobs()).toHaveLength(1);
+  });
+
+  it("a yes is kept, taken and answered in one write, so a kill at any moment leaves it wholly done or not done", async () => {
+    await start();
+    const states = await statesDuring(async () => {
+      for (const at of [1, 2, 3, 4, 5]) {
+        await say(`θύμισέ μου αύριο στις 9 να πάρω το ${at}`, `να πάρω το ${at}`);
+        await say("ναι", "Κρατήθηκε");
+      }
+    });
+    // An offer waits for its yes together with its own answer; a yes takes it away, keeps the job and has its answer.
+    const allowed = [1, 2, 3, 4, 5].flatMap((n) => [`1 ${n - 1} ${2 * n - 1}`, `0 ${n} ${2 * n}`]);
+    expect(states.filter((state) => !allowed.includes(state))).toEqual([]);
+    expect(states).toContain("0 5 10");
+  });
+
+  it("the same words are a second reminder when the owner says yes to them again", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    await say("θύμισέ μου μεθαύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    const kept = await jobs();
+    expect(kept.map((job) => job.next_run_utc).sort()).toEqual([
+      "2026-12-26T07:00:00.000Z",
+      "2026-12-27T07:00:00.000Z",
+    ]);
+    // Both are in the list, and a stop names them so that one can be chosen.
+    await say("δείξε τις υπενθυμίσεις μου", "να πάρω τηλέφωνο (2) ·");
+    await say("σταμάτησε την υπενθύμιση πάρω", "να πάρω τηλέφωνο, να πάρω τηλέφωνο (2)");
+    await say("σταμάτησε την υπενθύμιση τηλέφωνο (2)", "Σταμάτησε: να πάρω τηλέφωνο (2)");
+    expect((await jobs()).filter((job) => job.enabled)).toHaveLength(1);
+    expect(notes).toEqual([]);
+  });
+
+  it("a name that another job has taken before the yes is said, and nothing is kept", async () => {
+    await start();
+    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
+    const cron = new CronService({ call: shop.at.system.call.bind(shop.at.system), clock });
+    const other = cron.propose({
+      name: "να πάρω τηλέφωνο",
+      text: "κάθε μέρα στις 7",
+      timezone: ZONE,
+      does: parseBlueprint({ format: BLUEPRINT_FORMAT, kind: "remind", text: "κάτι άλλο" }),
+    });
+    await cron.save(other);
+    await say("ναι", "Η υπενθύμιση δεν κρατήθηκε.");
+    expect(await jobs()).toHaveLength(1);
+    expect(notes).toEqual([]);
+  });
+
+  it("a long text with characters that nobody sees is kept whole, under a short name without them", async () => {
+    await start();
+    const long = `να πάρω\u200e ${"πολλά 👨‍👩‍👧 ".repeat(12)}πράγματα`;
+    await say(`θύμισέ μου αύριο στις 9 ${long}`, "Απάντησε ναι");
+    await say("ναι", "Κρατήθηκε");
+    const [job] = await jobs();
+    expect(job?.name).toMatch(/^να πάρω πολλά 👨‍👩‍👧 /u);
+    expect([...(job?.name ?? "")].length).toBeLessThanOrEqual(60);
+    expect(notes).toEqual([]);
+  });
+
+  it("a book with something else in its lists is damaged too: it is kept beside, and the channel works", async () => {
+    await start();
+    await stop();
+    writeFileSync(
+      remindersFile(),
+      JSON.stringify({ pending: [null], saved: [{ job_id: 7 }], answered: [] }),
+    );
+    await start();
+    await say("ναι", CORE_ANSWER);
+    expect(damagedFiles()).toHaveLength(1);
+    await expect.poll(() => mentions("reminders.json.damaged-"), { timeout: 8_000 }).toBe(2);
+    expect(notes).toEqual([]);
   });
 
   it("a reminder that comes twice is offered in the same words, and one yes keeps one job", async () => {
@@ -326,6 +444,16 @@ describe("a reminder asked in the owner's chat", () => {
     expect(await jobs()).toEqual([]);
   });
 
+  it("a reminder for a day after the end of the subscription says that it will not come without a new one", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("remind me on 10 July at 9 to call mum", "I understood");
+    await say("yes", "Reminders reach this chat only while it is subscribed");
+    await say("remind me tomorrow at 9 to call dad", "I understood");
+    await say("yes", "Kept. First:");
+    expect(mentions("Reminders reach this chat only while it is subscribed")).toBe(1);
+  });
+
   it("keeps the summer time of the zone of the owner", async () => {
     await start();
     await say("θύμισέ μου 10 Ιουλίου στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
@@ -404,6 +532,23 @@ describe("the daily briefing asked in the owner's chat", () => {
     await say("/briefing off", "The briefing is off.");
     const [job] = (await jobs()).filter((item) => item.name === "briefing");
     expect(job).toMatchObject({ enabled: false });
+  });
+
+  it("another time takes the place of the first one, and a briefing that was switched off comes back", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await say("/briefing 08:00", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 08:00.");
+    await say("/briefing 09:30", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 09:30.");
+    const running = async () => (await jobs()).filter((job) => job.enabled);
+    expect((await running()).map((job) => job.next_run_utc)).toEqual(["2026-12-25T07:30:00.000Z"]);
+    await say("/briefing off", "The briefing is off.");
+    expect(await running()).toEqual([]);
+    await say("/briefing 08:00", "Say yes here to keep it.");
+    await say("yes", "Kept: a briefing every day at 08:00.");
+    expect((await running()).map((job) => job.next_run_utc)).toEqual(["2026-12-26T06:00:00.000Z"]);
+    expect(notes).toEqual([]);
   });
 
   it("a request without a readable time is asked again, and nothing is kept", async () => {
