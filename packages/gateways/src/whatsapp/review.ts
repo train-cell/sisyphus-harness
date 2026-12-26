@@ -167,6 +167,8 @@ export async function answerChange(
   language: Language,
 ): Promise<string> {
   if (entry.change === undefined) throw new Error("ERR_CARD_BOOK: the card is not a change");
+  // The chat comes before everything else: `diff` too would show another chat the lines of the change.
+  if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   if (port === undefined) return say("review_off", language);
   const { candidate_id, candidate_sha256, baseline_sha256 } = entry.change;
   const present = await port.present(candidate_id);
@@ -190,7 +192,6 @@ export async function answerChange(
       });
     return [say("change_diff_head", language, { id: command.id }), ...view.lines].join("\n");
   }
-  if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   if (message.reply_to !== undefined) return say("refused_quote", language);
   if (isBeforeCard(message, entry)) return say("refused_before_card", language);
   if (present.status !== "awaiting_approval")

@@ -242,6 +242,8 @@ export async function answerCard(
   const number = cardNumber(command.id);
   const entry = number === undefined ? undefined : book.byNumber(Number(number));
   if (entry === undefined) return say("refused_unknown", language);
+  // The chat comes before everything else: `diff` too would tell another chat what the question is about.
+  if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   const question = (await openQuestions(kernel)).find(
     (open) => open.approval.approval_id === entry.approval_id,
   );
@@ -253,7 +255,6 @@ export async function answerCard(
       expires: localTimeOf(timeOf(question.approval.expires_at_utc), zone),
     });
   }
-  if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   if (message.reply_to !== undefined && (command.kind === "approve" || command.kind === "reject"))
     return say("refused_quote", language);
   if (isBeforeCard(message, entry)) return say("refused_before_card", language);

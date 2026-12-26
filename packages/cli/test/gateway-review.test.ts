@@ -8,6 +8,7 @@
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, onTestFinished, vi } from "vitest";
 import { codeOf } from "../../gateways/src/whatsapp/review.ts";
+import { say } from "../../gateways/src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
@@ -149,6 +150,18 @@ describe("a change that waits for the owner, from the gateway process (function 
     const { id } = await cardOf(channel);
     const lines = await ownerAsks(channel, `diff ${id}`, `The lines of [${id}]`);
     expect(lines).toContain("compaction.json");
+  });
+
+  it("the lines of the change are not shown in the chat of somebody else, also not to the owner's own account there", async () => {
+    const { channel } = await waitingChange(SMALL, SETTING, settingOf(0.6, 900));
+    const { id } = await cardOf(channel);
+    const other = "15555550101@s.whatsapp.net";
+    channel.push({ ...ownerSays(`diff ${id}`), chat_id: other });
+    const there = () =>
+      channel.arrived().filter(({ chat_id }) => chat_id.startsWith("15555550101"));
+    await expect.poll(() => there().length, { timeout: 60_000 }).toBe(1);
+    expect(there()[0]?.text).toContain(say("refused_foreign", "en"));
+    expect(there()[0]?.text).not.toContain("compaction.json");
   });
 
   it("a change too big for a message says so, and names the computer", async () => {
