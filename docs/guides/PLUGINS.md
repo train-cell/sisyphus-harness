@@ -54,7 +54,7 @@ Greek and English are both fine, also in names of files and in answers.
 
 The kind says what a plugin is for. The ring says how much trust its content needs (plan, Appendix H3).
 
-| Kind | Rings |
+| Kind ([source](../../policy/promotion.json)) | Rings |
 | --- | --- |
 | `skill_hook` | 2A (text), 2B (script) |
 | `tokenizer` | 2A (data), 2B (script), 1 (host code) |
@@ -118,7 +118,7 @@ export async function run(input) {
 ```
 
 It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
-answer, whatever it had printed before. The input and the list of the files can have about 60 KiB together, and an answer 64 KiB.
+answer, whatever it had printed before. The input and the list of the files can have a set size together, and an answer a set size too.
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the
@@ -145,8 +145,8 @@ no command calls it (see "What does not work yet").
 
 ## The tools of a tool pack
 
-A `toolpack` has a `tools.json`: a list of one to 32 tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64),
-`description` (a text, at most 8000 signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
+A `toolpack` has a `tools.json`: a list of tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most a set length),
+`description` (a text, at most a set number of signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
 `reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
 not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.
@@ -199,7 +199,7 @@ node packages/organ-sdk/src/cli.ts check <folder> [--out <file>]
 ```
 
 It starts a kernel of its own in a temporary folder and stops it again. Your home, your rules and your keychain are not touched, and your
-folder is only read. `HARNESS_KERNEL_BIN` names another kernel. The report is JSON. The exit code is 0 when everything has passed, 1 when
+folder is only read. `HARNESS_KERNEL_BIN` names another kernel. The report is JSON. The exit code (see [`exit.ts`](../../packages/cli/src/exit.ts)) is 0 when everything has passed, 1 when
 something has not, and 2 when the check could not run.
 
 | Check | What has to be true |
@@ -241,7 +241,7 @@ a short text as SPDX writes it (`MIT`, `Apache-2.0 OR MIT`), and the store keeps
 `flags.` or `context.`, and the name of a skill that comes with the harness, is refused too: those are the harness's own parts, and a run
 takes their words as its own. The owner sees the ID, the owner, the purpose, the kind, the ring, the version, the licence, the whole pin,
 the prompt cost, and each right with the places it touches. A sign that gives a terminal an order, or that ends a line, is written out, so
-no purpose can paint over the rights below it. One question follows (`[y/N]`). A no, and nobody at the terminal, end the command with 3, and
+no purpose can paint over the rights below it. One question follows (`[y/N]`). A no, and nobody at the terminal, end the command with 3 ([`exit.ts`](../../packages/cli/src/exit.ts)), and
 nothing is stored.
 
 A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit has checked that
@@ -268,7 +268,7 @@ stored). If the kit does not pass the folder, nothing of it is kept, and the che
 store as a candidate, and the rights that it is tried with are said. `--rights a,b` allows fewer, as in `plugin add`. Nobody proposes it, so it
 passes no gate and no run is given it as a version in use. The conversation that follows is of origin `test`: its run is given the tools of this
 folder, and nothing that it does counts as use in the record of any part. A try records no switch marks either: `usedIn` is not told for it.
-No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 and says how to
+No model is asked when the conversation would have nothing of the plugin. While `tools.grown` is off, the command ends with 6 ([`exit.ts`](../../packages/cli/src/exit.ts)) and says how to
 switch it on. A plugin without tools is only checked, and nothing of it is stored.
 
 `plugin off ID` and `plugin on ID` put the plugin away and bring it back, with the owner's connection (`store.disable_organ` and

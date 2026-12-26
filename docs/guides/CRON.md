@@ -27,7 +27,7 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
-A name is one line of 1 to 64 characters, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+A name is one line of a limited length, without control characters or invisible ones, and no two jobs share one. Two ways to write the
 same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
 There are two kinds of work:
@@ -58,7 +58,7 @@ that starts the jobs by itself (M6.5) will apply them, as a limit that can only 
 
 No model reads these words, so the same words always give the same schedule. What cannot be kept exactly is refused with a way on: "every
 45 minutes", "every other day", "the first Monday of the month", "except Sunday", "until Friday". What was guessed is a note, for example
-"You named no time, so I took 09:00".
+"You named no time, so I took 09:00" (the text is in [`explain.ts`](../../packages/cron/src/propose/explain.ts)).
 
 The other form has five fields: minute, hour, day of the month, month, weekday. Names (`MON`, `JAN`), ranges, lists and steps are read and
 stored as numbers. When both the day of the month and the weekday are limited, one of the two is enough, as cron has always done it. A
@@ -76,7 +76,7 @@ write and not the message.
 ## When clocks change
 
 - **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
-  04:00 in Athens). A time that comes twice in autumn runs the first time only.
+  a time in a city with a change of clock). A time that comes twice in autumn runs the first time only.
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
 - A clock that is set forward has missed moments, as after sleep.
@@ -143,7 +143,7 @@ The history says why: the time limit, the budget, checks that did not pass, a wo
 After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
 pause was not missed. A run that a person cancels does not count as a failure.
 
-Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
+Tokens are written as unknown (`null`), never as zero, when nobody can say how many were used.
 
 ## When a job cannot be read
 

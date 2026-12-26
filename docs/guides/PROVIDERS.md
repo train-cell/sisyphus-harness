@@ -27,7 +27,7 @@ sisyphus run --mode ask "What is in this folder?"
 | `stop` | whether an answer can be stopped, and the next one still comes | `Ctrl+C` would leave a server that is busy |
 | `stranger` | whether it refuses a name that no model has | nobody would notice a wrong name |
 
-It ends with 1 when one of them is ✗, and also when the model has called no tool, because no work goes without one. A server may be as slow
+It ends with 1 ([`exit.ts`](../../packages/cli/src/exit.ts)) when one of them is ✗, and also when the model has called no tool, because no work goes without one. A server may be as slow
 as in a run: up to ten minutes until its first word, and up to two between two pieces. It says nothing about how good the model is:
 `sisyphus bench model PROVIDER/MODEL` measures that.
 

@@ -119,7 +119,7 @@ The phone types them at the HTTPS address. The page at `127.0.0.1` does not take
 The server takes every stored secret out of what it sends, and `***` stands in its place: in answers, streams, files and messages of
 errors. It asks the kernel each time. When the kernel does not answer, no text is shown.
 
-A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409), and the file stays as it is: change it at
+A text with something hidden is not saved over the real one. The page gets `ERR_HAS_SECRET` (409, see [`clean.ts`](../../packages/bff/src/clean.ts)), and the file stays as it is: change it at
 your computer, or write that part anew. A secret is found also with escapes, in hexadecimal and in
 base64. One that a program has turned around or encrypted is not, and seven letters of a secret or fewer stay as they are. In the changes of a
 run each line is looked at alone, so a secret in base64 or hexadecimal that goes on over several lines is hidden there only in its first line.
@@ -153,7 +153,7 @@ A preview shows what a model, a tool or a file has written, so it may want anyth
 4. `Connection-Allowlist: ()` forbids every connection, also the calls between two browsers that no policy knows. A browser that does not know this
    header yet has no such calls in the document instead.
 
-The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above 200,000 signs and a file that cannot be
+The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above the limit and a file that cannot be
 drawn stand there as text. The tests send many hostile pages through it (`e2e/support/hostile.ts`), and a server beside them listens for
 anything that gets out. Every page is tried twice: without the walls it must get out, or it would prove nothing.
 

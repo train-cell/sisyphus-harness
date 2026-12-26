@@ -83,7 +83,7 @@ Both are off in a fresh profile, only the owner can turn them, and the kernel is
 
 They have the form `{"error": {"message", "type", "param", "code"}}`, and `param` says where in the request the mistake is, for example `messages[1].role`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/openai/server.ts)) | `code` |
 |---|---|
 | 400 | `invalid_json`, `invalid_value`, `unknown_parameter`, `invalid_header`, `invalid_request`, `query_not_allowed` |
 | 401 | `invalid_api_key` |
@@ -113,7 +113,7 @@ A sender posts JSON to `http://127.0.0.1:7422/hooks/calendar` and signs it as [S
 - While a sender changes its secret, `gateway hook` takes both with a space in between.
 - A message counts once, by its ID, also after a new start. The same message again gets `200` with `duplicate: true`; the same ID with another body gets `409`.
 
-| Status | `code` |
+| Status ([source](../../packages/gateways/src/webhooks/receiver.ts)) | `code` |
 |---|---|
 | 400 | `ERR_WEBHOOK_HEADERS`, `ERR_WEBHOOK_ID`, `ERR_HEADER_TWICE`, `ERR_BODY` |
 | 401 | `ERR_WEBHOOK_SIGNATURE`, `ERR_WEBHOOK_TIME` (more than 5 minutes away) |

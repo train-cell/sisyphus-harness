@@ -42,7 +42,7 @@ Exit codes:
 | 2 | the run was refused; no arm was started. The reason is on standard error |
 | 130 | stopped by Ctrl-C, SIGTERM or SIGHUP; the arm was stopped too |
 
-After 1 and 130 the same command goes on where the run stopped, unless the run is marked invalid
+After exit 1 and exit 130 ([`exit.ts`](../../packages/cli/src/exit.ts)) the same command goes on where the run stopped, unless the run is marked invalid
 because its judge, its suite or its evidence was changed. Then only a new folder helps.
 
 ### Before the first attempt
@@ -153,7 +153,7 @@ When the machine gives up after the arm has started, the attempt is kept as `cra
 `interrupted` with `ERR_ATTEMPT_LOST`, and its cell runs again under a new number. What the arm did
 itself in that attempt counts first: an arm that left no process for anybody (`ERR_PROCESS_LIMIT`)
 or filled the disk (`ERR_DISK_LOW`) does not run again. Then `ps` cannot start either, so the runner
-asks the system itself who belongs to the arm, makes all of them stand still, and stops them. It filled the disk when more than 256 MiB
+asks the system itself who belongs to the arm, makes all of them stand still, and stops them. It filled the disk when more than a set size
 lie in its own folders or become free with its end (files that it removed while they were open). A
 disk that is full for another reason is not its doing. The same rule tells whether judged code
 filled the disk of the grader (`ERR_JUDGED_DISK`).
@@ -210,7 +210,7 @@ The tokens of an attempt are fresh input, cached input and output together. When
 are above `token_limit`, the attempt is marked `over_budget` and is no success. The limit is
 checked after the run: the runner does not see the tokens while a program works.
 
-A record holds counts from 0 to 9007199254740991 and costs from 0 to 100000 dollars. Any other
+A record holds counts from zero to the largest safe whole number and costs from zero to a set number of dollars. Any other
 number that an arm reports, and any sum that comes out larger, is unknown, and an incident names the
 field (`ERR_NUMBER_REFUSED`). For the totals of a run it is a warning. An unknown cost does not hide
 tokens: an attempt with ten billion of them is still over its limit.
@@ -235,7 +235,7 @@ Metrics: `wall_ms`, `queue_ms` (from the start of the attempt to the start of th
 `peak_memory_bytes` are measured by the runner. The memory is looked at four times a second, over
 the program and all its children, so a short peak can be missed. `turns`, `tool_errors`,
 `first_token_ms`, `human_corrections` and `false_blocks` are known only when the output of the arm
-says them. Each metric shows how many attempts had a value; a median needs 5, a 95th percentile 20.
+says them. Each metric shows how many attempts had a value; a median needs a minimum number of attempts, and a 95th percentile a larger one.
 
 ## Resume
 

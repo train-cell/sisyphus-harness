@@ -6,7 +6,7 @@ the project are in [CONTRIBUTING.md](../../CONTRIBUTING.md). The review of the c
 
 ## Prerequisites
 
-Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. The tested system is macOS on Apple silicon.
+Rust 1.95 or newer, Node 26, pnpm 12, Python 3.12, uv and git. The versions are those of [`Cargo.toml`](../../Cargo.toml), [`package.json`](../../package.json) and [`pyproject.toml`](../../pyproject.toml). The tested system is macOS on Apple silicon.
 
 ## Set up the checkout
 

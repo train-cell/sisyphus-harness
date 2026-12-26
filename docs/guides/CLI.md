@@ -179,7 +179,7 @@ read, the condition is not met and the task does not succeed, but nobody is sent
 **Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
 
 | `--budget` | Tokens | Turns | Minutes | USD |
-|---|---|---|---|---|
+|--- ([source](../../packages/cli/src/work/budget.ts)) |---|---|---|---|
 | small | 200,000 | 20 | 10 | 0.25 |
 | balanced | 1,000,000 | 60 | 45 | 1.00 |
 | large | 5,000,000 | 200 | 240 | 5.00 |
@@ -195,7 +195,7 @@ says what kind of task it is when the program would see it otherwise, and `--loc
 
 **Questions.** At a terminal the run asks you and waits. Without one it never says yes by itself: the action is not done, and the exit
 code is 3 when the task needed it. With `--wait-minutes N` it waits so long for an answer from another terminal. A detached run waits
-60 minutes when you name no number:
+60 minutes when you name no number ([source](../../packages/cli/src/work/go-on.ts)):
 
 <!-- check: help -->
 ```bash
@@ -354,7 +354,7 @@ sisyphus external off claude
   program, and the page (`web`) can only say no. When it was switched off or replaced while the question waited, it does not start.
 - **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
   places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
-  20 minutes (`--minutes`), and at most half of what the task has left.
+  a time that you set (`--minutes`), and at most half of what the task has left.
 - **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
   one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.
 - **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
@@ -428,7 +428,7 @@ sisyphus watch last --jsonl --after 0
 sisyphus history --json --limit 5
 ```
 
-| Code | Meaning |
+| Code | Meaning ([source](../../packages/cli/src/exit.ts)) |
 |---|---|
 | 0 | completed |
 | 1 | a check failed, or the run did not reach its goal |
@@ -440,11 +440,11 @@ sisyphus history --json --limit 5
 | 7 | a person must look at what happened before it goes on |
 | 130 | interrupted |
 
-A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`.
+A number never gets another meaning. 7 means that nobody knows whether an action has happened. Look with `review`, then `resume`. The meanings are in [`exit.ts`](../../packages/cli/src/exit.ts).
 
 ## Files
 
-Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Folders have the rights 0700 and files 0600.
+Everything that is yours lies in one folder: `~/.sisyphus`, or `$APP_HOME`. Folders have the rights 0700 and files 0600 ([source](../../packages/cli/src/private-file.ts)).
 
 | Place | What it holds |
 |---|---|
@@ -475,13 +475,13 @@ Bring these files back? [y/N] y
 ✓ brought back 1 file, took away 1 file. This rewind is run-…: `rewind run-…` brings those changes back.
 ```
 
-At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing.
+At a terminal it names the first 40 files. Without one, and without `--yes`, it names all of them and does nothing ([source](../../packages/cli/src/commands/rewind.ts)).
 
-What it does not cover: files that git ignores (and `node_modules` where there is no git), the content of a file of more than 16 MiB, and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
+What it does not cover: files that git ignores (and `node_modules` where there is no git), the content of a file of more than 16 MiB ([source](../../packages/cli/src/commands/rewind.ts)), and what a job in the background has changed. It names the last two. A change of only the letters of a name (`a.txt` to `A.txt`) stays where the disk takes both for one name, and it says so.
 
 The next task of the conversation goes on with the scope, the limits and the checks of the task before the rewind. After `fork RUN --files` it works in the copy.
 
-The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows"), and its files are not touched.
+The copies of the changed files are kept in the record of their run, and stay as long as that record does: no run is deleted, so a rewind can go back to any run of its session. A command whose changes nobody knows is named as one ("1 command whose changes nobody knows", the text of [`rewind.ts`](../../packages/cli/src/commands/rewind.ts)), and its files are not touched.
 
 ### Models
 
@@ -562,9 +562,9 @@ With one model there is no choice. With more of them, name in `config/models.jso
   computer does not answer, no work is sent away because of it, also with `false`.
 - A model that you name with `--model` does the task, and no other one does.
 - First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
-  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
+  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of its range
   of its finished ones. Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
-  fewer than 20 tasks say anything, the default model does it.
+  too few tasks say anything, the default model does it.
 - The choice is made before a task and not in the middle of it. A conversation keeps its model.
 - When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
   and you read who and why. When a model fails three times in the same way, a stronger one takes over with a short handoff. Both stay
@@ -613,7 +613,7 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 ```
 
 A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
-`config/models.json`, also when it is 0.
+`config/models.json`, also when it is zero.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
 how many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
@@ -637,7 +637,7 @@ sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
 ```
 
-It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+It gets up to a set number of new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
 model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
 computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
 
@@ -659,20 +659,10 @@ level 2. Each of these families has twelve exercises, and at least ten have to b
 model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
 the chosen one.
 
-Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
-good in every family:
-
-| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
-| --- | --- | --- | --- |
-| 50 % | 1.9 % | 0.0 % | 0.0 % |
-| 60 % | 8.3 % | 0.7 % | 0.1 % |
-| 70 % | 25.3 % | 6.4 % | 1.6 % |
-| 80 % | 55.8 % | 31.2 % | 17.4 % |
-| 90 % | 88.9 % | 79.1 % | 70.3 % |
-| 95 % | 98.0 % | 96.1 % | 94.2 % |
+Twelve exercises are few, so chance has a say. This guide does not give the chances as a table.
 
 So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other
-exercises, and they are added to the first ones: the level comes from all exercises of the 30 days before the newest measurement, also from those of a
+exercises, and they are added to the first ones: the level comes from all exercises of the days counted in [`policy/ability.json`](../../policy/ability.json) before the newest measurement, also from those of a
 measurement that broke off. So nobody gets a level by trying until it goes well once, and a good model that had bad luck needs more exercises and
 not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
 keeps its level after these days, until it is measured again.
@@ -769,7 +759,7 @@ before your yes: a password that is an ordinary word looks like one. A file that
 ## Flags
 
 Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
-`sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days. One that stays without a
+`sisyphus flags` says next to each one how often it changed something in your tasks of the recent days. One that stays without a
 number is a candidate for going away.
 
 <!-- check: run -->
@@ -896,7 +886,7 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
   them before the question. When another one has come while the question stood there, nothing is taken back and you are asked anew. The
   version before comes back byte for byte.
 - **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
-  and end with 7. `undo CHANGE --force-overwrite-drift` lets these edits go: it shows that before the question, keeps a copy of the files
+  and end with 7 ([source](../../packages/cli/src/exit.ts)). `undo CHANGE --force-overwrite-drift` lets these edits go: it shows that before the question, keeps a copy of the files
   and says where it is. When you edit them once more while the question stands there, nothing is written over.
 - **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
 - **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
@@ -927,7 +917,7 @@ part, for example `rule.for-…/RULE.md`.
 ## Plugins that nobody needs
 
 A plugin that nobody uses still takes room in the prompts, and one more thing to keep an eye on. `plugins` shows for each one what the work
-of the last 30 days says about it: how it stands, and why it stays or should go.
+of the recent days says about it: how it stands, and why it stays or should go.
 
 ```
 context.for-c93b4c53fa4d55f84e24fa13  setting for a model · in use · used in 5
@@ -980,7 +970,7 @@ Deploy nothing without a clear yes of the user. Say first what would change, and
 
 - `triggers` are phrases. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
 - ` ... ` in a trigger is a gap: `git push ... --force` is also found in `git push origin main --force`. The parts have to stand in one
-  line and in one command, not more than 200 letters from each other. There are no other patterns.
+  line and in one command, not far from each other. There are no other patterns.
 - `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
 - `tools` names the tools whose calls count. Without it all of them do.
 - What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.

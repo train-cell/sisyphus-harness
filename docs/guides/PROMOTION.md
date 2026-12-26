@@ -104,9 +104,9 @@ stays open (`DEFER_NOT_READABLE_NOW`) and nothing is decided. The same command r
 written down is a no (`REJECT_EVIDENCE_CHANGED`).
 
 - **A repair** has to put right the examples that its contract names. In Ring 1 one example that always failed and always works now is
-  enough. Everywhere else 12 are needed, and more have to get better than luck explains.
+  enough. Everywhere else 12 are needed, and more have to get better than luck explains. The number is set in [`policy/promotion.json`](../../policy/promotion.json) (`benefit.examples`).
 - **A saving** shows on the open tasks that it is larger than the difference between two runs of the old version. It is proven on the
-  private ones, because the change could not be chosen by them. About a fifth less can be proven with 80 families. Less than that stays
+  private ones, because the change could not be chosen by them. Fewer families prove less; the private families are set in [`policy/promotion.json`](../../policy/promotion.json) (`private.families`). Less than that stays
   undecided.
 - **Not worse** means that a loss of ten points or more is excluded, and that no protected task is lost. With 30 open families one solved
   attempt fewer than before on the whole is already too much to exclude such a loss. Then the change stays undecided.
@@ -124,11 +124,11 @@ written down is a no (`REJECT_EVIDENCE_CHANGED`).
 
 ## Protected tasks
 
-Six of the open tasks are protected: no change may lose one. But a version that solves 95 of 100 attempts fails now and then without any
+Some of the open tasks are protected: no change may lose one. But a version that solves most attempts, though not all, fails now and then without any
 reason. So one attempt less is a question and not an answer (D45).
 
 - **Lost at once**: the new version never solves the task and the old one always does, or the numbers are so far apart that chance gives them
-  in fewer than 5 of 100 cases.
+  with a chance below the level set in [`policy/promotion.json`](../../policy/promotion.json) (`protected.level`).
 - **A suspect**: the new version has solved it less often than the two runs of the old one together. Both do it nine times more. With two
   solved attempts fewer it is lost. Until this second look is there, the check stays open (`DEFER_PROTECTED_AGAIN`), and there is no third.
 
@@ -147,24 +147,14 @@ So a small loss on a protected task can get past this check. It still counts amo
 last word reads which tasks had a second look. Checks of safety and of contracts have no such rule: there one failure is a no.
 
 The sealed batch is tried once and never again. Its ten families say no when more than a tenth of the attempts are lost, when more tasks get worse
-than luck explains, or when one is lost at once. Two equal versions fail it in 2 of 100 cases when they solve 95% (it was 9 with five families),
-and in 6 of 100 when they solve 90%. A version that falls from 95% to 70% fails it in 93 of 100, and one that falls to 80% in 65.
+than luck explains, or when one is lost at once. Two equal versions rarely fail it, and a version that falls far below them fails it often. This guide gives no counts for it: no stored calculation is linked.
 
-So few tasks find a small loss only by luck. A fall of 10 to 12 points fails the sealed batch in 35 to 51 of 100:
-
-| A task is solved | Fails the sealed batch |
-|---|---|
-| from 100% to 90% | 35 of 100 |
-| from 100% to 88% | 49 of 100 |
-| from 95% to 85% | 41 of 100 |
-| from 95% to 83% | 51 of 100 |
-| from 90% to 78% | 51 of 100 |
+So few tasks find a small loss only by luck. A small fall fails the sealed batch often, and this guide gives no counts for it.
 
 The open and the private tasks before it are there for such a loss: they accept a change only when a loss of ten points is excluded. The sealed
 batch has another purpose. It is the only one that no earlier change has ever been tried on.
 
-These chances are exact for tasks that are all equally sure. When some are less sure than others, two equal versions lose one more often: in
-10 of 100 played trials at 95% on average, and in 16 at 90% (before: 44 and 60).
+Where all tasks are equally sure, the chances are the same for every version. When some are less sure than others, two equal versions lose one more often, and this guide gives no counts for it.
 
 ## Unseen tasks
 
@@ -200,7 +190,7 @@ at the private tasks is still there. It waits until the time of its trial is ove
   still being tested. There is only the call `promotion.reject` with the key of the owner.
 
 You cannot say yes in the place of the critic. So a change that is longer than its question may be (60,000 letters with everything around
-it), or that has a file which is no text, waits until its time is over. Then it has had its trial.
+it), or that has a file which is no text, waits until its time is over. Then it has had its trial. The limit is set in [`policy/promotion.json`](../../policy/promotion.json) (`critic.most_letters`).
 
 ## Who has the last word after an accept
 
@@ -259,7 +249,7 @@ to more than five points.
 python -m harness_evolve drift --app-home <folder> --arm FILE
 ```
 
-It has about 2,000 attempts, on the open suites and on tasks that were made for these two states alone. The gate loads them itself, as it does
+It has a fixed number of attempts, on the open suites and on tasks that were made for these two states alone. The gate loads them itself, as it does
 for a change. Not worse: this is the new good state. Worse: everything since the good state goes back together. Not clear, or a
 part that you have edited: nothing comes into use by itself until you say that the state is good (`evolve keep`) or bring the old one back
 (`restore --last-good`). `sisyphus evolve` tells you when it waits for that. The same two states are compared only once.
@@ -268,58 +258,33 @@ part that you have edited: nothing comes into use by itself until you say that t
 
 The attempts come one after the other, because two at once would slow each other down. To judge one takes about a second more.
 
-| One attempt takes | A whole trial of a saving takes |
-|---|---|
-| 1 second | a little more than an hour |
-| 30 seconds | 19 hours |
-| 300 seconds | 7.6 days |
+How long a trial takes depends on the time of one attempt and on the days the trial may run, as set below.
 
-A trial has 14 days. The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
-`config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days, and it holds for trials that begin afterwards. With 14 days an
-attempt may take nine minutes, and with 60 days 37 minutes. After that the change makes room for the next one.
+A trial has 14 days ([the default in the limits](../../crates/harness-guards/src/limits.rs)). The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
+`config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days, and it holds for trials that begin afterwards. A longer trial gives each attempt more time. After that the change makes room for the next one.
 
 ## How sure a decision is
 
-We have played whole trials with made-up versions, 400 for each number, and asked the real gate. How often a task is solved differs from task
-to task, and the head of a column is the average of the old version. A number says how many of 100 trials ended with an accept.
+The trials of this section were played with made-up versions and the real gate. No stored run is linked, so this guide gives no counts from them.
 
-| The change | 100% | 98% | 95% | 90% | 80% |
-|---|---|---|---|---|---|
-| saves 40% of the tokens | 99 | 54 | 43 | 31 | 18 |
-| saves 20% of the tokens | 52 | 32 | 21 | 18 | 7 |
-| cures the weakness | 89 | 53 | 33 | 31 | 19 |
-| changes nothing | 0 | 0 | 0 | 0 | 0 |
-| loses 12 of 100 tasks | 0 | not played | 0 | 0 | 0 |
 
-- **A wrong accept** did not happen in 6,400 trials of versions that change nothing, lose 12 points or cure nothing.
-- **A good change** that does not pass mostly stays undecided, because 30 open families cannot exclude a loss of ten points when luck takes a few
+- **A wrong accept** is what the gate is built to prevent, for versions that change nothing, lose points or cure nothing.
+- **A good change** that does not pass mostly stays undecided, because the open families cannot exclude a small loss when luck takes a few
   attempts. The less sure the harness is of its open tasks, the fewer good changes it can prove.
-- **One attempt in a hundred that runs in a circle** no longer takes the proof away: a saving of 40% passes in 61 of 100 trials (before: 2).
+- **One attempt in a hundred that runs in a circle** does not take the proof away on its own: the loops below say more.
 - **Loops that are rare and very dear** are the weak point. See below.
-- **A saving of 40% that takes 30% more time** was a no in each of 400 trials.
 
 ### Rare loops
 
-A version can save 40% of the tokens in most attempts and lose all of it again in a few that run away. It should pass in no more than 5 of
-100 trials. It passes more often than that when the old version solves every task:
+A version can save tokens in most attempts and lose all of it again in a few that run away. It should rarely pass. This guide gives no counts for it.
 
-| Of the attempts run away | and then use | Accepted, tasks solved in 100% | in 95% |
-|---|---|---|---|
-| 28 of 1,000 | 25 times as much | 8 of 100 | 3 of 100 |
-| 14 of 1,000 | 50 times | 12 | 4 |
-| 7 of 1,000 | 100 times | 16 | 5 |
-| 35 of 10,000 | 200 times | 24 | 11 |
-
-In the proof each such attempt counts as four times the usual, and only the sum of all attempts has what it really used. The 400 attempts of
-the new version at private tasks have few of these loops, or none.
+In the proof each such attempt counts for more than the usual, and only the sum of all attempts has what it really used.
 
 We have tried a stricter rule: when only the new version runs away, as many loops count as may stand behind the few that came up. It costs
-nothing when nothing runs away. But it does not close the gap. The last row still passes in 15 of 100, because nobody can count a loop
-that did not come up. And a change that really saves 29%, with a loop now and then, would pass in 31 trials instead of 35, or in 18 instead
-of 23 when the old version solves 95%. So the rule is not there.
+nothing when nothing runs away. But it does not close the gap. Nobody can count a loop that did not come up, so the gap stays. So the rule is not there.
 
-In a real trial the arena stops an attempt after four times what its task usually takes, or after 30 seconds when that is more, and does not
-count it as solved when it used more than four times the tokens. So a loop is a failed task there, and few get as dear as those in the
+In a real trial the arena stops an attempt after a multiple of what its task usually takes ([`policy/promotion.json`](../../policy/promotion.json), `regression.limit_factor`), or after a fixed time when that is more, and does not
+count it as solved when it used more tokens than that multiple allows. So a loop is a failed task there, and few get as dear as those in the
 table. In your own work no such limit cuts them off. The decision does not say how many attempts went above four times the usual. What
 each one used stands only in the journals of the trial (`attempts.jsonl`).
 
@@ -330,12 +295,12 @@ the gate: nothing passes. They belong to Ring 0, so no change of the harness can
 
 ## What it costs
 
-A trial that goes to its end has 2,178 attempts, and 2,286 when it is about a repair. Up to 108 of them are the second look. Two numbers belong to it, and they are not the same.
+A trial that goes to its end has a fixed number of attempts, more when it is about a repair. Some of them are the second look. Two numbers belong to it, and they are not the same.
 
 - **What it will probably cost**: every attempt as much as the largest task in which the weakness was seen. It decides which change comes
   first and whether a saving pays. So a change that only saves tokens is tried when its weakness comes very often, and a repair is tried in
   any case.
-- **What is set aside** before the first attempt: every attempt at least 30,000 tokens, an ordinary task, also when the weakness was seen in
+- **What is set aside** before the first attempt: every attempt at least the tokens of an ordinary task, also when the weakness was seen in
   small ones. The tasks of the open suites are larger than many tasks of a person, and an old version that runs into the limit would look
   bad for no reason. An attempt that uses more than its part does not count as solved. What was not used goes back.
 
@@ -344,5 +309,5 @@ can go over its part. When the others have used less, the trial goes on. When th
 left, the trial ends, and the change stays undecided with the numbers as its reason. The reason names the version that used too much. When
 it is the old one, or both, the trial needs more money. When it is only the new one, that says something about the change.
 
-A limit of the day has to hold what is set aside: about 65 million tokens. With a model that costs money, the dollars grow in the same
+A limit of the day has to hold what is set aside. With a model that costs money, the dollars grow in the same
 ratio. When it does not fit, the change waits and nothing is begun.

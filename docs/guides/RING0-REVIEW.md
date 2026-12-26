@@ -170,8 +170,7 @@ kernel itself needs another target folder: `.cache/target` holds the name of the
 
 ## 3. What to read, in which order
 
-2,195 files with 372,068 lines are too many to read by eye. The files named in the tables below hold 31,245 lines. Read those. At 400 lines an
-hour that is about 78 hours; put in your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
+The files are too many to read by eye. The files named in the tables below are the ones to read; go at your own pace. For the rest, read the names of the tests and choose samples. The numbers in the titles are
 lines of written code, with the tests that stand in the same file, and lines of tests. To count one part again:
 
 <!-- check: reason it counts the lines of the sealed files; it needs the seal list of the checkout -->
@@ -377,7 +376,7 @@ shasum -a 256 policy/RING0.sha256       # write this down where no program of th
 
 The script stops when there is no terminal, when a mark of an agent is set, when this page is missing, or when `git status` is not empty. It does
 not ask whether you have read anything, and it runs no check. It says how many files it will seal: compare that with `--list`. Only the word `SEAL`
-goes on. Exit codes: 0 done, 1 differences, 2 could not run, 3 not confirmed, 4 no person.
+goes on. Exit codes: done, differences, could not run, not confirmed, no person (the tool's own meanings).
 
 **Compare.** `scripts/seal_ring0.sh --verify` says "Ring 0 matches its seal", or one line for each difference. `shasum -a 256 -c policy/RING0.sha256`
 asks a tool of the system instead; it does not see new files. Try it once. Add an empty line to `policy/promotion.json`: `--verify` has to print

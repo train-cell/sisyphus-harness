@@ -4,11 +4,11 @@ This file is written from `packages/bff/src/table.ts` by `packages/bff/src/table
 it differs from the table. The routes live under `/api/v1` on `127.0.0.1:7420`, and every answer is one envelope: `{ v, ok: true,
 data, revision }` or `{ v, ok: false, error: { code, message, retry } }`. `retry` is `never`, `safe` or `after_reconcile`.
 
-A change names a `command_id` (8 to 64 letters, digits, `_` or `-`). The same ID with the same content gets the same answer; the same ID
+A change names a `command_id` (a short ID of letters, digits, `_` or `-`). The same ID with the same content gets the same answer; the same ID
 with other content is refused. Where a change names an `expected_revision`, the kernel refuses one that is out of date.
 
 `Who may call`: `a session started at this computer` is a sign-in from the terminal. A paired device never gets it. `Mobile` says
-whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` with the reason
+whether the home-network listener serves the route too. A route marked `unavailable` answers 501 `ERR_UNAVAILABLE` ([source](../../packages/bff/src/table.ts)) with the reason
 in its message, and it never answers with an empty success. `Query` names the words behind the question mark, each at most once: any
 other one is refused, so a slip of the pen never changes an answer.
 
