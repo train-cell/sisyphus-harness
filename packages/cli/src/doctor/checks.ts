@@ -4,15 +4,18 @@
  */
 import { execFile } from "node:child_process";
 import { statfs } from "node:fs/promises";
+import { homedir } from "node:os";
 import { promisify } from "node:util";
-import { BRAND, PROTOCOL_VERSION } from "@harness/protocol";
+import { BRAND, commandLine, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
-import { messageOf } from "../cause.ts";
+import { codeOf, messageOf } from "../cause.ts";
 import { type KernelDoor, kernelBinary } from "../kernel.ts";
 import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
+import { folderShown } from "../output.ts";
+import { count } from "../show/look.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
 
@@ -30,6 +33,8 @@ export interface Finding {
   readonly next?: string;
   /** The key of `next`, which is the key of `says` with `.next` at its end. */
   readonly next_key?: string;
+  /** What to do is one command. It is shown in one line, or whoever copies it copies the break with it. */
+  readonly isCommand?: true;
 }
 
 export interface Around {
@@ -38,6 +43,11 @@ export interface Around {
   readonly signal: AbortSignal;
   /** Whether model servers of this computer may be asked for their list. */
   readonly asksServers: boolean;
+  /**
+   * Whether the answer goes into a report of a problem. Then it names nothing that the person has named: no folder of this computer, no
+   * model, no provider and no key. The person at the terminal reads them, because they are what the next step is about.
+   */
+  readonly isReport: boolean;
 }
 
 type Answer = Omit<Finding, "id" | "name">;
@@ -77,6 +87,10 @@ const late = (key: string): Answer =>
     "look again when this computer has less to do",
   );
 
+/** A place of this computer: for the person as it is, for a report without the name of the home folder. */
+const placeIn = ({ env, isReport }: Around, path: string): string =>
+  isReport ? folderShown(path, env.HOME ?? homedir(), "whole") : path;
+
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
@@ -109,7 +123,8 @@ const CHECKS: readonly Check[] = [
   {
     id: "kernel",
     name: "Kernel",
-    look: async ({ env, kernel, signal }) => {
+    look: async (around) => {
+      const { env, kernel, signal } = around;
       const binary = kernelBinary(env);
       if (binary === null)
         return missing(
@@ -120,7 +135,11 @@ const CHECKS: readonly Check[] = [
       const said = await answerOf(binary, ["--version"], env, signal);
       if (said === LATE) return late("kernel.late");
       if (said === null)
-        return missing("kernel.not_start", `${binary} does not start`, "build or install it again");
+        return missing(
+          "kernel.not_start",
+          `${placeIn(around, binary)} does not start`,
+          "build or install it again",
+        );
       if (!kernel.hasHome) return ok("kernel.first_run", `${said}, starts with the first run`);
       const { server_version, protocol } = await (await kernel.system()).call("kernel.version", {});
       const { major, minor } = protocol;
@@ -172,19 +191,19 @@ const CHECKS: readonly Check[] = [
   {
     id: "home",
     name: "App folder",
-    look: async ({ kernel }) => {
-      const { appHome } = kernel;
+    look: async (around) => {
+      const { appHome } = around.kernel;
+      const shown = placeIn(around, appHome);
       const found = await lookAt(appHome);
-      if (found === null) return ok("home.first_run", `${appHome} begins with the first run`);
+      if (found === null) return ok("home.first_run", `${shown} begins with the first run`);
       if (!found.isDirectory())
-        return missing("home.not_folder", `${appHome} is no folder`, "move that file away");
-      if ((found.mode & 0o077) !== 0)
-        return missing(
-          "home.open_to_others",
-          `others may look into ${appHome}`,
-          `chmod 700 "${appHome}"`,
-        );
-      return ok("home.private", `${appHome}, only for you`);
+        return missing("home.not_folder", `${shown} is no folder`, "move that file away");
+      if ((found.mode & 0o077) === 0) return ok("home.private", `${shown}, only for you`);
+      const isOpen = (next: string) =>
+        missing("home.open_to_others", `others may look into ${shown}`, next);
+      return around.isReport
+        ? isOpen("take the rights of others from it: chmod 700")
+        : { ...isOpen(`chmod 700 ${commandLine([appHome])}`), isCommand: true };
     },
   },
   {
@@ -251,7 +270,7 @@ const CHECKS: readonly Check[] = [
   {
     id: "keys",
     name: "Keys",
-    look: async ({ kernel }) => {
+    look: async ({ kernel, isReport }) => {
       const { providers } = await readModels(kernel.appHome);
       const names = providers.flatMap(({ id, secret }) =>
         secret === null ? [] : [{ id, secret }],
@@ -267,7 +286,11 @@ const CHECKS: readonly Check[] = [
       }
       return absent.length === 0
         ? ok("keys.stored", `${names.length} stored in the kernel`)
-        : limited("keys.missing", `missing: ${absent.join(", ")}`, `${BRAND.command} key set NAME`);
+        : limited(
+            "keys.missing",
+            `missing: ${isReport ? count(absent.length, "key") : absent.join(", ")}`,
+            `${BRAND.command} key set NAME`,
+          );
     },
   },
 ];
@@ -296,16 +319,24 @@ export async function findingsOf(around: Around): Promise<Finding[]> {
       findings.push({ id, name, ...(await look(around)) });
     } catch (error) {
       around.signal.throwIfAborted();
-      findings.push({ id, name, ...missing(`${id}.failed`, messageOf(error), "see the message") });
+      // The words of an error can quote a file of the person. A report has its code.
+      const broke = (says: string, next: string) => missing(`${id}.failed`, says, next);
+      const said = around.isReport
+        ? broke(`it broke: ${codeOf(error)}`, `the terminal says why: ${BRAND.command} doctor`)
+        : broke(messageOf(error), "see the message");
+      findings.push({ id, name, ...said });
     }
   }
   return findings;
 }
 
-async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
+async function modelsAnswer({ kernel, asksServers, isReport, signal }: Around): Promise<Answer> {
   const settings = await readModels(kernel.appHome);
   if (settings.default !== null)
-    return ok("models.chosen", `${settings.default} is used, ${known(settings)}`);
+    return ok(
+      "models.chosen",
+      `${isReport ? "a model" : settings.default} is used, ${known(settings)}`,
+    );
   if (settings.providers.length > 0)
     return limited(
       "models.none_chosen",
@@ -332,11 +363,11 @@ async function modelsAnswer({ kernel, asksServers, signal }: Around): Promise<An
 }
 
 /** Which changes of the harness the chosen model may propose. It works on projects at every level, so nothing is missing here. */
-async function abilityAnswer({ kernel, asksServers, signal }: Around): Promise<Answer> {
+async function abilityAnswer({ kernel, asksServers, isReport, signal }: Around): Promise<Answer> {
   const settings = await readModels(kernel.appHome);
   const name = settings.default;
   if (name === null) return ok("ability.no_model", "no model is chosen, so none proposes any");
-  const measure = `${BRAND.command} bench model ${name}`;
+  const measure = `${BRAND.command} bench model ${isReport ? "PROVIDER/MODEL" : name}`;
   if (!asksServers)
     return ok("ability.not_looked", `not looked at. ${BRAND.command} models says it`);
   const chosen = settings.providers.flatMap((provider) => {

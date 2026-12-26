@@ -163,7 +163,7 @@ async function stillOpen({ kernel, look }: Invocation, projectId?: string): Prom
     };
     const owner = await kernel.owner();
     const { runs } = await owner.call("run.list", asked, { deadlineMs: LAST_LOOK_MS });
-    if (runs.length === 0) return "Every run has ended";
+    if (runs.length === 0) return "Every run of yours has ended";
     return `These runs have not ended:\n${runsText(runs, look)}`;
   } catch {
     // intentionally ignored: the page is closed all the same, and without the kernel nobody knows which runs there are

@@ -59,6 +59,8 @@ export interface CompactionInput {
   readonly usage: ContextUsage;
 }
 
+export type SummaryKind = "model" | "rules";
+
 export type CompactionResult =
   | {
       readonly outcome: "compacted";
@@ -67,6 +69,8 @@ export type CompactionResult =
       readonly diff: CompactionDiff;
       readonly beforeTokens: number;
       readonly afterTokens: number;
+      /** Who wrote the summary, when the one who started the compaction knows. */
+      readonly summary?: SummaryKind;
     }
   | {
       readonly outcome: "rejected";
@@ -76,6 +80,7 @@ export type CompactionResult =
       /** What is missing or different, by name. */
       readonly lost: readonly string[];
       readonly diff: CompactionDiff | null;
+      readonly summary?: SummaryKind;
     };
 
 /** Tries for the next free epoch when others compact the same session at the same moment. */

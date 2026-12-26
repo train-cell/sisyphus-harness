@@ -32,8 +32,11 @@ keyboard alone.
 | Side by side (`/work/split`) | One to four runs in panes |
 | Files (`/work/files`) | The files of the project, or of the folder in which a run works (`/work/files/ID`). Only reading |
 | Review (`/review`) | Everything that waits for your decision, the larger consequence first, then what ends first |
+| History (`/history`) | Every run, by project, branch, end, time and words |
+| The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
+| The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
 
-The rest of the pages come with M7.3 to M7.5.
+The rest of the pages come with M7.4 and M7.5.
 
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
@@ -48,6 +51,15 @@ opens the field and `Ctrl+Enter` keeps the comment. While you write, the lines s
 this window until you send them. Then they are one instruction with the file, the line, the line itself and your words. Signs that nobody sees are
 written out in it (`⟨U+200B⟩`), so a file cannot say anything in your name. A run at work gets it after the step that it does, an ended one goes on with a new run in the same
 session, and comments on the files of the project become the goal of a new task.
+
+**What you can do with an old run.** Look at it, and nothing runs. Replay its recording: the page shows again what the run said and did, from the
+record, and sends nothing. Fork from a turn: a new conversation gets the words up to there, or the words and the files of that turn in a copy of the
+project. The page says before the button what the fork will not have. Run again: a new run with the same goal, after a question that names the mode,
+the model, the first run's time and tokens, and what is not taken over.
+
+**What a run used.** The turns of a run come with its receipt: useful work, planning, retries, checks and learning apart from each other, the context
+that a server read again, the time to the first word, and which model was chosen and why. What nobody measured is called "not measured".
+`sisyphus costs --run ID` has the same numbers.
 
 **This computer** (at the foot of the side) shows how full the memory is, how busy the processors and the graphics are, the heat, the power, and
 what background work waits for. It asks only while it is open.

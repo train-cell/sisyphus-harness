@@ -149,7 +149,9 @@ test.describe("the command web", () => {
     const pressed = silent.err;
     expect(await silent.stop()).toBe(0);
     expect(silent.err.slice(pressed.length)).not.toMatch(/code for the page/);
-    expect(silent.err.slice(pressed.length)).toContain("the page is closed. Every run has ended");
+    expect(silent.err.slice(pressed.length)).toContain(
+      "the page is closed. Every run of yours has ended",
+    );
 
     const asked = await stage.webWith("--port", "0", "--json", "--print-code");
     expect(JSON.parse(asked.out)).toEqual({ url: asked.url });

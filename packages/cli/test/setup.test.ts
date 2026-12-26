@@ -119,10 +119,8 @@ describe("doctor", () => {
     mkdirSync(join(at.appHome, "config"));
     writeFileSync(join(at.appHome, "config/models.json"), "{");
     const { of, report } = await doctor(at);
-    expect(of("models")).toMatchObject({
-      state: "missing",
-      says: expect.stringContaining("models.json"),
-    });
+    expect(of("models")).toMatchObject({ state: "missing", says: "it broke: ERR_USAGE" });
+    expect((await cli(["doctor", "--no-servers"], at)).out).toContain("models.json");
     expect(report.checks.at(-1)?.id).toBe("keys");
   });
 });
@@ -255,9 +253,10 @@ describe("a key", () => {
       join(at.home, "config/models.json"),
       JSON.stringify({ default: "cloud/m", providers: [provider] }),
     );
+    // The person here reads which one. What goes into a report says only how many.
+    expect((await cli(["doctor", "--no-servers"], { env })).out).toMatch(/Keys.*missing: cloud/);
     expect((await doctor({ env })).of("keys")).toMatchObject({
-      state: "limited",
-      says: expect.stringContaining("cloud"),
+      ...{ state: "limited", says: "missing: 1 key" },
     });
     await cli(["key", "set", "cloud"], { env, input: secret });
     const { of, exit } = await doctor({ env });
