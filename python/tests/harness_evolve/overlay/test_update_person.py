@@ -120,6 +120,25 @@ def test_after_the_switch_nothing_makes_a_failure_of_it(place: Place) -> None:
     place.is_whole(done["commit"])
 
 
+def test_no_files_change_after_the_checks_when_the_window_is_closed(place: Place) -> None:
+    """The checks take hours. Files that change then, with nobody there, are a surprise."""
+    place.releases("v2", {TEXT: text(_1="νέα πρώτη")})
+    told, before, heard = place.shows(), place.stands(), list[str]()
+
+    # stands in: the stream of a window that somebody has closed while the last check ran
+    def tells(step: str) -> None:
+        heard.append(step)
+        if heard[-2:-1] == ["demo"]:
+            raise BrokenPipeError
+
+    overlay = place.overlay()
+    overlay.tells = tells
+    wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
+    with pytest.raises(BrokenPipeError):
+        update(overlay, wish)
+    assert (place.stands(), place.folders) == (before, [])
+
+
 def test_the_way_back_goes_on_when_the_kernel_dies_meanwhile(place: Place) -> None:
     """It answered at first. The new version can be the reason for that too."""
     tip = place.repo.git.commit()

@@ -118,6 +118,12 @@ class Switch:
     def _folder(self) -> Path:
         return self.checkout / FOLDER
 
+    def _tells(self, step: str) -> None:
+        # intentionally ignored: the window is closed, so nobody reads it. The files may not stay
+        # half exchanged because of that.
+        with contextlib.suppress(OSError):
+            self.tells(step)
+
     def go(self, wanted: Move) -> None:
         old, new = self._git.entries(wanted.old), self._git.entries(wanted.new)
         refuse_unsafe(self.checkout, new, differences(old, new))
@@ -136,7 +142,7 @@ class Switch:
                 raise Refused("ERR_HUMAN_DRIFT_WAY", *sorted(there))
             told["files"] = [one for one in told["files"] if here[one[0]] != new.get(one[0])]
             write_down(self.journal, told)
-            self.tells("journal")
+            self._tells("journal")
             self._through(understood(told, self.checkout))
 
     def in_the_way(self, old: str, new: str) -> tuple[str, ...]:
@@ -207,12 +213,12 @@ class Switch:
     def _through(self, told: Told) -> None:
         try:
             self._lay_out(told)
-            self.tells("laid out")
+            self._tells("laid out")
             for one in told.files:
                 self._forward(one, told)
-                self.tells(f"file {one.path}")
+                self._tells(f"file {one.path}")
             self._choose(told)
-            self.tells("index")
+            self._tells("index")
             for one in told.files:
                 # A program that had opened the old file writes into that one, whatever its name is.
                 if self._is_strange(one):
@@ -225,7 +231,7 @@ class Switch:
             self._move_refs(told.move)
         except (_Written, CoreError, OSError, EvolveFailure) as problem:
             raise self._gave_up(told, problem) from None
-        self.tells("branch")
+        self._tells("branch")
         # intentionally ignored: the new state stands, and to call that a failure would be wrong.
         # The next command finds the journal and cleans up.
         with contextlib.suppress(OSError, ArenaError, CoreError):
@@ -418,7 +424,7 @@ class Switch:
         head = HEADS + wanted.head
         if branch_of(self._git) != wanted.head:
             self._git.ask("symbolic-ref", "-m", f"overlay {wanted.kind}", "HEAD", head)
-            self.tells("head")
+            self._tells("head")
         self._clean(told)
 
     def _clean(self, told: Told) -> None:
@@ -427,7 +433,7 @@ class Switch:
             if self._is_strange(one):
                 self._beside(one)
         remove_tree(self._folder)
-        self.tells("cleaned")
+        self._tells("cleaned")
         self.journal.unlink()
 
     # ---------- and back ----------
@@ -442,7 +448,7 @@ class Switch:
                     kept[plain_path(one.path)] = one.path
             except OSError as problem:
                 raise Refused("ERR_RECONCILE_FILE", one.path, problem.strerror or "") from None
-            self.tells(f"back {one.path}")
+            self._tells(f"back {one.path}")
         self._choose_back(told)
         self._clean(told)
         return tuple(sorted(kept.values()))

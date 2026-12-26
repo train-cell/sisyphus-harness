@@ -81,6 +81,8 @@ def update(overlay: Overlay, wish: Wish) -> Json:
             overlay.tells("lay out")
             trial.lay(overlay.checkout, new)
             trial.check(overlay.tells)
+            # Fails when nobody is there any more, and then no files change.
+            overlay.tells("checked")
             # That took a long time, and nobody was kept from working here meanwhile.
             overlay.ready(seen.commit)
             _goes(overlay, seen.commit, new, release)

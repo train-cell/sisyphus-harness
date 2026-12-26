@@ -23,7 +23,6 @@ exit code is 1; 130 when it was stopped.
 from __future__ import annotations
 
 import argparse
-import contextlib
 import json
 import signal
 import sys
@@ -92,10 +91,9 @@ def _stops(*_: object) -> None:
 
 
 def says(step: str) -> None:
-    # intentionally ignored: the window is closed, so nobody reads it. The files may not stay half
-    # exchanged because of that.
-    with contextlib.suppress(OSError):
-        print(f"overlay: {step}", file=sys.stderr, flush=True)
+    """Fails when the window is closed. That ends the checks of an update, so that no files change
+    after hours with nobody there. A switch that has begun goes on."""
+    print(f"overlay: {step}", file=sys.stderr, flush=True)
 
 
 def _run(overlay: Overlay, given: argparse.Namespace) -> Json:

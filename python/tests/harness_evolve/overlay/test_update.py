@@ -252,7 +252,7 @@ def test_a_kill_in_the_middle_leaves_nothing_behind(place: Place) -> None:
         os.killpg(check, 0)
 
 
-@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT])
+@pytest.mark.parametrize("number", [signal.SIGTERM, signal.SIGINT, signal.SIGHUP])
 def test_a_stop_ends_what_it_has_started(place: Place, number: signal.Signals) -> None:
     place.releases("v2", {TEXT: text(_1="νέα πρώτη")}, WAITS)
     told = place.shows()
