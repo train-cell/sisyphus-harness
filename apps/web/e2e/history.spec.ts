@@ -1,7 +1,7 @@
 /** The history of this computer: the list of runs, its filters, and the search of words (plan H13 "History"). The runs are real; only the model is played. */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, tabTo, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -133,4 +133,19 @@ test("a hit marks the word that was found, and the page says what is searched", 
   const main = page.getByRole("main");
   await expect(main.getByText(/What is searched: the words said in the conversations|Τι ψάχνουμε: τα λόγια/)).toBeVisible();
   await expect(main.locator("mark").first()).toHaveText("Γεια");
+});
+
+test("a run opens with the keys alone, and the place that has the focus is seen", async ({ page }) => {
+  // A run of its own, so that the list has a row to reach whatever the other tests did.
+  await stage.begins("Ένα ακόμη βήμα");
+  await signIn(page, historyUrl(), await web.anotherCode());
+  const run = page.getByRole("main").locator('a[href*="/history/run/"]').first();
+  await tabTo(page, run);
+  const seen = await run.evaluate((element) => {
+    const style = getComputedStyle(element);
+    return style.outlineStyle !== "none" || style.boxShadow !== "none";
+  });
+  expect(seen).toBe(true);
+  await page.keyboard.press("Enter");
+  await expect(page).toHaveURL(/\/history\/run\//);
 });

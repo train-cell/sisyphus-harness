@@ -6,7 +6,7 @@
 import type { Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
-import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, tabTo, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
 let stage: Stage;
@@ -221,4 +221,14 @@ test.describe("run again starts a real run", () => {
     await expect(page.getByText(/^The new run has begun|^Η νέα εκτέλεση ξεκίνησε/)).toBeVisible();
     expect(await countRuns()).toBe(before + 1);
   });
+});
+
+test("a turn is opened with the keys alone", async ({ page }) => {
+  await signIn(page, turnUrl("#turn=1"), await web.anotherCode());
+  const main = page.getByRole("main");
+  await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 1$/ })).toBeVisible();
+  const second = main.getByRole("link", { name: /^(?:Turn|Γύρος) 2$/ });
+  await tabTo(page, second);
+  await page.keyboard.press("Enter");
+  await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
 });
