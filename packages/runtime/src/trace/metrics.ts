@@ -90,3 +90,42 @@ export function metricsOf(spans: readonly SpanRow[]): TraceMetrics {
     harness_compaction_recall_ratio: checks.checked === 0 ? null : checks.passed / checks.checked,
   };
 }
+
+/**
+ * The numbers of §15 over the runs of a window. A sum is written when some run measured it; a mean is over the runs that measured
+ * it, and says how many those are. Null: no run measured it, and it is not written at all (never as 0).
+ */
+export interface RunsMetrics {
+  /** How many runs were read. */
+  readonly runs: number;
+  readonly harness_turns_total: number | null;
+  readonly harness_llm_ttft_seconds: Measured | null;
+  readonly harness_llm_decode_tps: Measured | null;
+  readonly harness_tokenizer_mape_ratio: { readonly mean: number; readonly runs: number } | null;
+  readonly harness_compaction_recall_ratio: { readonly mean: number; readonly runs: number } | null;
+}
+
+/** Adds up the numbers of several runs (see `metricsOf`): a run that measured nothing adds nothing. */
+export function metricsOfRuns(perRun: readonly TraceMetrics[]): RunsMetrics {
+  const sumOf = (pick: (one: TraceMetrics) => Measured): Measured => ({
+    count: perRun.reduce((total, one) => total + pick(one).count, 0),
+    sum: perRun.reduce((total, one) => total + pick(one).sum, 0),
+  });
+  const meanOf = (pick: (one: TraceMetrics) => number | null) => {
+    const said = perRun.map(pick).filter((one): one is number => one !== null);
+    return said.length === 0
+      ? null
+      : { mean: said.reduce((total, one) => total + one, 0) / said.length, runs: said.length };
+  };
+  const turns = perRun.reduce((total, one) => total + one.harness_turns_total, 0);
+  const ttft = sumOf((one) => one.harness_llm_ttft_seconds);
+  const decode = sumOf((one) => one.harness_llm_decode_tps);
+  return {
+    runs: perRun.length,
+    harness_turns_total: turns === 0 ? null : turns,
+    harness_llm_ttft_seconds: ttft.count === 0 ? null : ttft,
+    harness_llm_decode_tps: decode.count === 0 ? null : decode,
+    harness_tokenizer_mape_ratio: meanOf((one) => one.harness_tokenizer_mape_ratio),
+    harness_compaction_recall_ratio: meanOf((one) => one.harness_compaction_recall_ratio),
+  };
+}

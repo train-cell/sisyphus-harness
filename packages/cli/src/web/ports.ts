@@ -11,6 +11,7 @@ import type { Io } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
 import { askForRun } from "../work/ask-for-run.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { spanNumbersOf } from "./span-numbers.ts";
 
 /** So long the files are compared for the page, which waits a little longer. */
 const LOOK_MS = 45_000;
@@ -74,6 +75,8 @@ export function portsOf(
               goal,
             ),
         }),
+    // The span numbers of `/metrics`: the runs of the last week, read from the kernel by this program.
+    spanNumbers: () => spanNumbersOf(io),
     talk: talkTo(io),
     changes: async ({ contract }, written, signal) => {
       // No other command waits for the files of the interface in the terminal.
