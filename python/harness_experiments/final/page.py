@@ -165,8 +165,11 @@ def _status(inputs: Inputs) -> str:
     rows += [
         (f"{len(inputs.registry.scenarios)} scenarios", sections.scenario_counts(inputs)),
         ("Arena record", f"stored: {number_text(counted)} attempts counted"),
-        ("Speed of the harness", "stored" if inputs.speed is not None else sections.NOT_RUN),
-        ("Prompt size", "stored" if inputs.prompt is not None else sections.NOT_RUN),
+        (
+            "Speed of the harness",
+            sections.NOT_RUN if inputs.speed is None else speed.speed_state(inputs.speed),
+        ),
+        ("Prompt size", sections.NOT_RUN if inputs.prompt is None else "measured"),
         ("Runs with a real model", f"pending: {len(LIVE_ROWS)} rows under Live runs"),
     ]
     return md.table(("What", "State"), rows)

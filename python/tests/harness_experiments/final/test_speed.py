@@ -16,7 +16,7 @@ from typing import Any
 import pytest
 from harness_experiments.final.build import PAGE, without_mark
 from harness_experiments.final.errors import FinalError
-from harness_experiments.final.speed import check_speed, prompt_section, speed_section
+from harness_experiments.final.speed import check_speed, prompt_section, speed_section, speed_state
 from harness_experiments.kernel import ROOT
 from tests.harness_experiments.final.reading import section
 
@@ -50,6 +50,9 @@ def test_a_miss_is_shown_as_a_miss_and_the_method_is_named() -> None:
     assert "Method: `scripts/bench_local.sh --json`" in text
     assert "| Start of a command that asks nobody | at most 500 ms |" in text
     assert "| Permission check in the kernel | at most 5 ms |" in text
+    # The first table of the page says it too, so that nobody has to look for a miss.
+    missed = text.count("**no, a miss**")
+    assert missed and speed_state(_speed(1.0)).endswith(f"{missed} of 5 parts miss their budget")
     for line in _speed(1.0)["lines"]:
         cells = next(row for row in text.splitlines() if row.startswith(f"| {line['name']} |"))
         assert cells.endswith("| yes |" if line["held"] else "| **no, a miss** |")
@@ -58,6 +61,7 @@ def test_a_miss_is_shown_as_a_miss_and_the_method_is_named() -> None:
 def test_a_busy_computer_is_named_from_half_of_its_cores() -> None:
     cores = _speed(0)["machine"]["cores"]
     assert "The computer was busy" in speed_section(_speed(cores / 2))
+    assert speed_state(_speed(cores / 2)).startswith("measured on a busy computer")
     assert "busy" not in speed_section(_speed(cores / 2 - 0.1))
 
 
@@ -85,7 +89,8 @@ def test_new_speeds_and_one_command_give_a_page_that_is_right(tree: Path) -> Non
     old = without_mark((ROOT / PAGE).read_text(encoding="utf-8")).splitlines()
     new = without_mark(page).splitlines()
     changed = [line for line, before in zip(new, old, strict=True) if line != before]
-    assert all(line in text or "final/speed.json" in line for line in changed) and changed
+    known = ("| Speed of the harness |", "| `evals/experiments/final/speed.json` |")
+    assert changed and all(line in text or line.startswith(known) for line in changed)
 
 
 def test_a_speed_file_without_its_machine_is_refused() -> None:

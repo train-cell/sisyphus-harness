@@ -8,7 +8,7 @@ This page brings together what was measured with this project so far, and says w
 
 **What replay can show:** that each experiment runs from its registration to its verdict, that every attempt is counted once, that a gain which may be luck is not called a win, and that a bad change is refused or taken back. **What it cannot show:** how fast or how well a real model works, what a real provider charges, or whether this harness is better than any other one. Those rows are `pending` under Live runs.
 
-**Only this line is different after another run of the same code.** Made at 2026-12-26T05:02:30Z from the stored files listed at the end.
+**Only this line is different after another run of the same code.** Made at 2026-12-26T05:13:50Z from the stored files listed at the end.
 
 ## Status at a glance
 
@@ -23,8 +23,8 @@ This page brings together what was measured with this project so far, and says w
 | Suite A | run on replay; all 3 parts ended as the plan wants |
 | 17 scenarios | 3 run on replay, 5 shown by tests, 9 not run yet |
 | Arena record | stored: 828 attempts counted |
-| Speed of the harness | stored |
-| Prompt size | stored |
+| Speed of the harness | measured on a busy computer; 3 of 5 parts miss their budget |
+| Prompt size | measured |
 | Runs with a real model | pending: 8 rows under Live runs |
 
 ## The targets of the plan (§1.2)

@@ -39,6 +39,19 @@ def check_speed(value: Mapping[str, Any]) -> None:
         raise FinalError("ERR_FINAL_SPEED", "the speed file has no measured line")
 
 
+def _is_busy(machine: Mapping[str, Any]) -> bool:
+    """From half of its cores on, other work can slow down what is measured."""
+    return bool(2 * machine["load_before"] >= machine["cores"])
+
+
+def speed_state(speed: Mapping[str, Any]) -> str:
+    """In one line: how many parts miss their budget, and whether the computer was free."""
+    check_speed(speed)
+    missed = sum(line["held"] is not True for line in speed["lines"])
+    where = "a busy computer" if _is_busy(speed["machine"]) else "a quiet computer"
+    return f"measured on {where}; {missed} of {len(speed['lines'])} parts miss their budget"
+
+
 def speed_section(speed: Mapping[str, Any] | None) -> str:
     if speed is None:
         return (
@@ -52,7 +65,7 @@ def speed_section(speed: Mapping[str, Any] | None) -> str:
         f"{machine['system']}, Node {machine['node']}; load before the run "
         f"{machine['load_before']}."
     )
-    if 2 * machine["load_before"] >= machine["cores"]:
+    if _is_busy(machine):
         head += (
             " **The computer was busy**, and the misses below may come from that. A run on a "
             "quiet computer is still to be made."
