@@ -27,7 +27,8 @@ different, byte for byte.
 advance, because the kernel asks a person about the network of a browser every time. A rule can say no, and a hook can ask again.
 
 **Who has no browser:** a plan, an agent that another agent has asked, a member of a team, a trial, the try of a plugin, and every run at which nobody
-sits (`--detach`, a job of the calendar, the local API, an editor). Such a run says so in one line.
+sits (`--detach`, a job of the calendar, the local API, an editor). When only
+the person is missing, the run says so in one line.
 
 ## Pages on this computer or in your network
 

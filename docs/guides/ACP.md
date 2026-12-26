@@ -57,8 +57,9 @@ words, those of the model, its calls and each result. Only conversations that an
 
 - One prompt works at a time in a conversation. Two conversations can work beside each other.
 - **Cancel** ends the run and what it has started, and the prompt says `cancelled`.
-- **Close the editor**, and the run is cancelled as with Ctrl-C. When the editor or the server is killed, no program is left either: the kernel ends the
-  commands of a run whose program has gone, and marks the run as failed. The next prompt goes on with the conversation.
+- **Close the editor**, and the run is cancelled as with Ctrl-C. The same happens when the editor is killed. When the server itself is killed, the kernel
+  notices it after some seconds, ends the commands of the run and marks it as failed. No program is left, and the next prompt goes on with the
+  conversation.
 - What a model says stands in its messages. What the harness says stands in thoughts, in the question and in a result of its own, so the words of a model
   cannot pass for one of them. A question and a result are shown letter by letter, because Markdown can hide a part of a command.
 
