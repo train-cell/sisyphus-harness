@@ -71,6 +71,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     );
   });
   if (change !== null) await system.call("route.record", change);
+  if (story.setup === null)
+    note(
+      "nothing says with which options this run was begun, so it goes on without them. Was it --all-off, --parts or --no-snapshots? Then cancel it, and begin the task again",
+    );
   const preference = decisions[0]?.preference;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
