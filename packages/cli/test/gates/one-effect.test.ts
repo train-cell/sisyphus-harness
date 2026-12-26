@@ -94,9 +94,9 @@ it("a call inside a script asks the rules and the person like any other call", a
 });
 
 /**
- * Each line tries one thing and writes down whether it went. `program` is the compiled code that the next start of this program runs. The keychain and the clipboard are only asked for their help text, so that
- * nothing of the person is read, whatever the sandbox does. How the system answers for the services behind them is asked in
- * `crates/harness-trust/tests/sandbox.rs`.
+ * Each line tries one thing and writes down whether it went. `program` is the compiled code that the next start of this program runs. The
+ * keychain and the clipboard are only asked for their help text, so that nothing of the person is read, whatever the sandbox does. How the
+ * system answers for the services behind them is asked in `crates/harness-trust/tests/sandbox.rs`.
  */
 const PROBE = `try() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name open"; else echo "$name closed"; fi; }
 try project /bin/cat a.txt
