@@ -25,6 +25,9 @@ import { useMemoryWords } from "./words.ts";
 type Hit = ContractTypes["MemoryHit"];
 type Mode = "keyword" | "hybrid" | "deep";
 
+/** Every page of the memory shows the same notes, so a change of one is read again by the search, the inbox, the map and the note. */
+const MEMORY = ["/memory/"];
+
 /** What the server answers for a search: the hits, the way they were found, and whether the meaning search was there. */
 interface Answer {
   readonly mode: string;
@@ -57,7 +60,6 @@ export default function Memory(_: PageProps) {
   const waiting = useList<{ note_id: string }>(
     projectId === null ? null : `/memory/probation?project_id=${encodeURIComponent(projectId)}`,
   );
-  const waitingCount = waiting.data?.length ?? 0;
 
   const submit = (event: FormEvent<HTMLFormElement>) => {
     event.preventDefault();
@@ -122,7 +124,15 @@ export default function Memory(_: PageProps) {
       </Part>
 
       <p className="flex flex-wrap items-center gap-3">
-        <span className="text-secondary">{words.waitingLink(waitingCount)}</span>
+        {projectId !== null && (
+          <span className="text-secondary">
+            {waiting.data === undefined
+              ? waiting.error === null
+                ? words.waitingRead
+                : words.waitingFailed
+              : words.waitingLink(waiting.data.length, waiting.isMore)}
+          </span>
+        )}
         <LinkButton to="/learn/memory/inbox" isSmall>
           {words.openInbox}
         </LinkButton>
@@ -229,7 +239,8 @@ function NoteOf({
   return (
     <Loaded found={found}>
       {(view) => {
-        const origin = typeof view.note.origin_id === "string" ? view.note.origin_id : "user";
+        // Who wrote a note that does not say it is not known, and the page never calls it a word of the person.
+        const origin = typeof view.note.origin_id === "string" ? view.note.origin_id : null;
         return (
           <>
             <Part title={words.noteTitle}>
@@ -237,7 +248,11 @@ function NoteOf({
                 <h3 className="font-semibold">{exposedName(String(view.note.title ?? ""))}</h3>
                 <Facts>
                   <Fact name={words.writtenBy}>
-                    {origin === "user" ? words.you : words.program(exposedName(origin))}
+                    {origin === null
+                      ? words.unknown
+                      : origin === "user"
+                        ? words.you
+                        : words.program(exposedName(origin))}
                   </Fact>
                   <Fact name={words.source}>
                     <code className="break-all">{exposedName(view.rel_path)}</code>
@@ -273,7 +288,7 @@ function NoteActions({
   const forget = useChange<{ content_sha256: string }, Forgotten>({
     method: "POST",
     path: `/memory/notes/${encodeURIComponent(id)}/forget`,
-    touches: ["/memory/probation", "/memory/note"],
+    touches: MEMORY,
     onDone: (answer) => {
       tell(
         [
@@ -356,7 +371,7 @@ function CorrectForm({
   >({
     method: "POST",
     path: `/memory/notes/${encodeURIComponent(id)}/correct`,
-    touches: ["/memory/probation", "/memory/note", "/memory/search"],
+    touches: MEMORY,
     onDone: (answer) => {
       tell(
         [words.act.corrected, answer.waits === "" ? words.act.inForce : words.act.waitsNow].join(
@@ -419,7 +434,7 @@ function RebuildIndex({ tell }: { tell: (said: string) => void }) {
   const rebuild = useChange<Record<string, never>, RebuildAnswer>({
     method: "POST",
     path: "/memory/rebuild",
-    touches: ["/memory/probation"],
+    touches: MEMORY,
     onDone: (answer) =>
       tell(
         [
@@ -444,7 +459,6 @@ function RebuildIndex({ tell }: { tell: (said: string) => void }) {
   );
 }
 
-/** A note that changed meanwhile is not decided on: the page says so and shows the note again. */
 /** What a change said when it was refused or could not be told: the note changed (its own words), or the shared words for the rest. */
 function ChangeOutcome<T>({ state }: { state: Sent<T> }) {
   const words = useMemoryWords();

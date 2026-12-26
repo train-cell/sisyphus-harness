@@ -18,7 +18,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
-import { NoteText } from "./note-text.tsx";
+import { NoteText, useNote } from "./note-text.tsx";
 import { useMemoryWords } from "./words.ts";
 
 type Note = ContractTypes["NoteHeader"];
@@ -84,19 +84,23 @@ function WaitingNote({
   const usual = useWords();
   const format = useFormat();
   const title = exposedName(note.title);
+  const [isReading, setReading] = useState(false);
+  const text = useNote(isReading ? projectId : null, note.rel_path);
+  // The yes is for the text that is on the page. The list and the text are read apart, and the file can change between the two.
+  const seen = isReading ? text.data?.note.content_sha256 : undefined;
+  const content_sha256 = typeof seen === "string" ? seen : note.content_sha256;
   const confirm = useChange<{ content_sha256: string }, Note>({
     method: "POST",
     path: `/memory/probation/${encodeURIComponent(note.note_id)}/approve`,
-    touches: ["/memory/probation"],
+    touches: ["/memory/"],
     onDone: () => tell(words.inbox.confirmedNamed(title)),
   });
   const refuse = useChange<{ content_sha256: string; reason: string }, Note>({
     method: "POST",
     path: `/memory/probation/${encodeURIComponent(note.note_id)}/reject`,
-    touches: ["/memory/probation"],
+    touches: ["/memory/"],
     onDone: () => tell(words.inbox.refusedNamed(title)),
   });
-  const [isReading, setReading] = useState(false);
   const [isRefusing, setRefusing] = useState(false);
   const [why, setWhy] = useState("");
   const [isEmpty, setEmpty] = useState(false);
@@ -117,11 +121,11 @@ function WaitingNote({
       <Button isSmall aria-expanded={isReading} onClick={() => setReading(!isReading)}>
         {words.read(title)}
       </Button>
-      {isReading && <NoteText projectId={projectId} path={note.rel_path} />}
+      {isReading && <NoteText found={text} />}
       <div className="flex flex-wrap gap-2">
         <ConsequenceButton
           change={confirm}
-          body={{ content_sha256: note.content_sha256 }}
+          body={{ content_sha256 }}
           look="main"
           title={words.inbox.confirmTitle}
           about={words.inbox.confirmAbout}
@@ -156,7 +160,7 @@ function WaitingNote({
               setEmpty(reason === "");
               if (reason === "") return;
               void refuse
-                .send({ content_sha256: note.content_sha256, reason })
+                .send({ content_sha256, reason })
                 .then((isDone) => isDone && setRefusing(false));
             }}
           >

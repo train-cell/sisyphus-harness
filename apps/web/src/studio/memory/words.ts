@@ -47,7 +47,7 @@ export const useMemoryWords = wordsOf(
       deep: "Both",
       empty: "Write what to look for first.",
       about:
-        "Words find the exact word. Meaning finds a note that says the same in other words. Both does both and ranks them.",
+        "By words finds exactly the word that you typed. By meaning also finds notes that say the same in other words.",
     },
     results: "Results",
     count: (n: number) => (n === 1 ? "1 note found" : `${n} notes found`),
@@ -55,7 +55,7 @@ export const useMemoryWords = wordsOf(
     noneAbout:
       "Private notes and notes that ask to stay away from the AI are never in this list, not even as a count.",
     meaningOff: "The search by meaning is not on",
-    meaningNoReason: "The words were searched instead, and the program gave no reason.",
+    meaningNoReason: "The search was made by words. The program did not say why.",
     why: "Why it ranked",
     words: "Words",
     meaning: "Meaning",
@@ -78,6 +78,7 @@ export const useMemoryWords = wordsOf(
     noteTitle: "The note",
     writtenBy: "Written by",
     you: "you",
+    unknown: "not known",
     program: (origin: string) => `a program (${origin})`,
     change: "Change a note",
     notUsed: "not used",
@@ -96,32 +97,35 @@ export const useMemoryWords = wordsOf(
       forget: "Forget this note",
       forgetTitle: "Forget this note?",
       forgetAbout:
-        "The note file goes, with its entry in the index and its vector. It leaves every answer at once. Notes that were made from it may still repeat it: how many, you see after the forgetting.",
+        "The note file goes, and everything that the search knows of it. It leaves every answer at once. Notes that were made from it may still repeat it. The page says how many when it is done.",
       forgetStays:
-        "Copies of the database that the harness made earlier stay in its backups folder. The harness does not delete them by itself: delete them yourself when you no longer need them.",
+        "Copies of the ledger that the harness made earlier may still have it. They stay in state/backups. The harness does not delete them by itself, and the newest one is your way back when the ledger is broken.",
       forgetYes: "Yes, forget this note",
       forgotten: "Forgotten. The note is no longer in any answer.",
       forgottenCopies: (n: number) =>
-        n === 1
-          ? "1 copy of the database still has it."
-          : `${n} copies of the database still have it.`,
+        n === 1 ? "1 copy of the ledger still has it." : `${n} copies of the ledger still have it.`,
       forgottenMade: (n: number) =>
-        n === 1 ? "1 note was made from it and may repeat it." : `${n} notes were made from it.`,
+        n === 1
+          ? "1 note was made from it and may repeat it."
+          : `${n} notes were made from it and may repeat it.`,
       cannotUndo: "It cannot be undone here: the file is removed.",
       rebuild: "Rebuild the index",
       rebuildTitle: "Rebuild the index?",
       rebuildAbout:
         "The index is made again from the note files. The notes do not change, and what you confirmed or refused stays decided.",
       rebuildYes: "Yes, rebuild the index",
-      rebuilt: "Rebuilt.",
+      rebuilt: "The index is rebuilt.",
       rebuiltProblems: (n: number) =>
-        n === 1 ? "1 file could not be taken in." : `${n} files could not be taken in.`,
+        n === 1 ? "1 file could not be read." : `${n} files could not be read.`,
       changed: "This note changed since you looked at it. Read it again before you decide.",
     },
-    waitingLink: (n: number) => {
+    waitingLink: (n: number, isMore: boolean) => {
       if (n === 0) return "No note waits for your yes";
+      if (isMore) return `More than ${n} notes wait for your yes`;
       return n === 1 ? "1 note waits for your yes" : `${n} notes wait for your yes`;
     },
+    waitingRead: "Looking for notes that wait for your yes…",
+    waitingFailed: "The notes that wait for your yes could not be read.",
     reasonOf: (reason: string) => reason,
     openInbox: "Open the inbox",
     inbox: {
@@ -130,11 +134,10 @@ export const useMemoryWords = wordsOf(
         "Notes that wait for your yes. A note is used in answers only after you confirm it. A refused one is kept with the reason you give.",
       waiting: "Waiting for your yes",
       none: "No note waits for your yes",
-      noneAbout:
-        "When the harness has a note that it has seen in two sessions, or that a run wrote, it waits here.",
+      noneAbout: "When the harness wants to remember something new, it puts it here first.",
       confirm: (title: string) => `Confirm: ${title}`,
       confirmTitle: "Confirm this note?",
-      confirmAbout: "It will be used in answers from now on, and only after this.",
+      confirmAbout: "It will be used in answers from now on.",
       confirmYes: "Confirm this note",
       confirmed: "Confirmed",
       confirmedNamed: (title: string) => `Confirmed: ${title}`,
@@ -159,55 +162,55 @@ export const useMemoryWords = wordsOf(
     map: {
       title: "Χάρτης",
       about:
-        "Οι σημειώσεις του έργου ως σημεία, με μία στήλη για κάθε επίπεδο. Μια γραμμή ενώνει δύο σημειώσεις που ανήκουν μαζί. Ο πίνακας είναι ο ίδιος χάρτης με λέξεις.",
+        "Κάθε σημείωση του έργου είναι ένα σημείο, και κάθε είδος έχει τη στήλη του. Μια γραμμή ενώνει δύο σημειώσεις που έχουν σχέση. Ο πίνακας δείχνει τα ίδια με λέξεις.",
       canvas: (n: number) =>
-        `Χάρτης ${n === 1 ? "1 σημείωσης" : `${n} σημειώσεων`}, ανά επίπεδο. Τα βέλη τον μετακινούν, το συν και το πλην ζουμάρουν, και το μηδέν δείχνει όλα.`,
+        `Χάρτης ${n === 1 ? "1 σημείωσης" : `${n} σημειώσεων`}, κατά είδος. Τα βέλη τον μετακινούν, το συν τον μεγαλώνει, το πλην τον μικραίνει, και το μηδέν τα δείχνει όλα.`,
       columns: {
         working: "Προσωρινή",
-        episodic: "Επεισοδιακή",
-        semantic: "Σημασιολογική",
-        procedural: "Διαδικαστική",
+        episodic: "Συμβάν",
+        semantic: "Γνώση",
+        procedural: "Τρόπος",
       },
-      zoomIn: "Μεγέθυνση",
-      zoomOut: "Σμίκρυνση",
+      zoomIn: "Πιο κοντά",
+      zoomOut: "Πιο μακριά",
       all: "Δείξε όλα",
       table: "Οι σημειώσεις ως πίνακας",
       note: "Σημείωση",
-      layer: "Επίπεδο",
-      links: "Σύνδεσμοι",
+      layer: "Είδος",
+      links: "Σχέσεις",
       waits: "Περιμένει το ναι σου",
-      pinned: "Καρφιτσωμένη",
+      pinned: "Μένει πάντα",
       yes: "Ναι",
       no: "Όχι",
       chosen: "Η σημείωση που διάλεξες",
       chooseHint: "Διάλεξε μια σημείωση από τον πίνακα ή από τον χάρτη, για να τη διαβάσεις εδώ.",
       shown: (n: number) => (n === 1 ? "1 σημείωση στον χάρτη" : `${n} σημειώσεις στον χάρτη`),
       leftOut: (n: number, links: number) =>
-        `${n === 1 ? "1 σημείωση δεν χωρούσε" : `${n} σημειώσεις δεν χωρούσαν`} στον χάρτη${links > 0 ? ` με ${links === 1 ? "1 σύνδεσμο" : `${links} συνδέσμους`}` : ""}. Πρώτα μπαίνουν οι καρφιτσωμένες, και μετά οι νεότερες.`,
-      empty: "Δεν υπάρχουν ακόμη σημειώσεις στον χάρτη",
-      emptyAbout: "Όταν η μνήμη έχει σημειώσεις αυτού του έργου, φαίνονται εδώ.",
+        `${n === 1 ? "1 σημείωση δεν χώρεσε" : `${n} σημειώσεις δεν χώρεσαν`} στον χάρτη${links > 0 ? ` με ${links === 1 ? "1 σχέση" : `${links} σχέσεις`}` : ""}. Πρώτα μπαίνουν όσες μένουν πάντα, και μετά οι πιο νέες.`,
+      empty: "Δεν υπάρχουν σημειώσεις ακόμη",
+      emptyAbout: "Όταν η μνήμη κρατήσει σημειώσεις για αυτό το έργο, θα φαίνονται εδώ.",
     },
     about:
-      "Όσα κρατά το harness για αυτό το έργο, σε σημειώσεις. Ψάξε τις, δες από πού ήρθε η καθεμία, και επιβεβαίωσε ή απόρριψε όσες περιμένουν εσένα.",
+      "Όσα θυμάται το harness για αυτό το έργο, γραμμένα σε σημειώσεις. Ψάξε τις, δες από πού ήρθε η καθεμία, και πες ναι ή όχι σε όσες σε περιμένουν.",
     search: {
       field: "Τι ψάχνεις",
-      how: "Πώς να ψάξω",
+      how: "Πώς να γίνει η αναζήτηση",
       button: "Ψάξε",
       keyword: "Με λέξεις",
       hybrid: "Με νόημα",
       deep: "Και τα δύο",
       empty: "Γράψε πρώτα τι ψάχνεις.",
       about:
-        "Οι λέξεις βρίσκουν τη λέξη όπως είναι. Το νόημα βρίσκει σημείωση που λέει το ίδιο με άλλα λόγια. Τα δύο κάνουν και τα δύο και τα κατατάσσουν.",
+        "Με λέξεις βρίσκεις ακριβώς τη λέξη που έγραψες. Με νόημα βρίσκεις και σημειώσεις που λένε το ίδιο με άλλα λόγια.",
     },
     results: "Αποτελέσματα",
     count: (n: number) => (n === 1 ? "Βρέθηκε 1 σημείωση" : `Βρέθηκαν ${n} σημειώσεις`),
-    none: "Τίποτα από όσα βλέπεις δεν ταιριάζει",
+    none: "Δεν βρέθηκε καμία σημείωση που μπορείς να δεις εδώ",
     noneAbout:
-      "Οι ιδιωτικές σημειώσεις και όσες ζητούν να μείνουν μακριά από το AI δεν μπαίνουν ποτέ σε αυτή τη λίστα, ούτε ως αριθμός.",
-    meaningOff: "Η αναζήτηση με νόημα δεν είναι ανοιχτή",
-    meaningNoReason: "Ψάχτηκαν οι λέξεις στη θέση της, και το πρόγραμμα δεν έδωσε λόγο.",
-    why: "Γιατί βρέθηκε εδώ",
+      "Οι ιδιωτικές σημειώσεις, και όσες δεν πρέπει να τις δει το μοντέλο, δεν μπαίνουν ποτέ σε αυτή τη λίστα. Δεν μετριούνται καν.",
+    meaningOff: "Η αναζήτηση με νόημα είναι κλειστή",
+    meaningNoReason: "Η αναζήτηση έγινε με λέξεις. Το πρόγραμμα δεν είπε τον λόγο.",
+    why: "Γιατί βρέθηκε",
     words: "Λέξεις",
     meaning: "Νόημα",
     exact: "Ακριβές όνομα",
@@ -222,20 +225,21 @@ export const useMemoryWords = wordsOf(
     read: (title: string) => `Διάβασέ τη: ${title}`,
     layers: {
       working: "Προσωρινή: για λίγο",
-      episodic: "Επεισοδιακή: τι έγινε",
-      semantic: "Σημασιολογική: γεγονότα",
-      procedural: "Διαδικαστική: πώς γίνονται τα πράγματα",
+      episodic: "Συμβάν: τι έγινε",
+      semantic: "Γνώση: τι ισχύει",
+      procedural: "Τρόπος: πώς γίνεται κάτι",
     },
     noteTitle: "Η σημείωση",
     writtenBy: "Γράφτηκε από",
     you: "εσένα",
+    unknown: "δεν είναι γνωστό",
     program: (origin: string) => `ένα πρόγραμμα (${origin})`,
-    change: "Αλλαγή σημείωσης",
+    change: "Άλλαξε τη σημείωση",
     notUsed: "δεν χρησιμοποιήθηκε",
     act: {
       correct: "Διόρθωσε αυτή τη σημείωση",
       correctAbout:
-        "Το διορθωμένο κείμενο μπαίνει ως σημείωση δική του. Η παλιά σημείωση τελειώνει όταν η νέα ισχύει, και ό,τι βγήκε από εκείνη τελειώνει μαζί της. Ένα γεγονός ή ένας τρόπος δουλειάς περιμένει πρώτα το ναι σου στα εισερχόμενα.",
+        "Η διόρθωση γράφεται σε νέα σημείωση. Όταν ισχύσει η νέα, η παλιά παύει να ισχύει, μαζί με όσα βγήκαν από αυτήν. Αν η σημείωση λέει τι ισχύει ή πώς γίνεται κάτι, περιμένει πρώτα το ναι σου στα εισερχόμενα.",
       correctTitle: "Τίτλος",
       correctText: "Το κείμενο",
       correctSend: "Στείλε τη διόρθωση",
@@ -247,33 +251,35 @@ export const useMemoryWords = wordsOf(
       forget: "Ξέχνα αυτή τη σημείωση",
       forgetTitle: "Να ξεχαστεί αυτή η σημείωση;",
       forgetAbout:
-        "Το αρχείο της σημείωσης φεύγει, μαζί με την εγγραφή της στο ευρετήριο και το διάνυσμά της. Φεύγει αμέσως από κάθε απάντηση. Σημειώσεις που βγήκαν από αυτήν μπορεί να την επαναλάβουν: θα τις δεις μετά τη λήθη.",
+        "Σβήνεται το αρχείο της, και όσα ξέρει γι' αυτήν η αναζήτηση. Φεύγει αμέσως από κάθε απάντηση. Όσες σημειώσεις βγήκαν από αυτήν μπορεί να τη λένε ακόμη. Στο τέλος η σελίδα λέει πόσες είναι.",
       forgetStays:
-        "Αντίγραφα της βάσης που έφτιαξε ο βοηθός νωρίτερα μένουν στον φάκελο των αντιγράφων της. Ο βοηθός δεν τα σβήνει μόνος του: σβήσ' τα εσύ όταν δεν τα χρειάζεσαι.",
+        "Παλιά αντίγραφα του ledger μπορεί να την έχουν ακόμη. Μένουν στον φάκελο state/backups. Το harness δεν τα σβήνει μόνο του, και το πιο νέο είναι ο δρόμος της επιστροφής αν χαλάσει το ledger.",
       forgetYes: "Ναι, ξέχνα αυτή τη σημείωση",
       forgotten: "Ξεχάστηκε. Η σημείωση δεν είναι πια σε καμία απάντηση.",
       forgottenCopies: (n: number) =>
         n === 1
-          ? "1 αντίγραφο της βάσης την έχει ακόμη."
-          : `${n} αντίγραφα της βάσης την έχουν ακόμη.`,
+          ? "1 αντίγραφο του ledger την έχει ακόμη."
+          : `${n} αντίγραφα του ledger την έχουν ακόμη.`,
       forgottenMade: (n: number) =>
         n === 1
-          ? "1 σημείωση βγήκε από αυτήν και μπορεί να την επαναλάβει."
-          : `${n} σημειώσεις βγήκαν από αυτήν.`,
-      cannotUndo: "Δεν γυρίζει πίσω από εδώ: το αρχείο φεύγει.",
-      rebuild: "Ξαναχτίσε τον κατάλογο",
-      rebuildTitle: "Να ξαναχτιστεί ο κατάλογος;",
+          ? "1 σημείωση βγήκε από αυτήν και μπορεί να τη λέει ξανά."
+          : `${n} σημειώσεις βγήκαν από αυτήν και μπορεί να τη λένε ξανά.`,
+      cannotUndo: "Δεν γυρίζει πίσω: το αρχείο σβήνεται.",
+      rebuild: "Φτιάξε ξανά το ευρετήριο",
+      rebuildTitle: "Να φτιαχτεί ξανά το ευρετήριο;",
       rebuildAbout:
-        "Ο κατάλογος ξαναφτιάχνεται από τα αρχεία των σημειώσεων. Οι σημειώσεις δεν αλλάζουν, και ό,τι επιβεβαίωσες ή απέρριψες μένει αποφασισμένο.",
-      rebuildYes: "Ναι, ξαναχτίσε τον κατάλογο",
-      rebuilt: "Ξαναχτίστηκε.",
+        "Το ευρετήριο είναι αυτό που χρησιμοποιεί η αναζήτηση. Φτιάχνεται ξανά από τα αρχεία των σημειώσεων. Οι σημειώσεις δεν αλλάζουν, και όσα αποφάσισες μένουν όπως είναι.",
+      rebuildYes: "Ναι, φτιάξε το ξανά",
+      rebuilt: "Το ευρετήριο φτιάχτηκε ξανά.",
       rebuiltProblems: (n: number) =>
-        n === 1 ? "1 αρχείο δεν μπόρεσε να μπει." : `${n} αρχεία δεν μπόρεσαν να μπουν.`,
-      changed:
-        "Αυτή η σημείωση άλλαξε από τότε που την διάβασες. Διάβασέ την ξανά πριν αποφασίσεις.",
+        n === 1 ? "1 αρχείο δεν διαβάστηκε." : `${n} αρχεία δεν διαβάστηκαν.`,
+      changed: "Η σημείωση άλλαξε από τότε που τη διάβασες. Διάβασέ την ξανά πριν αποφασίσεις.",
     },
-    waitingLink: (n: number) => {
+    waitingRead: "Ψάχνω σημειώσεις που περιμένουν το ναι σου…",
+    waitingFailed: "Δεν διαβάστηκε ποιες σημειώσεις περιμένουν το ναι σου.",
+    waitingLink: (n: number, isMore: boolean) => {
       if (n === 0) return "Καμία σημείωση δεν περιμένει το ναι σου";
+      if (isMore) return `Πάνω από ${n} σημειώσεις περιμένουν το ναι σου`;
       return n === 1 ? "1 σημείωση περιμένει το ναι σου" : `${n} σημειώσεις περιμένουν το ναι σου`;
     },
     // The program gives its reason of a hit in English; each form it gives has its Greek (see reason.ts).
@@ -282,28 +288,27 @@ export const useMemoryWords = wordsOf(
     inbox: {
       title: "Εισερχόμενα",
       about:
-        "Σημειώσεις που περιμένουν το ναι σου. Μια σημείωση χρησιμοποιείται σε απαντήσεις μόνο αφού την επιβεβαιώσεις. Μια απορριμμένη μένει με τον λόγο που έδωσες.",
+        "Εδώ είναι οι σημειώσεις που περιμένουν το ναι σου. Καμία δεν χρησιμοποιείται σε απαντήσεις πριν πεις ναι. Αν πεις όχι, κρατιέται μαζί με τον λόγο που έγραψες.",
       waiting: "Περιμένουν το ναι σου",
       none: "Καμία σημείωση δεν περιμένει το ναι σου",
-      noneAbout:
-        "Όταν το harness έχει σημείωση που είδε σε δύο συνεδρίες, ή που έγραψε μια εκτέλεση, περιμένει εδώ.",
-      confirm: (title: string) => `Επιβεβαίωση: ${title}`,
-      confirmTitle: "Να επιβεβαιωθεί αυτή η σημείωση;",
-      confirmAbout: "Θα χρησιμοποιείται σε απαντήσεις από εδώ και πέρα, και μόνο μετά από αυτό.",
-      confirmYes: "Επιβεβαίωσε τη σημείωση",
-      confirmed: "Επιβεβαιώθηκε",
-      confirmedNamed: (title: string) => `Επιβεβαιώθηκε: ${title}`,
-      refuse: (title: string) => `Απόρριψη: ${title}`,
-      refuseTitle: "Να απορριφθεί αυτή η σημείωση;",
-      refuseAbout: "Μένει με τον λόγο, και καμία απάντηση δεν τη χρησιμοποιεί.",
+      noneAbout: "Όταν το harness θέλει να θυμάται κάτι νέο, το βάζει πρώτα εδώ.",
+      confirm: (title: string) => `Ναι: ${title}`,
+      confirmTitle: "Να ισχύει αυτή η σημείωση;",
+      confirmAbout: "Από τώρα θα χρησιμοποιείται στις απαντήσεις.",
+      confirmYes: "Ναι, να ισχύει",
+      confirmed: "Ισχύει",
+      confirmedNamed: (title: string) => `Ισχύει τώρα: ${title}`,
+      refuse: (title: string) => `Όχι: ${title}`,
+      refuseTitle: "Να μην ισχύει αυτή η σημείωση;",
+      refuseAbout: "Κρατιέται μαζί με τον λόγο, και καμία απάντηση δεν τη χρησιμοποιεί.",
       subject: "Θέμα",
       why: "Γιατί",
-      whyEmpty: "Γράψε γιατί την απορρίπτεις.",
-      refuseYes: "Απόρριψε τη σημείωση",
-      refused: "Απορρίφθηκε",
-      refusedNamed: (title: string) => `Απορρίφθηκε: ${title}`,
+      whyEmpty: "Γράψε γιατί λες όχι.",
+      refuseYes: "Όχι, να μην ισχύει",
+      refused: "Δεν ισχύει",
+      refusedNamed: (title: string) => `Δεν ισχύει: ${title}`,
       changed:
-        "Η σημείωση άλλαξε από τότε που την κοίταξες. Φαίνεται ξανά όπως είναι τώρα: δες την και αποφάσισε.",
+        "Η σημείωση άλλαξε από τότε που την κοίταξες. Τώρα τη βλέπεις όπως είναι. Διάβασέ την και αποφάσισε ξανά.",
       more: "Δείξε κι άλλες",
     },
     loading: "Ψάχνω…",

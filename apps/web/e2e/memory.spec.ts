@@ -275,3 +275,64 @@ test.describe("a fresh start", () => {
     );
   });
 });
+
+test("the yes is for the text that is on the page, also when the list has a newer digest", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const origin = new URL(web.url).origin;
+  await writeNote(stage.shop, {
+    rel: "20_semantic/two-readings.md",
+    title: "Two readings",
+    body: "The plan says Swift.",
+    head: ["probation: yes"],
+  });
+  await signIn(page, `${origin}/learn/memory`, await web.anotherCode());
+  await readFiles(page);
+  // The page reads the list and the text apart. Here the text is an older one, as it is when its renewal has failed.
+  const older = "a".repeat(64);
+  await page.route(/\/api\/v1\/memory\/note\?/, async (route) => {
+    const answer = await route.fetch();
+    const all = await answer.json();
+    all.data.body = "The plan says Heron.";
+    all.data.note.content_sha256 = older;
+    await route.fulfill({ response: answer, json: all });
+  });
+  const sent: string[] = [];
+  page.on("request", (request) => {
+    if (request.method() === "POST" && request.url().includes("/approve"))
+      sent.push(request.postDataJSON().content_sha256);
+  });
+  await page.goto(`${origin}/learn/memory/inbox`);
+  const waiting = page.getByRole("region", { name: "Waiting for your yes" });
+  await waiting.getByRole("button", { name: "Read it: Two readings" }).click();
+  await expect(waiting).toContainText("The plan says Heron.");
+  await waiting.getByRole("button", { name: "Confirm: Two readings" }).click();
+  await page.getByRole("dialog").getByRole("button", { name: "Confirm this note" }).click();
+  await expect(
+    page
+      .getByRole("alert")
+      .filter({ hasText: "This note changed since you looked at it." })
+      .first(),
+  ).toBeVisible();
+  expect(sent).toEqual([older]);
+  await expect(page.getByRole("status").filter({ hasText: "Confirmed" })).toHaveCount(0);
+});
+
+test("while the notes that wait cannot be read, the memory page does not say that there is none", async ({
+  page,
+  context,
+}) => {
+  await prefers(context, { language: "en" });
+  const origin = new URL(web.url).origin;
+  await page.route(/\/api\/v1\/memory\/probation\?/, (route) =>
+    route.fulfill({
+      status: 503,
+      json: { ok: false, error: { code: "ERR_UNAVAILABLE", message: "gone" } },
+    }),
+  );
+  await signIn(page, `${origin}/learn/memory`, await web.anotherCode());
+  await expect(page.getByText("The notes that wait for your yes could not be read.")).toBeVisible();
+  await expect(main(page)).not.toContainText("No note waits");
+});

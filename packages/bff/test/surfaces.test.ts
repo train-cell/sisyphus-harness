@@ -3,6 +3,7 @@
  * written and dropped once for one command, and no answer of the server ever holds its value.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { SiteMemory } from "../src/ports.ts";
 import type { HardwareStatus } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
 import { Browser, codeOf, dataOf } from "./support/web.ts";
@@ -71,6 +72,39 @@ describe("memory", () => {
       reason: "no such note",
     });
     expect(reject.status).toBeGreaterThanOrEqual(400);
+  });
+});
+
+describe("what the index says of the notes", () => {
+  it("the map and the list of what waits read the files first, and an index that nobody could fill is not called empty", async () => {
+    const other = async () => {
+      throw new Error("this test asks for nothing else");
+    };
+    let answer: SiteMemory<null> = { kind: "answered", value: null };
+    let reads = 0;
+    const server = await lab.serve({
+      ports: {
+        ...lab.ports,
+        site: {
+          ...{ models: other, changeModels: other, soul: other, writeSoul: other },
+          ...{ memorySearch: other, memoryNote: other },
+          memoryReadFiles: async () => {
+            reads += 1;
+            return answer;
+          },
+        },
+      },
+    });
+    const mine = await Browser.signIn(server, demo);
+    const lists = ["/memory/galaxy?project_id=demo", "/memory/probation?project_id=demo"];
+    for (const list of lists) expect((await mine.get(list)).status).toBe(200);
+    expect(reads).toBe(2);
+    answer = { kind: "unavailable", reason: "the memory program is not there" };
+    for (const list of lists) {
+      const said = await mine.get(list);
+      expect([said.status, codeOf(said)]).toEqual([503, "ERR_UNAVAILABLE"]);
+      expect(said.text).toContain("the memory program is not there");
+    }
   });
 });
 

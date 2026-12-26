@@ -61,12 +61,14 @@ test.describe("forgetting a note", () => {
     const dialog = page.getByRole("dialog");
     // What goes is said first; what stays is said with the time it stays.
     await expect(dialog).toContainText("The note file goes");
-    await expect(dialog).toContainText("Copies of the database");
+    await expect(dialog).toContainText("Copies of the ledger");
     await expect(dialog).toContainText("The harness does not delete them by itself");
     await expect(dialog).toContainText("It cannot be undone here");
     await isAccessible(page);
     await dialog.getByRole("button", { name: "Yes, forget this note" }).click();
     await expect(page.getByRole("status").filter({ hasText: "Forgotten" })).toBeVisible();
+    // Also in the list that was there before: nobody has to search again to see that it is gone.
+    await expect(page.getByRole("region", { name: "Results" })).not.toContainText("Osprey");
 
     await search(page, "Osprey");
     await expect(main(page).getByText("Nothing you may see matches this")).toBeVisible();
@@ -121,7 +123,9 @@ test.describe("rebuilding the index", () => {
     await expect(dialog).toContainText("The notes do not change");
     await expect(dialog).toContainText("what you confirmed or refused stays decided");
     await dialog.getByRole("button", { name: "Yes, rebuild the index" }).click();
-    await expect(page.getByRole("status").filter({ hasText: "Rebuilt" })).toBeVisible();
+    await expect(
+      page.getByRole("status").filter({ hasText: "The index is rebuilt." }),
+    ).toBeVisible();
 
     await search(page, "Nightjar");
     await expect(

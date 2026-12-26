@@ -21,7 +21,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposedName } from "../../ui/text.ts";
-import { NoteText } from "./note-text.tsx";
+import { NoteText, useNote } from "./note-text.tsx";
 import { useMemoryWords } from "./words.ts";
 
 type Graph = MethodResults["memory.graph"];
@@ -396,7 +396,7 @@ function MapCanvas({
                 {chosenNode.pinned ? words.map.yes : words.map.no}
               </Fact>
             </Facts>
-            <NoteText projectId={projectId} path={chosenNode.rel_path} />
+            <NoteAt projectId={projectId} path={chosenNode.rel_path} />
           </article>
         </Part>
       )}
@@ -405,11 +405,19 @@ function MapCanvas({
   );
 }
 
+const NoteAt = ({ projectId, path }: { projectId: string; path: string }) => (
+  <NoteText found={useNote(projectId, path)} />
+);
+
 function Galaxy({ projectId, graph }: { projectId: string; graph: Graph }) {
   const words = useMemoryWords();
-  const [chosen, setChosen] = useState<number | null>(null);
+  // Kept by its ID: when the map is read again, another note can stand at the same place of the list.
+  const [chosenId, setChosenId] = useState<string | null>(null);
   const arrived = useState(() => performance.now())[0];
   const placed = useMemo(() => placeOf(graph.nodes, graph.edges), [graph]);
+  const chosen = chosenId === null ? null : (placed.at.get(chosenId) ?? null);
+  const setChosen = (index: number | null) =>
+    setChosenId(index === null ? null : (graph.nodes[index]?.note_id ?? null));
   const rows = useMemo(
     () =>
       graph.nodes.map((node, index) => ({

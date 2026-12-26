@@ -4,7 +4,7 @@
  * person: their rows say so (scope person), and a session for some projects is refused them in the router.
  */
 import { createHash } from "node:crypto";
-import { type ContractTypes, contractSchemas } from "@harness/protocol";
+import { type ContractTypes, contractSchemas, type KernelClient } from "@harness/protocol";
 import { type Fields, textIn } from "../body.ts";
 import { ApiError, apiErrorOf, badRequest, notFound } from "../errors.ts";
 import { idOf, read } from "../kernel.ts";
@@ -71,8 +71,12 @@ export function surfaceRoutes(app: App, server: Server): void {
     // The answer carries what the kernel left out (left_out, edges_left_out): the page says so, it does not guess.
     return answer(
       c,
-      await read(session.kernel, (kernel) =>
-        kernel.call("memory.graph", { project_id, ...(limit === undefined ? {} : { limit }) }),
+      await fromIndex(
+        server,
+        session,
+        (kernel) =>
+          kernel.call("memory.graph", { project_id, ...(limit === undefined ? {} : { limit }) }),
+        ({ nodes }) => nodes.length === 0,
       ),
     );
   });
@@ -92,13 +96,15 @@ export function surfaceRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/memory/probation", async (c, session) => {
     const project_id = projectOf(c, session);
-    // The program reads the files first, as a search does: without that the list is empty until somebody has searched. Without the
-    // program the kernel's list answers as it is (the search says that the program is not there).
-    await server.ports.site?.memoryReadFiles?.();
-    const page = await read(session.kernel, (kernel) =>
-      kernel.call("memory.list_probation", { project_id, ...pageOf(c) }),
+    return answer(
+      c,
+      await fromIndex(
+        server,
+        session,
+        (kernel) => kernel.call("memory.list_probation", { project_id, ...pageOf(c) }),
+        ({ items }) => items.length === 0,
+      ),
     );
-    return answer(c, page);
   });
 
   route(app, server, "POST", "/api/v1/memory/probation/:id/approve", async (c, session, input) => {
@@ -350,6 +356,23 @@ function projectOf(c: Request, session: Session): string {
   if (project_id === undefined) throw badRequest("name the project_id");
   if (!allows(session.grant, project_id)) throw notFound();
   return project_id;
+}
+
+/**
+ * An answer from the index of the notes. The memory program reads the files first, as a search does: without that the index is empty until
+ * somebody has searched. When the program could not read them, an empty answer says nothing about the notes, so the reason is said instead.
+ */
+async function fromIndex<T>(
+  server: Server,
+  session: Session,
+  ask: (kernel: KernelClient) => Promise<T>,
+  isEmpty: (found: T) => boolean,
+): Promise<T> {
+  const files = await server.ports.site?.memoryReadFiles?.();
+  const found = await read(session.kernel, ask);
+  if (files?.kind === "unavailable" && isEmpty(found))
+    throw new ApiError(503, "ERR_UNAVAILABLE", files.reason);
+  return found;
 }
 
 const MODES = ["auto", "keyword", "hybrid", "deep"] as const;
