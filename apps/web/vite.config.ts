@@ -23,6 +23,7 @@ const installable = (): Plugin => ({
     const hash = createHash("sha256");
     for (const name of Object.keys(bundle).sort()) {
       const item = bundle[name];
+      if (item === undefined) continue;
       hash.update(name);
       hash.update("code" in item ? item.code : String(item.source));
     }

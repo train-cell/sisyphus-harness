@@ -49,6 +49,9 @@ SOFTWARE.
 
 | Files | Origin | License |
 |---|---|---|
+| `apps/web/src/mobile/public/icon.svg` | made for this project | MIT |
+| `apps/web/src/mobile/public/icons/icon-192.png` | made for this project | MIT |
+| `apps/web/src/mobile/public/icons/icon-512.png` | made for this project | MIT |
 | `docs/assets/banner.svg` | made for this project | MIT |
 | `docs/assets/social-preview.png` | made for this project | MIT |
 | `evals/experiments/*.csv` | made for this project | MIT |

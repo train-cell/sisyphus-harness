@@ -287,8 +287,11 @@ pre.details {
   *,
   *::before,
   *::after {
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
     animation-duration: 0.01ms !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
     animation-iteration-count: 1 !important;
+    /* biome-ignore lint/complexity/noImportantStyles: the rule must win over the motion of any class of the page */
     transition-duration: 0.01ms !important;
   }
 }
