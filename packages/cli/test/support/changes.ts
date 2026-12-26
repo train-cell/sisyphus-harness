@@ -255,20 +255,36 @@ export class Changes {
     return sha256;
   }
 
-  /** A change that the gate and the owner have accepted, and that is watched in a project. */
-  async watched(id: string, artifact_id: string, texts: Texts, project: string): Promise<string> {
+  /**
+   * A change that the gate and the owner have accepted, and that is watched in a project. With `automatic` nobody is asked after the gate:
+   * the kernel allows that only with a sealed Ring 0 and the switch of the owner (`sealedKernel`).
+   */
+  async watched(
+    id: string,
+    artifact_id: string,
+    texts: Texts,
+    project: string,
+    decides: "owner" | "automatic" = "owner",
+  ): Promise<string> {
     const sha256 = await this.propose(id, artifact_id, texts);
-    await this.decide(id, "accept");
-    await this.step("promotion.start_shadow", id, project);
-    await this.yes(id);
+    await this.decide(id, "accept", decides);
+    if (decides === "owner") {
+      await this.step("promotion.start_shadow", id, project);
+      await this.yes(id);
+    }
     await this.step("promotion.start_shadow", id, project);
     return sha256;
   }
 
   /** The same, and then tried in conversations that all go well, until it is in use. */
-  async tried(id: string, artifact_id: string, texts: Texts): Promise<string> {
+  async tried(
+    id: string,
+    artifact_id: string,
+    texts: Texts,
+    decides: "owner" | "automatic" = "owner",
+  ): Promise<string> {
     const project = "pilot";
-    const sha256 = await this.watched(id, artifact_id, texts, project);
+    const sha256 = await this.watched(id, artifact_id, texts, project, decides);
     while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
     await this.step("promotion.start_canary", id);
     while ((await this.story(id)).status === "canary") {
@@ -280,8 +296,16 @@ export class Changes {
     return sha256;
   }
 
+  /** A change of the gate alone that cannot choose in a conversation, so that the kernel takes it back by itself. */
+  async failed(id: string, artifact_id: string, texts: Texts): Promise<void> {
+    const project = "pilot-of-a-failure";
+    await this.watched(id, artifact_id, texts, project, "automatic");
+    await this.#conversation(project, "error");
+    await this.step("promotion.start_canary", id);
+  }
+
   /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
-  async #conversation(project_id: string): Promise<void> {
+  async #conversation(project_id: string, new_choice = "yes"): Promise<void> {
     this.#number += 1;
     const run_id = `run-talk-${this.#number}`;
     const { session_id } = await this.#system.call("ledger.session_create", {
@@ -293,7 +317,7 @@ export class Changes {
     const { versions } = await this.#system.call("promotion.versions", { run_id });
     for (const { arm, candidate_id } of versions)
       if (arm === "shadow") {
-        const choices = [{ what: "compaction", old_choice: "no", new_choice: "yes" }];
+        const choices = [{ what: "compaction", old_choice: "no", new_choice }];
         await this.#system.call("promotion.note_shadow", { candidate_id, run_id, choices });
       }
     if (run_token == null) throw new Error("the run has begun without a token");

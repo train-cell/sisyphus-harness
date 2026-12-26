@@ -3,12 +3,9 @@
  * has no card: it is a line of the owner's morning message, once, in the language of the owner's chat. The changes come from the real
  * kernel (proposed and gated by `Changes`); the channel is the real one, on a simulated clock. The kernel stamps its changes with the real
  * time, so the simulated day starts after it, and the morning comes at 07:00 in the owner's zone.
- *
- * Not shown here: a change that is in use or was taken back by itself. The kernel moves a Ring 2A change past the gate only when the owner has
- * switched automatic promotion on, and that needs a sealed checkout (`scripts/seal_ring0.sh`), which this worktree does not have.
  */
 import { Scheduler, SimClock, type Worker, type Worktrees } from "@harness/cron";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
 import { localDayOf, morningAt } from "../../gateways/src/whatsapp/morning.ts";
 import { subscribeAlerts } from "../../gateways/src/whatsapp/subscription.ts";
@@ -19,6 +16,7 @@ import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { reviewPort } from "../src/gateway/review.ts";
 import { projectId } from "../src/work/project.ts";
 import { Changes, ruleOf } from "./support/changes.ts";
+import { useSealedKernel } from "./support/sealed-kernel.ts";
 import { Workshop } from "./support/workshop.ts";
 
 const ZONE = "Europe/Athens";
@@ -169,6 +167,31 @@ describe("the daily digest (function 3)", () => {
     await start();
     await new Promise((resolve) => setTimeout(resolve, 500));
     expect(morningHeads()).toHaveLength(1);
+  });
+
+  it("says what came into use and what was taken back by itself, and why, in the words of a person", async () => {
+    // The kernel moves a change past the gate alone only with a sealed Ring 0 and the owner's switch.
+    await shop.close();
+    // It is taken away after the hooks have closed the workshop.
+    onTestFinished(useSealedKernel());
+    shop = await Workshop.open({ keepsSecrets: true });
+    await setWhatsApp(shop.at.owner, true);
+    const changes = await Changes.in(shop);
+    await shop.at.owner.call("guards.set_autopromote", { enabled: true });
+    await changes.tried("cand-in-use", ARTIFACT, ruleOf("a line that helps"), "automatic");
+    await changes.failed("cand-back", OWN_ARTIFACT, ruleOf("a line that cannot choose"));
+    expect((await changes.story("cand-in-use")).status).toBe("promoted");
+    expect((await changes.story("cand-back")).status).toBe("rolled_back");
+    subscribe();
+    await start();
+    clock.set(afterMorning());
+    await expect.poll(() => morningHeads().length, { timeout: 60_000 }).toBe(1);
+    const lines = (morningHeads()[0] ?? "").split("\n");
+    const about = (artifact: string) => lines.filter((line) => line.includes(artifact));
+    expect(about(ARTIFACT)).toHaveLength(1);
+    expect(about(ARTIFACT)[0]).toBe(`In use, decided alone, no card: Ring 2A, skill, ${ARTIFACT}.`);
+    expect(about(OWN_ARTIFACT)).toHaveLength(1);
+    expect(about(OWN_ARTIFACT)[0]).toContain(say("digest_why_choice", "en"));
   });
 
   it("a change that the owner decides is no line of the digest", async () => {
