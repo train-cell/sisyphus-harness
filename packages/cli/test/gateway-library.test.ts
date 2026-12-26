@@ -205,8 +205,8 @@ describe("the library mode of the gateway, through the stand-in and the server",
     server.receive("/status");
     await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBe(1);
     const answer = server.sent[0];
-    // Two echoes: the first has the ID of the answer (the channel's own ID guard refuses it); the second has a new ID, so only the
-    // text of the reply, with its own marker, can tell it is ours.
+    // Two echoes: the first has the ID of the answer, the second has a new ID, so only the text of the reply, with its own marker, can
+    // tell it is ours. The socket's own-message check (mapRaw) refuses both before the channel sees them.
     server.echo(answer?.id ?? "", answerOf(server, 0));
     server.echo("WA-echo-fresh", answerOf(server, 0));
     // The owner's next message comes after the echo on the same connection, and the channel takes the messages in their order: when its
