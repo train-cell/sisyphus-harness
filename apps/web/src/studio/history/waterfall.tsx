@@ -3,10 +3,11 @@
  * move, with a table of the same numbers beside them. A run that still goes on says so. What was not kept is said, never shown as 0.
  */
 
-import { type KeyboardEvent, useEffect, useId, useState } from "react";
+import { type KeyboardEvent, useCallback, useEffect, useId, useMemo, useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { isRunId } from "../../ui/address.ts";
+import { type Format, useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Notice } from "../../ui/parts.tsx";
@@ -34,9 +35,19 @@ export default function Waterfall({ rest }: PageProps) {
   const words = useWaterfallWords();
   const [id] = rest;
   const isValid = id !== undefined && isRunId(id);
-  // A run that still goes on is read again, so its spans and its state keep up with it.
-  const trace = useRead<Trace>(isValid ? `/traces/${id}` : null, { every: LIVE_MS });
-  const run = useRead<Shown>(isValid ? `/runs/${id}` : null, { every: LIVE_MS });
+  // A run that still goes on is read again, so its spans and its state keep up with it. One that has ended changes no more.
+  const [isRunning, setRunning] = useState(false);
+  const live = isRunning ? { every: LIVE_MS } : {};
+  const trace = useRead<Trace>(isValid ? `/traces/${id}` : null, live);
+  const run = useRead<Shown>(isValid ? `/runs/${id}` : null, live);
+  const isRunningNow = run.data !== undefined && !TERMINAL.includes(run.data.run.state);
+  const { refetch } = trace;
+  useEffect(() => {
+    if (isRunningNow === isRunning) return;
+    setRunning(isRunningNow);
+    // The last spans of a run come with its end.
+    if (!isRunningNow) void refetch();
+  }, [isRunningNow, isRunning, refetch]);
   return (
     <Page title={words.title} about={words.about}>
       <MonitorLink />
@@ -46,22 +57,43 @@ export default function Waterfall({ rest }: PageProps) {
         </Empty>
       ) : (
         <Loaded found={trace}>
-          {({ items }) => (
-            <Shape
-              spans={items}
-              isRunning={run.data !== undefined && !TERMINAL.includes(run.data.run.state)}
-            />
-          )}
+          {({ items }) => <Shape spans={items} isRunning={isRunningNow} />}
         </Loaded>
       )}
     </Page>
   );
 }
 
-function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolean }) {
+/** Milliseconds in the language of the page. A step that was measured is never written as 0. */
+const timeOf = (nanoseconds: number, format: Format): string =>
+  nanoseconds > 0 && nanoseconds < 50_000
+    ? `< ${format.number(0.1)}`
+    : format.number(Number(msOf(nanoseconds)));
+
+/** Of a longer run the first steps are drawn: with more of them the page would not answer the keys at once any more. */
+const MOST_DRAWN = 5_000;
+
+function Shape({ spans: all, isRunning }: { spans: readonly Span[]; isRunning: boolean }) {
   const words = useWaterfallWords();
-  const layout = layoutOf(spans);
-  const names = new Map(spans.map((span) => [span.span_id, span.name] as const));
+  const format = useFormat();
+  const spans = useMemo(() => all.slice(0, MOST_DRAWN), [all]);
+  const layout = useMemo(() => layoutOf(spans), [spans]);
+  const names = useMemo(
+    () => new Map(spans.map((span) => [span.span_id, span.name] as const)),
+    [spans],
+  );
+  // The span that a person looks into: its row is open, and its bar is marked.
+  const [open, setOpen] = useState<string | null>(null);
+  const rowId = useId();
+  const lookInto = useCallback(
+    (spanId: string) => {
+      setOpen(spanId);
+      const row = document.getElementById(`${rowId}${spanId}`);
+      row?.scrollIntoView({ block: "center" });
+      row?.querySelector("summary")?.focus({ preventScroll: true });
+    },
+    [rowId],
+  );
   const [zoom, setZoom] = useState<{ from: number; to: number } | null>(null);
   // The table is a box of its own that scrolls: it has a name and takes the focus, and says so when there is more to see.
   const [box, setBox] = useState<HTMLElement | null>(null);
@@ -101,7 +133,12 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
       {isRunning && <Notice tone="warn" sign="clock" title={words.running} className="mb-4" />}
       {layout.gaps > 0 && <p className="mb-4 text-sm text-secondary">{words.gaps(layout.gaps)}</p>}
       <Part title={words.bars}>
-        <p className="mb-3 text-sm text-secondary">{words.total(msOf(layout.total))}</p>
+        <p className="mb-3 text-sm text-secondary">
+          {all.length > spans.length
+            ? words.first(format.number(spans.length), format.number(all.length))
+            : words.total(timeOf(layout.total, format))}{" "}
+          {words.look}
+        </p>
         <div
           role="toolbar"
           aria-label={words.figure}
@@ -132,7 +169,13 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
             focusable="false"
           >
             {shown.map((row) => (
-              <Bar key={row.span.span_id} row={row} view={view} />
+              <Bar
+                key={row.span.span_id}
+                row={row}
+                view={view}
+                isOpen={row.span.span_id === open}
+                onOpen={lookInto}
+              />
             ))}
           </svg>
         </div>
@@ -175,7 +218,10 @@ function Shape({ spans, isRunning }: { spans: readonly Span[]; isRunning: boolea
               {layout.rows.map((row) => (
                 <TableRow
                   key={row.span.span_id}
+                  id={`${rowId}${row.span.span_id}`}
                   row={row}
+                  isOpen={row.span.span_id === open}
+                  onOpen={setOpen}
                   parentName={names.get(row.span.parent_span_id ?? "")}
                 />
               ))}
@@ -202,39 +248,74 @@ function useOverflowing(box: HTMLElement | null): boolean {
   return more;
 }
 
-function Bar({ row, view }: { row: Row; view: { from: number; to: number } }) {
+/** The picture is for the eye and the pointer. The keys and a screen reader open the same span in the table. */
+function Bar({
+  row,
+  view,
+  isOpen,
+  onOpen,
+}: {
+  row: Row;
+  view: { from: number; to: number };
+  isOpen: boolean;
+  onOpen: (spanId: string) => void;
+}) {
   const span = Math.max(1, view.to - view.from);
   const x = ((row.from - view.from) / span) * WIDTH;
   const width = Math.max(2, ((row.to - row.from) / span) * WIDTH);
   const isError = row.span.status === "ERROR";
   return (
+    // biome-ignore lint/a11y/noStaticElementInteractions: the picture is hidden from the keys and from a screen reader, and the table has the same step for them
     <rect
+      onClick={() => onOpen(row.span.span_id)}
       x={x}
       y={row.slot * ROW + 3}
       width={width}
       height={ROW - 6}
       rx={3}
-      className={isError ? "fill-fail" : row.isGap ? "fill-control" : "fill-amber"}
+      className={`cursor-pointer ${isError ? "fill-fail" : row.isGap ? "fill-control" : "fill-amber"} ${isOpen ? "stroke-primary stroke-2 [vector-effect:non-scaling-stroke]" : ""}`}
       strokeDasharray={row.isGap ? "4 3" : undefined}
     />
   );
 }
 
-function TableRow({ row, parentName }: { row: Row; parentName: string | undefined }) {
+function TableRow({
+  id,
+  row,
+  parentName,
+  isOpen,
+  onOpen,
+}: {
+  id: string;
+  row: Row;
+  parentName: string | undefined;
+  isOpen: boolean;
+  onOpen: (spanId: string | null) => void;
+}) {
   const words = useWaterfallWords();
+  const format = useFormat();
+  const { span_id } = row.span;
   return (
-    <tr className="border-b border-control align-top">
+    <tr id={id} className="border-b border-control align-top">
       <th scope="row" className="py-2 pe-3 text-start font-normal">
         <span style={{ paddingInlineStart: `${row.depth * 1}rem` }}>{plain(row.span.name)}</span>
-        <details className="mt-1">
+        <details
+          className="mt-1"
+          open={isOpen}
+          onToggle={({ currentTarget: { open } }) => {
+            if (open !== isOpen) onOpen(open ? span_id : null);
+          }}
+        >
           <summary className="cursor-pointer text-secondary">{words.attributes}</summary>
-          <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs">
-            {JSON.stringify(row.span.attributes, null, 2)}
-          </pre>
+          {isOpen && (
+            <pre className="mt-1 max-w-prose overflow-x-auto whitespace-pre-wrap text-xs wrap-anywhere">
+              {plain(JSON.stringify(row.span.attributes, null, 2))}
+            </pre>
+          )}
         </details>
       </th>
-      <td className="py-2 pe-3 tabular-nums">{msOf(row.from)}</td>
-      <td className="py-2 pe-3 tabular-nums">{msOf(row.to - row.from)}</td>
+      <td className="py-2 pe-3 tabular-nums">{timeOf(row.from, format)}</td>
+      <td className="py-2 pe-3 tabular-nums">{timeOf(row.to - row.from, format)}</td>
       <td className="py-2 pe-3">{row.span.status}</td>
       <td className="py-2">
         {row.isGap ? words.gap : parentName === undefined ? words.noGap : plain(parentName)}

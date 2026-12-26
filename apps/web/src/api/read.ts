@@ -34,9 +34,11 @@ export function useRead<T>(path: string | null, { every, within }: Reading = {})
 }
 
 /** A page of a list. Most lists call their rows `items`; the list of runs calls them `runs`. */
-type ListPage<Item> = { readonly next_cursor?: string | null } & Partial<
-  Record<"items" | "runs", readonly Item[]>
->;
+type ListPage<Item> = {
+  readonly next_cursor?: string | null;
+  /** The names of the projects of these rows, by their IDs. */
+  readonly projects?: Readonly<Record<string, string>>;
+} & Partial<Record<"items" | "runs", readonly Item[]>>;
 
 /** A list that comes in pages. `more` reads the next one, and `isMore` says whether there is one. */
 export function useList<Item>(path: string | null, rows: "items" | "runs" = "items") {
@@ -56,6 +58,10 @@ export function useList<Item>(path: string | null, rows: "items" | "runs" = "ite
   useOver(found.error);
   return {
     data: found.data?.pages.flatMap((page) => page[rows] ?? []),
+    projects: Object.assign(
+      {},
+      ...(found.data?.pages ?? []).map(({ projects }) => projects),
+    ) as Readonly<Record<string, string>>,
     error: found.error,
     refetch: found.refetch,
     isOld: found.isPlaceholderData,

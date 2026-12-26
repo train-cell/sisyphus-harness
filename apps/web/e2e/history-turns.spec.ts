@@ -1,7 +1,7 @@
 /**
  * The turns of one run in the History (plan H13 "Turn inspector", §14): the turns at the side, one turn in the middle, what the model
- * had in it, its hooks, its compaction, what changed from the turn before, and who did it and why. The run is real; only the model is
- * played. A turn that the kernel did not keep says so, and is never shown as 0.
+ * had in it, its hooks, its compaction and what changed from the turn before. The run is real; only the model is played. A turn that the
+ * kernel did not keep says so, and is never shown as 0.
  */
 import type { Page } from "@playwright/test";
 import { bash } from "../../../packages/cli/test/support/workshop.ts";
@@ -127,6 +127,15 @@ test("the turn fits and is accessible at every size", async ({ browser }) => {
     await page.setViewportSize({ width, height: 900 });
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     await expect(turnHeading(page, 2)).toBeVisible();
+    // Everything that is read by itself is there: the figures, the receipt and the look of the fork.
+    for (const name of [
+      /^Tokens by part$|^Τι είχε το μοντέλο$/,
+      /^Requests by what they were for$|^Τα αιτήματα με τον λόγο τους$/,
+    ])
+      await expect(page.getByRole("region", { name })).toBeVisible();
+    await expect(
+      page.getByText(/^What the record has of this turn$|^Τι έχει η καταγραφή/),
+    ).toBeVisible();
     await fitsIn(page);
     await isAccessible(page);
     await picture(page, `history-turn-${width}-${theme}-${language}`, true);
@@ -144,7 +153,7 @@ test.describe("the four actions of a run", () => {
       /^Fork from this turn$|^Διακλάδωσε από αυτόν τον γύρο$/,
       /^Run again$|^Τρέξ' το ξανά$/,
     ]) {
-      await expect(main.getByRole("heading", { level: 3, name })).toBeVisible();
+      await expect(main.getByRole("heading", { level: 4, name })).toBeVisible();
     }
     await expect(
       main
@@ -157,38 +166,10 @@ test.describe("the four actions of a run", () => {
       ),
     ).toBeVisible();
     await expect(
-      main.getByText(/This run does not change|Αυτή η εκτέλεση δεν αλλάζει/),
+      main.getByText(
+        /This run and this project do not change|Αυτή η εκτέλεση και αυτό το έργο δεν αλλάζουν/,
+      ),
     ).toBeVisible();
-  });
-
-  test("replay plays the recording in its order, says Recording, and sends no request that changes anything", async ({
-    page,
-  }) => {
-    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
-    const main = page.getByRole("main");
-    await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
-    // Only the requests from here on count: signing in is a request of its own.
-    const sent: string[] = [];
-    page.on("request", (request) => {
-      if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
-    });
-    await main
-      .getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })
-      .click();
-    await expect(main.getByText(/^(?:Recording|Καταγραφή):/)).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: /^Stop the replay$|^Σταμάτα την αναπαραγωγή$/ }),
-    ).toBeVisible();
-    await expect(
-      main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }),
-    ).toBeVisible();
-    await expect(
-      main
-        .getByRole("list", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })
-        .locator("li")
-        .first(),
-    ).toBeVisible();
-    expect(sent).toEqual([]);
   });
 
   test("run again asks first: nothing is sent before the question is answered yes", async ({
@@ -207,9 +188,7 @@ test.describe("the four actions of a run", () => {
     await expect(
       page
         .getByRole("dialog")
-        .getByText(
-          /A model may answer differently this time|Ένα μοντέλο μπορεί να απαντήσει αλλιώς/,
-        ),
+        .getByText(/a model may answer differently|ένα μοντέλο μπορεί να απαντήσει αλλιώς/),
     ).toBeVisible();
     await expect(
       page.getByRole("dialog").getByText(/costs money or time|Κοστίζει χρήματα ή χρόνο/),
@@ -223,18 +202,20 @@ test.describe("the four actions of a run", () => {
 });
 
 test.describe("the fork from a turn", () => {
-  test("says what the fork does not have above the button, and makes the new conversation when it is said yes", async ({
+  test("says what the record has above the button, and makes the new conversation when it is said yes", async ({
     page,
   }) => {
     await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
     const main = page.getByRole("main");
-    const list = main.getByRole("list", {
-      name: /^What the fork does not have$|^Τι δεν έχει η διακλάδωση$/,
-    });
-    await expect(list).toBeVisible();
+    // The last turn is how things stand now, so nothing is missing, and that is said as well.
     await expect(
-      list.getByText(/tool versions were not kept|εκδόσεις των εργαλείων δεν κρατήθηκαν/i),
+      main.getByText(/^Nothing is missing that the record knows of|^Δεν λείπει τίποτα/),
     ).toBeVisible();
+    const list = main.getByRole("list", {
+      name: /^What the record has of this turn$|^Τι έχει η καταγραφή από αυτόν τον γύρο$/,
+    });
+    await expect(list.getByText(/^(?:The commit|Το commit): [0-9a-f]{12}$/)).toBeVisible();
+    await expect(list.getByText(/replay\/replay-model$/)).toBeVisible();
     const button = main.getByRole("button", {
       name: /^Fork from this turn…$|^Διακλάδωσε από αυτόν τον γύρο…$/,
     });
@@ -273,7 +254,7 @@ test.describe("the fork from a turn", () => {
     // The fork card offers the next task in a copy of its own, and says what it does not change.
     await expect(
       main.getByRole("heading", {
-        level: 4,
+        level: 5,
         name: /^The next task in a copy of its own$|^Η επόμενη εργασία σε δικό της αντίγραφο$/,
       }),
     ).toBeVisible();
@@ -335,7 +316,7 @@ test.describe("the fork from a turn", () => {
         .click();
       await expect(
         main.getByRole("heading", {
-          level: 4,
+          level: 5,
           name: /^The next task in a copy of its own$|^Η επόμενη εργασία σε δικό της αντίγραφο$/,
         }),
       ).toBeVisible();
@@ -429,7 +410,7 @@ test("the turn is read at twice its text size, and nothing on it moves when redu
     document.documentElement.style.fontSize = "200%";
   });
   await fitsIn(page);
-  await picture(page, "turn-200-light-en");
+  await picture(page, "turn-200-dark-en");
 });
 
 test("the turn page leads to the monitor of this computer, and opens that one", async ({

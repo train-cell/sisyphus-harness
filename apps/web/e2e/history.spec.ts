@@ -1,4 +1,5 @@
 /** The history of this computer: the list of runs, its filters, and the search of words (plan H13 "History"). The runs are real; only the model is played. */
+import { parse } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import {
@@ -58,7 +59,7 @@ test.describe("the list of runs", () => {
   test("sends Greek words without their accents, keeps them, and says when no conversation has them", async ({
     page,
   }) => {
-    // The conversations that are searched are the ones the kernel holds as entries; a run's own words are not among them.
+    // Nobody has said these words in any run of this file.
     await signIn(page, historyUrl(), await web.anotherCode());
     await wordsField(page).fill("ξαναγραψα την περιγραφη");
     await showButton(page).click();
@@ -138,8 +139,8 @@ test("an example day in a hint stays on one line at 768 px", async ({ browser })
 test("a hit marks the word that was found, and the page says what is searched", async ({
   page,
 }) => {
-  // A conversation of its own with the word, so that the test does not need the runs of the other tests. The run is real and
-  // its goal has no such word; the one entry with the word is written by the kernel's own call, as the BFF test of the words does.
+  // A conversation of its own with the word, so that the test does not need the runs of the other tests. The run is real and its goal
+  // has no such word. The one entry with the word is written by the kernel's own call.
   const run = await stage.begins("Γράψε μια σύντομη απάντηση");
   const { session_id } = await stage.shop.at.system.call("run.get", { run_id: run });
   await stage.shop.at.system.call("ledger.append_entry", {
@@ -158,7 +159,56 @@ test("a hit marks the word that was found, and the page says what is searched", 
     main.getByText(/What is searched: the words said in the conversations|Τι ψάχνουμε: τα λόγια/),
   ).toBeVisible();
   await expect(main.locator("mark").first()).toHaveText("Γεια");
-  await picture(page, "history-hit-marks-1440-light-en");
+  // Who said it and in which project, by its name and not by an ID.
+  const { name: project } = parse(stage.shop.root);
+  await expect(main.getByText(`${project} · the agent · `).first()).toBeVisible();
+  await picture(page, "history-hit-marks-1440-dark-en");
+  // The place leads to the runs of its conversation, and to no other run.
+  await main
+    .getByRole("listitem")
+    .filter({ hasText: "ξαναπές το" })
+    .getByRole("link", { name: "The runs of this conversation" })
+    .click();
+  await expect(main.getByRole("heading", { name: "The runs of one conversation" })).toBeVisible();
+  const found = main.locator('a[href*="/history/run/"]');
+  await expect(found).toHaveCount(1);
+  await expect(found).toHaveAttribute("href", new RegExp(`/history/run/${run}$`));
+});
+
+test("the words of a real run are found without their accents, by who said them, and lead to that run", async ({
+  page,
+}) => {
+  await stage.shop.modelSays([says(text("Τη φύτεψα."))]);
+  const ended = await stage.shop.cli(["run", "Φύτεψε μια λεμονιά στον κήπο"]);
+  expect(ended.exit).toBe(0);
+  await signIn(page, historyUrl("#words=λεμονια"), await web.anotherCode());
+  const main = page.getByRole("main");
+  const hit = main.getByRole("listitem").filter({ hasText: "Φύτεψε μια λεμονιά στον κήπο" });
+  await expect(hit).toHaveCount(1);
+  await expect(hit.locator("mark")).toHaveText("λεμονιά");
+  await expect(hit).toContainText(" · you · ");
+  await hit.getByRole("link", { name: "The runs of this conversation" }).click();
+  await expect(main.locator('a[href*="/history/run/"]')).toHaveText(/^Φύτεψε μια λεμονιά/);
+});
+
+test("the list names the project and the time of each run, and a project is chosen by its name", async ({
+  page,
+}) => {
+  await stage.begins("Ένα βήμα με όνομα έργου");
+  await signIn(page, historyUrl(), await web.anotherCode());
+  const main = page.getByRole("main");
+  const { name: project } = parse(stage.shop.root);
+  const row = main.getByRole("link", { name: /^Ένα βήμα με όνομα έργου/ });
+  await expect(row).toContainText(`${project} · ${new Date().getDate()} `);
+  const choice = main.getByRole("combobox", { name: "Project" });
+  await choice.selectOption({ label: project });
+  await showButton(page).click();
+  await expect(page).toHaveURL(/#project=/);
+  await expect(row).toBeVisible();
+  // A project that this computer does not know has no runs, and the form still says which one it is.
+  await page.goto(historyUrl("#project=nobody"));
+  await expect(choice).toHaveValue("nobody");
+  await expect(main.getByText("No run matches these filters")).toBeVisible();
 });
 
 test("a run opens with the keys alone, and the place that has the focus is seen", async ({
@@ -191,7 +241,27 @@ test("the text of the list is twice as large and still fits, with no side scroll
   const size = await page.evaluate(() => parseFloat(getComputedStyle(document.body).fontSize));
   expect(size).toBeGreaterThanOrEqual(30);
   await fitsIn(page);
-  await picture(page, "list-200-light-en");
+  // What is chosen in a field is read whole.
+  const cut = await page
+    .getByRole("main")
+    .locator("select")
+    .evaluateAll((fields) =>
+      (fields as HTMLSelectElement[])
+        .map((field) => {
+          const { font, paddingLeft } = getComputedStyle(field);
+          const text = field.selectedOptions[0]?.text ?? "";
+          const pen = document.createElement("canvas").getContext("2d");
+          if (pen === null) throw new Error("this browser cannot measure a text");
+          pen.font = font;
+          return {
+            text,
+            over: pen.measureText(text).width + 2 * parseFloat(paddingLeft) - field.clientWidth,
+          };
+        })
+        .filter(({ over }) => over > 0),
+    );
+  expect(cut).toEqual([]);
+  await picture(page, "list-200-dark-en");
 });
 
 test("with reduced motion nothing on the list is moving", async ({ page }) => {

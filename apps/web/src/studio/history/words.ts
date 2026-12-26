@@ -7,7 +7,8 @@ export const useHistoryWords = wordsOf(
       "The runs of this computer, the newest first. Find one by its project, its branch, how it ended, its days, or words that were said in it.",
     find: "Find a run",
     project: "Project",
-    projectHint: "The ID of the project, as the page names it. Empty means every project.",
+    projectAny: "All projects",
+    projectHint: "The projects of the newest runs.",
     branch: "Branch",
     branchHint: "The git branch the conversation worked on.",
     ends: "How it ended",
@@ -27,13 +28,19 @@ export const useHistoryWords = wordsOf(
     none: "No run matches these filters",
     noneAbout: "Change a filter, or clear them all and look at every run.",
     noWords: "No conversation has these words in the project you chose.",
-    day: (day: string) => `The day of ${day}`,
     more: "Show more",
     moreLeft: "There are more runs. Show more to see them.",
-    turn: (turn: number) => `turn ${turn}`,
+    listOfOne: "The runs of one conversation",
+    runsOfHit: "The runs of this conversation",
+    role: {
+      user: "you",
+      steer: "you, while it worked",
+      assistant: "the agent",
+      tool: "a tool",
+      program: "the harness",
+      summary: "a summary",
+    },
     passed: (count: number) => (count === 1 ? "1 hit" : `${count} hits`),
-    sessionFor: "A conversation",
-    recording: "Recording",
   },
   {
     title: "Ιστορικό",
@@ -41,7 +48,8 @@ export const useHistoryWords = wordsOf(
       "Οι εκτελέσεις αυτού του υπολογιστή, η πιο πρόσφατη πρώτη. Βρες μία με το έργο της, τον κλάδο της, πώς τελείωσε, τις μέρες της ή λέξεις που ειπώθηκαν σε αυτήν.",
     find: "Βρες μια εκτέλεση",
     project: "Έργο",
-    projectHint: "Το αναγνωριστικό του έργου, όπως το λέει η σελίδα. Κενό σημαίνει όλα τα έργα.",
+    projectAny: "Όλα τα έργα",
+    projectHint: "Τα έργα των πιο πρόσφατων εκτελέσεων.",
     branch: "Κλάδος",
     branchHint: "Ο κλάδος του git πάνω στον οποίο δούλεψε η συνομιλία.",
     ends: "Πώς τελείωσε",
@@ -62,13 +70,19 @@ export const useHistoryWords = wordsOf(
     none: "Καμία εκτέλεση δεν ταιριάζει σε αυτά τα φίλτρα",
     noneAbout: "Άλλαξε ένα φίλτρο, ή καθάρισέ τα όλα και δες κάθε εκτέλεση.",
     noWords: "Καμία συνομιλία δεν έχει αυτές τις λέξεις στο έργο που διάλεξες.",
-    day: (day: string) => `Η μέρα ${day}`,
     more: "Δείξε περισσότερες",
     moreLeft: "Υπάρχουν κι άλλες εκτελέσεις. Δείξε περισσότερες για να τις δεις.",
-    turn: (turn: number) => `σειρά ${turn}`,
-    passed: (count: number) => (count === 1 ? "1 εύρημα" : `${count} εύρημα`),
-    sessionFor: "Μια συνομιλία",
-    recording: "Εγγραφή",
+    listOfOne: "Οι εκτελέσεις μιας συνομιλίας",
+    runsOfHit: "Οι εκτελέσεις αυτής της συνομιλίας",
+    role: {
+      user: "εσύ",
+      steer: "εσύ, ενώ δούλευε",
+      assistant: "ο βοηθός",
+      tool: "ένα εργαλείο",
+      program: "το πρόγραμμα",
+      summary: "μια περίληψη",
+    },
+    passed: (count: number) => (count === 1 ? "1 εύρημα" : `${count} ευρήματα`),
   },
 );
 
@@ -77,7 +91,7 @@ export const useWaterfallWords = wordsOf(
     title: "Waterfall",
     bars: "Bars in time",
     about:
-      "The spans of one run, in time. Each bar is one step, and the steps below another belong to the step above them. The table beside it has the same numbers.",
+      "The spans of one run, in time. Each bar is one step, and the steps below another belong to the step above them. The table below has the same numbers.",
     figure:
       "Bars of the spans in time. Keys: plus and minus zoom, left and right arrows move, zero shows all.",
     column: {
@@ -99,19 +113,20 @@ export const useWaterfallWords = wordsOf(
         ? "1 step has no step above it that was kept"
         : `${count} steps have no step above them that was kept`,
     attributes: "Details",
-    total: (ms: string) => `The run took ${ms} ms in all`,
+    total: (ms: string) => `The run took ${ms} ms in all.`,
+    first: (shown: string, all: string) => `These are the first ${shown} of ${all} steps.`,
+    look: "A click on a bar opens its details in the table.",
     zoomIn: "Zoom in",
     zoomOut: "Zoom out",
     showAll: "Show all",
     left: "Move left",
     right: "Move right",
-    again: "Try again",
   },
   {
     title: "Καταρράκτης",
     bars: "Μπάρες με τον χρόνο",
     about:
-      "Τα βήματα μιας εκτέλεσης, με τον χρόνο. Κάθε μπάρα είναι ένα βήμα, και τα βήματα από κάτω ανήκουν σε αυτό που βρίσκεται από πάνω τους. Ο πίνακας δίπλα έχει τους ίδιους αριθμούς.",
+      "Τα βήματα μιας εκτέλεσης, με τον χρόνο. Κάθε μπάρα είναι ένα βήμα, και τα βήματα από κάτω ανήκουν σε αυτό που βρίσκεται από πάνω τους. Ο πίνακας από κάτω έχει τους ίδιους αριθμούς.",
     figure:
       "Μπάρες των βημάτων με τον χρόνο. Πλήκτρα: το συν και το πλην μεγεθύνουν, τα βέλη αριστερά και δεξιά μετακινούν, το μηδέν δείχνει όλα.",
     column: {
@@ -134,13 +149,14 @@ export const useWaterfallWords = wordsOf(
         ? "1 βήμα δεν έχει βήμα από πάνω του που να κρατήθηκε"
         : `${count} βήματα δεν έχουν βήμα από πάνω τους που να κρατήθηκε`,
     attributes: "Λεπτομέρειες",
-    total: (ms: string) => `Η εκτέλεση πήρε ${ms} ms συνολικά`,
+    total: (ms: string) => `Η εκτέλεση πήρε ${ms} ms συνολικά.`,
+    first: (shown: string, all: string) => `Αυτά είναι τα πρώτα ${shown} από τα ${all} βήματα.`,
+    look: "Ένα κλικ σε μια μπάρα ανοίγει τις λεπτομέρειές της στον πίνακα.",
     zoomIn: "Μεγέθυνση",
     zoomOut: "Σμίκρυνση",
     showAll: "Δείξε όλα",
     left: "Μετακίνηση αριστερά",
     right: "Μετακίνηση δεξιά",
-    again: "Δοκίμασε ξανά",
   },
 );
 
@@ -148,7 +164,7 @@ export const useTurnWords = wordsOf(
   {
     title: "Turns of a run",
     about:
-      "The turns of one run: what the model had in each one, its hooks, its shortening, what changed from the turn before, and who did it and why.",
+      "The turns of one run: what the model had in each one, its hooks, its shortening, what changed from the turn before, and what the run used.",
     turns: "Turns",
     turnTitle: (turn: number) => `Turn ${turn}`,
     lookAt: "Looking at a turn changes nothing and runs nothing.",
@@ -185,10 +201,6 @@ export const useTurnWords = wordsOf(
     filesWent: (files: string) => `Files that went: ${files}`,
     newCommit: "A new commit was made.",
     noChange: "Nothing changed from the turn before.",
-    routes: "Who did it and why",
-    routesAbout: "The routing decisions of this run, with the step of each one.",
-    routeLine: (step: string, model: string, reason: string) => `Step ${step}: ${model}. ${reason}`,
-    noRoutes: "No routing decision is kept for this run.",
     where: "Files, branch and commit",
     branch: (name: string) => `Branch ${name}`,
     noBranch: "No branch was written down for this turn.",
@@ -203,94 +215,11 @@ export const useTurnWords = wordsOf(
     noTurns: "This run has no recorded turn yet.",
     noRun: "This address names no run.",
     openRun: "Open the run",
-    actionsTitle: "What you can do with this run",
-    look: {
-      title: "Look at",
-      about: "This page only shows what the run did. It changes nothing, and nothing runs.",
-    },
-    replay: {
-      title: "Replay the recording",
-      about:
-        "Plays the recorded events of this run again, in their order. Nothing is sent and nothing changes. It is not the run happening again.",
-      start: "Replay the recording",
-      stop: "Stop the replay",
-      recording: "Recording",
-      played: (shown: number, all: number) => `${shown} of ${all} events shown`,
-      none: "This run has no recorded events to replay.",
-    },
-    fork: {
-      title: "Fork from this turn",
-      about:
-        "Starts a new conversation with the words up to this turn. This run does not change. What the new conversation does not have is said here first.",
-      reading: "Reading what the fork would not have…",
-      noLook:
-        "Nothing of this turn was kept, so it cannot be said what the fork would lack. No fork is made.",
-      gapsTitle: "What the fork does not have",
-      pinsTitle: "What the fork keeps",
-      gap: {
-        baseNotKept: "The commit of the project was not kept at this turn.",
-        baseMoved: (then: string, now: string) =>
-          `The project was at ${then} then and is at ${now} now.`,
-        fileListNotKept: "The list of files that had changes was not kept.",
-        filesMoved: (then: number, now: number) => `${then} files had changes then, ${now} now.`,
-        patchNotKept: (files: number) =>
-          `The changes of ${files} files that have no commit are not kept. Only their names are.`,
-        contractNotKept: "The contract of the run was not kept at this turn.",
-        toolVersionsNotKept: "The tool versions were not kept, so they cannot be pinned.",
-      },
-      pin: {
-        base: (sha: string) => `The commit: ${sha}`,
-        baseNotKept: "The commit: not kept",
-        noPatch: "Changes without a commit: none, so nothing to keep",
-        patchUnknown: "Changes without a commit: not kept",
-        patchNotKept: (files: number) => `Changes without a commit in ${files} files: not kept`,
-        files: (count: number) => `The list of changed files: ${count}`,
-        filesNotKept: "The list of changed files: not kept",
-        contract: "The contract of the run: kept",
-        contractNotKept: "The contract of the run: not kept",
-        model: (id: string) => `The model: ${id}`,
-        toolVersions: "The tool versions: not kept",
-      },
-      question: "Make a new conversation from this turn?",
-      dialog:
-        "No approval of this run comes along, and the new conversation has its own budget. Every action is asked again.",
-      button: "Fork from this turn…",
-      yes: "Make the new conversation",
-      nextTitle: "The next task in a copy of its own",
-      nextAbout:
-        "The task begins in the new conversation and works in a copy of the project, on a branch of its own. The project itself is not changed.",
-      nextGoal: "The task",
-      nextEmpty: "Write the task first. Then the button for it appears.",
-      nextQuestion: "Begin this task in a copy of its own?",
-      nextDialog:
-        "The task works in a copy of the project. Its approvals and its budget are its own, and every action is asked again.",
-      nextButton: "Begin in a copy of its own…",
-      nextYes: "Begin the task in a copy of its own",
-      nextDone: "The task has begun in a copy of its own, in the new conversation.",
-      done: (id: string) =>
-        `The new conversation is made: ${id}. It has its own budget, and every action is asked again.`,
-    },
-    again: {
-      title: "Run again",
-      about: "Starts a new run with the same goal. It is a new run, not this one going on.",
-      button: "Run again…",
-      noMode:
-        "This run used a mode that this page cannot start again, so no run is started from here.",
-      question: "Run this goal again?",
-      modeLine: (mode: string) => `Mode: ${mode}.`,
-      mayDiffer: "A model may answer differently this time.",
-      costs: "It costs money or time.",
-      firstTokens: (tokens: string) => `The first run used ${tokens} tokens.`,
-      notMeasured: "What the first run cost is not measured.",
-      outside: "What the first run did outside this computer is done again.",
-      yes: "Start the new run",
-      done: "The new run has begun. Find it in the history.",
-    },
   },
   {
     title: "Γύροι της εκτέλεσης",
     about:
-      "Οι γύροι μιας εκτέλεσης: τι είχε το μοντέλο σε κάθε γύρο, τα hooks του, η συντόμευση, τι άλλαξε από τον προηγούμενο γύρο, και ποιος το έκανε και γιατί.",
+      "Οι γύροι μιας εκτέλεσης: τι είχε το μοντέλο σε κάθε γύρο, τα hooks του, η συντόμευση, τι άλλαξε από τον προηγούμενο γύρο, και τι χρησιμοποίησε η εκτέλεση.",
     turns: "Γύροι",
     turnTitle: (turn: number) => `Γύρος ${turn}`,
     lookAt: "Η προβολή ενός γύρου δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
@@ -328,10 +257,6 @@ export const useTurnWords = wordsOf(
     filesWent: (files: string) => `Αρχεία που έφυγαν: ${files}`,
     newCommit: "Έγινε νέο commit.",
     noChange: "Δεν άλλαξε τίποτα από τον γύρο πριν.",
-    routes: "Ποιος το έκανε και γιατί",
-    routesAbout: "Οι αποφάσεις δρομολόγησης αυτής της εκτέλεσης, με το βήμα της καθεμιάς.",
-    routeLine: (step: string, model: string, reason: string) => `Βήμα ${step}: ${model}. ${reason}`,
-    noRoutes: "Δεν κρατείται καμία απόφαση δρομολόγησης για αυτή την εκτέλεση.",
     where: "Αρχεία, κλάδος και commit",
     branch: (name: string) => `Κλάδος ${name}`,
     noBranch: "Δεν γράφτηκε κλάδος για αυτόν τον γύρο.",
@@ -346,92 +271,5 @@ export const useTurnWords = wordsOf(
     noTurns: "Αυτή η εκτέλεση δεν έχει ακόμη καταγεγραμμένο γύρο.",
     noRun: "Η διεύθυνση δεν δείχνει σε εκτέλεση.",
     openRun: "Άνοιγμα της εκτέλεσης",
-    actionsTitle: "Τι μπορείς να κάνεις με αυτή την εκτέλεση",
-    look: {
-      title: "Κοίτα",
-      about:
-        "Αυτή η σελίδα δείχνει μόνο τι έκανε η εκτέλεση. Δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
-    },
-    replay: {
-      title: "Ξαναπαίξε την καταγραφή",
-      about:
-        "Παίζει ξανά τα καταγεγραμμένα γεγονότα αυτής της εκτέλεσης, με τη σειρά τους. Δεν στέλνεται τίποτα και δεν αλλάζει τίποτα. Δεν είναι η εκτέλεση που τρέχει ξανά.",
-      start: "Ξαναπαίξε την καταγραφή",
-      stop: "Σταμάτα την αναπαραγωγή",
-      recording: "Καταγραφή",
-      played: (shown: number, all: number) => `Δείχνονται ${shown} από ${all} γεγονότα`,
-      none: "Αυτή η εκτέλεση δεν έχει καταγεγραμμένα γεγονότα για αναπαραγωγή.",
-    },
-    fork: {
-      title: "Διακλάδωσε από αυτόν τον γύρο",
-      about:
-        "Ξεκινά μια νέα συνομιλία με τα λόγια ως αυτόν τον γύρο. Αυτή η εκτέλεση δεν αλλάζει. Πρώτα λέγεται τι δεν θα έχει η νέα συνομιλία.",
-      reading: "Διαβάζεται τι δεν θα είχε η διακλάδωση…",
-      noLook:
-        "Δεν κρατήθηκε τίποτα από αυτόν τον γύρο, οπότε δεν λέγεται τι θα έλειπε. Η διακλάδωση δεν γίνεται.",
-      gapsTitle: "Τι δεν έχει η διακλάδωση",
-      pinsTitle: "Τι κρατά η διακλάδωση",
-      gap: {
-        baseNotKept: "Το commit του έργου δεν κρατήθηκε σε αυτόν τον γύρο.",
-        baseMoved: (then: string, now: string) =>
-          `Το έργο ήταν στο ${then} τότε και είναι στο ${now} τώρα.`,
-        fileListNotKept: "Η λίστα με τα αρχεία που είχαν αλλαγές δεν κρατήθηκε.",
-        filesMoved: (then: number, now: number) =>
-          `Τότε είχαν αλλαγές ${then} αρχεία, τώρα ${now}.`,
-        patchNotKept: (files: number) =>
-          `Οι αλλαγές σε ${files} αρχεία που δεν έχουν commit δεν κρατήθηκαν. Κρατήθηκαν μόνο τα ονόματά τους.`,
-        contractNotKept: "Το συμβόλαιο της εκτέλεσης δεν κρατήθηκε σε αυτόν τον γύρο.",
-        toolVersionsNotKept:
-          "Οι εκδόσεις των εργαλείων δεν κρατήθηκαν, άρα δεν μπορούν να καρφιτσωθούν.",
-      },
-      pin: {
-        base: (sha: string) => `Το commit: ${sha}`,
-        baseNotKept: "Το commit: δεν κρατήθηκε",
-        noPatch: "Αλλαγές χωρίς commit: καμία, άρα τίποτα να κρατηθεί",
-        patchUnknown: "Αλλαγές χωρίς commit: δεν κρατήθηκαν",
-        patchNotKept: (files: number) => `Αλλαγές χωρίς commit σε ${files} αρχεία: δεν κρατήθηκαν`,
-        files: (count: number) => `Η λίστα των αλλαγμένων αρχείων: ${count}`,
-        filesNotKept: "Η λίστα των αλλαγμένων αρχείων: δεν κρατήθηκε",
-        contract: "Το συμβόλαιο της εκτέλεσης: κρατήθηκε",
-        contractNotKept: "Το συμβόλαιο της εκτέλεσης: δεν κρατήθηκε",
-        model: (id: string) => `Το μοντέλο: ${id}`,
-        toolVersions: "Οι εκδόσεις των εργαλείων: δεν κρατήθηκαν",
-      },
-      question: "Να γίνει νέα συνομιλία από αυτόν τον γύρο;",
-      dialog:
-        "Καμία έγκριση από αυτή την εκτέλεση δεν έρχεται μαζί, και η νέα συνομιλία έχει δικό της όριο κόστους. Κάθε ενέργεια ζητιέται ξανά.",
-      button: "Διακλάδωσε από αυτόν τον γύρο…",
-      yes: "Φτιάξε τη νέα συνομιλία",
-      nextTitle: "Η επόμενη εργασία σε δικό της αντίγραφο",
-      nextAbout:
-        "Η εργασία αρχίζει στη νέα συνομιλία και δουλεύει σε αντίγραφο του έργου, σε κλάδο δικό της. Το ίδιο το έργο δεν αλλάζει.",
-      nextGoal: "Η εργασία",
-      nextEmpty: "Γράψε πρώτα την εργασία. Μετά εμφανίζεται το κουμπί της.",
-      nextQuestion: "Να ξεκινήσει αυτή η εργασία σε δικό της αντίγραφο;",
-      nextDialog:
-        "Η εργασία δουλεύει σε αντίγραφο του έργου. Οι εγκρίσεις και το όριο κόστους της είναι δικά της, και κάθε ενέργεια ζητείται ξανά.",
-      nextButton: "Ξεκίνα σε δικό της αντίγραφο…",
-      nextYes: "Ξεκίνα την εργασία σε δικό της αντίγραφο",
-      nextDone: "Η εργασία ξεκίνησε σε δικό της αντίγραφο, στη νέα συνομιλία.",
-      done: (id: string) =>
-        `Η νέα συνομιλία φτιάχτηκε: ${id}. Έχει δικό της όριο κόστους, και κάθε ενέργεια ζητιέται ξανά.`,
-    },
-    again: {
-      title: "Τρέξ' το ξανά",
-      about:
-        "Ξεκινά νέα εκτέλεση με τον ίδιο στόχο. Είναι νέα εκτέλεση, όχι η ίδια που συνεχίζεται.",
-      button: "Τρέξ' το ξανά…",
-      noMode:
-        "Αυτή η εκτέλεση είχε λειτουργία που δεν ξεκινά από αυτή τη σελίδα, οπότε δεν ξεκινά νέα από εδώ.",
-      question: "Να τρέξει ξανά αυτός ο στόχος;",
-      modeLine: (mode: string) => `Λειτουργία: ${mode}.`,
-      mayDiffer: "Ένα μοντέλο μπορεί να απαντήσει αλλιώς αυτή τη φορά.",
-      costs: "Κοστίζει χρήματα ή χρόνο.",
-      firstTokens: (tokens: string) => `Η πρώτη εκτέλεση χρησιμοποίησε ${tokens} tokens.`,
-      notMeasured: "Το κόστος της πρώτης εκτέλεσης δεν έχει μετρηθεί.",
-      outside: "Ό,τι έκανε η πρώτη εκτέλεση έξω από αυτόν τον υπολογιστή γίνεται ξανά.",
-      yes: "Ξεκίνα τη νέα εκτέλεση",
-      done: "Η νέα εκτέλεση ξεκίνησε. Βρες την στο ιστορικό.",
-    },
   },
 );

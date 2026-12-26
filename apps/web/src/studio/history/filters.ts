@@ -14,6 +14,8 @@ export interface Filters {
   readonly to: string;
   /** Words that were said in a conversation. When they are given the list is the search. */
   readonly words: string;
+  /** One conversation, by its ID: a place that the search has found leads to its runs. It is no field of the form. */
+  readonly session: string;
 }
 
 export const NO_FILTERS: Filters = {
@@ -23,6 +25,7 @@ export const NO_FILTERS: Filters = {
   from: "",
   to: "",
   words: "",
+  session: "",
 };
 
 /** The ways a run can end, in the order the list offers them. */
@@ -41,6 +44,7 @@ export function filtersOf(hash: string): Filters {
     from: found.get("from") ?? "",
     to: found.get("to") ?? "",
     words: found.get("words") ?? "",
+    session: found.get("session") ?? "",
   };
 }
 
@@ -83,7 +87,7 @@ export function problemsOf(filters: Filters): { readonly from: boolean; readonly
 }
 
 /** The address of the kernel's answer for these filters: the search when there are words, the list of runs otherwise. */
-export function pathOf(filters: Filters, cursor?: string): string {
+export function pathOf(filters: Filters): string {
   const found = new URLSearchParams();
   const branch = filters.branch.trim();
   if (filters.project.trim() !== "") found.set("project_id", filters.project.trim());
@@ -91,7 +95,7 @@ export function pathOf(filters: Filters, cursor?: string): string {
   if (filters.ends !== "") found.set("outcome", filters.ends);
   if (filters.from !== "" && isDay(filters.from)) found.set("since", startOf(filters.from));
   if (filters.to !== "" && isDay(filters.to)) found.set("until", startAfter(filters.to));
-  if (cursor !== undefined) found.set("cursor", cursor);
+  if (filters.session !== "") found.set("session_id", filters.session);
   if (filters.words.trim() !== "") {
     found.set("q", filters.words.trim());
     return `/sessions/search?${found.toString()}`;

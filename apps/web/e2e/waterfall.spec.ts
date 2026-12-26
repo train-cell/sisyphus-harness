@@ -1,6 +1,6 @@
 /**
  * The waterfall of one run (plan §15). A real run with no spans says that nothing is measured. The spans of the drawing come from a
- * fixture that the page is given (`page.route`): the kernel's own spans are checked against the real kernel in the BFF tests.
+ * fixture that the page is given (`page.route`). The spans of a real run are in `history-actions.spec.ts` and `history-large.spec.ts`.
  */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -57,11 +57,11 @@ const SPANS = [
   },
 ];
 
-/** The spans of every trace are the fixture, so the drawing is the same for every run. */
-async function withSpans(page: Page): Promise<void> {
+/** stands in: the answer about the spans of a run, so that a failed step and one without its parent are there each time. */
+async function withSpans(page: Page, items: readonly object[] = SPANS): Promise<void> {
   // Every answer of the BFF is one envelope: the version, `ok`, the data and the revision.
   await page.route("**/api/v1/traces/**", (route) =>
-    route.fulfill({ json: { v: 1, ok: true, data: { items: SPANS }, revision: null } }),
+    route.fulfill({ json: { v: 1, ok: true, data: { items }, revision: null } }),
   );
 }
 
@@ -97,10 +97,26 @@ test("the spans are drawn in time, a step that was not kept is said, and the zoo
   await expect(first).toHaveAttribute("width", "2000");
 });
 
+test("of a run with very many steps the first are drawn, and the page says how many there are", async ({
+  page,
+}) => {
+  const many = Array.from({ length: 5_001 }, (_, at) => ({
+    ...{ span_id: `many-${at}`, parent_span_id: null, name: "Βήμα", status: "OK", attributes: {} },
+    ...{ start_ns: at * 1_000_000, end_ns: at * 1_000_000 + 500_000 },
+  }));
+  await withSpans(page, many);
+  const runId = await stage.begins("Κάνε πάρα πολλά βήματα");
+  await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+  const main = page.getByRole("main");
+  await expect(main.getByText(/^These are the first 5,000 of 5,001 steps\./)).toBeVisible();
+  await expect(main.locator("svg rect")).toHaveCount(5_000);
+  await expect(main.getByText(/^The run took/)).toHaveCount(0);
+});
+
 test("a run that still goes on says so, and its spans are read again", async ({ page }) => {
   await withSpans(page);
   const runId = await stage.begins("Κράτα τον καταρράκτη ζωντανό");
-  // The state of the run is the one that the page reads: a run that has not ended yet.
+  // stands in: a run that has not ended while the test looks.
   await page.route(`**/api/v1/runs/${runId}`, (route) =>
     route.fulfill({
       json: { v: 1, ok: true, data: { run: { state: "running" } }, revision: null },
@@ -113,6 +129,61 @@ test("a run that still goes on says so, and its spans are read again", async ({ 
       .getByText(/still goes on|συνεχίζεται/)
       .first(),
   ).toBeVisible();
+});
+
+test("a run that has ended is not read again, and one that ends is read once more", async ({
+  page,
+}) => {
+  let state = "running";
+  let asked = 0;
+  await withSpans(page);
+  page.on("request", (request) => {
+    if (request.url().includes("/api/v1/traces/")) asked += 1;
+  });
+  const runId = await stage.begins("Τελείωσε τον καταρράκτη");
+  // stands in: the state of the run, so that the test says when it ends.
+  await page.route(`**/api/v1/runs/${runId}`, (route) =>
+    route.fulfill({ json: { v: 1, ok: true, data: { run: { state } }, revision: null } }),
+  );
+  await page.clock.install();
+  await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+  const main = page.getByRole("main");
+  const goesOn = main.getByText(/still goes on/).first();
+  await expect(goesOn).toBeVisible();
+  const first = asked;
+  await page.clock.runFor(2_500);
+  await expect.poll(() => asked).toBeGreaterThan(first);
+  state = "succeeded";
+  await page.clock.runFor(2_500);
+  await expect(goesOn).toBeHidden();
+  await page.waitForLoadState("networkidle");
+  const last = asked;
+  await page.clock.runFor(20_000);
+  await expect(main.locator("svg rect")).toHaveCount(3);
+  expect(asked).toBe(last);
+});
+
+test("a click on a bar opens the details of its step in the table, and the keys do the same there", async ({
+  page,
+}) => {
+  await withSpans(page);
+  const runId = await stage.begins("Δείξε ένα βήμα");
+  await signIn(page, `${origin()}/history/trace/${runId}`, await web.anotherCode());
+  const main = page.getByRole("main");
+  const detailsOf = (name: string) => main.getByRole("rowheader", { name }).locator("details");
+  // The bar is wide, and others may lie on its middle.
+  await main.locator("svg rect").nth(1).click();
+  const failed = detailsOf("Εκτέλεσε την εντολή");
+  await expect(failed).toHaveAttribute("open", "");
+  await expect(failed.getByText('"exit": 1')).toBeInViewport();
+  await expect(failed.locator("summary")).toBeFocused();
+
+  await detailsOf("Διάβασε το αρχείο").locator("summary").focus();
+  await page.keyboard.press("Enter");
+  await expect(detailsOf("Διάβασε το αρχείο")).toHaveAttribute("open", "");
+  await expect(failed).not.toHaveAttribute("open", "");
+  await page.keyboard.press("Enter");
+  await expect(main.locator("details[open]")).toHaveCount(0);
 });
 
 const SIZES = [

@@ -46,6 +46,15 @@ const followsOf = (value: unknown): number | null => {
   return typeof turn === "number" ? turn : null;
 };
 
+/** With what the run worked, `provider/model`. Null when its record does not say it. */
+export function modelOf(events: readonly RunEvent[]): string | null {
+  for (const { payload: given } of events) {
+    const { phase, model } = given as Payload;
+    if (phase === "setup" && typeof model === "string") return model;
+  }
+  return null;
+}
+
 /** Turn `turn` of a run is this turn of the session. */
 export const sessionTurnOf = (follows: number, turn: number): number => follows + turn;
 
