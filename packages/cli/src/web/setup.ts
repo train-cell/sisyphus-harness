@@ -14,6 +14,7 @@ import type {
   SiteToolServer,
   SiteToolServers,
 } from "@harness/bff";
+import { type Call, SystemClock } from "@harness/cron";
 import {
   dropOwnServer,
   type FoundServer,
@@ -35,6 +36,7 @@ import { storedParts } from "../parts/in-use.ts";
 import { policyId, policyIn } from "../parts/rules.ts";
 import { policyOf } from "../parts/run-parts.ts";
 import { storedFlags } from "../work/flags.ts";
+import { jobsViewOf, proposeJobOf, saveJobOf } from "../work/jobs.ts";
 import { NETWORK_ROWS, onNowOf } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
@@ -55,6 +57,9 @@ type SetupSite = Pick<
   | "toolServers"
   | "network"
   | "storage"
+  | "jobsView"
+  | "proposeJob"
+  | "saveJob"
   | "addToolServer"
   | "dropToolServer"
   | "contextPolicies"
@@ -112,6 +117,12 @@ export function setupSiteOf(given: {
     toolServers: () => toolServersOf(appHome, root),
     network: () => withKernel((kernel) => networkOf(appHome, kernel)),
     storage: () => storageOf(appHome),
+    jobsView: (query) =>
+      withKernel(async (kernel) => jobsViewOf(await ownerCall(kernel), query, new SystemClock())),
+    proposeJob: (wish) =>
+      withKernel(async (kernel) => proposeJobOf(await ownerCall(kernel), wish, new SystemClock())),
+    saveJob: (wish) =>
+      withKernel(async (kernel) => saveJobOf(await ownerCall(kernel), wish, new SystemClock())),
     addToolServer: ({ name, settings, replaces }) =>
       serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
     dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
@@ -139,6 +150,12 @@ const isSkills = (value: unknown): value is SiteSkills =>
   Array.isArray(value.problems);
 
 /** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
+/** The owner's connection, as the cron package calls the kernel. */
+async function ownerCall(kernel: KernelDoor): Promise<Call> {
+  const client = await kernel.owner();
+  return client.call.bind(client);
+}
+
 /** The table of the network, and for each row whether it may connect now. The flags come from the kernel, the providers from the models file. */
 async function networkOf(appHome: string, kernel: KernelDoor): Promise<SiteNetwork> {
   const now = await onNowOf(appHome, await storedFlags(await kernel.system()));

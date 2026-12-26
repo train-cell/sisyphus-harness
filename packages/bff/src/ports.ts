@@ -72,6 +72,62 @@ export type SiteSoulChange =
   | { readonly kind: "stale"; readonly revision: string | null };
 
 /** One answer of the memory program that the page can use: the value, or why the program could not be asked. */
+/** One planned moment of a job: as the person reads it (on the clock of the job's zone), and in UTC. */
+export interface SiteJobMoment {
+  readonly local: string;
+  readonly utc: string;
+}
+
+/** One execution of a job. A run has its own page; a moment that was missed or held has none. */
+export interface SiteJobRun {
+  readonly exec_id: string;
+  readonly status: string;
+  readonly scheduled: string;
+  readonly run_path: string | null;
+  readonly summary: string | null;
+}
+
+/** One job of the settings page, as the program reads it. A job that cannot be read has its problem and no moments. */
+export interface SiteJob {
+  readonly job_id: string;
+  readonly name: string;
+  readonly enabled: boolean;
+  readonly schedule: string | null;
+  readonly timezone: string | null;
+  readonly next: readonly SiteJobMoment[];
+  readonly asked_utc: string | null;
+  readonly consecutive_failures: number;
+  readonly rights: readonly { readonly permission: string; readonly scopes: readonly string[] }[];
+  readonly rights_applied: boolean;
+  readonly last: SiteJobRun | null;
+  readonly history: readonly SiteJobRun[];
+  readonly missed: number;
+  readonly missed_more: boolean;
+  readonly problem: string | null;
+}
+
+export interface SiteJobs {
+  readonly items: readonly SiteJob[];
+  readonly next_cursor: string | null;
+}
+
+/** What a person has written for a new job: when, in words, and what the job says. */
+export interface SiteJobWish {
+  readonly name: string;
+  readonly when: string;
+  readonly text: string;
+  readonly timezone: string;
+}
+
+/** What a person sees before the yes. Nothing is saved yet. */
+export interface SiteJobProposal {
+  readonly name: string;
+  readonly timezone: string;
+  readonly schedule: string;
+  readonly next: readonly SiteJobMoment[];
+  readonly notes: readonly string[];
+}
+
 /** One row of the table of the network, as the page shows it. The words of a row are the page's, under its `id`. */
 export interface SiteNetworkRow {
   readonly id: string;
@@ -299,6 +355,18 @@ export interface Site {
   readonly network?: () => Promise<SiteNetwork>;
   /** The folders that the harness keeps under its home, with their sizes and whether they may go; and the newest copy of the ledger. */
   readonly storage?: () => Promise<SiteStorage>;
+  /** The jobs of one page, each with its schedule, its next moments and its runs. Nothing is started by reading them. */
+  readonly jobsView?: (query: {
+    readonly cursor?: string;
+    readonly limit?: number;
+    readonly language?: string;
+  }) => Promise<SiteJobs>;
+  /** The contract of a new job, before the yes. Nothing is saved. */
+  readonly proposeJob?: (wish: SiteJobWish) => Promise<SiteJobProposal>;
+  /** The yes: saves the job only when the moments that it finds now are the ones that were shown. Returns the job as the kernel keeps it. */
+  readonly saveJob?: (
+    wish: SiteJobWish & { readonly shown: readonly string[] },
+  ) => Promise<unknown>;
   /** Writes a server into the person's own file, for every project. It starts nothing: a run asks before it starts one. */
   readonly addToolServer?: (server: {
     readonly name: string;

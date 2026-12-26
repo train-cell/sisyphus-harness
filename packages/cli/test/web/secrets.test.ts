@@ -4,6 +4,7 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
+import { momentsAfter, type Trigger, Zone } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TABLE } from "../../../bff/src/table.ts";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
@@ -90,6 +91,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
     moves: ["bytes"],
   }),
   "/cron": () => shows("/cron"),
+  "/cron/view": () => shows("/cron/view"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
@@ -427,6 +429,35 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
       ...{ missed_run_policy: "skip", next_run_utc: "2027-12-23T10:00:00.000Z" },
     },
     ...{ status: 201, repeats: true },
+  }),
+  // A new job: its name is shown on the page, and the moments it was shown are the ones that the server finds now.
+  "POST /cron/new": () => {
+    const zone = new Zone("UTC");
+    const trigger = { kind: "cron_expression", expression: "0 9 * * *" } as Trigger;
+    const moments: string[] = [];
+    for (const moment of momentsAfter(trigger, zone, Date.now())) {
+      moments.push(new Date(moment).toISOString());
+      if (moments.length === 3) break;
+    }
+    return {
+      at: "/cron/new",
+      body: {
+        name: `new ${WORD}`,
+        when: "every day at 9",
+        text: "a reminder",
+        timezone: "UTC",
+        shown: moments.join(","),
+      },
+      status: 201,
+      repeats: true,
+    };
+  },
+  // A proposal stores nothing: a secret in its words reaches no read, because no read has the proposal.
+  "POST /cron/proposals": () => ({
+    at: "/cron/proposals",
+    body: { name: `proposal ${WORD}`, when: "every day at 9", text: "a reminder", timezone: "UTC" },
+    status: 200,
+    repeats: true,
   }),
   "POST /cron/:id/trigger": () => ({
     ...{ at: `/cron/${placed.job}/trigger`, status: 200, repeats: true },

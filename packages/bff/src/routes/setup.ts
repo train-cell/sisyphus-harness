@@ -122,7 +122,7 @@ export function setupRoutes(app: App, server: Server): void {
 }
 
 /** One function of the port. A command that gives a port without it says so in the answer. */
-function of<Name extends keyof Site>(server: Server, name: Name): NonNullable<Site[Name]> {
+export function of<Name extends keyof Site>(server: Server, name: Name): NonNullable<Site[Name]> {
   const found = server.ports.site?.[name];
   if (found === undefined || found === null) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.site);
   return found;

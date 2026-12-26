@@ -177,6 +177,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
 | `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
 | `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | `command_id`, `expected`, `next_run_utc`, `replaces_utc` | yes | no | CronJob | `cron.resume` | built |
+| `GET /api/v1/cron/view` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | JobsPage | `cron.list`, `cron.history` | built |
+| `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
+| `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
 
 ## Gateways
 
@@ -240,6 +243,9 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |
 | `POST /api/v1/memory/notes/:id/forget` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | Forgotten: the note, the copies of the database that may still have it, and the notes made from it | `memory.get_note` | built |
 | `POST /api/v1/memory/rebuild` | a session started at this computer | no | none | `command_id` | yes | no | { items: MemoryProblem[] }: the files that the index could not take in, and why | none | built |
+| `GET /api/v1/cron/view` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | JobsPage | `cron.list`, `cron.history` | built |
+| `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
+| `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

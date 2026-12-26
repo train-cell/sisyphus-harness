@@ -37,6 +37,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./hooks.tsx"),
   },
   {
+    path: "/settings/jobs",
+    area: "settings",
+    title: { en: "Scheduled jobs", el: "Προγραμματισμένες δουλειές" },
+    sign: "settings",
+    load: () => import("./jobs.tsx"),
+  },
+  {
     path: "/settings/skills",
     area: "settings",
     title: { en: "Skills", el: "Δεξιότητες" },
