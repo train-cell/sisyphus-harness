@@ -10,6 +10,7 @@
   },
   "dependencies": {
     "@harness/bff": "workspace:*",
+    "@harness/cli": "workspace:*",
     "@harness/protocol": "workspace:*",
     "@harness/tools": "workspace:*",
     "@lezer/common": "1.5.7",

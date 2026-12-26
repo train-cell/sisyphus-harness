@@ -1,5 +1,6 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
-import { BRAND, type ContractTypes } from "@harness/protocol";
+import type { ContractTypes } from "@harness/protocol";
+import { BRAND } from "@harness/protocol/brand";
 import type { Language } from "./language.ts";
 import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 

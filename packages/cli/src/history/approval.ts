@@ -7,13 +7,11 @@ import { oneLine } from "@harness/tools/text";
 import { codeOf } from "../cause.ts";
 import { UsageError } from "../errors.ts";
 import type { FileChange } from "../tui/changes.ts";
-import { type Change, changeOf, findChange, idOf, shortChange } from "./changes.ts";
+import { idOf, OWNER_NO, shortChange } from "./about.ts";
+import { type Change, changeOf, findChange } from "./changes.ts";
 import type { Words } from "./words.ts";
 
 type Owner = Pick<KernelClient, "call">;
-
-/** The code that the record keeps when the person gives no reason. */
-const OWNER_NO = "OWNER_NO";
 
 /** The change that a word names, when it waits for the person. A no can come before that: then nothing is spent on trying it. */
 export async function waiting(
@@ -76,10 +74,4 @@ async function unlessDecided<Said>(
     const { status } = await owner.call("promotion.rollout", { candidate_id: idOf(change) });
     throw new UsageError(words.waitsForNobody(words.states[status]));
   }
-}
-
-/** What comes after a yes. */
-export function afterYes(story: RolloutStory, words: Words): string {
-  if (story.artifact_type === "core_code") return words.mergeIt(story.candidate_id);
-  return story.status === "promoted" ? words.inUseNow : words.goesOn;
 }

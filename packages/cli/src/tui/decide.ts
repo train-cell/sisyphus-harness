@@ -4,8 +4,9 @@
  */
 import { type AnyChange, isLesson } from "@harness/bff/wire";
 import { handedOver, proposalOf } from "../commands/learn.ts";
-import { afterYes, readable, sayNo, sayYes, waiting } from "../history/approval.ts";
-import { aboutOf, checkLines, findChange, idOf, whatOf } from "../history/changes.ts";
+import { aboutOf, afterYes, idOf, whatOf } from "../history/about.ts";
+import { readable, sayNo, sayYes, waiting } from "../history/approval.ts";
+import { checkLines, findChange } from "../history/changes.ts";
 import { languageOf } from "../history/language.ts";
 import { fileLines } from "../history/lines.ts";
 import { laterLines, takeBack, undoOf } from "../history/undo.ts";
