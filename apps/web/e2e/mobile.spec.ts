@@ -44,12 +44,22 @@ async function wordsFor(server: WebServer, acting: boolean): Promise<string> {
 }
 
 /** The phone types the words and a name. It is paired once the tabs of the page stand there. */
-async function pairPhone(page: Page, server: WebServer, words: string, name: string) {
+async function pairPhone(
+  page: Page,
+  server: WebServer,
+  words: string,
+  name: string,
+  greek = false,
+) {
+  // The labels of the pairing page, as the word table gives them in each language.
+  const labels = greek
+    ? { words: "Οι τέσσερις λέξεις", name: "Όνομα αυτού του τηλεφώνου", pair: "Σύνδεση τηλεφώνου" }
+    : { words: "The four words", name: "Name of this phone", pair: "Pair phone" };
   await page.goto(`${homeOf(server)}/m/`);
-  await page.getByLabel("The four words").fill(words);
-  await page.getByLabel("Name of this phone").fill(name);
-  await page.getByRole("button", { name: "Pair phone" }).click();
-  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+  await page.getByLabel(labels.words).fill(words);
+  await page.getByLabel(labels.name).fill(name);
+  await page.getByRole("button", { name: labels.pair }).click();
+  await expect(page.locator("nav.tabs")).toBeVisible();
 }
 
 test.describe("the phone, and the Devices page that pairs it", () => {
@@ -468,6 +478,119 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     });
     expect(kept.filter((path) => path.startsWith("/api/"))).toEqual([]);
     expect(kept.some((path) => path.startsWith("/m/assets/"))).toBe(true);
+    await phone.close();
+  });
+
+  test("a conversation of two messages shows both answers in order, live and after a new load, and an ended run is not asked again", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const first = await lab.run("run-two-first");
+    const { session_id } = await lab.at.system.call("run.get", { run_id: "run-two-first" });
+    await first.says("The first answer is here.");
+    await first.ends();
+    const phone = await context.newPage();
+    const asked: string[] = [];
+    phone.on("request", (request) => {
+      if (request.url().includes("/api/v1/runs/run-two-first/events")) asked.push(request.url());
+    });
+    await pairPhone(phone, server, await wordsFor(server, true), "Two answers phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByText("The first answer is here.")).toBeVisible({ timeout: 15_000 });
+    // The second message begins a second run in the same session. The phone sees it without a new load of the page.
+    const second = await lab.run("run-two-second", "demo", session_id);
+    await second.says("The second answer is live.");
+    await expect(phone.getByText("The second answer is live.")).toBeVisible({ timeout: 30_000 });
+    await second.says(" It goes on.");
+    await expect(phone.getByText("The second answer is live. It goes on.")).toBeVisible({
+      timeout: 15_000,
+    });
+    await second.ends();
+    // The first run has ended: it was read once, and the phone does not ask for it again.
+    await phone.waitForTimeout(4_000);
+    expect(asked).toHaveLength(1);
+    // The conversation is a log that a screen reader does not read piece by piece.
+    expect(await phone.locator('[role="log"]').count()).toBe(0);
+    await phone.reload();
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByText("The first answer is here.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("The second answer is live. It goes on.")).toBeVisible();
+    const inOrder = await phone.evaluate(() => {
+      const text = document.body.textContent;
+      return text.indexOf("The first answer is here.") < text.indexOf("The second answer is live.");
+    });
+    expect(inOrder).toBe(true);
+    await phone.close();
+  });
+
+  test("a break in the middle of the second answer leaves nothing out and nothing twice", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const first = await lab.run("run-break-first");
+    const { session_id } = await lab.at.system.call("run.get", { run_id: "run-break-first" });
+    await first.ends();
+    const second = await lab.run("run-break-second", "demo", session_id);
+    await second.says("Part one of the answer. ");
+    // The events that the stream has sent so far. The first stream of the run ends after them, as a line that drops does.
+    const sent = await lab.at.system.call("run.events", {
+      run_id: "run-break-second",
+      after_seq: 0,
+      limit: 100,
+    });
+    const body = sent.events
+      .map((event) => `id: ${event.run_seq}\nevent: event\ndata: ${JSON.stringify({ event })}\n\n`)
+      .join("");
+    const phone = await context.newPage();
+    let asks = 0;
+    await phone.route("**/api/v1/runs/run-break-second/events", async (route) => {
+      asks += 1;
+      if (asks === 1) {
+        await route.fulfill({ status: 200, contentType: "text/event-stream", body });
+      } else {
+        await route.continue();
+      }
+    });
+    await pairPhone(phone, server, await wordsFor(server, true), "Break phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByText("Part one of the answer.")).toBeVisible({ timeout: 15_000 });
+    await second.says("Part two of the answer.");
+    await expect(phone.getByText("Part one of the answer. Part two of the answer.")).toBeVisible({
+      timeout: 30_000,
+    });
+    await second.ends();
+    const text = await phone.evaluate(() => document.body.textContent);
+    expect(text.split("Part one of the answer.")).toHaveLength(2);
+    expect(text.split("Part two of the answer.")).toHaveLength(2);
+    expect(asks).toBeGreaterThanOrEqual(2);
+    await phone.close();
+  });
+
+  test("the whole text of a long answer opens on a sheet that keeps the keyboard inside it, and Escape closes it to the button that opened it", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const worker = await lab.run("run-sheet-keys");
+    await worker.says("A long answer. ".repeat(40));
+    await worker.ends();
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Sheet phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    const open = phone.getByRole("button", { name: "Open the whole text" });
+    await expect(open).toBeVisible({ timeout: 15_000 });
+    await open.focus();
+    await phone.keyboard.press("Enter");
+    const sheet = phone.getByRole("dialog");
+    await expect(sheet).toBeVisible();
+    const close = sheet.getByRole("button", { name: "Close" });
+    await expect(close).toBeFocused();
+    for (let step = 0; step < 3; step += 1) {
+      await phone.keyboard.press("Tab");
+      await expect(close).toBeFocused();
+    }
+    await phone.keyboard.press("Escape");
+    await expect(sheet).toBeHidden();
+    await expect(open).toBeFocused();
     await phone.close();
   });
 

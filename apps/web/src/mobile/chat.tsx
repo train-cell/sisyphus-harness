@@ -3,7 +3,7 @@
  * button works, and when nobody knows whether it arrived the text stays, so nothing is sent again by a repeat without a new press.
  */
 import type { SessionList } from "@harness/bff/wire";
-import { useRef, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { call, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
 import { useLive } from "./context.ts";
 import { Conversation } from "./conversation.tsx";
@@ -14,6 +14,12 @@ const LOOK_EVERY_MS = 10_000;
 export function Chat() {
   const { words, language, withdrawn } = useLive();
   const listed = usePolled<SessionList>("/sessions?limit=20", LOOK_EVERY_MS);
+  // Each look at the sessions counts, so the runs of the open session are listed again about as often: a run that someone else began
+  // shows up without a new load. The session list does not change when a run begins.
+  const [looks, setLooks] = useState(0);
+  useEffect(() => {
+    if (listed.data !== undefined) setLooks((count) => count + 1);
+  }, [listed.data]);
   const [chosen, setChosen] = useState<string | null>(null);
   const [text, setText] = useState("");
   const [sending, setSending] = useState(false);
@@ -23,6 +29,8 @@ export function Chat() {
   // press after "nobody knows" cannot begin a second run.
   const pending = useRef<{ readonly text: string; readonly command: string } | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
+  // Counts the messages that this phone sent, so the conversation is read again at once.
+  const [sent, setSent] = useState(0);
 
   const sessions = listed.data?.sessions ?? [];
   const session = sessions.find((one) => one.session_id === chosen) ?? sessions[0];
@@ -43,6 +51,7 @@ export function Chat() {
       });
       pending.current = null;
       setText("");
+      setSent((count) => count + 1);
       setNotice(words.chatSent);
     } catch (failure) {
       if (isWithdrawn(failure)) {
@@ -87,7 +96,9 @@ export function Chat() {
           </li>
         ))}
       </ul>
-      {session !== undefined ? <Conversation sessionId={session.session_id} /> : null}
+      {session !== undefined ? (
+        <Conversation sessionId={session.session_id} version={`${looks} ${sent}`} />
+      ) : null}
       {session !== undefined ? (
         <form
           className="card"

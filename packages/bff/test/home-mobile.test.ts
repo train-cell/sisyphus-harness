@@ -17,6 +17,7 @@ const PHONE_ROWS: readonly string[] = [
   "GET /api/v1/auth/session",
   "DELETE /api/v1/auth/session",
   "POST /api/v1/devices/pair/redeem",
+  "GET /api/v1/runs",
   "GET /api/v1/runs/:id",
   "GET /api/v1/runs/:id/events",
   "GET /api/v1/sessions",

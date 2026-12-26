@@ -1,28 +1,54 @@
 /**
- * The events of a session, as the phone reads them: server-sent events on the one stream that the phone may read (plan H13). The
- * phone sends its token with each request. After a break it goes on after the last event it has, so the conversation misses nothing,
- * and a stream that says nothing for too long is taken for dead.
+ * The events of the runs of a session, as the phone reads them: server-sent events, one stream for each run, and each run with a cursor
+ * of its own. After a break the stream of a run goes on after the last event of that run, so nothing is left out and nothing is sent
+ * twice. A run that has ended is read to its end once, and its stream closes; it is not asked for again.
  */
-import { API, CSRF_HEADER, type StreamMessage } from "@harness/bff/wire";
-import { tokenNow } from "./api.ts";
+import { API, CSRF_HEADER, type RunList, type StreamMessage } from "@harness/bff/wire";
+import { call, tokenNow } from "./api.ts";
 
 /** The server says something at least every 15 seconds. A stream silent for longer than this is dead. */
 const SILENCE_MS = 40_000;
 /** How long the phone waits before it asks again after a break. */
 const AGAIN_MS = 3_000;
+/** The pages of the runs of one session that are read, at most. */
+const MOST_PAGES = 20;
 
-/** Where the reading stands: it is asked, it is open, or it is trying again. */
+/** Where the reading of one run stands: it is asked, it is open, or it is trying again. */
 export type Line = "opening" | "live" | "reconnecting";
 
-export interface Following {
+const ENDED = new Set(["succeeded", "failed", "cancelled", "budget_exhausted"]);
+
+/** Whether a run has ended: nothing more happens in it, so it is read once. */
+export const hasEnded = (state: string): boolean => ENDED.has(state);
+
+/** The runs of a session, the oldest first. The server answers the newest first, page by page. */
+export async function listRuns(sessionId: string): Promise<RunList["runs"]> {
+  const found: RunList["runs"][number][] = [];
+  let cursor: string | null = null;
+  for (let page = 0; page < MOST_PAGES; page += 1) {
+    const after = cursor === null ? "" : `&cursor=${encodeURIComponent(cursor)}`;
+    const answer = await call<RunList>(
+      "GET",
+      `/runs?session_id=${encodeURIComponent(sessionId)}&limit=100${after}`,
+    );
+    found.push(...answer.runs);
+    if (!answer.has_more || answer.next_cursor === null) break;
+    cursor = answer.next_cursor;
+  }
+  return found.reverse();
+}
+
+export interface RunReading {
   readonly messages: (batch: readonly StreamMessage[]) => void;
-  /** The stream is open, or it is trying again. A refusal with a status is given to `refused`. */
+  /** The run has ended, and its stream is over. */
+  readonly ended: () => void;
   readonly line: (line: Line) => void;
+  /** A refusal with its status, and no more reading of this run. */
   readonly refused: (status: number) => void;
 }
 
-/** Reads the events of a session from its beginning on. Gives the function that stops the reading. */
-export function followSession(sessionId: string, on: Following): () => void {
+/** Reads the events of one run from its beginning on. Gives the function that stops the reading. */
+export function followRun(runId: string, on: RunReading): () => void {
   const stop = new AbortController();
   let cursor = 0;
 
@@ -37,12 +63,13 @@ export function followSession(sessionId: string, on: Following): () => void {
         silence = setTimeout(() => late.abort(), SILENCE_MS);
       };
       on.line("opening");
+      let finished = false;
       try {
         const headers: Record<string, string> = { accept: "text/event-stream" };
         const token = tokenNow();
         if (token !== "") headers[CSRF_HEADER] = token;
         if (cursor > 0) headers["last-event-id"] = String(cursor);
-        const response = await fetch(`${API}/sessions/${encodeURIComponent(sessionId)}/events`, {
+        const response = await fetch(`${API}/runs/${encodeURIComponent(runId)}/events`, {
           headers,
           credentials: "same-origin",
           cache: "no-store",
@@ -68,17 +95,32 @@ export function followSession(sessionId: string, on: Following): () => void {
           for (const block of blocks) {
             const message = messageOf(block);
             if (message === null) continue;
-            if (message.type === "event") cursor = message.event.run_seq;
-            else if (message.type === "reset") cursor = message.cursor;
+            if (message.type === "ended") {
+              finished = true;
+              continue;
+            }
+            if (message.type === "event") {
+              // An event that the phone has is not taken again, so a stream that starts over sends nothing twice.
+              if (message.event.run_seq <= cursor) continue;
+              cursor = message.event.run_seq;
+            } else if (message.type === "reset") cursor = message.cursor;
             batch.push(message);
           }
           if (batch.length > 0) on.messages(batch);
+          if (finished) {
+            await reader.cancel();
+            break;
+          }
         }
       } catch {
         // intentionally ignored: a break is not a refusal, and the reading begins again after the last event it has
       } finally {
         clearTimeout(silence);
         stop.signal.removeEventListener("abort", onStop);
+      }
+      if (finished) {
+        on.ended();
+        return;
       }
       if (stop.signal.aborted) return;
       on.line("reconnecting");

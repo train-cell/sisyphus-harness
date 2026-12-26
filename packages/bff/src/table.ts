@@ -281,6 +281,8 @@ export const TABLE: readonly Entry[] = [
   }),
 
   // Runs
+  // The phone lists the runs of one session, to show its whole conversation. The projects that the session may see are the only ones
+  // it lists, as for the Studio: a phone sees no run of a project it has not seen before.
   row("GET", "/api/v1/runs", "runs", "session", {
     query: [
       "project_id",
@@ -298,6 +300,7 @@ export const TABLE: readonly Entry[] = [
     answer:
       "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
+    mobile: true,
     via: ["run.list"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {

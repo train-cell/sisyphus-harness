@@ -40,6 +40,8 @@ export const en = {
     archived: "archived",
     error: "stopped with an error",
   },
+  toldEnded: "The run has ended.",
+  toldAsked: "A question waits for you under Approvals.",
   linkOnline: "Connected",
   linkReconnecting: "The server does not answer. Trying again.",
   linkOffline:
@@ -179,6 +181,8 @@ export const el: Words = {
     archived: "αρχειοθετήθηκε",
     error: "σταμάτησε με σφάλμα",
   },
+  toldEnded: "Η εκτέλεση τελείωσε.",
+  toldAsked: "Μια ερώτηση περιμένει εσένα στις Εγκρίσεις.",
   linkOnline: "Συνδεδεμένο",
   linkReconnecting: "Ο διακομιστής δεν απαντά. Δοκιμάζουμε ξανά.",
   linkOffline:
