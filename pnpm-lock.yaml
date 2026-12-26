@@ -276,6 +276,22 @@ importers:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)(jiti@2.7.0)
 
+  packages/backends:
+    dependencies:
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@harness/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@harness/tools':
+        specifier: workspace:*
+        version: link:../tools
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
+
   packages/bff:
     dependencies:
       '@harness/importers':
@@ -327,12 +343,12 @@ importers:
       '@harness/mcp':
         specifier: workspace:*
         version: link:../mcp
-      '@harness/organ-sdk':
-        specifier: workspace:*
-        version: link:../organ-sdk
       '@harness/orchestrator':
         specifier: workspace:*
         version: link:../orchestrator
+      '@harness/organ-sdk':
+        specifier: workspace:*
+        version: link:../organ-sdk
       '@harness/protocol':
         specifier: workspace:*
         version: link:../protocol

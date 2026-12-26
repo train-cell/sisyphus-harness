@@ -1,0 +1,320 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node:latest",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_IMAGE"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example",
+        "workspace_real": "/Users/example",
+        "project": "/Users/example",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_MOUNT_HOME"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/",
+        "workspace_real": "/",
+        "project": "/",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_MOUNT_ROOT"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/var/run/docker.sock",
+        "workspace_real": "/var/run/docker.sock",
+        "project": "/var/run",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_MOUNT_SOCKET"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo/link",
+        "workspace_real": "/Users/example/projects/demo/other",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_MOUNT_LINK"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/other",
+        "workspace_real": "/Users/example/projects/other",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_MOUNT_OUTSIDE"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "devices": ["/dev/fuse"]
+      },
+      "refuse": "ERR_DEVICE"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "privileged": true
+      },
+      "refuse": "ERR_PRIVILEGED"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "capabilities": ["SYS_ADMIN"]
+      },
+      "refuse": "ERR_CAPABILITY"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "network": "host"
+      },
+      "refuse": "ERR_NETWORK_HOST"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "user": "root"
+      },
+      "refuse": "ERR_USER_ROOT"
+    },
+    {
+      "case_id": "n-12",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["--privileged", "node"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_COMMAND"
+    },
+    {
+      "case_id": "n-13",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "mounts": ["/"]
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-14",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 0,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "refuse": "ERR_TIME"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["node", "--version"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo",
+        "workspace_real": "/Users/example/projects/demo",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"]
+      },
+      "answer": {
+        "argv": [
+          "docker",
+          "run",
+          "--rm",
+          "--init",
+          "--name",
+          "harness-task-1",
+          "--label",
+          "harness.owner=harness",
+          "--network=none",
+          "--user",
+          "65534:65534",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=1024m",
+          "--memory-swap=1024m",
+          "--cpus=1",
+          "--pids-limit=128",
+          "--tmpfs",
+          "/tmp:rw,noexec,nosuid,size=64m",
+          "--stop-timeout=5",
+          "--mount",
+          "type=bind,source=/Users/example/projects/demo,target=/work,readonly",
+          "--workdir",
+          "/work",
+          "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "node",
+          "--version"
+        ],
+        "teardown": ["docker", "rm", "-f", "harness-task-1"],
+        "timeout_ms": 300000
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "name": "harness-task-1",
+        "image": "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "command": ["echo", "Γειά σου"],
+        "minutes": 5,
+        "workspace": "/Users/example/projects/demo/έργο",
+        "workspace_real": "/Users/example/projects/demo/έργο",
+        "project": "/Users/example/projects/demo",
+        "home": "/Users/example",
+        "sockets": ["/Users/example/.docker/run/docker.sock"],
+        "access": "write",
+        "folder": "src/μονάδες"
+      },
+      "answer": {
+        "argv": [
+          "docker",
+          "run",
+          "--rm",
+          "--init",
+          "--name",
+          "harness-task-1",
+          "--label",
+          "harness.owner=harness",
+          "--network=none",
+          "--user",
+          "65534:65534",
+          "--read-only",
+          "--cap-drop=ALL",
+          "--security-opt=no-new-privileges",
+          "--memory=1024m",
+          "--memory-swap=1024m",
+          "--cpus=1",
+          "--pids-limit=128",
+          "--tmpfs",
+          "/tmp:rw,noexec,nosuid,size=64m",
+          "--stop-timeout=5",
+          "--mount",
+          "type=bind,source=/Users/example/projects/demo/έργο,target=/work",
+          "--workdir",
+          "/work/src/μονάδες",
+          "library/node@sha256:aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "echo",
+          "Γειά σου"
+        ],
+        "teardown": ["docker", "rm", "-f", "harness-task-1"],
+        "timeout_ms": 300000
+      }
+    }
+  ]
+}

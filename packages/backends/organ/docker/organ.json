@@ -1,0 +1,32 @@
+{
+  "organ_id": "docker-backend",
+  "owner": "owner",
+  "purpose": "Ο εκτελεστής με container: μια εντολή τρέχει σε Docker χωρίς δίκτυο, χωρίς root και με όρια, μόνο αν ο ιδιοκτήτης το ανοίξει (backend.docker). Docker backend: the one decision of what runs in a container, refused when the mount, the user or the network is not safe.",
+  "kind": "backend",
+  "ring": "ring_1",
+  "version": "0.1.0",
+  "permissions": [
+    { "permission": "process_exec", "scopes": ["entry.mjs"] },
+    { "permission": "container_run", "scopes": ["."] }
+  ],
+  "prompt_cost_tokens": 728,
+  "flags": ["backend.docker"],
+  "compatibility": {
+    "protocol_min": { "major": 1, "minor": 0 },
+    "protocol_max": { "major": 1, "minor": 3 }
+  },
+  "inputs": ["ContainerRequest"],
+  "outputs": ["ContainerCommand"],
+  "tests": [
+    {
+      "test_id": "text-1",
+      "description": "Ελέγχει ότι το README λέει ότι το κομμάτι που ξεκινά container είναι κώδικας του harness",
+      "command": ["organ-sdk", "text-test", "text-test.json"]
+    }
+  ],
+  "uninstall": [
+    "Κλείσιμο της flag backend.docker",
+    "Διαγραφή του φακέλου packages/backends/organ/docker"
+  ],
+  "files": []
+}
