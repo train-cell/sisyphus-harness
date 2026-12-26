@@ -121,8 +121,9 @@ pub struct Wall {
     pub limits: Limits,
 }
 
-/// Where Windows programs keep the settings of a person, their cookies and their passwords.
-const SETTINGS: [&str; 1] = ["AppData"];
+/// Where Windows programs keep the settings of a person, their cookies and their passwords. curl, and git with it, reads `_netrc` like
+/// `.netrc` there.
+const SETTINGS: [&str; 2] = ["AppData", "_netrc"];
 const OWN_PROGRAMS: &str = "AppData/Local/Programs";
 /// Whether this program may run commands at all. One that an administrator has started has rights that go past every rule of a file, and
 /// nobody knows here whether a container loses them. One that is locked in itself cannot make a container.

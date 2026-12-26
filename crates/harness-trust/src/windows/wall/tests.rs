@@ -124,6 +124,7 @@ fn files() -> Files {
         r"C:\People\Μαρία\.cargo\bin\cargo.exe",
         r"C:\People\Μαρία\.cargo\credentials.toml",
         r"C:\People\Μαρία\.ssh\id_ed25519",
+        r"C:\People\Μαρία\_netrc",
         r"C:\People\Μαρία\.harness\runs\1\a",
         r"C:\People\Μαρία\AppData\Roaming\x\cookies",
         r"C:\People\Μαρία\AppData\Local\Programs\Python\python.exe",
@@ -514,6 +515,7 @@ fn a_request_that_asks_for_too_much_is_refused() {
         ("the home in capitals", tool(r"c:\people\ΜΑΡΊΑ")),
         ("keys", tool(r"C:\People\Μαρία\.ssh")),
         ("the settings", tool(r"C:\People\Μαρία\AppData")),
+        ("passwords of git", tool(r"C:\People\Μαρία\_netrc")),
         ("cookies", tool(r"C:\People\Μαρία\AppData\Roaming\x")),
         (
             "all own programs",
