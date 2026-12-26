@@ -490,10 +490,14 @@ export function librarySocket(
   const onUpsert = (upsert: UpsertEvent): void => {
     for (const message of upsert.messages) {
       const { id } = message.key;
-      // Our own message as `append` is the library's copy of what it is sending (lib/Socket/messages-send.js:1882): it proves nothing.
-      if (message.key.fromMe === true && upsert.type === "notify" && id) confirm(id);
-      // Both types are taken: `append` is what waited on the server while nobody was connected, and the echo of our own parts, which are known
-      // by their IDs. Old history comes with an event of its own (`messaging-history.set`), and nobody listens to that one.
+      if (message.key.fromMe === true && id?.startsWith(OWN_ID_PREFIX)) {
+        // As `append` it is the library's copy of what it is sending (lib/Socket/messages-send.js:1882). It comes also when the server refuses
+        // the message, so it proves nothing, and nobody may take it for an echo.
+        if (upsert.type === "append") continue;
+        confirm(id);
+      }
+      // Both types are taken: `append` is also what waited on the server while nobody was connected. Old history comes with an event of its own
+      // (`messaging-history.set`), and nobody listens to that one.
       const raw = rawOf(message);
       if (raw === undefined) continue;
       if (message.message && options.keepsNoteOf?.(raw) === true)

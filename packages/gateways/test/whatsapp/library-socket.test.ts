@@ -17,8 +17,9 @@ import { dirname, join } from "node:path";
 import { Readable } from "node:stream";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayError } from "../../src/core/errors.ts";
-import type { InboundMessage } from "../../src/core/types.ts";
+import { type InboundMessage, partKey } from "../../src/core/types.ts";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
+import { TRAITS } from "../../src/whatsapp/outgoing.ts";
 import { type RawMessage, SocketTransport } from "../../src/whatsapp/socket.ts";
 import { pairedCredentials } from "../support/standin-library.ts";
 
@@ -334,6 +335,36 @@ describe("the socket over the library, with a stand-in that has the library's na
     server.emit(ACK, { attrs: { id: "hx-quiet", class: "message" } });
     expect(await socket.find("hx-quiet")).toBe("present");
     await socket.close();
+  });
+
+  it("the library's own copy is no echo: a part that the server has not taken, or has refused, is never taken for one that is there", async () => {
+    session(true);
+    const { library, made } = standIn();
+    const socket = librarySocket(library, {
+      folder,
+      note: (line) => notes.push(line),
+      ackWaitMs: 200,
+    });
+    const transport = new SocketTransport({ socket, account: "15555550199", traits: TRAITS });
+    const opening = transport.connect();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    made[0]?.emit("connection.update", { connection: "open" });
+    await opening;
+    const server = made[0] as FakeSocket;
+    const part = (idempotency_key: string) => ({
+      ...{ channel: "whatsapp", chat_id: "15555550101", idempotency_key },
+      parts: ["the lines of a change"],
+    });
+    server.answer = "says nothing";
+    expect(await transport.send(part("hx-quiet"), 0)).toBe("uncertain");
+    expect(await transport.lookup(partKey(part("hx-quiet"), 0))).toBe("unknown");
+    server.answer = "refuses";
+    expect(await transport.send(part("hx-refused"), 0)).toBe("refused");
+    expect(await transport.lookup(partKey(part("hx-refused"), 0))).toBe("unknown");
+    server.answer = "takes";
+    expect(await transport.send(part("hx-taken"), 0)).toBe("delivered");
+    expect(await transport.lookup(partKey(part("hx-taken"), 0))).toBe("present");
+    await transport.close();
   });
 
   it("a session that cannot be read when the connection is opened again is tried again and again, and the reason is told once", async () => {
