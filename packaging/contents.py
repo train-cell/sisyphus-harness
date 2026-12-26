@@ -1,4 +1,4 @@
-"""What may be in the archive (plan §16.6, card M8.1). One list: the build and the checks read it."""
+"""What may be in the archive (plan §16.6, card M8.1). One list, read by build and checks."""
 
 from __future__ import annotations
 
@@ -151,7 +151,7 @@ def plan(
 
 
 def launcher_bytes() -> bytes:
-    """The command line's launcher: it starts the program of its own installation, and nothing else."""
+    """The launcher of the command line: it starts the program beside it, and nothing else."""
     template = (PACKAGING / "launcher.sh.tmpl").read_text(encoding="utf-8")
     text = template.replace("@ENTRY@", manifest()["release"]["entry"])
     return text.encode("utf-8")

@@ -27,8 +27,10 @@ def write_archive(members: list[Member], out: Path, epoch: int) -> str:
             info.gname = ""
             tar.addfile(info, io.BytesIO(data))
     temporary = out.with_name(out.name + ".partial")
-    with temporary.open("wb") as handle:
-        with gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed:
-            packed.write(raw.getvalue())
+    with (
+        temporary.open("wb") as handle,
+        gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed,
+    ):
+        packed.write(raw.getvalue())
     temporary.replace(out)
     return sha256_of(out)

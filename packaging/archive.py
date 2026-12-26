@@ -7,7 +7,6 @@ installation, a second file of the same name or a test file stops the reading wi
 from __future__ import annotations
 
 import hashlib
-import os
 import stat
 import tarfile
 from dataclasses import dataclass
@@ -120,5 +119,5 @@ def extract(archive: Path, dest: Path) -> list[Entry]:
                 raise Refused("ERR_UNSAFE", f"{entry.name} is not a file")
             with source, target.open("wb") as out:
                 out.write(source.read())
-            os.chmod(target, 0o755 if entry.executable else 0o644)
+            target.chmod(0o755 if entry.executable else 0o644)
     return found

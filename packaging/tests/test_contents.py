@@ -1,4 +1,4 @@
-"""What may be in the archive, and the plan of its members (plan §16.6, card M8.1, order point 3)."""
+"""What may be in the archive, and the plan of its members (plan section 16.6, card M8.1)."""
 
 from __future__ import annotations
 
@@ -6,15 +6,16 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from conftest import ROOT
 from contents import Refused, forbidden_reason, plan
+
+from conftest import ROOT
 
 RELEASE_KERNEL = ROOT / ".cache" / "target" / "release" / "harness-kernel"
 DEBUG_KERNEL = ROOT / ".cache" / "target" / "debug" / "harness-kernel"
 
 
 def kernel_binary() -> Path:
-    """The release kernel when it is built, else the debug one (a test of the plan only needs a file)."""
+    """The release kernel when it is built, else the debug one: the plan needs only a file."""
     return RELEASE_KERNEL if RELEASE_KERNEL.is_file() else DEBUG_KERNEL
 
 
