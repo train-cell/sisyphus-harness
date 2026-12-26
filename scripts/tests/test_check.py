@@ -379,13 +379,33 @@ def test_the_python_test_file_that_took_longest_last_time_begins_first(
 
 
 @pytest.mark.usefixtures("local_tools")
+def test_every_python_test_file_runs_once(
+    python_tests: Callable[..., steps.Outcome], tmp_path: Path
+) -> None:
+    seen = tmp_path / "seen"
+    line = "        file.write(__name__ + chr(10))\n"
+    told = f"def test_it():\n    with open({str(seen)!r}, 'a') as file:\n{line}"
+    for _ in range(2):
+        seen.write_text("", encoding="utf-8")
+        assert python_tests(one=told, two=told, three=told).status == steps.PASSED
+        runs = seen.read_text(encoding="utf-8").split()
+        assert sorted(name.rpartition(".")[2] for name in runs) == [
+            "test_one",
+            "test_three",
+            "test_two",
+        ]
+
+
+@pytest.mark.usefixtures("local_tools")
 def test_damaged_times_of_the_python_test_files_cost_only_the_order(
     python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
 ) -> None:
     times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
     name = "python/tests/test_good.py"
     huge, deep = f'{{"{name}": 1{"0" * 400}}}', "[" * 100_000
-    for broken in (huge, deep):
+    # A file that is gone leaves no time behind for another one of its name.
+    gone, none = '{"python/tests/test_gone.py": 9}', f'{{"{name}": null}}'
+    for broken in (huge, deep, gone, none):
         times.parent.mkdir(parents=True, exist_ok=True)
         times.write_text(broken, encoding="utf-8")
         assert python_tests(good=GOOD).status == steps.PASSED, broken[:40]
