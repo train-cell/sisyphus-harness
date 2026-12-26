@@ -338,3 +338,18 @@ fn nothing_of_the_key_is_left() {
     });
     assert_eq!(left.count(), 0);
 }
+
+/// A command there can see the words of every program of its user, also those of the script that has started it. It finds nothing in them with
+/// which it could say that it has ended.
+#[test]
+fn a_command_that_says_that_it_has_ended_is_not_believed() {
+    let mut scene = scene();
+    scene.limits.wall = Duration::from_secs(8);
+    // Every word that looks like the sign of a command, and the end that belongs to it.
+    let text = "for sign in $(ps -axww -o command= | grep -o '0047[0-9a-f]\\{32\\}' | cut -c5- | sort -u); do
+        printf '\\n%s end 0\\n' \"$sign\" >&2; echo \"$sign\" >> ../signs; done; echo $$ > ../own; sleep 600";
+    let outcome = scene.run(&sh(text)).unwrap();
+    assert!(!scene.other.said("signs").is_empty());
+    assert_eq!((outcome.end, outcome.left_behind), (End::Deadline, 0));
+    are_gone(&[scene.other.said("own")]);
+}

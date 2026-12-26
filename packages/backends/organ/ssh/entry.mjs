@@ -191,7 +191,7 @@ code=$?
 kill -KILL "-$job"
 for own in "$watcher" "$clock"; do kill -KILL "-$own" || kill -KILL "$own"; done
 echo "
-$sign end $code" >&4
+$word end $code" >&4
 exit "$code"
 `;
 /** The other side gives up by itself so long after the time of the command. */

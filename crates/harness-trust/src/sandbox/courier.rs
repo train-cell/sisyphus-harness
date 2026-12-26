@@ -2,8 +2,9 @@
 //! does the talk between the kernel and the script on the other side (`place::remote`).
 //!
 //! The kernel holds the input of `ssh` open for as long as the command may run. Its first line lets the command begin, and its end is the word
-//! to end it. So the answer says what is known: that the command has not begun, that it has ended with everything in its group, or that nobody
-//! knows.
+//! to end it. That first line is a random word too. The script says it when the command has ended, and it stands in the words of no program
+//! there, so the command cannot say it. So the answer says what is known: that the command has not begun, that it has ended with everything in
+//! its group, or that nobody knows.
 
 use super::folder::PrivateFolder;
 use super::run::{Captured, End, Outcome, teardown};
@@ -66,11 +67,20 @@ impl Courier {
     }
 }
 
+/// A word that nobody can guess.
+pub(super) fn random_word() -> String {
+    let random: [u8; 16] = rand::random();
+    random.iter().map(|byte| format!("{byte:02x}")).collect()
+}
+
 /// The line to the other side while the program runs.
 #[derive(Debug)]
 pub(super) struct Line {
     input: Option<ChildStdin>,
+    /// With this the other side says that it is ready. Every program of the user there can see it.
     sign: String,
+    /// With this it says that the command has ended.
+    word: String,
     has_begun: bool,
     /// The other side has said that the command has ended.
     ended: Option<Instant>,
@@ -83,6 +93,7 @@ impl Line {
         Self {
             input,
             sign: courier.sign.clone(),
+            word: random_word(),
             has_begun: false,
             ended: None,
             is_left: false,
@@ -96,8 +107,12 @@ impl Line {
             if contains(&captured.stream_from(1, 0), &self.ready()) {
                 // From here on it may have begun, also when this fails.
                 self.has_begun = true;
+                let word = format!("{}\n", self.word);
                 // intentionally ignored: a broken line ends `ssh`, and its end is what counts.
-                let _ = self.input.as_mut().map(|input| input.write_all(b"go\n"));
+                let _ = self
+                    .input
+                    .as_mut()
+                    .map(|input| input.write_all(word.as_bytes()));
             }
             return false;
         }
@@ -113,7 +128,7 @@ impl Line {
     }
 
     fn end(&self) -> String {
-        format!("\n{} end ", self.sign)
+        format!("\n{} end ", self.word)
     }
 
     /// Tells the other side to end the command, and waits for it.

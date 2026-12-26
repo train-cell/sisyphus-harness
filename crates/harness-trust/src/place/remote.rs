@@ -24,7 +24,8 @@ const LONGEST: usize = 100 * 1024;
 /// Runs in the `/bin/sh` of the other computer with these words: the folder, the sign, the seconds, then what `env -i` gets.
 ///
 /// The sign says on the second stream that everything is ready. The command begins only after a line has come back, so whoever has sent none
-/// knows that it has not begun. After the end the sign comes again, with the code. A program that leaves the group is not found again.
+/// knows that it has not begun. That line is a word, and after the end the word comes again, with the code. The command could find the sign
+/// in the words of this very script, as every user can list them, but not the word. A program that leaves the group is not found again.
 const OTHER_SIDE: &str = r#"
 cd -- "$1" || exit 97
 sign=$2 seconds=$3
@@ -55,7 +56,7 @@ code=$?
 kill -KILL "-$job"
 for own in "$watcher" "$clock"; do kill -KILL "-$own" || kill -KILL "$own"; done
 echo "
-$sign end $code" >&4
+$word end $code" >&4
 exit "$code"
 "#;
 

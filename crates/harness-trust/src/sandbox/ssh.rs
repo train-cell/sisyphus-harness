@@ -1,7 +1,7 @@
 //! A command on another computer: `ssh` behind the wall of the sandbox, with one way out (`relay`), and nothing of the project or of the person
 //! in its reach (D71). The words come from `place::remote`, and what it says is judged by `courier`.
 
-use super::courier::Courier;
+use super::courier::{Courier, random_word};
 use super::relay::{self, Relay};
 use super::run::{Outcome, Prepared, Stop};
 use super::wall::unavailable;
@@ -61,8 +61,7 @@ impl Sandbox {
             let addresses = relay::addresses(&place.host, port, is_nearby, stop)?;
             Some(Relay::open(&addresses, stop)?)
         };
-        let random: [u8; 16] = rand::random();
-        let sign: String = random.iter().map(|byte| format!("{byte:02x}")).collect();
+        let sign = random_word();
         let program = self.warden.program();
         let port = way.as_ref().map_or(1, |relay| relay.port().get());
         let words = remote::words(&Remote {
