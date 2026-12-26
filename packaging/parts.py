@@ -26,7 +26,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import prod_root
-from contents import ROOT, Refused, manifest, runtime_members
+from contents import ROOT, Member, Refused, manifest, runtime_members
 
 PROGRAMS = {"harness-kernel": "harness-kernel", "harness-code": "harness-codeidx"}
 
@@ -66,23 +66,20 @@ def whole(folder: Path) -> Parts:
     if missing:
         raise Refused("ERR_PARTS", f"{folder} has no {', no '.join(missing)}: run parts.py first")
     check_is_release(parts.kernel)
-    named = [
-        path
-        for name in ("bin", "modules/node_modules", "library", "page")
-        for path in sorted((folder / name).rglob("*"))
-        if path.is_file() and not path.is_symlink()
-    ]
-    check_names_nobody(named, ROOT, os.environ)
+    # Everything else that ships is looked at when it is packed: not all that lies here does.
+    programs = [Member(path.name, True, source=path) for path in needed[:2]]
+    check_names_nobody(programs, ROOT, os.environ)
     return parts
 
 
-def check_names_nobody(files: list[Path], root: Path, environ: Mapping[str, str]) -> None:
+def check_names_nobody(files: list[Member], root: Path, environ: Mapping[str, str]) -> None:
     """No file of a release says in which folder, and so by whom, it was built."""
     folders = {os.fsencode(folder) for folder, _name in other_names(root, root, environ)}
-    for path in files:
-        data = path.read_bytes()
+    for member in files:
+        data = member.bytes()
         if any(folder in data for folder in folders):
-            raise Refused("ERR_PRIVATE", f"{path} names a folder of the computer that built it")
+            why = f"{member.arcname} names a folder of the computer that built it"
+            raise Refused("ERR_PRIVATE", why)
 
 
 def is_for_tests(said: str) -> bool:

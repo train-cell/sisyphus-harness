@@ -18,8 +18,8 @@ import sign
 from archive import private_copy
 from conftest_archive import debug_kernel, whole_release
 from contents import Refused, runtime_distributions
-from parts import check_is_release, is_for_tests, other_names, whole, without_folders
-from release import KIT, arguments, npm_packages, reuse_sources
+from parts import Parts, check_is_release, is_for_tests, other_names, whole, without_folders
+from release import KIT, arguments, build, npm_packages, reuse_sources
 from sbom import build_sbom, key_of, not_read_here, packages_of
 
 from conftest import ROOT
@@ -391,6 +391,29 @@ def test_a_release_with_a_part_missing_is_refused(parts: Path, tmp_path: Path) -
     with pytest.raises(Refused) as caught:
         whole(less)
     assert caught.value.code == "ERR_PARTS" and "page/index.html" in caught.value.message
+
+
+def test_a_file_that_names_the_folder_of_the_builder_is_not_packed(
+    parts: Path, tmp_path: Path
+) -> None:
+    """Only what ships counts. pnpm writes the folder of its store into a file that stays behind,
+    and the release of these tests is packed all the same."""
+    assert (parts / "modules" / "node_modules" / ".modules.yaml").is_file()
+    page = tmp_path / "page"
+    shutil.copytree(parts / "page", page)
+    (page / "assets" / "map.js").write_text(f"// {ROOT}/apps/web/src/main.tsx\n", encoding="utf-8")
+    found = Parts(
+        kernel=parts / "bin" / "harness-kernel",
+        code=parts / "bin" / "harness-code",
+        modules=parts / "modules",
+        library=parts / "library",
+        page=page,
+        page_modules=parts / "page-modules",
+    )
+    with pytest.raises(Refused) as caught:
+        build(ROOT, found, tmp_path / "out", version="0.1.0")
+    assert caught.value.code == "ERR_PRIVATE" and "map.js" in caught.value.message
+    assert not (tmp_path / "out").exists()
 
 
 def test_a_kernel_that_was_built_for_tests_is_refused() -> None:

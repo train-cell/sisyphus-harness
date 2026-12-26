@@ -14,6 +14,7 @@ import datetime
 import gzip
 import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -38,7 +39,7 @@ from contents import (
     plan,
     runtime_distributions,
 )
-from parts import Parts, make, whole
+from parts import Parts, check_names_nobody, make, whole
 from sbom import build_sbom, key_of
 
 from crates import linked
@@ -157,6 +158,9 @@ def build(root: Path, parts: Parts, out: Path, *, version: str | None = None) ->
         library=parts.library,
         texts=texts,
     )
+    # The two programs are looked at where they are built, by `parts.whole`.
+    programs = {parts.kernel, parts.code}
+    check_names_nobody([m for m in members if m.source not in programs], root, os.environ)
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"{_brand(root)['command']}-{version}-{release['platform']}.tar.gz"
     digest = write_archive(members, archive, epoch)

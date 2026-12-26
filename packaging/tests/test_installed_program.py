@@ -16,7 +16,7 @@ from pathlib import Path
 
 import pytest
 from conftest_archive import whole_release
-from contents import Refused, command_name
+from contents import Member, Refused, command_name
 from installed import Computer
 from parts import check_names_nobody
 
@@ -198,7 +198,7 @@ def test_no_installed_file_names_a_folder_of_this_computer(computer: Computer) -
     """The two programs are the ones for tests here: `parts.py` looks at the real ones. And what
     Python has compiled in the installation, after it, names the folder of the installation."""
     files = [
-        path
+        Member(path.name, False, source=path)
         for path in computer.version.rglob("*")
         if path.is_file()
         and not path.is_symlink()
@@ -208,5 +208,6 @@ def test_no_installed_file_names_a_folder_of_this_computer(computer: Computer) -
     assert len(files) > 3000
     check_names_nobody(files, ROOT, os.environ)
     with pytest.raises(Refused) as caught:
-        check_names_nobody([computer.version / "bin" / "harness-kernel"], ROOT, os.environ)
+        kernel = computer.version / "bin" / "harness-kernel"
+        check_names_nobody([Member(kernel.name, True, source=kernel)], ROOT, os.environ)
     assert caught.value.code == "ERR_PRIVATE"
