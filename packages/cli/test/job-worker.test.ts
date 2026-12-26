@@ -8,6 +8,7 @@ import { join } from "node:path";
 import { SystemClock } from "@harness/cron";
 import type { ContractTypes } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { ALERT_TARGET } from "../../gateways/src/whatsapp/alerts.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../gateways/src/whatsapp/channel.ts";
 import { subscribeAlerts } from "../../gateways/src/whatsapp/subscription.ts";
@@ -150,6 +151,32 @@ describe("a job that works by itself", () => {
     const mine = await shop.cli(["run", "Και μετά;", "--continue"]);
     expect(mine).toMatchObject({ exit: 2 });
     expect(mine.err).toContain("this project has no conversation yet");
+  });
+
+  it("a reminder that the owner asked for in the chat is started by the lasting program, and comes to the chat once", async () => {
+    const phone = await openChat();
+    daemon = await startDaemon(shop.env);
+    const said = () => phone.arrived().map(({ text }) => text);
+    const write = (message_id: string, words: string) =>
+      phone.push({
+        ...{ channel: "whatsapp", account: "15555550199", message_id, kind: "text", text: words },
+        ...{ sender_id: OWNER_ID, chat_id: OWNER_ID, chat_kind: "private" },
+        received_at: new Date().toISOString(),
+      });
+    write("WA-1", "θύμισέ μου σε 1 λεπτό να πάρω τηλέφωνο");
+    await expect.poll(said).toContainEqual(expect.stringContaining("Απάντησε ναι"));
+    write("WA-2", "ναι");
+    await expect.poll(said).toContainEqual(expect.stringContaining("Κρατήθηκε"));
+
+    const { items } = await shop.at.system.call("cron.list", { limit: 10 });
+    const job_id = items[0]?.job_id ?? "";
+    expect(await endOf(job_id)).toMatchObject({ status: "succeeded", delivery_status: "queued" });
+    const reminder = `${REPLY_PREFIX}να πάρω τηλέφωνο`;
+    await expect.poll(said).toContain(reminder);
+    // It was for one moment, so it is over, and nothing brings it a second time.
+    const [row, ...more] = await shop.at.system.call("cron.history", { job_id, limit: 10 });
+    expect([row?.status, more]).toEqual(["succeeded", []]);
+    expect(said().filter((text) => text === reminder)).toHaveLength(1);
   });
 
   it("one that changes files works in a copy, and what it changed waits as a patch while the project stays as it was", async () => {
