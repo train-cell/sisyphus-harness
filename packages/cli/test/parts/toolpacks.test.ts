@@ -224,6 +224,34 @@ describe("a grown tool asks the real kernel", () => {
     expect(outcome.text).toMatch(/^organ__toolpack-template__sum: .*put away/);
     expect(used).toEqual([]);
   });
+
+  it("keeps a code that a pack gives itself only when it is one: a code goes into the trace, where no word of the person may stand", async () => {
+    const codeOf = async (code: string) => {
+      // stands in: the answer of a pack that is live, which no test can have yet. The program of a stranger writes this line itself.
+      const system = {
+        call: async () => ({ end: "exited", answer: null, refusal: { code, message: "Όχι" } }),
+      } as unknown as Workshop["at"]["system"];
+      const [sum] = grownTools({
+        ...{ system, run, packs, used: async () => {}, note: () => {}, offered: () => {} },
+      });
+      const { signal } = new AbortController();
+      const action = await sum?.prepare(
+        { numbers: [1] },
+        { contract: contractOf(), reader: "model", signal },
+        [],
+      );
+      return (await action?.run({ signal } as ActContext))?.code;
+    };
+    expect(await codeOf("ERR_NO_SUM")).toBe("ERR_NO_SUM");
+    for (const words of [
+      "Δεν βρήκα το μυστικό.txt",
+      "ERR_ο κωδικός",
+      "ERR_A\u202e",
+      "",
+      `ERR_${"A".repeat(100)}`,
+    ])
+      expect(await codeOf(words)).toBe("ERR_TOOL_FAILED");
+  });
 });
 
 describe("which parts of the store are tool packs", () => {
