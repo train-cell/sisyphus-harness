@@ -1,0 +1,102 @@
+"""What may be in the archive, and the plan of its members (plan §16.6, card M8.1, order point 3)."""
+
+from __future__ import annotations
+
+import subprocess
+from pathlib import Path
+
+import pytest
+from conftest import ROOT
+from contents import Refused, forbidden_reason, plan
+
+RELEASE_KERNEL = ROOT / ".cache" / "target" / "release" / "harness-kernel"
+DEBUG_KERNEL = ROOT / ".cache" / "target" / "debug" / "harness-kernel"
+
+
+def kernel_binary() -> Path:
+    """The release kernel when it is built, else the debug one (a test of the plan only needs a file)."""
+    return RELEASE_KERNEL if RELEASE_KERNEL.is_file() else DEBUG_KERNEL
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "python/tests/harness_eval/test_x.py",
+        "packages/cli/test/commands/run.test.ts",
+        "packages/cli/src/test/helper.ts",
+        "python/harness_eval/fixtures/a.json",
+        "docs/HANDOFF.md",
+        "docs/trace/M8.1.md",
+        "notes.local.md",
+        "packages/x/src/notes.local.md",
+        ".cache/target/debug/harness-kernel",
+        "packages/cli/src/__pycache__/main.cpython-312.pyc",
+        "bin/word-probe",
+        "bin/trust-probe",
+        "packages/cli/src/.env",
+        "node_modules/.cache/x",
+        "packages/cli/src/tests/a.ts",
+    ],
+)
+def test_refuses_what_must_not_ship(name: str) -> None:
+    assert forbidden_reason(name) is not None
+
+
+@pytest.mark.parametrize(
+    "name",
+    [
+        "bin/harness-kernel",
+        "brand.toml",
+        "packages/cli/src/bin.ts",
+        "packages/cli/src/ελληνικά φάκελος/αρχείο.ts",
+        "python/harness_eval/graders/judge.py",
+        "schemas/organ.schema.json",
+        "packages/testkit/src/demo/main.ts",
+    ],
+)
+def test_accepts_what_may_ship(name: str) -> None:
+    assert forbidden_reason(name) is None
+
+
+def test_plan_of_this_tree_holds_only_allowed_names() -> None:
+    members = plan(ROOT, kernel_binary())
+    names = [member.arcname for member in members]
+    assert names == sorted(names)
+    assert len(set(names)) == len(names)
+    assert "bin/harness-kernel" in names
+    assert "brand.toml" in names
+    assert "packages/cli/src/bin.ts" in names
+    assert [name for name in names if forbidden_reason(name)] == []
+    assert [name for name in names if name.startswith("python/tests/")] == []
+
+
+def test_building_refuses_a_test_file_among_the_members(tmp_path: Path) -> None:
+    leak = tmp_path / "leak_test.py"
+    leak.write_text("x = 1\n", encoding="utf-8")
+    with pytest.raises(Refused) as caught:
+        plan(ROOT, kernel_binary(), extra=[("python/tests/leak_test.py", leak)])
+    assert caught.value.code == "ERR_FORBIDDEN"
+
+
+def test_two_clean_copies_give_the_same_archive_bytes(tmp_path: Path) -> None:
+    from release import write_archive
+
+    epoch = int(
+        subprocess.run(
+            ["git", "-C", str(ROOT), "log", "-1", "--format=%ct"],
+            capture_output=True,
+            text=True,
+            check=True,
+        ).stdout
+    )
+    tree = subprocess.run(
+        ["git", "-C", str(ROOT), "archive", "HEAD"], capture_output=True, check=True
+    ).stdout
+    digests = []
+    for folder in ("first", "second copy ελληνικά"):
+        copy = tmp_path / folder
+        copy.mkdir()
+        subprocess.run(["tar", "-x", "-C", str(copy)], input=tree, check=True)
+        members = plan(copy, kernel_binary(), version="0.1.0")
+        digests.append(write_archive(members, tmp_path / f"{len(digests)}.tar.gz", epoch))
+    assert digests[0] == digests[1]

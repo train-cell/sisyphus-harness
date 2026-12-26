@@ -1,0 +1,4 @@
+#!/bin/sh
+# The command line of this installation. It starts the program that lies beside it, nothing else.
+ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+exec "$ROOT/.venv/bin/node" "$ROOT/@ENTRY@" "$@"
