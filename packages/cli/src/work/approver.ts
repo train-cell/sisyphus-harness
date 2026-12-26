@@ -220,6 +220,7 @@ export class RunApprover implements PersonApprover {
     const lines: (readonly [string, string])[] = [
       ["what", summary],
       ...(paths.length === 0 ? [] : [["where", paths.join(", ")] as const]),
+      ...(request?.target === undefined ? [] : [["to", request.target] as const]),
       ["why", reason],
       ["asked by", tool],
     ];

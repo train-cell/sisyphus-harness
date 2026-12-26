@@ -5,6 +5,7 @@ import { readOwn, readProject } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { EFFORTS, PREFERENCES, type Preference, TASK_CLASSES } from "@harness/router";
 import type { AcceptanceCheck } from "@harness/runtime";
+import { OWN_TOOL_FLAGS } from "@harness/tools";
 import { type Given, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { Interrupted, UsageError } from "../errors.ts";
@@ -35,7 +36,7 @@ import { chooseProject } from "../work/choose.ts";
 import { goalIn, kindsOf, MODE_HELP, type Mode, modeOf, TOOLS_HELP } from "../work/contract.ts";
 import { copyFor, dropCopy, leftOut } from "../work/copy.ts";
 import { WORKER } from "../work/detach.ts";
-import { storedFlags } from "../work/flags.ts";
+import { isOn, storedFlags } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
 import { takenBack } from "../work/learn.ts";
@@ -285,6 +286,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       mode,
       chosen,
       hasServers,
+      // Nobody sits at a trial, and what a test does is no work of a person.
+      hasBrowser: origin === undefined && isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows),
       kinds,
       caps,
       checks,

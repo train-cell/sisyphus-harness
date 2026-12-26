@@ -62,6 +62,7 @@ import {
   corePrompt,
   type HelperDesk,
   KernelTools,
+  oncePerHost,
   problems,
   RunTools,
   type Schema,
@@ -84,6 +85,7 @@ import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
 import { askedByPerson } from "./begin.ts";
+import { browserOf } from "./browser.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
@@ -269,7 +271,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   };
   const person = new RunApprover({ ...options.asking, system, run, note, tell });
   const { reviewer, lineOf } = options;
-  const approver = reviewedBy(
+  const browser = await browserOf(
+    { appHome, contract, system, note, hasPerson: options.asking.sitting !== null },
+    (flag) => isOn(flag, model.info.id, rows),
+  );
+  const reviewed = reviewedBy(
     {
       ...{ appHome, system, run, rows, model, tell },
       ...(reviewer === undefined ? {} : { reviewer }),
@@ -277,6 +283,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     },
     person,
   );
+  const approver = browser === null ? reviewed : oncePerHost(reviewed, browser);
 
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
@@ -303,7 +310,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const ownTools = opened.add(
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
-      ...{ flags: isTrial ? [] : rows, system, helpers },
+      ...{ flags: isTrial ? [] : rows, system, helpers, browser },
       watchSearch: () => {
         const end = trace.note("harness.memory.retrieve", trace.now, {});
         return (found) =>

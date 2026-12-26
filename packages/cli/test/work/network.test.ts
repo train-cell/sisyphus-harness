@@ -69,6 +69,7 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
   "packages/testkit/src/egress/patches.ts":
     "it takes the network away from a test, and asks nobody",
   "packages/testkit/src/egress/hosts.ts": "it reads an address and does not use it",
+  "packages/browser/src/policy.ts": "it judges an address, and the door is the one that connects",
   "packages/testkit/src/replay/server.ts":
     "the played model of a test and of the demo: it waits on this computer, and nothing of the product starts it",
 };
@@ -222,6 +223,7 @@ describe("what is on now", () => {
     [RADAR, "radar_feeds"],
     ["gateway.api", "local_api"],
     ["gateway.webhooks", "webhooks"],
+    ["browser.enabled", "browser"],
   ])("the switch %s turns its row on", async (switched, id) => {
     expect((await stands(home(), [flag(switched, true)], []))[id]?.[0]).toBe(true);
     expect((await stands(home(), [flag(switched, false)], []))[id]?.[0]).toBe(false);

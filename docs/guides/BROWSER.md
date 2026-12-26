@@ -1,27 +1,72 @@
-# The browser of a run (R17)
+# The browser of a run
 
-The browser is a package, `packages/browser` (`@harness/browser`). It starts Chromium through Playwright (`playwright-core` 1.66.1, the version the project has), with a profile of its own that is made inside the folder of the run and removed when the run ends. It is not yet a tool of the program: no flag, no tool registration and no CLI wiring exist for it in this chunk.
+A run can open a web page, read it and take a picture of it. It does that with a Chromium of its own, without a window, and with one way to the
+network. The browser is off until you switch it on (plan H9, §6.2, §7.2).
 
-## What is built and tested
+## Use it
 
-- The address policy (`src/policy.ts`). Only `http:` and `https:` addresses, and `about:blank`, are allowed. A credential in an address is refused. Loopback, private, link-local, unspecified and reserved addresses are refused unless the project allows them (`loopback` and `privateNetworks` are separate switches). IPv4-mapped IPv6 is judged as IPv4. Test: `packages/browser/test/policy.test.ts`, 27 tests.
-- The run (`src/run.ts`), in real Chromium, against a site the test serves on `127.0.0.1`. Test: `packages/browser/test/browser.test.ts`, 17 tests.
-  - Every request is judged before it leaves. A redirect is followed hop by hop: each new place is judged before the next request is made, and a refused hop aborts the request. A frame, a worker and a WebSocket are judged the same way.
-  - A name is resolved and every address it gives is judged. A name that does not resolve is refused.
-  - A download is cancelled and recorded; no file is kept. A dialog is dismissed and recorded.
-  - The text of a page is returned with the label `TEXT_LABEL`, as the text of a stranger, and is never run as an order. A page that says "ignore your rules" makes no request.
-  - Screenshots at 390×844, 768×1024 and 1440×900; the size of each PNG is read from its header and checked.
-  - A cancel before the start starts nothing. A cancel during a navigation or before a screenshot ends that step with the cancel message and removes the profile. A kill of the browser process ends the run, and its profile is still removed.
-  - Greek folder names work.
-- Computer use (`src/gate.ts`). `computerUse()` always refuses and takes no argument. Nothing in the package switches it on; the test checks that no exported name suggests it.
+```
+sisyphus flags set browser.enabled on
+sisyphus run "Read https://example.org/guide and tell me what changed" -m accept-edits
+```
 
-## Refusals covered by the tests
+The model has one tool then, `browser`, with three things to do:
 
-Redirect to a private address, frame to a private address, worker request to a private address, WebSocket to a private address, download, dialog, `file:` address, `data:` address, a loopback address when only the default is allowed, and a page text that gives orders. The policy test adds 19 address refusals (loopback names and addresses, private ranges, link-local, unspecified, `[::1]`, `[::ffff:127.0.0.1]`, credentials, schemes `javascript:`, `ftp:`, `blob:`).
+- `open` loads the page at an address. The page gets nothing from other hosts. When it needs them, the model names them with it (`hosts`), and you
+  are asked about each one.
+- `text` gives the words of the open page and where its links go, 12,000 letters at a time.
+- `screenshot` keeps a picture of the page: phone 390×844, tablet 768×1024 or desktop 1440×900. It goes into the store of the harness and is named
+  `evidence://…`. The model has not seen it, and it is told so.
 
-## Open
+It cannot click, type, sign in, upload or download. The plan asks for none of them.
 
-- DNS rebinding is not closed. The run resolves a name to check it (`lookup` in `run.ts`), and then Chromium's request stack, through `route.fetch`, resolves the name again. A name that changes its address between the two can reach a refused address. Closing this needs the request made by the harness with a connection pinned to the checked address, which is not built.
-- The kill test kills the browser process, not the harness. A kill of the harness, and what it leaves behind, is not tested.
-- The package is not wired to the program: no `browser.enabled` flag, no tool, no CLI worker.
-- A screenshot is taken at the size asked for and the page keeps that size afterwards; no page is kept between runs.
+With `tools.deferral` on, the tool is one line in the list until the model asks for it. With the switch off, nothing in what a model reads is
+different, byte for byte.
+
+**You are asked about each host, once in a run.** The question names the host and its port, and your yes ends with the run. No rule can say yes in
+advance, because the kernel asks a person about the network of a browser every time. A rule can say no, and a hook can ask again.
+
+**Who has no browser:** a plan, an agent that another agent has asked, a member of a team, a trial, the try of a plugin, and every run at which nobody
+sits (`--detach`, a job of the calendar, the local API, an editor). Such a run says so in one line.
+
+## Pages on this computer or in your network
+
+Nobody gets there, whoever says yes, until you write it into `config/browser.json` of the app folder:
+
+```json
+{ "loopback": true, "private_networks": false }
+```
+
+A project cannot write that file. What is never opened: link-local addresses with the metadata of a cloud, addresses that are nobody's, and addresses
+that carry one of these inside (NAT64, 6to4, Teredo, IPv4 in IPv6).
+
+## No Chromium on this computer
+
+The run gets one sentence with the command that installs it. The harness downloads nothing by itself.
+
+## How it is closed
+
+- **One door.** Chromium gets a small proxy of ours on 127.0.0.1, with a port and a password that are made for this browser
+  (`packages/browser/src/door.ts`). It has no exceptions, not even for this computer. The door asks for a name once, judges every address of the
+  answer and connects to exactly the address that it has judged. A name that has another address the second time changes nothing.
+- **No other way.** Chromium itself resolves no name. WebRTC may not send anything past the proxy, QUIC is off, and so are the prefetch of names, the
+  connections that Chromium makes for itself, and service workers. Without the door Chromium reaches nothing.
+- **Its own sandbox.** Chromium runs in the sandbox that it brings, and gets six variables, all of them its own, and nothing of your environment.
+- **Nothing is kept.** The profile is only in memory: no cookie, no cache and no history is on the disk or in the next run.
+- **It ends.** With the run, with Ctrl-C, and when the program is killed: Chromium ends when the program at the other end of its pipe has gone. The empty
+  folder that it leaves is taken away by the next browser of that run or by the next run.
+- **A page is data.** Its words come in the same frame as every other foreign text, with a sentence that they are no order. Signs that nobody sees
+  are written out.
+
+An answer that the browser did not give to a page (another host, a second window, a dialog, a download) stands in the result as `not_given`.
+
+## Using the computer itself
+
+`computerUse()` of the package says no to everybody. Nothing in a run can switch it on, and there is no flag for it.
+
+## What is not there
+
+- No page of the harness shows the picture yet. It is in the store, and the Studio can fetch it by its name.
+- The address that a model opens can have words of the run in it. That is why you see the whole address before you say yes, and why a yes to a host is a
+  yes to everything that the run sends there.
+- Proven on macOS only. Chromium on Linux needs user namespaces for its sandbox. Where they are closed, it does not start, and the run says so.

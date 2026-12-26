@@ -9,14 +9,7 @@
 import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { setTimeout as pause } from "node:timers/promises";
-import {
-  type BrowserContext,
-  type CDPSession,
-  chromium,
-  errors,
-  type Page,
-  type Response,
-} from "playwright-core";
+import type { BrowserContext, CDPSession, Page, Response } from "playwright-core";
 import { Door, type DoorOptions, MARK, placeOf, type Refusal } from "./door.ts";
 import { decide } from "./policy.ts";
 import { endPrograms } from "./programs.ts";
@@ -237,8 +230,7 @@ export class BrowserRun {
       response = await this.#during(going, OPEN_MS + STEP_MS);
     } catch (error) {
       if (error instanceof BrowserError) throw error;
-      if (error instanceof errors.TimeoutError)
-        return failed(`the page did not come within ${OPEN_MS / 1_000} seconds`);
+      if (isLate(error)) return failed(`the page did not come within ${OPEN_MS / 1_000} seconds`);
       return failed(this.#refusedAt(this.#going) ?? firstLine(error));
     }
     const status = response?.status() ?? null;
@@ -248,7 +240,7 @@ export class BrowserRun {
       return failed(this.#refusedAt(this.#going) ?? "nobody answers there", status);
     await this.#during(page.waitForLoadState("load", { timeout: REST_MS }), STEP_MS).catch(
       (error: unknown) => {
-        if (!(error instanceof errors.TimeoutError)) throw error;
+        if (!isLate(error)) throw error;
       },
     );
     this.#hasPage = true;
@@ -379,6 +371,8 @@ const READER = `(() => {
 
 async function start(profile: string, door: Door): Promise<BrowserContext> {
   const { port, username, password } = door;
+  // It takes longer to load than most commands of the program do, and most runs open no page.
+  const { chromium } = await import("playwright-core");
   try {
     return await chromium.launchPersistentContext(profile, {
       headless: true,
@@ -407,6 +401,9 @@ async function start(profile: string, door: Door): Promise<BrowserContext> {
     });
   }
 }
+
+/** Playwright names the error, and its class is only there once it is loaded. */
+const isLate = (error: unknown): boolean => (error as Error).name === "TimeoutError";
 
 /** What to do when there is no Chromium. Nothing is ever downloaded for a run. */
 export const MISSING =
