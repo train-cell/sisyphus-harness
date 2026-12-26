@@ -42,7 +42,7 @@ fn case() -> Case {
 
 impl Case {
     fn mounts(&self) -> Result<Vec<Mount>> {
-        mounts(&Plan::new(&self.spec, &[]).unwrap(), &self.project)
+        laid(&Plan::new(&self.spec, &[]).unwrap(), &self.project)
     }
 
     fn found(&self) -> Vec<(String, How)> {
@@ -152,7 +152,10 @@ fn nothing_outside_of_the_project_is_in_a_container() {
         assert!(mount.at.is_relative(), "{mount:?}");
         assert!(!mount.at.to_str().unwrap().contains(outside), "{mount:?}");
     }
-    assert_eq!(found[0].how, How::Read);
+    assert!(
+        !found.iter().any(|mount| mount.how == How::Write),
+        "{found:?}"
+    );
 }
 
 #[test]
@@ -191,4 +194,110 @@ fn the_rules_of_the_product_close_the_same_files_in_a_container() {
     let closed = |name: &str| found.contains(&(name.to_owned(), How::EmptyFile));
     assert!(closed(".env") && closed("id_ed25519"), "{found:?}");
     assert!(!closed("notes.md"), "{found:?}");
+}
+
+/// The file of this computer that a container finds under a name, and whether it can change it. A container knows a mount by its exact name.
+/// The disk below it answers in its own way.
+#[cfg(target_os = "macos")]
+fn behind(found: &[Mount], project: &Path, name: &str) -> Option<(PathBuf, How)> {
+    let mount = found
+        .iter()
+        .filter(|mount| Path::new(name).starts_with(&mount.at))
+        .max_by_key(|mount| mount.at.components().count())?;
+    let shared = matches!(mount.how, How::Read | How::Write);
+    let there = project.join(name).canonicalize().ok();
+    there.filter(|_| shared).map(|there| (there, mount.how))
+}
+
+/// The disk of a Mac takes `.ENV` for `.env` and `.GIT` for `.git`, and an accent for the same whether it is one sign or two.
+#[cfg(target_os = "macos")]
+#[test]
+fn a_closed_place_has_no_second_name_in_a_container() {
+    let mut case = case();
+    fs::write(case.project.join(".git/config"), "x").unwrap();
+    case.spec.writable = vec![case.project.clone()];
+    case.spec.protected = vec![case.project.join("tests")];
+    case.spec.hidden = vec![case.project.join("sealed")];
+    let plan = Plan::new(&case.spec, &[]).unwrap();
+    let found = mounts(&plan, &case.project).unwrap();
+    let project = case.project.as_path();
+    for name in [
+        ".env",
+        ".ENV",
+        ".Env",
+        "κρυφά/.env",
+        "κρυφά/.ENV",
+        "ΚΡΥΦΆ/.env",
+        "κρυφα\u{301}/.env",
+        "sealed/inner/.env",
+        "Sealed/inner/.env",
+    ] {
+        assert!(project.join(name).exists(), "{name}: a name of the disk");
+        assert_eq!(behind(&found, project, name), None, "{name}: {found:?}");
+    }
+    for name in [".git/hooks", ".GIT/hooks", ".gIt/config", "TESTS"] {
+        let way = behind(&found, project, name).map(|(_, how)| how);
+        assert_ne!(way, Some(How::Write), "{name}: {found:?}");
+    }
+    // What is open is there by its name.
+    for (name, how) in [
+        ("src/a.py", How::Write),
+        ("src/deep", How::Write),
+        ("node_modules/a", How::Write),
+        (".git/config", How::Read),
+        ("tests", How::Read),
+    ] {
+        let way = behind(&found, project, name).map(|(_, how)| how);
+        assert_eq!(way, Some(how), "{name}: {found:?}");
+    }
+}
+
+/// Docker follows a link when it opens a place, so a link beside a closed place would bring in what lies outside. A second name of a closed
+/// file is closed as the first one is.
+#[cfg(target_os = "macos")]
+#[test]
+fn beside_a_closed_place_no_link_opens_anything() {
+    let case = case();
+    let outside = case.project.with_file_name("outside");
+    symlink(&outside, case.project.join("link")).unwrap();
+    fs::hard_link(case.project.join(".env"), case.project.join("copy")).unwrap();
+    let plan = Plan::new(&case.spec, &[]).unwrap();
+    let found = mounts(&plan, &case.project).unwrap();
+    let way = |name: &str| {
+        let mut all = found.iter().filter(|mount| mount.at == Path::new(name));
+        all.next().map(|mount| mount.how)
+    };
+    assert_eq!(way("link"), None, "{found:?}");
+    assert_eq!(way("copy"), Some(How::EmptyFile), "{found:?}");
+    assert_eq!(way("src"), Some(How::Read), "{found:?}");
+    assert_eq!(way(""), Some(How::Listed), "{found:?}");
+}
+
+/// A project in which nothing is closed is one mount, so a new file at its top is one of the project.
+#[test]
+fn a_project_with_nothing_closed_is_shared_as_a_whole() {
+    let mut case = case();
+    case.spec.unreadable.clear();
+    let plan = Plan::new(&case.spec, &[]).unwrap();
+    let found = mounts(&plan, &case.project).unwrap();
+    let whole = Mount {
+        at: PathBuf::new(),
+        how: How::Read,
+    };
+    assert_eq!(found, [whole]);
+}
+
+#[cfg(target_os = "macos")]
+#[test]
+fn too_many_places_beside_a_closed_one_stop_the_command() {
+    let case = case();
+    for number in 0..MOST_MOUNTS {
+        fs::write(case.project.join(format!("n{number}")), "").unwrap();
+    }
+    let plan = Plan::new(&case.spec, &[]).unwrap();
+    let refused = mounts(&plan, &case.project).unwrap_err();
+    assert!(
+        refused.message().contains("too much beside them"),
+        "{refused:?}"
+    );
 }

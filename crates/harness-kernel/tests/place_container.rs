@@ -415,16 +415,18 @@ fn a_container_that_writes_has_the_scope_of_its_run() {
     let scene = scene_with(|entry| entry["access"] = json!("write"));
     fs::write(scene.root.join(".env"), "A=1").unwrap();
     let mut system = scene.home.system();
-    let argv = sh("echo made > made.txt");
+    fs::create_dir_all(scene.root.join("src")).unwrap();
+    let argv = sh("echo made > src/made.txt");
     let run = scene.run("cmd-1", &argv, &scene.yes("cmd-q", &argv));
     ok(&mut system, "trust.run_place", run);
     let words = scene.daemon.call("run").unwrap();
     let root = scene.root.display();
+    // Beside a closed place each open one comes by its own name (`container::by_own_names`).
     assert!(
-        words.contains(&format!("type=bind,source={root},target=/work")),
+        words.contains(&format!("type=bind,source={root}/src,target=/work/src")),
         "{words:?}"
     );
     let closed = "type=bind,source=/dev/null,target=/work/.env,readonly".to_owned();
     assert!(words.contains(&closed), "{words:?}");
-    assert!(scene.root.join("made.txt").exists());
+    assert!(scene.root.join("src/made.txt").exists());
 }

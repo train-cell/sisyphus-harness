@@ -134,6 +134,84 @@
       ]
     },
     {
+      "name": "a project on a disk that answers to more than one spelling",
+      "change": {
+        "place": {
+          "access": "write",
+          "cpus": 0.5,
+          "memory_mb": 512
+        },
+        "mounts": [
+          {
+            "at": "",
+            "how": "listed"
+          },
+          {
+            "at": ".env",
+            "how": "empty_file"
+          },
+          {
+            "at": ".git",
+            "how": "read"
+          },
+          {
+            "at": "src",
+            "how": "listed"
+          },
+          {
+            "at": "src/.env",
+            "how": "empty_file"
+          },
+          {
+            "at": "src/a.py",
+            "how": "write"
+          }
+        ]
+      },
+      "words": [
+        "run",
+        "--rm",
+        "--init",
+        "--pull=never",
+        "--log-driver=none",
+        "--name",
+        "harness-00112233445566778899aabbccddeeff",
+        "--label",
+        "harness.home=0123456789abcdef",
+        "--network=none",
+        "--user",
+        "501:20",
+        "--read-only",
+        "--cap-drop=ALL",
+        "--security-opt=no-new-privileges",
+        "--memory=512m",
+        "--memory-swap=512m",
+        "--cpus=0.5",
+        "--pids-limit=128",
+        "--tmpfs",
+        "/tmp:rw,noexec,nosuid,size=64m",
+        "--stop-timeout=5",
+        "--mount",
+        "type=tmpfs,target=/work,tmpfs-size=65536,tmpfs-mode=0555,readonly",
+        "--mount",
+        "type=bind,source=/dev/null,target=/work/.env,readonly",
+        "--mount",
+        "type=bind,source=/Users/example/demo/.git,target=/work/.git,readonly",
+        "--mount",
+        "type=tmpfs,target=/work/src,tmpfs-size=65536,tmpfs-mode=0555,readonly",
+        "--mount",
+        "type=bind,source=/dev/null,target=/work/src/.env,readonly",
+        "--mount",
+        "type=bind,source=/Users/example/demo/src/a.py,target=/work/src/a.py",
+        "--workdir",
+        "/work",
+        "--entrypoint",
+        "pytest",
+        "registry.example.com/python@sha256:0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
+        "-q"
+      ]
+    },
+    {
       "name": "a project that may be changed in one folder only",
       "change": {
         "place": {
@@ -349,7 +427,7 @@
     {
       "name": "a sign that nobody sees",
       "change": {
-        "argv": ["echo", "a\u202eb"]
+        "argv": ["echo", "a‮b"]
       },
       "refused": "ERR_HIDDEN_CHARACTER"
     },

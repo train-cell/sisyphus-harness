@@ -94,8 +94,14 @@ run)
     --workdir) folder=${2#/work}; shift 2 ;;
     --entrypoint) program=$2; shift 2 ;;
     --mount)
+      # Each shared place says where the project is: its source ends as its target does.
       case "$2" in
-      *,target=/work | *,target=/work,readonly) project=${2#type=bind,source=} project=${project%%,target=*} ;;
+      type=bind,source=/dev/null,*) ;;
+      type=bind,source=*,target=/work*)
+        project=${2#type=bind,source=} project=${project%%,target=*}
+        target=${2#*,target=/work} target=${target%,readonly}
+        project=${project%"$target"}
+        ;;
       esac
       shift 2
       ;;

@@ -123,11 +123,15 @@ fn what_no_command_reads_is_closed_in_the_container() {
     scene.run("true").unwrap();
     let project = scene.project.display();
     let words = scene.daemon.call("run").unwrap();
-    for mount in [
-        format!("type=bind,source={project},target=/work,readonly"),
-        "type=bind,source=/dev/null,target=/work/.env,readonly".to_owned(),
-    ] {
-        assert!(words.contains(&mount), "{words:?}");
+    // The disk of a Mac would give the file away as `.ENV`, so there each place comes by its own name.
+    let open = if cfg!(target_os = "macos") {
+        format!("type=bind,source={project}/μονάδες,target=/work/μονάδες,readonly")
+    } else {
+        format!("type=bind,source={project},target=/work,readonly")
+    };
+    let closed = "type=bind,source=/dev/null,target=/work/.env,readonly";
+    for mount in [open.as_str(), closed] {
+        assert!(words.iter().any(|word| word == mount), "{words:?}");
     }
 }
 

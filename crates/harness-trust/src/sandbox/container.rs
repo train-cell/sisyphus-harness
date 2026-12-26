@@ -6,10 +6,13 @@
 
 use super::layers::{Way, held, opened};
 use super::plan::{Plan, refuse};
-use crate::error::Result;
+use crate::error::{Result, TrustError};
 use crate::place::{Refusal, check_argv, check_folder};
 use harness_protocol::contracts_generated::place_generated::PlaceContainer;
 use serde::Deserialize;
+use std::collections::{BTreeMap, BTreeSet};
+use std::fs::{self, Metadata};
+use std::os::unix::fs::MetadataExt;
 use std::path::{Component, Path, PathBuf};
 
 /// The label with the ID of the home whose kernel has made a container. Only such a container is ever removed.
@@ -30,6 +33,8 @@ pub enum How {
     EmptyFile,
     /// The same for a folder.
     EmptyFolder,
+    /// An empty folder too, and each place in it that is open is a mount of its own (`by_own_names`).
+    Listed,
 }
 
 /// A place in the project that the container gets in another way than the folder above it.
@@ -131,6 +136,9 @@ fn bind(source: &str, target: &str, how: How) -> String {
         How::EmptyFolder => {
             format!("type=tmpfs,target={target},tmpfs-size=4096,tmpfs-mode=0500,readonly")
         }
+        How::Listed => {
+            format!("type=tmpfs,target={target},tmpfs-size=65536,tmpfs-mode=0555,readonly")
+        }
     }
 }
 
@@ -184,9 +192,19 @@ fn unmountable() -> Refusal {
     Refusal::new("ERR_MOUNT_PATH", why)
 }
 
-/// What lies over the project in the container, from the plan of the command. A container sorts its mounts by their depth and not by their
-/// order, so a mount above others takes them away, and none is left below a folder that is closed.
+/// What the container has of the project, from the plan of the command.
 pub fn mounts(plan: &Plan, project: &Path) -> Result<Vec<Mount>> {
+    let found = laid(plan, project)?;
+    if cfg!(target_os = "macos") {
+        return by_own_names(&found, project);
+    }
+    // Here the container has the kernel of this computer, and that one finds the mount by whatever name the disk answers to.
+    Ok(found)
+}
+
+/// What lies over the project. A container sorts its mounts by their depth and not by their order, so a mount above others takes them away,
+/// and none is left below a folder that is closed.
+fn laid(plan: &Plan, project: &Path) -> Result<Vec<Mount>> {
     let mut found: Vec<Mount> = Vec::new();
     for layer in opened(plan).into_iter().chain(held(plan)?) {
         // By its real name: the container has the project under another one, and a link leads there from inside.
@@ -215,11 +233,91 @@ pub fn mounts(plan: &Plan, project: &Path) -> Result<Vec<Mount>> {
         return Err(refuse("the project is not open to this command"));
     }
     if rest.len() > MOST_MOUNTS {
-        return Err(refuse(
-            "the project has too many closed places for a container",
-        ));
+        return Err(too_many());
     }
     Ok(found)
+}
+
+fn too_many() -> TrustError {
+    refuse("the project has too many closed places for a container, or too much beside them")
+}
+
+/// The disk of a Mac answers to a name in other letters too: `.ENV` is `.env`, and an accent can be written in two ways. A container there
+/// runs in a computer of its own that knows nothing of it, so a mount lies over one name only, and the folder above it would give the same
+/// file away by another. So a folder with a closed place somewhere below it is not shared itself: an empty one stands for it, and in it each
+/// place that is open, by its own name.
+///
+/// Nothing new can be made in such a folder. A link in it is missing, because Docker would open what it leads to.
+fn by_own_names(laid: &[Mount], project: &Path) -> Result<Vec<Mount>> {
+    let mut names = OwnNames {
+        project,
+        own: BTreeMap::new(),
+        above: BTreeSet::new(),
+        found: Vec::new(),
+    };
+    for mount in laid {
+        names.own.insert(number(&names.look(&mount.at)?), mount.how);
+        for folder in mount.at.ancestors().skip(1) {
+            names.above.insert(number(&names.look(folder)?));
+        }
+    }
+    let top = names.look(Path::new(""))?;
+    names.share(PathBuf::new(), &top, How::EmptyFolder)?;
+    Ok(names.found)
+}
+
+/// A file or a folder, whatever its name is.
+type Number = (u64, u64);
+
+fn number(meta: &Metadata) -> Number {
+    (meta.dev(), meta.ino())
+}
+
+struct OwnNames<'a> {
+    project: &'a Path,
+    /// The places that have a way of their own.
+    own: BTreeMap<Number, How>,
+    /// The folders above them.
+    above: BTreeSet<Number>,
+    found: Vec<Mount>,
+}
+
+impl OwnNames<'_> {
+    fn look(&self, at: &Path) -> Result<Metadata> {
+        let found = fs::symlink_metadata(self.project.join(at));
+        found.map_err(|_| refuse("a place of the project is gone"))
+    }
+
+    /// `how` is the way of the folder above.
+    fn share(&mut self, at: PathBuf, meta: &Metadata, how: How) -> Result<()> {
+        let number = number(meta);
+        let how = self.own.get(&number).copied().unwrap_or(how);
+        if self.found.len() > MOST_MOUNTS {
+            return Err(too_many());
+        }
+        if !self.above.contains(&number) {
+            self.found.push(Mount { at, how });
+            return Ok(());
+        }
+        let entries = fs::read_dir(self.project.join(&at))
+            .map_err(|_| refuse("a folder of the project cannot be read"))?;
+        let mut inside: Vec<_> = entries.flatten().map(|entry| entry.file_name()).collect();
+        inside.sort();
+        let folder = at.clone();
+        self.found.push(Mount {
+            at,
+            how: How::Listed,
+        });
+        for name in inside {
+            let at = folder.join(name);
+            // One that went away meanwhile is not shared either.
+            let meta = self.look(&at).ok();
+            if let Some(meta) = meta.filter(|meta| meta.is_dir() || meta.is_file()) {
+                self.share(at, &meta, how)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn lay(found: &mut Vec<Mount>, at: &Path, how: How) {

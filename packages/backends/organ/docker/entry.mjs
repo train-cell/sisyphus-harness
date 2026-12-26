@@ -120,6 +120,8 @@ const HOW = {
   empty_file: (_, target) => `type=bind,source=/dev/null,target=${target},readonly`,
   empty_folder: (_, target) =>
     `type=tmpfs,target=${target},tmpfs-size=4096,tmpfs-mode=0500,readonly`,
+  // Each place in it that is open comes after it by its own name.
+  listed: (_, target) => `type=tmpfs,target=${target},tmpfs-size=65536,tmpfs-mode=0555,readonly`,
 };
 
 function mountsOf(project, mounts) {
