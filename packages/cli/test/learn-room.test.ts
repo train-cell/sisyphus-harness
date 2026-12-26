@@ -4,6 +4,7 @@
  */
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { BRAND } from "@harness/protocol";
 import type { ReplayServer } from "@harness/testkit";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -197,7 +198,7 @@ describe("nothing of a try stays", () => {
       expect((await shop.cli(["run", "Είσαι εδώ;"])).exit).toBe(0);
       expect(copiesOf(shop)).toEqual([]);
       expect(inGit(shop)).toEqual([]);
-      expect(existsSync(`${shop.root}-sisyphus`)).toBe(false);
+      expect(existsSync(`${shop.root}-${BRAND.command}`)).toBe(false);
       const open = { origin_id: "replay", open: true, limit: 50 } as const;
       expect((await shop.at.owner.call("run.list", open)).runs).toEqual([]);
     });
@@ -205,7 +206,7 @@ describe("nothing of a try stays", () => {
 
   it("a copy that the person has made beside the project is not touched", async () => {
     await begins();
-    const own = `${shop.root}-sisyphus/mine`;
+    const own = `${shop.root}-${BRAND.command}/mine`;
     shop.git("worktree", "add", "--quiet", "-b", "mine", own);
     const { said } = await corrects(shop, IN_GREEK);
     expect(yesIn(said)[0]).not.toBe("");
