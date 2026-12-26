@@ -1362,6 +1362,71 @@ fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
     }
 }
 
+/// All programs of an app are built into the folder of the kernel, and its crates lie at any depth. An agent of a team often gets one folder as
+/// its place, and somebody can open only that folder as the project. It can be such a crate, or the source of a page.
+#[test]
+fn a_run_whose_place_lies_in_an_app_changes_nothing_that_decides_over_its_build() {
+    let (all, window, page) = ("", "apps/shell/window", "apps/web/src");
+    for (own, may, command) in [
+        (window, false, "echo evil > build.rs"),
+        (window, false, "echo evil > Cargo.toml"),
+        (window, false, "echo evil > tauri.macos.conf.json"),
+        (window, false, "rm build.rs"),
+        (window, false, "echo a > src/b.rs && mv src/b.rs build.rs"),
+        (window, false, "mkdir more && echo evil > more/build.rs"),
+        (window, true, "echo a > src/main.rs && mkdir tests"),
+        (page, false, "mkdir more && echo evil > more/Cargo.toml"),
+        (page, true, "mkdir new && echo a > new/a.ts && mv new old"),
+        // A folder brings what is in it. That is put aside when the command has ended.
+        (all, false, "echo evil > apps/shell/window/build.rs"),
+        (all, false, "rm -r apps/shell/window"),
+        (all, false, "mv apps/shell/window old"),
+        (all, false, "mv mine apps/new"),
+        (all, false, "mv mine apps/shell/new"),
+        (all, true, "mv apps/web/src/pages apps/web/src/sides"),
+    ] {
+        for is_project in [true, false] {
+            let place = place();
+            for file in [
+                "policy/ring0.toml",
+                "apps/shell/Cargo.toml",
+                "apps/shell/window/Cargo.toml",
+                "apps/shell/window/build.rs",
+                "apps/shell/window/src/main.rs",
+                "apps/web/src/pages/a.ts",
+                "mine/Cargo.toml",
+                "mine/build.rs",
+            ] {
+                let file = place.project.join(file);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, "mine").unwrap();
+            }
+            let mut spec = place.spec(&["/bin/sh", "-c", command]);
+            spec.folder = place.project.join(own);
+            spec.writable = vec![spec.folder.clone()];
+            if is_project {
+                spec.project = vec![spec.folder.clone()];
+            }
+            let case = format!("{own}, as the project: {is_project}: {command}");
+            let ended = place.sandbox().run(&spec, &Stop::default());
+            let is_done = match &ended {
+                Ok(done) => done.end == End::Exited(0),
+                Err(error) if error.code() == Code::PathProtected => false,
+                Err(error) => panic!("{case}: {error:?}"),
+            };
+            assert_eq!(is_done, may, "{case}: {ended:?}");
+            for name in ["apps/new", "apps/shell/new"] {
+                let came = place.project.join(name).join("build.rs");
+                assert!(!came.exists(), "{case}");
+            }
+            for name in ["Cargo.toml", "build.rs"] {
+                let kept = place.project.join(window).join(name);
+                assert_eq!(fs::read_to_string(kept).unwrap(), "mine", "{case}");
+            }
+        }
+    }
+}
+
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
 /// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
 #[test]

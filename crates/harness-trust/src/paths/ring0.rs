@@ -86,12 +86,43 @@ impl Ring0List {
     /// What the list names below a folder, as patterns from there on. The answer is nothing when the list names the folder itself on the
     /// way. One that only a `*` of the list fits is one of many, and people work in it: `packages/hooks` with its `node_modules`.
     fn below(&self, folder: &str) -> Option<Vec<String>> {
-        let depth = folder.split('/').count();
-        let rest = |rule: Vec<&str>| {
-            let is_one_of_many = rule[depth - 1].contains('*');
-            is_one_of_many.then(|| rule[depth..].join("/"))
-        };
-        self.on_the_way(folder).into_iter().map(rest).collect()
+        let names: Vec<&str> = folder.split('/').collect();
+        let mut found = Vec::new();
+        for pattern in &self.patterns {
+            let rule: Vec<&str> = pattern.split('/').collect();
+            // A rule for every depth of the checkout is in the list for this folder as it stands.
+            if rule[0] == "**" {
+                continue;
+            }
+            let is_any_depth = rule.iter().take(names.len()).any(|part| *part == "**");
+            for rest in rests(&rule, &names) {
+                if !is_any_depth && !rule[names.len() - 1].contains('*') {
+                    return None;
+                }
+                found.push(rest.join("/"));
+            }
+        }
+        Some(found)
+    }
+}
+
+/// What is left of a rule below a folder, once for each way in which the names of the folder fit it. `**` between two names stands for any
+/// number of folders, so it can end here or go on.
+fn rests<'a>(rule: &'a [&'a str], names: &[&str]) -> Vec<&'a [&'a str]> {
+    match (rule, names) {
+        ([], _) => Vec::new(),
+        (_, []) => vec![rule],
+        (["**", after @ ..], [_, others @ ..]) => {
+            [rests(rule, others), rests(after, names)].concat()
+        }
+        ([part, after @ ..], [name, others @ ..]) => {
+            let fits = glob_matches(part, &fold(name), Star::OneName);
+            if fits {
+                rests(after, others)
+            } else {
+                Vec::new()
+            }
+        }
     }
 }
 
@@ -348,11 +379,46 @@ mod tests {
             ),
             ("crates/harness-edit/tests", Some("")),
             ("docs", Some("")),
+            ("apps", None),
             ("packages", None),
             ("crates", None),
             (".cache/target", None),
         ] {
             assert_eq!(below(name).as_deref(), rest, "{name}");
+        }
+    }
+
+    /// An app has its crates at any depth, so `**` stands in the middle of a rule. It fits a folder of every depth, and what comes after it
+    /// is still protected there.
+    #[test]
+    fn a_folder_at_any_depth_of_an_app_says_what_is_protected_below_it() {
+        let text = r#"paths = ["apps/**/build.rs", "apps/**/src/bin/kernel.rs", "apps/**/bin/**"]"#;
+        let list = Ring0List::parse(text).unwrap();
+        for (name, rest) in [
+            (
+                "apps/desktop/src-tauri",
+                "**/build.rs **/src/bin/kernel.rs **/bin/**",
+            ),
+            ("apps/web", "**/build.rs **/src/bin/kernel.rs **/bin/**"),
+            (
+                "apps/desktop/crates/deep/er",
+                "**/build.rs **/src/bin/kernel.rs **/bin/**",
+            ),
+            (
+                "Apps/web/src",
+                "**/build.rs **/src/bin/kernel.rs bin/kernel.rs **/bin/**",
+            ),
+            ("docs/web/src", ""),
+        ] {
+            let below = list.below(name).map(|rest| rest.join(" "));
+            assert_eq!(below.as_deref(), Some(rest), "{name}");
+        }
+        assert_eq!(list.below("apps"), None);
+        for name in ["apps/desktop/src-tauri", "apps/web/src/pages"] {
+            let below = Ring0List::built_in().below(name).unwrap();
+            for part in ["cargo.toml", "build.rs", "tauri*.conf.json*"] {
+                assert!(below.contains(&format!("**/{part}")), "{name}: {part}");
+            }
         }
     }
 
