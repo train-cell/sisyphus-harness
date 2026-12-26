@@ -32,6 +32,7 @@ import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { ContextDoor, ModelInfo, ShortenWishes, TaskContract } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
+import { decisionsIn } from "./decisions.ts";
 
 export interface RunContextOptions {
   readonly system: Pick<KernelClient, "call">;
@@ -123,9 +124,11 @@ export function runContext(options: RunContextOptions): RunContext {
     options.onMessages?.(messages);
     // A rule that woke up holds for the whole session, so it goes on in the pinned state when its message is summarized.
     const constraints = rulesIn(messages).map(({ line }) => line);
+    const key_decisions = decisionsIn(messages);
     const readState = async () => {
       const state = await stateOf(options);
-      return { ...state, active_constraints: [...state.active_constraints, ...constraints] };
+      const active_constraints = [...state.active_constraints, ...constraints];
+      return { ...state, key_decisions, active_constraints };
     };
     const conversation = new Conversation({
       sessionId: contract.session_id,
