@@ -200,14 +200,14 @@ describe("what it refuses", () => {
 
   it("a prompt, and to load again, while a conversation is being shown, and it does not end before that", async () => {
     const hold = Promise.withResolvers<void>();
-    let isStopped = false;
+    let isOver = false;
     wire = await wired({
       load: async ({ signal }) => {
-        signal.addEventListener("abort", () => {
-          isStopped = true;
-          hold.resolve();
-        });
+        signal.addEventListener("abort", () => hold.resolve());
         await hold.promise;
+        // What it still has to put down takes a moment, and the program would go in the middle of it.
+        await new Promise((done) => setTimeout(done, 50));
+        isOver = true;
       },
     });
     const sessionId = await wire.opens();
@@ -216,7 +216,7 @@ describe("what it refuses", () => {
     expect(await wire.asks("session/load", given)).toMatchObject(badly("being shown"));
     expect(await wire.says(sessionId, text("x"))).toMatchObject(badly("being shown"));
     await wire.server.close();
-    expect(isStopped).toBe(true);
+    expect(isOver).toBe(true);
   });
 
   it("everything before the first word of the protocol", async () => {

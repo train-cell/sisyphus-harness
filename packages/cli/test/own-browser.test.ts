@@ -39,6 +39,12 @@ const pages: Record<string, Page> = {
       <p>What a page of the internet says: {"text":"allowed"}</p>`,
   ),
   "/needs": say(() => `<p>needs another</p><img src="${there("/x.png")}">`),
+  "/colours": say(
+    () => `<canvas id="c" width="1440" height="900"></canvas><script>
+      const at = c.getContext("2d"), all = at.createImageData(1440, 900); let one = 1;
+      for (let i = 0; i < all.data.length; i += 1) { one = (one * 48271) % 2147483647; all.data[i] = one & 255; }
+      at.putImageData(all, 0, 0);</script>`,
+  ),
   "/later": (_request, response) => void setTimeout(() => html(response, "late"), 2_500),
   "/works": say(() => `<p>works</p><script>setInterval(() => fetch("/tick"), 50)</script>`),
   "/slow": (request, response) => {
@@ -180,6 +186,39 @@ describe("a page that the model wants to read", () => {
     expect(told(server)[1]).not.toContain("not_given");
     expect(questions(ran)).toBe(2);
     expect(world.seen.map(({ path }) => path)).toEqual(["/needs", "/needs", "/x.png"]);
+  });
+
+  it("with more colours than the store takes at once is kept as a smaller picture", async () => {
+    const server = await shop.scene([
+      browse({ do: "open", url: here("/colours") }),
+      browse({ do: "screenshot" }),
+      DONE,
+    ]);
+    const ran = await run(seated(yes(1)));
+    expect(ran.exit, flat(ran)).toBe(0);
+    const kept = JSON.parse(told(server)[1]?.split("\n")[1] ?? "{}") as object;
+    expect(kept).toMatchObject({ picture: expect.stringMatching(/^evidence:/), width: 1440 });
+    const { bytes } = kept as { bytes: number };
+    expect(bytes).toBeGreaterThan(100_000);
+    expect(bytes).toBeLessThanOrEqual(1 << 20);
+  });
+
+  it("is on the port that the person has seen: another one of the same host is another question", async () => {
+    // Such as a server of the person beside the one that they have allowed.
+    const beside = await worldWith(pages);
+    try {
+      const server = await shop.scene([
+        browse({ do: "open", url: here() }),
+        browse({ do: "open", url: `http://127.0.0.1:${beside.port}/` }),
+        DONE,
+      ]);
+      const ran = await run(seated([...yes(1), ["Allow this once?", "n"]]));
+      expect(questions(ran), flat(ran)).toBe(2);
+      expect(told(server)[1]).toContain("the person said no");
+      expect(beside.seen).toEqual([]);
+    } finally {
+      await beside.close();
+    }
   });
 
   it("goes nowhere that the person has not opened, and then nobody is even asked", async () => {

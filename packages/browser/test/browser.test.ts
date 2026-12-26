@@ -140,6 +140,22 @@ describe("what a page says", () => {
     expect((await run.text()).text).toBe("not here");
   });
 
+  it("after an address that did not open nobody gets the page before it for that one", async () => {
+    const run = await open();
+    await run.navigate(world.at("a"));
+    expect(run.url).toBe(world.at("a"));
+    for (const nowhere of [
+      "http://stranger.example/",
+      "http://169.254.169.254/",
+      "file:///etc/hosts",
+    ]) {
+      expect(await run.navigate(nowhere)).toMatchObject({ ok: false });
+      expect(run.url).toBeNull();
+      await expect(run.text()).rejects.toMatchObject({ problem: "no_page" });
+      await expect(run.screenshot("phone", 1 << 20)).rejects.toMatchObject({ problem: "no_page" });
+    }
+  });
+
   it("a page as a picture at the size of a phone, a tablet and a desktop", async () => {
     const run = await open();
     await run.navigate(world.at("a"));
