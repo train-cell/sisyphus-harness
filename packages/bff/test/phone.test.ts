@@ -265,3 +265,18 @@ describe("the brake is released at this computer only", () => {
     expect(brake.models).toEqual([]);
   });
 });
+
+describe("the restore is made at this computer only", () => {
+  it("a paired phone does not reach the restore of the last good state", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const refused = await phone.ask("POST", "/restore", {
+      command_id: command_id(),
+      state_id: "state-unknown-1",
+      live_sha256: "a".repeat(64),
+    });
+    // The home listener serves the mobile routes only (web.ts), so the route is not there for a phone.
+    expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
+  });
+});

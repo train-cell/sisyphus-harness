@@ -1031,6 +1031,22 @@ export const TABLE: readonly Entry[] = [
       "The kernel's answer to ability.release_brake. With provider_id and model_id together the brake of that model is released; without them, the brake of everybody. The page shows what will change and asks first",
     via: ["ability.release_brake"],
   }),
+  row("GET", "/api/v1/restore/preview", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "LastGood: the last good state, what a restore would move back now (back), and the edits of a person that stand in the way (compared). live_sha256 is the live version that the next restore must name",
+    via: ["store.last_good"],
+  }),
+  row("POST", "/api/v1/restore", "evolution", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id", "state_id", "live_sha256"],
+    command: true,
+    answer:
+      "RestoreDone. Refused with 409 ERR_STALE_BASE when the live version is not the one the preview named. A file that a person has edited stays, and is named",
+    via: ["store.last_good", "store.restore_good"],
+  }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,
     scope: "person",

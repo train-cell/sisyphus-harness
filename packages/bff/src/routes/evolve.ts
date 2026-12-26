@@ -371,6 +371,29 @@ export function evolveRoutes(app: App, server: Server): void {
     );
   });
 
+  // The last state that passed the full suite, and what a restore would move back now (plan Appendix J4). A person reads it first.
+  route(app, server, "GET", "/api/v1/restore/preview", async (c, session) =>
+    answer(c, await read(session.kernel, (kernel) => kernel.call("store.last_good", {}))),
+  );
+
+  // Brings the last good state back in one step. The live version that the preview named must still be the live one, so a change
+  // that came after the preview is refused and the preview is read again. A file that a person has edited stays, and the kernel names it.
+  route(app, server, "POST", "/api/v1/restore", async (c, session, input) => {
+    const state_id = idOf(textIn(input.fields, "state_id", LONGEST_NAME));
+    const live_sha256 = textIn(input.fields, "live_sha256", 64);
+    const preview = await read(session.kernel, (kernel) => kernel.call("store.last_good", {}));
+    if (preview.live_sha256 !== live_sha256)
+      throw new ApiError(
+        409,
+        "ERR_STALE_BASE",
+        "the live version has moved since the preview: read the preview again",
+      );
+    return answer(
+      c,
+      await changeOnce(server, session, input, "store.restore_good", { state_id }, "restore"),
+    );
+  });
+
   route(app, server, "GET", "/api/v1/evolve/gaps", async (c) => {
     const since_utc = timeIn(c, "since");
     if (since_utc === undefined) throw badRequest("since has to be a UTC time: from when on");
