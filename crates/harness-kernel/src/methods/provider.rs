@@ -19,6 +19,7 @@ use harness_trust::secrets::SecretName;
 use harness_trust::secrets::broker::{Broker, ProviderRequest};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::Arc;
 use std::time::Duration;
 
 const LONGEST_WAIT_MS: u64 = 30_000;
@@ -135,7 +136,7 @@ pub fn open_request(context: &Context<'_>, params: &Value) -> Result<Value, Kern
             model_id,
             body: &text,
         };
-        let answer = Answer::Carried(flight);
+        let answer = Answer::Carried(Arc::downgrade(&flight));
         context.app.growth.has_left(context.app, &call, answer);
     }
     Ok(json!({"request_id": id}))

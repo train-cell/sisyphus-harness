@@ -13,7 +13,7 @@ use harness_tokenizer::growth::{
     Learned, Pair, Shortened, WORTH_DAYS, Worth, learn, weigh_body, worth,
 };
 use std::collections::{HashMap, VecDeque};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
 
 /// Requests whose settlement has not come. A worker that dies leaves its last one here, so the oldest go.
 const MOST_WAITING: usize = 256;
@@ -27,8 +27,9 @@ pub const CALIBRATED: &str = "tokenizer.calibrated";
 /// Who knows whether the provider has refused a request because it was too long.
 #[derive(Debug)]
 pub enum Answer {
-    /// The kernel has carried the request, and reads the answer itself.
-    Carried(Arc<Flight>),
+    /// The kernel has carried the request, and reads the answer itself. The answer lives as long as the request is remembered, and a worker
+    /// that never settles does not make it longer.
+    Carried(Weak<Flight>),
     /// The run has asked a server on this computer without the kernel, and says it.
     Told { was_too_long: bool },
 }
@@ -36,7 +37,7 @@ pub enum Answer {
 impl Answer {
     fn was_too_long(&self) -> bool {
         match self {
-            Self::Carried(flight) => flight.was_too_long(),
+            Self::Carried(flight) => flight.upgrade().is_some_and(|flight| flight.was_too_long()),
             Self::Told { was_too_long } => *was_too_long,
         }
     }

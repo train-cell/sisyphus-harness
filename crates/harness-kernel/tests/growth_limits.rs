@@ -140,3 +140,24 @@ fn what_the_kernel_has_carried_itself_no_run_tells_it_again() {
     let guessed: i64 = row.pair.guesses.iter().sum();
     assert!((10..100).contains(&guessed), "{guessed}");
 }
+
+/// The words of an answer belong to the run that has asked. When the kernel forgets a request, they are gone, also when its budget was
+/// never settled because the worker died.
+#[test]
+fn nothing_of_an_answer_stays_in_memory_for_a_row() {
+    let provider = Provider::saying(answer("200 OK", "", "{\"secret\": \"words\"}"));
+    let (world, mut worker) = asking(&provider.address());
+    let first = reserved(&world, 1, "cloud", "big");
+    let id = carried(&world, &mut worker, &first);
+    let kept = Arc::downgrade(&world.app.flights.get(RUN, 0, &id).unwrap());
+    // The kernel remembers the newest 16 of a run that have ended.
+    for attempt in 2..=20 {
+        let entry = reserved(&world, attempt, "cloud", "big");
+        carried(&world, &mut worker, &entry);
+    }
+    assert!(world.app.flights.get(RUN, 0, &id).is_err());
+    assert!(kept.upgrade().is_none(), "the answer is still in memory");
+    // The row does not need them.
+    settled(&world, &first, 40);
+    assert_eq!(rows(&world).len(), 1);
+}
