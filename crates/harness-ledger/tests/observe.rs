@@ -322,12 +322,18 @@ fn a_greek_name_of_a_missing_tool_is_a_name_too() {
         &["λέξη"; 14].join("_"),
         "__",
     ];
-    // The third is the first one, with its accents as letters of their own.
+    // The third is the first one, with its accents as letters of their own. The last two are as long as a word and a name may be: what
+    // counts is letters, and a Greek one has two bytes.
+    let (longest_word, twenty) = ("χ".repeat(24), "λ".repeat(20));
+    let longest = [&*twenty, &twenty, &twenty, "φ"].join("_");
+    assert_eq!(longest.chars().count(), 64);
     let names = [
         "στείλε_φαξ",
         "Μέτρησε-Γραμμές2",
         "στει\u{301}λε_φαξ",
         "ἀριθμὸς_pdf",
+        &longest_word,
+        &longest,
     ];
     for (turn, name) in (1..).zip(hostile.iter().chain(&names)) {
         let refused = json!({
@@ -352,7 +358,9 @@ fn a_greek_name_of_a_missing_tool_is_a_name_too() {
             ("code".into(), Some("other".into()), 1),
             unknown("other", 8),
             unknown("Μέτρησε-Γραμμές2", 1),
+            unknown(&longest, 1),
             unknown("στείλε_φαξ", 2),
+            unknown(&longest_word, 1),
             unknown("ἀριθμὸς_pdf", 1),
         ]
     );
