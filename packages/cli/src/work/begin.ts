@@ -41,6 +41,8 @@ export interface Job {
   readonly parts?: string;
   /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
   readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */

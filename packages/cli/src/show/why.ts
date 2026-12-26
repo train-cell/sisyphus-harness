@@ -135,6 +135,9 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.all_off === true
       ? ["every switch was off (--all-off), and nothing counted that this harness has learned"]
       : []),
+    ...(setup.stays_home === true
+      ? ["nothing of it was to leave this computer (--local-only)"]
+      : []),
     ...((setup.parts ?? []).length > 0 ? [learnedText(setup.parts ?? [])] : []),
     ...(setup.tools.length === 0
       ? []

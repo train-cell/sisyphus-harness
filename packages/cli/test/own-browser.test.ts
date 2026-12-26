@@ -289,8 +289,30 @@ describe("who never has it", () => {
     const server = await shop.scene([DONE]);
     const ran = await run(seated([]), "--local-only");
     expect(ran.exit, flat(ran)).toBe(0);
-    expect(flat(ran)).toContain("the browser is not there, because nothing of this task may leave");
+    const why = "the browser is not there, because nothing of this conversation may leave";
+    expect(flat(ran)).toContain(why);
     expect(JSON.stringify(requestsOf(server))).not.toContain("browser");
+    // The word holds for the messages after it too, from the command line and at the desk.
+    const second = await shop.modelSays([DONE]);
+    expect(flat(await run(seated([]), "--continue"))).toContain(why);
+    expect(JSON.stringify(requestsOf(second)[0]?.tools)).not.toContain("browser");
+    const third = await shop.modelSays([bash("touch y"), DONE, DONE]);
+    const at = new Opened(shop);
+    try {
+      await at.desk.open((await runsIn(shop)).at(-1)?.session_id);
+      const task = at.desk.submit("Φτιάξε το y");
+      await at.asks();
+      await at.desk.queue("Μετά διάβασε τη σελίδα");
+      at.answers(true);
+      await task;
+      expect(at.lines.join("\n").split(why)).toHaveLength(3);
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+    expect(requestsOf(third)).toHaveLength(3);
+    for (const { tools } of requestsOf(third))
+      expect(JSON.stringify(tools)).not.toContain("browser");
     const { contract } = await shop.at.system.call("run.get", {
       run_id: (await runsIn(shop)).at(-1)?.run_id ?? "",
     });

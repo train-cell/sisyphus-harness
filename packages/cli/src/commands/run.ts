@@ -46,7 +46,7 @@ import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
-import { heldIn, staysHere, storyOf } from "../work/story.ts";
+import { AT_HOME, heldIn, keepsHome, staysHere, storyOf } from "../work/story.ts";
 
 const GOAL_BYTES = 1 << 20;
 const JOB_BYTES = 4 << 20;
@@ -83,7 +83,7 @@ ${MODE_HELP}
   --model NAME        PROVIDER/MODEL, for this run only. No other one is asked then
   --prefer WAY        economy (costs least), balanced (soonest done) or thorough (checks more). It changes no permission
   --kind KIND         what sort of task it is, when the words do not say it: ${TASK_CLASSES.join(", ")}
-  --local-only        nothing of this task leaves this computer
+  --local-only        nothing of this conversation leaves this computer
   --check COMMAND     has to pass at the end. Can be given more than once. Without it the tests of the project are used
 ${UNTIL_HELP}
   --scope PATH        only this file or folder may change. Can be given more than once
@@ -165,20 +165,19 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ref: before === null ? base.ref : before.contract.project,
   };
   // Whoever this conversation began with can be somebody else now. The person decides about that before anybody chooses.
+  const again =
+    before === null || wanted !== undefined
+      ? null
+      : await meet(chooseModel(file, before.model), io.interrupted);
   const isAgreed =
-    before !== null &&
-    wanted === undefined &&
-    (await sameModel(
-      invocation,
-      story?.setup ?? null,
-      await meet(chooseModel(file, before.model), io.interrupted),
-    ));
+    before !== null && again !== null && (await sameModel(invocation, story?.setup ?? null, again));
   const byName = wanted ?? (isAgreed ? before.model : undefined);
   const kind = textOf(given, "kind");
-  // What a conversation holds stays on this computer until the person names another place for it.
+  // What a conversation holds stays on this computer until the person names another place for it. A new version of a model that is on this
+  // computer is no other place.
   const localOnly =
     given.options["local-only"] === true ||
-    (byName === undefined &&
+    ((byName === undefined || (isAgreed && again?.isLocal === true)) &&
       before !== null &&
       story !== null &&
       staysHere(before.contract, story));
@@ -264,9 +263,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     origin === undefined &&
     mode !== "plan" &&
     isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
-  const staysHome = given.options["local-only"] === true;
-  if (wantsBrowser && staysHome)
-    note("the browser is not there, because nothing of this task may leave this computer");
+  const staysHome =
+    given.options["local-only"] === true ||
+    (before !== null && story !== null && keepsHome(before.contract, story, model));
+  if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -337,6 +337,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(reviewer === null ? {} : { reviewer }),
     ...(parts === null ? {} : { parts }),
     ...allOff,
+    ...(staysHome ? { staysHome } : {}),
     ...(origin === undefined ? {} : { origin }),
     ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
   };

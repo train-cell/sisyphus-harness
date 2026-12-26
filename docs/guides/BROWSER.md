@@ -32,8 +32,8 @@ say no, and it can ask again.
 
 **Who has no browser:** a plan, an agent that another agent has asked, a member of a team, a trial, the try of a plugin, and every run at which nobody
 sits (`--detach`, a job of the calendar, the local API, an editor). With `--local-only` nobody has it either, because an address that a page is asked for
-leaves this computer. The word holds for the task of its command: the next message of the same conversation has the browser when the switch is on, and
-asks you about each host again. When only the person is missing, or with `--local-only`, the run says so in one line.
+leaves this computer. The word holds for the whole conversation, also when a later message does not say it again, until you name a model on another
+computer (`--model`); a new conversation is free of it. When only the person is missing, or with `--local-only`, the run says so in one line.
 
 ## Pages on this computer or in your network
 

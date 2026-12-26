@@ -152,6 +152,8 @@ export interface WorkOptions {
   readonly parts?: string;
   /** For a baseline: no switch counts and nothing that was learned, whatever is stored. */
   readonly allOff?: true;
+  /** Nothing of the task leaves this computer (`--local-only`), so no command goes to another one either. */
+  readonly staysHome?: true;
   /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
   readonly origin?: "test";
   /**
@@ -338,7 +340,10 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     registry.replace(source, more);
   // A container or another computer is for a run that a person leads, and never for a trial (D71).
   if (!isTrial) {
-    await addPlaceTools(registry, { system, kernel, modelId: model.info.id, rows, note });
+    await addPlaceTools(registry, {
+      ...{ system, kernel, modelId: model.info.id, rows, note },
+      staysHome: options.staysHome === true,
+    });
   }
   // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
   const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
@@ -613,7 +618,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
 
 /** What the run was given, for `explain` and `inspect`. No path of the person is in it. */
 function setupOf(
-  { model, own, setup, reviewer, allOff }: WorkOptions,
+  { model, own, setup, reviewer, allOff, staysHome }: WorkOptions,
   tools: RunTools,
   profile: RunProfile,
   adds: readonly Added[],
@@ -635,6 +640,7 @@ function setupOf(
     adds,
     parts,
     ...(allOff === undefined ? {} : { all_off: allOff }),
+    ...(staysHome === undefined ? {} : { stays_home: staysHome }),
   };
   return { ...given } as unknown as { [name: string]: JsonValue };
 }

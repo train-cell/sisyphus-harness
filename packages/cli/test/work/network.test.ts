@@ -226,6 +226,7 @@ describe("what is on now", () => {
     ["gateway.api", "local_api"],
     ["gateway.webhooks", "webhooks"],
     ["browser.enabled", "browser"],
+    ["backend.ssh", "other_computers"],
   ])("the switch %s turns its row on", async (switched, id) => {
     expect((await stands(home(), [flag(switched, true)], []))[id]?.[0]).toBe(true);
     expect((await stands(home(), [flag(switched, false)], []))[id]?.[0]).toBe(false);

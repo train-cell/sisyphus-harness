@@ -44,6 +44,8 @@ export interface Setup {
   readonly adds?: readonly Added[];
   /** The run had every switch off and nothing that was learned, whatever was stored (`--all-off`). */
   readonly all_off?: true;
+  /** Nothing of the task was to leave this computer (`--local-only`). */
+  readonly stays_home?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */
   readonly parts?: readonly UsedPart[];
 }
@@ -164,6 +166,23 @@ export function staysHere(
 ): boolean {
   const { local_only, allowed_providers } = privacy;
   return local_only || (allowed_providers.some(isOutside) && setup?.is_local === true);
+}
+
+/** Why a run with `--local-only` has less than another one. */
+export const AT_HOME =
+  "because nothing of this conversation may leave this computer (--local-only)";
+
+/**
+ * Whether the word `--local-only` of an earlier message still holds. It holds for the conversation and not for one message, because what
+ * came before goes along. Whoever names a model on another computer has let the words leave, and a new conversation is free of it. Without
+ * a record nobody knows whether the person said it, so a task that the contract keeps on this computer keeps to it.
+ */
+export function keepsHome(
+  { privacy }: Pick<ContractTypes["TaskContract"], "privacy">,
+  { setup }: Pick<Story, "setup">,
+  { isLocal }: { readonly isLocal: boolean },
+): boolean {
+  return isLocal && (setup === null ? privacy.local_only : setup.stays_home === true);
 }
 
 /** Tokens of a conversation: what its last answer was asked with, and the answer itself. */

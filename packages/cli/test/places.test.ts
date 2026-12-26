@@ -8,7 +8,10 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { type Daemon, IMAGE, newDaemon } from "../../backends/test/support/place-world.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { closeKernelWorlds } from "../../tools/test/support/kernel-world.ts";
+import { keepsHome, type Setup } from "../src/work/story.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { Workshop } from "./support/workshop.ts";
+import { Opened } from "./tui/support/desk.ts";
 
 const HOST_KEY = `ssh-ed25519 ${Buffer.concat([
   Buffer.from([0, 0, 0, 11]),
@@ -185,5 +188,72 @@ describe("a run", () => {
     await cli("run", "Τρέξε το σε container");
     expect(answers(server.player.requests)).toContain("not allowed");
     expect(daemon.calls()).toHaveLength(before);
+  });
+
+  const find = [search("s1", { query: "another computer ssh container" }), says(text("Έτοιμο."))];
+  const found = async (...words: string[]) => {
+    const server = await shop.modelSays(find);
+    const done = await cli("run", "Βρες πού μπορείς να τρέξεις εντολές", ...words);
+    expect(done.exit, done.err).toBe(0);
+    return { said: done.err, answer: answers(server.player.requests) };
+  };
+
+  it("has no other computer with --local-only, says so, and still has the container", async () => {
+    const free = await found();
+    expect(free.answer).toContain("remote_run");
+    expect(free.said).not.toContain("no other computer");
+    const home = await found("--local-only");
+    expect(home.answer).not.toContain("remote_run");
+    expect(home.answer).toContain("container_run");
+    expect(home.said).toContain("no other computer");
+  });
+
+  it("keeps that word for the whole conversation, and a new one is free of it", async () => {
+    await found("--local-only");
+    for (const _ of ["the second message", "the third"]) {
+      const next = await found("--continue");
+      expect(next.answer).toContain("container_run");
+      expect(next.answer).not.toContain("remote_run");
+      expect(next.said).toContain("nothing of this conversation may leave this computer");
+    }
+    const { runs } = await shop.at.system.call("run.list", { limit: 1 });
+    const touch = calls(call("b1", "bash"), args({ command: "touch γ.txt" }));
+    const server = await shop.modelSays([touch, says(text("Έγινε.")), ...find]);
+    const at = new Opened(shop);
+    try {
+      await at.desk.open(runs[0]?.session_id);
+      const task = at.desk.submit("Φτιάξε το γ.txt");
+      await at.asks();
+      await at.desk.queue("Μετά βρες το πάλι");
+      at.answers(true);
+      await task;
+      expect(at.lines.join("\n").split("no other computer is there")).toHaveLength(3);
+    } finally {
+      await at.desk.close(5_000);
+      await at.kernel.close();
+    }
+    expect(answers(server.player.requests)).toContain("container_run");
+    expect(answers(server.player.requests)).not.toContain("remote_run");
+    expect((await found()).answer).toContain("remote_run");
+  });
+
+  it("is free of that word when the person has named a model on another computer", () => {
+    const before = { contract: { privacy: { local_only: true, allowed_providers: ["here"] } } };
+    const setup = { stays_home: true } as Setup;
+    expect(keepsHome(before.contract, { setup }, { isLocal: true })).toBe(true);
+    expect(keepsHome(before.contract, { setup }, { isLocal: false })).toBe(false);
+    // Whoever only chose a model on this computer has not said it. Without a record nobody knows, so the contract counts.
+    expect(keepsHome(before.contract, { setup: {} as Setup }, { isLocal: true })).toBe(false);
+    expect(keepsHome(before.contract, { setup: null }, { isLocal: true })).toBe(true);
+  });
+
+  it("keeps that word when a run that was cut off goes on", async () => {
+    await shop.modelSays([calls(call("b1", "bash"), args({ command: "touch β.txt" }))]);
+    const run_id = await cutOff(shop, "Φτιάξε το β.txt", undefined, ["--local-only"]);
+    const server = await shop.modelSays([says(text("Έτοιμο."))]);
+    const done = await cli("resume", run_id);
+    expect(done.exit, done.err).toBe(0);
+    expect(done.err).toContain("no other computer");
+    expect(JSON.stringify(server.player.requests[0]?.request.tools)).not.toContain("remote_run");
   });
 });

@@ -205,6 +205,7 @@ export const useSettingsWords = wordsOf(
           anywhere: "Wherever that program wants",
           feeds: "Public lists of releases",
           allowed_hosts: "Only the hosts that you allow in a run",
+          stored_computers: "Only the computers that you have stored as a place",
           home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
         },
@@ -267,6 +268,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "What a page asks for, to the hosts that you have allowed in that run and to nobody else. It has no cookies and no sign-in of yours, but an address that a model writes can have words of the run in it.",
             off: "Turn the switch off.",
+          },
+          other_computers: {
+            title: "Commands on another computer",
+            sends:
+              "The words of a command and the settings that you have named for that computer, encrypted. You are asked before each command. What the command does there is held back by nothing of ours.",
+            off: "Turn the switch off, or remove the place.",
           },
           home_network: {
             title: "Your phone, over the home network",
@@ -1152,6 +1159,7 @@ export const useSettingsWords = wordsOf(
           anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
           feeds: "Δημόσιες λίστες με νέες εκδόσεις",
           allowed_hosts: "Μόνο τους διακομιστές που επιτρέπεις σε μια εκτέλεση",
+          stored_computers: "Μόνο τους υπολογιστές που έχεις αποθηκεύσει ως θέση",
           home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
           this_computer: "Μόνο αυτόν τον υπολογιστή",
         },
@@ -1214,6 +1222,12 @@ export const useSettingsWords = wordsOf(
             sends:
               "Όσα ζητά μια σελίδα, μόνο προς τους διακομιστές που έχεις επιτρέψει σε εκείνη την εκτέλεση. Δεν έχει cookies ούτε συνδέσεις δικές σου, όμως μια διεύθυνση που γράφει το μοντέλο μπορεί να έχει μέσα λόγια της εκτέλεσης.",
             off: "Κλείσε τον διακόπτη.",
+          },
+          other_computers: {
+            title: "Εντολές σε άλλον υπολογιστή",
+            sends:
+              "Τα λόγια μιας εντολής και τις ρυθμίσεις που έχεις ορίσει για εκείνον τον υπολογιστή, κρυπτογραφημένα. Σε ρωτά πριν από κάθε εντολή. Ό,τι κάνει η εντολή εκεί δεν το περιορίζει τίποτα δικό μας.",
+            off: "Κλείσε τον διακόπτη ή βγάλε τη θέση.",
           },
           home_network: {
             title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",

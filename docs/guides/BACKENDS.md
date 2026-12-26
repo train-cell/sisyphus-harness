@@ -96,6 +96,9 @@ private half stays in the folder of the kernel and is never shown. With `--key F
 can go: it can read, change and send everything that this user can. The question says so each time. So give it a user of its own, on a
 computer or in a virtual machine that you can lose. Root is refused, and so is a home folder as a whole.
 
+With `--local-only` a run has no other computer, because the words of a command leave this one, and it says so in one line. The word holds for the
+whole conversation, until you name a model on another computer (`--model`). A container stays: it is on this computer and has no network.
+
 **What this side holds:**
 
 - `ssh` runs inside the sandbox. It sees no project, no folder of keys and no settings of yours, and asks no agent.

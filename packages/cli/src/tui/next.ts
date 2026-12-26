@@ -18,7 +18,7 @@ import type { FoundProject } from "../work/project.ts";
 import { keyMissing, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, recordOfChoice, routedOf } from "../work/route.ts";
 import { waysOn, whatChanged } from "../work/same-model.ts";
-import { heldIn, staysHere, storyOf } from "../work/story.ts";
+import { AT_HOME, heldIn, keepsHome, staysHere, storyOf } from "../work/story.ts";
 import type { Choices, Last } from "./choices.ts";
 import { contractFor } from "./words.ts";
 
@@ -85,7 +85,7 @@ export async function startNext(given: Given): Promise<Next | null> {
   const { message, contract, grant } = found;
   const run = { messageId: message.id, text: message.text, runId: contract.run_id };
   if (grant === null || cast === null) return { ...run, job: null };
-  const { chosen: by, way, planner, reviewer }: Judged = cast;
+  const { chosen: by, way, planner, reviewer, staysHome }: Judged = cast;
   await system.call("route.record", recordOfChoice(by, contract.run_id, 0));
   const { nodes } = await new SessionTrees(system).read(sessionId);
   return {
@@ -100,6 +100,7 @@ export async function startNext(given: Given): Promise<Next | null> {
       goalMessage: message.id,
       ...(planner === null ? {} : { planner }),
       ...(reviewer === null ? {} : { reviewer }),
+      ...(staysHome ? { staysHome } : {}),
       ...(way.plan === null ? {} : { team: { plan: way.plan, choice: way.choice } }),
     },
   };
@@ -107,8 +108,10 @@ export async function startNext(given: Given): Promise<Next | null> {
 
 interface Judged extends Cast {
   readonly reviewer: string | null;
-  /** The switch of the browser is on, as with the first task of the conversation. */
+  /** The switch of the browser is on, as with the first task of the conversation, and `--local-only` does not hold. */
   readonly hasBrowser: boolean;
+  /** An earlier message said `--local-only`. */
+  readonly staysHome: boolean;
 }
 
 /** The same choices that `run` makes for a conversation that goes on: who does it, and who plans, reviews and judges when a flag says so. */
@@ -149,9 +152,11 @@ async function castIn(given: Given, goal: string): Promise<Judged> {
   if (cast.way.plan !== null) tell(wayText(cast.way.choice, cast.planner, chosen.model.name));
   // In another mode the checks are other ones, and none of them asks a model.
   const acceptance_checks = mode === contract.mode ? contract.acceptance_checks : [];
-  const hasBrowser = isOn(OWN_TOOL_FLAGS.browser.flag_id, chosen.model.info.id, rows);
-  if (!needsJudge({ mode, acceptance_checks }, rows))
-    return { ...cast, reviewer: null, hasBrowser };
+  const staysHome = keepsHome(contract, story, chosen.model);
+  const wantsBrowser = changes && isOn(OWN_TOOL_FLAGS.browser.flag_id, chosen.model.info.id, rows);
+  if (wantsBrowser && staysHome) note(`the browser is not there, ${AT_HOME}`);
+  const tools = { hasBrowser: wantsBrowser && !staysHome, staysHome };
+  if (!needsJudge({ mode, acceptance_checks }, rows)) return { ...cast, reviewer: null, ...tools };
   const judged = await withReviewer({ ...cast, file, localOnly, caps, note, signal });
-  return { ...cast, ...judged, hasBrowser };
+  return { ...cast, ...judged, ...tools };
 }

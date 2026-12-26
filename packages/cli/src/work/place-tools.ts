@@ -12,12 +12,15 @@ import {
 import { type KernelClient, KernelError } from "@harness/protocol";
 import type { KernelAccess, Tool, ToolRegistry } from "@harness/tools";
 import { type FeatureFlag, isOn } from "./flags.ts";
+import { AT_HOME } from "./story.ts";
 
 export interface PlaceToolsOptions {
   readonly system: KernelClient;
   readonly kernel: KernelAccess;
   readonly modelId: string;
   readonly rows: readonly FeatureFlag[];
+  /** Nothing of the conversation leaves this computer. A container is on it and has no network, so that one stays. */
+  readonly staysHome: boolean;
   note(text: string): void;
 }
 
@@ -30,7 +33,7 @@ export async function addPlaceTools(
 }
 
 async function placeTools(options: PlaceToolsOptions): Promise<[source: string, Tool][]> {
-  const { system, kernel, modelId, rows, note } = options;
+  const { system, kernel, modelId, rows, staysHome, note } = options;
   const hasDocker = isOn(DOCKER_FLAG.flag_id, modelId, rows);
   const hasSsh = isOn(SSH_FLAG.flag_id, modelId, rows);
   if (!hasDocker && !hasSsh) return [];
@@ -46,7 +49,10 @@ async function placeTools(options: PlaceToolsOptions): Promise<[source: string, 
     if (hasDocker && containers.length > 0) {
       found.push([DOCKER_SOURCE, dockerTool(kernel, containers)]);
     }
-    if (hasSsh && computers.length > 0) found.push([SSH_SOURCE, sshTool(kernel, computers)]);
+    if (hasSsh && computers.length > 0) {
+      if (staysHome) note(`no other computer is there, ${AT_HOME}`);
+      else found.push([SSH_SOURCE, sshTool(kernel, computers)]);
+    }
     return found;
   } catch (error) {
     // A file that does not hold takes the places away. The run can do its work without them.
