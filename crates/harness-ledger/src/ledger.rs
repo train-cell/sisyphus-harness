@@ -188,7 +188,7 @@ impl Ledger {
         let mut connection = self.lock();
         // Set for each write, so that no early end of another one can leave it off.
         let flush = self.full_flush && !matches!(space, Space::Diagnostic | Space::Told);
-        connection.pragma_update(None, "fullfsync", flush)?;
+        set_flush(&connection, flush)?;
         let transaction = connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
         let value = work(&transaction)?;
         fault::point("ledger.tx.before_commit");
@@ -268,9 +268,21 @@ impl Ledger {
     }
 }
 
+/// Whether the next commit waits for the drive. SQLite takes this only outside of a transaction. Inside of one the setting reads as if it were
+/// good, and the commit does what the one before it did (`setAllPagerFlags`).
+fn set_flush(connection: &Connection, flush: bool) -> Result<()> {
+    if !connection.is_autocommit() {
+        return Err(LedgerError::Internal(
+            "whether a commit waits is set before its transaction".into(),
+        ));
+    }
+    connection.pragma_update(None, "fullfsync", flush)?;
+    Ok(())
+}
+
 #[cfg(test)]
 mod tests {
-    use super::{Ledger, Space};
+    use super::{Ledger, Space, set_flush};
     use crate::clock::FixedClock;
     use crate::ids::FixedIds;
     use std::sync::Arc;
@@ -322,6 +334,15 @@ mod tests {
             let refused = ledger.write_with(space, |_| Ok(()));
             assert_eq!(refused.unwrap_err().code(), "ERR_LOW_DISK");
         }
+    }
+
+    /// The setting would read as if it were good there, so no other test could tell.
+    #[test]
+    fn whether_a_commit_waits_is_never_set_inside_of_its_transaction() {
+        let (_folder, ledger) = fresh();
+        let late = ledger.write(|tx| set_flush(tx, true));
+        assert_eq!(late.unwrap_err().code(), "ERR_INTERNAL");
+        ledger.write(|_| Ok(())).unwrap();
     }
 
     /// A commit waits for the drive for some milliseconds. A permission check only reads, so it does not wait with it. It
