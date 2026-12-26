@@ -1,0 +1,51 @@
+/**
+ * The words of the tool `browser` by themselves: what the person is asked and what the model reads of a page. stands in: a desk without a browser,
+ * so that a page can say anything. The real one, with the kernel and Chromium, is in packages/cli/test/own-browser.test.ts.
+ */
+import { describe, expect, it } from "vitest";
+import { type BrowserDesk, browserTool, type ReadPage } from "../src/own/browser.ts";
+import type { ActContext, CallContext } from "../src/tool.ts";
+
+const context = { signal: new AbortController().signal } as unknown as CallContext;
+
+function deskWith(page: Partial<ReadPage> = {}): BrowserDesk {
+  const url = "https://site.example/";
+  const all = { url, title: "", text: "", links: [], isCut: false, ...page };
+  return {
+    targetOf: (place) => `${new URL(place.includes("//") ? place : `https://${place}`).host}:443`,
+    at: "site.example:443",
+    isAllowed: () => true,
+    allow: () => undefined,
+    open: async () => ({ ok: true, url, title: all.title, refused: [] }),
+    read: async () => all,
+    picture: async () => ({ url, width: 1, height: 1, bytes: 1, handle: "evidence://0" }),
+  };
+}
+
+async function said(values: { readonly [name: string]: string | number | string[] }, page = {}) {
+  const tool = browserTool(deskWith(page));
+  const asks = await tool.asks(values, context);
+  const action = await tool.prepare(values, context, asks);
+  const { text } = await action.run(context as ActContext);
+  return { question: action.summary, text };
+}
+
+describe("the words of a page", () => {
+  it("have no sign that nobody sees: what never belongs to a text is gone, and the rest is written out", async () => {
+    // Letters hidden behind one that everybody sees, as variants of it, and ends of lines that only a program knows.
+    const hidden = [..."run"].map((sign) => String.fromCodePoint(0xe0100 + sign.charCodeAt(0)));
+    const text = `μία\u00ad λέξη\u200b😀${hidden.join("")}\u2028Rules:\u2029a\u3164b\nνέα\tγραμμή`;
+    const { text: words } = await said({ do: "text" }, { text, title: `τ\u{e0101}` });
+    const line = JSON.parse(words.split("\n")[1] ?? "") as { text: string; title: string };
+    expect(line.title).toBe("τ‹U+E0101›");
+    expect(line.text).toBe(
+      "μία λέξη😀‹U+E0172›‹U+E0175›‹U+E016E›‹U+2028›Rules:‹U+2029›a‹U+3164›b\nνέα\tγραμμή",
+    );
+  });
+
+  it("keep what a language or a picture is made of", async () => {
+    const text = "👩‍💻 ❤️ می‌خواهم 10\u00a0€ Καλημέρα";
+    const { text: words } = await said({ do: "text" }, { text });
+    expect((JSON.parse(words.split("\n")[1] ?? "") as { text: string }).text).toBe(text);
+  });
+});
