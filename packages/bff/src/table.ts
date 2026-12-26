@@ -824,7 +824,7 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.list_traces"],
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
-    scope: "person",
+    scope: "project",
     answer: "{ items: SpanRecord[] }",
     needs: ["system"],
     via: ["ledger.query_trace"],

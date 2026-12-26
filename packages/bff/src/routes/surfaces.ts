@@ -259,8 +259,16 @@ export function surfaceRoutes(app: App, server: Server): void {
     return answer(c, { items, next_cursor: page.next_cursor });
   });
 
-  route(app, server, "GET", "/api/v1/traces/:traceId", async (c) => {
+  route(app, server, "GET", "/api/v1/traces/:traceId", async (c, session) => {
     const trace_id = idOf(c.req.param("traceId") ?? "");
+    // One run is one trace. A session for some projects sees the trace of its own runs only, and a trace that is no run of
+    // theirs is not found; the spans are read after that check.
+    if (session.grant.projects !== null) {
+      const { contract } = await read(systemOf(server), (kernel) =>
+        kernel.call("run.get", { run_id: trace_id }),
+      );
+      if (!allows(session.grant, contract.project.project_id)) throw notFound();
+    }
     const spans = await read(systemOf(server), (kernel) =>
       kernel.call("ledger.query_trace", { trace_id }),
     );
