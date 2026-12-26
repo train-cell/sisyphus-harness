@@ -378,7 +378,8 @@ export const startOf = (profile: string, { port, username, password }: Door) => 
   viewport: SIZES.desktop,
   // A page learns nothing about the person from these two.
   ...{ locale: "en-US", timezoneId: "UTC" },
-  proxy: { server: `http://127.0.0.1:${port}`, username, password },
+  // Playwright writes this exception from the exceptions by itself, but for a word in the surroundings of the person that leaves it out.
+  proxy: { server: `http://127.0.0.1:${port}`, username, password, bypass: "<-loopback>" },
   args: [...CLOSED_WAYS],
   env: surroundingsIn(profile),
   timeout: START_MS,

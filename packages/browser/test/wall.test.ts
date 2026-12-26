@@ -112,6 +112,10 @@ const pages: Record<string, Page> = {
       return [await go("DELETE"), await go("GET")].join(" ");`,
   ),
   "/order": say(() => "done"),
+  "/near": does(
+    () => `const go = (host) => fetch("http://" + host + ":${world.port}/order", { mode: "no-cors" }).then(() => "there", () => "no");
+      return [await go("127.0.0.1"), await go("localhost")].join(" ");`,
+  ),
   "/alt": (_request, response) => {
     response.setHeader("alt-svc", `h3="127.0.0.1:${ear.port}"; ma=9999, h2="10.0.0.1:443"`);
     html(response, "alt");
@@ -185,6 +189,23 @@ describe("a page of an allowed host", () => {
     expect(await saidBy(run)).toBe("said: no no");
     const atB = world.seen.filter(({ host }) => host.startsWith("b."));
     expect(atB.map(({ method }) => method)).toEqual(["OPTIONS", "OPTIONS"]);
+  });
+});
+
+describe("a word in the surroundings of the person that opens a way around the door", () => {
+  const WORD = "PLAYWRIGHT_DISABLE_FORCED_CHROMIUM_PROXIED_LOOPBACK";
+  afterEach(() => void delete process.env[WORD]);
+
+  it("changes nothing: also what is on this computer is reached through the door alone", async () => {
+    process.env[WORD] = "1";
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/near"));
+    // Without a tunnel the door answers itself, and a page takes its no for an answer that it may not read.
+    expect(await saidBy(run)).toMatch(/^said: /);
+    expect(new Set(targetsOf(run))).toEqual(
+      new Set([`127.0.0.1:${world.port}`, `localhost:${world.port}`]),
+    );
+    expect(world.seen.map(({ host }) => host.split(":")[0])).not.toContain("127.0.0.1");
   });
 });
 
