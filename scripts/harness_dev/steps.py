@@ -5,6 +5,7 @@ A step passes only when its tool ran, succeeded and, for tests, really ran every
 
 from __future__ import annotations
 
+import contextlib
 import json
 import math
 import os
@@ -420,20 +421,23 @@ def step_test_python(context: Context) -> Outcome:
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(run_one, names))
     now = {name: times[name] for name in names}
-    times_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
+    # The tests have run. Without these times only the next order is another one.
+    with contextlib.suppress(OSError):
+        times_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
     ran = {run.name for run in runs if run.tests}
     return judge_runs(runs, forgotten(PYTHON, tracked_and_new_files(context.root), ran))
 
 
 def last_times(path: Path) -> dict[str, float]:
-    """Nothing, when somebody has damaged the file: then the size decides."""
+    """Nothing, when somebody has damaged the file: then the size decides. A number can also be too
+    long for a time, and brackets can be too deep to be read."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if not isinstance(found, dict):
+            return {}
+        return {name: float(took) for name, took in found.items() if type(took) in (int, float)}
+    except (OSError, ValueError, OverflowError, RecursionError):
         return {}
-    if not isinstance(found, dict):
-        return {}
-    return {name: float(took) for name, took in found.items() if type(took) in (int, float)}
 
 
 def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun:
