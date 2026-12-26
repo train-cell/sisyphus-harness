@@ -1,13 +1,13 @@
 /**
  * The program of the lasting daemon: it takes the home's lease, writes its state and looks at the stop lock at a fixed interval, until a
  * stop asks it to end (plan §6.1 line 253). A look that comes late is written down as away: a sleep, a clock change or a stopped program
- * (`SleepWatch`). Nothing is recovered yet, because no channel runs in this program. What it runs is still to come: the scheduler starts
- * with a worker program, and no such program is installed yet, so nothing runs in it. A kill of it, or of the kernel, ends its lease with
- * the connection.
+ * (`SleepWatch`). Nothing is recovered yet, because no channel runs in this program. It runs the jobs (`startJobs`). A kill of it, or of the
+ * kernel, ends its lease with the connection.
  */
 import { SystemClock } from "@harness/cron";
 import { LATE_MS, LOOK_EVERY_MS, SleepWatch } from "@harness/gateways";
 import type { KernelClient } from "@harness/protocol";
+import { startJobs } from "./jobs.ts";
 import { freeLock, HOME_LOCK, STOP_LOCK, takeLock } from "./lock.ts";
 import { type DaemonState, writeState } from "./state.ts";
 
@@ -41,6 +41,7 @@ export async function serve(
     intervalMs: lookMs,
     lateMs: options.lateMs ?? LATE_MS,
   });
+  const jobs = startJobs(appHome, process.env, (line) => process.stderr.write(`${line}\n`));
   try {
     for (;;) {
       const asked = !(await takeLock(connection, STOP_LOCK, `${OWNER}-look`));
@@ -55,6 +56,7 @@ export async function serve(
       await new Promise((done) => setTimeout(done, lookMs));
     }
   } finally {
+    await jobs.stop();
     await freeLock(connection, HOME_LOCK, OWNER).catch(() => undefined);
   }
 }

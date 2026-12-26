@@ -36,9 +36,11 @@ export type { UnreadableJob } from "./unreadable.ts";
 export {
   cleanEnvironment,
   ProcessWorker,
+  WORKER_PROBLEMS,
   type Work,
   type Worker,
   type WorkerEnd,
+  type WorkerProblem,
   type WorkerRun,
 } from "./worker.ts";
 export { type WorktreeKeeper, Worktrees } from "./worktrees.ts";

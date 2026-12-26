@@ -24,6 +24,7 @@ import { type Job, newRunId } from "../work/begin.ts";
 import type { Caps } from "../work/budget.ts";
 import { checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
+import { lastWords } from "../work/last-words.ts";
 import { projectAt } from "../work/project.ts";
 import { chooseModel, type KnownModel, meet, mustBeUsable } from "../work/provider.ts";
 import { type Chosen, chooseForRun, inWay, recordOfChoice } from "../work/route.ts";
@@ -135,7 +136,7 @@ export class KernelHands implements Hands {
     const { run_id, session_id, receipt } = run;
     if (receipt !== undefined) {
       this.#receipts.set(run_id, receipt);
-      const answer = await this.#answerOf(run);
+      const answer = await lastWords(this.#options.system, run);
       if (STOPPED_FROM_ABOVE.has(receipt.state_reason ?? ""))
         return { answer, session_id, outcome: "stopped", why: "it was stopped with the task" };
       return endedOf(receipt, answer, session_id);
@@ -337,18 +338,6 @@ export class KernelHands implements Hands {
       );
     this.#models.set(name, known);
     return known;
-  }
-
-  /** The last words of a run that has ended in another program. */
-  async #answerOf({ run_id, session_id }: Run): Promise<string> {
-    const trees = new SessionTrees(this.#options.system);
-    const tree = await trees.read(session_id);
-    const last = tree.nodes.findLast((node) => node.run_id === run_id);
-    if (last === undefined) return "";
-    const { messages } = await trees.goTo(tree, last.entry.entry_id);
-    const said = messages.findLast(({ role }) => role === "assistant");
-    if (said?.role !== "assistant") return "";
-    return said.content.flatMap((part) => (part.type === "text" ? [part.text] : [])).join("");
   }
 }
 

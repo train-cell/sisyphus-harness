@@ -57,7 +57,8 @@ const askedOf = (job: Job): number | null =>
   job.asked_utc === undefined ? null : Date.parse(job.asked_utc);
 
 export class Scheduler {
-  readonly #options: Required<Omit<SchedulerOptions, "onNotice">>;
+  readonly #options: Required<Omit<SchedulerOptions, "onNotice" | "answerOf">> &
+    Pick<SchedulerOptions, "answerOf">;
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
   readonly #plans: PlanKeeper;
@@ -149,6 +150,7 @@ export class Scheduler {
     this.wake();
     await this.#ticking;
     this.#over.abort();
+    for (const { activity } of this.#active.values()) activity.letGo();
     if (this.#hasLock) {
       this.#hasLock = false;
       // intentionally ignored: the lock ends with the connection anyway
@@ -459,13 +461,14 @@ export class Scheduler {
 
   async #end(job: Job, execution: Execution, outcome: Outcome): Promise<void> {
     const { call, clock } = this.#options;
-    const { changes, reason, answer } = outcome;
+    const { changes, reason, answer, unanswered } = outcome;
     const note: ResultNote = {
       name: job.name,
       status: outcome.status,
       missed: execution.summary as MissedSummary,
       ...(reason === undefined ? {} : { reason }),
       ...(answer === undefined ? {} : { answer }),
+      ...(unanswered === undefined ? {} : { unanswered }),
       ...(changes !== undefined && "files" in changes ? { files: changes.files } : {}),
     };
     const text = resultText(note, languageOf(`${job.name} ${answer ?? ""}`));

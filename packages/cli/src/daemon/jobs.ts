@@ -1,0 +1,81 @@
+/**
+ * The jobs in the lasting program (plan §13, H9): the scheduler on a connection of its own, and the worker program of each execution. The
+ * worktrees of the jobs lie beside the home and not in it, because the kernel lets no run work where the tokens and the settings are.
+ */
+import {
+  KernelLink,
+  type Notice,
+  ProcessWorker,
+  reasonsToWait,
+  Scheduler,
+  SystemClock,
+  Worktrees,
+} from "@harness/cron";
+import { lastWords } from "../work/last-words.ts";
+import { PROGRAM } from "./spawn.ts";
+
+export interface Jobs {
+  /** Begins nothing more. A worker goes on by itself, and the next lasting program writes its end down. */
+  stop(): Promise<void>;
+}
+
+/** Where the jobs that change files have their copies of a project. */
+export const jobFolders = (appHome: string): string => `${appHome}-jobs`;
+
+/** One line of the log of the program. A name is a word of a person, so it is written as JSON: no line of it looks like another one. */
+function lineOf(notice: Notice): string | null {
+  const at = new Date().toISOString();
+  if (notice.kind === "problem")
+    return JSON.stringify({
+      at,
+      what: "job_problem",
+      job_id: notice.job?.job_id,
+      code: notice.code,
+    });
+  if (notice.kind === "ended")
+    return JSON.stringify({
+      ...{ at, what: "job_ended", job_id: notice.job.job_id },
+      ...{ exec_id: notice.execution.exec_id, status: notice.execution.status },
+    });
+  if (notice.kind === "started" || notice.kind === "taken_over")
+    return JSON.stringify({
+      ...{ at, what: `job_${notice.kind}`, job_id: notice.job.job_id },
+      exec_id: notice.execution.exec_id,
+    });
+  return null;
+}
+
+export function startJobs(
+  appHome: string,
+  env: NodeJS.ProcessEnv,
+  say: (line: string) => void,
+): Jobs {
+  const link = KernelLink.at(appHome);
+  const { HARNESS_KERNEL_BIN: kernel } = env;
+  const scheduler = new Scheduler({
+    call: link.call,
+    clock: new SystemClock(),
+    worker: new ProcessWorker({
+      command: [process.execPath, PROGRAM, "daemon", "worker", "--json"],
+      env: {
+        APP_HOME: appHome,
+        // A checkout and a test have their kernel at another place than an installed program.
+        ...(kernel === undefined || kernel === "" ? {} : { HARNESS_KERNEL_BIN: kernel }),
+      },
+    }),
+    worktrees: new Worktrees(jobFolders(appHome)),
+    room: () => reasonsToWait(link.call),
+    answerOf: (run) => lastWords(link, run),
+    onNotice: (notice) => {
+      const line = lineOf(notice);
+      if (line !== null) say(line);
+    },
+  });
+  scheduler.start();
+  return {
+    async stop() {
+      await scheduler.stop();
+      await link.close();
+    },
+  };
+}

@@ -1,0 +1,44 @@
+/** The lasting program of a home as a process of its own, started and killed by a test. It is never the one of the person. */
+import { type ChildProcess, spawn } from "node:child_process";
+import { openSync, readFileSync } from "node:fs";
+import { join } from "node:path";
+import { PROGRAM } from "../../src/daemon/spawn.ts";
+import { readState } from "../../src/daemon/state.ts";
+
+/** Only a net: a program that is asked to end does so after its next look. */
+const LAST_MS = 60_000;
+
+export interface DaemonProcess {
+  readonly child: ChildProcess;
+  /** What it has written so far, for the message of a test that fails. */
+  log(): string;
+  /** As a power cut: nothing of it is cleaned up. */
+  kill(): Promise<void>;
+}
+
+const ended = (child: ChildProcess): Promise<void> =>
+  child.exitCode !== null || child.signalCode !== null
+    ? Promise.resolve()
+    : new Promise((done) => child.once("exit", () => done()));
+
+export async function startDaemon(env: Readonly<Record<string, string>>): Promise<DaemonProcess> {
+  const { APP_HOME = "" } = env;
+  const file = join(APP_HOME, `daemon-of-the-test-${process.hrtime.bigint()}.log`);
+  const log = openSync(file, "a", 0o600);
+  const child = spawn(process.execPath, [PROGRAM, "daemon", "serve", "--look-ms", "200"], {
+    env: { PATH: process.env.PATH ?? "", ...env },
+    stdio: ["ignore", log, log],
+  });
+  const read = () => readFileSync(file, "utf8");
+  // It writes its state only when it holds the home.
+  for (const until = Date.now() + LAST_MS; readState(APP_HOME)?.pid !== child.pid; ) {
+    if (child.exitCode !== null || Date.now() > until)
+      throw new Error(`the lasting program did not begin: ${read()}`);
+    await new Promise((done) => setTimeout(done, 50));
+  }
+  const kill = async () => {
+    child.kill("SIGKILL");
+    await ended(child);
+  };
+  return { child, log: read, kill };
+}

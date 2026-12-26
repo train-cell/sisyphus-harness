@@ -83,12 +83,11 @@ export interface ContractParts {
   readonly kinds?: readonly Kind[] | undefined;
 }
 
-export function contractOf(parts: ContractParts): TaskContract {
-  const { project, mode, scope = [], kinds } = parts;
-  const changes = mode !== "plan";
-  // The checks at the end are no tool of the model, so their kind stays.
-  const isWanted = (kind: Kind): boolean =>
-    kinds === undefined || kind === "test" || kinds.includes(kind);
+/** The kinds of tools that a run of this mode has. `kinds` leaves out what is not in it. */
+export function classesFor(
+  mode: Mode,
+  { hasServers = false, kinds }: Pick<ContractParts, "hasServers" | "kinds">,
+): Kind[] {
   const classes: readonly Kind[] = [
     "read",
     "search",
@@ -97,9 +96,16 @@ export function contractOf(parts: ContractParts): TaskContract {
     "shell",
     "code",
     "agent",
-    ...(changes ? (["edit", "write", "test"] as const) : []),
-    ...(parts.hasServers === true ? (["mcp"] as const) : []),
+    ...(mode === "plan" ? [] : (["edit", "write", "test"] as const)),
+    ...(hasServers ? (["mcp"] as const) : []),
   ];
+  // The checks at the end are no tool of the model, so their kind stays.
+  return classes.filter((kind) => kinds === undefined || kind === "test" || kinds.includes(kind));
+}
+
+export function contractOf(parts: ContractParts): TaskContract {
+  const { project, mode, scope = [] } = parts;
+  const changes = mode !== "plan";
   return {
     run_id: parts.runId,
     session_id: parts.sessionId,
@@ -110,7 +116,7 @@ export function contractOf(parts: ContractParts): TaskContract {
     acceptance_checks: [...parts.checks],
     mode,
     editable_scope: changes ? (scope.length === 0 ? ["."] : [...scope]) : [],
-    tool_classes: classes.filter(isWanted),
+    tool_classes: classesFor(mode, parts),
     privacy: parts.privacy,
     caps: { ...parts.caps },
   };

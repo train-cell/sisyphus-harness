@@ -1,6 +1,7 @@
 /** What a person reads about jobs, in Greek or in English. */
 import type { ContractTypes } from "@harness/protocol";
 import type { MissedSummary } from "./decide.ts";
+import type { WorkerProblem } from "./worker.ts";
 
 export type Language = "el" | "en";
 
@@ -17,7 +18,8 @@ export type FailureReason =
   | "blueprint"
   | "cancelled"
   | "budget"
-  | "run_failed";
+  | "run_failed"
+  | WorkerProblem;
 
 const REASONS: Record<FailureReason, Record<Language, string>> = {
   deadline: { el: "ξεπέρασε το όριο χρόνου", en: "it went over its time limit" },
@@ -34,6 +36,23 @@ const REASONS: Record<FailureReason, Record<Language, string>> = {
   cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
   budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
   run_failed: { el: "δεν πέρασαν οι έλεγχοί της", en: "its checks did not pass" },
+  model: {
+    el: "το μοντέλο της δεν υπάρχει στις ρυθμίσεις ή δεν μπορεί να ρωτηθεί",
+    en: "its model is not in the settings, or nobody can ask it",
+  },
+  key: {
+    el: "δεν έχει αποθηκευτεί το κλειδί του μοντέλου της",
+    en: "the key of its model is not stored",
+  },
+  privacy: {
+    el: "πρέπει να μείνει σε αυτόν τον υπολογιστή, και το μοντέλο της στέλνει τα λόγια της αλλού",
+    en: "it has to stay on this computer, and its model sends its words to another one",
+  },
+  owner_limit: {
+    el: "ένα όριο δαπάνης που έχεις βάλει δεν την αφήνει",
+    en: "a spending limit that you have set does not allow it",
+  },
+  no_room: { el: "ο υπολογιστής δεν είχε χώρο", en: "this computer had no room for it" },
 };
 
 export interface ResultNote {
@@ -43,6 +62,8 @@ export interface ResultNote {
   readonly answer?: string;
   readonly files?: number;
   readonly missed?: MissedSummary;
+  /** Questions of the run that nobody has answered in their time. */
+  readonly unanswered?: number;
 }
 
 export function resultText(note: ResultNote, language: Language): string {
@@ -67,6 +88,14 @@ export function resultText(note: ResultNote, language: Language): string {
       isGreek
         ? `Αλλαγές σε ${count(note.files, "αρχείο", "αρχεία")} περιμένουν την έγκρισή σου.`
         : `Changes in ${count(note.files, "file", "files")} wait for your approval.`,
+    );
+  }
+  const unanswered = note.unanswered ?? 0;
+  if (unanswered > 0) {
+    lines.push(
+      isGreek
+        ? `${count(unanswered, "ερώτησή της έμεινε", "ερωτήσεις της έμειναν")} χωρίς απάντηση, οπότε έκανε λιγότερα από όσα ήθελε.`
+        : `${count(unanswered, "question", "questions")} of it had no answer, so it did less than it wanted.`,
     );
   }
   const missed = note.missed?.missed ?? 0;

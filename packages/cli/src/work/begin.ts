@@ -72,6 +72,7 @@ export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
 
 /** The conversation that a trial has is marked `eval`, so `--continue` never goes on with it. */
 export const TRIAL_SURFACE = "eval";
+const WITHOUT_PERSON: ReadonlySet<string> = new Set([TRIAL_SURFACE, "cron"]);
 
 export async function begin(system: KernelClient, given: NewRun): Promise<RunGrant> {
   const { project, chosen, mode, tree, copy, surface = "tui", origin } = given;
@@ -100,14 +101,15 @@ export async function submit(
   decision: ContractTypes["RouteDecision"],
   parent_run_id?: string,
   origin_id?: ContractTypes["OriginId"],
+  /** The name of this one submission. Whoever gives another one for the same run is refused, and does not get its token. */
+  command_id: string = contract.run_id,
 ): Promise<RunGrant> {
-  const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
   // An origin that the program gives is spread last, so it wins over one that the environment says (originIn, build/M5.3).
   const origin = origin_id === undefined ? {} : { origin_id };
   const grant = await system.call("run.submit", {
     contract,
-    command_id: run_id,
+    command_id,
     ...above,
     ...origin,
   });
@@ -141,10 +143,10 @@ export async function earlier(
     ...(typed === null ? { project_id: projectId } : {}),
     limit: 500,
   });
-  // A trial is not a conversation of the person, so the newest one that is theirs is the one that goes on (D47).
+  // Neither a trial (D47) nor the work of a job is a conversation of the person, so the newest one that is theirs is the one that goes on.
   const like =
     typed === null
-      ? sessions.filter(({ surface }) => surface !== TRIAL_SURFACE).slice(0, 1)
+      ? sessions.filter(({ surface }) => !WITHOUT_PERSON.has(surface)).slice(0, 1)
       : sessions.filter((one) => one.session_id.startsWith(typed));
   const [session, second] = like;
   if (session === undefined) {

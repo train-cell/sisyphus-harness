@@ -146,7 +146,8 @@ function goalOf(
   };
 }
 
-async function oneRun(
+/** One run from here to its end, without what a task has around it: no other model takes it over, and nobody looks at it a second time. */
+export async function oneRun(
   surface: Surface,
   job: Job,
   word: PersonsWord,

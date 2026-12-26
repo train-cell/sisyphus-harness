@@ -7,7 +7,9 @@ import { evalCompare } from "./commands/compare.ts";
 import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { cron, cronAdd, cronHistory, cronPause, cronResume, cronRun } from "./commands/cron.ts";
+import { cronTask } from "./commands/cron-task.ts";
 import { daemon, daemonServe, daemonStart, daemonStatus, daemonStop } from "./commands/daemon.ts";
+import { daemonWorker } from "./commands/daemon-worker.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
 import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
@@ -108,6 +110,7 @@ export const COMMANDS: readonly Command[] = [
   jobsStop,
   cron,
   cronAdd,
+  cronTask,
   cronRun,
   cronPause,
   cronResume,
@@ -117,6 +120,7 @@ export const COMMANDS: readonly Command[] = [
   daemonStop,
   daemonStatus,
   daemonServe,
+  daemonWorker,
   keyDelete,
   benchHardware,
   benchModel,

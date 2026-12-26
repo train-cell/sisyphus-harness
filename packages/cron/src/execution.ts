@@ -13,7 +13,7 @@ import {
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf, patient } from "./kernel.ts";
 import type { FailureReason } from "./say.ts";
-import type { Worker, WorkerRun } from "./worker.ts";
+import { MAX_ANSWER, type Worker, type WorkerRun } from "./worker.ts";
 import type { Changes, WorktreeKeeper } from "./worktrees.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -31,6 +31,8 @@ export interface Outcome {
   /** null: nobody knows. */
   readonly tokens: number | null;
   readonly answer?: string;
+  /** Questions of the run that nobody has answered in their time. */
+  readonly unanswered?: number;
   /** Changes of the job: kept as a patch, or still in their worktree. */
   readonly changes?: Changes | { readonly kept: string };
 }
@@ -40,6 +42,8 @@ export interface Tools {
   readonly clock: Clock;
   readonly worker: Worker;
   readonly worktrees: WorktreeKeeper;
+  /** The last words of a run, from the record of the kernel: for a run whose worker has said them to a scheduler that is gone. */
+  readonly answerOf?: (run: Run) => Promise<string | null>;
 }
 
 export async function readBlueprint(call: Call, sha256: string): Promise<Blueprint> {
@@ -101,6 +105,11 @@ export class Activity {
     this.#worker?.stop();
   }
 
+  /** This program ends, and the worker goes on. */
+  letGo(): void {
+    this.#worker?.letGo();
+  }
+
   async #perform(isTakenOver: boolean): Promise<Outcome> {
     let blueprint: Blueprint;
     try {
@@ -150,6 +159,7 @@ export class Activity {
     const tree = blueprint.mode === "worktree" ? await worktrees.open(exec_id, root) : null;
     const contract = contractFor(blueprint, {
       exec_id,
+      root: tree?.path ?? root,
       baseRevision: tree?.revision ?? null,
       startedAt,
     });
@@ -158,15 +168,17 @@ export class Activity {
       contract,
       model_profile: blueprint.model_profile,
       worktree: tree?.path ?? null,
+      repo_root: root,
     });
     if (this.#stopped !== undefined) this.#worker.stop();
-    const { answer } = await this.#worker.done;
+    const { answer, problem, unanswered } = await this.#worker.done;
     const run = await this.#findRun();
-    const outcome = this.#judge(run, "worker_ended");
+    const outcome = this.#judge(run, problem ?? "worker_ended");
     await this.#endRun(run);
     return {
       ...outcome,
       ...(answer === undefined ? {} : { answer }),
+      ...(unanswered === undefined ? {} : { unanswered }),
       ...(tree === null ? {} : await this.#collect(root, tree.revision)),
     };
   }
@@ -181,11 +193,23 @@ export class Activity {
       await new Promise((resolve) => setTimeout(resolve, POLL_MS));
       run = (await this.#findRun()) ?? run;
     }
-    const outcome = this.#judge(run, "interrupted");
+    const outcome = { ...this.#judge(run, "interrupted"), ...(await this.#saidIn(run)) };
     await this.#endRun(run);
     const revision = run.contract.base_revision;
     if (blueprint.mode !== "worktree" || revision === null) return outcome;
     return { ...outcome, ...(await this.#collect(blueprint.project.root, revision)) };
+  }
+
+  /** What a run has said whose worker told it to a scheduler that is gone. The end of the run counts without it too. */
+  async #saidIn(run: Run): Promise<Pick<Outcome, "answer">> {
+    if (run.state !== "succeeded") return {};
+    try {
+      const answer = await this.#tools.answerOf?.(run);
+      return answer ? { answer: answer.slice(0, MAX_ANSWER) } : {};
+    } catch {
+      // intentionally ignored: the history then says that the job is done, and the run itself has its words
+      return {};
+    }
   }
 
   /** `unfinished` is the reason when the run has no end although nobody works on it any more. */

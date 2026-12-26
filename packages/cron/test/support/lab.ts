@@ -146,7 +146,7 @@ export class Lab {
           this.problems.push(error);
           resolve({ code: 1 });
         });
-      return { done: promise, stop: () => resolve({ code: null }) };
+      return { done: promise, stop: () => resolve({ code: null }), letGo: () => undefined };
     },
   };
 

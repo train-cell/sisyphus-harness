@@ -19,6 +19,7 @@ const [act, target = ""] = work.contract.goal.split(" ");
 const answer = (text) => process.stdout.write(`progress\n${JSON.stringify({ answer: text })}\n`);
 
 if (act in said) answer(said[act]());
+else if (act === "says") process.stdout.write(`${work.contract.goal.slice(5)}\n`);
 else if (act === "crash") process.exit(3);
 else if (act === "noise") process.stdout.write("not json\n");
 else if (act === "flood") process.stdout.write("x".repeat(3 * 1024 * 1024));
