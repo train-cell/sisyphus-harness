@@ -8533,6 +8533,28 @@
                 }
               }
             }
+          },
+          "lessons": {
+            "t": "object",
+            "fields": {
+              "last_30_days": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "set_aside_tokens": {
+                "t": "int"
+              }
+            }
           }
         }
       }
@@ -8824,6 +8846,47 @@
         "fields": {
           "goal": {
             "t": "str"
+          }
+        }
+      }
+    },
+    "promotion.ask_owner": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRef",
+        "result": "ApprovalQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval": {
+            "t": "contract",
+            "name": "ApprovalRecord"
+          },
+          "short_code": {
+            "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }
@@ -9813,7 +9876,8 @@
     "promotion.reject": {
       "principals": [
         "owner",
-        "system"
+        "system",
+        "device"
       ],
       "writes": true,
       "repeat": "command_id",
@@ -9861,7 +9925,8 @@
     "promotion.roll_back": {
       "principals": [
         "owner",
-        "system"
+        "system",
+        "device"
       ],
       "writes": true,
       "repeat": "command_id",

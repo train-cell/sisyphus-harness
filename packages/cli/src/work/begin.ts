@@ -7,6 +7,7 @@ import { type RunGrant, type SessionTree, SessionTrees, type TaskContract } from
 import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
+import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
@@ -37,6 +38,8 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** For a try of a plugin: the origin of a test, which counts nothing as use. */
+  readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */
   readonly route?: Relayed;
 }
@@ -50,6 +53,9 @@ export interface Relayed {
 }
 
 export const newRunId = (): string => `run-${randomUUID().replaceAll("-", "").slice(0, 24)}`;
+
+/** The origin of a try of a plugin: a conversation of a test, which counts nothing as use (plan §12, point 6). */
+export type TestOrigin = "test";
 
 export interface NewRun extends Omit<ContractParts, "sessionId" | "privacy"> {
   readonly chosen: Chosen;
@@ -95,7 +101,8 @@ export async function submit(
 ): Promise<RunGrant> {
   const { run_id } = contract;
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  const origin = origin_id === undefined ? {} : { origin_id };
+  // Who asks for the run knows it best. Otherwise the one that has started this program has said it.
+  const origin = origin_id === undefined ? originIn(process.env) : { origin_id };
   const grant = await system.call("run.submit", {
     contract,
     command_id: run_id,

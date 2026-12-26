@@ -1,0 +1,31 @@
+{
+  "organ_id": "script-guard",
+  "owner": "owner",
+  "purpose": "Φύλακας δοκιμής που είναι πρόγραμμα (a test guard that is a script)",
+  "kind": "skill_hook",
+  "ring": "ring_2b",
+  "version": "0.1.0",
+  "permissions": [
+    {
+      "permission": "process_exec",
+      "scopes": ["guard.sh"]
+    }
+  ],
+  "prompt_cost_tokens": 900,
+  "flags": [],
+  "compatibility": {
+    "protocol_min": {
+      "major": 1,
+      "minor": 0
+    },
+    "protocol_max": {
+      "major": 1,
+      "minor": 3
+    }
+  },
+  "inputs": [],
+  "outputs": [],
+  "tests": [],
+  "uninstall": ["Διαγραφή του φακέλου"],
+  "files": []
+}

@@ -44,7 +44,9 @@ export function metricsOf(spans: readonly SpanRow[]): TraceMetrics {
   const reported = new Map<unknown, number>();
   const checks = { passed: 0, checked: 0 };
   for (const span of spans) {
-    if (span.name === "harness.turn") turns.add(span.attributes.turn_index);
+    // A turn whose request never went out is only the place of what hangs below it.
+    if (span.name === "harness.turn" && span.attributes.asked_model !== false)
+      turns.add(span.attributes.turn_index);
     if (span.name === "harness.tokenizer.count") {
       const tokens = span.attributes.predicted_tokens;
       if (typeof tokens === "number" && !counted.has(span.attributes.turn_index)) {

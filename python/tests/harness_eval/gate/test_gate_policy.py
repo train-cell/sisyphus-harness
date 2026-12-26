@@ -65,10 +65,21 @@ def test_the_file_says_what_the_plan_says() -> None:
     assert (rules.canary.share, rules.canary.sessions, rules.canary.looks) == (0.2, 20, 20)
 
 
+def alone(ring: str) -> Callable[[Data], object]:
+    """This ring decides alone too, with the seal and the switch that this needs."""
+
+    def change(data: Data) -> None:
+        data["rings"][ring] |= {"decides": "automatic", "needs_seal": True, "needs_switch": True}
+
+    return change
+
+
 @pytest.mark.parametrize(
     "change",
     [
         # Nobody else decides alone, and nothing decides alone without the owner.
+        alone("ring_1"),
+        alone("ring_2b"),
         to("automatic", "rings", "ring_1", "decides"),
         to("automatic", "rings", "ring_2b", "decides"),
         to("nobody", "rings", "ring_1", "decides"),

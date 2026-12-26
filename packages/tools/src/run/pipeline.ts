@@ -2,10 +2,11 @@
  * The one way of every call, of the model and of a script (plan §7.4, H4): the schema, the hooks, the kernel, what the call
  * would do, the kernel again right before it, the work itself within its limits, and the result without credentials.
  */
+
+import { problems, type Schema } from "@harness/protocol";
 import { type Clock, systemClock, type TaskContract, type Values } from "@harness/runtime";
 import { codeOf, type Fate, messageOf, ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
-import { problems, type Schema } from "../schema/check.ts";
 import { shortened } from "../text.ts";
 import {
   type ActContext,
@@ -42,7 +43,10 @@ const DEFAULT_GRACE_MS = 4_000;
 /** Tools that ask the kernel for nothing, because they can do nothing but call other tools through this same way. */
 const RIGHTLESS = new WeakSet<Tool>();
 
-/** Only for the two tools of this package that call others. It is not exported from the package. */
+/**
+ * For a tool that asks nothing of its own: the two tools of this package that call others, and a tool of a grown tool pack, whose every
+ * call the kernel judges itself (`trust.run_part`, D51). Such a tool may give no ask; any other tool that gives none is refused.
+ */
 export function withoutRights(tool: Tool): Tool {
   RIGHTLESS.add(tool);
   return tool;

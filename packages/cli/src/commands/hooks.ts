@@ -9,7 +9,7 @@ import { hasPerson } from "../io.ts";
 import { type Look, table, wrapped } from "../show/look.ts";
 import { everySign, everySignInLines } from "../show/signs.ts";
 import { EVERY_MODEL, HOOKS, storedFlags, storeFlag } from "../work/flags.ts";
-import { hookFolders } from "../work/hook-places.ts";
+import { hookFoldersLive } from "../work/hook-places.ts";
 
 export const hooks: Command = {
   name: "hooks",
@@ -19,7 +19,7 @@ export const hooks: Command = {
   help: `A hook runs only after you have approved exactly its text. off: never approved. ready: runs. blocked: approved, and something is wrong
 now. broken: cannot be approved.`,
   async run({ output, kernel, look }) {
-    const listed = await all(kernel.appHome);
+    const listed = await all(kernel);
     const isOn = kernel.hasHome && (await switchedOn(await kernel.system()));
     output.result({ is_on: isOn, hooks: listed.map(plain) }, () =>
       isOn || !listed.some(({ state }) => state !== "off" && state !== "broken")
@@ -47,7 +47,7 @@ export const hooksWithdraw: Command = {
   summary: "let a hook run no more",
   help: "Runs that go on notice it before their next step.",
   async run({ given, output, kernel }) {
-    const hook = await one(kernel.appHome, given.places[0] ?? "");
+    const hook = await one(kernel, given.places[0] ?? "");
     await withdrawHook(kernel.appHome, hook.hook_id);
     output.result({ hook_id: hook.hook_id, state: "off" }, () => `✓ ${hook.hook_id} does not run`);
     return EXIT.success;
@@ -58,7 +58,7 @@ const UNCHANGED = "nothing was changed";
 
 async function approveOne(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
-  const hook = await one(kernel.appHome, given.places[0] ?? "");
+  const hook = await one(kernel, given.places[0] ?? "");
   const { hook_id, state, source, problem } = hook;
   if (source === null || state === "broken")
     throw new UsageError(`${hook_id} cannot be approved: ${problem ?? "it has no text"}`);
@@ -97,11 +97,14 @@ async function switchOn(owner: KernelClient): Promise<void> {
   await storeFlag(owner, HOOKS, on, EVERY_MODEL, await rowOf(owner));
 }
 
-const all = (appHome: string): Promise<ListedHook[]> =>
-  listHooks({ appHome, folders: [...hookFolders(appHome)] });
+const all = async (kernel: Invocation["kernel"]): Promise<ListedHook[]> =>
+  listHooks({
+    appHome: kernel.appHome,
+    folders: [...(await hookFoldersLive(kernel, kernel.appHome))],
+  });
 
-async function one(appHome: string, id: string): Promise<ListedHook> {
-  const listed = await all(appHome);
+async function one(kernel: Invocation["kernel"], id: string): Promise<ListedHook> {
+  const listed = await all(kernel);
   const hook = listed.find(({ hook_id }) => hook_id === id);
   if (hook !== undefined) return hook;
   const known = listed.map(({ hook_id }) => hook_id).join(", ");

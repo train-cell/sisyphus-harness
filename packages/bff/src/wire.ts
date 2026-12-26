@@ -75,7 +75,11 @@ export interface NewTicket {
 }
 
 /** Everything that a yes covers. The one-use number and the seal of the record stay on the server: nobody decides by them. */
-export type Question = Omit<Approval, "nonce" | "receipt_mac"> & { readonly short_code: string };
+export type Question = Omit<Approval, "nonce" | "receipt_mac"> & {
+  readonly short_code: string;
+  /** The change of the harness that it is about, or null. Such a question belongs to no run (D67). */
+  readonly change_id: string | null;
+};
 
 export interface OpenApprovals {
   readonly questions: readonly Question[];

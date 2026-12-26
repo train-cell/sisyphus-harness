@@ -60,7 +60,8 @@ token from an earlier start is refused. A run token is refused when its expiry h
 (`ERR_STALE_LEASE`). A worker's connection may call only the methods its table row allows, and only for its run.
 
 A device token stays good over restarts, until `trust.device_revoke`. A device may only ping, ask for the version, and answer approvals that name it, as the one that was asked or as a device that acts for the owner
-(`trust.approval_resolve`). A removed device loses its open connection at its next call.
+(`trust.approval_resolve`). One that acts for the owner may also refuse a change of the harness that waits for the owner and take a change back
+(`promotion.reject`, `promotion.roll_back`). A removed device loses its open connection at its next call.
 
 A caller may add `caller` to a request. Its `principal`, `project_id`, `run_id` and `grant_id` are claims: a claim
 that differs from the token is `ERR_DENIED`, and the answer does not say whether the other project exists.

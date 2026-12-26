@@ -100,7 +100,10 @@ def _save(place: Path, parts: Mapping[str, Json], about: Json) -> None:
     write_atomically(place, canonical_json(whole) + "\n")
 
 
-def _load(place: Path) -> Json:
+def load_stored(place: Path) -> Json:
+    """A stored result, or a refusal: it is whole, nobody has changed it, and the requests, cases
+    and stories in this program are still the ones that were played. The final report reads it
+    too."""
     try:
         value: Any = parse_strict(place.read_text(encoding="utf-8"), 16 << 20)
     except FileNotFoundError:
@@ -130,7 +133,7 @@ def check_page(shelf: Shelf) -> str | None:
 
 
 def _render(shelf: Shelf) -> str:
-    scenarios, told = _load(shelf.recorded / SCENARIOS), _load(shelf.recorded / STORIES)
+    scenarios, told = load_stored(shelf.recorded / SCENARIOS), load_stored(shelf.recorded / STORIES)
     # One story speaks of the one before it, and a stored result has its parts by the alphabet.
     stories = {story.id: told["parts"][story.id] for story in load_stories().stories}
     suite = scenarios["parts"]

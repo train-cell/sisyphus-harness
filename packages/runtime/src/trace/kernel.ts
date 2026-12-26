@@ -2,6 +2,9 @@
  * Writes the spans of one run through the kernel (plan §15). Spans go out in order, in the background, through a queue with
  * a fixed room. A span that has no room, that the kernel refuses or sheds, or that comes after the end of the trace, is
  * counted. The count stands in the last `harness.turn` as `lost_spans`, so the last turn is written at the end of the run.
+ *
+ * A hook, a count or the context can name a turn before its request goes out. When the run ends in between, that turn is written all
+ * the same, with `asked_model` false, so that nothing in the trace hangs below a span that is not there.
  */
 import type { MethodParams } from "@harness/protocol";
 import { type Clock, systemClock } from "../clock.ts";
@@ -54,6 +57,11 @@ export class KernelTrace implements RunTrace {
   #lost = 0;
   /** How many spans of each kind this worker began in each turn, so that each one has its own ID. */
   readonly #begun = new Map<string, number>();
+  /** The turns that this worker has begun, and the newest of them. */
+  readonly #turns = new Set<number>();
+  #now = 1;
+  /** The turns that something hangs below and that have not begun, with the start of the first such thing. */
+  readonly #expected = new Map<number, number>();
   #closed = false;
   /** The code of the last failure of a write, for a test or a person to read. */
   #lastError: string | null = null;
@@ -80,38 +88,50 @@ export class KernelTrace implements RunTrace {
     return this.#lastError;
   }
 
-  turn(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan {
+  /** The turn that runs now. Before the first request it is the first one. */
+  get now(): number {
+    return this.#now;
+  }
+
+  turn(turn: number, attributes: SpanAttributes, startedMs = this.#clock.now()): EndSpan {
     const id = turnSpanId(this.#runId, this.#epoch, turn);
+    const first = Math.min(startedMs, this.#expected.get(turn) ?? startedMs);
+    this.#turns.add(turn);
+    this.#now = turn;
+    this.#expected.delete(turn);
     const own = {
       session_id: this.#sessionId,
       turn_index: turn,
       ...this.#root,
       ...attributes,
     };
-    return this.#begin(NAME_OF_TURN, turn, null, id, own, startedMs);
+    return this.#begin(NAME_OF_TURN, turn, null, id, own, first);
   }
 
   call(turn: number, attributes: SpanAttributes, startedMs?: number): EndSpan {
     const id = this.#child(turn, "harness.llm.call");
-    return this.#begin("harness.llm.call", turn, this.idOf(turn), id, attributes, startedMs);
+    const parent = this.#below(turn, startedMs);
+    return this.#begin("harness.llm.call", turn, parent, id, attributes, startedMs);
   }
 
   tool(turn: number, callId: string, attributes: SpanAttributes): EndSpan {
-    const id = this.idOf(turn, callId);
-    return this.#begin("harness.tool.exec", turn, this.idOf(turn), id, attributes);
+    const id = toolSpanId(this.#runId, this.#epoch, turn, callId);
+    return this.#begin("harness.tool.exec", turn, this.#below(turn), id, attributes);
   }
 
   note(name: SpanName, turn: number, attributes: SpanAttributes): EndSpan {
-    return this.#begin(name, turn, this.idOf(turn), this.#child(turn, name), attributes);
+    return this.#begin(name, turn, this.#below(turn), this.#child(turn, name), attributes);
   }
 
-  idOf(turn: number, callId?: string): string {
-    return callId === undefined
-      ? turnSpanId(this.#runId, this.#epoch, turn)
-      : toolSpanId(this.#runId, this.#epoch, turn, callId);
+  parentOf(turn: number, callId: string | undefined, startedMs: number): string {
+    if (callId !== undefined) return toolSpanId(this.#runId, this.#epoch, turn, callId);
+    // A hook knows the turn that was. Before the first request of this worker that one is not of this worker, or there was none.
+    return this.#below(this.#turns.has(turn) ? turn : turn + 1, startedMs);
   }
 
   async close(): Promise<void> {
+    for (const [turn, startedMs] of [...this.#expected].sort(([a], [b]) => a - b))
+      this.turn(turn, { asked_model: false }, startedMs)({}, "UNSET");
     // The end of the run waits only as long as the setting, so a kernel that does not answer cannot hold the run.
     const drained = await settles(this.#sender, this.#drainMs);
     this.#closed = true;
@@ -126,6 +146,13 @@ export class KernelTrace implements RunTrace {
     // Written here and not in the queue, so that the count is the last one. Whatever does not come in time is not stored.
     // A write that does not come back in time may still land, so it is not counted as lost.
     await settles(this.#write(row), this.#drainMs);
+  }
+
+  /** The ID of a turn, for a span below it. */
+  #below(turn: number, startedMs = this.#clock.now()): string {
+    if (!this.#turns.has(turn))
+      this.#expected.set(turn, Math.min(startedMs, this.#expected.get(turn) ?? startedMs));
+    return turnSpanId(this.#runId, this.#epoch, turn);
   }
 
   /** The next ID of a span of this kind in this turn. The count is per worker, and the epoch tells the workers apart. */
