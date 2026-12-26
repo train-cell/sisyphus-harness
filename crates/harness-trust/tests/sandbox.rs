@@ -1166,23 +1166,29 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
     ] {
         assert_eq!(ask(&["write", &at(name)]), REFUSED, "{name}");
     }
-    for name in ["policy", "crates", "crates/harness-trust"] {
+    // A crate as a whole holds its manifest, which is Ring 0 in every crate.
+    for name in [
+        "policy",
+        "crates",
+        "crates/harness-trust",
+        "crates/harness-edit",
+    ] {
         assert_eq!(ask(&["rename", &at(name), &at("moved")]), REFUSED, "{name}");
     }
     // Beside Ring 0 people work: files there get another name and go, and so do folders.
-    fs::create_dir_all(place.project.join("crates/old/src")).unwrap();
+    fs::create_dir_all(place.project.join("crates/harness-edit/src/old/more")).unwrap();
     for (from, to) in [
         (
             "crates/harness-edit/src/lib.rs",
             "crates/harness-edit/src/new.rs",
         ),
-        ("crates/old", "crates/new"),
+        ("crates/harness-edit/src/old", "crates/harness-edit/src/new"),
     ] {
         assert_eq!(ask(&["rename", &at(from), &at(to)]), REACHED, "{from}");
     }
     let works = |command: &str| place.shell(command).end == End::Exited(0);
     assert!(works(
-        "rm crates/harness-edit/src/new.rs && rm -r crates/new"
+        "rm crates/harness-edit/src/new.rs && rm -r crates/harness-edit/src/new"
     ));
     for command in [
         "rm crates/harness-trust/Cargo.toml",
