@@ -5,6 +5,7 @@ mod captured;
 use super::folder::{PrivateFolder, SIGN};
 use super::members::{self, Look, Looks};
 use super::plan::Plan;
+pub use super::spec::{End, Outcome, Stop};
 use super::talk::Talk;
 use super::wall::{Wall, unavailable};
 use super::warden::{Warden, Watched};
@@ -15,7 +16,6 @@ use nix::unistd::Pid;
 use std::io::Write;
 use std::os::unix::process::ExitStatusExt;
 use std::process::{Child, ExitStatus, Stdio};
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -36,45 +36,6 @@ const CHECK: Duration = Duration::from_secs(30);
 /// After this time a process that does not die is reported.
 const TEARDOWN: Duration = Duration::from_secs(15);
 const PAUSE: Duration = Duration::from_millis(10);
-
-/// Why a run ended.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum End {
-    /// The code of the command itself. 126 and 127 say that it could not start.
-    Exited(i32),
-    /// The number of a signal, for example when a quota was used up.
-    Signal(i32),
-    Deadline,
-    OutputLimit,
-    /// Someone called `Stop::now`.
-    Stopped,
-}
-
-/// What came out of a run. No process of it is left.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Outcome {
-    pub end: End,
-    pub stdout: Vec<u8>,
-    pub stderr: Vec<u8>,
-    /// Processes that were still there when the command had ended by itself. They were stopped.
-    pub left_behind: usize,
-    pub duration: Duration,
-}
-
-/// Ends a run from another thread (`trust.kill_sandbox`).
-#[derive(Debug, Clone, Default)]
-pub struct Stop(Arc<AtomicBool>);
-
-impl Stop {
-    pub fn now(&self) {
-        self.0.store(true, Ordering::SeqCst);
-    }
-
-    #[must_use]
-    pub fn is_set(&self) -> bool {
-        self.0.load(Ordering::SeqCst)
-    }
-}
 
 /// Shows what a command writes while it runs, for a job that outlives its request (`Prepared::run_live`). Nothing is shown before
 /// the command has started. A `Live` is for one run; the first run that it is given to keeps it.

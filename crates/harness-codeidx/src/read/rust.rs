@@ -3,6 +3,7 @@
 use super::{Reader, is_word};
 use crate::facts::{GapKind, Kind, Language, Via};
 use crate::index::cargo;
+use crate::names::Reach;
 use crate::rules::Rules;
 use tree_sitter::Node;
 
@@ -33,7 +34,7 @@ pub(crate) const RULES: Rules = Rules {
     is_foreign: |resolver, module, name| resolver.is_foreign_rust(module, name),
     is_folder_whole: false,
     // Macros go from file to file without an import.
-    reaches: |_, symbol| symbol.kind == Kind::Macro,
+    reaches: Some(Reach::Macros),
     constructors: &[],
     // The traits say it (`Facts::given`).
     is_special: |_, _| false,

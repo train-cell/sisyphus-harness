@@ -71,6 +71,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     );
   });
   if (change !== null) await system.call("route.record", change);
+  if (story.setup === null)
+    note(
+      "nothing says with which options this run was begun, so it goes on without them. Was it --all-off, --parts or --no-snapshots? Then cancel it, and begin the task again",
+    );
   const preference = decisions[0]?.preference;
   const job = {
     ...{ grant, model: model.name, after, patienceMs },
@@ -78,6 +82,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     ...(preference === undefined ? {} : { preference }),
     ...(story.setup?.planner === undefined ? {} : { planner: story.setup.planner }),
     ...(story.setup?.reviewer === undefined ? {} : { reviewer: story.setup.reviewer }),
+    ...(story.setup?.all_off === true ? { allOff: true as const } : {}),
     ...(story.way === null ? {} : { team: null }),
   };
   return goOn(invocation, job, isDetached);
@@ -103,6 +108,7 @@ async function anotherModel(
     changes: mode !== "plan",
     preference: decisions[0]?.preference ?? "balanced",
     localOnly: privacy.local_only,
+    allOff: story.setup?.all_off,
     before: { model: named, tokens },
     note: (text) => output.note(look.quiet(`· ${text}`)),
     signal: io.interrupted,

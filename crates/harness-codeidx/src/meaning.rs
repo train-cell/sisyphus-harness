@@ -8,11 +8,9 @@ use crate::everywhere::{RUST_TYPES, VALUES};
 use crate::facts::{Facts, Import, Kind, Language, Symbol, Use, Via};
 use crate::index::Index;
 use crate::kin::Kin;
+use crate::names::{MOST_MEANT, Names, Reach, few, is_self};
 use crate::resolve::{Resolver, Target};
 use std::collections::{BTreeSet, HashMap, HashSet};
-
-/// A method name that so many types have (`new`, `get`) says nothing without the type.
-const MOST_GUESSES: usize = 30;
 
 /// A symbol: the number of its file, and its place there.
 pub(crate) type Id = (usize, u32);
@@ -25,12 +23,14 @@ pub(crate) struct File<'a> {
 }
 
 /// The symbols that a use can mean.
-#[derive(Debug, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Meant {
     pub(crate) sure: Vec<Id>,
     pub(crate) guesses: Vec<Id>,
     /// It can mean something that is not named here, because too many have this name.
     pub(crate) is_open: bool,
+    /// Those that were too many.
+    pub(crate) left_out: Vec<Id>,
 }
 
 /// How far the imports of a file have led.
@@ -56,7 +56,7 @@ impl Lead {
 pub(crate) struct Meaning<'a> {
     pub(crate) files: Vec<File<'a>>,
     pub(crate) resolver: Resolver<'a>,
-    by_name: HashMap<&'a str, Vec<Id>>,
+    pub(crate) names: Names<'a>,
     /// The types from which a type is made, and those that are made from it, by name.
     pub(crate) above: Kin<'a>,
     pub(crate) below: Kin<'a>,
@@ -83,12 +83,9 @@ impl<'a> Meaning<'a> {
             is_test: is_test_path(path),
         };
         let files: Vec<File<'a>> = index.code().map(file).collect();
-        let mut by_name: HashMap<&str, Vec<Id>> = HashMap::new();
+        let names = Names::of(&files);
         let (mut above, mut below) = (HashMap::new(), HashMap::new());
-        for (at, file) in files.iter().enumerate() {
-            for (nth, symbol) in (0_u32..).zip(&file.facts.symbols) {
-                by_name.entry(&symbol.name).or_default().push((at, nth));
-            }
+        for file in &files {
             for (own, base) in &file.facts.bases {
                 let (own, base) = (
                     file.facts.symbols[*own as usize].name.as_str(),
@@ -108,7 +105,7 @@ impl<'a> Meaning<'a> {
         Self {
             files,
             resolver: Resolver::of(index),
-            by_name,
+            names,
             above,
             below,
         }
@@ -116,32 +113,6 @@ impl<'a> Meaning<'a> {
 
     pub(crate) fn symbol(&self, at: Id) -> &'a Symbol {
         &self.files[at.0].facts.symbols[at.1 as usize]
-    }
-
-    /// Whether the files are one, or parts of one module, where each knows without an import what stands at the top of the others.
-    pub(crate) fn is_near(&self, at: usize, there: usize) -> bool {
-        let folder = |at: usize| {
-            self.files[at]
-                .path
-                .rsplit_once('/')
-                .map(|(folder, _)| folder)
-        };
-        let is_whole = self.files[at].language.rules().is_folder_whole;
-        at == there || (is_whole && folder(at) == folder(there))
-    }
-
-    pub(crate) fn all_named(&self, name: &str) -> impl Iterator<Item = Id> {
-        self.by_name.get(name).into_iter().flatten().copied()
-    }
-
-    /// Everything of this name in a language that code can mean.
-    pub(crate) fn named(
-        &self,
-        language: Language,
-        name: &str,
-    ) -> impl Iterator<Item = (Id, &'a Symbol)> {
-        let all = self.all_named(name).map(|id| (id, self.symbol(id)));
-        all.filter(move |(id, symbol)| self.files[id.0].language == language && !symbol.is_title)
     }
 
     /// The files that an import means, also when its last name is a module.
@@ -172,13 +143,12 @@ impl<'a> Meaning<'a> {
                 ..Meant::default()
             },
             Via::Fixture => {
-                let named = self.named(self.files[at].language, &one.name);
-                let gives = |(id, symbol): &(Id, &Symbol)| {
-                    let is_near = id.0 == at || self.files[id.0].is_test;
-                    symbol.kind == Kind::Function && is_near
-                };
+                let own = self.named_in(at, &one.name);
+                let mut near: Vec<Id> =
+                    few(own.filter(|(_, symbol)| symbol.kind == Kind::Function)).collect();
+                near.extend(self.reached(self.files[at].language, &one.name, Reach::Tests));
                 Meant {
-                    guesses: named.filter(gives).map(|(id, _)| id).collect(),
+                    guesses: near,
                     ..Meant::default()
                 }
             }
@@ -190,10 +160,17 @@ impl<'a> Meaning<'a> {
             all.dedup();
         }
         done.guesses.retain(|id| !done.sure.contains(id));
-        if done.guesses.len() > MOST_GUESSES {
-            done.guesses.clear();
+        if done.sure.len() > MOST_MEANT {
+            // A few guesses alone would look like all that there is.
+            done.guesses.append(&mut done.sure);
+        }
+        if done.guesses.len() > MOST_MEANT {
+            done.left_out.append(&mut done.guesses);
             done.is_open = true;
         }
+        // As a rule all of them have the same name.
+        done.left_out
+            .dedup_by_key(|id| self.symbol(*id).name.as_str());
         done
     }
 
@@ -204,9 +181,8 @@ impl<'a> Meaning<'a> {
         let (mut module, mut inside) = (one.before.as_str(), String::new());
         loop {
             for file in self.resolver.module(at, language, module).files {
-                let named = self.named(language, &one.name);
-                let fits = named.filter(|(id, own)| id.0 == file && own.container == inside);
-                found.extend(fits.map(|(id, _)| id));
+                let named = self.named_in(file, &one.name);
+                found.extend(few(named.filter(|(_, own)| own.container == inside)));
             }
             let Some((rest, last)) = module.rsplit_once('.') else {
                 return found;
@@ -221,31 +197,26 @@ impl<'a> Meaning<'a> {
         let language = self.files[at].language;
         let mut lead = Lead::default();
         self.follow(at, name, (false, true), &mut HashSet::new(), &mut lead);
-        let own = self.named(language, name);
-        let own = own.filter(|(id, symbol)| {
-            let is_known = id.0 == at || (symbol.container.is_empty() && self.is_near(at, id.0));
-            is_known && symbol.kind != Kind::Method
-        });
-        lead.sure.extend(own.map(|(id, _)| id));
+        let own = self.named_in(at, name);
+        let own = own.filter(|(_, symbol)| symbol.kind != Kind::Method);
+        lead.sure.extend(few(own));
+        lead.sure.extend(few(self.beside(at, name)));
         let mut done = Meant::default();
         // In Rust `use super::name` in a module inside of this file leads to this file, and that was found.
         if lead.sure.is_empty() || language != Language::Rust {
             for open in &lead.open {
-                let named = self.named(language, open);
-                let free = named.filter(|(_, symbol)| symbol.kind != Kind::Method);
-                done.guesses.extend(free.map(|(id, _)| id));
+                let free = self.reached(language, open, Reach::Free);
+                done.guesses.extend(free);
             }
         }
         if lead.is_nothing() && !lead.is_foreign && !lead.is_module {
-            let reaches = |(id, symbol): &(Id, &Symbol)| {
-                if lead.is_star_open {
-                    symbol.kind != Kind::Method
-                } else {
-                    (language.rules().reaches)(&self.files[id.0], symbol)
-                }
+            let by = if lead.is_star_open {
+                Some(Reach::Free)
+            } else {
+                language.rules().reaches
             };
-            let named = self.named(language, name).filter(reaches);
-            done.guesses.extend(named.map(|(id, _)| id));
+            let reached = by.map(|by| self.reached(language, name, by));
+            done.guesses.extend(reached.into_iter().flatten());
         }
         done.sure = lead.sure;
         done.guesses.extend(lead.guesses);
@@ -324,13 +295,12 @@ impl<'a> Meaning<'a> {
         lead: &mut Lead,
     ) {
         let container = inside.join(".");
-        let own = self.named(self.files[file].language, name);
-        let own = own.filter(|(id, symbol)| {
+        let own = self.named_in(file, name).filter(|(_, symbol)| {
             let is_macro = inside.is_empty() && symbol.kind == Kind::Macro;
-            id.0 == file && (symbol.container == container || is_macro)
+            symbol.container == container || is_macro
         });
         let before = lead.sure.len();
-        lead.sure.extend(own.map(|(id, _)| id));
+        lead.sure.extend(few(own));
         if inside.is_empty() {
             let with_stars = lead.sure.len() == before;
             self.follow(file, name, (true, with_stars), seen, lead);
@@ -342,10 +312,10 @@ impl<'a> Meaning<'a> {
         let language = self.files[at].language;
         let before = one.before.as_str();
         let (name, mut done) = (one.name.as_str(), Meant::default());
-        let is_own = matches!(before, "self" | "cls" | "this" | "Self");
+        let is_own = is_self(before);
         if is_own {
             if let Some(own) = self.own_type(at, one.from) {
-                done.sure = self.members(&[own], language, name);
+                done.sure = self.members([own].into_iter(), language, name);
                 self.with_family(&mut done, language, own, name);
             }
         } else if one.via == Via::Name {
@@ -366,7 +336,7 @@ impl<'a> Meaning<'a> {
         let (path, last) = before.rsplit_once("::").unwrap_or(("", before));
         if !is_own && done.sure.is_empty() && is_name(last) {
             let types = self.type_behind(at, one, path, last);
-            done.sure = self.members(&types, language, name);
+            done.sure = self.members(types.iter().copied(), language, name);
             for own in types {
                 self.with_family(&mut done, language, own, name);
             }
@@ -380,21 +350,7 @@ impl<'a> Meaning<'a> {
         if is_module || (one.via == Via::Name && self.is_from_outside(at, before)) {
             return done;
         }
-        // `value.name` is a field as a rule, and only a constant is written like one.
-        let is_constant = !name.chars().any(char::is_lowercase);
-        for (id, symbol) in self.named(language, name) {
-            match symbol.kind {
-                Kind::Method => done.guesses.push(id),
-                // In Rust the field of a value is no function that others know by this name.
-                _ if one.via == Via::Value => {}
-                Kind::Macro | Kind::Test => {}
-                Kind::Variable if !one.is_call && !is_constant => {
-                    done.is_open |= symbol.container.is_empty();
-                }
-                _ => done.guesses.push(id),
-            }
-        }
-        done
+        self.of_value(language, one)
     }
 
     /// True when this surely has nothing to do with the project: a text, a module of somebody else, or a value that every file has.

@@ -3,12 +3,12 @@
     "synthetic": true,
     "adapter": "ours",
     "case": "good",
-    "source": "python/harness_protocol/run_generated.py (ResultReceipt, Usage)",
-    "read_on": "2026-12-23",
-    "note": "one ResultReceipt printed by `--json -`; the shape follows the protocol, not a vendor"
+    "source": "packages/cli/src/work/attend.ts (tell), packages/cli/src/work/task-use.ts, schemas/run.schema.json",
+    "read_on": "2026-12-26",
+    "note": "what `run - --json` prints: the receipt of the last run, and beside it the last words of the model, what the whole task has taken, and the second look"
   },
   "exit_code": 0,
-  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false}",
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}, \"second_look\": {\"run_id\": \"run-synthetic-2\", \"reasons\": [\"no test covers it\"], \"is_good\": true, \"findings\": [], \"problem\": null}}\n",
   "stderr": "",
   "expected": {
     "complete": true,
@@ -19,9 +19,9 @@
       "cache_write_tokens": null,
       "output_tokens": 90
     },
-    "turns": null,
-    "tool_errors": null,
-    "final_text": null,
+    "turns": 5,
+    "tool_errors": 1,
+    "final_text": "Το διόρθωσα.",
     "first_token_ms": null,
     "write_durations": null
   }

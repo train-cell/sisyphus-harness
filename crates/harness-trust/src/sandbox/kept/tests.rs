@@ -1,6 +1,7 @@
 //! What counts as brought, and what a search says that did not come to its end.
 
 use super::*;
+use crate::sandbox::{SandboxSpec, plan::Plan};
 use std::os::unix::fs::{PermissionsExt, symlink};
 
 struct Project {
@@ -274,4 +275,58 @@ fn a_look_behind_a_link_opens_nothing_where_the_command_could_not_write() {
     assert_eq!(mode, 0);
     let error = outcome.unwrap_err();
     assert!(error.message().contains("node_modules/q/shut"), "{error}");
+}
+
+/// A run can have one folder of a checkout as its place. No line of a profile looks into a folder that is moved, and on Linux none refuses a new
+/// name, so what Ring 0 names below such a place is looked for there as in the whole checkout.
+#[test]
+fn what_a_folder_brings_into_a_part_of_a_checkout_is_put_aside() {
+    let brings = |own: &str, name: &str| {
+        let project = Project::new();
+        for file in [
+            "policy/ring0.toml",
+            "apps/shell/window/build.rs",
+            "crates/harness-edit/Cargo.toml",
+            "packages/hooks/package.json",
+        ] {
+            project.write(file);
+        }
+        let place = project.top.join(own);
+        fs::create_dir_all(&place).unwrap();
+        let mut spec = SandboxSpec::new(vec!["true".to_owned()], &place);
+        spec.writable = vec![place];
+        let plan = Plan::new(&spec, &[]).unwrap();
+        project.write(&format!("{own}/{name}"));
+        let told = plan.kept.put_aside().is_err();
+        assert_eq!(
+            told,
+            !project.has(&format!("{own}/{name}")),
+            "{own}: {name}"
+        );
+        assert!(project.has("apps/shell/window/build.rs"), "{own}: {name}");
+        told
+    };
+    for (own, name) in [
+        ("apps/shell/window", "src/bin/harness-kernel.rs"),
+        ("apps/shell/window", "more/build.rs"),
+        ("apps/shell/window", "more/deep/er/Cargo.toml"),
+        ("apps/shell/window", "more/tauri.macos.conf.json"),
+        ("apps/shell", "window/src/bin/harness-kernel/main.rs"),
+        ("apps/shell/window/src", "bin/harness-kernel.rs"),
+        ("apps/shell/window/src/bin", "harness-kernel.rs"),
+        ("apps/web/src", "more/Cargo.toml"),
+        ("crates/harness-edit", "build.rs"),
+        ("crates/harness-edit", "src/bin/harness-kernel.rs"),
+    ] {
+        assert!(brings(own, name), "{own}: {name}");
+    }
+    for (own, name) in [
+        ("apps/shell/window", "src/bin/window.rs"),
+        ("apps/web/src", "more/package.json"),
+        ("crates/harness-edit", "tests/one.rs"),
+        ("packages/hooks", "test/fixtures/Cargo.toml"),
+        ("docs", "Cargo.toml"),
+    ] {
+        assert!(!brings(own, name), "{own}: {name}");
+    }
 }

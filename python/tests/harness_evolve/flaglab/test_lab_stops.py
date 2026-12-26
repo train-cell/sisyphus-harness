@@ -1,24 +1,21 @@
-"""Searches that are stopped, killed or run out of money (`lab_support.py`): each goes on where it
-was, and nothing happens twice."""
+"""Searches that are stopped or run out of money (`lab_support.py`): each goes on where it was.
+`test_lab_killed.py` has the one that is killed."""
 
 from __future__ import annotations
 
 import json
 import signal
-import time
 from pathlib import Path
 
 from tests.harness_evolve.flaglab.lab_support import (
     A_SET,
-    CACHE,
-    EVIDENCE,
     FILTERS,
     MODEL,
     Room,
     room,
 )
 from tests.harness_evolve.observe.evolve_support import Json
-from tests.harness_evolve.propose.propose_support import held_tokens, runs_of, used_tokens
+from tests.harness_evolve.propose.propose_support import held_tokens, runs_of
 from tests.harness_memory.memory_support import PATIENCE_S
 
 __all__ = ["room"]
@@ -66,39 +63,6 @@ def test_a_stopped_search_goes_on_where_it_was(room: Room) -> None:
     assert room.desk.candidates() == []
     assert held_tokens(room.desk) == (0, 0)
     assert set(runs_of(room.desk).values()) <= {"succeeded", "cancelled"}
-
-
-def test_a_search_that_is_killed_again_and_again_makes_no_attempt_and_no_change_twice(
-    room: Room,
-) -> None:
-    """The budget has room for these three switches and not for one more, and what a killed attempt
-    has cost does not change what is tried."""
-    room.write_tasks(token_limit=20_000)
-    room.does(tokens=[[[FILTERS], 0.5]], slow_s=0.1)
-    only = (FILTERS, CACHE, EVIDENCE)
-    words = ("--tokens", str(4_100 * A_SET * 25 // 2), "--only", ",".join(only))
-    # The usual values, all of them alone, the one that helps against nothing, and the last one.
-    whole = A_SET * (1 + 5 + 3 + 3)
-    for ends in (0, A_SET, A_SET + 7, whole):
-        going = room.begun(*words)
-        while not runs_of(room.desk):
-            time.sleep(0.01)
-        room.wait_for(ends)
-        going.send_signal(signal.SIGKILL)
-        going.communicate(timeout=PATIENCE_S)
-    said = room.found(*words)
-    done = [
-        (one["run"], one["result"]["arm"], record["task_id"], record["repetition"])
-        for one in room.ends()
-        if not one["result"]["interrupted"]
-        for record in [one["result"]["record"]]
-    ]
-    assert (len(done), len(set(done))) == (whole, whole)
-    assert (said["kept"], said["against_now"]) == ([FILTERS], "helps")
-    [candidate] = room.desk.candidates()
-    assert candidate["candidate"]["candidate_id"] == said["candidate_id"]
-    assert len(runs_of(room.desk)) == 3
-    assert used_tokens(room.desk) == said["used"]["tokens"] <= int(words[1])
 
 
 def test_a_search_with_a_paid_model_never_uses_more_than_its_money(room: Room) -> None:

@@ -33,6 +33,12 @@ pub struct Symbol {
 }
 
 impl Symbol {
+    /// The last name of what it stands in. Nothing at the top of a file.
+    pub(crate) fn own_type(&self) -> Option<&str> {
+        let last = self.container.rsplit('.').next();
+        last.filter(|name| !name.is_empty())
+    }
+
     pub(crate) fn whole_name(&self) -> String {
         if self.container.is_empty() {
             self.name.clone()

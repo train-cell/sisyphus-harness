@@ -32,7 +32,7 @@ pub(crate) const RULES: Rules = Rules {
     module: |resolver, _, module| resolver.go(module),
     is_foreign: |resolver, module, _| resolver.is_foreign_go(module),
     is_folder_whole: true,
-    reaches: |_, _| false,
+    reaches: None,
     constructors: &[],
     // Everything from outside can ask for a method with a large first letter. The language itself asks only for these.
     is_special: |resolver, name| {

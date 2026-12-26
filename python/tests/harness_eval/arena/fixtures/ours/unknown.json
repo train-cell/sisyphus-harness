@@ -1,0 +1,28 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "ours",
+    "case": "unknown",
+    "source": "packages/cli/src/work/attend.ts (tell), packages/cli/src/work/task-use.ts, schemas/run.schema.json",
+    "read_on": "2026-12-26",
+    "note": "the program of somebody else did a part, so nobody knows the turns; and the model said nothing at its end"
+  },
+  "exit_code": 0,
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": null, \"task\": {\"runs\": 2, \"turns\": null, \"tool_errors\": null, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": null, \"cost_usd\": null}}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": false,
+    "usage": {
+      "input_uncached_tokens": 800,
+      "input_cached_tokens": 200,
+      "cache_write_tokens": null,
+      "output_tokens": null
+    },
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

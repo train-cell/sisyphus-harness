@@ -91,9 +91,15 @@ def hardware() -> dict[str, Any]:
     }
 
 
-def arm_json(arm: Arm) -> dict[str, Any]:
+def arm_json(arm: Arm, program_sha256: str | None = None) -> dict[str, Any]:
+    """`program_sha256` is what the arm itself says about its program before the first attempt."""
     route = arm.permitted_route
+    measured = {
+        "settings_sha256": arm.adapter.settings_sha256(),
+        "program_sha256": program_sha256,
+    }
     return {
+        **{name: digest for name, digest in measured.items() if digest is not None},
         "version": arm.version,
         "version_source": NOT_MEASURED,
         "version_command": arm.adapter.version_command(),
@@ -137,13 +143,15 @@ def identity(
     prices: PriceTable | None,
     code_sha256: str,
     python_sha256: str,
+    programs: Mapping[str, str],
 ) -> dict[str, Any]:
-    """Everything that must be the same when a run goes on later. A difference is refused."""
+    """Everything that must be the same when a run goes on later. A difference is refused.
+    `programs` has the digest of each arm that can say which program works in it."""
     return {
         "suite_sha256": suite.digest,
         "judge_sha256": code_sha256,
         "python_sha256": python_sha256,
-        "arms": {arm.name: arm_json(arm) for arm in arms},
+        "arms": {arm.name: arm_json(arm, programs.get(arm.name)) for arm in arms},
         "settings": settings.as_json(),
         "limits": limits_of(suite),
         "labels": labels.as_json(),

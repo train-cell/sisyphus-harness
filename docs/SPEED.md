@@ -93,12 +93,24 @@ turn on average:
 What was changed on 2026-12-23: a turn asked git three times for the same state and now asks once, and each message is kept once. Before
 that a turn took 176 ms (p50) at load 25.
 
+What was changed on 2026-12-26, after the tables on this page were made: an event that only tells what has happened does not wait for the drive by
+itself (docs/DECISIONS.md, D70), and git is asked while the tool reads. Both versions were measured in turn, twice each, within five minutes:
+
+| | Load | Before: p50, p95 | After: p50, p95 |
+|---|---|---|---|
+| Overhead of a turn that reads | 4 to 9 | 58, 91 ms | 53, 73 ms |
+| The same once more | 9 to 10 | 94, 137 ms | 52, 71 ms |
+
+So the budget of 50 ms is still **missed**, by 2 to 3 ms in the middle and by 21 to 23 ms at p95. The four events take about 21 ms of a turn now
+instead of 29, and the time of git runs beside them. This is a turn that reads. A turn that changes files was not measured again: what it announces
+before the change waits for the drive as before.
+
 The trace of the run (its spans, which the kernel keeps for the waterfall) costs about 3 ms of a turn: 77.3 ms with it and 75.2 ms without it, the
 middle of 16 pairs of runs with 55 turns each, at a load of 11 on 2026-12-26. The pairs differ by 6 ms among themselves, so it may be nothing
 and may be 6 ms.
 
-What could still be saved, and is not done: the four events are four writes to the disk. Two of them could share one, if a crash
-between them is still told apart. The settings of git are read before each look, because a file of the project can name a program that
+What could still be saved, and is not done: the snapshot of the turn and the place in the limits are two waits for the drive one after the other,
+and could share one. The settings of git are read before each look, because a file of the project can name a program that
 git would start.
 
 ## The copies of files before a change

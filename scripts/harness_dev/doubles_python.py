@@ -6,6 +6,7 @@ from __future__ import annotations
 import ast
 import re
 from collections.abc import Iterator
+from typing import TypeGuard
 
 from harness_dev.doubles import LIMIT, OURS, OUTSIDE, PRETENDS, TestFile
 from harness_dev.doubles_ours import Ours
@@ -17,6 +18,8 @@ PATCHES = {
     "delattr": ("target", "name", ""),
     "delitem": ("dic", "name", ""),
 }
+# The methods that write into a table: `vars(module).update(f=other)`.
+WRITES = {"update", "setdefault", "pop", "popitem", "clear", "__setitem__", "__delitem__"}
 OUR_PACKAGES = re.compile(r"(?:harness_\w+|scripts|conftest)(?:\.|$)")
 NUMBER = re.compile(
     r"_?[A-Z][A-Z0-9_]*(?:LIMIT|MAX|MIN|SECONDS|BYTES|ENTRIES|WAIT|DRAWS|LINE|PROCESSES|WAITING|_S)"
@@ -49,6 +52,8 @@ class _Reader:
         self.patches: dict[str, str] = {}
         # Variables that hold an object of one of our classes.
         self.real: set[str] = set()
+        # What a function writes into without knowing it: only its callers say what that is.
+        self.unknown = {id(inner) for node in self.nodes for inner in self._of_callers(node)}
 
     def read(self) -> None:
         for node in self.nodes:
@@ -101,6 +106,8 @@ class _Reader:
                 self.patches[name] = value.attr
             elif self._is_ours(value):
                 self.sources[name] = self._full(value)
+        elif _is_table(value) and self._is_ours(value):
+            self.sources[name] = f"{self._full(value)}.__dict__"
         elif isinstance(value, ast.Call) and self._is_ours(value.func):
             self.real.add(name)
 
@@ -146,8 +153,11 @@ class _Reader:
         elif name in self.patches:
             self._patch(node, self.patches[name])
         elif name in {"setattr", "delattr", "__setattr__", "__delattr__"} and len(words) > 1:
-            if self._is_ours(words[0]) or self._is_real(words[0]):
+            if self._can_be_ours(words[0]):
                 self._add(node, "setattr", OURS, f"{self._full(words[0])}.{_said(words[1])}")
+        elif isinstance(function, ast.Attribute) and name in WRITES:
+            if self._is_table_of_ours(function.value, node):
+                self._add(node, "table", OURS, f"{self._full(function.value)}.{name}")
         elif name == "SimpleNamespace":
             acting = [word.arg for word in node.keywords if self._acts(word.value)]
             if acting:
@@ -190,6 +200,8 @@ class _Reader:
                 self._add(node, "assignment", OURS, said)
             elif self._is_ours(target.value):
                 self._add(node, "assignment", OURS, self._full(target))
+            elif value is not None and self._is_put(target, value):
+                self._add(node, "assignment", OURS, said, value)
             elif value is None or not self._acts(value):
                 continue
             elif self._is_real(target.value) or (
@@ -218,8 +230,46 @@ class _Reader:
 
     # What a word means
 
+    def _of_callers(self, node: ast.AST) -> Iterator[ast.Name]:
+        """The parameters of a function wherever it uses them. One with a class of the test as its
+        type holds nothing of ours."""
+        if not isinstance(node, FUNCTIONS | ast.Lambda):
+            return
+        words = [*node.args.posonlyargs, *node.args.args, *node.args.kwonlyargs]
+        names = {word.arg for word in words if not self._has_type_of_the_test(word)}
+        for inner in ast.walk(node):
+            if isinstance(inner, ast.Name) and inner.id in names - {"self", "cls"}:
+                yield inner
+
+    def _has_type_of_the_test(self, word: ast.arg) -> bool:
+        said = ast.unparse(word.annotation) if word.annotation is not None else ""
+        return any(name in self.classes for name in re.findall(r"\w+", said))
+
+    def _can_be_ours(self, owner: ast.expr) -> bool:
+        is_unknown = id(_root_of(owner)) in self.unknown
+        return is_unknown or self._is_ours(owner) or self._is_real(owner)
+
+    def _is_put(self, target: ast.Attribute | ast.Subscript, value: ast.expr) -> bool:
+        """A helper that puts what its caller gives it into what its caller gives it."""
+        owner = target.value
+        is_name = isinstance(target, ast.Attribute) or _is_table(owner)
+        is_name = is_name or self._full(owner).endswith(".__dict__")
+        return is_name and {id(_root_of(owner)), id(value)} <= self.unknown
+
+    def _is_table_of_ours(self, owner: ast.expr, call: ast.Call) -> bool:
+        """The names of a module, a class or an object, and a table that has a name in capitals.
+        Something of ours with another name can have a method that is called `update` too."""
+        full = self._full(owner)
+        if _is_table(owner) or full.endswith(".__dict__"):
+            given = [word.value for word in call.keywords]
+            for word in call.args:
+                given += word.values if isinstance(word, ast.Dict) else []
+            is_code = any(self._acts(value) for value in given)
+            return self._can_be_ours(owner) or (is_code and not self._is_of_the_test(owner))
+        return self._is_ours(owner) and full.rpartition(".")[2].isupper()
+
     def _full(self, owner: ast.expr) -> str:
-        if isinstance(owner, ast.Call) and ast.unparse(owner.func) == "vars" and owner.args:
+        if _is_table(owner):
             return self._full(owner.args[0])
         base, dot, rest = ast.unparse(owner).partition(".")
         return f"{self.sources.get(base, base)}{dot}{rest}"
@@ -283,15 +333,25 @@ def _said(word: ast.expr) -> str:
     return str(word.value) if isinstance(word, ast.Constant) else ast.unparse(word)
 
 
+def _is_table(owner: ast.expr) -> TypeGuard[ast.Call]:
+    """`vars(module)`"""
+    return isinstance(owner, ast.Call) and ast.unparse(owner.func) == "vars" and bool(owner.args)
+
+
 def _root(owner: ast.expr) -> str:
     """The first word: `run` of `run.TABLE["a"]` and of `vars(run)`."""
+    root = _root_of(owner)
+    return root.id if isinstance(root, ast.Name) else ""
+
+
+def _root_of(owner: ast.expr) -> ast.expr:
     while True:
         if isinstance(owner, ast.Attribute | ast.Subscript):
             owner = owner.value
-        elif isinstance(owner, ast.Call) and ast.unparse(owner.func) == "vars" and owner.args:
+        elif _is_table(owner):
             owner = owner.args[0]
         else:
-            return owner.id if isinstance(owner, ast.Name) else ""
+            return owner
 
 
 def _single(target: ast.expr) -> Iterator[ast.expr]:

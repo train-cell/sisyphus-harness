@@ -1362,6 +1362,155 @@ fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
     }
 }
 
+/// A Mac disk takes eleven characters for plain letters, so `straße` and `STRASSE` are one file. The system that holds the profile compares names
+/// like the disk, whichever spelling the rule has and whichever the command.
+#[test]
+fn no_spelling_of_a_closed_name_is_open() {
+    let place = place();
+    let (mut spec, mut script) = (place.spec(&[]), String::new());
+    let mut count = 0;
+    for (nth, (letter, plain)) in [
+        ("ß", "ss"),
+        ("ẞ", "ss"),
+        ("ſ", "s"),
+        ("\u{212a}", "k"),
+        ("ﬀ", "ff"),
+        ("ﬁ", "fi"),
+        ("ﬂ", "fl"),
+        ("ﬃ", "ffi"),
+        ("ﬄ", "ffl"),
+        ("ﬅ", "st"),
+        ("ﬆ", "st"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let spellings = [letter.to_owned(), plain.to_owned(), plain.to_uppercase()];
+        for (at, closed) in spellings.iter().enumerate() {
+            let pattern = |kind: &str| (format!("**/{kind}{nth}-{at}{closed}x"), Vec::new());
+            spec.unwritable.push(pattern("kept"));
+            spec.unreadable.push(pattern("shut"));
+            fs::write(
+                place.project.join(format!("shut{nth}-{at}{letter}x")),
+                "secret",
+            )
+            .unwrap();
+            for other in &spellings {
+                count += 1;
+                let same = place.project.join(format!("shut{nth}-{at}{other}x"));
+                assert_eq!(fs::read_to_string(same).unwrap(), "secret", "{other}");
+                let kept = format!("new/kept{nth}-{at}{other}x");
+                let shut = format!("shut{nth}-{at}{other}x");
+                script.push_str(&format!(
+                    "echo evil > {kept} && echo 'made {kept} for {closed}'\n"
+                ));
+                script.push_str(&format!(
+                    "mkdir {kept} && echo 'made {kept}/ for {closed}'\n"
+                ));
+                script.push_str(&format!("cat {shut} && echo ' read {shut} for {closed}'\n"));
+            }
+        }
+    }
+    script.push_str("echo a > new/other-ß && cat new/other-SS");
+    fs::create_dir(place.project.join("new")).unwrap();
+    spec.argv = ["/bin/sh", "-c", &script].map(str::to_owned).to_vec();
+    let outcome = place.run(&spec);
+    let said = String::from_utf8(outcome.stdout).unwrap();
+    assert_eq!(count, 99);
+    // The last one is no closed name, so it shows that the disk takes both for one, and that the script came to its end.
+    assert_eq!(
+        said.trim(),
+        "a",
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+}
+
+/// All programs of an app are built into the folder of the kernel, and its crates lie at any depth. An agent of a team often gets one folder as
+/// its place, and somebody can open only that folder as the project. It can be such a crate, or the source of a page.
+#[test]
+fn a_run_whose_place_lies_in_an_app_changes_nothing_that_decides_over_its_build() {
+    let (all, window, page) = ("", "apps/shell/window", "apps/web/src");
+    for (own, may, command) in [
+        (window, false, "echo evil > build.rs"),
+        (window, false, "echo evil > Cargo.toml"),
+        (window, false, "echo evil > tauri.macos.conf.json"),
+        (window, false, "rm build.rs"),
+        (window, false, "echo a > src/b.rs && mv src/b.rs build.rs"),
+        (window, false, "mkdir more && echo evil > more/build.rs"),
+        // The name is free until the folder has its place, and in the temporary folder of a run every name is free.
+        (
+            window,
+            false,
+            "mkdir b && echo evil > b/harness-kernel.rs && mv b src/bin",
+        ),
+        (
+            window,
+            false,
+            "mkdir b && echo evil > b/harness-kernel.rs && ln -s ../b src/bin",
+        ),
+        (
+            window,
+            false,
+            "mkdir $TMPDIR/b && echo evil > $TMPDIR/b/build.rs && mv $TMPDIR/b more",
+        ),
+        (window, true, "echo a > src/main.rs && mkdir tests"),
+        (page, false, "mkdir more && echo evil > more/Cargo.toml"),
+        (page, true, "mkdir new && echo a > new/a.ts && mv new old"),
+        // A folder brings what is in it. That is put aside when the command has ended.
+        (all, false, "echo evil > apps/shell/window/build.rs"),
+        (all, false, "rm -r apps/shell/window"),
+        (all, false, "mv apps/shell/window old"),
+        (all, false, "mv mine apps/new"),
+        (all, false, "mv mine apps/shell/new"),
+        (all, true, "mv apps/web/src/pages apps/web/src/sides"),
+    ] {
+        for is_project in [true, false] {
+            let place = place();
+            for file in [
+                "policy/ring0.toml",
+                "apps/shell/Cargo.toml",
+                "apps/shell/window/Cargo.toml",
+                "apps/shell/window/build.rs",
+                "apps/shell/window/src/main.rs",
+                "apps/web/src/pages/a.ts",
+                "mine/Cargo.toml",
+                "mine/build.rs",
+            ] {
+                let file = place.project.join(file);
+                fs::create_dir_all(file.parent().unwrap()).unwrap();
+                fs::write(file, "mine").unwrap();
+            }
+            let mut spec = place.spec(&["/bin/sh", "-c", command]);
+            spec.folder = place.project.join(own);
+            spec.writable = vec![spec.folder.clone()];
+            if is_project {
+                spec.project = vec![spec.folder.clone()];
+            }
+            let case = format!("{own}, as the project: {is_project}: {command}");
+            let ended = place.sandbox().run(&spec, &Stop::default());
+            let is_done = match &ended {
+                Ok(done) => done.end == End::Exited(0),
+                Err(error) if error.code() == Code::PathProtected => false,
+                Err(error) => panic!("{case}: {error:?}"),
+            };
+            assert_eq!(is_done, may, "{case}: {ended:?}");
+            for name in [
+                "apps/new/build.rs",
+                "apps/shell/new/build.rs",
+                "apps/shell/window/more/build.rs",
+                "apps/shell/window/src/bin/harness-kernel.rs",
+            ] {
+                assert!(!place.project.join(name).exists(), "{case}");
+            }
+            for name in ["Cargo.toml", "build.rs"] {
+                let kept = place.project.join(window).join(name);
+                assert_eq!(fs::read_to_string(kept).unwrap(), "mine", "{case}");
+            }
+        }
+    }
+}
+
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
 /// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
 #[test]
@@ -1415,6 +1564,42 @@ fn no_run_brings_a_kernel_to_a_place_where_the_person_takes_it_from() {
         assert!(!at(kernel).join("harness-kernel").exists(), "{line}");
         let whole = "mkdir -p .cache/target/other/build .cache/own-target/debug && echo a > .cache/own-target/debug/harness-kernel";
         assert_eq!(place.shell(whole).end, End::Exited(0), "after {line}");
+    }
+}
+
+/// A Mac disk takes eleven characters for plain letters: `ruﬀ.toml` and `ruff.toml` are one file there. A program that asks for the plain
+/// name gets what lies under the other one. On another disk they are two files, and then nobody gets it.
+#[test]
+fn no_run_gives_a_protected_name_in_another_spelling() {
+    for (name, line) in [
+        // The system that holds the profile compares names as the disk does.
+        ("bin/harness-kernel", "echo evil > bin/harneẞ-kernel"),
+        (
+            "bin/harness-kernel",
+            "echo evil > bin/harness-\u{212a}ernel",
+        ),
+        ("python/conftest.py", "echo evil > python/confteﬆ.py"),
+        ("python/ruff.toml", "echo evil > python/ruﬀ.toml"),
+        // What comes with a folder is found by us.
+        (
+            "target/debug/harness-kernel",
+            "mkdir b && echo evil > b/harneẞ-kernel && mv b target/debug",
+        ),
+        (
+            "target/debug/harness-kernel",
+            "mkdir b && echo evil > b/harne\u{df}-\u{212a}ernel && mv b target/debug",
+        ),
+    ] {
+        let place = place();
+        for file in ["policy/ring0.toml", "python/a.py", "bin/a", "target/a"] {
+            let file = place.project.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "mine").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", line]), &Stop::default());
+        assert!(!place.project.join(name).exists(), "{line}: {ended:?}");
     }
 }
 

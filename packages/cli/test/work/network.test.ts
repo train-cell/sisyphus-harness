@@ -63,6 +63,8 @@ const KERNEL =
 const NO_ADDRESS: Readonly<Record<string, string>> = {
   "crates/harness-trust/src/rules/review.rs":
     "a list of the names of programs and of calls that a review looks for in a command",
+  "crates/harness-trust/src/windows/native/tests.rs":
+    "tests for Windows: they open a door on this computer, and a command in the sandbox may not reach it",
   "packages/protocol/src/client/wire.ts": KERNEL,
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,

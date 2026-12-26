@@ -1,9 +1,12 @@
 /** Who does a task, from the list of the owner to the record: the choice, an outage, a model that is stuck, and a model that is away (plan §8.2, H8). */
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync, rmSync, writeFileSync } from "node:fs";
+import { defaultRules } from "@harness/router";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { modelIn } from "../src/work/route.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { type Choices, down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -109,6 +112,52 @@ describe("finished work", () => {
     expect(await counted("small")).toEqual([tries + 1, verified + 1]);
     expect(await counted("large")).toEqual(before[1]);
   });
+});
+
+describe("tasks that were done with every switch off", () => {
+  it("prove nothing about a model, neither for the program with its switches nor for the next one without", async () => {
+    const rules = [{ id: "half", when: {}, floor: 0.5, why: "για τη δοκιμή" }];
+    const table = JSON.stringify({ ...defaultRules(), min_tries: 5, rules });
+    const place = `${shop.at.home}/config/router.json`;
+    const names = ["d1", "d2", "d3", "d4", "d5"];
+    const turns = names.flatMap((name) => [writes(`${name}.txt`, "ένα\n"), says(text("Έγινε."))]);
+    await two([...turns, ...many(says(text("Ναι.")), 2)], []);
+    writeFileSync(place, table);
+    try {
+      for (const name of names) {
+        const words = ["-m", "accept-edits", "--check", `test -s ${name}.txt`, "--all-off"];
+        const done = await runWithYes(`Γράψε το ${name}.txt`, ...words);
+        expect(done.exit, done.err).toBe(0);
+      }
+      for (const more of [[], ["--all-off"]])
+        expect((await run("Γράψε το d6.txt", ...more)).err).toContain("no model has proven yet");
+    } finally {
+      rmSync(place);
+    }
+  }, 120_000);
+
+  it("stay apart from the others when a person gives one to another model on the way", async () => {
+    const LARGE = ["--model", "large/replay-model"];
+    await two([bash("touch δ.txt")], []);
+    const run_id = await cutOff(shop, "Φτιάξε το δ.txt", undefined, ["--all-off"]);
+    await two([], many(says(text("Έτοιμο.")), 3));
+    const went = await shop.cli(["resume", run_id, ...LARGE, "--json"]);
+    expect(went.exit, went.err).toBe(0);
+    // Finished work counts for a model only below the settings with which it was done.
+    const settingsOf = async (id: string) => {
+      const { items } = await shop.at.system.call("route.list", { run_id: id });
+      expect(modelIn(items[0]?.decision)).toBe("large/replay-model");
+      return items[0]?.decision.policy;
+    };
+    const fresh = async (...more: string[]) => {
+      const done = await run("Τι κάνει;", ...LARGE, ...more, "--json");
+      expect(done.exit, done.err).toBe(0);
+      return settingsOf((done.json() as { run_id: string }).run_id);
+    };
+    const now = await settingsOf(run_id);
+    expect(now).toBe(await fresh("--all-off"));
+    expect(now).not.toBe(await fresh());
+  }, 60_000);
 });
 
 describe("a provider that is down", () => {

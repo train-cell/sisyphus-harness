@@ -3,6 +3,7 @@
 use super::Reader;
 use crate::facts::{GapKind, Kind, Language};
 use crate::index::npm;
+use crate::names::Reach;
 use crate::rules::Rules;
 use tree_sitter::Node;
 
@@ -41,7 +42,7 @@ pub(crate) const RULES: Rules = Rules {
     is_foreign: |resolver, module, name| resolver.is_foreign_typescript(module, name),
     is_folder_whole: false,
     // Everything in a script that is no module.
-    reaches: |file, symbol| file.facts.is_script && symbol.container.is_empty(),
+    reaches: Some(Reach::Scripts),
     constructors: &["constructor"],
     is_special: |_, name| {
         ["toString", "valueOf", "toJSON", "then"].contains(&name) || name.starts_with('[')

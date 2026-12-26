@@ -27,7 +27,7 @@ pub(crate) const RULES: Rules = Rules {
     module: |resolver, at, module| Target::sure(resolver.python(at, module)),
     is_foreign: |resolver, module, name| resolver.is_foreign_python(module, name),
     is_folder_whole: false,
-    reaches: |_, _| false,
+    reaches: None,
     constructors: &["__init__", "__new__", "__post_init__"],
     is_special: |_, name| name.starts_with("__") && name.ends_with("__"),
     calls_from_above: true,

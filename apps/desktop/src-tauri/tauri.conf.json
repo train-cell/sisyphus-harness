@@ -1,0 +1,16 @@
+{
+  "productName": "Sisyphus",
+  "version": "0.1.0",
+  "identifier": "dev.localhost.sisyphus",
+  "app": {
+    "withGlobalTauri": false,
+    "windows": [],
+    "security": {
+      "csp": "default-src 'none'",
+      "freezePrototype": true,
+      "capabilities": [],
+      "assetProtocol": { "enable": false, "scope": [] }
+    }
+  },
+  "bundle": { "active": false }
+}

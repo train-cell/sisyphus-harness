@@ -1,9 +1,8 @@
 //! What differs from one language to the next: one row for each. A new language is its reader in `read/`, which has the row with a small
 //! project of it, and a line in `ALL`. `tests/languages.rs` asks all of them the same questions.
 
-use crate::facts::Symbol;
 use crate::index::Package;
-use crate::meaning::File;
+use crate::names::Reach;
 use crate::read::{Reader, go, python, rust, typescript};
 use crate::resolve::{Resolver, Target};
 use serde::Serialize;
@@ -49,7 +48,7 @@ pub(crate) struct Rules {
     /// True when all files of a folder know the names of each other without an import.
     pub(crate) is_folder_whole: bool,
     /// What a file may use of this other one without an import, although nothing says so.
-    pub(crate) reaches: fn(&File<'_>, &Symbol) -> bool,
+    pub(crate) reaches: Option<Reach>,
     /// Methods that are called by the name of their type.
     pub(crate) constructors: &'static [&'static str],
     /// Methods that the language or code of others calls, and no code of the project names.

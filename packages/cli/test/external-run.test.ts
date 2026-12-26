@@ -6,6 +6,7 @@ import { rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { closeReplays } from "../../runtime/test/support/replay.ts";
+import { useOfTask } from "../src/work/task-use.ts";
 import { outsideSince, textOf } from "./support/record.ts";
 import {
   allow,
@@ -101,6 +102,10 @@ describe("a worker that has done something", () => {
     expect(begins).toMatchObject({ worker: "claude", program: join(programs, "claude") });
     // It has used something, and what it says about that is no number of ours.
     expect(run.receipt?.usage).toMatchObject({ output_tokens: null, cost_usd: null });
+    // Nobody saw how often it asked a model, or what failed there, so nobody knows it of the whole task.
+    expect(await useOfTask(shop.at.system, run.run_id)).toMatchObject({
+      ...{ turns: null, tool_errors: null, usage: { output_tokens: null, cost_usd: null } },
+    });
   });
 
   it("does not fail by its exit code, when our checks and our review say yes", async () => {

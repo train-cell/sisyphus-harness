@@ -23,6 +23,8 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
 - **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
 - **Studio:** the whole local API with a stream that goes on after a cut, panes for runs, files, a terminal and a preview, the history of
   every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.
+- **Desktop:** an app for macOS that starts the Studio in a window of its own and signs in by itself, with the kill switch and away mode in
+  the menu bar, notifications that you switch on, and a first guide in three steps. It is built from a checkout and not signed.
 - **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
