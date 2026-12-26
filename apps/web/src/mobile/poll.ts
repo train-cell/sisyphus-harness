@@ -10,7 +10,7 @@ interface Polled<T> {
 }
 
 export function usePolled<T>(path: string, everyMs: number): Polled<T> {
-  const { withdrawn } = useLive();
+  const { withdrawn, reportLink } = useLive();
   const [state, setState] = useState<{ readonly data?: T; readonly failure?: unknown }>({});
   const [again, setAgain] = useState(0);
 
@@ -23,7 +23,10 @@ export function usePolled<T>(path: string, everyMs: number): Polled<T> {
     const look = async (): Promise<void> => {
       try {
         const data = await call<T>("GET", path, undefined, controller.signal);
-        if (alive) setState({ data });
+        if (alive) {
+          setState({ data });
+          reportLink(true);
+        }
       } catch (failure) {
         if (!alive) return;
         if (isWithdrawn(failure)) {
@@ -31,6 +34,7 @@ export function usePolled<T>(path: string, everyMs: number): Polled<T> {
           return;
         }
         setState((before) => ({ ...before, failure }));
+        reportLink(false);
       }
       if (alive && everyMs > 0) timer = setTimeout(() => void look(), everyMs);
     };
@@ -40,7 +44,7 @@ export function usePolled<T>(path: string, everyMs: number): Polled<T> {
       controller.abort();
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [path, everyMs, again, withdrawn]);
+  }, [path, everyMs, again, withdrawn, reportLink]);
 
   return {
     data: state.data,

@@ -335,6 +335,36 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("the phone says when the line is broken, sends nothing by itself, and reads again when it is back", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, false), "Line phone");
+    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("Connected", { exact: true })).toBeVisible();
+    const sent: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() !== "GET")
+        sent.push(`${request.method()} ${new URL(request.url()).pathname}`);
+    });
+    // Every read of the server fails from here on: the line is broken.
+    await phone.route("**/api/v1/**", (route) => route.abort("failed"));
+    await expect(phone.getByText("The server does not answer. Trying again.")).toBeVisible({
+      timeout: 20_000,
+    });
+    await expect(
+      phone.getByText(
+        "No connection. Nothing is sent by itself; reading starts again when the line is back.",
+      ),
+    ).toBeVisible({ timeout: 25_000 });
+    await phone.unroute("**/api/v1/**");
+    await expect(phone.getByText("Connected", { exact: true })).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    expect(sent).toEqual([]);
+    await phone.close();
+  });
+
   test("a server that does not answer keeps a paired phone paired, and the phone tries again", async ({
     context,
   }) => {

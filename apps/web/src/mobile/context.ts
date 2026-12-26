@@ -7,12 +7,18 @@ export type Language = "en" | "el";
 /** Why the page asks for a code again: the server said that the device is withdrawn, or nobody answered. */
 export type WhyKey = "signedOut" | "unreachable";
 
+/** The line to the server: it answers, it has not answered for a while, or it has not answered for long enough to call it off. */
+export type Link = "online" | "reconnecting" | "offline";
+
 export interface Ctx {
   readonly words: Words;
   readonly language: Language;
   readonly setLanguage: (language: Language) => void;
   /** The phone is not paired any more, or its session ended. The page forgets its token and says why. */
   readonly withdrawn: (why?: WhyKey) => void;
+  readonly link: Link;
+  /** Said by every read of the server: it answered, or it did not. */
+  readonly reportLink: (answered: boolean) => void;
 }
 
 export const Context = createContext<Ctx | null>(null);

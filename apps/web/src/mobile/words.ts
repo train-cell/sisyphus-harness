@@ -4,6 +4,10 @@
  */
 export const en = {
   checking: "Checking this phone",
+  linkOnline: "Connected",
+  linkReconnecting: "The server does not answer. Trying again.",
+  linkOffline:
+    "No connection. Nothing is sent by itself; reading starts again when the line is back.",
   redeemTitle: "Pair this phone",
   redeemIntro:
     "On the computer, open Settings, then Devices, and make a code. Type the four words here. The code works for two minutes.",
@@ -103,6 +107,10 @@ export type Words = typeof en;
 
 export const el: Words = {
   checking: "Έλεγχος αυτού του τηλεφώνου",
+  linkOnline: "Συνδεδεμένο",
+  linkReconnecting: "Ο διακομιστής δεν απαντά. Δοκιμάζουμε ξανά.",
+  linkOffline:
+    "Χωρίς σύνδεση. Τίποτα δεν στέλνεται μόνο του· η ανάγνωση ξεκινά ξανά όταν επιστρέψει η γραμμή.",
   redeemTitle: "Σύνδεση αυτού του τηλεφώνου",
   redeemIntro:
     "Στον υπολογιστή άνοιξε τις Ρυθμίσεις, μετά τις Συσκευές, και δημιούργησε έναν κωδικό. Γράψε εδώ τις τέσσερις λέξεις. Ο κωδικός ισχύει για δύο λεπτά.",

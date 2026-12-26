@@ -7,7 +7,7 @@ import { type ReactNode, useCallback, useEffect, useMemo, useState } from "react
 import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
 import { Chat } from "./chat.tsx";
-import { Context, type Ctx, type Language, useLive, type WhyKey } from "./context.ts";
+import { Context, type Ctx, type Language, type Link, useLive, type WhyKey } from "./context.ts";
 import { Redeem } from "./redeem.tsx";
 import { Status } from "./status.tsx";
 import { Voice } from "./voice.tsx";
@@ -17,6 +17,8 @@ declare const __NAME__: string;
 const NAME = __NAME__;
 
 const LANGUAGE_KEY = "phone.language";
+/** Reads that do not answer in a row before the line counts as off. One miss only says that it is reconnecting. */
+const MISSES_TO_OFFLINE = 3;
 /** While the server does not answer, the page asks again this often. The phone stays paired in the meantime. */
 const OFFLINE_RETRY_MS = 3_000;
 
@@ -52,6 +54,23 @@ export function App() {
     } catch {
       // intentionally ignored: the choice holds for this page
     }
+  }, []);
+
+  // Every read of the server says whether it answered. One answer is enough to be online again; reads go on by themselves.
+  const [line, setLine] = useState<{ readonly link: Link; readonly misses: number }>({
+    link: "online",
+    misses: 0,
+  });
+  const reportLink = useCallback((answered: boolean) => {
+    setLine((before) => {
+      if (answered)
+        return before.link === "online" && before.misses === 0
+          ? before
+          : { link: "online", misses: 0 };
+      const misses = before.misses + 1;
+      const link: Link = misses >= MISSES_TO_OFFLINE ? "offline" : "reconnecting";
+      return before.link === link && before.misses === misses ? before : { link, misses };
+    });
   }, []);
 
   const withdrawn = useCallback((why?: WhyKey) => {
@@ -97,8 +116,8 @@ export function App() {
   }, []);
 
   const value = useMemo<Ctx>(
-    () => ({ words, language, setLanguage, withdrawn }),
-    [words, language, setLanguage, withdrawn],
+    () => ({ words, language, setLanguage, withdrawn, link: line.link, reportLink }),
+    [words, language, setLanguage, withdrawn, line.link, reportLink],
   );
 
   return (
@@ -106,6 +125,13 @@ export function App() {
       <div className="shell" lang={language}>
         <header className="top">
           <h1>{NAME}</h1>
+          <p className="link" role="status">
+            {line.link === "online"
+              ? words.linkOnline
+              : line.link === "reconnecting"
+                ? words.linkReconnecting
+                : words.linkOffline}
+          </p>
           <button type="button" onClick={() => setLanguage(language === "el" ? "en" : "el")}>
             {words.language}
           </button>
