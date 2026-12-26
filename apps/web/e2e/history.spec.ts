@@ -98,3 +98,30 @@ test("every page of history fits and is accessible at every size", async ({ brow
     await context.close();
   }
 });
+
+test("an example day in a hint stays on one line at 768 px", async ({ browser }) => {
+  const context = await browser.newContext();
+  await prefers(context, { theme: "light", language: "en" });
+  const page = await context.newPage();
+  await page.setViewportSize({ width: 768, height: 900 });
+  await signIn(page, historyUrl(), await web.anotherCode());
+  await expect(endsField(page)).toBeVisible();
+  // Every example day is measured: a day that breaks at its hyphen is on two lines, and has two boxes.
+  const boxes = await page.evaluate(() => {
+    const found: number[] = [];
+    const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+    for (let node = walker.nextNode(); node !== null; node = walker.nextNode()) {
+      const text = node.textContent ?? "";
+      const match = /2026[-\u2011]12[-\u2011]23/.exec(text);
+      if (match === null) continue;
+      const range = document.createRange();
+      range.setStart(node, match.index);
+      range.setEnd(node, match.index + match[0].length);
+      found.push(range.getClientRects().length);
+    }
+    return found;
+  });
+  expect(boxes.length).toBeGreaterThan(0);
+  expect(boxes).toEqual(boxes.map(() => 1));
+  await context.close();
+});
