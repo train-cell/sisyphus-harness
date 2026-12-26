@@ -1,36 +1,32 @@
-//! The app while it runs. One thread holds the harness and waits for its answers; the main thread draws, and never waits for anything but
-//! the person.
+//! The app while it runs: its menus, what the person chooses there, and the end. The thread that speaks to the harness is in `work.rs`, and
+//! this one draws and never waits for anything but the person.
 use crate::menu::{self, Tray};
 use crate::native::{self, SystemNotifier, Words};
-use crate::window::{self, LABEL, Look, Shown, Wish};
-use desktop_core::child::Launch;
+use crate::window::{self, Look, Shown, Wish};
+use crate::work::work;
+use desktop_core::child::{Ending, Launch};
 use desktop_core::language::Language;
-use desktop_core::lock;
-use desktop_core::notify::{self, Notifier};
 use desktop_core::pages::{PAGE, SCHEME};
 use desktop_core::program::{ENV_NAME, Sources, path_for_child, resolve};
 use desktop_core::refusal::{self, Reason};
-use desktop_core::settings::{self, Settings};
-use desktop_core::supervisor::Supervisor;
+use desktop_core::settings::{self, Settings, work_folder};
 use desktop_core::tray::{Act, State, asks_first, lines, question};
 use harness_protocol::brand;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::mpsc::{Sender, channel};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::{Duration, Instant};
-use tauri::{AppHandle, Manager, RunEvent, Url};
+use std::time::Duration;
+use tauri::{AppHandle, RunEvent};
 
 /// The kernel may have to start first, and on a busy computer that takes its time.
 pub const START: Duration = Duration::from_secs(60);
-const TICK: Duration = Duration::from_millis(500);
-const LOOK_EVERY: Duration = Duration::from_secs(3);
 /// So long the end of the program waits for the end of its child.
 const LAST_WAIT: Duration = Duration::from_secs(10);
 
-enum Order {
+pub enum Order {
     /// Shows the window. A harness that is not there is started, because the person has asked for it.
     Open,
     /// The same page with a new code.
@@ -47,35 +43,43 @@ enum Order {
     End(Option<Sender<()>>),
 }
 
-struct Desk {
-    app_home: PathBuf,
-    language: Language,
-    shown: Shown,
+pub struct Desk {
+    pub app_home: PathBuf,
+    pub language: Language,
+    pub shown: Shown,
     orders: Sender<Order>,
-    settings: Mutex<Settings>,
-    state: Mutex<State>,
+    pub settings: Mutex<Settings>,
+    pub state: Mutex<State>,
     tray: Mutex<Option<Tray>>,
-    is_asking: AtomicBool,
+    pub is_asking: AtomicBool,
+    /// Whether the person has quit. From then on no window is opened, and nobody waits for a harness that is on its way.
+    pub ending: Ending,
 }
 
-fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
+pub fn held<T>(lock: &Mutex<T>) -> MutexGuard<'_, T> {
     lock.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Desk {
-    fn order(&self, order: Order) {
+    pub fn order(&self, order: Order) {
         // intentionally ignored: after the last order nobody listens, because the program ends
         let _ = self.orders.send(order);
     }
 
-    fn say(&self) {
+    /// The end begins at once, also when the harness is just starting.
+    fn quit(&self) {
+        self.ending.begin();
+        self.order(Order::Quit);
+    }
+
+    pub fn say(&self) {
         if let Some(tray) = &*held(&self.tray) {
             // intentionally ignored: a line of the menu that cannot be written now is written at the next look
             let _ = tray.say(&held(&self.state), &held(&self.settings));
         }
     }
 
-    fn look(self: &Arc<Self>) -> Look {
+    pub fn look(self: &Arc<Self>) -> Look {
         let desk = Arc::clone(self);
         Look {
             is_seen: true,
@@ -112,6 +116,7 @@ pub fn run(app_home: PathBuf) -> ExitCode {
         state: Mutex::new(State::UNKNOWN),
         tray: Mutex::new(None),
         is_asking: AtomicBool::new(false),
+        ending: Ending::default(),
     });
     let (page, language) = (desk.shown.clone(), desk.language);
     let (for_setup, for_menu, for_events) = (Arc::clone(&desk), Arc::clone(&desk), desk);
@@ -144,10 +149,11 @@ pub fn run(app_home: PathBuf) -> ExitCode {
         } => {
             api.prevent_exit();
             if !held(&for_events.settings).stays_in_menu_bar {
-                for_events.order(Order::Quit);
+                for_events.quit();
             }
         }
         RunEvent::Exit => {
+            for_events.ending.begin();
             let (done, waits) = channel();
             for_events.order(Order::End(Some(done)));
             // intentionally ignored: after so long the child gets the end of its stdin with the end of this program
@@ -164,10 +170,12 @@ fn chosen(app: &AppHandle, desk: &Arc<Desk>, id: &str) {
         Language::En => en,
         Language::El => el,
     };
+    // The system turns the mark of a line at the click. Until the harness has said yes, it stands for what holds now.
+    desk.say();
     match id {
         menu::OPEN => desk.order(Order::Open),
         menu::SIGN_IN => desk.order(Order::SignIn),
-        menu::QUIT => desk.order(Order::Quit),
+        menu::QUIT => desk.quit(),
         menu::STAYS => {
             desk.change_settings(|settings| {
                 settings.stays_in_menu_bar = !settings.stays_in_menu_bar
@@ -237,231 +245,18 @@ pub fn launch(app_home: &Path, project: Option<PathBuf>) -> Result<Launch, Reaso
         app_home: Some(app_home.to_path_buf()),
     })
     .map_err(|error| refusal::of_program(&error))?;
-    let folder = project
-        .or_else(std::env::home_dir)
-        .unwrap_or_else(|| PathBuf::from("/"));
+    let folder = work_folder(project.as_deref(), std::env::home_dir());
     let mut launch = Launch::web(&program, &folder, app_home);
     let path = path_for_child(std::env::var("PATH").ok().as_deref(), Path::new("/etc"));
     launch.env.push(("PATH".into(), path.into()));
     Ok(launch)
 }
 
-/// The one thread that speaks to the harness.
-struct Worker<'a> {
-    app: &'a AppHandle,
-    desk: &'a Arc<Desk>,
-    running: Option<Supervisor>,
-    notifier: Option<SystemNotifier>,
-    opened: u64,
-}
-
-fn work(app: &AppHandle, desk: &Arc<Desk>, orders: &Receiver<Order>) {
-    let mut worker = Worker {
-        app,
-        desk,
-        running: None,
-        notifier: SystemNotifier::new(),
-        opened: 0,
-    };
-    let mut looked: Option<Instant> = None;
-    loop {
-        let order = match orders.recv_timeout(TICK) {
-            Ok(order) => Some(order),
-            Err(RecvTimeoutError::Timeout) => None,
-            Err(RecvTimeoutError::Disconnected) => return,
-        };
-        let is_look_due = order.is_some() || looked.is_none_or(|at| at.elapsed() >= LOOK_EVERY);
-        match order {
-            Some(Order::Open) => worker.open(false),
-            Some(Order::SignIn) => worker.open(true),
-            Some(Order::Restart) => {
-                drop(worker.running.take());
-                worker.open(true);
-            }
-            Some(Order::Act(act)) => worker.act(act),
-            Some(Order::Leave { address, shown }) => worker.leave(address, shown),
-            Some(Order::Quit) => worker.say_what_goes_on(),
-            Some(Order::End(done)) => {
-                if let Some(running) = worker.running.take() {
-                    running.quit();
-                }
-                match done {
-                    // intentionally ignored: whoever waited has gone on without the answer
-                    Some(done) => drop(done.send(())),
-                    None => app.exit(0),
-                }
-                return;
-            }
-            None => {}
-        }
-        if lock::was_asked_to_show(&desk.app_home) {
-            worker.open(false);
-        }
-        if is_look_due {
-            worker.look();
-            looked = Some(Instant::now());
-        }
-    }
-}
-
-impl Worker<'_> {
-    /// `is_fresh` brings the page in again although it is there: with a new code, on the place where it is.
-    fn open(&mut self, is_fresh: bool) {
-        let has_child = self.running.as_mut().is_some_and(Supervisor::has_child);
-        let window = self.app.get_webview_window(LABEL);
-        if has_child
-            && !is_fresh
-            && let Some(window) = &window
-        {
-            window::to_front(window);
-            return;
-        }
-        if !has_child {
-            self.running = None;
-            self.desk.shown.starting();
-            self.show(PAGE.to_string());
-            let project = held(&self.desk.settings).project.clone();
-            let begun = launch(&self.desk.app_home, project).and_then(|launch| {
-                Supervisor::start(&launch, START)
-                    .map_err(|error| refusal::of_child(&error, &self.desk.app_home))
-            });
-            match begun {
-                Ok(running) => self.running = Some(running),
-                Err(reason) => return self.refuse(reason),
-            }
-        }
-        let Some(running) = &mut self.running else {
-            return;
-        };
-        match running.page() {
-            Ok(address) => {
-                self.desk.shown.harness(running.origin().clone());
-                self.opened += 1;
-                let place = window
-                    .filter(|_| has_child)
-                    .and_then(|window| window.url().ok());
-                self.show(with_place(&address, place.as_ref(), self.opened));
-            }
-            Err(_) => self.refuse(Reason::Unknown),
-        }
-    }
-
-    fn refuse(&self, reason: Reason) {
-        self.desk.shown.refusal(reason);
-        self.show(PAGE.to_string());
-    }
-
-    fn show(&self, address: String) {
-        let desk = Arc::clone(self.desk);
-        self.on_main(move |app| {
-            if let Err(error) = window::show(app, &desk.shown, &address, &desk.look()) {
-                eprintln!("the window cannot open: {error}");
-            }
-        });
-    }
-
-    fn on_main(&self, does: impl FnOnce(&AppHandle) + Send + 'static) {
-        let app = self.app.clone();
-        // intentionally ignored: the main thread takes nothing any more when the program ends
-        let _ = self.app.run_on_main_thread(move || does(&app));
-    }
-
-    fn look(&mut self) {
-        let (state, notices) = match &mut self.running {
-            Some(running) => {
-                let look = running.look();
-                (look.state, look.notices)
-            }
-            None => (State::UNKNOWN, Vec::new()),
-        };
-        let is_new = std::mem::replace(&mut *held(&self.desk.state), state) != state;
-        if is_new {
-            let desk = Arc::clone(self.desk);
-            self.on_main(move |_| desk.say());
-        }
-        if held(&self.desk.settings).notifications
-            && let Some(notifier) = &mut self.notifier
-        {
-            for notice in notices {
-                if let Err(error) = notifier.tell(&notify::words(notice, self.desk.language)) {
-                    eprintln!("a notification was not shown: {error}");
-                }
-            }
-        }
-    }
-
-    fn act(&mut self, act: Act) {
-        let is_done = self
-            .running
-            .as_mut()
-            .is_some_and(|running| running.act(act).is_ok());
-        if !is_done {
-            let text = match self.desk.language {
-                Language::En => "It was not done. The page says more.",
-                Language::El => "Δεν έγινε. Η σελίδα λέει περισσότερα.",
-            };
-            self.on_main(move |_| tell(text));
-        }
-    }
-
-    fn leave(&self, address: String, shown: String) {
-        let desk = Arc::clone(self.desk);
-        self.on_main(move |_| {
-            window::ask_to_leave(&address, &shown, desk.language);
-            desk.is_asking.store(false, Ordering::SeqCst);
-        });
-    }
-
-    fn say_what_goes_on(&mut self) {
-        let count = self
-            .running
-            .as_mut()
-            .and_then(Supervisor::open_work)
-            .unwrap_or(0);
-        let desk = Arc::clone(self.desk);
-        self.on_main(move |_| {
-            let (command, language) = (brand::COMMAND, desk.language);
-            let text = match (count, language) {
-                (0, _) => None,
-                (1, Language::En) => Some(format!(
-                    "One task goes on without the window. In a terminal, \"{command} runs\" shows it."
-                )),
-                (_, Language::En) => Some(format!(
-                    "{count} tasks go on without the window. In a terminal, \"{command} runs\" shows them."
-                )),
-                (1, Language::El) => Some(format!(
-                    "Μία δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{command} runs» τη δείχνει."
-                )),
-                (_, Language::El) => Some(format!(
-                    "{count} δουλειές συνεχίζουν χωρίς το παράθυρο. Στο τερματικό, η εντολή «{command} runs» τις δείχνει."
-                )),
-            };
-            if let Some(text) = text {
-                tell(&text);
-            }
-            desk.order(Order::End(None));
-        });
-    }
-}
-
-fn tell(text: &str) {
+pub fn tell(text: &str) {
     native::ask(&Words {
         title: brand::NAME,
         text,
         yes: "OK",
         no: None,
     });
-}
-
-/// The address with the new code, at the place where the page is. The number makes it another address each time: with a new fragment
-/// alone the page would not load again.
-fn with_place(address: &str, place: Option<&Url>, number: u64) -> String {
-    let Ok(mut url) = Url::parse(address) else {
-        return address.to_string();
-    };
-    if let Some(place) = place.filter(|place| place.origin() == url.origin()) {
-        url.set_path(place.path());
-        url.set_query(Some(&format!("opened={number}")));
-    }
-    url.to_string()
 }

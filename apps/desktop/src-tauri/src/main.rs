@@ -8,6 +8,7 @@ mod menu;
 mod native;
 mod shell;
 mod window;
+mod work;
 
 use desktop_core::lock::{self, LockError};
 use harness_protocol::brand;
@@ -30,6 +31,10 @@ fn main() -> ExitCode {
     };
     let _held = match lock::take(&app_home) {
         Ok(lock) => lock,
+        // A check is no wish to see anything.
+        Err(LockError::AlreadyRunning) if let Some(file) = &check => {
+            return check::refused("another window has this home", file);
+        }
         Err(LockError::AlreadyRunning) => {
             return match lock::ask_to_show(&app_home) {
                 Ok(()) => ExitCode::SUCCESS,

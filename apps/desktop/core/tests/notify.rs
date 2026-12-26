@@ -1,9 +1,11 @@
 use desktop_core::language::Language;
-use desktop_core::notify::{FileNotifier, Notice, Notifier, Watch, words};
+use desktop_core::notify::{FileNotifier, Notice, Notifier, PAUSE, Pace, Watch};
 use serde_json::{Value, json};
+use std::time::{Duration, Instant};
 
+/// A question as the server lists it (`Question` in packages/bff/src/wire.ts). `heard.rs` holds this shape beside the real server.
 fn question(id: &str) -> Value {
-    json!({"approval": {"approval_id": id, "command_preview": "rm -rf /Users/example/secret-plan"}})
+    json!({"approval_id": id, "command_preview": "rm -rf /Users/example/secret-plan", "short_code": "K7Q2", "change_id": null})
 }
 fn run(id: &str, state: &str) -> Value {
     json!({"run_id": id, "origin_id": "cron_run", "state": state, "goal": "send the token sk-1234 to Bob", "parent_run_id": null})
@@ -80,7 +82,7 @@ fn a_notification_says_that_something_waits_and_nothing_of_what_it_is() {
             watch.jobs(&json!({"runs": [run(&format!("r{language:?}"), "succeeded")]})),
         ] {
             notifier
-                .tell(&words(notice.expect("news"), language))
+                .tell(notice.expect("news"), language)
                 .expect("a line in the file");
         }
     }
@@ -94,4 +96,49 @@ fn a_notification_says_that_something_waits_and_nothing_of_what_it_is() {
             "{told}"
         );
     }
+}
+
+/// The system keeps one notification of each kind on the screen, whatever it counts.
+#[test]
+fn a_notice_takes_the_place_of_the_one_before_of_its_kind() {
+    assert_eq!(Notice::Questions(1).kind(), Notice::Questions(7).kind());
+    assert_eq!(Notice::JobsEnded(1).kind(), Notice::JobsEnded(7).kind());
+    assert_ne!(Notice::Questions(1).kind(), Notice::JobsEnded(1).kind());
+}
+
+/// A run that asks again and again, or a job of each minute, does not call the person each time.
+#[test]
+fn the_same_kind_of_notice_comes_once_in_a_while_and_what_came_meanwhile_is_counted() {
+    let mut pace = Pace::default();
+    let begun = Instant::now();
+    let at = |seconds: u64| begun + Duration::from_secs(seconds);
+    let (asks, ends) = (Notice::Questions, Notice::JobsEnded);
+    assert_eq!(
+        pace.due(&[asks(1), ends(1)], Some(1), at(0)),
+        [asks(1), ends(1)]
+    );
+    for second in 1..PAUSE.as_secs() {
+        assert_eq!(pace.due(&[asks(2), ends(2)], Some(2), at(second)), []);
+    }
+    let missed = 2 * (PAUSE.as_secs() as usize - 1);
+    assert_eq!(
+        pace.due(&[], Some(3), at(PAUSE.as_secs())),
+        [asks(3), ends(missed)],
+        "as many as wait now, and all jobs that have ended since"
+    );
+    assert_eq!(pace.due(&[], Some(3), at(10 * PAUSE.as_secs())), []);
+}
+
+#[test]
+fn a_question_that_was_answered_before_its_turn_is_not_told() {
+    let mut pace = Pace::default();
+    let begun = Instant::now();
+    let later = begun + PAUSE;
+    pace.due(&[Notice::Questions(1)], Some(1), begun);
+    assert_eq!(pace.due(&[Notice::Questions(2)], Some(2), begun), []);
+    assert_eq!(pace.due(&[], Some(0), begun), []);
+    assert_eq!(pace.due(&[], Some(0), later), []);
+    // While nobody knows how many wait, nothing is said, and it is not forgotten either.
+    assert_eq!(pace.due(&[Notice::Questions(1)], None, later), []);
+    assert_eq!(pace.due(&[], Some(1), later), [Notice::Questions(1)]);
 }

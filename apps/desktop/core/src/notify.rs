@@ -7,12 +7,23 @@ use std::fs::OpenOptions;
 use std::io::Write;
 use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Notice {
     /// So many questions wait now, and one of them is new.
     Questions(usize),
     JobsEnded(usize),
+}
+
+impl Notice {
+    /// One word for all notices of its kind, whatever they count.
+    pub fn kind(self) -> &'static str {
+        match self {
+            Notice::Questions(_) => "questions",
+            Notice::JobsEnded(_) => "jobs",
+        }
+    }
 }
 
 pub fn words(notice: Notice, language: Language) -> String {
@@ -31,9 +42,57 @@ pub fn words(notice: Notice, language: Language) -> String {
     }
 }
 
+/// So long no other notice of the same kind comes. A run can ask again and again, and a job can have its time each minute.
+pub const PAUSE: Duration = Duration::from_secs(60);
+
+/// Which notices are told now, and which wait for the end of the pause.
+#[derive(Debug, Default)]
+pub struct Pace {
+    questions: Kind,
+    jobs: Kind,
+}
+
+#[derive(Debug, Default)]
+struct Kind {
+    told: Option<Instant>,
+    waiting: usize,
+}
+
+impl Kind {
+    /// What waits, when its time has come.
+    fn due(&mut self, now: Instant) -> Option<usize> {
+        let is_quiet = self
+            .told
+            .is_some_and(|told| now.saturating_duration_since(told) < PAUSE);
+        if self.waiting == 0 || is_quiet {
+            return None;
+        }
+        self.told = Some(now);
+        Some(std::mem::take(&mut self.waiting))
+    }
+}
+
+impl Pace {
+    /// `open` is how many questions wait at this moment. The number that is told is that one, and without one nothing is told.
+    pub fn due(&mut self, found: &[Notice], open: Option<usize>, now: Instant) -> Vec<Notice> {
+        for notice in found {
+            match notice {
+                Notice::Questions(_) => self.questions.waiting = 1,
+                Notice::JobsEnded(count) => self.jobs.waiting += count,
+            }
+        }
+        if open == Some(0) {
+            self.questions.waiting = 0;
+        }
+        let asks = open.and_then(|open| self.questions.due(now).map(|_| Notice::Questions(open)));
+        let ends = self.jobs.due(now).map(Notice::JobsEnded);
+        asks.into_iter().chain(ends).collect()
+    }
+}
+
 /// Who tells the person. The window has the one of the system, and a test has a file.
 pub trait Notifier: Send {
-    fn tell(&mut self, text: &str) -> Result<(), String>;
+    fn tell(&mut self, notice: Notice, language: Language) -> Result<(), String>;
 }
 
 /// Writes each notice as a line into a file: for the tests and for `--check`, which show nothing to anybody.
@@ -50,7 +109,8 @@ impl FileNotifier {
 }
 
 impl Notifier for FileNotifier {
-    fn tell(&mut self, text: &str) -> Result<(), String> {
+    fn tell(&mut self, notice: Notice, language: Language) -> Result<(), String> {
+        let text = words(notice, language);
         OpenOptions::new()
             .create(true)
             .append(true)
@@ -76,7 +136,7 @@ impl Watch {
         let listed = answer.get("questions")?.as_array()?;
         let now: HashSet<String> = listed
             .iter()
-            .filter_map(|one| one["approval"]["approval_id"].as_str())
+            .filter_map(|one| one["approval_id"].as_str())
             .map(str::to_string)
             .collect();
         news(&mut self.questions, &now).map(|_| Notice::Questions(listed.len()))

@@ -2,7 +2,7 @@
 //! Everything here is called from the main thread but the notification, whose centre takes any thread.
 use block2::RcBlock;
 use desktop_core::language::{Language, language_of};
-use desktop_core::notify::Notifier;
+use desktop_core::notify::{Notice, Notifier, words};
 use harness_protocol::brand;
 use objc2::MainThreadMarker;
 use objc2::runtime::Bool;
@@ -13,7 +13,6 @@ use objc2_user_notifications::{
     UNUserNotificationCenter,
 };
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
 
 pub fn language() -> Language {
     let preferred = NSLocale::preferredLanguages()
@@ -63,16 +62,12 @@ pub fn choose_folder(message: &str, button: &str) -> Option<PathBuf> {
 }
 
 /// The notification centre of the system. It knows only programs that lie in an app folder, so a bare program has none.
-pub struct SystemNotifier {
-    count: AtomicU64,
-}
+pub struct SystemNotifier;
 
 impl SystemNotifier {
     pub fn new() -> Option<SystemNotifier> {
         NSBundle::mainBundle().bundleIdentifier()?;
-        Some(SystemNotifier {
-            count: AtomicU64::new(0),
-        })
+        Some(SystemNotifier)
     }
 
     /// The system asks the person once, in its own words. A no stands until they change it in the settings of the system.
@@ -85,13 +80,13 @@ impl SystemNotifier {
 }
 
 impl Notifier for SystemNotifier {
-    fn tell(&mut self, text: &str) -> Result<(), String> {
+    /// A notification takes the place of the one before of its kind, so that a night of jobs does not fill the screen.
+    fn tell(&mut self, notice: Notice, language: Language) -> Result<(), String> {
         let content = UNMutableNotificationContent::new();
         content.setTitle(&NSString::from_str(brand::NAME));
-        content.setBody(&NSString::from_str(text));
-        let number = self.count.fetch_add(1, Ordering::Relaxed);
+        content.setBody(&NSString::from_str(&words(notice, language)));
         let request = UNNotificationRequest::requestWithIdentifier_content_trigger(
-            &NSString::from_str(&format!("{}-{number}", std::process::id())),
+            &NSString::from_str(notice.kind()),
             &content,
             None,
         );

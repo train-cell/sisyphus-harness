@@ -1,6 +1,7 @@
 use desktop_core::language::Language;
+use desktop_core::session::CallError;
 use desktop_core::tray::{
-    Act, State, Switch, asks_first, lines, question, read_away, read_switches,
+    Act, State, Switch, asks_first, came_to, goes_on, lines, question, read_away, read_switches,
 };
 use serde_json::json;
 
@@ -139,4 +140,44 @@ fn no_question_and_an_unknown_number_are_two_different_lines() {
         let unknown = lines(&State::UNKNOWN, false, language);
         assert_ne!(none[0].text, unknown[0].text);
     }
+}
+
+/// After a change without an answer the menu bar says that nobody knows, and never that it was not done.
+#[test]
+fn what_an_act_came_to_is_said_as_far_as_it_is_known() {
+    for language in LANGUAGES {
+        let refused = came_to(
+            &CallError::Refused {
+                status: 409,
+                code: "ERR_X".to_string(),
+            },
+            language,
+        );
+        assert_eq!(came_to(&CallError::SignedOut, language), refused);
+        let unknown = came_to(&CallError::Unreachable, language);
+        assert_eq!(came_to(&CallError::Malformed, language), unknown);
+        assert_ne!(refused, unknown);
+        assert!(!refused.contains("ERR_X"));
+    }
+    assert!(came_to(&CallError::Unreachable, Language::En).starts_with("Nobody knows"));
+    assert!(came_to(&CallError::Unreachable, Language::El).starts_with("Κανείς δεν ξέρει"));
+}
+
+#[test]
+fn whoever_quits_hears_how_many_tasks_go_on_and_also_when_nobody_knows() {
+    for language in LANGUAGES {
+        assert_eq!(goes_on(Some(0), language), None);
+        let said: Vec<String> = [Some(1), Some(3), None]
+            .into_iter()
+            .map(|count| goes_on(count, language).expect("words"))
+            .collect();
+        assert!(said[1].contains('3') && !said[0].contains('3'), "{said:?}");
+        assert!(said[0] != said[2] && said[1] != said[2], "{said:?}");
+        assert!(said.iter().all(|text| text.contains(" runs")), "{said:?}");
+    }
+    assert!(
+        goes_on(None, Language::En)
+            .expect("words")
+            .starts_with("Nobody knows")
+    );
 }

@@ -1,5 +1,7 @@
 //! What the menu bar says, read from the server, and which of its acts ask first. What nobody knows is unknown, and unknown is never on.
 use crate::language::Language;
+use crate::session::CallError;
+use harness_protocol::brand::COMMAND;
 use serde_json::Value;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,4 +166,44 @@ pub fn question(act: Act, language: Language) -> String {
         ),
     };
     if language == Language::El { el } else { en }
+}
+
+/// What the person hears when an act of the menu bar has no good answer. Without an answer nobody knows whether it was done.
+pub fn came_to(error: &CallError, language: Language) -> &'static str {
+    let is_known = matches!(error, CallError::SignedOut | CallError::Refused { .. });
+    match (is_known, language) {
+        (true, Language::En) => "It was not done. The page says more.",
+        (true, Language::El) => "Δεν έγινε. Η σελίδα λέει περισσότερα.",
+        (false, Language::En) => {
+            "Nobody knows whether it was done, because no answer came. The menu says what holds as soon as it knows."
+        }
+        (false, Language::El) => {
+            "Κανείς δεν ξέρει αν έγινε, γιατί δεν ήρθε απάντηση. Το μενού θα πει τι ισχύει μόλις το μάθει."
+        }
+    }
+}
+
+/// What the person hears before the window quits: how many tasks go on without it. Nothing when none does.
+pub fn goes_on(open: Option<usize>, language: Language) -> Option<String> {
+    match (open, language) {
+        (Some(0), _) => None,
+        (None, Language::En) => Some(format!(
+            "Nobody knows now whether a task goes on without the window. In a terminal, \"{COMMAND} runs\" shows it."
+        )),
+        (None, Language::El) => Some(format!(
+            "Κανείς δεν ξέρει τώρα αν κάποια δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» το δείχνει."
+        )),
+        (Some(1), Language::En) => Some(format!(
+            "One task goes on without the window. In a terminal, \"{COMMAND} runs\" shows it."
+        )),
+        (Some(1), Language::El) => Some(format!(
+            "Μία δουλειά συνεχίζει χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» τη δείχνει."
+        )),
+        (Some(count), Language::En) => Some(format!(
+            "{count} tasks go on without the window. In a terminal, \"{COMMAND} runs\" shows them."
+        )),
+        (Some(count), Language::El) => Some(format!(
+            "{count} δουλειές συνεχίζουν χωρίς το παράθυρο. Στο τερματικό, η εντολή «{COMMAND} runs» τις δείχνει."
+        )),
+    }
 }

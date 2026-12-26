@@ -118,6 +118,16 @@ pub fn show(app: &AppHandle, shown: &Shown, address: &str, look: &Look) -> Resul
     Ok(())
 }
 
+/// The window that is there goes back to the own page. When there is none, none is opened, and it does not come to the front.
+pub fn back_home(app: &AppHandle) {
+    let window = app.get_webview_window(LABEL);
+    if let (Some(window), Ok(page)) = (window, Url::parse(PAGE))
+        && let Err(error) = window.navigate(page)
+    {
+        eprintln!("the page of the window cannot change: {error}");
+    }
+}
+
 pub fn to_front(window: &WebviewWindow) {
     for done in [window.unminimize(), window.show(), window.set_focus()] {
         // A window that has just been closed cannot come to the front. The next wish opens a new one.
@@ -126,6 +136,18 @@ pub fn to_front(window: &WebviewWindow) {
         }
     }
 }
+
+/// The web view of the system calls the other computer already at the click on a link, before it asks here whether it may go there: the name is
+/// looked up and a line is opened. For a window that a page wants to open it asks first. So each link that leads away becomes such a wish. A
+/// link with `download` does too, and is asked about as every other one. (`--check` counts who was called.)
+const LINKS: &str = r#"
+for (const kind of ["click", "auxclick"]) addEventListener(kind, (event) => {
+  const link = event.target instanceof Element ? event.target.closest("a[href], area[href]") : null;
+  if (link === null || event.button > 1 || event.defaultPrevented || link.origin === location.origin) return;
+  event.preventDefault();
+  window.open(link.href);
+});
+"#;
 
 fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<WebviewWindow> {
     let target = if url.scheme() == SCHEME {
@@ -145,13 +167,14 @@ fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<
         .incognito(true)
         .devtools(false)
         .zoom_hotkeys_enabled(true)
+        .initialization_script(LINKS)
         .on_navigation(move |url| guard.may_go(url, &*wish))
         // A link that wants a window of its own gets the question for an outside address, and never a window.
         .on_new_window(move |url, _features| {
             let _goes_nowhere = other_guard.may_go(&url, &*other_wish);
             NewWindowResponse::Deny
         })
-        .on_download(|_webview, _event| false)
+        // Without a handler for downloads the web view stops each of them before it asks for the file.
         .on_document_title_changed(move |window, title| {
             // intentionally ignored: a window that has just been closed has no title to change
             let _ = window.set_title(&title);

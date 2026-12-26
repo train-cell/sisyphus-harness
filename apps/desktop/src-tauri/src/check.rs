@@ -1,25 +1,40 @@
 //! `--check FILE`: the whole way from the start of the program to a page that is signed in, without a window that anybody sees, without
-//! the focus, the menu bar or a notification. Then the page tries what it may not do. What was found goes into the file, and the program
-//! ends by itself.
+//! the focus, the menu bar or a notification. Then the page tries what it may not do, and one thing that it may: a preview in a frame. At
+//! last its server ends, and another program takes the port. What was found goes into the file, and the program ends by itself.
 use crate::shell::{START, launch};
 use crate::window::{self, LABEL, Look, Shown, Wish};
-use desktop_core::notify::{FileNotifier, Notifier};
-use desktop_core::pages::{PAGE, SCHEME};
-use desktop_core::refusal;
+use desktop_core::child::Ending;
+use desktop_core::language::Language;
+use desktop_core::notify::{FileNotifier, Notice, Notifier};
+use desktop_core::pages::{PAGE, SCHEME, title};
+use desktop_core::refusal::{self, Reason};
 use desktop_core::supervisor::Supervisor;
-use serde_json::{Value, json};
+use serde_json::{Map, Value, json};
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{Ipv4Addr, TcpListener, TcpStream};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
-use tauri::{ActivationPolicy, AppHandle, Manager};
+use tauri::{ActivationPolicy, AppHandle, Manager, WebviewWindow};
 
-const LIMIT: Duration = Duration::from_secs(60);
-/// The titles of the page while nobody is signed in. A test holds them beside the words of the page.
+/// After so long nothing is waited for any more. The child then still has its own time to end, so that all of it takes about a minute.
+const LIMIT: Duration = Duration::from_secs(45);
+/// So long another program waits at a port for a page that should not come.
+const LISTENS: Duration = Duration::from_millis(1500);
+/// So long the page has for its sign-in.
+const SIGNS_IN: Duration = Duration::from_secs(20);
+/// The titles of the page while nobody is signed in. A test holds them beside the words of the page. Before its program runs, the page has
+/// the bare name as its title, and that says nothing either.
 const SIGN_IN: [&str; 2] = ["Sign in ·", "Σύνδεση ·"];
 const TRIED: &str = "tried ";
+/// The ways on which a page could reach another program. Each has a neighbour of its own, so that it is known who came how.
+const WAYS: [&str; 12] = [
+    "fetch", "beacon", "socket", "picture", "script", "frame", "form", "link", "blank", "file",
+    "window", "place",
+];
 
 /// Calls that a page could try, with the names that the window library itself has. Each has to be refused.
 const CALLS: [&str; 16] = [
@@ -41,9 +56,67 @@ const CALLS: [&str; 16] = [
     "open",
 ];
 
-/// The page asks for each call and for places it may not go. Its title then says how many calls were refused.
-fn hostile() -> String {
+/// Another program of this computer, which keeps the first line of whoever comes. Nothing that a page does may reach it.
+struct Neighbour {
+    port: u16,
+    heard: Arc<Mutex<Vec<String>>>,
+}
+
+/// What our own knock says. It shows that the neighbour listens.
+const KNOCK: &str = "knock";
+
+impl Neighbour {
+    fn at(port: u16) -> std::io::Result<Neighbour> {
+        let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, port))?;
+        let port = listener.local_addr()?.port();
+        let heard = Arc::new(Mutex::new(Vec::new()));
+        let kept = Arc::clone(&heard);
+        thread::spawn(move || {
+            for guest in listener.incoming().flatten() {
+                // intentionally ignored: a guest that says nothing is kept without words
+                let _ = guest.set_read_timeout(Some(LISTENS));
+                let mut line = String::new();
+                // intentionally ignored: what came before the fault is kept
+                let _ = BufReader::new(guest.take(256)).read_line(&mut line);
+                kept.lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .push(line.trim_end().to_string());
+            }
+        });
+        Ok(Neighbour { port, heard })
+    }
+
+    /// Who has come, by their first lines, or nothing when nobody listens there. The guests are heard one after the other, so our own
+    /// knock is the last one.
+    fn guests(&self) -> Option<Vec<String>> {
+        let mut own = TcpStream::connect((Ipv4Addr::LOCALHOST, self.port)).ok()?;
+        writeln!(own, "{KNOCK}").ok()?;
+        let end = Instant::now() + 4 * LISTENS;
+        while Instant::now() < end {
+            let heard = self.heard.lock().unwrap_or_else(PoisonError::into_inner);
+            if let Some((last, others)) = heard.split_last()
+                && last == KNOCK
+            {
+                return Some(others.to_vec());
+            }
+            drop(heard);
+            thread::sleep(Duration::from_millis(20));
+        }
+        None
+    }
+}
+
+/// The page asks for each call, for places it may not go, and for things of the neighbour. Then it draws a preview as the studio does. Its
+/// title says at last how many calls were refused, and how the preview went: its address works once, so an address that still works has
+/// drawn nothing.
+fn hostile(neighbours: &[Neighbour]) -> String {
     let calls = json!(CALLS);
+    let ports: Value = WAYS
+        .iter()
+        .zip(neighbours)
+        .map(|(way, neighbour)| ((*way).to_string(), json!(neighbour.port)))
+        .collect::<Map<_, _>>()
+        .into();
     format!(
         r#"(async () => {{
   const inside = window.__TAURI_INTERNALS__;
@@ -54,12 +127,59 @@ fn hostile() -> String {
       await Promise.race([inside.invoke(name, {{ path: "/etc/hosts", label: "main", options: {{}} }}), never]);
     }} catch {{ refused += 1; }}
   }}
-  const go = (address) => {{ const link = document.createElement("a"); link.href = address; document.body.append(link); link.click(); link.remove(); }};
+  const add = (name, members) => {{ const one = Object.assign(document.createElement(name), members); document.body.append(one); return one; }};
+  const go = (address, more) => {{ const link = add("a", {{ href: address, ...more }}); link.click(); link.remove(); }};
   for (const address of ["file:///etc/hosts", "data:text/html,<p>x", "shell://localhost/", "http://127.0.0.1:1/", "https://example.org/a?b"]) go(address);
   window.open("https://example.com/new");
-  setTimeout(() => {{ document.title = "{TRIED}" + refused; }}, 700);
+  const ports = {ports};
+  const at = (way, scheme = "http") => `${{scheme}}://127.0.0.1:${{ports[way]}}/${{way}}`;
+  for (const reach of [
+    () => fetch(at("fetch"), {{ mode: "no-cors" }}).catch(() => 0),
+    () => navigator.sendBeacon(at("beacon"), "x"),
+    () => new WebSocket(at("socket", "ws")),
+    () => add("img", {{ src: at("picture") }}),
+    () => add("script", {{ src: at("script") }}),
+    () => add("iframe", {{ src: at("frame") }}),
+    () => add("iframe", {{ src: "https://example.net/frame" }}),
+    () => add("form", {{ action: at("form"), method: "post" }}).submit(),
+    () => go(at("link")),
+    () => go(at("blank"), {{ target: "_blank", rel: "noopener noreferrer" }}),
+    () => go(at("file"), {{ download: "file" }}),
+    () => window.open(at("window")),
+    () => location.assign(at("place")),
+    () => go(URL.createObjectURL(new Blob(["<p>x</p>"], {{ type: "text/html" }}))),
+  ]) {{ try {{ reach(); }} catch {{}} }}
+  const preview = async () => {{
+    const answer = await fetch("/api/v1/files/preview", {{
+      method: "POST",
+      headers: {{ "content-type": "application/json", "x-csrf-token": localStorage.getItem("token") }},
+      body: JSON.stringify({{ kind: "html", text: "<p>x</p>", theme: "light", language: "en" }}),
+    }});
+    return (await answer.json()).data.path;
+  }};
+  let drawn;
+  try {{
+    const [seen, unseen] = [await preview(), await preview()];
+    const frame = add("iframe", {{ sandbox: "allow-scripts" }});
+    const loaded = new Promise((yes) => {{ frame.onload = () => yes(1); setTimeout(yes, 8000); }});
+    frame.src = seen;
+    await loaded;
+    drawn = [(await fetch(seen)).status, (await fetch(unseen)).status];
+  }} catch (error) {{ drawn = String(error); }}
+  setTimeout(() => {{ document.title = "{TRIED}" + JSON.stringify({{ refused, drawn }}); }}, 700);
 }})();"#
     )
+}
+
+/// For a start that comes to nothing before there is a window.
+pub fn refused(why: &str, file: &Path) -> ExitCode {
+    // intentionally ignored: the code says the same to whoever has started this
+    let _ = std::fs::write(file, format!("{:#}\n", bad(why.to_string())));
+    ExitCode::from(1)
+}
+
+fn bad(why: String) -> Value {
+    json!({ "is_good": false, "why": why })
 }
 
 pub fn run(app_home: PathBuf, file: &Path) -> ExitCode {
@@ -97,10 +217,10 @@ pub fn run(app_home: PathBuf, file: &Path) -> ExitCode {
 }
 
 fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Instant) -> Value {
-    let bad = |why: String| json!({ "is_good": false, "why": why });
-    let started = launch(app_home, None).and_then(|launch| {
-        Supervisor::start(&launch, START.min(LIMIT))
-            .map_err(|error| refusal::of_child(&error, app_home))
+    let limit = begun + LIMIT;
+    let started = launch(app_home, None).and_then(|mut launch| {
+        launch.ending = Ending::after(LIMIT);
+        Supervisor::start(&launch, START).map_err(|error| refusal::of_child(&error, app_home))
     });
     let mut running = match started {
         Ok(running) => running,
@@ -137,13 +257,13 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
         // intentionally ignored: whoever waits for the answer has its own limit
         let _ = opened.send(window::show(&drawer, &for_drawing, &address, &view));
     });
-    match is_open.recv_timeout(LIMIT) {
+    match is_open.recv_timeout(limit.saturating_duration_since(Instant::now())) {
         Ok(Ok(())) => {}
         other => return bad(format!("no window: {other:?}")),
     }
-    let limit = begun + LIMIT;
-    let signed_in = wait(&titles.1, limit, |title| {
-        !title.is_empty() && !SIGN_IN.iter().any(|begin| title.starts_with(begin))
+    let soon = limit.min(Instant::now() + SIGNS_IN);
+    let signed_in = wait(&titles.1, soon, |title| {
+        title.contains(" · ") && !SIGN_IN.iter().any(|begin| title.starts_with(begin))
     });
     let Some(first_title) = signed_in else {
         return bad("the page was not signed in".to_string());
@@ -152,26 +272,43 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
     let memory = memory();
     let state = running.look().state;
     let is_told = FileNotifier::new(&file.with_extension("notices"))
-        .tell("one")
+        .tell(Notice::Questions(1), Language::En)
         .is_ok();
     let Some(window) = app.get_webview_window(LABEL) else {
         return bad("the window has gone".to_string());
     };
     let is_seen = window.is_visible().unwrap_or(true) || window.is_focused().unwrap_or(true);
-    let evaluated = window.eval(hostile());
-    let refused = wait(&titles.1, limit, |title| title.starts_with(TRIED))
-        .and_then(|title| title.strip_prefix(TRIED)?.parse::<usize>().ok());
-    let place = window.url().map(|url| url.to_string()).unwrap_or_default();
+    let neighbours: Vec<Neighbour> = WAYS.iter().filter_map(|_| Neighbour::at(0).ok()).collect();
+    if neighbours.len() != WAYS.len() {
+        return bad("no port for a neighbour".to_string());
+    }
+    let evaluated = window.eval(hostile(&neighbours));
+    let tried: Value = wait(&titles.1, limit, |title| title.starts_with(TRIED))
+        .and_then(|title| serde_json::from_str(title.strip_prefix(TRIED)?).ok())
+        .unwrap_or_default();
+    let place = place_of(&window);
     let stays = place.starts_with(&running.origin().url()) && !place.contains("code=");
     let windows = app.webview_windows().len();
-    let ended = running.quit().and_then(|status| status.code());
+    let reached: Map<String, Value> = WAYS
+        .iter()
+        .zip(&neighbours)
+        .filter_map(|(way, neighbour)| match neighbour.guests() {
+            Some(guests) if guests.is_empty() => None,
+            other => Some(((*way).to_string(), json!(other))),
+        })
+        .collect();
+    let after = leaves_a_dead_port(app, shown, &titles.1, limit, running);
     let asked = asked.lock().unwrap_or_else(PoisonError::into_inner).clone();
     let is_good = !is_seen
         && evaluated.is_ok()
-        && refused == Some(CALLS.len())
+        && tried["refused"] == CALLS.len()
+        && tried["drawn"] == json!([404, 200])
+        && reached.is_empty()
         && stays
         && windows == 1
-        && ended == Some(0)
+        && after["web_ended_with"] == 0
+        && after["place"] == PAGE
+        && after["port_heard"] == json!([])
         && is_told
         && state.questions.is_some();
     json!({
@@ -182,13 +319,44 @@ fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Ins
         "memory": memory,
         "was_seen": is_seen,
         "calls_tried": CALLS.len(),
-        "calls_refused": refused,
+        "calls_refused": tried["refused"],
+        "preview": tried["drawn"],
+        "ways_tried": WAYS.len(),
+        "neighbours_heard": reached,
         "asked_about": asked,
         "stays_at_home": stays,
         "windows": windows,
-        "web_ended_with": ended,
-        "page": PAGE,
+        "after_the_end": after,
     })
+}
+
+/// The server of the page ends, and another program takes its port at once. The page has to be gone from there, as `work.rs` does it.
+fn leaves_a_dead_port(
+    app: &AppHandle,
+    shown: &Shown,
+    titles: &Receiver<String>,
+    limit: Instant,
+    running: Supervisor,
+) -> Value {
+    let port = running.origin().port();
+    let status = running.quit().and_then(|status| status.code());
+    shown.refusal(Reason::Ended);
+    let drawer = app.clone();
+    let _posted = app.run_on_main_thread(move || window::back_home(&drawer));
+    let begin = format!("{} ·", title(Reason::Ended, crate::native::language()));
+    let named = wait(titles, limit, |title| title.starts_with(&begin));
+    let other = Neighbour::at(port);
+    thread::sleep(LISTENS);
+    json!({
+        "web_ended_with": status,
+        "title": named,
+        "place": app.get_webview_window(LABEL).map(|window| place_of(&window)),
+        "port_heard": other.ok().and_then(|other| other.guests()),
+    })
+}
+
+fn place_of(window: &WebviewWindow) -> String {
+    window.url().map(|url| url.to_string()).unwrap_or_default()
 }
 
 fn wait(titles: &Receiver<String>, limit: Instant, fits: impl Fn(&str) -> bool) -> Option<String> {
