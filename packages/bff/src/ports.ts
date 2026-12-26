@@ -167,8 +167,14 @@ export interface SiteNetwork {
 export interface SiteStoragePlace {
   /** The page's words of the row are under it. */
   readonly id: string;
+  /** Under the home, with slashes. */
   readonly path: string;
-  readonly may: "may" | "never";
+  /** What a person may delete by hand: nothing, only the older copies in it, or all of it once the harness is stopped. */
+  readonly may: "never" | "older" | "stopped";
+}
+
+/** One row with its count. `state` says whether the count is complete, partly, or was not in time. */
+export interface SiteStorageRow extends SiteStoragePlace {
   readonly state: "missing" | "counted" | "partly" | "late";
   readonly bytes: number;
   readonly files: number;
@@ -176,7 +182,11 @@ export interface SiteStoragePlace {
 
 export interface SiteStorage {
   readonly rows: readonly SiteStorageRow[];
+  /** What lies in the home and has no row, by its path under the home. */
+  readonly others: readonly string[];
+  /** The newest copy of the ledger, or null when there is none. Its time is the one in its name. */
   readonly backup: { readonly path: string; readonly at_ms: number; readonly bytes: number } | null;
+  /** True when every row is counted in full, or is missing. */
   readonly complete: boolean;
 }
 

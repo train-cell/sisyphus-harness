@@ -391,45 +391,56 @@ export const useSettingsWords = wordsOf(
     files: {
       title: "Files",
       about:
-        "The folders that the harness keeps under its own folder, with their sizes, and whether each may go. Nothing here is changed or deleted. The count of a folder never follows a link, and it stops after a time or a number of files, and the page says so.",
+        "What the harness keeps in its own folder, how large it is, and what you may delete by hand. This page changes and deletes nothing. The count takes two seconds at the most, and a size that is not complete says so.",
       harness: {
         title: "The harness",
         about: "What is kept in the home of the harness, outside the project.",
-        may: "May go",
-        never: "Never",
+        may: {
+          never: "Do not delete",
+          older: "You may delete the older copies, never the newest",
+          stopped: "You may delete it while the harness is stopped",
+        },
         missing: "Not here yet",
         counted: (size: string, files: string) => `${size}, ${files}`,
         partly: (size: string, files: string) => `At least ${size}, ${files}`,
         late: "Not counted in time",
         filesOf: (n: number) => (n === 1 ? "1 file" : `${n} files`),
         partial:
-          "The count stopped at its limit, so a size shown as at least is not the whole folder.",
+          "The count stopped before its end, so a size with “at least” is not the whole folder.",
+        others: "Also in this folder, and not known to this page. Leave it as it is:",
         backup: {
           title: "Newest copy of the ledger",
           none: "There is no copy of the ledger yet.",
-          about: "The copy is made before a migration of the ledger, and the newest one stays.",
+          about:
+            "The harness makes a copy before it changes the form of the ledger. Keep the newest one: it is the way back when the ledger is broken.",
           taken: (time: string) => `Made ${time}`,
         },
         rows: {
           config:
-            "Your settings: the models, the limits and the rules you wrote. Change them on their own pages.",
+            "Your settings: the models, the limits, the switches and your rules. Change them on their own pages.",
+          persona: "How the AI talks to you. Change it on the page of the persona.",
+          persona_before: "The persona before its last change. With it you can go back.",
           memory: "What the harness remembers of your work. Change it on the memory page.",
-          skills: "The skills of this computer. Each one is changed on the skills page.",
-          instructions: "Instructions that count in every project.",
-          commands: "Commands that count in every project.",
-          hooks: "The checks that run around a step, and the approval of each.",
-          rules: "Your own permission rules.",
-          profiles: "How to work with each model, one file for each.",
-          store: "Installed artifacts and the changes that wait for a decision.",
+          skills: "Your own skills, for every project.",
+          instructions: "Your own instructions, for every project.",
+          commands: "Your own commands, for every project.",
+          hooks: "Your own programs that run around a step.",
+          profiles: "What the harness knows about each model, one file for each.",
+          store:
+            "Files that the runs have kept, and every learned part of the harness with its older versions.",
           candidates: "Changes of the harness that are being checked.",
-          secrets: "Keys and tokens. Only the vault reads them.",
-          gateways: "The sessions of the messaging gateways, with their keys.",
-          evals: "The private evaluation of the harness. Only the evaluator reads it.",
-          ledger: "The ledger: the record of budgets, effects and runs. Never change it by hand.",
-          backups:
-            "Copies of the ledger made before a migration. The newest stays; older ones may go.",
-          logs: "Old logs. The harness writes new ones.",
-          run: "The sockets and marks of the running harness. Stop the harness before you touch them.",
+          secrets: "Your keys, encrypted.",
+          evals: "The tests with which the harness checks its own changes.",
+          ledger:
+            "The ledger: the record of every run, with its cost, its changes and your answers. Never change it by hand.",
+          backups: "Copies of the ledger, made before its form changed.",
+          run: "What the harness needs while it works, and the own folders of the tool servers.",
+          logs: "What the programs of the harness wrote down for finding mistakes.",
+          recordings:
+            "Steps that you let the harness record to learn from them. It removes them after 24 hours at the latest.",
+          scratch:
+            "Copies of project files while a command works. The next run removes what is left over.",
+          cache: "Only what the harness can make again, for example to start faster.",
           voice_tmp: "Sound of the voice, for a moment. The harness removes it itself.",
         } as Readonly<Record<string, string>>,
       },
@@ -1288,48 +1299,59 @@ export const useSettingsWords = wordsOf(
     files: {
       title: "Αρχεία",
       about:
-        "Οι φάκελοι που κρατά το harness μέσα στον δικό του φάκελο, με το μέγεθός τους, και αν μπορεί ο καθένας να σβηστεί. Τίποτα εδώ δεν αλλάζει ούτε σβήνεται. Η μέτρηση ενός φακέλου δεν ακολουθεί συνδέσμους, σταματά μετά από λίγο χρόνο ή έναν αριθμό αρχείων, και η σελίδα το λέει.",
+        "Όσα κρατά το harness στον δικό του φάκελο, πόσο χώρο πιάνουν, και τι μπορείς να σβήσεις εσύ. Αυτή η σελίδα δεν αλλάζει και δεν σβήνει τίποτα. Η μέτρηση κρατά το πολύ δύο δευτερόλεπτα, και όποιο μέγεθος δεν είναι ολόκληρο το λέει.",
       harness: {
         title: "Το harness",
-        about: "Τι κρατιέται στον φάκελο του harness, έξω από το έργο.",
-        may: "Μπορεί να σβηστεί",
-        never: "Ποτέ",
+        about: "Όσα υπάρχουν στον φάκελο του harness, έξω από το έργο.",
+        may: {
+          never: "Μην το σβήσεις",
+          older: "Μπορείς να σβήσεις τα παλιότερα αντίγραφα, ποτέ το τελευταίο",
+          stopped: "Μπορείς να το σβήσεις όσο το harness είναι σταματημένο",
+        },
         missing: "Δεν υπάρχει ακόμη",
         counted: (size: string, files: string) => `${size}, ${files}`,
         partly: (size: string, files: string) => `Τουλάχιστον ${size}, ${files}`,
-        late: "Δεν μετρήθηκε στον χρόνο του",
+        late: "Δεν πρόλαβε να μετρηθεί",
         filesOf: (n: number) => (n === 1 ? "1 αρχείο" : `${n} αρχεία`),
         partial:
-          "Η μέτρηση σταμάτησε στο όριό της, οπότε όποιο μέγεθος λέει «τουλάχιστον» δεν είναι όλος ο φάκελος.",
+          "Η μέτρηση σταμάτησε πριν τελειώσει. Όπου λέει «τουλάχιστον», ο φάκελος είναι μεγαλύτερος.",
+        others: "Υπάρχουν και αυτά στον φάκελο, και η σελίδα δεν τα ξέρει. Άφησέ τα όπως είναι:",
         backup: {
           title: "Τελευταίο αντίγραφο του ledger",
           none: "Δεν υπάρχει ακόμη αντίγραφο του ledger.",
           about:
-            "Το αντίγραφο γίνεται πριν από μια αλλαγή της μορφής του ledger, και το τελευταίο μένει.",
+            "Το harness κρατά ένα αντίγραφο πριν αλλάξει τη μορφή του ledger. Κράτα το τελευταίο: με αυτό γυρίζεις πίσω αν χαλάσει το ledger.",
           taken: (time: string) => `Έγινε ${time}`,
         },
         rows: {
           config:
-            "Οι ρυθμίσεις σου: τα μοντέλα, τα όρια και οι κανόνες που έγραψες. Άλλαξέ τα στις δικές τους σελίδες.",
-          memory: "Όσα θυμάται το harness για τη δουλειά σου. Άλλαξέ τα στη σελίδα της μνήμης.",
-          skills: "Οι δεξιότητες αυτού του υπολογιστή. Καθεμιά αλλάζει στη σελίδα των δεξιοτήτων.",
-          instructions: "Οδηγίες που ισχύουν σε κάθε έργο.",
-          commands: "Εντολές που ισχύουν σε κάθε έργο.",
-          hooks: "Οι έλεγχοι που τρέχουν γύρω από ένα βήμα, και η έγκριση του καθενός.",
-          rules: "Οι δικοί σου κανόνες δικαιωμάτων.",
-          profiles: "Πώς δουλεύει κάθε μοντέλο, ένα αρχείο για καθένα.",
-          store: "Εγκατεστημένα artifacts και οι αλλαγές που περιμένουν απόφαση.",
-          candidates: "Αλλαγές του harness που ελέγχονται.",
-          secrets: "Κλειδιά και διακριτικά. Μόνο το vault τα διαβάζει.",
-          gateways: "Οι συνεδρίες των πυλών μηνυμάτων, με τα κλειδιά τους.",
-          evals: "Η ιδιωτική αξιολόγηση του harness. Μόνο ο αξιολογητής τη διαβάζει.",
+            "Οι ρυθμίσεις σου: τα μοντέλα, τα όρια, οι διακόπτες και οι κανόνες σου. Άλλαξέ τα στις δικές τους σελίδες.",
+          persona: "Πώς σου μιλά το μοντέλο. Άλλαξέ το στη σελίδα της περσόνας.",
+          persona_before:
+            "Η περσόνα πριν από την τελευταία αλλαγή. Με αυτήν μπορείς να γυρίσεις πίσω.",
+          memory: "Όσα θυμάται το harness από τη δουλειά σου. Άλλαξέ τα στη σελίδα της μνήμης.",
+          skills: "Οι δικές σου δεξιότητες, για κάθε έργο.",
+          instructions: "Οι δικές σου οδηγίες, για κάθε έργο.",
+          commands: "Οι δικές σου εντολές, για κάθε έργο.",
+          hooks: "Τα δικά σου προγράμματα που τρέχουν γύρω από ένα βήμα.",
+          profiles: "Όσα ξέρει το harness για κάθε μοντέλο, ένα αρχείο για το καθένα.",
+          store:
+            "Αρχεία που κράτησαν οι εκτελέσεις, και κάθε κομμάτι που έμαθε το harness μαζί με τις παλιότερες εκδόσεις του.",
+          candidates: "Αλλαγές του harness που ελέγχονται τώρα.",
+          secrets: "Τα κλειδιά σου, κρυπτογραφημένα.",
+          evals: "Οι δοκιμές με τις οποίες το harness ελέγχει τις δικές του αλλαγές.",
           ledger:
-            "Το ledger: το ιστορικό των προϋπολογισμών, των ενεργειών και των εκτελέσεων. Μην το αλλάζεις με το χέρι.",
-          backups:
-            "Αντίγραφα του ledger πριν από μια αλλαγή μορφής. Το τελευταίο μένει· τα παλιότερα μπορεί να σβηστούν.",
-          logs: "Παλιές καταγραφές. Το harness γράφει νέες.",
-          run: "Οι υποδοχές και τα σημάδια του τρέχοντος harness. Σταμάτα το harness πριν τα αγγίξεις.",
-          voice_tmp: "Ήχος της φωνής, για λίγο. Το harness τον σβήνει μόνο του.",
+            "Το ledger: το ημερολόγιο κάθε εκτέλεσης, με το κόστος, τις αλλαγές και τις απαντήσεις σου. Μην το αλλάζεις ποτέ με το χέρι.",
+          backups: "Αντίγραφα του ledger, από πριν αλλάξει η μορφή του.",
+          run: "Όσα χρειάζεται το harness όσο δουλεύει, και οι φάκελοι των διακομιστών εργαλείων.",
+          logs: "Όσα έγραψαν τα προγράμματα του harness, για να βρίσκονται τα λάθη.",
+          recordings:
+            "Βήματα που άφησες το harness να καταγράψει για να μάθει από αυτά. Τα σβήνει το πολύ σε 24 ώρες.",
+          scratch:
+            "Αντίγραφα αρχείων του έργου, όσο δουλεύει μια εντολή. Ό,τι περισσέψει το σβήνει η επόμενη εκτέλεση.",
+          cache:
+            "Μόνο όσα μπορεί να ξαναφτιάξει το harness, για παράδειγμα για να ξεκινά πιο γρήγορα.",
+          voice_tmp: "Ο ήχος της φωνής, για λίγο. Το harness τον σβήνει μόνο του.",
         } as Readonly<Record<string, string>>,
       },
       project: {

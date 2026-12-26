@@ -1,6 +1,6 @@
 /**
- * Files (plan §14, H13): what the harness keeps under its own folder, with the size of each and whether it may go, and the newest copy of
- * the ledger. The server counts it, bounded in time and in files, and never follows a link. Nothing here is changed or deleted. The
+ * Files (plan §14, H13): what the harness keeps under its own folder, with the size of each and what a person may delete, and the newest
+ * copy of the ledger. The server counts it, bounded in time and in files, and never follows a link. Nothing here is changed or deleted. The
  * folders of the project are on their own page (M7.2), which this page links to.
  */
 import type { SiteStorage } from "@harness/bff/wire";
@@ -10,6 +10,7 @@ import { useFormat } from "../../ui/format.ts";
 import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { LinkButton, Notice } from "../../ui/parts.tsx";
+import { exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
 type Row = SiteStorage["rows"][number];
@@ -46,15 +47,25 @@ export default function Files(_: PageProps) {
                   <li key={row.id} className="rounded-md border border-subtle p-3">
                     <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
                       <span className="min-w-0 break-all font-semibold">{row.path}</span>
-                      <span className="font-semibold">
-                        {row.may === "may" ? words.files.harness.may : words.files.harness.never}
-                      </span>
+                      <span className="font-semibold">{words.files.harness.may[row.may]}</span>
                     </div>
                     <p>{words.files.harness.rows[row.id]}</p>
                     <p className="text-secondary">{sizeOf(row)}</p>
                   </li>
                 ))}
               </ul>
+              {view.others.length > 0 && (
+                <div>
+                  <p>{words.files.harness.others}</p>
+                  <ul aria-label={words.files.harness.others} className="list-disc pl-5">
+                    {view.others.map((path) => (
+                      <li key={path} className="break-all">
+                        {exposedName(path)}
+                      </li>
+                    ))}
+                  </ul>
+                </div>
+              )}
               <div className="space-y-1 border-t border-subtle pt-3">
                 <p className="font-semibold">{words.files.harness.backup.title}</p>
                 {view.backup === null ? (

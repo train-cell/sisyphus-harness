@@ -1,7 +1,7 @@
 /** Files (plan §14, H13) through the real server and the home of the test. The page lists
  * the sizes of what the harness keeps under its folder, whether each may go, and the newest copy of the ledger. It changes and deletes nothing;
  * the folders of the project are on their own page, which this one links to, and no text of a secret reaches this page. */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -15,6 +15,9 @@ async function settled(page: Page): Promise<void> {
 
 /** A value that stands for a secret in a file that the page must not read. Built from parts, so no file holds a word that looks like a key. */
 const SECRET = ["planted", "file", "value", "4c1d8e"].join("-");
+
+/** The played machine of the workshop: files that a kernel of a test reads for its sensors. No real home has them. */
+const OF_THE_TEST = ["sensors"];
 
 test.describe("files", () => {
   let stage: Stage;
@@ -44,11 +47,29 @@ test.describe("files", () => {
     await expect(page.getByRole("heading", { level: 1, name: "Files" })).toBeVisible();
     const list = page.getByRole("list", { name: "The harness" });
     const logs = list.getByRole("listitem").filter({ hasText: "logs" });
-    await expect(logs).toContainText("May go");
-    await expect(logs).toContainText("Old logs.");
+    await expect(logs).toContainText("You may delete it while the harness is stopped");
+    const copies = list.getByRole("listitem").filter({ hasText: "state/backups" });
+    await expect(copies).toContainText("You may delete the older copies, never the newest");
     const config = list.getByRole("listitem").filter({ hasText: "config" });
-    await expect(config).toContainText("Never");
+    await expect(config).toContainText("Do not delete");
     await expect(config).toContainText("Your settings");
+  });
+
+  test("names what lies in the folder and has no row", async ({ page, context }) => {
+    writeFileSync(join(stage.shop.at.home, "nobody-knows-this.txt"), "x");
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const others = page.getByRole("list", { name: /^Also in this folder/ });
+    await expect(others.getByRole("listitem")).toHaveText([
+      "nobody-knows-this.txt",
+      ...OF_THE_TEST,
+    ]);
+    rmSync(join(stage.shop.at.home, "nobody-knows-this.txt"));
+    await page.reload();
+    await settled(page);
+    // Every other folder of the home has a row.
+    await expect(others.getByRole("listitem")).toHaveText(OF_THE_TEST);
   });
 
   test("the newest copy of the ledger is shown with its name, its time and its size", async ({

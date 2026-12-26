@@ -41,6 +41,7 @@ export type {
   SiteSoul,
   SiteSoulChange,
   SiteStorage,
+  SiteStoragePlace,
   SiteStorageRow,
   SiteToolServer,
   SiteToolServers,

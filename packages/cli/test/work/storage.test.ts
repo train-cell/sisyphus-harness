@@ -2,7 +2,7 @@
  * The folders that the harness keeps under its home (`GET /storage`): each row is a path under the home with its size, and says whether
  * it may go. The count is bounded in time and in files, runs off the main thread, and never follows a link.
  */
-import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, normalize } from "node:path";
 import { afterAll, describe, expect, it } from "vitest";
@@ -40,11 +40,27 @@ describe("the table of the folders", () => {
     }
   });
 
-  it("says for each row whether it may go, and the ledger itself never may", () => {
-    const ledger = STORAGE_ROWS.find(({ path }) => path === "state/ledger.sqlite");
-    expect(ledger?.may).toBe("never");
-    expect(STORAGE_ROWS.find(({ path }) => path === "config")?.may).toBe("never");
-    expect(STORAGE_ROWS.find(({ path }) => path === "logs")?.may).toBe("may");
+  it.each([
+    // The ledger, and the files beside it without which the last changes are gone.
+    ["state", "never"],
+    ["config", "never"],
+    ["SOUL.md", "never"],
+    // The homes of the tool servers are in it, with what those keep there.
+    ["run", "never"],
+    // The newest copy is the way back from a broken ledger.
+    ["state/backups", "older"],
+    // A run that works writes into these, or reads out of them.
+    ["logs", "stopped"],
+    ["scratch", "stopped"],
+    ["recordings", "stopped"],
+    ["cache", "stopped"],
+    ["plugins/voice/tmp", "stopped"],
+  ])("says of %s that it may go: %s", (path, may) => {
+    expect(STORAGE_ROWS.find((row) => row.path === path)?.may).toBe(may);
+  });
+
+  it("says of nothing that it may go while the harness works", () => {
+    expect(STORAGE_ROWS.map(({ may }) => may)).not.toContain("may");
   });
 });
 
@@ -82,6 +98,59 @@ describe("the count of a home", () => {
     const logs = answer.rows.find(({ path }) => path === "logs");
     expect(logs?.bytes ?? 0).toBeLessThan(50_000);
     expect(logs?.files ?? 0).toBeLessThanOrEqual(2);
+  });
+
+  it("what has a row of its own counts there, and not a second time in the folder around it", async () => {
+    const folder = home();
+    put(join(folder, "state", "ledger.sqlite"), 100);
+    put(join(folder, "state", "ledger.sqlite-wal"), 30);
+    put(join(folder, "state", "backups", "ledger-v3-1000-aaaaaaaa.sqlite"), 7);
+    const { rows } = await storageOf(folder, ROOMY);
+    const of = (path: string) => rows.find((row) => row.path === path);
+    expect([of("state")?.bytes, of("state")?.files]).toEqual([130, 2]);
+    expect([of("state/backups")?.bytes, of("state/backups")?.files]).toEqual([7, 1]);
+  });
+
+  it("names what lies in the home and has no row", async () => {
+    const folder = home();
+    put(join(folder, "config", "models.json"), 1);
+    put(join(folder, "plugins", "voice", "tmp", "a.wav"), 1);
+    put(join(folder, "a-folder-of-tomorrow", "b"), 1);
+    put(join(folder, "plugins", "other", "c"), 1);
+    expect((await storageOf(folder, ROOMY)).others).toEqual([
+      "a-folder-of-tomorrow",
+      "plugins/other",
+    ]);
+  });
+
+  it("a folder that cannot be read is not called complete, and not missing", async () => {
+    const folder = home();
+    put(join(folder, "logs", "a.log"), 10);
+    put(join(folder, "logs", "closed", "b.log"), 10);
+    chmodSync(join(folder, "logs", "closed"), 0);
+    try {
+      const { rows, complete } = await storageOf(folder, ROOMY);
+      expect(rows.find(({ path }) => path === "logs")).toMatchObject({ state: "partly", files: 1 });
+      expect(complete).toBe(false);
+    } finally {
+      chmodSync(join(folder, "logs", "closed"), 0o700);
+    }
+  });
+
+  it("one very large folder does not take the time of the folders after it", async () => {
+    const folder = home();
+    // One after the other, the first folder alone would need far more than the cap.
+    for (let i = 0; i < 400; i++)
+      for (let j = 0; j < 100; j++) put(join(folder, "large", `${i}`, `${j}`), 1);
+    for (const name of ["b", "c", "d"]) put(join(folder, name, "one.txt"), 5);
+    const roots = ["large", "b", "c", "d"].map((name) => join(folder, name));
+    const [large, ...small] = await walkSizes(roots, { maxFiles: 1_000_000, maxMs: 20 });
+    expect(large?.complete).toBe(false);
+    expect(small.map(({ files, complete }) => [files, complete])).toEqual([
+      [1, true],
+      [1, true],
+      [1, true],
+    ]);
   });
 
   it("the count stops at the file cap, and says so", async () => {
@@ -138,5 +207,17 @@ describe("the newest copy of the ledger", () => {
 
   it("is null when there is no copy", () => {
     expect(newestBackup(home())).toBeNull();
+  });
+
+  it("a folder of the copies that cannot be read is an error, and not 'there is no copy'", () => {
+    const folder = home();
+    const backups = join(folder, "state", "backups");
+    put(join(backups, "ledger-v3-1000-aaaaaaaa.sqlite"), 10);
+    chmodSync(backups, 0);
+    try {
+      expect(() => newestBackup(folder)).toThrow(/EACCES/);
+    } finally {
+      chmodSync(backups, 0o700);
+    }
   });
 });
