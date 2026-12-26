@@ -158,6 +158,22 @@ fn nothing_outside_of_the_project_is_in_a_container() {
     );
 }
 
+/// Whoever writes the project can give a file such a name with a link. The link leads there in a container too, so the file itself is closed.
+#[test]
+fn what_a_closed_name_leads_to_is_closed() {
+    let case = case();
+    fs::write(case.project.join("src/plain.txt"), "x").unwrap();
+    symlink("plain.txt", case.project.join("src/.env")).unwrap();
+    let all = [
+        ("", How::Read),
+        (".env", How::EmptyFile),
+        ("κρυφά/.env", How::EmptyFile),
+        ("sealed/inner/.env", How::EmptyFile),
+        ("src/plain.txt", How::EmptyFile),
+    ];
+    assert_eq!(case.found(), expect(&all));
+}
+
 #[test]
 fn a_closed_file_that_no_container_can_close_stops_the_command() {
     let case = case();
