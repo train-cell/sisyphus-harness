@@ -30,6 +30,16 @@ async function said(values: { readonly [name: string]: string | number | string[
   return { question: action.summary, text };
 }
 
+describe("the question", () => {
+  it("names the whole address and every host, and says that what stands in an address is sent there", async () => {
+    const url = "https://site.example/?q=words%20of%20the%20project";
+    const { question } = await said({ do: "open", url, hosts: ["cdn.example"] });
+    expect(question).toContain(`open ${url} in the browser`);
+    expect(question).toContain("site.example:443, cdn.example:443 until the run ends");
+    expect(question).toContain("what it writes into an address is sent there");
+  });
+});
+
 describe("the words of a page", () => {
   it("have no sign that nobody sees: what never belongs to a text is gone, and the rest is written out", async () => {
     // Letters hidden behind one that everybody sees, as variants of it, and ends of lines that only a program knows.

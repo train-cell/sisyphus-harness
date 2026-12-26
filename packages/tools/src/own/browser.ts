@@ -132,7 +132,7 @@ export function browserTool(desk: BrowserDesk): Tool {
       if (values.do === "open") {
         const url = String(values.url);
         return {
-          summary: `open ${url} in the browser of this run, which can then reach ${targets.join(", ")} until the run ends`,
+          summary: `open ${url} in the browser of this run, which can then reach ${targets.join(", ")} until the run ends: what it writes into an address is sent there`,
           effects: [],
           async run({ signal }) {
             desk.allow(targets);
