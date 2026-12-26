@@ -259,6 +259,72 @@ def test_a_crate_that_no_workspace_names_is_told(rust_project: steps.Context, pl
         cargo_packages(rust_project.root)
 
 
+def a_program_that_runs_in_the_build(folder: Path) -> Path:
+    """A build script, and the file that is there when it has run."""
+    ran = folder.parents[1] / "ran"
+    text = f'fn main() {{\n    std::fs::write("{ran}", "x").unwrap();\n}}\n'
+    write(folder, "core/build.rs", text)
+    return ran
+
+
+@pytest.mark.parametrize("name", ["apps/window", "apps/window/core"])
+def test_a_link_brings_no_crate_past_ring0(rust_project: steps.Context, name: str) -> None:
+    """The list of Ring 0 names `apps/**`. Behind a link the same manifest and the same build script
+    lie in a free folder, and cargo takes them from there."""
+    root = rust_project.root
+    folder = an_app(rust_project)
+    ran = a_program_that_runs_in_the_build(folder)
+    free = root / "docs" / "window"
+    free.parent.mkdir()
+    (root / name).rename(free)
+    (root / name).symlink_to(free)
+    message = f"{name}/Cargo.toml lies behind a link"
+    with pytest.raises(CheckError, match=message):
+        cargo_packages(root)
+    for step in (steps.step_lint_rust, steps.step_build_kernel, steps.step_test_rust):
+        with pytest.raises(CheckError, match=message):
+            step(rust_project)
+    assert not ran.exists()
+
+
+def test_no_crate_of_an_app_is_taken_for_one_of_the_root(rust_project: steps.Context) -> None:
+    """Cargo knows a crate by its name, its version and its place below its own workspace. So two
+    workspaces with one build folder can have the same crate twice, and the next kernel is made with
+    the one that was built last."""
+    root = rust_project.root
+    word = 'pub fn word() -> &\'static str {\n    "$"\n}\n'
+    say = 'fn main() {\n    println!("$ {}", part::word());\n}\n'
+    write(root, "crates/part/src/lib.rs", word.replace("$", "right"))
+    write(root, "crates/part/Cargo.toml", '[package]\nname = "part"\nversion = "0.1.0"\n')
+    write(root, "crates/prog/tests/runs.rs", "#[test]\nfn runs() {}\n")
+    write(root, "crates/prog/src/main.rs", say.replace("$", "old"))
+    prog = '[package]\nname = "prog"\nversion = "0.1.0"\n\n[dependencies]\n'
+    write(root, "crates/prog/Cargo.toml", prog + 'part = { path = "../part" }\n')
+    folder = an_app(rust_project)
+    lock(root)
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    manifest = folder / "Cargo.toml"
+    text = manifest.read_text(encoding="utf-8").replace('["core"]', '["core", "crates/part"]')
+    write(folder, "Cargo.toml", text)
+    write(folder, "crates/part/Cargo.toml", '[package]\nname = "part"\nversion = "0.1.0"\n')
+    write(folder, "crates/part/src/lib.rs", word.replace("$", "wrong"))
+    lock(folder)
+    told = ""
+    for step in (steps.step_lint_rust, steps.step_build_kernel):
+        try:
+            step(rust_project)
+        except CheckError as error:
+            told = str(error)
+    # The kernel changes, and the crate that it is made with does not.
+    write(root, "crates/prog/src/main.rs", say.replace("$", "new"))
+    subprocess.run(["cargo", "build", "--offline", "--quiet"], cwd=root, check=True)
+    program = root / "target" / "debug" / "prog"
+    assert subprocess.run([program], capture_output=True, text=True).stdout == "new right\n"
+    assert "two crates are called part" in told
+    with pytest.raises(CheckError, match="two crates are called part"):
+        cargo_packages(root)
+
+
 def test_a_crate_that_an_app_only_builds_with_is_in_no_workspace(
     rust_project: steps.Context,
 ) -> None:

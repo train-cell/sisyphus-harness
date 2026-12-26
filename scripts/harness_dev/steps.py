@@ -19,6 +19,7 @@ from pathlib import Path
 
 from harness_dev import results as collect
 from harness_dev import ring0
+from harness_dev.packages import cargo_packages
 from harness_dev.plan_trace import is_chunk_done
 from harness_dev.repo import CheckError, tracked_and_new_files
 from harness_dev.rust_places import left_out_here, rust_places
@@ -116,6 +117,7 @@ def in_order(context: Context, name: str, *commands: list[str]) -> Outcome:
 
 def cargo(context: Context, name: str, args: list[str], *rest: str) -> Outcome:
     """The same command in every Cargo workspace that can be built on this system."""
+    cargo_packages(context.root)
     places = rust_places(context.root)
     commands = [
         [*args, "--manifest-path", str(place.manifest), *rest]
@@ -269,6 +271,7 @@ BUILT_BY_A_TEST = "contract-check"
 
 def build_rust(context: Context, step: str) -> list[RustProgram]:
     """Build everything once, and keep the list of the test programs."""
+    cargo_packages(context.root)
     log = context.log_dir / f"{step}.log"
     args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
     said: list[str] = []
