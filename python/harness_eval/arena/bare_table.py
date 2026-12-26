@@ -18,8 +18,8 @@ from pathlib import Path
 # (process, parent, group, user, memory in KiB, start in seconds)
 Row = tuple[int, int, int, int, int, int]
 
-# macOS. What `sysctl` is asked: every process, and what one of them was started with.
-_KERN, _PROC, _ALL, _STARTED_WITH = 1, 14, 0, 49
+# macOS. What `sysctl` is asked: every process, only one, and what one of them was started with.
+_KERN, _PROC, _ALL, _ONLY, _STARTED_WITH = 1, 14, 0, 1, 49
 # <sys/sysctl.h>: `struct kinfo_proc`, and where in it the start, the state, the number, the user,
 # the parent and the group stand.
 _ONE = 648
@@ -175,9 +175,10 @@ def _path(answer: bytes, at: int) -> str:
 def _of_macos() -> Iterator[Row]:
     if sys.platform != "darwin":
         return
-    listed = _asked(_PROC, _ALL, 0)
-    if len(listed) % _ONE:
+    # A system with longer rows would give a list of other processes than there are.
+    if len(_asked(_PROC, _ONLY, os.getpid())) != _ONE:
         return
+    listed = _asked(_PROC, _ALL, 0)
     for at in range(0, len(listed), _ONE):
         if listed[at + _STATE] == _ENDED:
             continue

@@ -305,6 +305,24 @@ def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
         process_table()
 
 
+@pytest.mark.skipif(sys.platform != "darwin", reason="Linux shows the processes in a folder")
+def test_rows_that_grew_are_an_error_and_not_a_wrong_list(monkeypatch: pytest.MonkeyPatch) -> None:
+    one, real, me = 648, bare_table._asked, os.getpid()
+
+    def grown(*question: int) -> bytes:
+        said = real(*question)
+        rows = [said[at : at + one] for at in range(0, len(said), one)]
+        # We are the newest one, and 81 rows of eight bytes more are 82 rows of the old size.
+        rows.sort(key=lambda row: int.from_bytes(row[40:44], sys.byteorder) != me)
+        return b"".join(row + bytes(8) for row in rows[:81])
+
+    # stands in: a macOS that tells more about each process than the one we know
+    monkeypatch.setattr(bare_table, "_asked", grown)
+
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
+        process_table()
+
+
 @pytest.mark.parametrize(
     "files",
     [
@@ -326,6 +344,21 @@ def test_a_folder_of_linux_in_another_form_is_an_error_of_the_machine(
 
     with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
         process_table()
+
+
+def test_a_computer_on_which_this_user_has_no_other_program_has_a_list(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path
+) -> None:
+    (tmp_path / "stat").write_text("btime 100\n", encoding="ascii")
+    (tmp_path / str(os.getpid())).mkdir()
+    text = f"{os.getpid()} (a\n) S (b) S 1 7 " + "0 " * 40
+    (tmp_path / str(os.getpid()) / "stat").write_text(text, encoding="ascii")
+    # stands in: /proc of a Linux that shows nobody the programs of others (`hidepid=2`)
+    monkeypatch.setattr(processes, "PROC", tmp_path)
+
+    assert [(item.pid, item.parent, item.group) for item in process_table().values()] == [
+        (os.getpid(), 1, 7)
+    ]
 
 
 @pytest.mark.parametrize("hidden", [True, False])
