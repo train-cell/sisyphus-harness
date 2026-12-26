@@ -60,7 +60,9 @@ const inCall = (text: string): ToolCallContent[] =>
  * is longer than any that stands in the text.
  */
 function fenced(text: string): string {
-  const longest = Math.max(2, ...(text.match(/`+/g) ?? []).map(({ length }) => length));
+  // One after the other: a text can have more of them than a call can take.
+  let longest = 2;
+  for (const [signs] of text.matchAll(/`+/g)) longest = Math.max(longest, signs.length);
   const fence = "`".repeat(longest + 1);
   return `${fence}text\n${text}\n${fence}`;
 }

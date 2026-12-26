@@ -410,6 +410,22 @@ describe("what it shows", () => {
     expect(JSON.stringify(updates)).not.toContain("‮");
   });
 
+  it("a text with more signs of a fence than one call can take, and a run does not end by it", async () => {
+    const long = `${"` ".repeat(200_000)}\n\`\`\`\`\`\n`;
+    const end: string[] = [];
+    await shown({
+      work: async ({ editor }) => {
+        editor.note(long);
+        end.push("written");
+        return "end_turn";
+      },
+    });
+    expect(end).toEqual(["written"]);
+    const body = (wire.updates[0] as { content: { text: string } }).content.text;
+    expect(body.startsWith("``````text\n")).toBe(true);
+    expect(body.trimEnd().endsWith("\n``````")).toBe(true);
+  });
+
   it("every sentence in both languages", () => {
     expect(Object.keys(WORDS.el)).toEqual(Object.keys(WORDS.en));
     for (const word of Object.values(WORDS.el))
