@@ -172,6 +172,21 @@ describe("socket", () => {
     expect(mapRaw(raw, ACCOUNT)).toEqual({ kind: "ignored", reason: "bot" });
   });
 
+  it("in a private chat the sender is the chat: a message that names somebody else as its author is nobody's message", () => {
+    const inChatOf = (remoteJid: string, participant: string): RawMessage => ({
+      key: { remoteJid, id: "P1", fromMe: false, participant },
+      messageTimestamp: AT,
+      message: { conversation: "approve SIS-1 AB12-CD34" },
+    });
+    // The words of the owner in the chat of a stranger, and the words of a stranger in the chat of the owner.
+    for (const raw of [inChatOf(OTHER_JID, OWNER_JID), inChatOf(OWNER_JID, OTHER_JID)])
+      expect(mapRaw(raw, "15555550199")).toEqual({ kind: "ignored", reason: "unreadable" });
+    // The same person, named twice and in two spellings, is that person.
+    expect(
+      mapRaw(inChatOf(OWNER_JID, "15555550100:7@s.whatsapp.net"), "15555550199"),
+    ).toMatchObject({ kind: "message", message: { sender_id: ACCOUNT, chat_id: ACCOUNT } });
+  });
+
   it("a voice note maps to kind voice, with a reference to it and no text", () => {
     const mapped = mapRaw(fromOwner("V1", { audioMessage: { ptt: true } }), ACCOUNT);
     expect(mapped.kind).toBe("message");

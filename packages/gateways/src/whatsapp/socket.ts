@@ -122,6 +122,9 @@ export function mapRaw(
   const chatKind = chat_id === undefined ? undefined : chatKindOf(remoteJid);
   if (chat_id === undefined || sender_id === undefined || chatKind === undefined)
     return { kind: "ignored", reason: "unreadable" };
+  // A private chat has one other person. Words of somebody else in it are nobody's: neither theirs, nor of the person of the chat.
+  if (chatKind === "private" && !fromMe && sender_id !== chat_id)
+    return { kind: "ignored", reason: "unreadable" };
   const kind = kindOf(raw.message);
   if (kind === undefined) return { kind: "ignored", reason: "signal" };
   const context = contextOf(raw.message);
