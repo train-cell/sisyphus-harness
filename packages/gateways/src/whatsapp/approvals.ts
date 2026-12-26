@@ -219,6 +219,13 @@ export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<
 
 const timeOf = (text: string): number => Date.parse(text);
 
+/** So much the clock of the phone's message (the server's, in whole seconds) and the clock of this computer may differ. */
+const CLOCK_ROOM_MS = 2 * 60_000;
+
+/** Whether a message is older than the card that it answers. The code of the card, which nobody knows before it, stands behind this check. */
+export const isBeforeCard = (message: InboundMessage, card: CardEntry): boolean =>
+  timeOf(message.received_at) < card.sent_ms - CLOCK_ROOM_MS;
+
 /**
  * The owner's answer to a card, as far as this layer can judge it: the number and the chat of the card, the time of the answer against the
  * time of the card, and the code. Then the kernel is asked, with the full answer. Whatever it says is what the owner hears.
@@ -249,7 +256,7 @@ export async function answerCard(
   if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   if (message.reply_to !== undefined && (command.kind === "approve" || command.kind === "reject"))
     return say("refused_quote", language);
-  if (timeOf(message.received_at) < entry.sent_ms) return say("refused_before_card", language);
+  if (isBeforeCard(message, entry)) return say("refused_before_card", language);
   if (command.kind === "approve" && command.code !== question.short_code) {
     if (command.code === "") return say("refused_code", language);
     return say("refused_code_tries", language, {

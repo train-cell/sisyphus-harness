@@ -10,7 +10,7 @@
 import { createHash } from "node:crypto";
 import { BRAND } from "@harness/protocol";
 import type { InboundMessage } from "../core/types.ts";
-import { type CardDesk, type CardEntry, makeCard } from "./approvals.ts";
+import { type CardDesk, type CardEntry, isBeforeCard, makeCard } from "./approvals.ts";
 import type { Command } from "./commands.ts";
 import { type Language, say } from "./words.ts";
 
@@ -155,8 +155,6 @@ export async function sendNewChangeCards(desk: CardDesk, port: ReviewPort): Prom
   }
 }
 
-const timeOf = (text: string): number => Date.parse(text);
-
 /**
  * The owner's command about a change card. The card number, the chat and the time are checked here, and then the present state of the change is
  * read from the kernel and compared with the card in full (ID, digest, base). Only then the answer is given. No answer here changes the change.
@@ -194,7 +192,7 @@ export async function answerChange(
   }
   if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
   if (message.reply_to !== undefined) return say("refused_quote", language);
-  if (timeOf(message.received_at) < entry.sent_ms) return say("refused_before_card", language);
+  if (isBeforeCard(message, entry)) return say("refused_before_card", language);
   if (present.status !== "awaiting_approval")
     return say("change_closed", language, { id: command.id });
   if (command.kind === "approve" && command.code !== codeOf(candidate_sha256)) {

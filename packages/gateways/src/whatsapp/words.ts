@@ -35,7 +35,8 @@ export const WORDS = {
     refused_group: "An answer in a group is not taken. Answer in your own chat.",
     refused_quote: "An answer that quotes another message is not taken. Send the command again.",
     refused_forwarded: "A forwarded message is not taken as an answer. Write the command yourself.",
-    refused_before_card: "This answer came before its question. Wait for the card and answer it.",
+    refused_before_card:
+      "This answer is older than its question. If you have read the card, send the answer again. If that does not help either, the clock of the computer is wrong: answer there.",
     refused_code: "This code is not the one of that question. Check the card and try again.",
     refused_code_tries:
       "This code cannot be read as the code of that question: wrong tries on it so far: {tries}. Check the card and try again.",
@@ -246,7 +247,7 @@ export const WORDS = {
     refused_forwarded:
       "Ένα προωθημένο μήνυμα δεν γίνεται δεκτό ως απάντηση. Γράψε την εντολή μόνος σου.",
     refused_before_card:
-      "Αυτή η απάντηση ήρθε πριν από την ερώτησή της. Περίμενε την κάρτα και απάντησε.",
+      "Αυτή η απάντηση είναι παλιότερη από την ερώτησή της. Αν έχεις διαβάσει την κάρτα, στείλε την ξανά. Αν ούτε αυτό βοηθήσει, το ρολόι του υπολογιστή είναι λάθος: απάντησε εκεί.",
     refused_code: "Αυτός ο κωδικός δεν είναι της ερώτησης. Κοίταξε την κάρτα και ξαναδοκίμασε.",
     refused_code_tries:
       "Ο κωδικός δεν διαβάζεται ως κωδικός εκείνης της ερώτησης: λάθος προσπάθειες μέχρι τώρα: {tries}. Κοίταξε την κάρτα και ξαναδοκίμασε.",

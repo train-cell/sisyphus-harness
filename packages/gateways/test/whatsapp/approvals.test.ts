@@ -242,6 +242,18 @@ describe("approvals", () => {
     expect(await waitingIds()).toContain(card.approval_id);
   });
 
+  it("a quick yes is taken also when the clock of this computer is a minute and a half ahead of the phone's", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    // The card was made at 07:00:00 by the clock of this computer. The time of the answer is the one of the server of WhatsApp.
+    channel.push(
+      owner(`approve SIS-1 ${card.short_code}`, { received_at: "2026-12-25T06:58:30Z" }),
+    );
+    await arrivals(3);
+    expect(sentTexts().at(-1)).toContain(say("approval_allowed", "en"));
+    expect(await waitingIds()).not.toContain(card.approval_id);
+  });
+
   it("a quoted message is refused as an answer", async () => {
     const card = await makeCard(home);
     await cardOut(card);
