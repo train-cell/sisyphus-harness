@@ -232,10 +232,8 @@ fn main() -> ExitCode {
     if let [word, folder] = words.as_slice()
         && word == holder::WORD
     {
-        let code = holder::hold(Path::new(folder)).ok().map(u8::try_from);
-        return code
-            .and_then(Result::ok)
-            .map_or(ExitCode::FAILURE, ExitCode::from);
+        let code = u8::try_from(holder::hold(Path::new(folder)));
+        return code.map_or(ExitCode::FAILURE, ExitCode::from);
     }
     // And as the carrier between `ssh` and the port of the kernel.
     if let [word, port] = words.as_slice()

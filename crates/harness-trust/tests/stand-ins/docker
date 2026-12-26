@@ -115,7 +115,8 @@ run)
   has_image "$image" || { echo "Unable to find image '$image' locally" >&2; exit 125; }
   # From here on the daemon works, and not this program: it goes on when this one is killed.
   set -m
-  "$0" one-container "$project$folder" "$name" "$label" "$program" "$@" </dev/null &
+  # It is no child of this program, so it has none of its open files.
+  "$0" one-container "$project$folder" "$name" "$label" "$program" "$@" </dev/null 3<&- 4<&- 5<&- 6<&- 7<&- 8<&- 9<&- &
   set +m
   wait $!
   exit $?

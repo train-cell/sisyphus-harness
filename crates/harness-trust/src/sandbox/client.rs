@@ -4,7 +4,7 @@
 
 use super::container::LABEL;
 use super::run::{Captured, Stop, watch};
-use super::streams::only_streams;
+use super::streams::only_streams_and;
 use super::wall::unavailable;
 use crate::error::{Code, Result, io_error};
 use crate::place::Refusal;
@@ -13,6 +13,7 @@ use nix::sys::signal::{Signal, killpg};
 use nix::unistd::{Pid, getuid};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, Metadata};
+use std::os::fd::RawFd;
 use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -65,23 +66,23 @@ fn is_outside(path: &Path, project: &Path) -> bool {
 }
 
 /// Root or this user. Whoever else has the program or the socket would have this computer with the rights of this user.
-fn is_trusted(owner: u32) -> bool {
-    [0, getuid().as_raw()].contains(&owner)
+fn is_trusted(owner: u32, user: u32) -> bool {
+    [0, user].contains(&owner)
 }
 
 /// Nobody else can take a name out of this folder or put another one in its place. With the sticky bit everybody can add a name, and take
 /// only their own. A group may write to it: Homebrew and `/Applications` have that for the administrators, who can do everything here anyway.
-fn keeps_its_names(folder: &Metadata) -> bool {
+fn keeps_its_names(folder: &Metadata, user: u32) -> bool {
     let mode = folder.mode();
-    is_trusted(folder.uid()) && (mode & 0o002 == 0 || mode & 0o1000 != 0)
+    is_trusted(folder.uid(), user) && (mode & 0o002 == 0 || mode & 0o1000 != 0)
 }
 
 /// The program is asked for again by its name for as long as a container may be there. So nobody else may be able to change it or to put
 /// another one in its place: not in its folder, not in one above it, and not in those of the links that lead to it.
-fn is_safe_program(path: &Path) -> bool {
+fn is_safe_program(path: &Path, user: u32) -> bool {
     let is_kept = |way: &Path| {
         let mut above = way.ancestors().skip(1);
-        above.all(|folder| fs::metadata(folder).is_ok_and(|meta| keeps_its_names(&meta)))
+        above.all(|folder| fs::metadata(folder).is_ok_and(|meta| keeps_its_names(&meta, user)))
     };
     let mut way = path.to_path_buf();
     for _ in 0..MOST_LINKS {
@@ -93,7 +94,7 @@ fn is_safe_program(path: &Path) -> bool {
             let Ok(real) = way.canonicalize() else {
                 return false;
             };
-            let is_own = |meta: Metadata| is_trusted(meta.uid()) && meta.mode() & 0o022 == 0;
+            let is_own = |meta: Metadata| is_trusted(meta.uid(), user) && meta.mode() & 0o022 == 0;
             return is_kept(&real) && fs::metadata(&real).is_ok_and(is_own);
         };
         way = way.parent().unwrap_or(Path::new("/")).join(next);
@@ -104,6 +105,10 @@ fn is_safe_program(path: &Path) -> bool {
 impl Client {
     /// Finds both, or says in plain words which one is missing. Neither may lie in the project, and nobody else may have them.
     pub(super) fn of(place: &PlaceContainer, project: &Path) -> Result<Self> {
+        Self::of_user(place, project, getuid().as_raw())
+    }
+
+    fn of_user(place: &PlaceContainer, project: &Path, user: u32) -> Result<Self> {
         let is_file = |path: &Path| path.is_file();
         let program = match &place.program {
             Some(named) => Some(PathBuf::from(&named.0)).filter(|path| is_file(path)),
@@ -138,11 +143,11 @@ impl Client {
                 return Err(Refusal::new("ERR_PROGRAM", why).into());
             }
         }
-        if !is_safe_program(&program) {
+        if !is_safe_program(&program, user) {
             let why = "others can change the program of Docker, or put another one in its place";
             return Err(Refusal::new("ERR_PROGRAM", why).into());
         }
-        if !fs::metadata(&socket).is_ok_and(|meta| is_trusted(meta.uid())) {
+        if !fs::metadata(&socket).is_ok_and(|meta| is_trusted(meta.uid(), user)) {
             let why = "the socket of Docker belongs to somebody else";
             return Err(Refusal::new("ERR_PROGRAM", why).into());
         }
@@ -211,10 +216,10 @@ impl Client {
         .map(|_| ())
     }
 
-    /// The program with nothing of the person around it. `home` is an empty folder.
-    pub(super) fn command(&self, home: &Path) -> Command {
+    /// The program with nothing of the person around it. `home` is an empty folder, and `keeps` the one open file that it gets besides.
+    pub(super) fn command(&self, home: &Path, keeps: Option<RawFd>) -> Command {
         let mut command = Command::new(&self.program);
-        only_streams(&mut command);
+        only_streams_and(&mut command, keeps);
         let mut host = std::ffi::OsString::from("unix://");
         host.push(&self.socket);
         command
@@ -237,7 +242,7 @@ impl Client {
             )
         };
         let mut child = self
-            .command(home)
+            .command(home, None)
             .args(words)
             .process_group(0)
             .stdout(Stdio::piped())
@@ -314,15 +319,37 @@ mod tests {
         }
 
         fn is_safe(&self, name: &str) -> bool {
-            is_safe_program(&self.at(name))
+            is_safe_program(&self.at(name), getuid().as_raw())
         }
     }
 
     #[test]
     fn only_root_and_this_user_are_trusted() {
         let own = getuid().as_raw();
-        assert!(is_trusted(0) && is_trusted(own));
-        assert!(!is_trusted(own + 1) && !is_trusted(u32::MAX));
+        assert!(is_trusted(0, own) && is_trusted(own, own));
+        assert!(!is_trusted(own + 1, own) && !is_trusted(u32::MAX, own));
+    }
+
+    /// A test cannot make a socket of another user. So here this user is the other one, and Docker is asked for by the next number.
+    #[test]
+    fn a_socket_of_somebody_else_is_refused() {
+        let top = tempfile::tempdir().unwrap();
+        let socket = top.path().join("docker.sock");
+        let _open = std::os::unix::net::UnixListener::bind(&socket).unwrap();
+        let place = serde_json::from_value(serde_json::json!({
+            "kind": "container", "name": "tests", "image": format!("tests@sha256:{}", "a".repeat(64)), "access": "read",
+            "memory_mb": 256, "cpus": 1, "pids": 64, "minutes": 5, "program": "/bin/sh", "socket": socket,
+        }))
+        .unwrap();
+        let project = tempfile::tempdir().unwrap();
+        let of = |user| Client::of_user(&place, project.path(), user);
+        let own = getuid().as_raw();
+        assert!(of(own).is_ok());
+        let error = of(own + 1).err().unwrap();
+        assert!(
+            error.message().contains("belongs to somebody else"),
+            "{error}"
+        );
     }
 
     /// Whoever can write a folder on the way can lead the whole rest of the way to another place.

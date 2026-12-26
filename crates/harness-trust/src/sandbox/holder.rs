@@ -6,6 +6,9 @@
 //!
 //! The record is on the disk before anything starts. A kernel that starts looks through the records that are left (`sweep`): holder and
 //! kernel can be killed together, and the power can go. A container without the label of the home in its record is never touched.
+//!
+//! A `docker run` that has lost its holder goes on, and it can still ask for a container. It holds a file of the record locked for as long as
+//! it lives (`ASKS`), so whoever looks after the container knows of it without a process id.
 
 use super::client::Client;
 use super::container::{self, Container, PREFIX};
@@ -16,9 +19,11 @@ use super::wall::unavailable;
 use crate::error::{Code, Result, TrustError, io_error};
 use harness_protocol::contracts_generated::place_generated::PlaceContainer;
 use nix::fcntl::{Flock, FlockArg};
+use nix::sys::signal::{Signal, raise};
 use serde::{Deserialize, Serialize};
 use std::fs::{self, DirBuilder, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::{BufRead, BufReader, ErrorKind, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -31,11 +36,16 @@ use std::time::{Duration, Instant};
 /// The word that makes a program the holder of the container whose folder comes after it.
 pub const WORD: &str = "container-holder";
 const RECORD: &str = "record.json";
+/// `docker run` has this file locked until it ends, whoever ends it. The holder takes the file away when it has seen the end.
+const ASKS: &str = "asks";
+/// Here the holder writes why it could not start `docker run`. Then nothing has begun.
+const NOT_BEGUN: &str = "not-begun";
 /// The empty folder that `docker` has as its home.
 const HOME: &str = "home";
 /// So long somebody tries to remove a container. After that the next kernel does.
 const PATIENCE: Duration = Duration::from_secs(600);
-/// A `docker run` that was killed may have asked for a container that comes a moment later. So nobody counts as gone before this time.
+/// A `docker run` that was killed may have asked for a container that comes a moment later. So nobody counts as gone before this time, which
+/// begins when `docker run` has ended.
 const LATE: Duration = Duration::from_secs(2);
 const PAUSE: Duration = Duration::from_millis(10);
 /// With this code `docker run` says that Docker itself has failed.
@@ -51,6 +61,14 @@ struct Record {
     /// The ID of the home, which is the label of the container.
     home: String,
     client: Client,
+    /// Where the record was written. In a copy of the folder of the kernel it lies somewhere else.
+    #[serde(default)]
+    folder: Option<PathBuf>,
+}
+
+/// There is no such file. Every other error leaves open what is there.
+fn is_missing(error: &std::io::Error) -> bool {
+    matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory)
 }
 
 /// One command for a container, as somebody has said yes to it.
@@ -123,6 +141,7 @@ impl PreparedContainer {
                 name,
                 home: asked.home.to_owned(),
                 client,
+                folder: None,
             },
             records: asked.records.to_path_buf(),
             holder: holder.to_path_buf(),
@@ -131,10 +150,11 @@ impl PreparedContainer {
     }
 
     /// Writes down the name, also through a loss of power. From here on the start of a kernel removes a container with that name.
-    pub fn write_down(self) -> Result<Written> {
+    pub fn write_down(mut self) -> Result<Written> {
         let folder = self.records.join(&self.record.name);
         let failed = failed("the record of the container cannot be written");
         private_folder(&folder.join(HOME)).map_err(&failed)?;
+        self.record.folder = Some(folder.canonicalize().map_err(&failed)?);
         let text = serde_json::to_vec(&self.record).map_err(|error| failed(error.into()))?;
         let kept = OpenOptions::new()
             .write(true)
@@ -245,8 +265,18 @@ impl Running {
         let gone = self.end();
         // Also after an error: the command may have done something before it.
         let aside = self.plan.kept.put_aside();
-        gone?;
+        let not_begun = gone?;
         aside?;
+        if let Some(reason) = not_begun {
+            return Ok(Outcome {
+                end: why.unwrap_or(End::Exited(OF_DOCKER)),
+                stdout: Vec::new(),
+                stderr: format!("The command has not begun in a container: {reason}").into_bytes(),
+                left_behind: 0,
+                has_begun: false,
+                duration: self.begin.elapsed(),
+            });
+        }
         let code = status.map(|status| status.code().map(End::Exited));
         if code == Some(None) {
             return Err(teardown(
@@ -265,8 +295,9 @@ impl Running {
         })
     }
 
-    /// Lets the holder clean up and waits for it. When it was killed, this does its work.
-    fn end(&mut self) -> Result<()> {
+    /// Lets the holder clean up and waits for it. When it was killed, this does its work. The answer is the reason when the holder has started
+    /// nothing.
+    fn end(&mut self) -> Result<Option<String>> {
         drop(self.life.take());
         let deadline = Instant::now() + self.patience;
         while matches!(self.child.try_wait(), Ok(None)) {
@@ -275,11 +306,24 @@ impl Running {
             }
             thread::sleep(PAUSE);
         }
-        if !self.folder.exists() {
-            return Ok(());
+        if matches!(self.folder.try_exists(), Ok(false)) {
+            return Ok(None);
         }
-        let is_gone = Work::take(&self.folder)?.is_none_or(|work| work.clear(LATE, self.patience));
-        if is_gone { Ok(()) } else { Err(self.unknown()) }
+        // The holder is gone, so nobody else works with the record, and this kernel knows what is in it.
+        let work = Work {
+            record: self.record.clone(),
+            folder: self.folder.clone(),
+            _held: None,
+        };
+        if let Ok(reason) = fs::read_to_string(self.folder.join(NOT_BEGUN)) {
+            work.forget();
+            return Ok(Some(reason));
+        }
+        if work.clear(LATE, self.patience) {
+            Ok(None)
+        } else {
+            Err(self.unknown())
+        }
     }
 
     fn unknown(&self) -> TrustError {
@@ -301,29 +345,35 @@ impl Drop for Running {
 struct Work {
     record: Record,
     folder: PathBuf,
-    _held: Flock<File>,
+    _held: Option<Flock<File>>,
 }
 
 impl Work {
     /// Waits until nobody else holds the record. Nothing when it is gone by then, or was never whole: then nothing was started for it. One that
-    /// is whole and has another form is an error, because a container may belong to it.
+    /// is whole and has another form is an error, and so is one that cannot be read, because a container may belong to it.
     fn take(folder: &Path) -> Result<Option<Self>> {
-        let Ok(file) = File::open(folder.join(RECORD)) else {
-            return Ok(None);
+        let unread = failed("the record of the container cannot be read");
+        let file = match File::open(folder.join(RECORD)) {
+            Ok(file) => file,
+            Err(error) if is_missing(&error) => return Ok(None),
+            Err(error) => return Err(unread(error)),
         };
         let held = Flock::lock(file, FlockArg::LockExclusive).map_err(|(_, error)| {
             failed("the record of the container cannot be held")(error.into())
         })?;
-        let mut text = String::new();
-        let read = (&*held).take(WORDS).read_to_string(&mut text);
-        if read.is_err() || !folder.exists() {
+        let mut text = Vec::new();
+        (&*held)
+            .take(WORDS)
+            .read_to_end(&mut text)
+            .map_err(&unread)?;
+        if !folder.try_exists().map_err(unread)? {
             return Ok(None);
         }
-        match serde_json::from_str(&text) {
+        match serde_json::from_slice(&text) {
             Ok(record) => Ok(Some(Self {
                 record,
                 folder: folder.to_path_buf(),
-                _held: held,
+                _held: Some(held),
             })),
             Err(error) if error.is_data() => Err(unavailable(
                 "the record of the container is from another version of the kernel",
@@ -338,16 +388,45 @@ impl Work {
         let _ = fs::remove_dir_all(&self.folder);
     }
 
-    /// Removes the container until it is not there any more, and then the record. `late` is the time in which it may still come. False when
-    /// Docker did not say so in time.
+    /// The folder of the kernel was copied while a container ran. The container belongs to the first one, whose record is still there. A folder
+    /// that was moved has left no record behind.
+    fn is_a_copy(&self) -> bool {
+        self.record.folder.as_ref().is_some_and(|first| {
+            let is_elsewhere = self.folder.canonicalize().is_ok_and(|own| own != *first);
+            is_elsewhere && first.join(RECORD).exists()
+        })
+    }
+
+    /// The file that says that a `docker run` is there. It gets a copy of it, and the lock goes with the last copy.
+    fn asks(&self) -> std::io::Result<File> {
+        let mut file = OpenOptions::new();
+        let file = file.write(true).create_new(true).mode(0o600);
+        let file = file.open(self.folder.join(ASKS))?;
+        file.lock()?;
+        Ok(file)
+    }
+
+    /// Whether the `docker run` of this record still lives. Who cannot tell says yes.
+    fn is_asked_for(&self) -> bool {
+        match File::open(self.folder.join(ASKS)) {
+            Ok(file) => file.try_lock_shared().is_err(),
+            Err(error) => !is_missing(&error),
+        }
+    }
+
+    /// Removes the container until it is not there any more, and then the record. `late` is the time in which it may still come after
+    /// `docker run` has ended. False when Docker did not say so in time.
     fn clear(&self, late: Duration, patience: Duration) -> bool {
-        let Record { name, home, client } = &self.record;
+        let Record {
+            name, home, client, ..
+        } = &self.record;
         let empty = self.folder.join(HOME);
         let begin = Instant::now();
         let mut gone_since = None;
         let mut pause = Duration::from_millis(50);
         loop {
             match client.find(&empty, home, name) {
+                Ok(None) if self.is_asked_for() => gone_since = None,
                 Ok(None) => {
                     let since = *gone_since.get_or_insert_with(Instant::now);
                     if since.elapsed() >= late {
@@ -373,8 +452,18 @@ impl Work {
     }
 }
 
-/// The work of the holder, in its own process. Its output is the one of `docker run`, and so is its code.
-pub fn hold(folder: &Path) -> Result<i32> {
+/// The work of the holder, in its own process. Its output is the one of `docker run`, and so is its code. Every code can be the one of a
+/// command, so a failure of the holder itself has none: it ends by a signal, and the kernel looks after the rest.
+#[must_use]
+pub fn hold(folder: &Path) -> i32 {
+    held(folder).unwrap_or_else(|_| {
+        // intentionally ignored: nobody can refuse this signal.
+        let _ = raise(Signal::SIGKILL);
+        OF_DOCKER
+    })
+}
+
+fn held(folder: &Path) -> Result<i32> {
     let Some(work) = Work::take(folder)? else {
         return Err(unavailable("the container has no record"));
     };
@@ -398,19 +487,22 @@ pub fn hold(folder: &Path) -> Result<i32> {
         let _ = std::io::copy(&mut from_kernel, &mut std::io::sink());
         seen.store(true, Ordering::SeqCst);
     });
-    let started = work
-        .record
-        .client
-        .command(&work.folder.join(HOME))
-        .args(&words)
-        .stdout(Stdio::inherit())
-        .stderr(Stdio::inherit())
-        .spawn();
+    let home = work.folder.join(HOME);
+    let started = work.asks().and_then(|asks| {
+        let mut command = work.record.client.command(&home, Some(asks.as_raw_fd()));
+        let command = command.args(&words);
+        command
+            .stdout(Stdio::inherit())
+            .stderr(Stdio::inherit())
+            .spawn()
+    });
     let mut child = match started {
         Ok(child) => child,
         Err(error) => {
-            work.forget();
-            return Err(failed("the program of Docker does not start")(error));
+            let error = failed("the program of Docker does not start")(error);
+            // intentionally ignored: without this file the kernel says that nobody knows, and looks for a container.
+            let _ = fs::write(work.folder.join(NOT_BEGUN), error.message());
+            return Err(error);
         }
     };
     let status = loop {
@@ -427,6 +519,9 @@ pub fn hold(folder: &Path) -> Result<i32> {
         // intentionally ignored: what counts is whether the container is there.
         let _ = child.wait();
     }
+    // It has ended, so it asks for nothing any more, also when a program that it has started still has the file.
+    // intentionally ignored: a file that stays is looked at once more.
+    let _ = fs::remove_file(work.folder.join(ASKS));
     let code = status.and_then(|status| status.code());
     // A `docker run` that has ended with the code of the command has made its container before. With its own code it may have lost the
     // daemon in between.
@@ -438,19 +533,20 @@ pub fn hold(folder: &Path) -> Result<i32> {
 /// Removes what a kernel before this one has left. It returns at once and works beside: Docker may not be there, and no start waits for it.
 /// The records are read before this returns, so a container that is started later is not among them.
 ///
-/// The answer has the names whose record this version cannot read. Their containers may still be there, and only a person can remove them.
+/// The answer has the names whose record this kernel cannot read. Their containers may still be there, and only a person can remove them.
 #[must_use]
 pub fn sweep(records: &Path) -> Vec<String> {
     let entries = fs::read_dir(records).into_iter().flatten().flatten();
     let left: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
-    let is_unknown = |folder: &&PathBuf| {
-        let text = fs::read(folder.join(RECORD)).unwrap_or_default();
-        serde_json::from_slice::<Record>(&text).is_err_and(|error| error.is_data())
+    let is_unknown = |folder: &&PathBuf| match fs::read(folder.join(RECORD)) {
+        Ok(text) => serde_json::from_slice::<Record>(&text).is_err_and(|error| error.is_data()),
+        Err(error) => !is_missing(&error),
     };
     let name = |folder: &PathBuf| Some(folder.file_name()?.to_string_lossy().into_owned());
     let unknown = left.iter().filter(is_unknown).filter_map(name).collect();
     for folder in left {
         thread::spawn(move || match Work::take(&folder) {
+            Ok(Some(work)) if work.is_a_copy() => work.forget(),
             // A holder that still works has the record. When this has it, the holder is gone, whether it was done or not.
             Ok(Some(work)) => {
                 work.clear(LATE, PATIENCE);

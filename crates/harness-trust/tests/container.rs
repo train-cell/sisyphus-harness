@@ -9,7 +9,7 @@ mod common;
 use common::daemon::{Daemon, wait_for};
 use common::warden;
 use harness_protocol::contracts_generated::place_generated::Place;
-use harness_trust::sandbox::holder::sweep;
+use harness_trust::sandbox::holder::{Running, sweep};
 use harness_trust::sandbox::{Asked, End, Outcome, PreparedContainer, Sandbox, SandboxSpec, Stop};
 use harness_trust::{Code, Result, place};
 use nix::unistd::getpgid;
@@ -79,6 +79,11 @@ impl Scene {
             .wait(|| stop.is_set())
     }
 
+    fn starts(&self, text: &str) -> Running {
+        let prepared = self.prepare(&["/bin/sh", "-c", text]).unwrap();
+        prepared.write_down().unwrap().start().unwrap()
+    }
+
     /// The names of the records that are left.
     fn left(&self) -> Vec<String> {
         let found = fs::read_dir(&self.records).into_iter().flatten().flatten();
@@ -113,6 +118,10 @@ fn a_command_runs_in_its_container_and_nothing_is_left() {
         calls[2].contains(&format!("harness.home={HOME}")),
         "{calls:?}"
     );
+    // A file that the command makes belongs to this user and their group.
+    let (user, group) = (nix::unistd::getuid(), nix::unistd::getgid());
+    let who = ["--user".to_owned(), format!("{user}:{group}")];
+    assert!(calls[2].windows(2).any(|pair| pair == who), "{calls:?}");
 }
 
 /// The words of a container are drawn from the plan of the command, so what nobody reads is closed here too.
@@ -134,6 +143,20 @@ fn what_no_command_reads_is_closed_in_the_container() {
     for mount in [open.as_str(), closed] {
         assert!(words.iter().any(|word| word == mount), "{words:?}");
     }
+}
+
+/// The disk is full, or the folder cannot be written. Without a record nobody would find the container again.
+#[test]
+fn without_a_record_nothing_starts() {
+    let scene = scene();
+    let prepared = scene.prepare(&["true"]).unwrap();
+    let mode = |mode| fs::set_permissions(&scene.records, fs::Permissions::from_mode(mode));
+    mode(0o500).unwrap();
+    let error = prepared.write_down().unwrap_err();
+    mode(0o700).unwrap();
+    assert!(error.message().contains("cannot be written"), "{error}");
+    assert_eq!(scene.daemon.call("run"), None);
+    scene.nothing_is_left();
 }
 
 #[test]
@@ -372,22 +395,141 @@ fn the_holder_has_a_group_of_its_own() {
     .unwrap();
 }
 
-/// Kernel and holder can be killed together, for example by their name.
-#[test]
-fn the_next_start_removes_what_is_left() {
+/// A container that runs. Its kernel and its holder were killed.
+fn left_behind() -> Scene {
     let scene = scene();
-    let running = scene
-        .prepare(&["/bin/sh", "-c", "echo here > ../runs; sleep 600"])
-        .unwrap()
-        .write_down()
-        .unwrap()
-        .start()
-        .unwrap();
+    let running = scene.starts("echo here > ../runs; sleep 600");
     wait_for(|| scene.project.join("runs").exists().then_some(()));
     scene.daemon.kill_holder(&scene.records);
     // Nothing of the first kernel does anything any more.
     std::mem::forget(running);
     assert_eq!(scene.daemon.containers(), scene.left());
+    scene
+}
+
+/// Kernel and holder can be killed together, for example by their name.
+#[test]
+fn the_next_start_removes_what_is_left() {
+    let scene = left_behind();
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// The holder was killed, and the `docker run` that it has started lives on. As long as that one is there it can still ask for a container and
+/// start it, however long the daemon takes. So nobody counts as gone before it has ended.
+#[test]
+fn a_docker_run_that_has_lost_its_holder_is_waited_for() {
+    for has_kernel in [true, false] {
+        let scene = scene();
+        scene.daemon.say("late");
+        let running = scene.starts("sleep 600");
+        wait_for(|| scene.daemon.has_taken_one().then_some(()));
+        scene.daemon.kill_holder(&scene.records);
+        std::thread::scope(|scope| {
+            if has_kernel {
+                scope.spawn(|| running.wait(|| false).unwrap_err());
+            } else {
+                std::mem::forget(running);
+                assert_eq!(sweep(&scene.records), [""; 0]);
+            }
+            // Longer than a container without a `docker run` may take to come.
+            std::thread::sleep(Duration::from_secs(4));
+            assert_eq!(scene.left().len(), 1, "{has_kernel}");
+            scene.daemon.stop_saying("late");
+        });
+        wait_for(|| scene.left().is_empty().then_some(()));
+        assert!(scene.daemon.call("rm").is_some(), "{has_kernel}");
+        scene.nothing_is_left();
+    }
+}
+
+/// The program was there when the command was prepared, and it is gone when it has to start. That is no code of the command.
+#[test]
+fn a_docker_that_is_gone_at_the_start_is_no_end_of_the_command() {
+    let mut scene = scene();
+    let program = scene.daemon.top().join("docker");
+    symlink(Daemon::program(), &program).unwrap();
+    scene.entry["program"] = json!(program);
+    let written = scene.prepare(&["true"]).unwrap().write_down().unwrap();
+    fs::remove_file(&program).unwrap();
+    let outcome = written.start().unwrap().wait(|| false).unwrap();
+    assert!(!outcome.has_begun, "{outcome:?}");
+    let said = String::from_utf8(outcome.stderr).unwrap();
+    assert!(said.contains("Docker does not start"), "{said}");
+    scene.nothing_is_left();
+}
+
+/// Without a record the holder starts nothing. Its own failure is no code of the command either.
+#[test]
+fn a_holder_that_finds_no_record_is_no_end_of_the_command() {
+    let scene = scene();
+    let written = scene.prepare(&["true"]).unwrap().write_down().unwrap();
+    fs::remove_dir_all(scene.records.join(&scene.left()[0])).unwrap();
+    let error = written.start().unwrap().wait(|| false).unwrap_err();
+    assert_eq!(error.code(), Code::SandboxTeardown);
+    assert_eq!(scene.daemon.call("run"), None);
+}
+
+/// A record that is there and cannot be read is not one that is not there: its container may run.
+#[test]
+fn a_record_that_cannot_be_opened_is_kept() {
+    let scene = left_behind();
+    let file = scene.records.join(&scene.left()[0]).join("record.json");
+    fs::set_permissions(&file, Permissions::from_mode(0o000)).unwrap();
+    assert_eq!(sweep(&scene.records), scene.left());
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(scene.daemon.containers(), scene.left());
+    fs::set_permissions(&file, Permissions::from_mode(0o600)).unwrap();
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// The kernel that has written the record needs no file to know its container.
+#[test]
+fn a_lost_record_keeps_no_container_alive() {
+    let lose: [fn(&PathBuf); 2] = [
+        |file| fs::set_permissions(file, Permissions::from_mode(0o000)).unwrap(),
+        |file| fs::remove_file(file).unwrap(),
+    ];
+    for lose in lose {
+        let scene = scene();
+        let error = while_it_runs(&scene, |_| {
+            lose(&scene.records.join(&scene.left()[0]).join("record.json"));
+            scene.daemon.kill_holder(&scene.records);
+        })
+        .unwrap_err();
+        assert_eq!(error.code(), Code::SandboxTeardown);
+        scene.nothing_is_left();
+    }
+}
+
+/// Somebody copies the folder of the kernel while a container runs. The records of the copy speak of a container that belongs to the first one.
+#[test]
+fn a_copy_of_the_records_removes_nothing() {
+    let scene = left_behind();
+    let name = scene.left().pop().unwrap();
+    let copy = scene.daemon.top().join("copy");
+    fs::create_dir_all(copy.join(&name)).unwrap();
+    let record = |of: &PathBuf| of.join(&name).join("record.json");
+    fs::copy(record(&scene.records), record(&copy)).unwrap();
+    assert_eq!(sweep(&copy), [""; 0]);
+    wait_for(|| (!copy.join(&name).exists()).then_some(()));
+    assert_eq!(scene.daemon.containers(), [name.as_str()]);
+    assert_eq!(scene.daemon.call("rm"), None);
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// A folder that was moved is no copy: the record is not at its old place any more.
+#[test]
+fn records_that_were_moved_find_their_container() {
+    let mut scene = left_behind();
+    let moved = scene.daemon.top().join("moved");
+    fs::rename(&scene.records, &moved).unwrap();
+    scene.records = moved;
     assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     scene.nothing_is_left();

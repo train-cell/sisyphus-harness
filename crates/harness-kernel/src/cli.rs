@@ -56,7 +56,7 @@ pub fn run() -> i32 {
     // The same for the holder of a container. Its code is the one of the command.
     if first.as_ref().is_some_and(|word| word == holder::WORD) {
         return words.next().map_or(EXIT_USAGE, |folder| {
-            holder::hold(std::path::Path::new(&folder)).unwrap_or(EXIT_CANNOT_START)
+            holder::hold(std::path::Path::new(&folder))
         });
     }
     // And for the carrier between `ssh` and the kernel, inside the sandbox.
@@ -221,7 +221,7 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
     // Containers of a kernel that was killed. This looks at the records now and works beside: Docker may not be there.
     for name in holder::sweep(&crate::containers::records(&app.home)) {
         let text = format!(
-            "the container {name} may still be there: another version of the kernel has written its record; remove it with docker rm --force {name}"
+            "the container {name} may still be there: its record cannot be read, or another version of the kernel has written it; remove it with docker rm --force {name}"
         );
         crate::logs::line(&app.home, &text);
     }
