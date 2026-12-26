@@ -71,6 +71,16 @@ KNOWN_LOADERS = {
 
 
 MANIFESTS = ("Cargo.toml", "Cargo.lock")
+# What the build script of a window library reads (`tauri-build`, `tauri_utils::config::parse`). It
+# copies each file that they name to the place in the build folder that they name, for example over
+# the kernel, or over the finished program out of which cargo makes the kernel anew.
+WINDOW_SETTINGS = (
+    "tauri.conf.json",
+    "tauri.macos.conf.json",
+    "tauri.linux.conf.json5",
+    "Tauri.toml",
+    "Tauri.windows.toml",
+)
 
 
 def free(names: set[str]) -> list[str]:
@@ -136,11 +146,15 @@ def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
     ours = [one for one in ours if one["source"] is None]
     needed = {below(place.with_name(name)) for place in places for name in MANIFESTS}
     kernels: list[str] = []
+    settings: list[str] = []
     for one in ours:
         folder = Path(one["manifest_path"]).parent
         # The script and the program do not have to be there today.
         for name in ("Cargo.toml", "build.rs", "src/bin/harness-kernel.rs"):
             needed.add(below(folder / name))
+        if any(need["name"] == "tauri-build" for need in one["dependencies"]):
+            needed |= {below(folder / name) for name in WINDOW_SETTINGS}
+            settings.append(one["name"])
         for made in one["targets"]:
             if "custom-build" in made["kind"]:
                 needed.add(below(Path(made["src_path"])))
@@ -149,6 +163,7 @@ def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
     assert len(ours) > len(crates_of_the_kernel())
     assert free(needed) == []
     assert kernels == ["harness-kernel"]
+    assert settings == ["desktop-shell"]
 
 
 def test_every_file_that_is_compiled_into_the_kernel_or_judges_it_is_ring0() -> None:

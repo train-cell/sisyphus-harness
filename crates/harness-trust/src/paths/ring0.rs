@@ -236,6 +236,12 @@ mod tests {
             "crates/harness-codeidx/build.rs",
             "crates/harness-edit/src/bin/harness-kernel.rs",
             "crates/harness-edit/src/bin/Harness-Kernel/main.rs",
+            // The same of an app, and the settings by which its build script copies files into the folder of the kernel.
+            "apps/desktop/Cargo.toml",
+            "apps/desktop/src-tauri/build.rs",
+            "apps/desktop/src-tauri/tauri.conf.json",
+            "apps/desktop/src-tauri/Tauri.macOS.conf.json5",
+            "apps/desktop/src-tauri/Tauri.toml",
             "pyproject.toml",
             "python/tests/pyproject.toml",
             "python/statistics.pyc",
@@ -281,6 +287,8 @@ mod tests {
         }
         for name in [
             "crates/harness-edit/src/lib.rs",
+            "apps/desktop/src-tauri/src/main.rs",
+            "apps/web/src/main.tsx",
             "packages/runtime/src/a.ts",
             "defaults/skills/a/SKILL.md",
             "evals/dev/arms/scripted.py",

@@ -27,6 +27,10 @@ paths = [
   "apps/**/build.rs",
   "apps/**/src/bin/harness-kernel.rs",
   "apps/**/src/bin/harness-kernel/**",
+  # The settings of the window library. Its build script copies every file that they name into that
+  # folder, to the place that they name: over the kernel, or over what cargo makes the kernel from.
+  "apps/**/tauri*.conf.json*",
+  "apps/**/Tauri*.toml",
   # The standard rules about commands and paths. `crates/harness-trust` compiles them into the kernel.
   "defaults/permissions/**",
   "schemas/**",

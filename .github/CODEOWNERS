@@ -18,6 +18,8 @@
 /apps/**/build.rs                @owner
 /apps/**/src/bin/harness-kernel.rs @owner
 /apps/**/src/bin/harness-kernel/ @owner
+/apps/**/tauri*.conf.json*       @owner
+/apps/**/Tauri*.toml             @owner
 /defaults/permissions/           @owner
 /schemas/                        @owner
 /python/harness_protocol/        @owner
