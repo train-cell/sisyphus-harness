@@ -24,7 +24,7 @@ import {
   readProject,
   setOwnServer,
 } from "@harness/importers";
-import { BRAND, type KernelClient, type Proposal } from "@harness/protocol";
+import { BRAND, type KernelClient, type Proposal, type ProposalPage } from "@harness/protocol";
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
 import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
@@ -46,6 +46,7 @@ import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
 import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
+import { organsViewOf } from "./organs.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
 
@@ -71,6 +72,7 @@ type SetupSite = Pick<
   | "dropToolServer"
   | "contextPolicies"
   | "linesOfChange"
+  | "organsView"
 >;
 
 /** So long the doctor may look. Each of its checks has a shorter limit of its own. */
@@ -94,7 +96,7 @@ async function proposalOf(
   }
   let cursor: string | null = null;
   do {
-    const page = await system.call("promotion.candidates", {
+    const page: ProposalPage = await system.call("promotion.candidates", {
       artifact_id,
       limit: PART_PAGE,
       cursor,
@@ -154,6 +156,7 @@ export function setupSiteOf(given: {
         throw error;
       }
     },
+    organsView: (language) => withKernel((door) => organsViewOf(env, appHome, door, language)),
     linesOfChange: (candidate_id) =>
       withKernel(async (door): Promise<SiteChangeLines | null> => {
         // The program's side reads the candidates and the store, as the terminal does.

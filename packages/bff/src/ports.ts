@@ -398,7 +398,61 @@ export type SiteChangeLines =
   | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
   | { readonly kind: "damaged"; readonly reason: string };
 
+/** The numbers that the engine counts for one plugin in the last 30 days (the Homeostasis metrics). */
+export interface SiteOrganNumbers {
+  readonly uses: number;
+  readonly errors: number;
+  readonly wrong: number;
+  readonly offered: number;
+  readonly days_in_state: number;
+  readonly prompt_tokens_30d: number | null;
+}
+
+/** One plugin as the terminal's `plugins` command shows it: its kind and state in words, its numbers, and why it cannot be put away now. */
+export interface SiteOrgan {
+  readonly organ_id: string;
+  readonly kind: string | null;
+  readonly kind_text: string;
+  readonly state: string;
+  readonly state_text: string;
+  readonly ring: string | null;
+  readonly pinned: boolean;
+  readonly at_work: boolean;
+  readonly numbers: SiteOrganNumbers;
+  readonly reason: string;
+  readonly reason_text: string;
+  /** Why the owner cannot put it away now, with the code and the words of the terminal; null when it can be put away. */
+  readonly why_stays: { readonly code: string; readonly text: string } | null;
+}
+
+/** A change of a plugin that waits for the person, as the terminal lists it under "waits". */
+export interface SiteOrganWait {
+  readonly organ_id: string;
+  readonly kind: string;
+  readonly text: string;
+  readonly reason: string;
+  readonly reason_text: string;
+  readonly numbers: SiteOrganNumbers;
+}
+
+export type SiteOrgansView =
+  | {
+      readonly kind: "answered";
+      readonly switched_on: boolean;
+      readonly evolves: boolean;
+      readonly automatic: boolean;
+      /** The eight kinds of organ, in the order of the contract, with their words. */
+      readonly kinds: readonly { readonly kind: string; readonly text: string }[];
+      readonly metrics: readonly string[];
+      readonly organs: readonly SiteOrgan[];
+      readonly waits: readonly SiteOrganWait[];
+      readonly problems: readonly { readonly code: string; readonly text: string }[];
+    }
+  | { readonly kind: "unavailable"; readonly reason: string };
+
 export interface Site {
+  /** The plugins as the terminal's `plugins` command accounts them, in the language asked. Reading only. */
+  readonly organsView?: (language: "en" | "el") => Promise<SiteOrgansView>;
   /**
    * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
    * many lines are left out. Reading only. `null`: the kernel has no such candidate. `damaged`: a file of the store is not what its

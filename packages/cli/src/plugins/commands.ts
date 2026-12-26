@@ -101,7 +101,8 @@ It comes back byte for byte, works with every switch off, and gets 30 days befor
 
 export const PLUGINS: readonly Command[] = [plugins, pluginsReview, pluginsArchive, pluginsRestore];
 
-const NOTHING: Reviewed = {
+/** What is known in a home that nobody has used: nothing, and no engine is asked. */
+export const NOTHING: Reviewed = {
   switched_on: false,
   evolves: false,
   automatic: false,
@@ -115,7 +116,7 @@ const NOTHING: Reviewed = {
 const lookAt = async (invocation: Invocation, what: "accounts" | "review"): Promise<Reviewed> =>
   invocation.kernel.hasHome ? await engineSays<Reviewed>(invocation, what) : NOTHING;
 
-const refusal = (code: string, id: string, words: Words): string =>
+export const refusal = (code: string, id: string, words: Words): string =>
   words.refused[code]?.(id) ?? words.refused.ERR_NOT_FOUND?.(id) ?? code;
 
 function refusedAs(code: string, id: string, words: Words): Error {
@@ -125,7 +126,7 @@ function refusedAs(code: string, id: string, words: Words): Error {
 }
 
 /** Why the owner cannot put this away now, or null. */
-function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | null {
+export function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | null {
   if (state === "archived") return "ERR_ARCHIVED";
   if (state === "disabled") return "ERR_ORGAN_DISABLED";
   if (isRule({ state, kind, reason })) return "ERR_NO_PLUGIN";
@@ -134,7 +135,11 @@ function whyItStays({ state, pinned, at_work, kind, reason }: Plugin): string | 
 }
 
 /** Learned lines are no plugin. What nobody can read has no kind either. */
-const isRule = ({ kind, state, reason }: Pick<Plugin, "kind" | "state" | "reason">): boolean =>
+export const isRule = ({
+  kind,
+  state,
+  reason,
+}: Pick<Plugin, "kind" | "state" | "reason">): boolean =>
   kind === null && state === "active" && reason !== "damaged";
 
 /** An act of the owner. What the engine refuses is said in the language of the person. */

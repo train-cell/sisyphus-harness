@@ -550,10 +550,11 @@ export const TABLE: readonly Entry[] = [
 
   // Organs, skills, hooks, soul and tokenizer
   row("GET", "/api/v1/organs", "organs", "session", {
-    query: PAGE,
+    query: [...PAGE, "language"],
     scope: "person",
-    answer: "Page of organ IDs, with the IDs that are off in disabled",
-    via: ["store.list_organs"],
+    answer:
+      "Page of organ IDs, with the IDs that are off in disabled; and `plugins`: the plugins as the terminal's `plugins` command accounts them, with the eight kinds of organ, the numbers of each plugin, what waits for the person, and why a plugin cannot be put away now",
+    via: ["store.list_organs", "homeostasis accounts"],
   }),
   row("POST", "/api/v1/organs/:id/enable", "organs", "local", {
     scope: "person",
@@ -573,15 +574,19 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "ArchivedOrgan",
-    via: ["store.archive_organ"],
+    answer:
+      "ArchivedOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
+    needs: ["site"],
+    via: ["store.archive_organ", "homeostasis accounts"],
   }),
   row("POST", "/api/v1/organs/:id/restore", "organs", "local", {
     scope: "person",
     body: ["command_id"],
     command: true,
-    answer: "RestoredOrgan",
-    via: ["store.restore_organ"],
+    answer:
+      "RestoredOrgan. A plugin that is pinned or at work is refused first (ERR_PINNED, ERR_IN_USE), with the words of the terminal",
+    needs: ["site"],
+    via: ["store.restore_organ", "homeostasis accounts"],
   }),
   row("GET", "/api/v1/skills", "organs", "session", {
     scope: "person",
