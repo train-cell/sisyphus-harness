@@ -6,41 +6,30 @@
  */
 import { CronService, parseBlueprint, SystemClock } from "@harness/cron";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { subscribeAlerts } from "../../gateways/src/whatsapp/subscription.ts";
 import { submit } from "../../runtime/test/support/kernel-run.ts";
 import { readState } from "../src/daemon/state.ts";
 import { ALERTS } from "../src/work/job-wish.ts";
 import { projectId } from "../src/work/project.ts";
-import { type DaemonProcess, startDaemon } from "./support/daemon-process.ts";
-import { ASSISTANT, OWNER, OwnerPhone } from "./support/owner-phone.ts";
+import { DaemonPhone } from "./support/daemon-phone.ts";
+import type { DaemonProcess } from "./support/daemon-process.ts";
 
 const HOUR = 3_600_000;
 const LATE_MS = 2_000;
 const WITHIN = { timeout: 60_000 };
-let phone: OwnerPhone;
+let phone: DaemonPhone;
 let daemon: DaemonProcess | undefined;
 
 beforeEach(async () => {
-  phone = await OwnerPhone.open();
-  subscribeAlerts(phone.shop.at.home, OWNER, new Date(Date.now() + 30 * 24 * HOUR).toISOString());
-  daemon = await startDaemon(
-    {
-      ...phone.shop.env,
-      ...{ APP_GATEWAY_MODE: "mock", APP_WHATSAPP_MOCK_URL: phone.channel.url },
-      ...{ APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT, LANG: "el_GR.UTF-8" },
-    },
-    ["--late-ms", String(LATE_MS), "--channel-first-ms", "200"],
-  );
+  phone = await DaemonPhone.open();
+  daemon = await phone.start("--late-ms", String(LATE_MS));
   await expect.poll(() => state()?.channels?.whatsapp?.running, WITHIN).toBe(true);
 }, 120_000);
-afterEach(() => daemon?.kill());
+afterEach(async () => {
+  if (daemon !== undefined) await phone.ends(daemon);
+});
 
 const state = () => readState(phone.shop.at.home);
-const summaries = () =>
-  phone.channel
-    .arrived()
-    .filter(({ text }) => text.includes("Παραλείφθηκαν"))
-    .map(({ text }) => text);
+const summaries = () => phone.came("Παραλείφθηκαν");
 
 /** The program does not look for so long, whatever it is doing. `meanwhile` is what the world does in that time. */
 async function sleeps(meanwhile: () => Promise<number>): Promise<void> {

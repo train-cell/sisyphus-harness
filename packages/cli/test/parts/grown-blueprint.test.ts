@@ -56,7 +56,7 @@ describe("a cron blueprint that the store has live is an offer of a job", () => 
     expect(page.items).toEqual([]);
   });
 
-  it("`cron` says what it would do and with which rights, and that schedule, zone and next moment are the owner's to choose", async () => {
+  it("the list of cron says what it would do and with which rights, and that schedule, zone and next moment are the owner's to choose", async () => {
     const said = await shop.cli(["cron"]);
     expect(said.exit, said.err).toBe(0);
     const [, offers] = said.out.split("Offers: ");
@@ -65,8 +65,8 @@ describe("a cron blueprint that the store has live is an offer of a job", () => 
     expect(offers).toContain(does.kind === "remind" ? does.text : does.goal);
     expect(offers).toContain(`Δικαιώματα: ${rightsText(rightsOf(does), "el")}`);
     expect(offers).toContain("Δεν έχει δικό της πρόγραμμα, ζώνη ώρας ή επόμενη φορά");
-    const asJson = (await shop.cli(["cron", "--json"])).json() as { jobs: { notes: string[] }[] };
-    expect(asJson.jobs[0]?.notes.join("\n")).toContain("Δικαιώματα: κανένα");
+    const asJson = (await shop.cli(["cron", "--json"])).json() as { notes: string[] }[];
+    expect(asJson[0]?.notes.join("\n")).toContain("Δικαιώματα: κανένα");
   });
 
   it("is no longer listed once it is put away", async () => {

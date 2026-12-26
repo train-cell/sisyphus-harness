@@ -1,8 +1,8 @@
 /**
  * The log of the lasting program does not grow without a limit (plan part H, point 2c): a start that finds the log above 1 MiB moves it to
- * `log.txt.1` and begins a log under the limit. Real kernel, real program.
+ * `log.txt.1` and begins a log under the limit, and a program that runs for weeks does the same with its own. Real kernel, real program.
  */
-import { mkdirSync, statSync, writeFileSync } from "node:fs";
+import { appendFileSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
@@ -40,4 +40,19 @@ describe("the log of the lasting program", () => {
     expect(statSync(join(folder, "log.txt")).size).toBeLessThan(MIB);
     expect(statSync(join(folder, "log.txt.1")).size).toBe(2 * MIB);
   });
+
+  it("is moved there by the program itself when it has grown above it meanwhile, and the next line is its first", async () => {
+    const log = join(at.home, "daemon", "log.txt");
+    const long = `${"y".repeat(2 * MIB)} the last line\n`;
+    appendFileSync(log, long);
+    // The start above has left an old one there, of exactly two MiB.
+    await expect
+      .poll(() => statSync(`${log}.1`).size, { timeout: 30_000 })
+      .toBeGreaterThan(2 * MIB);
+    expect(readFileSync(`${log}.1`, "utf8").endsWith(long)).toBe(true);
+    await expect.poll(() => statSync(log).size).toBeLessThan(MIB);
+    // The program holds the file open. What it writes next stands at the beginning, and no empty room before it.
+    expect((await run(["daemon", "stop"])).exit).toBe(EXIT.success);
+    expect(readFileSync(log, "utf8")).not.toContain("\0");
+  }, 60_000);
 });

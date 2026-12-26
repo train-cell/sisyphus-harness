@@ -46,7 +46,7 @@ describe("the list of the terminal", () => {
     });
     const text = listText([offer, job("job-1", "Ω δουλειά")], en);
     const lines = text.split("\n");
-    const heading = lines.findIndex((line) => line === en.offers);
+    const heading = lines.indexOf(en.offers);
     expect(heading).toBeGreaterThan(0);
     expect(lines.findIndex((line) => line.startsWith("job-1"))).toBeLessThan(heading);
     expect(lines.findIndex((line) => line.startsWith("offer:alpha"))).toBeGreaterThan(heading);

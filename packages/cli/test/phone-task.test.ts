@@ -156,7 +156,7 @@ describe("a task from the phone", () => {
     expect((await shop.cli(["review", run_id])).exit).toBe(0);
   });
 
-  it("each turn of its trace says that the owner has asked for it and through which channel, and so does `inspect`", async () => {
+  it("each turn of its trace says that the owner has asked for it and through which channel, and so does inspect", async () => {
     await shop.scene([writes("b.txt", "δύο\n"), says(text("Έγραψα το b.txt."))]);
     await start(["harness"]);
     channel.push(from("Γράψε το b.txt"));

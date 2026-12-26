@@ -6,6 +6,7 @@
 import type { SiteDaemon } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
 import { submit } from "../../../packages/runtime/test/support/kernel-run.ts";
+import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
 import { Stage, type Web } from "./support/stage.ts";
 
@@ -105,7 +106,7 @@ test.describe("away mode", () => {
     await picture(page, "away-on-greek-narrow", true);
   });
 
-  test("says of the lasting program what `daemon status` says: whether it runs, which job was last and which is next, the night, and what waits", async ({
+  test("says of the lasting program what daemon status says: whether it runs, which job was last and which is next, the night, and what waits", async ({
     page,
     context,
   }) => {
@@ -114,7 +115,7 @@ test.describe("away mode", () => {
     const add = ["cron", "add", "κάθε μέρα στις 8", "--does", "Πάρε τα χάπια", "--name", "Χάπια"];
     const saved = await shop.cli([...add, "--tz", "Europe/Athens", "--yes", "--json"]);
     const { job_id } = saved.json() as { job_id: string };
-    await shop.scene([]);
+    await shop.scene([says(text("Εντάξει."))]);
     const project = { project_id: "demo", root: shop.root, display_name: "Έργο" };
     const wish = { project, mode: "ask", tool_classes: ["shell"] } as const;
     const { grant } = await submit(system, "run-asks", { ...wish, tool_classes: ["shell"] });
@@ -130,7 +131,7 @@ test.describe("away mode", () => {
     await open(page);
     const program = page.getByRole("region", { name: "What works without you" });
     await expect(program.getByText("Does not run: no job begins by itself")).toBeVisible();
-    await expect(program.getByText(/ daemon start$/)).toBeVisible();
+    await expect(program.getByRole("code").filter({ hasText: / daemon start$/ })).toBeVisible();
     await expect(program.getByText("None has run yet")).toBeVisible();
     await expect(program.getByText("1 question of a run")).toBeVisible();
     await isAccessible(page);

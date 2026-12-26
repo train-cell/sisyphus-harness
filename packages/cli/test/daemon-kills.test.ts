@@ -7,48 +7,31 @@
 import { CronService, parseBlueprint, SystemClock } from "@harness/cron";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import { afterEach, beforeEach, expect, it } from "vitest";
-import { subscribeAlerts } from "../../gateways/src/whatsapp/subscription.ts";
 import { killKernel, startKernel } from "../../protocol/test/client/support/real-kernel.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { nightPass } from "../src/daemon/night.ts";
 import { readState } from "../src/daemon/state.ts";
 import { OBSERVE, storedFlags } from "../src/work/flags.ts";
 import { ALERTS } from "../src/work/job-wish.ts";
-import {
-  type DaemonProcess,
-  isGone,
-  programsOf,
-  startDaemon,
-  workersOf,
-} from "./support/daemon-process.ts";
-import { ASSISTANT, OWNER, OwnerPhone } from "./support/owner-phone.ts";
+import { DaemonPhone } from "./support/daemon-phone.ts";
+import { type DaemonProcess, isGone, programsOf, workersOf } from "./support/daemon-process.ts";
 
 const HOUR = 3_600_000;
 const WITHIN = { timeout: 60_000 };
-let phone: OwnerPhone;
+let phone: DaemonPhone;
 let daemon: DaemonProcess;
 let letGo: () => void;
 
 beforeEach(async () => {
   letGo = () => undefined;
-  phone = await OwnerPhone.open();
-  const until = new Date(Date.now() + 30 * 24 * HOUR).toISOString();
-  subscribeAlerts(phone.shop.at.home, OWNER, until);
+  phone = await DaemonPhone.open();
 }, 120_000);
 afterEach(async () => {
   letGo();
-  await daemon.kill();
+  await phone.ends(daemon);
 });
 
-const start = () =>
-  startDaemon(
-    {
-      ...phone.shop.env,
-      ...{ APP_GATEWAY_MODE: "mock", APP_WHATSAPP_MOCK_URL: phone.channel.url },
-      ...{ APP_WHATSAPP_OWNER: OWNER, APP_WHATSAPP_ACCOUNT: ASSISTANT, LANG: "el_GR.UTF-8" },
-    },
-    ["--channel-first-ms", "200"],
-  );
+const start = () => phone.start();
 const state = () => readState(phone.shop.at.home);
 /** The program of the channel, when it is on: not the one of the state before. */
 async function channelOf(before = 0): Promise<number> {
@@ -59,11 +42,7 @@ async function channelOf(before = 0): Promise<number> {
   await expect.poll(now, WITHIN).not.toBeNull();
   return now() ?? 0;
 }
-const came = (words: string) =>
-  phone.channel
-    .arrived()
-    .map(({ text: said }) => said)
-    .filter((said) => said.includes(words));
+const came = (words: string) => phone.came(words);
 const rowsOf = async (job_id: string): Promise<ContractTypes["CronExecution"][]> =>
   phone.shop.at.system.call("cron.history", { job_id, limit: 10 });
 

@@ -198,7 +198,8 @@ describe("away mode gives no right to anything", () => {
     const root = realpathSync(mkdtempSync(join(tmpdir(), "away-project-")));
     onTestFinished(() => rmSync(root, { recursive: true, force: true }));
     const project = { project_id: "demo", root, display_name: "Δοκιμή" };
-    const { lease_epoch } = (await submit(at.system, "run-away", { project })).grant.run;
+    const { grant } = await submit(at.system, "run-away", { project, caps: { max_tokens: 1_000 } });
+    const { lease_epoch } = grant.run;
     const now = new Date();
     const hour = (shift: number) =>
       `${String((now.getUTCHours() + shift + 24) % 24).padStart(2, "0")}:00`;
