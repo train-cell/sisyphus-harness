@@ -111,6 +111,7 @@ def test_the_reason_of_a_red_step_is_named(
 
     trial = Trial.new(tmp_path)
     trial.tree.mkdir()
+    # stands in: the check of a release that is too slow or says too much. The real one takes hours.
     monkeypatch.setattr(checks, "STEPS", (("check", ("/bin/bash", "-c", script), limit_s),))
     monkeypatch.setattr(checks, "_MOST_OUTPUT", 4096)
     with pytest.raises(Refused) as said:

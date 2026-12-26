@@ -9,6 +9,7 @@ from pathlib import Path
 
 import pytest
 from harness_evolve.overlay.names import BASE, BRANCH, LEFT
+from harness_evolve.overlay.overlay import Overlay
 from harness_evolve.overlay.update import Wish, back, update
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.overlay.place import TEXT, Place, a_place, text
@@ -102,13 +103,13 @@ def test_after_the_switch_nothing_makes_a_failure_of_it(place: Place) -> None:
     reason to say that it has not worked."""
     release = place.releases("v2", {TEXT: text(_1="νέα πρώτη")})
     told = place.shows()
-    overlay, state = place.overlay(), place.home / "state"
+    state = place.home / "state"
 
     def tells(step: str) -> None:
         if step == "branch":
             state.chmod(0o500)
 
-    overlay.tells = tells
+    overlay = Overlay(place.repo.root, place.home, place.bench.desk.system, tells)
     try:
         wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
         done = update(overlay, wish)
@@ -131,8 +132,7 @@ def test_no_files_change_after_the_checks_when_the_window_is_closed(place: Place
         if heard[-2:-1] == ["demo"]:
             raise BrokenPipeError
 
-    overlay = place.overlay()
-    overlay.tells = tells
+    overlay = Overlay(place.repo.root, place.home, place.bench.desk.system, tells)
     wish = Wish(str(place.public.root), place.bench.folder, onto=told["onto"], to=told["to"])
     with pytest.raises(BrokenPipeError):
         update(overlay, wish)
