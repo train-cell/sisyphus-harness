@@ -4,6 +4,7 @@
  */
 import { execFile } from "node:child_process";
 import { statfs } from "node:fs/promises";
+import { homedir } from "node:os";
 import { promisify } from "node:util";
 import { BRAND, PROTOCOL_VERSION } from "@harness/protocol";
 import { levelText } from "../bench/model/words.ts";
@@ -13,6 +14,7 @@ import { lookAt } from "../look-at.ts";
 import { askPorts } from "../models/ask-port.ts";
 import { levelsOf } from "../models/levels.ts";
 import { type ModelsFile, readModels } from "../models/settings.ts";
+import { folderShown } from "../output.ts";
 import { hiddenPrograms, readSandbox } from "../work/sandbox-file.ts";
 import { measuredText, NOT_MEASURED } from "./measured.ts";
 
@@ -126,14 +128,19 @@ const CHECKS: readonly Check[] = [
   {
     id: "home",
     name: "App folder",
-    look: async ({ kernel }) => {
+    look: async ({ kernel, env }) => {
+      // The folder is shown as `~/…` below the home folder, never with its absolute path: the answer is pasted into reports.
       const { appHome } = kernel;
+      const shown = folderShown(appHome, env.HOME ?? homedir(), "whole");
       const found = await lookAt(appHome);
-      if (found === null) return ok(`${appHome} begins with the first run`);
-      if (!found.isDirectory()) return missing(`${appHome} is no folder`, "move that file away");
+      if (found === null) return ok(`${shown} begins with the first run`);
+      if (!found.isDirectory()) return missing(`${shown} is no folder`, "move that file away");
       if ((found.mode & 0o077) !== 0)
-        return missing(`others may look into ${appHome}`, `chmod 700 "${appHome}"`);
-      return ok(`${appHome}, only for you`);
+        return missing(
+          `others may look into ${shown}`,
+          `chmod 700 on ${shown}, so that only you can look into it`,
+        );
+      return ok(`${shown}, only for you`);
     },
   },
   {
