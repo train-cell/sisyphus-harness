@@ -10,6 +10,7 @@ import { wordsIn } from "../../src/history/words.ts";
 
 // Each `wordsOf(en, el)` call of the pages is kept here, with the two languages it was given.
 const made = vi.hoisted(() => [] as { en: unknown; el: unknown }[]);
+// stands in: the words of the pages, recorded as each page makes them, so that each pair can be compared with its other language.
 vi.mock("../../../../apps/web/src/words/index.ts", () => ({
   wordsOf: (en: unknown, el: unknown) => {
     made.push({ en, el });

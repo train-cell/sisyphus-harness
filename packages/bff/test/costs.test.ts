@@ -45,6 +45,7 @@ const month: SiteCosts = {
 describe("the costs of the month", () => {
   it("answers the terminal's account of the month, and the page reads it only", async () => {
     const server = await lab.serve({
+      // stands in: the site's costs answer, which the engine gives from the ledger; the test sets the month it checks here.
       ports: { ...lab.ports, site: { costsView: async () => month } as unknown as Site },
     });
     const browser = await Browser.signIn(server, ALL);
@@ -58,6 +59,7 @@ describe("the costs of the month", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's costs answer, which the engine gives from the ledger; the test sets the month it checks here.
         site: {
           organsView: async () => ({ kind: "unavailable", reason: "no engine" }),
         } as unknown as Site,

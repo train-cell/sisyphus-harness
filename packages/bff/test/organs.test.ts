@@ -64,6 +64,7 @@ describe("the plugins of the page", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: { organsView: async () => answered([pinned, free]) } as unknown as Site,
       },
     });
@@ -90,6 +91,7 @@ describe("the plugins of the page", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: {
           organsView: async () => ({ kind: "unavailable", reason: "the engine is not set up" }),
         } as unknown as Site,
@@ -106,6 +108,7 @@ describe("an archive of a plugin", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: { organsView: async () => answered([pinned, working]) } as unknown as Site,
       },
     });
@@ -122,6 +125,7 @@ describe("an archive of a plugin", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: { organsView: async () => answered([free]) } as unknown as Site,
       },
     });
@@ -134,6 +138,7 @@ describe("an archive of a plugin", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: {
           organsView: async () => ({ kind: "unavailable", reason: "the engine is not set up" }),
         } as unknown as Site,
@@ -150,6 +155,7 @@ describe("a restore of a plugin", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: { organsView: async () => answered([pinned, working]) } as unknown as Site,
       },
     });
@@ -172,6 +178,7 @@ describe("a restore of a plugin", () => {
     const server = await lab.serve({
       ports: {
         ...lab.ports,
+        // stands in: the site's organs answer, which the engine gives from the plugins file; the test sets each case's answer here.
         site: { organsView: async () => answered([archived]) } as unknown as Site,
       },
     });
