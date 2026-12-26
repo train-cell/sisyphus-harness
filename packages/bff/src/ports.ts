@@ -370,10 +370,6 @@ export interface SiteMemoryNote {
   readonly body: string;
 }
 
-/**
- * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
- * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
- */
 /** A line of a file as a change makes it: `+` comes, `-` goes away, a space stays, and `~` marks lines left out between two parts. */
 export interface SiteChangeLine {
   readonly sign: " " | "+" | "-" | "~";
@@ -398,6 +394,10 @@ export type SiteChangeLines =
   | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
   | { readonly kind: "damaged"; readonly reason: string };
 
+/**
+ * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
+ * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
+ */
 export interface Site {
   /**
    * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
