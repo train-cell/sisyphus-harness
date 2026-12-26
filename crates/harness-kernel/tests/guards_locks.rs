@@ -84,12 +84,22 @@ fn who_holds_a_lock_is_told_without_touching_it_and_nobody_after_its_connection(
         |client: &mut Client| ok(client, "guards.lock_holder", name.clone())["holder"].clone();
     assert_eq!(holder(&mut owner), Value::Null);
     let ask = json!({"locks": [name], "owner": "daemon-1"});
+    let now = || {
+        let now = time::OffsetDateTime::now_utc();
+        harness_ledger::clock::utc_text(now.unix_timestamp() * 1000 + i64::from(now.millisecond()))
+    };
     // Nobody has it, although somebody has just looked.
+    let before = now();
     ok(&mut one, "guards.acquire_lock", ask.clone());
+    let after = now();
     let found = holder(&mut owner);
     assert_eq!(found["owner"], json!("daemon-1"));
     let since = found["since_utc"].as_str().unwrap().to_owned();
     assert!(since.ends_with('Z') && since.len() == 24, "{since}");
+    assert!(
+        before <= since && since <= after,
+        "{before} {since} {after}"
+    );
     // Asking for it again is not a new beginning.
     ok(&mut one, "guards.acquire_lock", ask);
     assert_eq!(holder(&mut owner), found);
