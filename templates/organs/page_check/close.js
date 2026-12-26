@@ -2,6 +2,20 @@
 // cannot change what this check works with, and then its own world, so a page that gets hold of a thing of it cannot change the answer.
 (() => {
   const world = globalThis;
+  const kinds = [
+    () => 1,
+    async () => 1,
+    function* () {
+      yield 1;
+    },
+    async function* () {
+      yield 1;
+    },
+  ];
+  // The word above every function makes a program from a text. The page hears that it may not, and in our own world there is nothing there.
+  const value = world.parts?.makesProgram;
+  for (const kind of kinds)
+    Object.defineProperty(Object.getPrototypeOf(kind), "constructor", { value });
   const next = (list) => Object.getPrototypeOf(list[Symbol.iterator]());
   const steps = [[], new Map(), new Set(), "", "".matchAll(/./g)].map(next);
   const errors = [Error, TypeError, RangeError, SyntaxError, ReferenceError, EvalError, URIError];

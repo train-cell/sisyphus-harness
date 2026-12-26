@@ -26,8 +26,6 @@ const PARTS = NAMES.map((name) => {
 
 // The second wall. A thing of this program is not given to the page, and the only one that it could make is refused before it starts. Should a
 // page come to one after all, no word above it makes a program from a text, so none leads to `process`, and nothing under the answer changes.
-for (const one of [() => {}, async () => {}, function* () {}, async function* () {}])
-  Object.defineProperty(Object.getPrototypeOf(one), "constructor", { value: undefined });
 PARTS[NAMES.indexOf("close")].runInThisContext();
 
 export const refuse = (code, text) => Object.assign(new Error(text), { code });

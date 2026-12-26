@@ -81,13 +81,11 @@
     function sent() {
       throw parts.keep(outside(name));
     };
-  /** Four kinds of functions, and the word above each of them makes a program from a text. */
+  /** In the place of what makes a program from a text. `close.js` puts it above every function as well. */
   function makesProgram() {
     throw parts.keep(unsafe("Function turns a text into a program"));
   }
   makesProgram.prototype = Object.getPrototypeOf(quiet);
-  for (const one of [() => {}, async () => {}, function* () {}, async function* () {}])
-    Object.defineProperty(Object.getPrototypeOf(one), "constructor", { value: makesProgram });
   const RealDate = Date;
   const START = RealDate.UTC(2026, 0, 5, 9, 30);
   /** The same page gets the same answer at every hour, so its clock and its chance are always the same. */
@@ -241,5 +239,5 @@
     tell(window, new Event("load"));
   }
 
-  Object.assign(parts, { document, window, ready });
+  Object.assign(parts, { document, window, ready, makesProgram });
 })(globalThis.parts);
