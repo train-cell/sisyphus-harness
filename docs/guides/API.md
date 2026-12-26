@@ -133,7 +133,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/tokenizer/status` | a signed-in session | no | none | none | no | no | { items: TokenizerReport[] } | `tokenizer.list_profiles` | built |
-| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `command_id`, `model_id` | yes | no | none | none | unavailable: the kernel has no method for calibrating a tokenizer (tokenizer.calibrate_drift comes with M5.6) |
+| `POST /api/v1/tokenizer/calibrate` | a session started at this computer | no | none | `provider_id`, `model_id` | no | no | TokenizerDrift: what was learned, whether it is in use, and how often it would have helped | `tokenizer.calibrate_drift` | built |
 
 ## Providers, secrets, MCP and webhooks
 

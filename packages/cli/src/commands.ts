@@ -25,7 +25,7 @@ import { explain, inspect } from "./commands/inspect.ts";
 import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
 import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
-import { models, modelsFind, modelsUse } from "./commands/models.ts";
+import { models, modelsFind, modelsTokens, modelsUse } from "./commands/models.ts";
 import { modelsAdd } from "./commands/models-add.ts";
 import { modelsCheck } from "./commands/models-check.ts";
 import { evalPilot } from "./commands/pilot.ts";
@@ -96,6 +96,7 @@ export const COMMANDS: readonly Command[] = [
   modelsFind,
   modelsAdd,
   modelsCheck,
+  modelsTokens,
   modelsUse,
   keySet,
   keyStatus,
