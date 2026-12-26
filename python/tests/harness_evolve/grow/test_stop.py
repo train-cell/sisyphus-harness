@@ -1,8 +1,7 @@
-"""A stop while a plugin is written (plan §10.1, H10): a real process, a real SIGKILL or SIGTERM,
-a real kernel and a real model program. After a hard kill (SIGKILL) the trial is left in the
-middle and the same growth goes on where it was; the model is asked once. After a graceful stop
-(SIGTERM) the trial ends and counts toward the part's 24-hour cooldown (ERR_COOLDOWN). Nothing is
-left running either way."""
+"""A stop at any place of a growth (plan §10.1, H10): real processes, a real SIGKILL or SIGTERM, a
+real kernel and a real program in the place of the model (stands in: the model, which is outside of
+us). The same command goes on where it was. No answer that was there is asked for twice, and a stop
+is no failed attempt, so nobody waits for a day."""
 
 from __future__ import annotations
 
@@ -16,32 +15,42 @@ import time
 from pathlib import Path
 
 import pytest
-from harness_evolve.grow.grow import Grown, NoGrowth, grow_for
+from harness_evolve.grow.grow import ANSWER_TOKENS, Grown, NoGrowth, Outcome
 from harness_evolve.grow.plugin import ToolWriter
-from harness_evolve.observe.cases import GAP
-from tests.harness_evolve.grow.grow_support import ABLE, SMALL, Moved, two_gaps
-from tests.harness_evolve.propose.propose_support import Desk, measured
+from tests.harness_evolve.grow.grow_support import (
+    CAPABILITY,
+    SMALL,
+    able,
+    folder_at,
+    gap_named,
+    grow,
+    staged,
+)
+from tests.harness_evolve.observe.evolve_support import Json
+from tests.harness_evolve.propose.propose_support import Desk, desk, held_tokens, used_tokens
 from tests.harness_memory.memory_support import PATIENCE_S
-from tests.harness_protocol.client_support import kernel_binary
 
+__all__ = ["desk"]
 PYTHON_FOLDER = Path(__file__).parents[3]
 
-# It counts how often it was asked, and answers a plugin text each time, as a model does.
+# It counts how often it was asked, and answers a pack each time, as a model does.
 ANSWERS = """
     import json, pathlib, sys
     from tests.harness_evolve.grow.grow_support import played_answer
     folder = pathlib.Path(sys.argv[1])
     asked = len(list(folder.glob("asked-*"))) + 1
     (folder / f"asked-{asked}").write_text(sys.stdin.read())
-    print(json.dumps(played_answer(tokens=900 + asked)))
+    print(json.dumps(played_answer(tokens=900)))
 """
-# A model that never answers: it writes its pid, and waits to be stopped.
+# A model that does not answer: it writes its process id, and waits to be stopped.
 WAITS = """
     import os, pathlib, sys, time
-    pathlib.Path(sys.argv[1]).write_text(str(os.getpid()))
+    place = pathlib.Path(sys.argv[1])
+    (place / "pid.new").write_text(str(os.getpid()))
+    (place / "pid.new").rename(place / "pid")
     time.sleep(600)
 """
-# The growth in a process of its own, which kills itself at one call of the kernel.
+# The growth in a process of its own, which the system kills at one call of the kernel.
 DIES = """
     import os, signal, sys
     from pathlib import Path
@@ -53,7 +62,7 @@ DIES = """
     from tests.harness_evolve.grow.test_stop import counting_writer
 
     home, folder = Path(sys.argv[1]), Path(sys.argv[2])
-    method, when, kernel = sys.argv[3], sys.argv[4], Path(sys.argv[5])
+    method, when = sys.argv[3], sys.argv[4]
 
     class Line(KernelClient):
         def call(self, name, params=None, **more):
@@ -68,7 +77,7 @@ DIES = """
     clock = SystemClock()
     with Line.connect(home, "system") as system:
         case = next(one for one in open_cases(system, clock).cases if one.kind == GAP)
-        grow_for(system, home, clock, case, writer=counting_writer(folder), kernel_bin=kernel)
+        grow_for(system, home, clock, case, writer=counting_writer(folder))
 """
 
 
@@ -77,19 +86,17 @@ def counting_writer(folder: Path) -> ToolWriter:
     return ToolWriter(command, SMALL, most_usd=0.0)
 
 
+def asked(folder: Path) -> list[str]:
+    return sorted(path.name for path in folder.glob("asked-*"))
+
+
+def again(made: Desk, folder: Path) -> Outcome:
+    return grow(made, counting_writer(folder), gap_named(made, CAPABILITY))
+
+
 def killed(home: Path, folder: Path, method: str, when: str) -> None:
-    """The growth in its own process, which SIGKILLs itself just before or just after `method`."""
     done = subprocess.run(
-        [
-            sys.executable,
-            "-c",
-            textwrap.dedent(DIES),
-            str(home),
-            str(folder),
-            method,
-            when,
-            str(kernel_binary()),
-        ],
+        [sys.executable, "-c", textwrap.dedent(DIES), str(home), str(folder), method, when],
         cwd=PYTHON_FOLDER,
         capture_output=True,
         text=True,
@@ -97,34 +104,6 @@ def killed(home: Path, folder: Path, method: str, when: str) -> None:
         timeout=PATIENCE_S,
     )
     assert done.returncode == -signal.SIGKILL, done.stderr
-
-
-def asked(folder: Path) -> list[str]:
-    return sorted(path.name for path in folder.glob("asked-*"))
-
-
-def staged(made: Desk) -> list[str]:
-    items = made.system.call("promotion.candidates", {"limit": 100})["items"]
-    return [one["candidate"]["candidate_id"] for one in items]
-
-
-def grow_now(made: Desk, folder: Path) -> Grown | NoGrowth:
-    case = next(one for one in made.work.cases().cases if one.kind == GAP)
-    return grow_for(
-        made.system,
-        made.home,
-        made.clock,
-        case,
-        writer=counting_writer(folder),
-        kernel_bin=kernel_binary(),
-    )
-
-
-@pytest.fixture
-def ready(desk: Desk) -> Desk:
-    measured(desk, SMALL, "able", ABLE)
-    two_gaps(desk.work)
-    return desk
 
 
 @pytest.mark.parametrize(
@@ -135,96 +114,104 @@ def ready(desk: Desk) -> Desk:
         ("store.stage_candidate", "before"),
         ("store.stage_candidate", "after"),
         ("promotion.propose", "before"),
+        ("promotion.propose", "after"),
+        ("promotion.check_part", "before"),
+        ("promotion.check_part", "after"),
     ],
 )
-def test_the_answer_that_was_there_is_the_one_that_counts(
-    ready: Desk, tmp_path: Path, method: str, when: str
+def test_after_a_kill_the_same_command_goes_on_and_the_model_is_asked_once(
+    desk: Desk, tmp_path: Path, method: str, when: str
 ) -> None:
-    killed(ready.home, tmp_path, method, when)
-    outcome = grow_now(ready, tmp_path)
+    able(desk)
+    killed(desk.home, tmp_path, method, when)
+    outcome = again(desk, tmp_path)
     assert isinstance(outcome, Grown), outcome
     assert asked(tmp_path) == ["asked-1"]
-    assert staged(ready) == [outcome.candidate_id]
+    assert [one["candidate_id"] for one in staged(desk)] == [outcome.candidate_id]
+    assert used_tokens(desk) == 900
 
 
-def test_sigterm_while_the_model_writes_ends_the_model_and_the_trial(
-    moved: Moved, tmp_path: Path
-) -> None:
-    """A real `grow` process is stopped with SIGTERM while the model is still writing. Its exit code
-    says it was stopped, and the model's program is gone. The stopped attempt counts as one attempt:
-    the next one waits a day on the clock, and then the model is asked again."""
-    made = moved.desk
-    measured(made, SMALL, "able", ABLE)
-    two_gaps(made.work)
-    pid_file = tmp_path / "pid"
-    config = tmp_path / "writer.json"
-    config.write_text(
-        json.dumps(
-            {
-                "command": [sys.executable, "-c", textwrap.dedent(WAITS), str(pid_file)],
-                "provider_id": SMALL.provider_id,
-                "model_id": SMALL.model_id,
-                "version": SMALL.version,
-                "most_usd": 0.0,
-            }
+class Command:
+    """`python -m harness_evolve.grow` in a process of its own, with a model that never answers."""
+
+    def __init__(self, home: Path, folder: Path) -> None:
+        self.pid_file = folder / "pid"
+        config = folder / "writer.json"
+        told: Json = {
+            "command": [sys.executable, "-c", textwrap.dedent(WAITS), str(folder)],
+            "provider_id": SMALL.provider_id,
+            "model_id": SMALL.model_id,
+            "version": SMALL.version,
+            "most_usd": 0.0,
+        }
+        config.write_text(json.dumps(told))
+        options = ["--app-home", str(home), "--writer", str(config)]
+        self.process = subprocess.Popen(
+            [sys.executable, "-m", "harness_evolve.grow", "grow", *options],
+            cwd=PYTHON_FOLDER,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
         )
-    )
-    grow_process = subprocess.Popen(
-        [
-            sys.executable,
-            "-m",
-            "harness_evolve.grow",
-            "grow",
-            "--app-home",
-            str(made.home),
-            "--writer",
-            str(config),
-            "--kernel-bin",
-            str(kernel_binary()),
-        ],
-        cwd=PYTHON_FOLDER,
-        stderr=subprocess.PIPE,
-        text=True,
-    )
-    try:
-        model_pid = _wait_for_pid(pid_file)
-        grow_process.send_signal(signal.SIGTERM)
-        _, stderr = grow_process.communicate(timeout=PATIENCE_S)
-        assert grow_process.returncode == 130, stderr
-        assert "stopped" in stderr
-        assert not _alive(model_pid), "the model's program is still running"
-    finally:
-        if grow_process.poll() is None:
-            grow_process.kill()
-    assert staged(made) == []
-    # Nothing was written for the stopped attempt: the answer had not come, so there is no folder.
-    assert not list((made.home / "candidates").glob("toolpack-grow-*"))
-    again = tmp_path / "again"
-    again.mkdir()
-    waiting = grow_now(made, again)
-    # The stopped attempt is a trial of the part: the kernel's ERR_COOLDOWN, said to the person.
-    assert isinstance(waiting, NoGrowth) and waiting.code == "cooldown", waiting
-    assert "ERR_COOLDOWN" in waiting.why and "24 hours" in waiting.why, waiting
-    assert not (again / "asked-1").exists()
-    moved.days(1)
-    outcome = grow_now(made, again)
+
+    def model(self) -> int:
+        """The process of the model, when it has begun."""
+        until = time.monotonic() + PATIENCE_S
+        while time.monotonic() < until:
+            if self.pid_file.is_file():
+                return int(self.pid_file.read_text())
+            if self.process.poll() is not None:
+                break
+            time.sleep(0.05)
+        raise AssertionError(f"the model did not start: {self.process.communicate()}")
+
+    def stopped(self) -> str:
+        model = self.model()
+        self.process.send_signal(signal.SIGTERM)
+        out, err = self.process.communicate(timeout=PATIENCE_S)
+        assert (self.process.returncode, out) == (130, ""), err
+        with pytest.raises(ProcessLookupError):
+            os.kill(model, 0)
+        return err
+
+
+def test_a_stop_while_the_model_writes_costs_no_day_of_rest(desk: Desk, tmp_path: Path) -> None:
+    able(desk)
+    said = Command(desk.home, folder_at(tmp_path, "first")).stopped()
+    assert said.splitlines()[-1] == "grow: stopped"
+    assert staged(desk) == []
+
+    folder = folder_at(tmp_path, "again")
+    outcome = again(desk, folder)
     assert isinstance(outcome, Grown), outcome
-    assert asked(again) == ["asked-1"]
-    assert staged(made) == [outcome.candidate_id]
+    assert asked(folder) == ["asked-1"]
+    # Nobody knows what the lost answer has used, so it counts as the most that it can be.
+    assert used_tokens(desk) == ANSWER_TOKENS + 900
 
 
-def _wait_for_pid(path: Path) -> int:
-    deadline = time.monotonic() + PATIENCE_S
-    while time.monotonic() < deadline:
-        if path.is_file() and path.read_text().strip():
-            return int(path.read_text())
-        time.sleep(0.05)
-    raise AssertionError("the model's program did not start")
+def test_whoever_stops_the_second_answer_too_waits_for_a_day(desk: Desk, tmp_path: Path) -> None:
+    """The money is there for two answers. A third one would be more than was set aside."""
+    able(desk)
+    for name in ("first", "second"):
+        Command(desk.home, folder_at(tmp_path, name)).stopped()
+    folder = folder_at(tmp_path, "third")
+    lost = again(desk, folder)
+    assert isinstance(lost, NoGrowth) and "lost twice" in lost.why, lost
+    waiting = again(desk, folder)
+    assert isinstance(waiting, NoGrowth) and waiting.code == "cooldown", waiting
+    assert asked(folder) == []
+    # Whoever asks in vain holds none of the money of the day.
+    assert held_tokens(desk)[0] == 0
 
 
-def _alive(pid: int) -> bool:
-    try:
-        os.kill(pid, 0)
-    except ProcessLookupError:
-        return False
-    return True
+def test_of_two_commands_at_the_same_time_one_waits(desk: Desk, tmp_path: Path) -> None:
+    able(desk)
+    first = Command(desk.home, folder_at(tmp_path, "first"))
+    first.model()
+    folder = folder_at(tmp_path, "second")
+    second = again(desk, folder)
+    assert isinstance(second, NoGrowth) and second.code == "busy", second
+    assert asked(folder) == []
+    first.stopped()
+    outcome = again(desk, folder)
+    assert isinstance(outcome, Grown), outcome

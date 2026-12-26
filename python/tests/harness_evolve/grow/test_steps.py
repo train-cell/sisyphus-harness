@@ -1,67 +1,68 @@
-"""The steps that a person sees while `grow` works (plan §10.7, R37): one line for each thing that
-happened, in the language of the case, in the order in which it happened. The kernel and the kit are
-the real ones; the model is played (stands in: the model, in `grow_support.a_writer`)."""
+"""What a person reads while `grow` works (decision D40): each step once, in the order in which it
+happens, in one language. The kernel and the kit are the real ones; the model is played (stands in:
+the model, in `grow_support.a_writer`)."""
 
 from __future__ import annotations
 
+import re
+import string
 from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_evolve.grow.grow import Grown, grow_for
-from tests.harness_evolve.grow.grow_support import (
-    ABLE,
-    CAPABILITY,
-    SMALL,
-    a_writer,
-    folder_at,
-    gap_named,
-    two_gaps,
-)
-from tests.harness_evolve.propose.propose_support import Desk, desk, measured
-from tests.harness_protocol.client_support import kernel_binary
+from harness_evolve.grow import words
+from harness_evolve.grow.grow import Grown
+from harness_memory.distill.clean import _FORMS
+from tests.harness_evolve.grow.grow_support import a_writer, able, grow
+from tests.harness_evolve.propose.propose_support import Desk, desk
 
 __all__ = ["desk"]
-
-# Each step as a person reads it: the start of the line, and what must be in the rest of it.
-EN = (
-    "looked: nothing the program has does it",
-    "asked the model for the plugin, and it answered",
-    "checked with 10 negative cases: 10 refused, 2 positive accepted",
-    "proposed as ",
-)
-EL = (
-    "κοίταξα: το πρόγραμμα δεν έχει τίποτα που να το κάνει",
-    "ζήτησα από το μοντέλο το πρόσθετο, και απάντησε",
-    "έλεγξα με 10 αρνητικές περιπτώσεις: απορρίφθηκαν 10, δέχτηκα 2 θετικές",
-    "πρότεινα ως ",
-)
+STEPS = {
+    "en": ("looked: ", "asking small ", "it wrote: ", "stored as ", "checked: "),
+    "el": ("κοίταξα: ", "ζητώ από το small ", "έγραψε: ", "αποθηκεύτηκε ως ", "ελέγχθηκε: "),
+}
 
 
 @pytest.mark.parametrize("language", ["en", "el"])
 def test_each_step_is_said_once_in_order_in_the_language_of_the_person(
     desk: Desk, tmp_path: Path, language: str
 ) -> None:
-    """The command gives the case the language of the words the person typed (`gap_case_named`);
-    here the case is given it the same way, so the steps are said in that language."""
-    measured(desk, SMALL, "able", ABLE)
-    two_gaps(desk.work)
-    case = replace(gap_named(desk, CAPABILITY), language=language)
+    case = replace(able(desk), language=language)
     told: list[str] = []
-    outcome = grow_for(
-        desk.system,
-        desk.home,
-        desk.clock,
-        case,
-        writer=a_writer(folder_at(tmp_path, f"steps-{language}")),
-        kernel_bin=kernel_binary(),
-        progress=told.append,
-    )
+    outcome = grow(desk, a_writer(tmp_path), case, progress=told.append)
     assert isinstance(outcome, Grown), outcome
-    expected = EL if language == "el" else EN
-    assert len(told) == 4, told
-    for line, start in zip(told, expected, strict=True):
+    assert len(told) == len(STEPS[language]), told
+    for line, start in zip(told, STEPS[language], strict=True):
         assert line.startswith(start), (line, start)
-    assert told[3].endswith(f"{outcome.candidate_id}, not in use; a person decides") or (
-        told[3].endswith(f"{outcome.candidate_id}, χωρίς χρήση· αποφασίζει ο κάτοχος")
-    ), told[3]
+        # Names of tools and candidates are the same in both languages.
+        assert (re.search("[α-ω]", line) is not None) is (language == "el"), line
+    receipt = outcome.receipt
+    assert outcome.candidate_id in told[3]
+    assert f"{receipt['negative_refused']} " in told[4]
+    assert f"{receipt['checks_passed']} " in told[4]
+
+
+def _pairs() -> list[tuple[str, tuple[str, str]]]:
+    found = [
+        (name, value)
+        for name, value in vars(words).items()
+        if name.isupper() and isinstance(value, tuple) and isinstance(value[0], str)
+    ]
+    found += [(f"UNINSTALL {n}", one) for n, one in enumerate(words.UNINSTALL)]
+    return found + [(" ".join(key), one) for key, one in words.IS_THERE.items()]
+
+
+def test_every_text_is_there_in_both_languages_with_the_same_places() -> None:
+    def places(text: str) -> set[str]:
+        return {name for _, name, _, _ in string.Formatter().parse(text) if name}
+
+    pairs = _pairs()
+    assert len(pairs) > 35
+    for name, (english, greek) in pairs:
+        assert re.search("[α-ωά-ώ]", greek), name
+        assert not re.search("[α-ωά-ώ]", english), name
+        assert places(english) == places(greek), name
+
+
+def test_every_kind_of_private_thing_has_a_greek_name() -> None:
+    assert set(words.PRIVATE_KINDS) == {kind for kind, _ in _FORMS}

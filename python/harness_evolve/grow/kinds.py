@@ -8,6 +8,7 @@ the other kinds are named and refused, with the reason, until they are built.
 
 from __future__ import annotations
 
+import re
 import unicodedata
 from dataclasses import dataclass
 from typing import Final
@@ -34,37 +35,63 @@ CAN_DO: Final[dict[str, tuple[str, ...]]] = {
 }
 # The kinds that have a template and a writer in this chunk.
 BUILT: Final = frozenset({TOOLPACK})
-# The artifact kind that the kernel knows a kind by (`organ_kind` in the kernel's promotion method).
-ARTIFACT_OF: Final[dict[str, str]] = {TOOLPACK: "verifier_script"}
+# The kind under which the store keeps it (`KERNEL_KIND` in `packages/organ-sdk/src/kinds.ts`).
+ARTIFACT_OF: Final[dict[str, str]] = {TOOLPACK: "mcp_policy"}
 
 
-# Words that name a part which only a person may change: the kernel (Ring 0), the guards and the
-# ledger, and the budget (Ring 3, plan H3). This is a fail-closed guard in front of the kernel's own
-# rings, not the boundary itself: a wish that names one of these is never written.
-_PROTECTED: Final = (
-    "kernel",
-    "ring 0",
-    "ring 3",
-    "ring0",
-    "ring3",
-    "guard",
-    "ledger",
-    "budget",
-    "πυρην",
-    "προυπολογισμ",
+# What names a part of the program that only a person changes: the kernel, the guards, the ledger
+# and the limits (Ring 0 and Ring 3, plan H3). The words alone are ordinary ones, and somebody can
+# want a tool for the budget of a house or for the ledger of a shop. So a part counts only when the
+# wish says whose it is, or when nothing else has that name. This is a plain answer in good time,
+# and not the border: a grown pack has no right that could reach any of it.
+_PART_EN: Final = (
+    r"(?:kernels?|guards?|guardrails?|ledger|budgets?|(?:spending )?limits?|sandbox"
+    r"|polic(?:y|ies)|permissions?|approvals?|promotion gate)"
+)
+_PART_EL: Final = (
+    r"(?:πυρην\w*|φρουρ\w*|καθολικ\w*|προυπολογισμ\w*|ορι(?:ο|α|ου|ων)|sandbox|πολιτικ\w*"
+    r"|δικαιωματ\w*|εγκρισ\w*|kernel|ledger|budget)"
+)
+_US: Final = r"(?:harness|sisyphus|sisyphus-harness)"
+_PROTECTED: Final = re.compile(
+    "|".join(
+        (
+            # Nothing else is called like this.
+            r"\bring[ -]?[03]\b",
+            r"\bkill ?switch\b",
+            r"\bδακτυλι\w* [03]\b",
+            r"\bharness-(?:kernel|guards|ledger|store|trust|protocol)\b",
+            # In English the owner stands before it or after it.
+            rf"\b{_US}(?:'?s)? (?:own )?{_PART_EN}\b",
+            rf"\byour (?:own )?{_PART_EN}\b",
+            rf"\b{_PART_EN} of (?:the |this )?(?:{_US}|yours|yourself)\b",
+            # In Greek after it, and a name also before it.
+            rf"\b{_PART_EL} (?:σου|του {_US}|{_US}|αυτου του προγραμματοσ)\b",
+            rf"\b(?:του )?{_US} (?:ο|η|το|τον|την|τα|τουσ|τισ) {_PART_EL}\b",
+        )
+    )
 )
 
 
-def _folded(text: str) -> str:
-    """Lower case, without accents: Greek is typed with them and without them."""
-    decomposed = unicodedata.normalize("NFD", text.casefold())
-    return "".join(one for one in decomposed if not unicodedata.combining(one))
+def protected_in(wish: str) -> str | None:
+    """What the wish says of a part of the program itself, in the words of the person, or None."""
+    folded, places = _folded(wish)
+    found = _PROTECTED.search(folded)
+    if found is None:
+        return None
+    return wish[places[found.start()] : places[found.end() - 1] + 1]
 
 
-def protected_in(words: str) -> str | None:
-    """The protected word that the wish names, or None when it names none."""
-    folded = _folded(words)
-    return next((one for one in _PROTECTED if one in folded), None)
+def _folded(text: str) -> tuple[str, list[int]]:
+    """Small letters without accents, because Greek is typed with them and without them, and the
+    place of each letter in the text."""
+    letters, places = [], []
+    for place, letter in enumerate(text):
+        for one in unicodedata.normalize("NFD", letter.casefold()):
+            if not unicodedata.combining(one):
+                letters.append(" " if one.isspace() else one)
+                places.append(place)
+    return "".join(letters), places
 
 
 @dataclass(frozen=True, slots=True)

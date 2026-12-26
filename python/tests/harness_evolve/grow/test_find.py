@@ -1,82 +1,46 @@
-"""Look first finds what the program already has, in Greek and in English (plan §10.7, R38): the
-skills (the store's and the defaults of the harness, read by the curator) and the commands of the
-program (in the inventory that the command line writes). A hit asks nobody and grows nothing."""
+"""Look first finds what the program already has, in Greek and in English (plan §10.7): the skills
+that come with it, and its commands. A hit asks nobody and grows nothing."""
 
 from __future__ import annotations
 
 from pathlib import Path
 
-from harness_evolve.grow.grow import NoGrowth, grow_for
-from harness_evolve.grow.look import Inventory, Named, look_first
-from tests.harness_evolve.grow.grow_support import (
-    ABLE,
-    CAPABILITY,
-    SMALL,
-    a_writer,
-    folder_at,
-    gap_named,
-    two_gaps,
-)
-from tests.harness_evolve.propose.propose_support import Desk, desk, measured
-from tests.harness_protocol.client_support import kernel_binary
+import pytest
+from harness_evolve.grow.grow import NoGrowth, case_of_wish
+from harness_evolve.grow.look import Inventory, Named
+from harness_evolve.grow.trigger import wish_of
+from tests.harness_evolve.grow.grow_support import a_writer, folder_at, grow
+from tests.harness_evolve.propose.propose_support import Desk, desk
 
 __all__ = ["desk"]
 
-SKILL_WISHES = (
-    "Find the cause of a crash that nobody understands",
-    "Βρες την αιτία ενός σφάλματος που δεν καταλαβαίνει κανείς",
-)
+SKILL = "skill.find-cause"
 # The search knows the Greek words of the kernel's alias table (σφάλμα, πρόγραμμα). A Greek word
-# that the table does not have is not matched, and the near miss says which word it is.
-COMMAND_WISHES = (
-    "show the error of the program",
-    "το σφάλμα του προγράμματος",
-)
-COMMANDS = Inventory(
-    commands=(Named("errors", "show the error of the program"),),
-)
+# that the table does not have finds no English one.
+COMMANDS = Inventory(commands=(Named("errors", "show the error of the program"),))
 
 
-def _found(made: Desk, tmp_path: Path, wish: str, inventory: Inventory) -> NoGrowth:
-    case = gap_named(made, CAPABILITY)
-    outcome = grow_for(
-        made.system,
-        made.home,
-        made.clock,
-        case,
-        writer=a_writer(folder_at(tmp_path, "ask")),
-        kernel_bin=kernel_binary(),
-        wish=wish,
-        inventory=inventory,
-    )
-    assert isinstance(outcome, NoGrowth), outcome
-    assert outcome.code == "found", outcome
+@pytest.mark.parametrize(
+    ("wish", "kind", "name", "says"),
+    [
+        ("Find the cause of a crash that nobody understands", "skill", SKILL, "there is a skill"),
+        ("Βρες την αιτία ενός σφάλματος που δεν καταλαβαίνει κανείς", "skill", SKILL, "υπάρχει"),
+        ("show the error of the program", "command", "errors", "there is a command"),
+        ("το σφάλμα του προγράμματος", "command", "errors", "υπάρχει εντολή"),
+        ("το error του προγράμματος", "command", "errors", "υπάρχει εντολή"),
+    ],
+)
+def test_what_is_there_answers_a_wish_in_greek_in_english_and_in_both(
+    desk: Desk, tmp_path: Path, wish: str, kind: str, name: str, says: str
+) -> None:
+    found = wish_of(f"/grow {wish}")
+    assert found is not None
+    folder = folder_at(tmp_path, "ask")
+    outcome = grow(desk, a_writer(folder), case_of_wish(found), wish=wish, inventory=COMMANDS)
+    assert isinstance(outcome, NoGrowth) and outcome.code == "found", outcome
     assert outcome.looked is not None and outcome.looked.hit is not None
-    assert not (tmp_path / "ask" / "asked.json").exists(), "a hit asks nobody"
-    return outcome
-
-
-def test_a_skill_of_the_program_answers_a_wish_in_greek_and_in_english(
-    desk: Desk, tmp_path: Path
-) -> None:
-    measured(desk, SMALL, "able", ABLE)
-    two_gaps(desk.work)
-    for wish in SKILL_WISHES:
-        hit = _found(desk, tmp_path, wish, Inventory()).looked
-        assert hit is not None and hit.hit is not None
-        assert (hit.hit.kind, hit.hit.name) == ("skill", "skill.find-cause"), (wish, hit.hit)
-
-
-def test_a_command_of_the_program_answers_a_wish_in_greek_and_in_english(
-    desk: Desk, tmp_path: Path
-) -> None:
-    measured(desk, SMALL, "able", ABLE)
-    two_gaps(desk.work)
-    for wish in COMMAND_WISHES:
-        looked = look_first(desk.system, desk.home, wish, COMMANDS)
-        assert looked.hit is not None, (wish, looked.near)
-        assert (looked.hit.kind, looked.hit.name, looked.hit.action) == (
-            "command",
-            "errors",
-            "explain",
-        ), (wish, looked.hit)
+    hit = outcome.looked.hit
+    assert (hit.kind, hit.name) == (kind, name)
+    assert hit.command == ("errors --help" if kind == "command" else "")
+    assert says in outcome.why and name in outcome.why, outcome.why
+    assert not (folder / "asked.json").exists()

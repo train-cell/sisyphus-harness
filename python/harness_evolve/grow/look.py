@@ -1,13 +1,21 @@
 """Look first (plan §10.7, H3): before anything grows, the program is searched for what it has.
 
-A hit ends with a proposal to use it, switch it on, restore it or explain it. Each near miss says
+A hit ends with a proposal to use it, switch it on, bring it back or explain it. Each near miss says
 why it is not a hit. Skills are looked for by the curator's own chooser. The other kinds are read
 through the curator's words (`Words`), which the kernel tokenizes, so a Greek wish and English
 names are searched in one call. A denied right is no gap, so nothing here looks for a way round it.
+
+One word says little: `count` stands in the description of a switch that counts something else. So a
+description is a hit with two words of the wish and more, and a single word has to be in the name.
+The owner can say that a hit is not what they mean (`grow --new`).
+
+A tool pack says in its own `tools.json` what it can do, whoever has made it. That is read, and not
+a note of ours, so nothing that a person has said is kept for it.
 """
 
 from __future__ import annotations
 
+import json
 import re
 from collections.abc import Sequence
 from dataclasses import dataclass
@@ -18,19 +26,37 @@ from harness_memory.curator.catalog import Catalog
 from harness_memory.curator.choose import Chooser
 from harness_memory.curator.curator import Curator
 from harness_memory.curator.desk import DEFAULTS
-from harness_memory.curator.shelf import Sources, pages
+from harness_memory.curator.shelf import Sources
 from harness_memory.curator.words import Word, Words
+from harness_memory.errors import MemoryFailure
+from harness_memory.vault.files import read_below
 from harness_protocol.client import KernelClient
 
-from harness_evolve.grow.record import plugins_of
+from harness_evolve.grow import words as texts
+from harness_evolve.propose.operators import say
+from harness_evolve.propose.part import PAGE, listed
 from harness_evolve.switches import is_on
 
 GUIDES: Final = Path(__file__).resolve().parents[3] / "docs" / "guides"
 USE: Final = "use"
 SWITCH_ON: Final = "switch_on"
 EXPLAIN: Final = "explain"
+# The owner has turned it off, so only the owner turns it on.
+TURN_ON: Final = "turn_on"
+# Nobody used it, so it was put away.
 RESTORE: Final = "restore"
 PLUGIN: Final = "plugin"
+_COMMANDS: Final = {
+    (PLUGIN, TURN_ON): "plugin on {ref}",
+    (PLUGIN, RESTORE): "plugins restore {ref}",
+    ("flag", SWITCH_ON): "flags set {name} on",
+    ("command", EXPLAIN): "{name} --help",
+}
+TOOLS: Final = "tools.json"
+# What a wish is about never is that it is a tool: "a tool that counts" says only "counts".
+_OF_EVERY_WISH: Final = frozenset(
+    {"tool", "tools", "plugin", "plugins", "εργαλειο", "εργαλεια", "προσθετο", "προσθετα"}
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -58,8 +84,14 @@ class Hit:
     name: str
     action: str
     reason: str
-    # The artifact id of a plugin, which is what a restore names.
+    # The artifact id of a plugin.
     ref: str = ""
+
+    @property
+    def command(self) -> str:
+        """What the owner types to have it, without the name of the program. Empty: nothing."""
+        form = _COMMANDS.get((self.kind, self.action), "")
+        return form.format(name=self.name, ref=self.ref)
 
 
 @dataclass(frozen=True, slots=True)
@@ -75,61 +107,75 @@ class Looked:
     near: tuple[Near, ...]
 
 
-def look_first(system: KernelClient, app_home: Path, wish: str, inventory: Inventory) -> Looked:
-    """The first hit in the order skill, tool, flag, command and guide, and every near miss."""
+def look_first(
+    system: KernelClient,
+    app_home: Path,
+    wish: str,
+    inventory: Inventory,
+    language: str | None = None,
+) -> Looked:
+    """The first hit in the order skill, plugin, tool, flag, command and guide, and every near
+    miss. The reasons are for the person, in their language."""
     sources = Sources(app_home, DEFAULTS, system)
     curator = Curator(sources, system)
     catalog = Catalog(sources.read(), curator.accounts(), curator.put_away())
     words = Words(system)
     chosen = Chooser(catalog, words).choose(wish)
     if chosen.skill:
-        skill = Hit("skill", chosen.skill, USE, chosen.reason)
-        return Looked(skill, ())
-    candidates = [*_plugins_of(system, app_home), *_candidates(inventory)]
+        named = Named(chosen.skill)
+        return Looked(Hit("skill", named.name, USE, _is_there("skill", named, USE, language)), ())
+    candidates = [*_packs_in(system, app_home), *_candidates(inventory)]
     said = words.of([wish, *(f"{one.name} {one.summary}" for _, one, _, _ in candidates)])
+    names = words.of([one.name for _, one, _, _ in candidates])
     wanted = _wanted(wish, said[0])
     hit: Hit | None = None
     near: list[Near] = []
-    for (kind, named, action, ref), found in zip(candidates, said[1:], strict=True):
-        if not wanted:
-            break
+    for (kind, named, action, ref), found, name in zip(candidates, said[1:], names, strict=True):
         covered, missing = _compare(wanted, found)
         if not covered:
             continue
-        if missing:
-            near.append(Near(kind, named.name, _says(covered, missing)))
+        is_enough = len({word.text for _, word in wanted}) > 1 or not _compare(wanted, name)[1]
+        if missing or not is_enough:
+            near.append(Near(kind, named.name, _says(covered, missing, language)))
             continue
         if kind == "flag" and is_on(system, named.name):
-            near.append(Near(kind, named.name, "it is switched on already"))
-            continue
+            action = USE
         if hit is None:
-            hit = Hit(kind, named.name, action, _says(covered, []), ref)
+            hit = Hit(kind, named.name, action, _is_there(kind, named, action, language, ref), ref)
         else:
-            near.append(Near(kind, named.name, "another thing of the program answers it too"))
+            near.append(Near(kind, named.name, say(texts.ANOTHER, language)))
     return Looked(hit, tuple(near))
 
 
-def _plugins_of(system: KernelClient, app_home: Path) -> list[tuple[str, Named, str, str]]:
-    """The plugins that this program grew and the store has now: live ones are used, archived ones
-    are put back by the owner. A plugin that the store does not know is not a hit."""
-    notes = plugins_of(app_home)
-    if not notes:
-        return []
-    live = {
-        one["artifact_id"]
-        for one in pages(system, "store.list_artifacts")
-        if one["current_sha256"] is not None
-    }
-    # The kernel lists the ids of the archived plugins (test_restore proves it with a real archive).
-    archived = {str(one) for one in pages(system, "store.list_organs")}
+def _packs_in(system: KernelClient, app_home: Path) -> list[tuple[str, Named, str, str]]:
+    """The tools of every tool pack that is in use or put away. One in use is used. One that was put
+    away comes back with a command of the owner, and which one says who has put it away."""
+    store = app_home / "store"
     found: list[tuple[str, Named, str, str]] = []
-    for artifact_id, note in notes.items():
-        named = Named(str(note["capability"]))
-        if artifact_id in live:
-            found.append((PLUGIN, named, USE, artifact_id))
-        elif artifact_id in archived:
-            found.append((PLUGIN, named, RESTORE, artifact_id))
-    return found
+    for artifact_id, sha256 in listed(system):
+        if sha256 is not None:
+            tools = _tools_of(store / "artifacts", artifact_id)
+            found += [(PLUGIN, one, USE, artifact_id) for one in tools]
+    cursor = None
+    while True:
+        page = system.call("store.list_organs", {"limit": PAGE, "cursor": cursor})
+        for artifact_id in page["items"]:
+            action = TURN_ON if artifact_id in page["disabled"] else RESTORE
+            tools = _tools_of(store / "archives", artifact_id)
+            found += [(PLUGIN, one, action, artifact_id) for one in tools]
+        cursor = page["next_cursor"]
+        if cursor is None:
+            return found
+
+
+def _tools_of(root: Path, artifact_id: str) -> list[Named]:
+    """What a pack says that it can do. A part without readable tools has nothing to find here."""
+    try:
+        text, _ = read_below(root, f"{artifact_id}/live/{TOOLS}")
+        told = json.loads(text)
+        return [Named(str(one["name"]), str(one["description"])) for one in told]
+    except (MemoryFailure, ValueError, KeyError, TypeError):
+        return []
 
 
 def _candidates(inventory: Inventory) -> list[tuple[str, Named, str, str]]:
@@ -166,7 +212,8 @@ def _wanted(wish: str, said: Sequence[Word]) -> list[tuple[str, Word]]:
     typed = re.findall(r"\w+", wish)
     shown = typed if len(typed) == len(said) else [word.text for word in said]
     pairs = list(zip(shown, said, strict=True))
-    return [pair for pair in pairs if not pair[1].is_filler] or pairs
+    telling = [pair for pair in pairs if not pair[1].is_filler] or pairs
+    return [pair for pair in telling if pair[1].text not in _OF_EVERY_WISH] or telling
 
 
 def _compare(
@@ -179,11 +226,16 @@ def _compare(
     return covered, missing
 
 
-def _says(covered: Sequence[str], missing: Sequence[str]) -> str:
-    said = f"it says {', '.join(dict.fromkeys(covered))}"
+def _is_there(kind: str, named: Named, action: str, language: str | None, ref: str = "") -> str:
+    text = say(texts.IS_THERE[(kind, action)], language)
+    return text.format(name=named.name, summary=named.summary.rstrip("."), ref=ref)
+
+
+def _says(covered: Sequence[str], missing: Sequence[str], language: str | None) -> str:
+    said, but = (", ".join(dict.fromkeys(some)) for some in (covered, missing))
     if not missing:
-        return said
-    return f"{said}, but not {', '.join(dict.fromkeys(missing))}"
+        return say(texts.SAYS, language).format(covered=said)
+    return say(texts.SAYS_BUT, language).format(covered=said, missing=but)
 
 
 def guides_in(folder: Path) -> tuple[Named, ...]:

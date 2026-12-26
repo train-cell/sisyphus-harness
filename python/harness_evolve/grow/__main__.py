@@ -1,13 +1,13 @@
-"""`python -m harness_evolve.grow grow --app-home HOME --writer FILE [--inventory FILE] [WORDS]`
+"""`python -m harness_evolve.grow grow --app-home HOME --writer FILE [--language el|en] [--new]
+[--inventory FILE] [WORDS]`
 
-Grows one new plugin for a gap that stays, or for the words of the owner (`/grow ...`), and prints
-what came of it as JSON. The steps are: the switches of growth, the look for what already exists,
-the least powerful kind, the trial and its money, the text of the model, the kit, the store, and the
-kernel's proposal. Nothing in use changes: the plugin waits for a person.
+Makes one new tool pack for the words of the owner (`/grow …`), or without words for a tool that was
+missing again and again, and prints what came of it as JSON. The steps are told on standard error,
+each as it happens. Nothing that is in use changes: the pack waits for its trial and for a person.
 
-The words of the owner are not on the command line of the process list: like the arena, the
-program starts itself again with its arguments through a pipe. After Ctrl-C or SIGTERM the trial is
-ended and the model's program is stopped, the exit code is 130, and nothing is left running.
+The words of the owner do not stand in the list of processes: like the arena, the program starts
+itself again with its arguments through a pipe. After Ctrl-C or SIGTERM the program of the model is
+stopped, the exit code is 130, and the same command goes on where it was.
 """
 
 from __future__ import annotations
@@ -15,9 +15,10 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
+import shutil
 import sys
 from collections.abc import Sequence
+from dataclasses import replace
 from pathlib import Path
 from typing import Any, Final
 
@@ -26,24 +27,19 @@ from harness_protocol.client import KernelClient, KernelError
 
 from harness_evolve.clock import SystemClock
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.grow.grow import (
-    Grown,
-    NoGrowth,
-    Outcome,
-    case_of_wish,
-    gap_case_named,
-    grow_for,
-    open_gaps,
-    restore_organ,
-)
+from harness_evolve.grow import words
+from harness_evolve.grow.grow import Grown, NoGrowth, Outcome, case_of_wish, grow_for
 from harness_evolve.grow.look import GUIDES, Inventory, Named, guides_in
 from harness_evolve.grow.plugin import ToolWriter
-from harness_evolve.grow.trigger import wish_of
+from harness_evolve.grow.trigger import gap_named, goal_of, open_ones, wish_of
+from harness_evolve.observe.cases import GAP, REPEAT
+from harness_evolve.observe.examples import ENGLISH, GREEK
+from harness_evolve.propose.operators import say
 from harness_evolve.propose.writer import Model
+from harness_evolve.switches import OBSERVE, is_on
 
 COMMAND: Final = "grow"
-RESTORE: Final = "restore"
-KERNEL_ENV: Final = "HARNESS_KERNEL_BIN"
+STOPPED: Final = 130
 
 
 def _options(arguments: Sequence[str] | None) -> argparse.Namespace:
@@ -53,18 +49,17 @@ def _options(arguments: Sequence[str] | None) -> argparse.Namespace:
     command.add_argument("--app-home", type=Path, required=True)
     command.add_argument("--writer", type=Path, required=True, help="the program of the model")
     command.add_argument("--inventory", type=Path, help="the tools, commands and flags as JSON")
-    command.add_argument("--kernel-bin", type=Path, help=f"the kernel, or set {KERNEL_ENV}")
+    command.add_argument("--language", choices=(ENGLISH, GREEK), default=ENGLISH)
+    command.add_argument("--new", action="store_true", help="what is there already is not it")
     command.add_argument("words", nargs="*", help="what the owner asked for, if anything")
-    restore = commands.add_parser(RESTORE, help="the owner's yes to put an archived plugin back")
-    restore.add_argument("--app-home", type=Path, required=True)
-    restore.add_argument("artifact_id", help="the plugin that the proposal named")
     return options.parse_args(list(arguments) if arguments is not None else None)
 
 
 def main(arguments: list[str] | None = None) -> int:
     given = _options(arguments)
     try:
-        found = _restored(given) if given.command == RESTORE else _grown_by_command(given)
+        with KernelClient.connect(given.app_home, "system") as system:
+            found = _said(_grown(system, given))
     except (EvolveFailure, KernelError) as failure:
         print(f"grow: {failure.code}: {failure.message}", file=sys.stderr)
         return 1
@@ -72,42 +67,49 @@ def main(arguments: list[str] | None = None) -> int:
         print(f"grow: {problem}", file=sys.stderr)
         return 1
     except KeyboardInterrupt:
-        print(
-            "grow: stopped. The part waits 24 hours before its next attempt, and a stopped "
-            "attempt counts as one (ERR_COOLDOWN) · σταμάτησε. Το κομμάτι περιμένει 24 ώρες",
-            file=sys.stderr,
-        )
-        return 130
+        print("grow: stopped", file=sys.stderr)
+        return STOPPED
     print(json.dumps(found, ensure_ascii=False, indent=2))
     return 0
 
 
-def _grown(system: KernelClient, given: argparse.Namespace) -> dict[str, Any]:
-    clock = SystemClock()
-    words = " ".join(given.words).strip()
-    if words:
-        found = wish_of(f"/grow {words}")
-        if found is None:
-            raise EvolveFailure("ERR_WISH", "the words of the owner are empty")
-        # The words name an open gap of the owner's runs when they can; else the wish has no task.
-        case = gap_case_named(system, clock, words, found.language) or case_of_wish(found)
+def _grown(system: KernelClient, given: argparse.Namespace) -> Outcome:
+    clock, language = SystemClock(), given.language
+    writer, inventory = _writer(given.writer), _inventory(given.inventory)
+    wish = " ".join(given.words).strip()
+    if wish:
+        found = wish_of(f"/grow {wish}", language)
+        assert found is not None
+        # The words name an open gap of the owner's runs when they can. Else the wish is the case.
+        case = gap_named(system, clock, wish, found.language) or case_of_wish(found)
     else:
-        ready = open_gaps(system, clock)
-        if not ready:
-            raise EvolveFailure("ERR_NO_GAP", "no gap has stayed long enough to grow for")
-        case = ready[0]
-    outcome = grow_for(
+        gaps = open_ones(system, clock, GAP)
+        if not gaps:
+            return _no_gap(system, clock, language)
+        case = replace(gaps[0], language=language)
+    return grow_for(
         system,
         given.app_home,
         clock,
         case,
-        writer=_writer(given.writer),
-        kernel_bin=_kernel_bin(given.kernel_bin),
-        wish=words,
-        inventory=_inventory(given.inventory),
+        writer=writer,
+        wish=wish,
+        inventory=inventory,
+        is_new=given.new,
         progress=_step,
     )
-    return _said(outcome)
+
+
+def _no_gap(system: KernelClient, clock: SystemClock, language: str) -> NoGrowth:
+    """Nothing is missing, but a work that comes again and again is worth a word: a skill helps
+    there, which is a smaller change than a tool."""
+    if repeats := open_ones(system, clock, REPEAT):
+        case = repeats[0]
+        goal, times = goal_of(system, case), case.independent
+        return NoGrowth("repeat", say(words.REPEATED, language).format(times=times, goal=goal))
+    if not is_on(system, OBSERVE):
+        return NoGrowth("no_gap", say(words.OBSERVER_OFF, language))
+    return NoGrowth("no_gap", say(words.NO_GAP, language))
 
 
 def _step(text: str) -> None:
@@ -115,52 +117,28 @@ def _step(text: str) -> None:
     print(text, file=sys.stderr, flush=True)
 
 
-def _grown_by_command(given: argparse.Namespace) -> dict[str, Any]:
-    with KernelClient.connect(given.app_home, "system") as system:
-        return _grown(system, given)
-
-
-def _restored(given: argparse.Namespace) -> dict[str, Any]:
-    """The owner's yes: the kernel's store puts the archived plugin back (plan §12). The owner's
-    connection is the person's own; nothing of the program decides it."""
-    with KernelClient.connect(given.app_home, "owner") as owner:
-        answer = restore_organ(owner, given.artifact_id)
-    return {
-        "outcome": "restored",
-        "artifact_id": answer["artifact_id"],
-        "live": answer["restored"] is True,
-        "text": (
-            f"restored: {answer['artifact_id']} is live again · "
-            f"επαναφέρθηκε: {answer['artifact_id']} είναι ξανά σε χρήση"
-        ),
-    }
-
-
 def _said(outcome: Outcome) -> dict[str, Any]:
     if isinstance(outcome, Grown):
+        receipt = outcome.receipt
+        numbers = ("checks_passed", "checks_total", "negative_refused", "negative_total")
         return {
             "outcome": "staged",
             "candidate_id": outcome.candidate_id,
             "artifact_id": outcome.artifact_id,
             "sha256": outcome.sha256,
-            "trial_id": outcome.trial_id,
-            "kit": {
-                "passed": outcome.judged.passed,
-                "negative_total": outcome.judged.negative_total,
-                "negative_refused": outcome.judged.negative_refused,
-                "positive_accepted": outcome.judged.positive_accepted,
-            },
+            "change": outcome.change,
+            "kit": {name: receipt[name] for name in numbers},
             "in_use": False,
         }
-    assert isinstance(outcome, NoGrowth)
-    found = outcome.looked.hit if outcome.looked is not None else None
+    hit = outcome.looked.hit if outcome.looked is not None else None
+    found = None
+    if hit is not None and outcome.code == "found":
+        found = {"kind": hit.kind, "name": hit.name, "action": hit.action, "command": hit.command}
     return {
         "outcome": "none",
         "code": outcome.code,
         "why": outcome.why,
-        "found": None
-        if found is None
-        else {"kind": found.kind, "name": found.name, "action": found.action},
+        "found": found,
         "in_use": False,
     }
 
@@ -177,10 +155,15 @@ def _writer(path: Path) -> ToolWriter:
             "ERR_WRITER", "wanted: command, provider_id, model_id, version"
         ) from None
     is_command = isinstance(command, list) and command and all(isinstance(w, str) for w in command)
-    is_named = all(isinstance(one, str) and one for one in (model.model_id, model.version))
+    is_named = all(
+        isinstance(one, str) and one for one in (model.provider_id, model.model_id, model.version)
+    )
     is_price = most_usd is None or (type(most_usd) in (int, float) and 0 <= most_usd < math.inf)
     if not (is_command and is_named and is_price):
         raise EvolveFailure("ERR_WRITER", "a word of the program or of the model is missing")
+    if shutil.which(command[0]) is None:
+        # Before anything is written down: a wrong name must not cost the owner an attempt.
+        raise EvolveFailure("ERR_WRITER", f"there is no program {command[0]}")
     return ToolWriter(command, model, most_usd=most_usd)
 
 
@@ -205,15 +188,6 @@ def _named(told: dict[str, Any], key: str) -> tuple[Named, ...]:
     ):
         raise EvolveFailure("ERR_INVENTORY", f"{key} is no list of named things")
     return tuple(Named(str(row["name"]), str(row.get("summary", ""))) for row in rows)
-
-
-def _kernel_bin(value: Path | None) -> Path:
-    found = value or (Path(os.environ[KERNEL_ENV]) if os.environ.get(KERNEL_ENV) else None)
-    if found is None or not found.is_file():
-        raise EvolveFailure(
-            "ERR_KERNEL_BIN", f"say where the kernel is: --kernel-bin or {KERNEL_ENV}"
-        )
-    return found
 
 
 def _object(path: Path, code: str, why: str) -> dict[str, Any]:

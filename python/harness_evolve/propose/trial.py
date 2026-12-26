@@ -64,10 +64,12 @@ ENOUGH_TIME: Final = timedelta(days=1)
 
 @dataclass(frozen=True, slots=True)
 class Refused(Exception):
-    """The trial does not begin now. `code` is one of `REASONS` in `words.py`."""
+    """The trial does not begin now. `code` is one of `REASONS` in `words.py`, and `kernel` is the
+    code of the kernel when it admits no trial."""
 
     code: str
     why: str
+    kernel: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -208,11 +210,8 @@ class Trial:
         except KernelError as problem:
             if problem.code == "ERR_LOCKED":
                 raise Refused("busy", problem.message) from None
-            if problem.code == "ERR_COOLDOWN":
-                # The kernel's code is kept: a stopped attempt of the part counts as one.
-                raise Refused("cooldown", problem.message) from None
             if problem.code in _NOT_NOW:
-                raise Refused("rests", problem.message) from None
+                raise Refused("rests", problem.message, problem.code) from None
             if problem.code in ("ERR_EVOLUTION_OFF", "ERR_GROWTH_OFF"):
                 raise Refused("off", problem.message) from None
             raise

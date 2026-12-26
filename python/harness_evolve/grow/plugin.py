@@ -1,18 +1,18 @@
-"""The new plugin: from its template, the text of a model, and the kit's judgement (plan §10.7, §12,
-H3). The text is data. It can give the plugin its code and its own tests, and nothing else: the
-manifest, the rights, the ring and the tests of the template are written here, never by a model.
+"""The new tool pack: what a model writes of it, and what we write (plan §10.7, §12, H3).
+
+The text of the model is data. It gives the pack its program, its tools and its own cases, and
+nothing else. The manifest, the rights, the ring, the README and the test of it are written here
+from the template, and so are the negative cases of ours (`battery`). What does not fit is refused
+and never repaired.
 """
 
 from __future__ import annotations
 
 import hashlib
 import json
-import os
 import re
-import shutil
-import subprocess
 import unicodedata
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import asdict, dataclass
 from pathlib import Path
 from typing import Any, Final
@@ -21,58 +21,98 @@ from harness_memory.distill.author import CommandAuthor, Written
 from harness_memory.distill.clean import private_in
 
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.grow.kinds import TOOLPACK
+from harness_evolve.grow import battery
+from harness_evolve.grow.words import PURPOSE, README, TEST, UNINSTALL
+from harness_evolve.observe.record import Json
+from harness_evolve.propose.operators import say
 from harness_evolve.propose.writer import UNFIT, Model
+from harness_evolve.prove.ability import EXAMPLES
 
-REPO: Final = Path(__file__).resolve().parents[3]
-TEMPLATES: Final = REPO / "templates" / "organs"
-KIT: Final = REPO / "packages" / "organ-sdk" / "src" / "cli.ts"
-# What the model may write. Every other name is refused.
-WRITTEN: Final = ("entry.mjs", "cases.json")
-# The fewest counted negative cases that a plugin may have (`MIN_NEGATIVE` in the kit).
-MIN_NEGATIVE: Final = 10
-MOST_LETTERS: Final = 20_000
-# A kit that does not finish in this time has not judged the plugin.
-KIT_SECONDS: Final = 600
+TEMPLATE: Final = Path(__file__).resolve().parents[3] / "templates" / "organs" / "toolpack_template"
+ENTRY, TOOLS, CASES = "entry.mjs", "tools.json", "cases.json"
+# What the model writes. Every other name is refused.
+WRITTEN: Final = (ENTRY, TOOLS, CASES)
+VERSION: Final = "1.0.0"
+MOST_TOOLS: Final = 3
+MOST_ARGUMENTS: Final = 4
+MOST_DESCRIPTION: Final = 400
+# The critic reads both versions whole, and 60,000 letters at most (`policy/promotion.json`). With a
+# longer pack nobody but the owner could look at it.
+MOST_LETTERS: Final = 50_000
+# The kit reads no more cases of one plugin.
+MOST_CASES: Final = 100
+MOST_LENGTH: Final = 10_000
+MOST_ITEMS: Final = 1_000
+MOST_NUMBER: Final = 10**12
+# What a session pays at most for the texts of a plugin (`PROMPT_BUDGET_TOKENS` in the kit).
+MOST_TOKENS: Final = 2_000
+NO_TEXT: Final = "ERR_PLUGIN_TEXT"
+_TOOL: Final = re.compile(r"[a-z][a-z0-9_]{1,31}")
+_ARGUMENT: Final = re.compile(r"[a-z][a-z0-9_]{0,23}")
+_CASE: Final = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,31}")
+_CODE: Final = re.compile(r"ERR_[A-Z0-9_]{1,40}")
 _ADDRESS: Final = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://")
-# A plugin names no path above its own folder and no path of the harness: its rings, its policy,
-# its configuration and its state, and the kernel's crates. The model's text is data, not a way in.
+# A pack names no path above its own folder and no path of the harness: its rings, its policy, its
+# configuration and its state, and the crates of the kernel.
 _HARNESS_PATH: Final = re.compile(
     r"\.\./|(?:^|[\s'\"`(=/])(?:crates|policy|config|state|store)/|harness-(?:guards|kernel|store)"
 )
-NO_TEXT: Final = "ERR_PLUGIN_TEXT"
-KIT_FAILED: Final = "ERR_KIT"
+# What a schema says of each type, and nothing more: each limit has a case that goes beyond it.
+_SAYS: Final[Mapping[str, tuple[str, ...]]] = {
+    "string": ("maxLength",),
+    "array": ("items", "maxItems"),
+    "integer": ("minimum", "maximum"),
+    "number": ("minimum", "maximum"),
+    "boolean": (),
+}
+# What the model has to know besides the wish. The kit and `pack_of` hold it to every line.
+RULES: Final = (
+    "Answer with one JSON object that has exactly these members, each a text: "
+    + ", ".join(WRITTEN)
+    + ".",
+    "entry.mjs exports `async function run(input)`. input is {tool, args}. It returns the answer "
+    "as a JSON object, or throws an Error whose member `code` is the code of the refusal.",
+    "It is one file without imports, network, clock and chance: the same input always has the same "
+    "answer. It reads and writes no file.",
+    f"tools.json is a list of 1 to {MOST_TOOLS} tools, each with exactly name, description, "
+    "input_schema and reads_only, which is true. A name has small Latin letters, digits and _. The "
+    "description says in English and in Greek what the tool does and what it needs.",
+    'input_schema is {"type": "object", "properties": …, "required": …, "additionalProperties": '
+    f"false}} with at most {MOST_ARGUMENTS} properties. The type of a property is string with "
+    f"maxLength (at most {MOST_LENGTH}) or enum, integer or number with minimum and maximum, "
+    f"boolean, or array with items of one of these types and maxItems (at most {MOST_ITEMS}).",
+    "The program refuses whatever does not fit the schema, with the codes in `codes`. A value that "
+    "fits and cannot be used all the same has a code of your own that begins with ERR_.",
+    'cases.json is {"negative": [{"case_id", "input", "refuse"}], "positive": [{"case_id", '
+    '"input", "answer"}]}. An answer is what run returns, an object. A case_id has Latin letters, '
+    "digits and _ . -.",
+    f"At least {EXAMPLES} positive cases have different inputs, and every tool has two with "
+    f"different answers. At least {battery.MIN_NEGATIVE} negative cases have different inputs, and "
+    f"they show at least {battery.MIN_KINDS} kinds of mistakes. Others are added to yours.",
+    f"All of it together has at most {MOST_LETTERS} letters, with the added cases. No address, no "
+    "secret, no name of a person and no path of a computer is in it.",
+)
 
 
 @dataclass(frozen=True, slots=True)
 class ToolWish:
-    """What the model is asked for. The words of the person are in `capability`, as data."""
+    """What the model is asked for. The words of the person are in `capability`, as data, and they
+    go to the model and to no other place."""
 
     capability: str
     language: str
     cause: str
-    kind: str = TOOLPACK
-    minimum_negative: int = MIN_NEGATIVE
+    kind: str
     files: tuple[str, ...] = WRITTEN
+    rules: tuple[str, ...] = RULES
 
     def named(self) -> dict[str, Any]:
-        return asdict(self)
-
-
-@dataclass(frozen=True, slots=True)
-class Judged:
-    """The kit's answer. `passed` is the kit's own verdict, from its exit code."""
-
-    passed: bool
-    negative_total: int
-    negative_refused: int
-    positive_accepted: int
-    failed: tuple[str, ...]
+        return {**asdict(self), "codes": dict(battery.CODES)}
 
 
 class ToolWriter:
     """A program that reads the wish as JSON and answers `{"text", "tokens", "cost_usd"}`, as the
-    writers of M4.2 do. What it answers is data, and `files_of` decides whether it is usable."""
+    writers of M4.2 do. What it answers is data, and `pack_of` decides whether it is usable."""
 
     def __init__(
         self,
@@ -84,41 +124,139 @@ class ToolWriter:
     ) -> None:
         self._author = CommandAuthor(command, seconds=seconds)
         self.model = model
+        # The most that one answer can cost. None: nobody knows.
         self.most_usd = most_usd
 
     def write(self, wish: ToolWish) -> Written:
         return self._author.ask(wish.named())
 
 
-def organ_id_of(capability: str) -> str:
-    """The name of the plugin: the same capability always has the same name."""
-    return f"toolpack-grow-{hashlib.sha256(capability.encode()).hexdigest()[:10]}"
+@dataclass(frozen=True, slots=True)
+class Pack:
+    """What the model has written, when all of it fits."""
+
+    entry: str
+    tools: tuple[Json, ...]
+    negative: tuple[Json, ...]
+    positive: tuple[Json, ...]
+    # The negative cases that we have made from its tools.
+    ours: tuple[Json, ...]
+
+    @property
+    def names(self) -> str:
+        return ", ".join(str(one["name"]) for one in self.tools)
 
 
-def files_of(answer: str) -> dict[str, bytes]:
-    """The files that the model wrote, or the reason why they are not usable. A text that does not
-    fit is refused and never repaired."""
-    try:
-        told = json.loads(answer)
-    except json.JSONDecodeError:
-        raise EvolveFailure(NO_TEXT, "the answer of the model is no JSON") from None
+def organ_id_of(case_id: str) -> str:
+    """The name of the pack: the same case always has the same one."""
+    return f"toolpack-grow-{hashlib.sha256(case_id.encode()).hexdigest()[:10]}"
+
+
+def pack_of(answer: str) -> Pack:
+    """What the model wrote, or the reason why it is not usable."""
+    told = _json(answer, "the answer of the model")
     if not isinstance(told, dict) or sorted(told) != sorted(WRITTEN):
         raise EvolveFailure(NO_TEXT, f"wanted exactly the files {', '.join(WRITTEN)}")
     if not all(isinstance(value, str) for value in told.values()):
         raise EvolveFailure(NO_TEXT, "each file must be text")
-    files = {name: told[name].encode() for name in WRITTEN}
-    for name, text in told.items():
-        if len(text) > MOST_LETTERS:
-            raise EvolveFailure(UNFIT, f"{name} has more than {MOST_LETTERS} letters")
-        if found := private_in(text):
-            raise EvolveFailure(UNFIT, f"the text of the model has {', '.join(found)} in it")
-        if _ADDRESS.search(text):
-            raise EvolveFailure(UNFIT, "the text of the model has an address in it")
-        if _HARNESS_PATH.search(text):
-            raise EvolveFailure(UNFIT, "the text of the model names a path of the harness")
-        if not all(_is_ours(letter) for letter in text):
-            raise EvolveFailure(UNFIT, "wanted text in Greek or Latin letters only")
-    return files
+    for text in told.values():
+        _check_text(text)
+    tools = _tools_in(_json(told[TOOLS], TOOLS))
+    cases = _json(told[CASES], CASES)
+    if not isinstance(cases, dict) or set(cases) != {"negative", "positive"}:
+        raise EvolveFailure(NO_TEXT, f"{CASES} has the lists negative and positive, and no more")
+    negative = _cases_in(cases["negative"], "refuse")
+    positive = _cases_in(cases["positive"], "answer")
+    if len({one["case_id"] for one in (*negative, *positive)}) != len(negative) + len(positive):
+        raise EvolveFailure(NO_TEXT, "two cases have the same case_id")
+    _check_positive(positive, tools)
+    _check_negative(negative, tools)
+    theirs = battery.inputs_of(negative)
+    # The same input twice is one case, and the kit counts it once.
+    ours = [
+        one for one in battery.ours_for(tools, positive) if not battery.inputs_of([one]) & theirs
+    ]
+    if len(negative) + len(positive) + len(ours) > MOST_CASES:
+        raise EvolveFailure(UNFIT, f"with ours there are more than {MOST_CASES} cases")
+    return Pack(told[ENTRY], tools, negative, positive, tuple(ours))
+
+
+def files_for(pack: Pack, organ_id: str, language: str | None, tokens: int) -> dict[str, bytes]:
+    """The whole pack as the store gets it. `tokens`: what its texts cost in a session."""
+    template: Json = json.loads((TEMPLATE / "organ.json").read_text(encoding="utf-8"))
+    says = str(pack.tools[0]["description"])
+    manifest = template | {
+        "organ_id": organ_id,
+        "version": VERSION,
+        "purpose": say(PURPOSE, language).format(names=pack.names, says=says)[:200],
+        # The program runs in the sandbox. It needs nothing else, so it asks for nothing else.
+        "permissions": [{"permission": "process_exec", "scopes": [ENTRY]}],
+        "prompt_cost_tokens": tokens,
+        "uninstall": [say(one, language) for one in UNINSTALL],
+        "tests": [
+            {
+                "test_id": "text-1",
+                "description": say(TEST, language),
+                "command": ["organ-sdk", "text-test", "text-test.json"],
+            }
+        ],
+    }
+    cases = {"negative": [*pack.negative, *pack.ours], "positive": list(pack.positive)}
+    texts = {
+        "organ.json": _shown(manifest) + "\n",
+        ENTRY: pack.entry,
+        CASES: _lines_of(cases),
+        **texts_for(pack, language),
+    }
+    if sum(map(len, texts.values())) > MOST_LETTERS:
+        raise EvolveFailure(UNFIT, f"with our cases it has more than {MOST_LETTERS} letters")
+    return {path: text.encode() for path, text in texts.items()}
+
+
+def texts_for(pack: Pack, language: str | None) -> dict[str, str]:
+    """The files that a session may read, so they have a price (`prompt_cost` in the kit)."""
+    lines = "".join(f"- `{one['name']}`: {one['description']}\n" for one in pack.tools)
+    names = [str(one["name"]) for one in pack.tools]
+    test = {"files": ["README.md"], "must_contain": names, "must_not_contain": []}
+    return {
+        "README.md": say(README, language).format(names=pack.names, lines=lines),
+        "text-test.json": _shown(test) + "\n",
+        TOOLS: _shown(list(pack.tools)) + "\n",
+    }
+
+
+def priced_text(texts: Mapping[str, str]) -> str:
+    """The text whose tokens the kit counts for the price, in the order in which it reads files."""
+    return "\n".join(f"# {path}\n{texts[path]}" for path in sorted(texts))
+
+
+def _shown(value: Any) -> str:
+    return json.dumps(value, ensure_ascii=False, indent=2)
+
+
+def _lines_of(cases: Mapping[str, Sequence[Json]]) -> str:
+    """One case on each line, so that a person can read them and two versions can be compared."""
+    lists = []
+    for name, some in cases.items():
+        lines = ",\n".join(f"    {json.dumps(one, ensure_ascii=False)}" for one in some)
+        lists.append(f'  "{name}": [\n{lines}\n  ]')
+    return "{\n" + ",\n".join(lists) + "\n}\n"
+
+
+# ---------- what a text of the model may be ----------
+
+
+def _check_text(text: str) -> None:
+    if len(text) > MOST_LETTERS:
+        raise EvolveFailure(UNFIT, f"one of its files has more than {MOST_LETTERS} letters")
+    if found := private_in(text):
+        raise EvolveFailure(UNFIT, f"the text of the model has {', '.join(found)} in it")
+    if _ADDRESS.search(text):
+        raise EvolveFailure(UNFIT, "the text of the model has an address in it")
+    if _HARNESS_PATH.search(text):
+        raise EvolveFailure(UNFIT, "the text of the model names a path of the harness")
+    if not all(_is_ours(letter) for letter in text):
+        raise EvolveFailure(UNFIT, "wanted text in Greek or Latin letters only")
 
 
 def _is_ours(letter: str) -> bool:
@@ -126,71 +264,134 @@ def _is_ours(letter: str) -> bool:
     return not letter.isalpha() or unicodedata.name(letter, "").startswith(("GREEK", "LATIN"))
 
 
-def folder_for(app_home: Path, organ_id: str, wish: ToolWish, files: Mapping[str, bytes]) -> Path:
-    """The plugin in a folder of its own, from the template: its manifest, its README and its test
-    of the text are ours, and its code and its cases are the model's."""
-    template = TEMPLATES / f"{wish.kind}_template"
-    folder = app_home / "candidates" / organ_id
-    shutil.rmtree(folder, ignore_errors=True)
-    folder.mkdir(mode=0o700, parents=True)
-    for source in template.iterdir():
-        if source.name not in ("organ.json", "README.md", "text-test.json", *WRITTEN):
-            if source.is_file():
-                shutil.copy2(source, folder / source.name)
-    manifest = _manifest(json.loads((template / "organ.json").read_text()), organ_id, wish)
-    (folder / "organ.json").write_text(json.dumps(manifest, ensure_ascii=False, indent=2))
-    (folder / "README.md").write_text(_readme(wish))
-    (folder / "text-test.json").write_text(
-        json.dumps({"files": ["README.md"], "must_contain": ["Εργαλείο"], "must_not_contain": []})
-    )
-    for name, content in files.items():
-        (folder / name).write_bytes(content)
-    return folder
+def _json(text: str, what: str) -> Any:
+    def once(pairs: list[tuple[str, Any]]) -> Json:
+        found = dict(pairs)
+        if len(found) != len(pairs):
+            raise ValueError("a name is there twice")
+        return found
+
+    def no_number(name: str) -> Any:
+        raise ValueError(f"{name} is no number of JSON")
+
+    try:
+        return json.loads(text, object_pairs_hook=once, parse_constant=no_number)
+    except (ValueError, RecursionError):
+        raise EvolveFailure(NO_TEXT, f"{what} is no JSON") from None
 
 
-def _manifest(template: dict[str, Any], organ_id: str, wish: ToolWish) -> dict[str, Any]:
-    """The template's manifest with this plugin's name and purpose. Its rights are those of the
-    entry program alone: it runs in the sandbox with `process_exec` and nothing more."""
-    manifest = dict(template)
-    manifest["organ_id"] = organ_id
-    manifest["purpose"] = f"Εργαλείο για: {wish.capability}"[:200]
-    manifest["permissions"] = [{"permission": "process_exec", "scopes": ["entry.mjs"]}]
-    manifest["tests"] = [
-        {
-            "test_id": "text-1",
-            "description": "Ελέγχει ότι το README λέει ότι είναι εργαλείο",
-            "command": ["organ-sdk", "text-test", "text-test.json"],
-        }
-    ]
-    return manifest
+def _tools_in(told: Any) -> tuple[Json, ...]:
+    if not isinstance(told, list) or not 1 <= len(told) <= MOST_TOOLS:
+        raise EvolveFailure(NO_TEXT, f"{TOOLS} is a list of 1 to {MOST_TOOLS} tools")
+    for one in told:
+        _check_tool(one)
+    if len({one["name"] for one in told}) != len(told):
+        raise EvolveFailure(NO_TEXT, "two tools have the same name")
+    return tuple(told)
 
 
-def _readme(wish: ToolWish) -> str:
-    return f"# Εργαλείο\n\nΕργαλείο για: {wish.capability}\n"
+def _check_tool(one: Any) -> None:
+    wanted = {"name", "description", "input_schema", "reads_only"}
+    if not isinstance(one, dict) or set(one) != wanted:
+        raise EvolveFailure(NO_TEXT, f"each tool has exactly {', '.join(sorted(wanted))}")
+    name, says, schema = one["name"], one["description"], one["input_schema"]
+    if not isinstance(name, str) or _TOOL.fullmatch(name) is None:
+        raise EvolveFailure(NO_TEXT, "a tool has a name that does not fit")
+    is_line = isinstance(says, str) and says.strip() and says.isprintable()
+    if not is_line or len(says) > MOST_DESCRIPTION:
+        raise EvolveFailure(
+            NO_TEXT, f"{name} needs a description of one line, at most {MOST_DESCRIPTION} letters"
+        )
+    if one["reads_only"] is not True:
+        raise EvolveFailure(UNFIT, f"{name} says that it changes something, and it has no right to")
+    members = {"type", "properties", "required", "additionalProperties"}
+    is_schema = isinstance(schema, dict) and set(schema) == members
+    if not is_schema or schema["type"] != "object" or schema["additionalProperties"] is not False:
+        raise EvolveFailure(NO_TEXT, f"the schema of {name} does not have the form that was asked")
+    known, required = schema["properties"], schema["required"]
+    if not isinstance(known, dict) or len(known) > MOST_ARGUMENTS:
+        raise EvolveFailure(NO_TEXT, f"{name} has at most {MOST_ARGUMENTS} arguments")
+    if not isinstance(required, list) or not all(one in known for one in required):
+        raise EvolveFailure(NO_TEXT, f"{name} requires an argument that it does not have")
+    for key, value in known.items():
+        if _ARGUMENT.fullmatch(key) is None or not _is_limited(value, is_item=False):
+            raise EvolveFailure(NO_TEXT, f"an argument of {name} has no type with its limits")
 
 
-def judge(folder: Path, scratch: Path, kernel_bin: Path) -> Judged:
-    """The kit runs on the folder, with a kernel of its own. The kit writes its report to a file in
-    the scratch folder, and the exit code says whether every check passed."""
-    report = scratch / "report.json"
-    env = {**os.environ, "HARNESS_KERNEL_BIN": str(kernel_bin)}
-    done = subprocess.run(
-        ["node", str(KIT), "check", str(folder), "--out", str(report)],
-        cwd=REPO,
-        env=env,
-        capture_output=True,
-        text=True,
-        timeout=KIT_SECONDS,
-        check=False,
-    )
-    if done.returncode not in (0, 1) or not report.is_file():
-        raise EvolveFailure(KIT_FAILED, done.stderr.strip()[-300:] or "the kit did not run")
-    told = json.loads(report.read_text())
-    failed = tuple(check["id"] for check in told["checks"] if not check["ok"])
-    return Judged(
-        passed=done.returncode == 0,
-        negative_total=int(told["negative_total"]),
-        negative_refused=int(told["negative_refused"]),
-        positive_accepted=int(told["positive_accepted"]),
-        failed=failed,
-    )
+def _is_limited(schema: Any, *, is_item: bool) -> bool:
+    """Whether a schema has one type and every limit of it. A `description` may stand beside."""
+    if not isinstance(schema, dict) or schema.get("type") not in _SAYS:
+        return False
+    kind = schema["type"]
+    says = {name: value for name, value in schema.items() if name not in ("type", "description")}
+    if not isinstance(schema.get("description", ""), str):
+        return False
+    if kind == "string" and set(says) == {"enum"}:
+        listed = says["enum"]
+        return isinstance(listed, list) and bool(listed) and all(isinstance(x, str) for x in listed)
+    if set(says) != set(_SAYS[kind]):
+        return False
+    if kind == "string":
+        return _is_count(says["maxLength"], MOST_LENGTH)
+    if kind == "array":
+        is_flat = not is_item and _is_limited(says["items"], is_item=True)
+        return is_flat and _is_count(says["maxItems"], MOST_ITEMS)
+    if kind == "boolean":
+        return True
+    low, high = says["minimum"], says["maximum"]
+    are_numbers = all(type(one) in (int, float) and abs(one) <= MOST_NUMBER for one in (low, high))
+    return are_numbers and low <= high
+
+
+def _is_count(value: Any, most: int) -> bool:
+    return type(value) is int and 1 <= value <= most
+
+
+def _cases_in(told: Any, says: str) -> tuple[Json, ...]:
+    if not isinstance(told, list):
+        raise EvolveFailure(NO_TEXT, f"{CASES} has a list that is none")
+    for one in told:
+        if not isinstance(one, dict) or set(one) != {"case_id", "input", says}:
+            raise EvolveFailure(NO_TEXT, f"a case has exactly case_id, input and {says}")
+        name = one["case_id"]
+        if not isinstance(name, str) or _CASE.fullmatch(name) is None:
+            raise EvolveFailure(NO_TEXT, "a case has a case_id that does not fit")
+        if name.startswith(battery.OURS):
+            raise EvolveFailure(UNFIT, f"only our own cases begin with {battery.OURS}")
+        if says == "refuse" and not (
+            isinstance(one[says], str) and _CODE.fullmatch(one[says]) is not None
+        ):
+            raise EvolveFailure(NO_TEXT, f"the case {name} names no code")
+    return tuple(told)
+
+
+def _check_positive(positive: Sequence[Json], tools: Sequence[Json]) -> None:
+    for one in positive:
+        if battery.kind_of(one["input"], tools):
+            raise EvolveFailure(UNFIT, f"the input of {one['case_id']} does not fit its schema")
+        if not isinstance(one["answer"], dict) or not one["answer"]:
+            raise EvolveFailure(UNFIT, f"the answer of {one['case_id']} is no object with members")
+    if len(battery.inputs_of(positive)) < EXAMPLES:
+        raise EvolveFailure(UNFIT, f"wanted are {EXAMPLES} positive cases with different inputs")
+    for tool in tools:
+        name = tool["name"]
+        answers = [one["answer"] for one in positive if one["input"]["tool"] == name]
+        if len({json.dumps(one, sort_keys=True) for one in answers}) < 2:
+            raise EvolveFailure(
+                UNFIT, f"wanted are two positive cases of {name} with different answers"
+            )
+
+
+def _check_negative(negative: Sequence[Json], tools: Sequence[Json]) -> None:
+    """Ten times the same mistake is one test, and the same input twice is one as well."""
+    if len(battery.inputs_of(negative)) < battery.MIN_NEGATIVE:
+        raise EvolveFailure(
+            UNFIT, f"wanted are {battery.MIN_NEGATIVE} negative cases with different inputs"
+        )
+    kinds = battery.kinds_in(negative, tools)
+    if len(kinds) < battery.MIN_KINDS:
+        raise EvolveFailure(
+            UNFIT,
+            f"the negative cases show {len(kinds)} kinds of mistakes, and "
+            f"{battery.MIN_KINDS} are wanted",
+        )
