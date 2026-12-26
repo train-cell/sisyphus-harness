@@ -147,6 +147,8 @@ pub fn roundtrip_named(
         "EventTrigger" => roundtrip::<cron_generated::EventTrigger>(value),
         "CronTrigger" => roundtrip::<cron_generated::CronTrigger>(value),
         "CronJob" => roundtrip::<cron_generated::CronJob>(value),
+        "JobPause" => roundtrip::<cron_generated::JobPause>(value),
+        "PausedBy" => roundtrip::<cron_generated::PausedBy>(value),
         "CronExecution" => roundtrip::<cron_generated::CronExecution>(value),
         "Verdict" => roundtrip::<eval_generated::Verdict>(value),
         "CriticVerdict" => roundtrip::<eval_generated::CriticVerdict>(value),

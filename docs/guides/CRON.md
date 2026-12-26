@@ -149,6 +149,9 @@ The history says why: the time limit, the budget, checks that did not pass, a wo
 After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
 pause was not missed. A run that a person cancels does not count as a failure.
 
+The list says who paused a job and when: you, the harness on your word from another place such as the chat, or the kernel after five failures.
+A second pause changes nothing of that, and `resume` forgets it. A job that was paused before the harness kept this says nothing about it.
+
 Tokens are written as unknown (`null`), never as 0, when nobody can say how many were used.
 
 ## When a job cannot be read

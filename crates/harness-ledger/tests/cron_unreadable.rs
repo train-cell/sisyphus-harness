@@ -186,10 +186,14 @@ fn an_unreadable_job_can_be_paused_and_does_not_start() {
             member,
         );
         assert_says_unreadable(cron::begin(&ledger, &moment(&job)), member);
-        let stale = ledger.write(|tx| cron::pause_in(tx, id, Some(false)));
+        let pause = cron::Pause {
+            at_utc: "2026-12-26T10:00:00.000Z".into(),
+            by: cron::PausedBy::Owner,
+        };
+        let stale = ledger.write(|tx| cron::pause_in(tx, id, Some(false), &pause));
         assert_eq!(stale.unwrap_err().code(), "ERR_STALE_BASE");
         let paused = ledger
-            .write(|tx| cron::pause_in(tx, id, Some(true)))
+            .write(|tx| cron::pause_in(tx, id, Some(true), &pause))
             .unwrap();
         assert_eq!(paused, None, "{change}");
         assert!(!lists::cron_jobs(&ledger, 10, None).unwrap().unreadable[0].enabled);

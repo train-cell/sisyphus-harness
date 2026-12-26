@@ -129,6 +129,11 @@ pub const MIGRATIONS: &[Migration] = &[
         name: "jobs",
         sql: include_str!("../schema/0020_jobs.sql"),
     },
+    Migration {
+        version: 23,
+        name: "cron_pause",
+        sql: include_str!("../schema/0023_cron_pause.sql"),
+    },
 ];
 
 /// The record of the applied migrations. The runner creates it before any migration, in the same transaction.
@@ -178,8 +183,8 @@ pub(crate) fn run(connection: &mut Connection, request: &Request<'_>) -> Result<
                 .into(),
         ));
     }
-    let from = i64::try_from(applied.len())
-        .map_err(|_| LedgerError::Internal("too many migrations".into()))?;
+    // The version and never the count: a number can be kept free for work that is not there yet.
+    let from = applied.last().map_or(0, |(version, ..)| *version);
     let pending = &request.list[applied.len()..];
     if pending.is_empty() {
         return Ok(Outcome {
@@ -240,7 +245,7 @@ fn check_applied(applied: &[(i64, String, String)], list: &[Migration]) -> Resul
         let Some(known) = list.get(index) else {
             return Err(LedgerError::SchemaTooNew {
                 found: *version,
-                known: i64::try_from(list.len()).unwrap_or(i64::MAX),
+                known: list.last().map_or(0, |newest| newest.version),
             });
         };
         if *version != known.version {
@@ -408,6 +413,28 @@ mod tests {
         let error = run(&mut connection, &request(state.path(), &[FIRST], true)).unwrap_err();
         assert_eq!(error.code(), "ERR_SCHEMA_TOO_NEW");
         assert_eq!(error, LedgerError::SchemaTooNew { found: 2, known: 1 });
+    }
+
+    #[test]
+    fn a_number_that_is_not_used_yet_is_never_filled_by_counting() {
+        let state = tempfile::tempdir().unwrap();
+        let mut connection = Connection::open_in_memory().unwrap();
+        let later = Migration {
+            version: 4,
+            ..SECOND
+        };
+        let list = [FIRST, later];
+        run(&mut connection, &request(state.path(), &list, false)).unwrap();
+        let again = run(&mut connection, &request(state.path(), &list, true)).unwrap();
+        assert_eq!((again.from, again.to), (4, 4));
+        connection
+            .execute(
+                "INSERT INTO schema_migrations (version, name, sha256, applied_utc) VALUES (5, 'later', ?1, 'now')",
+                ["a".repeat(64)],
+            )
+            .unwrap();
+        let error = run(&mut connection, &request(state.path(), &list, true)).unwrap_err();
+        assert_eq!(error, LedgerError::SchemaTooNew { found: 5, known: 4 });
     }
 
     #[test]

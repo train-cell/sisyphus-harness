@@ -117,6 +117,8 @@ TYPE_ADAPTERS: _t.Final[_t.Mapping[str, _pd.TypeAdapter[_t.Any]]] = {
     "EventTrigger": _pd.TypeAdapter(cron_generated.EventTrigger),
     "CronTrigger": _pd.TypeAdapter(cron_generated.CronTrigger),
     "CronJob": _pd.TypeAdapter(cron_generated.CronJob),
+    "JobPause": _pd.TypeAdapter(cron_generated.JobPause),
+    "PausedBy": _pd.TypeAdapter(cron_generated.PausedBy),
     "CronExecution": _pd.TypeAdapter(cron_generated.CronExecution),
     "Verdict": _pd.TypeAdapter(eval_generated.Verdict),
     "CriticVerdict": _pd.TypeAdapter(eval_generated.CriticVerdict),

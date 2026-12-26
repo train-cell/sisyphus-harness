@@ -371,6 +371,9 @@ planned moment can therefore not lose it. A paused job is refused. With an `even
 this moment.
 
 `cron.resume` takes an optional `next_run_utc`: with it the job goes on from there, without it the moments of the pause count as missed.
+A pause keeps in `paused` who made it and when: `owner` for a call over the connection of the owner, `program` for one of a program, `failures`
+for the fifth failure in a row. The first pause stays when a second one comes, and a resume forgets it (M6.5).
+
 With `replaces_utc`, the plan that the caller saw, nothing is resumed: only the plan of an active job moves, its failures in a row stay,
 and another plan now is `ERR_STALE_BASE`. The scheduler uses this when a clock that was wrong left the plan too far ahead.
 
@@ -1518,6 +1521,7 @@ The thirteenth one (`0013_proposals.sql`) adds what a proposal needs beyond its 
 The nineteenth one (`0019_conformance.sql`) adds the receipts of the kit for plugins.
 The sixteenth one (`0016_rollout.sql`) adds the way of a change into use: its steps with the yes of the owner, the version of each session, what a shadow
 would have chosen, how each change ended, the good states and the ways back.
+The twenty-third one (`0023_cron_pause.sql`) adds who paused a job and when. The numbers 21 and 22 are of chunks that land before it.
 
 Changes to the schema of Appendix A:
 

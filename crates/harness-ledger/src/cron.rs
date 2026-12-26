@@ -124,6 +124,30 @@ pub struct JobRecord {
     pub asked_utc: Option<String>,
     /// Its failures in a row.
     pub consecutive_failures: i64,
+    /// Who paused it, and when. Absent for a job that runs, and for one that was paused before this was kept.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub paused: Option<Pause>,
+}
+
+/// A pause of a job, as the contract `JobPause` has it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Pause {
+    /// When.
+    pub at_utc: String,
+    /// By whom.
+    pub by: PausedBy,
+}
+
+/// Who paused a job.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum PausedBy {
+    /// The owner, at this computer.
+    Owner,
+    /// A program of the harness, for example on the word of the owner in a chat.
+    Program,
+    /// The ledger itself, after [`FAILURES_BEFORE_PAUSE`] failures in a row.
+    Failures,
 }
 
 /// Characters that move the cursor, end the line, turn the text around or show nothing. The two that join others (U+200C and U+200D) are
@@ -182,6 +206,7 @@ pub fn check(ledger: &Ledger, input: &NewJob) -> Result<()> {
         next_run_utc,
         asked_utc: None,
         consecutive_failures: 0,
+        paused: None,
     };
     fitting("CronJob", record).map(|_| ())
 }
@@ -232,8 +257,8 @@ pub fn register_in(ledger: &Ledger, tx: &Transaction<'_>, input: &NewJob) -> Res
     fitting("CronJob", decoded(tx, &id)?)
 }
 
-/// Pauses or resumes a job. `expected` is the state the caller saw: a different state now is `ERR_STALE_BASE`. The answer is that of
-/// [`pause_in`].
+/// Pauses or resumes a job, as the owner. `expected` is the state the caller saw: a different state now is `ERR_STALE_BASE`. The answer is
+/// that of [`pause_in`].
 pub fn set_enabled(
     ledger: &Ledger,
     job_id: &str,
@@ -244,7 +269,11 @@ pub fn set_enabled(
         if enabled {
             resume_in(tx, job_id, expected, None).map(Some)
         } else {
-            pause_in(tx, job_id, expected)
+            let pause = Pause {
+                at_utc: utc_text(ledger.now_ms()),
+                by: PausedBy::Owner,
+            };
+            pause_in(tx, job_id, expected, &pause)
         }
     })
 }
@@ -263,11 +292,13 @@ pub fn pause_in(
     tx: &Transaction<'_>,
     job_id: &str,
     expected: Option<bool>,
+    pause: &Pause,
 ) -> Result<Option<JobRecord>> {
     expect_state(tx, job_id, expected)?;
+    // A job that is paused already keeps the pause that it has: a second word for it stopped nothing.
     tx.execute(
-        "UPDATE cron_jobs SET enabled = 0 WHERE job_id = ?1",
-        [job_id],
+        "UPDATE cron_jobs SET enabled = 0, paused_utc = ?2, paused_by = ?3 WHERE job_id = ?1 AND enabled = 1",
+        params![job_id, pause.at_utc, text_of(&pause.by)?],
     )?;
     Ok(try_job(tx, job_id)?.ok())
 }
@@ -286,7 +317,8 @@ pub fn resume_in(
     load_job(tx, job_id)?;
     expect_state(tx, job_id, expected)?;
     tx.execute(
-        "UPDATE cron_jobs SET enabled = 1, consecutive_failures = 0, next_run_utc = COALESCE(?2, next_run_utc)
+        "UPDATE cron_jobs SET enabled = 1, consecutive_failures = 0, next_run_utc = COALESCE(?2, next_run_utc),
+             paused_utc = NULL, paused_by = NULL
          WHERE job_id = ?1",
         params![job_id, next],
     )?;

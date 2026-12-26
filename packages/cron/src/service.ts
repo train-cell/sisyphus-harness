@@ -19,6 +19,7 @@ import {
   languageOf,
   offerNote,
   offerText,
+  pausedByText,
   stateText,
   statusText,
 } from "./say.ts";
@@ -193,7 +194,7 @@ export class CronService {
         schedule: scheduleText(job.trigger, zone, language),
         state: stateText(job.enabled, true, language),
         next: isPlanned ? localText(Date.parse(job.next_run_utc ?? ""), zone) : null,
-        notes: [],
+        notes: pauseNotes(job, zone, language),
         problem: null,
       };
     });
@@ -373,6 +374,11 @@ export function proposalOf(wish: JobWish, now: number): Proposal {
     next_utc: moments.map((moment) => new Date(moment).toISOString()),
     notes,
   };
+}
+
+function pauseNotes({ paused }: Job, zone: Zone, language: Language): string[] {
+  if (paused === undefined) return [];
+  return [pausedByText(paused, localText(Date.parse(paused.at_utc), zone), language)];
 }
 
 /** Control characters, and those that end a line, turn it around or show nothing. The two that join others are none of them. */

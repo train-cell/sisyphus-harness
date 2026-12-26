@@ -186,9 +186,15 @@ describe("a saved job", () => {
     lab.clock.set("2026-12-26T12:00:00Z");
     const scheduler = lab.scheduler();
     await scheduler.tick();
-    expect((await service.list())[0]).toMatchObject({ state: "σε παύση", next: null });
+    const [paused] = await service.list();
+    expect(paused).toMatchObject({ state: "σε παύση", next: null });
+    // The time is that of the kernel, on the clock of the job.
+    expect(paused?.notes).toEqual([
+      expect.stringMatching(/^Την έβαλες εσύ σε παύση, \d{4}-\d\d-\d\d \d\d:\d\d\.$/),
+    ]);
     const resumed = await service.resume(job.job_id);
     expect(resumed.next_run_utc).toBe("2026-12-27T09:00:00.000Z");
+    expect((await service.list())[0]?.notes).toEqual([]);
     await scheduler.tick();
     expect(await service.history(job.job_id)).toEqual([]);
     expect(changes).toBe(3);

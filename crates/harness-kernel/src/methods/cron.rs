@@ -8,9 +8,11 @@ use super::trust_approvals::question;
 use super::{Context, decode, given, ledger_call, write, write_with};
 use crate::errors::KernelError;
 use crate::proposed_jobs::{self, Wanted};
+use crate::session::Principal;
 use crate::trust::call;
+use harness_ledger::clock::utc_text;
 use harness_ledger::cron::{
-    self, Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind,
+    self, Ending, HistoryQuery, MissedRunPolicy, Moment, NewJob, OriginKind, Pause, PausedBy,
 };
 use harness_ledger::error::LedgerError;
 use harness_ledger::{Space, lists, runs};
@@ -107,12 +109,26 @@ struct JobPause {
 }
 
 /// `cron.pause`: the job does not run until it is resumed. An `expected` that is not the job's state now is
-/// `ERR_STALE_BASE`. A job whose row cannot be read is paused too, and the answer is then null.
+/// `ERR_STALE_BASE`. A job whose row cannot be read is paused too, and the answer is then null. The job keeps who paused it and when: the
+/// owner over their own connection, or a program of the harness.
 pub fn cron_pause(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    write(context, "cron.pause", params, |_, tx, request: JobPause| {
-        let paused = cron::pause_in(tx, &request.job_id, request.expected)?;
-        paused.as_ref().map_or(Ok(Value::Null), job_value)
-    })
+    let by = match context.principal {
+        Principal::Owner => PausedBy::Owner,
+        _ => PausedBy::Program,
+    };
+    write(
+        context,
+        "cron.pause",
+        params,
+        |ledger, tx, request: JobPause| {
+            let pause = Pause {
+                at_utc: utc_text(ledger.now_ms()),
+                by,
+            };
+            let paused = cron::pause_in(tx, &request.job_id, request.expected, &pause)?;
+            paused.as_ref().map_or(Ok(Value::Null), job_value)
+        },
+    )
 }
 
 /// The members of a resume. `next_run_utc` is the new plan: without it the old one stays, and its moments count as missed.

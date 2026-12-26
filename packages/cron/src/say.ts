@@ -207,6 +207,24 @@ export function stateText(isEnabled: boolean, isReadable: boolean, language: Lan
   return isEnabled ? unreadable : `${paused}, ${unreadable}`;
 }
 
+type Pause = NonNullable<ContractTypes["CronJob"]["paused"]>;
+
+const PAUSED_BY: Record<Pause["by"], Record<Language, string>> = {
+  owner: { el: "Την έβαλες εσύ σε παύση", en: "You paused it" },
+  program: {
+    el: "Μπήκε σε παύση με δικό σου λόγο από αλλού, για παράδειγμα από τη συνομιλία",
+    en: "It was paused on your word from another place, for example from the chat",
+  },
+  failures: {
+    el: "Μπήκε σε παύση μόνη της, μετά από πέντε αποτυχίες στη σειρά",
+    en: "It was paused by itself, after five failures in a row",
+  },
+};
+
+/** Who paused a job, for whoever wonders why it does not run. `at` is a time on the clock of the job. */
+export const pausedByText = ({ by }: Pause, at: string, language: Language): string =>
+  `${PAUSED_BY[by][language]}, ${at}.`;
+
 /** What a live blueprint of the store is: an offer, which is not a job until the owner registers it. */
 export const offerText = (language: Language): string =>
   language === "el" ? "προτείνεται, δεν τρέχει ακόμη" : "offered, not registered";
