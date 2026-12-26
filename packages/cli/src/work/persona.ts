@@ -73,13 +73,15 @@ export function framePersona(text: string): string {
 }
 
 /** Reads the persona of the home for a conversation. A missing or empty file is none; one that cannot be read says why, and the run goes on. */
-export async function readPersona(
-  appHome: string,
-  count: (text: string) => Promise<number>,
-): Promise<PersonaRead> {
-  let raw: string;
+/** The file as it is when a run starts: its text, nothing, or why it cannot be read. */
+export type PersonaFile =
+  | { readonly kind: "none" }
+  | { readonly kind: "unreadable"; readonly reason: string }
+  | { readonly kind: "text"; readonly raw: string };
+
+export async function readPersonaFile(appHome: string): Promise<PersonaFile> {
   try {
-    raw = await readFile(join(appHome, PERSONA_FILE), "utf8");
+    return { kind: "text", raw: await readFile(join(appHome, PERSONA_FILE), "utf8") };
   } catch (error) {
     const code = (error as NodeJS.ErrnoException).code;
     if (code === "ENOENT") return { kind: "none" };
@@ -88,9 +90,24 @@ export async function readPersona(
       reason: `the persona file cannot be read (${code ?? "unknown"}), so the conversation has none`,
     };
   }
-  const cleaned = cleanPersona(raw);
+}
+
+/** The persona of a run: cleaned, cut at 1,000 tokens and framed; none when the file has no text. */
+export async function personaOf(
+  file: PersonaFile,
+  count: (text: string) => Promise<number>,
+): Promise<PersonaRead> {
+  if (file.kind !== "text") return file;
+  const cleaned = cleanPersona(file.raw);
   if (cleaned === "") return { kind: "none" };
   const { text, tokens, cut } = await cutPersona(cleaned, count);
   if (text === "") return { kind: "none" };
   return { kind: "given", text: framePersona(text.trim()), tokens, cut };
+}
+
+export async function readPersona(
+  appHome: string,
+  count: (text: string) => Promise<number>,
+): Promise<PersonaRead> {
+  return personaOf(await readPersonaFile(appHome), count);
 }

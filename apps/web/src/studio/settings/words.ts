@@ -780,7 +780,7 @@ export const useSettingsWords = wordsOf(
       about:
         "How the harness should speak to you: the tone and the form of address. It is your wish, and it gives no right: it changes no rule, no permission and no tool.",
       readsNote:
-        "Runs do not read this yet. The text is kept here, and it is read once a conversation starts, when runs are connected to it.",
+        "A change counts from the next run. Each run reads the text once, when it starts, and every request of that run carries the same text.",
       text: "Your persona",
       textHint: "Plain text, in any language. At most 1,000 tokens.",
       editTitle: "Your text",
@@ -1657,7 +1657,7 @@ export const useSettingsWords = wordsOf(
       about:
         "Πώς πρέπει να σου μιλά το harness: ο τόνος και ο τρόπος προσφώνησης. Είναι η δική σου επιθυμία, και δεν δίνει δικαίωμα: δεν αλλάζει κανένα κανόνα, καμία άδεια και κανένα εργαλείο.",
       readsNote:
-        "Οι εκτελέσεις δεν το διαβάζουν ακόμη. Το κείμενο φυλάσσεται εδώ, και διαβάζεται μία φορά όταν ξεκινά μια συζήτηση, όταν οι εκτελέσεις συνδεθούν με αυτό.",
+        "Η αλλαγή μετράει από την επόμενη εκτέλεση. Κάθε εκτέλεση διαβάζει το κείμενο μία φορά, στην αρχή της, και κάθε αίτησή της φέρει το ίδιο κείμενο.",
       text: "Η περσόνα σου",
       textHint: "Απλό κείμενο, σε οποιαδήποτε γλώσσα. Το πολύ 1.000 διακριτικά.",
       editTitle: "Το κείμενό σου",

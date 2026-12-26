@@ -44,7 +44,7 @@ test.describe("persona, in a fresh home", () => {
     await expect(
       page.getByText("No persona is set. Nothing changes for the conversations."),
     ).toBeVisible();
-    await expect(page.getByText(/Runs do not read this yet/)).toBeVisible();
+    await expect(page.getByText(/A change counts from the next run/)).toBeVisible();
     await expect(page.getByRole("button", { name: "Go back to the version before" })).toHaveCount(
       0,
     );

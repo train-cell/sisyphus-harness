@@ -595,8 +595,8 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: ["profiles.list", "store.list_artifacts"],
   }),
-  // The persona file: the page reads and writes it whole. The context does not read it yet (nothing in packages/context takes the persona),
-  // so a change here does not reach a run until the context has a slot for it.
+  // The persona file: the page reads and writes it whole. A run reads it once when it starts (`packages/cli/src/work/assemble.ts`), so a
+  // change counts from the next run.
   row("GET", "/api/v1/soul", "organs", "local", {
     scope: "person",
     answer: "SoulText (the text, its revision, the version before it)",
