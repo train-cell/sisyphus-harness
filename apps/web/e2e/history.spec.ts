@@ -138,6 +138,18 @@ test("an example day in a hint stays on one line at 768 px", async ({ browser })
 test("a hit marks the word that was found, and the page says what is searched", async ({
   page,
 }) => {
+  // A conversation of its own with the word, so that the test does not need the runs of the other tests. The run is real and
+  // its goal has no such word; the one entry with the word is written by the kernel's own call, as the BFF test of the words does.
+  const run = await stage.begins("Γράψε μια σύντομη απάντηση");
+  const { session_id } = await stage.shop.at.system.call("run.get", { run_id: run });
+  await stage.shop.at.system.call("ledger.append_entry", {
+    entry_id: "entry-hit-marks",
+    session_id,
+    turn_index: 50,
+    role: "assistant",
+    body: "Γεια σου, ξαναπές το.",
+    command_id: "cmd-hit-marks",
+  });
   await signIn(page, historyUrl(), await web.anotherCode());
   await wordsField(page).fill("γεια");
   await showButton(page).click();
