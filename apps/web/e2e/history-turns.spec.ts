@@ -122,3 +122,60 @@ test("the turn fits and is accessible at every size", async ({ browser }) => {
     await context.close();
   }
 });
+
+test.describe("the four actions of a run", () => {
+  test("each has its own name, and each says what it does not do", async ({ page }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const main = page.getByRole("main");
+    for (const name of [
+      /^Look at$|^Κοίτα$/,
+      /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/,
+      /^Fork from this turn$|^Διακλάδωσε από αυτόν τον γύρο$/,
+      /^Run again$|^Τρέξ' το ξανά$/,
+    ]) {
+      await expect(main.getByRole("heading", { level: 3, name })).toBeVisible();
+    }
+    await expect(
+      main.getByText(/changes nothing, and nothing runs|Δεν αλλάζει τίποτα και δεν τρέχει τίποτα/i).first(),
+    ).toBeVisible();
+    await expect(
+      main.getByText(/Nothing is sent and nothing changes|Δεν στέλνεται τίποτα και δεν αλλάζει τίποτα/),
+    ).toBeVisible();
+    await expect(main.getByText(/This run does not change|Αυτή η εκτέλεση δεν αλλάζει/)).toBeVisible();
+  });
+
+  test("replay plays the recording in its order, says Recording, and sends no request that changes anything", async ({
+    page,
+  }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const main = page.getByRole("main");
+    await expect(main.getByRole("heading", { level: 2, name: /^(?:Turn|Γύρος) 2$/ })).toBeVisible();
+    // Only the requests from here on count: signing in is a request of its own.
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
+    });
+    await main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }).click();
+    await expect(main.getByText(/^(?:Recording|Καταγραφή):/)).toBeVisible();
+    await expect(main.getByRole("button", { name: /^Stop the replay$|^Σταμάτα την αναπαραγωγή$/ })).toBeVisible();
+    await expect(main.getByRole("button", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ })).toBeVisible();
+    await expect(main.getByRole("list", { name: /^Replay the recording$|^Ξαναπαίξε την καταγραφή$/ }).locator("li").first()).toBeVisible();
+    expect(sent).toEqual([]);
+  });
+
+  test("run again asks first: nothing is sent before the question is answered yes", async ({ page }) => {
+    await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+    const sent: string[] = [];
+    page.on("request", (request) => {
+      if (request.method() !== "GET") sent.push(`${request.method()} ${request.url()}`);
+    });
+    await page.getByRole("main").getByRole("button", { name: /^Run again…$|^Τρέξ' το ξανά…$/ }).click();
+    await expect(page.getByRole("dialog")).toBeVisible();
+    await expect(page.getByRole("dialog").getByText(/A model may answer differently this time|Ένα μοντέλο μπορεί να απαντήσει αλλιώς/)).toBeVisible();
+    await expect(page.getByRole("dialog").getByText(/costs money or time|Κοστίζει χρήματα ή χρόνο/)).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+    // The page asks for a ticket to follow the run when it connects; only a new run counts here.
+    expect(sent.filter((line) => /^POST \S*\/api\/v1\/runs$/.test(line))).toEqual([]);
+  });
+});

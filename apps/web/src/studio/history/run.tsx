@@ -27,6 +27,7 @@ import {
   slotsOf,
   type TurnSnapshot,
 } from "./turn.ts";
+import { FourActions } from "./actions.tsx";
 import { useTurnWords } from "./words.ts";
 
 type RoutePage = { readonly items: readonly RouteRecord[]; readonly next_cursor: string | null };
@@ -155,6 +156,16 @@ function Turns({ runId }: { runId: string }) {
             ) : (
               <Part title={words.turnTitle(turn)}>
                 <p className="text-secondary">{words.lookAt}</p>
+                {view.data !== undefined && (
+                  <FourActions
+                    runId={runId}
+                    turn={turn}
+                    goal={view.data.run.contract.goal}
+                    mode={view.data.run.contract.mode}
+                    hasEffects={view.data.effects.length > 0}
+                    events={events}
+                  />
+                )}
                 <TurnBody
                   turn={turn}
                   runId={runId}

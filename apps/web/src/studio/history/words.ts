@@ -192,7 +192,43 @@ export const useTurnWords = wordsOf(
     noTurns: "This run has no recorded turn yet.",
     noRun: "This address names no run.",
     openRun: "Open the run",
-    fallback: "not measured",
+    actionsTitle: "What you can do with this run",
+    look: {
+      title: "Look at",
+      about: "This page only shows what the run did. It changes nothing, and nothing runs.",
+    },
+    replay: {
+      title: "Replay the recording",
+      about:
+        "Plays the recorded events of this run again, in their order. Nothing is sent and nothing changes. It is not the run happening again.",
+      start: "Replay the recording",
+      stop: "Stop the replay",
+      recording: "Recording",
+      played: (shown: number, all: number) => `${shown} of ${all} events shown`,
+      none: "This run has no recorded events to replay.",
+    },
+    fork: {
+      title: "Fork from this turn",
+      about:
+        "Starts a new conversation with the words up to this turn. This run does not change. The new conversation has none of this run's approvals, and its own budget.",
+      notYet:
+        "The fork button comes with the list of what is missing, and this page does not show that list yet. Until then, fork in the terminal.",
+      command: "In the terminal:",
+    },
+    again: {
+      title: "Run again",
+      about: "Starts a new run with the same goal. It is a new run, not this one going on.",
+      button: "Run again…",
+      question: "Run this goal again?",
+      modeLine: (mode: string) => `Mode: ${mode}.`,
+      mayDiffer: "A model may answer differently this time.",
+      costs: "It costs money or time.",
+      firstTokens: (tokens: string) => `The first run used ${tokens} tokens.`,
+      notMeasured: "What the first run cost is not measured.",
+      outside: "What the first run did outside this computer is done again.",
+      yes: "Start the new run",
+      done: "The new run has begun. Find it in the history.",
+    },
   },
   {
     title: "Γύροι της εκτέλεσης",
@@ -251,6 +287,42 @@ export const useTurnWords = wordsOf(
     noTurns: "Αυτή η εκτέλεση δεν έχει ακόμη καταγεγραμμένο γύρο.",
     noRun: "Η διεύθυνση δεν δείχνει σε εκτέλεση.",
     openRun: "Άνοιγμα της εκτέλεσης",
-    fallback: "δεν μετρήθηκε",
+    actionsTitle: "Τι μπορείς να κάνεις με αυτή την εκτέλεση",
+    look: {
+      title: "Κοίτα",
+      about: "Αυτή η σελίδα δείχνει μόνο τι έκανε η εκτέλεση. Δεν αλλάζει τίποτα και δεν τρέχει τίποτα.",
+    },
+    replay: {
+      title: "Ξαναπαίξε την καταγραφή",
+      about:
+        "Παίζει ξανά τα καταγεγραμμένα γεγονότα αυτής της εκτέλεσης, με τη σειρά τους. Δεν στέλνεται τίποτα και δεν αλλάζει τίποτα. Δεν είναι η εκτέλεση που τρέχει ξανά.",
+      start: "Ξαναπαίξε την καταγραφή",
+      stop: "Σταμάτα την αναπαραγωγή",
+      recording: "Καταγραφή",
+      played: (shown: number, all: number) => `Δείχνονται ${shown} από ${all} γεγονότα`,
+      none: "Αυτή η εκτέλεση δεν έχει καταγεγραμμένα γεγονότα για αναπαραγωγή.",
+    },
+    fork: {
+      title: "Διακλάδωσε από αυτόν τον γύρο",
+      about:
+        "Ξεκινά μια νέα συνομιλία με τα λόγια ως αυτόν τον γύρο. Αυτή η εκτέλεση δεν αλλάζει. Η νέα συνομιλία δεν έχει καμία έγκριση από αυτή και έχει δικό της όριο κόστους.",
+      notYet:
+        "Το κουμπί της διακλάδωσης έρχεται μαζί με τη λίστα με όσα λείπουν, και αυτή η σελίδα δεν δείχνει ακόμη αυτή τη λίστα. Ως τότε, διακλάδωσε από το τερματικό.",
+      command: "Στο τερματικό:",
+    },
+    again: {
+      title: "Τρέξ' το ξανά",
+      about: "Ξεκινά νέα εκτέλεση με τον ίδιο στόχο. Είναι νέα εκτέλεση, όχι η ίδια που συνεχίζεται.",
+      button: "Τρέξ' το ξανά…",
+      question: "Να τρέξει ξανά αυτός ο στόχος;",
+      modeLine: (mode: string) => `Λειτουργία: ${mode}.`,
+      mayDiffer: "Ένα μοντέλο μπορεί να απαντήσει αλλιώς αυτή τη φορά.",
+      costs: "Κοστίζει χρήματα ή χρόνο.",
+      firstTokens: (tokens: string) => `Η πρώτη εκτέλεση χρησιμοποίησε ${tokens} tokens.`,
+      notMeasured: "Το κόστος της πρώτης εκτέλεσης δεν έχει μετρηθεί.",
+      outside: "Ό,τι έκανε η πρώτη εκτέλεση έξω από αυτόν τον υπολογιστή γίνεται ξανά.",
+      yes: "Ξεκίνα τη νέα εκτέλεση",
+      done: "Η νέα εκτέλεση ξεκίνησε. Βρες την στο ιστορικό.",
+    },
   },
 );
