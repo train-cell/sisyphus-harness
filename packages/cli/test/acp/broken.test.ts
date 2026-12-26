@@ -74,18 +74,17 @@ describe("an editor that is broken", () => {
     expect(await mine.says(sessionId, "Συνέχισε")).toBe("end_turn");
   });
 
-  it("reads nothing any more and closes: the run ends, and the program does not wait for it for ever", async () => {
+  it("reads nothing any more and closes: the run has its end, and the program does not wait for ever", async () => {
     await at.shop.modelSays([says(text("Πολλά λόγια. ".repeat(70_000))), DONE]);
     const mine = await at.one();
     const sessionId = await mine.opens(at.shop.root);
     const exit = once(mine.child, "exit");
     mine.child.stdout.pause();
     void mine.says(sessionId, "Πες πολλά").catch(() => "gone");
-    await until("the run", async () => (await at.runsOf(sessionId)).length > 0);
-    await until("its words", () => mine.child.stdout.readableLength > 0);
+    // All of it is written now, and far more than what lies between two programs.
+    await until("its end", async () => (await newest(sessionId))?.state === "succeeded");
     mine.child.stdin.end();
     expect((await exit)[0]).toBe(0);
     mine.child.stdout.resume();
-    expect(["succeeded", "cancelled"]).toContain((await newest(sessionId))?.state);
   });
 });
