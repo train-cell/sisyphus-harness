@@ -35,9 +35,13 @@ keyboard alone.
 | History (`/history`) | Every run, by project, branch, end, time and words |
 | The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
+| What changed (`/learn`) | What the harness changed in itself, the newest first: why, what it promised, what came of it, what it saves in tokens, money and minutes, and the button that takes it back |
+| To approve (`/learn/approve`) | What waits for your yes, with everything that the yes is about: rights, lines, tests, critic, cost and how long it waits |
+| Before and after (`/learn/change/ID`) | One change: the numbers with it and without it, how sure they are, each check, its lines and its way step by step |
+| Safety and limits (`/learn/safety`) | Ring 0, the kill switch, harmless changes without your yes, the limits of this computer, the level of each model, the brake, and the last good state |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
-each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.
+each one is told in both languages.
 
 **Side by side.** Each pane names its project, its branch, its model, how much of the context is used, and who writes. A new run beside one that
 writes begins in a copy of its own, unless you choose otherwise. On a narrow window you see one pane at a time and go from one to the other with
@@ -57,6 +61,16 @@ session, and comments on the files of the project become the goal of a new task.
 record, and sends nothing. Fork from a turn: a new conversation gets the words up to there, or the words and the files of that turn in a copy of the
 project. The page says before the button what the fork will not have. Run again: a new run with the same goal, after a question that names the mode,
 the model, the first run's time and tokens, and what is not taken over.
+
+**When the harness changes itself.** "What changed" lists what is or was in use. "Take back" says first what comes back, which later changes go
+along, and which files you have edited yourself: both versions stand there, and yours is written over only when you say so for exactly that edit,
+with a copy put aside. Under "To approve" your yes counts for the version that you have read. When it has moved on meanwhile, the yes does not
+count, and the page says how the change stands now. A yes to a change of the program itself merges nothing: you merge the folder that the page names.
+"Not decided" and "Not measured" are answers like the others, and numbers from a recording say that they are.
+
+**What the harness may do.** Harmless changes come into use without your yes only while Ring 0 is sealed, and only after you have typed the words
+that the page asks for, at this computer. The brake stops a model after some bad changes in a row, until you let it go on. "Back to the last good
+state" shows each part that would move, and moves nothing else.
 
 **What a run used.** The turns of a run come with its receipt: useful work, planning, retries, checks and learning apart from each other, the context
 that a server read again, the time to the first word, and which model was chosen and why. What nobody measured is called "not measured".
