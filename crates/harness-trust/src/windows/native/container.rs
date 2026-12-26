@@ -4,6 +4,7 @@
 //! note, and the next start takes away what an old note names. A note that is still held belongs to a run that goes on.
 
 use super::account::text_of;
+use super::turn::Turn;
 use super::{Local, done, fault, wide};
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::windows::names::Place;
@@ -119,6 +120,7 @@ impl Container {
                     &error,
                 )
             })?;
+        let _turn = Turn::wait()?;
         for own in places.values() {
             let place = &own[0].place;
             let file = hold(place)?;
@@ -146,12 +148,15 @@ impl Container {
         let Some(note) = self.note.take() else {
             return Ok(());
         };
-        let mut result = Ok(());
+        let turn = Turn::wait();
+        let mut result = turn.as_ref().map(|_| ()).map_err(Clone::clone);
         while let Some((place, file)) = self.held.pop() {
-            result = result.and(take_back(&place, self.sid.0));
+            if turn.is_ok() {
+                result = result.and(take_back(&place, self.sid.0));
+            }
             drop(file);
         }
-        drop(note);
+        drop((turn, note));
         result.and_then(|()| forget(&self.name, &self.path))
     }
 }
@@ -184,6 +189,7 @@ pub(super) fn clean(notes: &Path) -> Result<()> {
         }
         drop(note);
         let sid = derive(name)?;
+        let _turn = Turn::wait()?;
         let mut cleaned = Ok(());
         for place in list.lines().rev() {
             // What is not there any more has no rule either.

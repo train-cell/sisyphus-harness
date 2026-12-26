@@ -138,6 +138,25 @@ fn every_rule_goes_with_its_run() {
 }
 
 #[test]
+fn runs_at_the_same_time_lose_no_rule_of_each_other() {
+    let shop = Shop::new();
+    let before = shop.rules();
+    let sandbox = Sandbox::new(&shop.path("home")).unwrap();
+    thread::scope(|scope| {
+        for _ in 0..8 {
+            scope.spawn(|| {
+                for _ in 0..5 {
+                    let request = shop.request(&["type", "a.txt"]);
+                    let read = sandbox.run(&request, &Stop::default()).unwrap();
+                    assert_eq!(read.stdout, b"of the project", "{read:?}");
+                }
+            });
+        }
+    });
+    assert_eq!(shop.rules(), before);
+}
+
+#[test]
 fn what_a_dead_run_has_left_goes_at_the_next_start() {
     let shop = Shop::new();
     let before = shop.rules();
