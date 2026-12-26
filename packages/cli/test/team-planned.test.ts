@@ -2,6 +2,7 @@
 import { readFileSync, rmSync, writeFileSync } from "node:fs";
 import type { ReplayServer } from "@harness/testkit";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { flat, runsIn, switchOff, switchOn } from "./support/team.ts";
 import { down, many, twoModels, UNASKED } from "./support/two-models.ts";
@@ -22,7 +23,8 @@ const use = {
   usage: { dialect: "openai", prompt_tokens: 1_000, completion_tokens: 10, cached_tokens: 0 },
 };
 const done = (words: string) => ({ ...says(text(words)), ...use });
-const RUN = ["run", "Γράψε σωστό στο α.txt", "--mode", "accept-edits", "--plan-first"];
+const GOAL = "Γράψε σωστό στο α.txt";
+const RUN = ["run", GOAL, "--mode", "accept-edits", "--plan-first"];
 const CHECK = ["--check", "grep -q σωστό α.txt"];
 const GOOD = done('Το διάβασα.\n{"verdict": "good", "findings": []}');
 const heard = (server: ReplayServer, at: number): string =>
@@ -49,6 +51,16 @@ describe("a planner and an executor", () => {
     const tools = large.player.requests[0]?.request.tools?.map(({ name }) => name) ?? [];
     expect(tools).toContain("read");
     for (const name of ["edit", "write"]) expect(tools).not.toContain(name);
+  });
+
+  it("leave the words of the person as theirs, and nothing else", async () => {
+    const { system } = shop.at;
+    const byPerson = (await runsIn(shop)).map(async ({ run_id, session_id }) => {
+      const { project_id } = (await system.call("run.get", { run_id })).contract.project;
+      return saidIn(system, { session_id, project_id }, "user");
+    });
+    // The one who does the work does it in the conversation of the task, and whoever plans has one of its own.
+    expect(await Promise.all(byPerson)).toEqual([[GOAL], [], [GOAL], []]);
   });
 
   it("have one task in the lists and one sum, which counts nothing twice", async () => {

@@ -34,6 +34,14 @@ export async function findRun(kernel: KernelClient, typed: string): Promise<stri
   return only?.run_id ?? (await kernel.call("run.get", { run_id: typed })).run_id;
 }
 
+/** The newest runs in which the harness has tried a lesson for itself. They are no task of the person, and what they used is of no task. */
+export async function lessonTries(
+  kernel: Pick<KernelClient, "call">,
+): Promise<ReadonlySet<string>> {
+  const { runs } = await kernel.call("run.list", { origin_id: "replay", limit: MOST });
+  return new Set(runs.map(({ run_id }) => run_id));
+}
+
 /** The run that took a task over when this one had failed. A helper of a run begins while the run works, and is none. */
 export async function followerOf(
   kernel: Pick<KernelClient, "call">,

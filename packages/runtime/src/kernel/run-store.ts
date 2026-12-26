@@ -39,8 +39,8 @@ export function followsIn(event: RunEvent): Follows | null {
 }
 
 export interface KeptMessage {
-  /** The exact message, of any length. The payload gets its handles as `message`. */
-  readonly content: string;
+  /** The exact message, of any length. The payload gets its handles as `message`. Without it no model gets the message (`delivers`). */
+  readonly content?: string;
   /** What the session gets. The payload gets its ID as `entry_id`. */
   readonly entry?: Entry;
   /**

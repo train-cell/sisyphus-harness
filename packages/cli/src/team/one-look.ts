@@ -7,7 +7,8 @@ import { Rooms } from "./room-for.ts";
 export type LookOptions = Pick<
   HandsOptions,
   "around" | "env" | "system" | "lead" | "worker" | "planner"
->;
+> &
+  Partial<Pick<HandsOptions, "guard" | "tell" | "caps" | "until">>;
 
 /** Until when a run may work, or null without a limit. */
 export function endOf({ created_at, contract }: LookOptions["lead"]): number | null {
@@ -22,11 +23,11 @@ export function oneLook(
   run_id = newRunId(),
 ): Promise<Ended> {
   const hands = new KernelHands({
-    ...options,
     ...{ until: endOf(options.lead), rooms: new Rooms(options.system), talk: null },
     // The agent may change nothing, and the hooks see each of its calls.
     guard: { start: async (errand) => errand, stop: async () => undefined },
     tell: async () => undefined,
+    ...options,
   });
   const listening = { began: async () => undefined, answered: () => undefined };
   return hands.work({ ...step, run_id }, listening, signal);

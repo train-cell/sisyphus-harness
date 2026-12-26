@@ -32,7 +32,7 @@ export type {
   ResultReceipt,
   RunStore,
 } from "./kernel/run-store.ts";
-export { textFor } from "./learning/draft.ts";
+export { type Artifact, textFor } from "./learning/draft.ts";
 export {
   LEARNING_FLAGS,
   type LearningFlag,
@@ -41,15 +41,20 @@ export {
 export type { Redact } from "./learning/guard.ts";
 export type { Act, Round } from "./learning/history.ts";
 export type { Learned, LearnedCode, Proposal } from "./learning/learned.ts";
-export { type Conversation, Learner, type LearnerDeps } from "./learning/learner.ts";
-export { locked } from "./learning/lock.ts";
+export {
+  type Conversation,
+  Learner,
+  type LearnerDeps,
+  type LessonToTry,
+} from "./learning/learner.ts";
+export { lessonLock, locked } from "./learning/lock.ts";
 export type { OriginOf } from "./learning/origin.ts";
-export type { OwnFile } from "./learning/place.ts";
-export type { IsOfPerson } from "./learning/record.ts";
+export { recordedInKernel, roundsOf } from "./learning/record.ts";
 export {
   type Files,
   isAsListed,
   type Manifest,
+  type OwnFile,
   RULE_FILE,
   RULE_PREFIX,
   SKILL_FILE,

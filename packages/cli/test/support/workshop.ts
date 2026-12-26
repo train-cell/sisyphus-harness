@@ -2,10 +2,10 @@
 import { execFileSync } from "node:child_process";
 import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import type { ReplayServer } from "@harness/testkit";
+import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
   kernelBinary,
-  removeHomes,
+  removeHome,
   stopKernelAt,
 } from "../../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../../runtime/test/support/kernel-run.ts";
@@ -18,6 +18,19 @@ import {
   replay,
 } from "../../../runtime/test/support/replay.ts";
 import { type Around, cli, type Said } from "./terminal.ts";
+
+/** The files that the kernel reads for the sensors of a machine: its memory and its load. */
+function writeSensors(folder: string, busy: boolean): string {
+  mkdirSync(join(folder, "proc"), { recursive: true });
+  const [available, load] = busy ? [524288, "64.00 60.00 50.00"] : [12582912, "0.10 0.05 0.01"];
+  writeFileSync(
+    join(folder, "proc/meminfo"),
+    `MemTotal: 16777216 kB\nMemAvailable: ${available} kB\n`,
+  );
+  writeFileSync(join(folder, "proc/loadavg"), `${load} 1/500 12345\n`);
+  mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
+  return folder;
+}
 
 export class Workshop {
   readonly at: KernelHome;
@@ -33,6 +46,10 @@ export class Workshop {
       APP_HOME: at.home,
       HARNESS_KERNEL_BIN: kernelBinary(),
       HOME: join(at.home, ".."),
+      // The kernel of these tests is started by the test, which gives it its own quiet folder beside the home (`startKernel`),
+      // so `sensors` writes there. This folder is for a kernel that a CLI process starts; it is idle, so the load of the machine
+      // that runs the tests decides nothing.
+      HARNESS_SENSORS: writeSensors(join(at.home, "sensors"), false),
     };
     mkdirSync(join(at.home, "config"), { recursive: true, mode: 0o700 });
   }
@@ -47,7 +64,8 @@ export class Workshop {
     this.at.owner.close();
     await stopKernelAt(this.at.home);
     await this.at.kernel.exited;
-    await removeHomes();
+    // Only its own home: a test can have another workshop open beside this one.
+    await removeHome(this.at.home);
   }
 
   git(...words: string[]): string {
@@ -55,7 +73,8 @@ export class Workshop {
     return execFileSync("git", all, { encoding: "utf8" });
   }
 
-  async scene(turns: unknown[]): Promise<ReplayServer> {
+  /** `time`: for a model that takes the time that its turns name, or as long as the test wants. Else nothing waits. */
+  async scene(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
     this.#count += 1;
     const folder = join(this.at.home, "..", `έργο ${this.#count}`);
     mkdirSync(folder);
@@ -66,13 +85,13 @@ export class Workshop {
     this.git("add", ".");
     this.git("commit", "--quiet", "-m", "first");
     this.#model = null;
-    return this.modelSays(turns);
+    return this.modelSays(turns, time);
   }
 
   /** What the model says from now on. It stays at its address, because a model at another one is another model. */
-  async modelSays(turns: unknown[]): Promise<ReplayServer> {
+  async modelSays(turns: unknown[], time?: ReplayServerOptions): Promise<ReplayServer> {
     if (this.#model !== null && isOpen(this.#model)) return this.#model.goOn(cassetteOf(turns));
-    const { server } = await replay("openai", turns);
+    const { server } = await replay("openai", turns, {}, time);
     this.#model = server;
     const model = { id: "replay-model", context_window: 128_000, max_output_tokens: 4_096 };
     const provider = {
@@ -87,6 +106,11 @@ export class Workshop {
 
   models(file: unknown): void {
     writeFileSync(join(this.at.home, "config", "models.json"), JSON.stringify(file));
+  }
+
+  /** Makes the machine the kernel sees busy (little memory free, a high load) or idle again, without a new kernel. */
+  sensors(state: "busy" | "idle"): void {
+    writeSensors(`${this.at.home}-machine`, state === "busy");
   }
 
   /** What the owner allows in a turn, a day and a month. */

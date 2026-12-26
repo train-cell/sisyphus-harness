@@ -17,10 +17,21 @@ export interface OpenedSkill {
 /** By the ID of a skill: the digest of the version that a session has in place of the live one, or an empty text for none of the store. */
 export type SkillVersions = Readonly<Record<string, string>>;
 
+/** `parts` is the folder of a trial. Its versions are in no store, so they are read from there. */
 export interface SkillDesk {
   /** The ID of the skill, or null when none fits. */
-  choose(request: string, projectRoot: string, versions?: SkillVersions): Promise<string | null>;
-  open(skill: string, projectRoot: string, versions?: SkillVersions): Promise<OpenedSkill>;
+  choose(
+    request: string,
+    projectRoot: string,
+    versions?: SkillVersions,
+    parts?: string,
+  ): Promise<string | null>;
+  open(
+    skill: string,
+    projectRoot: string,
+    versions?: SkillVersions,
+    parts?: string,
+  ): Promise<OpenedSkill>;
 }
 
 export interface MemoryCommand {
@@ -61,8 +72,9 @@ export class MemoryProgram implements SkillDesk {
     request: string,
     projectRoot: string,
     versions: SkillVersions = {},
+    parts = "",
   ): Promise<string | null> {
-    const asked = { request, project_root: projectRoot, versions };
+    const asked = { request, project_root: projectRoot, versions, parts };
     const answer = (await this.ask("choose_skill", asked)) as { skill?: unknown };
     if (typeof answer?.skill !== "string") throw strange("choose_skill");
     return answer.skill === "" ? null : answer.skill;
@@ -72,8 +84,10 @@ export class MemoryProgram implements SkillDesk {
     skill: string,
     projectRoot: string,
     versions: SkillVersions = {},
+    parts = "",
   ): Promise<OpenedSkill> {
-    const answer = await this.ask("open_skill", { skill, project_root: projectRoot, versions });
+    const asked = { skill, project_root: projectRoot, versions, parts };
+    const answer = await this.ask("open_skill", asked);
     const { source, folder, files } = (answer ?? {}) as Partial<OpenedSkill>;
     const isKnown = source === "built-in" || source === "installed" || source === "project";
     if (!isKnown || typeof folder !== "string" || !Array.isArray(files))

@@ -4371,6 +4371,12 @@
             "of": {
               "t": "bool"
             }
+          },
+          "may_leave": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
+            }
           }
         }
       },
@@ -6672,6 +6678,21 @@
               "of": {
                 "t": "str"
               }
+            }
+          },
+          "except_session_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "may_leave": {
+            "t": "optional",
+            "of": {
+              "t": "bool"
             }
           },
           "roles": {

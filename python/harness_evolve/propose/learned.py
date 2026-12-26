@@ -41,8 +41,9 @@ from harness_evolve.propose.part import (
     version_files,
 )
 from harness_evolve.propose.proposal import LESSON, NoProposal, Proposal, Proposer, none_for
-from harness_evolve.propose.runs import GONE
+from harness_evolve.propose.runs import GONE, REPLACED, is_taught, make_room
 from harness_evolve.propose.writer import SECTIONS, Model
+from harness_evolve.switches import CORRECTIONS, PROPOSE, is_on
 
 LESSONS: Final = "lessons.json"
 FORMAT: Final = 1
@@ -60,6 +61,10 @@ REPLACES: Final = frozenset({"says_the_opposite", "same_subject"})
 _NAME: Final = re.compile(r"([0-9a-f]{64})\.json")
 _SOURCE: Final = re.compile(r"session://([^/]+)/(\d+)/([^/]+)")
 _GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+SWITCHED_OFF: Final = (
+    "{switch} is off, so nothing is proposed",
+    "το {switch} είναι κλειστό, οπότε δεν προτείνεται τίποτα",
+)
 _NOBODY: Final = (
     "nobody knows exactly which model wrote its steps",
     "δεν είναι γνωστό ποιο ακριβώς μοντέλο έγραψε τα βήματα",
@@ -138,6 +143,12 @@ def case_of(artifact_id: str, lesson: Lesson) -> str:
 
 def _propose(proposer: Proposer, system: KernelClient, waiting: Waiting) -> Proposal | NoProposal:
     lesson = waiting.lesson
+    # What the person said needs `learn on`; a lesson from a hard task needs the proposals. One
+    # whose switch is off keeps none of the others back.
+    switch = PROPOSE if lesson.is_from_work else CORRECTIONS
+    if not is_on(system, switch):
+        code = "proposals_off" if lesson.is_from_work else "learning_off"
+        return NoProposal(code, say(SWITCHED_OFF, lesson.language).format(switch=switch))
     task = task_of(system, lesson)
     case = _case(system, case_of(waiting.draft.part.artifact_id, lesson), lesson, task)
     authors: list[Json] = []
@@ -152,7 +163,9 @@ def _propose(proposer: Proposer, system: KernelClient, waiting: Waiting) -> Prop
         authors = [model.named() for model in models]
     # The learning has tried it already: without the text it went wrong, and with it, it went right.
     shown = Reproduction(case.case_id, True, None, (Tries(lesson.test_id, 0, 1, 0),))
-    return proposer.keep_one(case, shown, waiting.draft, authors, is_staged=waiting.is_staged)
+    return proposer.keep_one(
+        case, shown, waiting.draft, authors, is_staged=waiting.is_staged, switch=switch
+    )
 
 
 def _case(system: KernelClient, case_id: str, lesson: Lesson, runs: Iterable[str]) -> Case:
@@ -205,17 +218,19 @@ def _next(
     """The oldest lesson that nobody has decided about. One part has one open candidate, so the next
     one gets its turn after that."""
     tried: set[str] = set()
-    refused: set[str] = set()
+    refused: list[Json] = []
+    waits: Json | None = None
     for one in proposer.candidates_of(artifact_id):
         candidate = one["candidate"]
         if one.get("is_untried"):
             # Nobody has decided about it, for example because another version came into use first.
             continue
         if candidate["status"] not in GONE and candidate["status"] != "promoted":
-            return None
+            waits = candidate
+            continue
         tried.add(candidate["candidate_sha256"])
         if candidate["status"] in GONE:
-            refused.add(candidate["cluster_id"])
+            refused.append(candidate)
     versions = [
         one
         for one in _manifests(system, app_home, artifact_id)
@@ -231,6 +246,14 @@ def _next(
         return None
     # A later correction can take an earlier one back. Then the earlier one is not in the newest.
     wanted = {lesson.key for lesson in lessons_in(version_files(app_home, newer[-1]))}
+    if waits is not None:
+        taught = [] if not is_taught(waits) else _taught_by(app_home, versions, waits)
+        if not taught or any(lesson.key in wanted for lesson in taught):
+            return None
+        # The last word of the person counts, and nobody has said yes to the one before it.
+        make_room(system, waits["candidate_id"], REPLACED)
+    # The same words said again after a no are a new lesson, with a source of its own.
+    gone = {one.key for candidate in refused for one in _taught_by(app_home, versions, candidate)}
     several: Waiting | None = None
     for manifest in newer:
         if manifest["sha256"] in tried or manifest["sha256"] == current:
@@ -239,7 +262,7 @@ def _next(
         new = [lesson for lesson in lessons_in(files) if lesson.key not in known]
         if any(lesson.key not in wanted for lesson in new):
             continue
-        fresh = [one for one in new if case_of(artifact_id, one) not in refused]
+        fresh = [one for one in new if one.key not in gone]
         if not fresh:
             continue
         if len(new) == 1:
@@ -249,6 +272,22 @@ def _next(
     if several is not None and several.draft.sha256 in tried:
         return None
     return several
+
+
+def _taught_by(app_home: Path, versions: list[Json], candidate: Json) -> list[Lesson]:
+    """The lesson that this candidate was made for. None when its version does not read any more:
+    then nothing in the store says it either."""
+    for manifest in versions:
+        if manifest["sha256"] != candidate["candidate_sha256"]:
+            continue
+        try:
+            lessons = lessons_in(version_files(app_home, manifest))
+        except EvolveFailure:
+            # intentionally ignored: a version that is decided or replaced stops no other lesson
+            return []
+        case = candidate["cluster_id"]
+        return [one for one in lessons if case_of(candidate["artifact_id"], one) == case]
+    return []
 
 
 def _without(

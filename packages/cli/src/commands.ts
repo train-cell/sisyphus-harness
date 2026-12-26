@@ -23,6 +23,7 @@ import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
@@ -75,6 +76,10 @@ export const COMMANDS: readonly Command[] = [
   gatewayAnswer,
   flags,
   flagsSet,
+  learn,
+  learnYes,
+  learnOn,
+  learnOff,
   sandbox,
   sandboxOpen,
   sandboxClose,

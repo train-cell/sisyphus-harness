@@ -2197,6 +2197,7 @@ pub const SHAPES: &[Shape] = &[
             ("entry_id", "string"),
             ("project_id", "?string|null"),
             ("all_projects", "?boolean"),
+            ("may_leave", "?boolean"),
         ],
     },
     Shape {
@@ -2207,6 +2208,8 @@ pub const SHAPES: &[Shape] = &[
             ("query", "string"),
             ("limit", "integer"),
             ("session_id", "?string|null"),
+            ("except_session_id", "?string|null"),
+            ("may_leave", "?boolean"),
             ("roles", "?[SessionRole]|null"),
             ("git_branch", "?string|null"),
             ("since", "?string|null"),

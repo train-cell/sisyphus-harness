@@ -17,6 +17,7 @@ import {
   systemClock,
   type TaskContract,
   type Values,
+  type WaitingMessage,
 } from "@harness/runtime";
 import { codeOf } from "./errors.ts";
 import type { HookEvent } from "./events.ts";
@@ -97,6 +98,8 @@ class HookedRun {
   /** The goal went to the model before, so the hooks have seen it. */
   #goalWasSent = false;
   #hasBegun = false;
+  /** What the hooks have said about each message that waited for this run, by its ID. */
+  readonly #answers = new Map<string, Promise<boolean>>();
   /** Nobody knows how a hook ended, so the run changes nothing more. */
   #isLost = false;
   refused: string | null = null;
@@ -129,7 +132,7 @@ class HookedRun {
   }
 
   deps(): RunDeps {
-    const { steering, signal, host, gate } = this.#deps;
+    const { steering, inbox, signal, host, gate } = this.#deps;
     const { hooks, asker, aroundTools = true } = this.#options;
     const own = this.#refusal.signal;
     return {
@@ -138,6 +141,7 @@ class HookedRun {
       store: this.#store(),
       signal: signal === undefined ? own : AbortSignal.any([signal, own]),
       ...(steering === undefined ? {} : { steering: async () => this.#allowed(await steering()) }),
+      ...(inbox === undefined ? {} : { inbox: async () => this.#allowedOf(await inbox()) }),
     };
   }
 
@@ -252,9 +256,46 @@ class HookedRun {
     return allowed;
   }
 
-  #note(phase: string, reason: string): Promise<unknown> {
+  /** The same for what waits for this run in the record. The end of a job is nobody's word, and no hook is asked about it. */
+  async #allowedOf(waiting: readonly WaitingMessage[]): Promise<readonly WaitingMessage[]> {
+    const allowed: WaitingMessage[] = [];
+    for (const message of waiting) {
+      if (message.holds && !(await this.#mayCome(message))) continue;
+      allowed.push(message);
+    }
+    return allowed;
+  }
+
+  /** The line is looked at before each request and each change, and a message is asked about once. */
+  #mayCome(message: WaitingMessage): Promise<boolean> {
+    const known = this.#answers.get(message.id);
+    if (known !== undefined) return known;
+    const answer = this.#ask(message);
+    this.#answers.set(message.id, answer);
+    return answer;
+  }
+
+  async #ask({ id, text }: WaitingMessage): Promise<boolean> {
+    if (this.#stopped.aborted) return false;
+    const input = this.#input("UserPromptSubmit", { source: "steering" }, text);
+    const refusal = await this.#refusalOf(input, "a message of the user");
+    if (refusal === null) return true;
+    // The run is over, and nobody has refused the message. It waits for the next one.
+    if (this.#stopped.aborted) return false;
+    try {
+      // It leaves the line with this note, or it would begin the next task.
+      await this.#note("prompt_refused", refusal, id);
+    } catch (error) {
+      // The person has taken it back meanwhile.
+      if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
+    }
+    return false;
+  }
+
+  #note(phase: string, reason: string, delivers?: string): Promise<unknown> {
     const payload = { phase, reason: reason.toWellFormed() };
-    return this.#deps.store.append({ type: "status", payload });
+    const message = delivers === undefined ? {} : { message: { delivers } };
+    return this.#deps.store.append({ type: "status", payload, ...message });
   }
 
   /** The hooks of the end come before the receipt, because afterwards the kernel starts nothing for this run. */
