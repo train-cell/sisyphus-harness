@@ -693,6 +693,13 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
             false,
             Some(json!({"phase": "request", "turn": 1})),
         ),
+        // It says where its model is only after it has asked one, so nobody knows which one answered first.
+        talk(
+            &ledger,
+            "late",
+            false,
+            Some(json!({"phase": "request", "turn": 1})),
+        ),
         talk(&ledger, "forgotten", false, set_up(false)),
         talk(&ledger, "damaged", false, set_up(false)),
         talk(&ledger, "gap", false, set_up(false)),
@@ -705,6 +712,7 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
     ];
     work(&ledger, "run-later", "session-both", true, set_up(true));
     tell(&ledger, "run-gap", json!({"phase": "answer"}));
+    tell(&ledger, "run-late", set_up(false).unwrap());
     let raw = rusqlite::Connection::open(home.ledger_path()).unwrap();
     for damage in [
         "DELETE FROM stream_events WHERE run_id = 'run-forgotten' AND run_seq = 1",
@@ -734,7 +742,7 @@ fn a_conversation_that_stays_on_this_computer_is_left_out_when_the_words_are_to_
         }),
         expected
     );
-    assert_eq!(found(base).len(), 13, "without the wish nothing is hidden");
+    assert_eq!(found(base).len(), 14, "without the wish nothing is hidden");
     for entry in [&away, &told_nobody] {
         assert!(entry_search::place(&ledger, ONE, entry, true).is_ok());
     }
