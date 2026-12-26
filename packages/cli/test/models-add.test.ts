@@ -174,6 +174,16 @@ describe("models check", () => {
     expect(said.out).toContain(`near/${MODEL_ID} can work here`);
   });
 
+  it("does not say that a model can work which has called no tool", async () => {
+    const { at } = await around({ calls: "never" });
+    const said = await cli(["models", "check"], at);
+    expect(said.exit).toBe(1);
+    expect(said.out).not.toContain("can work here");
+    expect(said.out).toContain("has called no tool");
+    const { works } = (await cli(["models", "check", "--json"], at)).json() as { works: boolean };
+    expect(works).toBe(false);
+  });
+
   it("ends with 1 and says what is wrong when a run would go wrong with it", async () => {
     const { at } = await around({ calls: "refused" });
     const said = await cli(["models", "check", `near/${MODEL_ID}`, "--json"], at);

@@ -163,6 +163,10 @@ export interface Faults {
   readonly calls?: "refused" | "as text" | "half" | "without an ID" | "never";
   readonly results?: "refused";
   readonly afterStop?: "dead";
+  /** How long it is silent before each piece. */
+  readonly silentMs?: number;
+  /** What it says to one question in the place of what its model would say. Null: as always. */
+  readonly instead?: (question: string, sent: Sent) => Partial<Said> | Refusal | "hangs up" | null;
 }
 
 export interface PlayedServer {
@@ -202,7 +206,11 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
     while (atWork > 0) await pause(1);
     if (wasStopped && faults.afterStop === "dead")
       return refuse(response, 500, "the only place is taken");
-    if (sent.model !== MODEL_ID && kind.takesAnyModel !== true)
+    const other = faults.instead?.(questionIn(sent), sent) ?? null;
+    if (other === "hangs up") return void request.socket.destroy();
+    if (other !== null && "status" in other) return json(response, other);
+    const isThere = sent.model === MODEL_ID && faults.list !== "without the model";
+    if (!isThere && kind.takesAnyModel !== true)
       return refuse(response, 404, `model '${sent.model}' not found`);
     const why = kind.refuses?.(sent) ?? null;
     if (why !== null) return refuse(response, 400, why);
@@ -217,7 +225,9 @@ export async function played(kind: Kind, faults: Faults = {}): Promise<PlayedSer
       wasStopped ||= !response.writableFinished;
     });
     if (kind.comment !== undefined) response.write(kind.comment);
-    for (const chunk of chunksOf(kind, faults, sent, answerTo(kind, faults, sent))) {
+    const said = { ...answerTo(kind, faults, sent), ...other };
+    for (const chunk of chunksOf(kind, faults, sent, said)) {
+      if (faults.silentMs !== undefined) await pause(faults.silentMs);
       if (response.destroyed) return;
       response.write(`data: ${JSON.stringify(chunk)}\n\n`);
       await pause(1);
@@ -240,10 +250,12 @@ async function textOf(request: IncomingMessage): Promise<string> {
   return text;
 }
 
+const questionIn = (sent: Sent) => String(sent.messages.at(-1)?.content ?? "");
+
 /** The model of all of them: it does what the kit asks for, and nothing else. A token is a word or four letters. */
 function answerTo(kind: Kind, faults: Faults, sent: Sent): Said {
   const last = sent.messages.at(-1);
-  const question = String(last?.content ?? "");
+  const question = questionIn(sent);
   const input = JSON.stringify(sent.messages).length >> 2;
   const wantsCall = last?.role === "user" && sent.tools !== undefined && faults.calls !== "never";
   const args = JSON.stringify({ text: "γάλα και ψωμί" });

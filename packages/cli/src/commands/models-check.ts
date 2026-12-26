@@ -17,6 +17,7 @@ export const modelsCheck: Command = {
   summary: "ask a model server on this computer whether it does all that a run needs",
   help: `Asks about ten small things: an answer in pieces, how it counts tokens, whether it keeps the limit of an answer, Greek letters, a call
 of a tool and its result, a stop, and a name that no model has. ✓ is good, · works with something missing, ✗ goes wrong in a run.
+It ends with 1 at a ✗, and also when the model has called no tool.
 Without a name it asks the chosen model. It says nothing about how good the model is: ${BRAND.command} bench model PROVIDER/MODEL
 Only a server on this computer that wants no key is asked, because every request elsewhere costs money.`,
   run: check,
@@ -31,7 +32,7 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
       `${name} ${isLocal ? "wants a key" : "is not on this computer"}, and this asks only a server on this computer that wants none. Its first run shows whether it works: ${BRAND.command} run "…" --model ${name} --max-cost 0.50`,
     );
   output.note(
-    `${name} gets about ten small requests. The first one may take long: its server may have to load it.`,
+    `${name} gets about ten small requests. The first one may take long: its server may have to load it. On a slow computer all of them can take some minutes.`,
   );
   const findings: ConformanceFinding[] = [];
   try {
@@ -40,7 +41,12 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
   } catch (error) {
     throw signal.aborted ? new Interrupted("nothing has changed") : error;
   }
-  const works = findings.every(({ outcome }) => outcome !== "fault");
+  const isFaulty = findings.some(({ outcome }) => outcome === "fault");
+  // Without a call and its result nothing was seen of what a run does all the time.
+  const hasWorked = findings.some(
+    ({ check: one, outcome }) => one === "result" && outcome === "good",
+  );
+  const works = !isFaulty && hasWorked;
   output.result({ model: name, works, findings }, () =>
     [
       ...findings.map(({ outcome, detail }) => {
@@ -50,7 +56,9 @@ async function check({ given, io, output, kernel, look }: Invocation): Promise<E
       "",
       works
         ? `${name} can work here`
-        : `${name} does not work here as it is. What is wrong stands above, in the settings of its server or in the model`,
+        : isFaulty
+          ? `${name} does not work here as it is. What is wrong stands above, in the settings of its server or in the model`
+          : `${name} has called no tool, and no work goes without one. Ask once more, and take another model when it stays like this`,
     ].join("\n"),
   );
   return works ? EXIT.success : EXIT.failedCheck;

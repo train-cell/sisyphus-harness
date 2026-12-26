@@ -15,9 +15,9 @@ sisyphus models use ollama/NAME
 
 | Check | What is asked | When it goes wrong |
 |---|---|---|
-| `list` | whether the server has the model | nothing more is asked |
+| `list` | whether the server has the model, by its list or by an answer under that name | nothing more is asked |
 | `pieces` | whether an answer comes in pieces, with words and with an end | a run would take half an answer for a whole one |
-| `counts` | whether it says how many tokens were read and written | without counts they are estimated; with false ones no limit holds |
+| `counts` | whether it says how many tokens were read and written, and not far too few | without counts they are estimated; with false ones no limit holds |
 | `limit` | whether it keeps the limit of an answer, and says that it has cut it | one answer could use up the budget of a task |
 | `letters` | whether Greek letters come whole | broken words in files and answers |
 | `call` | whether a call of a tool comes whole, with its own ID | the model could do no work at all |
@@ -25,7 +25,9 @@ sisyphus models use ollama/NAME
 | `stop` | whether an answer can be stopped, and the next one still comes | `Ctrl+C` would leave a server that is busy |
 | `stranger` | whether it refuses a name that no model has | nobody would notice a wrong name |
 
-It ends with 1 when one of them is ✗. It says nothing about how good the model is: `sisyphus bench model PROVIDER/MODEL` measures that.
+It ends with 1 when one of them is ✗, and also when the model has called no tool, because no work goes without one. A server may be as slow
+as in a run: up to ten minutes until its first word, and up to two between two pieces. It says nothing about how good the model is:
+`sisyphus bench model PROVIDER/MODEL` measures that.
 
 When the check says that a call comes as text, the server does not know how this model writes its calls. Ollama needs a model whose page
 names tools, an older llama.cpp needs `--jinja`, and vLLM needs `--enable-auto-tool-choice` with the `--tool-call-parser` of the model.
