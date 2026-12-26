@@ -4,9 +4,13 @@ Each of them can get a pipe of its own, and nobody else gets it: neither a file 
 is on the way of what it reports. This program knows no result and judges none. It hands on what it
 has heard, one JSON object in a line, and then it waits for the judge.
 
-When the judge has found a program that a run has left behind, this one ends it. The system lets a
-program behind the wall signal only those of the same start of the wall. So whatever number comes
-here, a program of the person cannot be hit, not even when the number went to somebody else.
+When the judge has found programs of the run, this one ends those that a test has left behind. The
+system lets a program behind the wall signal only those of the same start of the wall. So whatever
+number comes here, a program of the person cannot be hit, not even when the number went to somebody
+else. It does that while others still work, because a run has hundreds of files.
+
+The pipe with the questions is also the sign that the judge is there. When it closes, nobody waits
+for the run, and everything ends.
 
 The judge gives the text of this file to Python, so nothing below the code of a change is loaded for
 it. It uses only the library of Python.
@@ -29,6 +33,7 @@ MOST_TOLD = 64 << 20
 # So long a pipe may stay open after the end of the program that it belongs to.
 CLOSES_S = 2.0
 LOOK_S = 0.02
+NOBODY_WAITS = "nobody waits for it any more"
 
 
 class Heard(threading.Thread):
@@ -52,6 +57,31 @@ class Heard(threading.Thread):
         return bytes(self.data).decode("utf-8", "replace")
 
 
+class Works:
+    """Which programs work now, and since when, on the clock that also says when each program of
+    the computer began."""
+
+    def __init__(self) -> None:
+        self.guard = threading.Lock()
+        self.since: dict[int, int] = {}
+        # Nobody waits for the run any more.
+        self.is_over = threading.Event()
+
+    def begins(self, number: int) -> None:
+        with self.guard:
+            self.since[number] = time.monotonic_ns()
+
+    def ends(self, number: int) -> None:
+        with self.guard:
+            del self.since[number]
+
+    def left_of(self, found: list[list[int]]) -> list[int]:
+        """Those that no program has started which works now: all of these began later."""
+        with self.guard:
+            first = min(self.since.values(), default=None)
+        return [pid for pid, began in found if first is None or began < first]
+
+
 def end(child: subprocess.Popen[bytes]) -> None:
     """The program and its group. What has left the group is found by the judge."""
     try:
@@ -62,8 +92,10 @@ def end(child: subprocess.Popen[bytes]) -> None:
     child.wait()
 
 
-def run(program: dict[str, Any], last: float) -> dict[str, Any]:
+def run(program: dict[str, Any], last: float, is_over: threading.Event) -> dict[str, Any]:
     """One program from its start to its end."""
+    if is_over.is_set():
+        return {"code": None, "problem": NOBODY_WAITS}
     began = time.monotonic()
     until = min(last, began + program["limit_s"])
     if until <= began:
@@ -91,6 +123,8 @@ def run(program: dict[str, Any], last: float) -> dict[str, Any]:
         silent_s = time.monotonic() - max(pipe.last for pipe in pipes.values())
         if quiet_s is not None and silent_s >= quiet_s:
             problem = f"it said nothing for {quiet_s:.0f} s"
+        elif is_over.is_set():
+            problem = NOBODY_WAITS
         elif time.monotonic() >= until:
             problem = f"it took longer than {until - began:.0f} s"
         elif any(pipe.is_too_much for pipe in pipes.values()):
@@ -132,26 +166,43 @@ def end_left(pids: list[int], judge: int) -> dict[str, Any]:
 def main(asked: int, answers: int) -> None:
     for number in (asked, answers):
         os.set_inheritable(number, False)
-    guard = threading.Lock()
+    guard, works = threading.Lock(), Works()
 
     def tell(what: dict[str, Any]) -> None:
         line = json.dumps(what).encode() + b"\n"
-        with guard, os.fdopen(os.dup(answers), "wb") as pipe:
-            pipe.write(line)
+        try:
+            with guard, os.fdopen(os.dup(answers), "wb") as pipe:
+                pipe.write(line)
+        except BrokenPipeError:
+            # The judge is gone, so nobody waits.
+            works.is_over.set()
 
-    with os.fdopen(asked, encoding="utf-8") as questions:
-        task = json.loads(questions.readline())
-        last = time.monotonic() + task["limit_s"]
+    questions = os.fdopen(asked, encoding="utf-8")
+    task = json.loads(questions.readline())
+    last = time.monotonic() + task["limit_s"]
 
-        def one(number: int) -> None:
-            tell({"number": number, **run(task["programs"][number], last)})
+    def listen() -> None:
+        try:
+            for line in questions:
+                told = json.loads(line)
+                tell(end_left(works.left_of(told["end"]), told["judge"]))
+        finally:
+            works.is_over.set()
 
-        with ThreadPoolExecutor(max_workers=task["at_once"]) as pool:
-            list(pool.map(one, range(len(task["programs"]))))
-        tell({"ended": True})
-        for line in questions:
-            told = json.loads(line)
-            tell(end_left(told["end"], told["judge"]))
+    def one(number: int) -> None:
+        works.begins(number)
+        try:
+            said = run(task["programs"][number], last, works.is_over)
+        finally:
+            works.ends(number)
+        tell({"number": number, **said})
+
+    listener = threading.Thread(target=listen, daemon=True)
+    listener.start()
+    with ThreadPoolExecutor(max_workers=task["at_once"]) as pool:
+        list(pool.map(one, range(len(task["programs"]))))
+    tell({"ended": True})
+    listener.join()
 
 
 if __name__ == "__main__":

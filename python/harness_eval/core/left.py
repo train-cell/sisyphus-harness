@@ -11,14 +11,16 @@ the run can take them away, and they are looked at again after the answers, beca
 that is not there the system says "no" to everybody. Whoever ended before it was asked has said
 nothing, so then the look proves nothing and is made once more.
 
-Nothing here signals anybody. `behind/keeper.py` does, from a place where the system lets it reach
-only programs of the same start.
+`behind/keeper.py` ends what is left, from a place where the system lets it reach only programs of
+the same start. A test can end that one too, and then `Marks.end` does it: after two looks that name
+the same program, and with a signal that goes to this program or to nobody (`Member.end`).
 """
 
 from __future__ import annotations
 
 import ctypes
 import os
+import signal
 import subprocess
 import sys
 import time
@@ -33,14 +35,19 @@ from harness_eval.core.errors import CoreError
 LOOK_S: Final = 0.02
 # On a busy computer programs of others end all the time, and some of them right now.
 MOST_LOOKS: Final = 500
+# A program that is being ended may start another one.
+MOST_ENDS: Final = 40
 # `SANDBOX_CHECK_NO_REPORT`, alone and with `SANDBOX_FILTER_PATH`.
 _QUIETLY: Final = 0x4000_0000
 _PATH_QUIETLY: Final = 1 | _QUIETLY
 # `PROC_UID_ONLY`: a program behind the wall cannot become one of another user.
 _OF_USER: Final = 4
 # <sys/proc_info.h>: `struct proc_uniqidentifierinfo` in numbers of eight bytes. The system never
-# gives the third one twice, so it is another one when a process id comes round again.
+# gives the third one twice, so it is another one when a process id comes round again. The low half
+# of the fifth is the version, another one for each program that starts under this process id.
 _IDENTITY, _IDENTITY_WORDS = 17, 7
+# An audit token has eight numbers. The sixth is the process id and the last one the version.
+_TOKEN_WORDS, _TOKEN_PID, _TOKEN_VERSION = 8, 5, 7
 # `RUSAGE_INFO_V0` in numbers of eight bytes. The last two are the begin and the end.
 _USAGE_WORDS: Final = 12
 
@@ -55,6 +62,8 @@ def _system() -> ctypes.CDLL:
     system.proc_listpids.argtypes = (ctypes.c_uint32, ctypes.c_uint32, place, number)
     system.proc_pidinfo.argtypes = (number, number, ctypes.c_uint64, place, number)
     system.proc_pid_rusage.argtypes = (number, number, place)
+    system.proc_signal_with_audittoken.argtypes = (place, number)
+    system.mach_timebase_info.argtypes = (place,)
     system.mach_absolute_time.restype = ctypes.c_uint64
     return system
 
@@ -64,17 +73,26 @@ def now() -> int:
     return int(_system().mach_absolute_time()) if sys.platform == "darwin" else 0
 
 
+@cache
+def _step_ns() -> tuple[int, int]:
+    """How long one step of that clock is, as a fraction."""
+    facts = (ctypes.c_uint32 * 2)()
+    _system().mach_timebase_info(facts)
+    return int(facts[0]), int(facts[1])
+
+
 def _began(pid: int) -> int | None:
     facts = (ctypes.c_uint64 * _USAGE_WORDS)()
     is_told = _system().proc_pid_rusage(pid, 0, facts) == 0
     return int(facts[_USAGE_WORDS - 2]) or None if is_told else None
 
 
-def _identity(pid: int) -> int | None:
+def identity_of(pid: int) -> tuple[int, int] | None:
+    """What the system never gives twice, and the version."""
     facts = (ctypes.c_uint64 * _IDENTITY_WORDS)()
     size = ctypes.sizeof(facts)
     filled = _system().proc_pidinfo(pid, _IDENTITY, 0, facts, size)
-    return int(facts[2]) if filled == size else None
+    return (int(facts[2]), int(facts[4]) & 0xFFFF_FFFF) if filled == size else None
 
 
 def _may_write(pid: int, file: Path) -> bool | None:
@@ -109,6 +127,22 @@ class Member:
     pid: int
     identity: int
     began: int
+
+    @property
+    def began_ns(self) -> int:
+        """On the clock of `time.monotonic_ns`, which is the same one with another step."""
+        count, of = _step_ns()
+        return self.began * count // of
+
+    def end(self) -> bool:
+        """SIGKILL for exactly this program. When it has ended or another one has its number,
+        nobody gets it: the system compares the version when it sends the signal."""
+        seen = identity_of(self.pid)
+        if seen is None or seen[0] != self.identity:
+            return False
+        token = (ctypes.c_uint32 * _TOKEN_WORDS)()
+        token[_TOKEN_PID], token[_TOKEN_VERSION] = self.pid, seen[1]
+        return bool(_system().proc_signal_with_audittoken(token, signal.SIGKILL) == 0)
 
 
 @dataclass(slots=True)
@@ -151,7 +185,7 @@ class Marks:
     def _of_the_run(self, pid: int) -> Member | None:
         """Every answer has to be a clear one. A closed canary first says that the next answer is
         final: nobody leaves a sandbox."""
-        identity = _identity(pid)
+        identity = identity_of(pid)
         is_one = (
             pid != os.getpid()
             and _may_write(pid, self.canary) is False
@@ -161,7 +195,10 @@ class Marks:
         began = _began(pid)
         if not is_one or identity is None or began is None or began < self.since:
             return None
-        return Member(pid, identity, began) if _identity(pid) == identity else None
+        # A new program in it has another version, and it is of the run like the one before.
+        again = identity_of(pid)
+        is_same = again is not None and again[0] == identity[0]
+        return Member(pid, identity[0], began) if is_same else None
 
     def look(self, apart: int = 0) -> list[Member] | None:
         """The programs of this run but `apart`, or nothing when this look proves nothing."""
@@ -196,6 +233,16 @@ class Marks:
                 return found
             time.sleep(LOOK_S)
         raise CoreError("ERR_LEFT", "nobody can say whether a program of the run is still there")
+
+    def end(self) -> list[Member]:
+        """For a run whose first program is gone. Says who is still there after all."""
+        for _ in range(MOST_ENDS):
+            found = self.left()
+            for one in set(found) & set(self.look() or ()):
+                one.end()
+            if not found:
+                break
+        return self.left()
 
 
 def _is_there(pid: int) -> bool:

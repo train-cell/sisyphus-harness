@@ -10,22 +10,20 @@ from __future__ import annotations
 import json
 import os
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO, Any, Final
 
 from harness_eval.arena.processes import Identity
 from harness_eval.core.errors import CoreError
-from harness_eval.core.left import Marks, Member, named
+from harness_eval.core.left import MOST_ENDS, Marks, Member, named
 
 # So many test programs at once. The computer has more to do.
 AT_ONCE: Final = 4
 # One program that takes longer hangs.
 PROGRAM_S: Final = 1200.0
 MOST_WRITTEN: Final = 8 << 20
-# A program that is being ended may start another one.
-MOST_ENDS: Final = 40
 CLOSES_S: Final = 30.0
 _KEEPER: Final = Path(__file__).with_name("behind") / "keeper.py"
 
@@ -92,9 +90,10 @@ class Talk:
         }
         self._marks = marks
         self._heard: dict[int, Heard] = {}
-        self._has_ended = False
+        # The keeper has said so, and after that nothing of the run is there any more.
+        self._all_heard = self._has_ended = False
         self._wrong: CoreError | None = None
-        self._left: list[Member] = []
+        self.left: list[Member] = []
         asked, questions = os.pipe()
         answers, told = os.pipe()
         self.given = (asked, told)
@@ -119,14 +118,15 @@ class Talk:
         self.given = (-1, -1)
 
     def close(self) -> None:
-        """After the end of the run. Whoever is still there is named, and nobody is signalled."""
+        """After the end of the run, also of one that was broken off or that has lost its first
+        program. Then the judge ends the others itself, and who is still there is named."""
         if self._thread.ident is None:
             if self.given[0] >= 0:
                 self._close_given()
         else:
             self._thread.join(CLOSES_S)
             if self._marks is not None and not self._has_ended:
-                self._left = self._marks.left()
+                self.left = self._marks.end()
         if not self._thread.is_alive():
             for pipe in (self._questions, self._answers):
                 _close(pipe)
@@ -134,8 +134,8 @@ class Talk:
     def heard(self, code: int | None, problem: str) -> list[Heard]:
         """What each program has said, in their order. A run that did not end as it should has said
         nothing."""
-        if self._left:
-            who = named(self._left)
+        if self.left:
+            who = named(self.left)
             raise CoreError("ERR_LEFT", f"programs of a test could not be ended: {who}")
         if self._wrong is not None:
             raise self._wrong
@@ -149,32 +149,55 @@ class Talk:
     def _listen(self) -> None:
         try:
             self._say(self._task)
-            for line in self._answers:
-                said = json.loads(line)
-                if "ended" in said:
-                    self._end_left()
-                    self._has_ended = True
-                    # Now the keeper ends too.
-                    self._questions.close()
-                    return
-                number = said.pop("number")
-                if number in self._heard:
-                    raise CoreError("ERR_RUN", "a program of a run was heard twice")
-                self._heard[number] = Heard(**said)
+            while not self._all_heard:
+                self._hear(self._next())
+                if self._marks is not None:
+                    self._ask_to_end(self._marks.look(self._pid) or ())
+            self._end_left()
+            self._has_ended = True
         except CoreError as error:
             self._wrong = error
-            _close(self._questions)
-        except (OSError, ValueError, TypeError, KeyError):
+        except (OSError, EOFError, ValueError, TypeError, KeyError):
             # intentionally ignored: the keeper is gone, and `heard` says that the run has no result
+            return
+        finally:
+            # Now the keeper ends too.
             _close(self._questions)
+
+    def _next(self) -> dict[str, Any]:
+        line = self._answers.readline()
+        if not line:
+            raise EOFError
+        said: dict[str, Any] = json.loads(line)
+        return said
+
+    def _hear(self, said: dict[str, Any]) -> None:
+        if "ended" in said:
+            self._all_heard = True
+            return
+        number = said.pop("number")
+        if number in self._heard:
+            raise CoreError("ERR_RUN", "a program of a run was heard twice")
+        self._heard[number] = Heard(**said)
 
     def _say(self, what: Mapping[str, Any]) -> None:
         self._questions.write(json.dumps(what).encode() + b"\n")
         self._questions.flush()
 
+    def _ask_to_end(self, found: Collection[Member]) -> bool:
+        """Two looks one after the other have to name the same program, and then the keeper sends
+        the signal, which reaches only programs of this very start. While tests work, it leaves
+        everybody alone whom one of them could have started."""
+        if self._marks is None or not found:
+            return True
+        same = set(found) & set(self._marks.look(self._pid) or ())
+        self._say({"end": [[one.pid, one.began_ns] for one in same], "judge": os.getpid()})
+        while "tried" not in (said := self._next()):
+            self._hear(said)
+        return bool(said["tried"])
+
     def _end_left(self) -> None:
-        """Ends what is still there. Two looks one after the other have to name the same program,
-        and then the keeper sends the signal, which reaches only programs of this very start."""
+        """Ends what is still there after the last program."""
         if self._marks is None:
             # Behind `bwrap` everything ends with the first program.
             return
@@ -182,11 +205,9 @@ class Talk:
             found = self._marks.left(self._pid)
             if not found:
                 return
-            same = set(found) & set(self._marks.look(self._pid) or ())
-            self._say({"end": [one.pid for one in same], "judge": os.getpid()})
-            if not json.loads(self._answers.readline())["tried"]:
+            if not self._ask_to_end(found):
                 break
-        self._left = self._marks.left(self._pid)
+        self.left = self._marks.left(self._pid)
 
 
 def _close(pipe: IO[bytes]) -> None:

@@ -3,11 +3,13 @@ left of them. Every program here is a real one behind the real wall."""
 
 from __future__ import annotations
 
+import json
 import os
 import signal
 import subprocess
 import sys
 import tempfile
+import threading
 import time
 from collections.abc import Iterator
 from pathlib import Path
@@ -16,8 +18,8 @@ from subprocess import PIPE, Popen
 import pytest
 from harness_eval.arena.cleanup import remove_tree
 from harness_eval.core.errors import CoreError
-from harness_eval.core.left import Marks
-from harness_eval.core.talk import Heard, Program
+from harness_eval.core.left import Marks, Member, identity_of
+from harness_eval.core.talk import Heard, Program, Talk
 from harness_eval.core.wall import Tools, Wall, build
 from tests.harness_eval.core.core_support import shared_cache
 from tests.harness_protocol.client_support import REPO_ROOT, kernel_binary
@@ -200,21 +202,163 @@ def test_a_program_that_has_left_everything_behind_is_ended_with_the_run(wall: W
 
 
 @only_on_macos
-def test_what_nobody_may_end_is_named_and_not_signalled(wall: Wall) -> None:
-    """The first program of the run is gone, and only that one can prove whom a signal reaches."""
+def test_also_without_its_first_program_a_run_leaves_nobody_at_work(wall: Wall) -> None:
+    """A test has ended the program that ends the others. The run has no result, and what it has
+    left is ended all the same, by exactly the program that the system knows as one of this run."""
     place = wall.folder / "tree/open"
     place.mkdir()
     code = BEGINS + waits_for(place, "stays") + "os.kill(os.getppid(), signal.SIGKILL)"
     stays = python(wall, code, STAYS, WRITES.format(place=place, name="stays"))
-    with pytest.raises(CoreError) as caught:
+    with Popen(["/bin/sleep", "60"]) as other:
+        with pytest.raises(CoreError) as caught:
+            run(wall, stays, opened=(place,))
+        pid = int((place / "stays").read_text().split()[0])
+        try:
+            assert caught.value.code == "ERR_RUN"
+            assert not is_there(pid)
+            assert other.poll() is None
+        finally:
+            end_own(pid, place)
+            other.terminate()
+
+
+@only_on_macos
+def test_a_check_that_is_broken_off_leaves_nobody_at_work(wall: Wall) -> None:
+    """The kernel tells the judge to end, and it ends like with Ctrl-C."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    code = BEGINS + waits_for(place, "stays") + "time.sleep(50)"
+    stays = python(wall, code, STAYS, WRITES.format(place=place, name="stays"))
+
+    def breaks_off() -> None:
+        while not (place / "stays").is_file():
+            time.sleep(0.02)
+        os.kill(os.getpid(), signal.SIGINT)
+
+    threading.Thread(target=breaks_off, daemon=True).start()
+    with pytest.raises(KeyboardInterrupt):
         run(wall, stays, opened=(place,))
     pid = int((place / "stays").read_text().split()[0])
     try:
-        assert caught.value.code == "ERR_LEFT"
-        assert f"{pid} (sh)" in caught.value.message
-        assert is_there(pid)
+        assert not is_there(pid)
     finally:
         end_own(pid, place)
+
+
+JUDGE = """
+import json, sys
+from pathlib import Path
+from harness_eval.core.talk import Program
+from harness_eval.core.wall import Tools, Wall, build
+folder, checkout, programs, cache, words = json.loads(sys.argv[1])
+tools, hidden = Tools(Path(checkout), Path(programs), Path(cache)), [Path(folder).parent / "other"]
+wall = build(Path(folder), tools, hidden)
+wall.run_all([Program(words)] * 6, Path(folder) / "tree", 60, [Path(folder) / "tree/open"])
+"""
+
+
+@only_on_macos
+def test_no_program_goes_on_when_the_judge_was_killed(wall: Wall, tmp_path: Path) -> None:
+    """Nobody waits for the run any more. The first program sees that, ends the others and starts
+    no new one."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    script = f"echo $$ >> '{place}/begun'; exec /bin/sleep 50"
+    words = ["/bin/sh", "-c", script]
+    given = [wall.folder, wall.tools.checkout, wall.tools.programs, wall.tools.cache]
+    question = json.dumps([*map(str, given), words])
+    begun = place / "begun"
+    with Popen([sys.executable, "-c", JUDGE, question], cwd=REPO_ROOT / "python") as judge:
+        try:
+            while judge.poll() is None and (
+                not begun.is_file() or len(begun.read_text().split()) < 4
+            ):
+                time.sleep(0.05)
+        finally:
+            judge.kill()
+    pids = [int(pid) for pid in begun.read_text().split()]
+    until = time.monotonic() + 20
+    while any(map(is_there, pids)) and time.monotonic() < until:
+        time.sleep(0.05)
+    assert [is_there(pid) for pid in pids] == [False] * 4
+    assert begun.read_text().split() == [str(pid) for pid in pids]
+
+
+# Until this program is gone, and twenty seconds at most.
+SEES_IT_GO = """
+pid, until = int(pathlib.Path(sys.argv[1]).read_text().split()[0]), time.monotonic() + 20
+said = 'it is still there'
+while said != 'gone' and time.monotonic() < until:
+    try: os.kill(pid, 0)
+    except ProcessLookupError: said = 'gone'
+    time.sleep(0.05)
+print(said)
+"""
+
+
+@only_on_macos
+def test_what_a_test_has_left_ends_while_later_ones_still_work(wall: Wall) -> None:
+    """A run has hundreds of files, and each of them may leave some programs behind."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    stays = place / "stays"
+    leaves = python(
+        wall, BEGINS + waits_for(place, "stays"), STAYS, WRITES.format(place=place, name="stays")
+    )
+    # The last one gets its turn only after the first one has ended.
+    beside = python(wall, waits_for(place, "stays") + "time.sleep(1.5)")
+    *_, last = run(
+        wall, leaves, *[beside] * 3, python(wall, SEES_IT_GO, stays), opened=(place,)
+    )  # fmt: skip
+    assert last.out == "gone\n"
+
+
+@only_on_macos
+def test_what_a_working_test_has_started_is_its_own(wall: Wall) -> None:
+    """The others beside it end one after the other, and nobody takes its program away."""
+    place = wall.folder / "tree/open"
+    place.mkdir()
+    works = (
+        BEGINS
+        + waits_for(place, "stays")
+        + "pid = int(pathlib.Path(sys.argv[3]).read_text().split()[0])\n"
+        + "time.sleep(3); os.kill(pid, 0); print('still there')"
+    )
+    script = WRITES.format(place=place, name="stays")
+    beside = [python(wall, "time.sleep(float(sys.argv[1]))", 1 + number / 4) for number in range(5)]
+    first, *_ = run(
+        wall, python(wall, works, STAYS, script, place / "stays"), *beside, opened=(place,)
+    )
+    assert first.out.endswith("still there\n"), first.err
+
+
+@only_on_macos
+def test_a_signal_reaches_the_program_that_was_asked_or_nobody() -> None:
+    """Another program can have the same number a moment later, and it has another identity."""
+    with Popen(["/bin/sleep", "60"]) as child:
+        try:
+            now = identity_of(child.pid)
+            assert now is not None
+            assert not Member(child.pid, now[0] + 1, 1).end()
+            time.sleep(0.2)
+            assert child.poll() is None
+            assert Member(child.pid, now[0], 1).end()
+            assert child.wait(10) == -signal.SIGKILL
+        finally:
+            child.kill()
+
+
+def test_a_program_that_cannot_be_ended_is_named(wall: Wall) -> None:
+    """The change is refused then, and a person reads which one it is."""
+    talk = Talk([], wall.folder / "tree", 1, None)
+    with Popen(["/bin/sleep", "60"]) as child:
+        talk.left = [Member(child.pid, 1, 1)]
+        with pytest.raises(CoreError) as caught:
+            talk.heard(0, "")
+        talk.close()
+        child.kill()
+    assert caught.value.code == "ERR_LEFT"
+    assert f"{child.pid} (sleep)" in caught.value.message
 
 
 @only_on_macos
