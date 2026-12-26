@@ -91,6 +91,20 @@ describe("the content of the support bundle", () => {
     ]);
   });
 
+  it("holds the ten newest failed runs when there are eleven: the list of the kernel begins with the newest", () => {
+    // As `run.list` gives them: number 11 is the newest and stands first.
+    const runs = Array.from({ length: 11 }, (_, at): RunFact => {
+      const day = String(11 - at).padStart(2, "0");
+      const at_utc = `2026-12-${day}T10:00:00.000Z`;
+      return { ...failed, created_at: at_utc, updated_at: at_utc };
+    });
+    const { text } = bundleOf(facts({ runs }));
+    const { failed_runs } = JSON.parse(text) as { failed_runs: { created_at: string }[] };
+    expect(failed_runs.map(({ created_at }) => created_at.slice(8, 10))).toEqual([
+      ...["11", "10", "09", "08", "07", "06", "05", "04", "03", "02"],
+    ]);
+  });
+
   it("shows the app folder as ~/… below the home folder, and says so for a folder outside of it", () => {
     const below = JSON.parse(bundleOf(facts()).text) as { app_folder: string };
     expect(below.app_folder).toBe("~/…");

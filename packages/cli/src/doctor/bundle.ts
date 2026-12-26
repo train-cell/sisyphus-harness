@@ -55,7 +55,8 @@ const MOST_RECENT = 10;
 const SHORTEST_NAME = 4;
 
 export function bundleOf(facts: Facts): Bundle {
-  const failed = facts.runs.filter(({ state }) => FAILED.has(state)).slice(-MOST_RECENT);
+  // The kernel lists the newest run first.
+  const failed = facts.runs.filter(({ state }) => FAILED.has(state)).slice(0, MOST_RECENT);
   const content = {
     versions: { harness: facts.version, node: facts.node },
     system: {
