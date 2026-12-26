@@ -98,7 +98,7 @@ itself (docs/DECISIONS.md, D70), and git is asked while the tool reads. Both ver
 
 | | Load | Before: p50, p95 | After: p50, p95 |
 |---|---|---|---|
-| Overhead of a turn | 4 to 9 | 58, 91 ms | 53, 73 ms |
+| Overhead of a turn that reads | 4 to 9 | 58, 91 ms | 53, 73 ms |
 | The same once more | 9 to 10 | 94, 137 ms | 52, 71 ms |
 
 So the budget of 50 ms is still **missed**, by 2 to 3 ms in the middle and by 21 to 23 ms at p95. The four events take about 21 ms of a turn now
