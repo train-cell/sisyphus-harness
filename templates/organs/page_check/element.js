@@ -82,7 +82,6 @@
         empty(one);
         if (text !== null && text !== "") put(one, [String(text)]);
       }
-      if (one.name === "style") parts.lookAtStyle(textOf(one));
     },
     innerText: (one, text) => WRITE.textContent(one, text),
     data: (one, text) => WRITE.textContent(one, text),
@@ -174,8 +173,9 @@
     getElementsByTagName: (one, name) => list(within(one, name), false),
     addEventListener: listen,
     removeEventListener: forget,
-    dispatchEvent: tell,
-    click: (one) => parts.click(one),
+    dispatchEvent: (one, event) =>
+      event.type === "click" ? parts.clicked(one, event) : tell(one, event),
+    click: (one) => void parts.clicked(one),
     focus(one) {
       if (state.focused === one) return;
       state.focused = one;

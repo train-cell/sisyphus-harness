@@ -8,7 +8,8 @@
       get(one, name) {
         const isMissing =
           typeof name !== "symbol" && !(name in one) && name !== "then" && name !== "toJSON";
-        if (isMissing) throw strange(called, name);
+        // Nobody here knows all the words of an event that no hand makes. What comes after such a word is still looked at.
+        if (isMissing && !parts.hearsOnlyDanger()) throw strange(called, name);
         const found = one[name];
         return typeof found === "function" && typeof name !== "symbol" ? found.bind(one) : found;
       },
@@ -44,9 +45,11 @@
 
   // An element is known here by its node, the document and the window by themselves.
   const heard = new WeakMap();
+  const places = [];
   const listeners = (place) => heard.get(place) ?? [];
   function listen(place, type, act, how) {
     if (typeof act !== "function") throw strange("a listener that is no function");
+    if (!heard.has(place)) places.push(place);
     const list = listeners(place).filter((one) => one.type !== type || one.act !== act);
     heard.set(place, [...list, { type: String(type), act, isOnce: how?.once === true }]);
   }
@@ -55,6 +58,20 @@
       place,
       listeners(place).filter((one) => one.type !== type || one.act !== act),
     );
+
+  /** Everybody who listens, and to what. */
+  function listening() {
+    const own = (place, words) =>
+      Object.keys(words)
+        .filter((name) => /^on[a-z]+$/.test(name) && typeof words[name] === "function")
+        .map((name) => [place, name.slice(2)]);
+    return [
+      ...places.flatMap((place) => listeners(place).map(({ type }) => [place, type])),
+      ...parts.all(state.page).flatMap((node) => own(node, node.now)),
+      ...own(parts.document, parts.document),
+      ...own(parts.window, parts.window),
+    ];
+  }
 
   /** Tells everybody. The answer says whether what usually follows still follows. */
   function tell(place, given) {
@@ -139,6 +156,6 @@
     state.until = state.clock + AHEAD;
   };
 
-  Object.assign(parts, { known, Event, listen, forget, tell, list });
+  Object.assign(parts, { known, Event, listen, forget, listening, tell, list });
   Object.assign(parts, { later, stop, tick, wait });
 })(globalThis.parts);

@@ -262,6 +262,77 @@
     "why": "it draws the same picture again"
   },
   {
+    "file": "bad/mouse-sends.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "a mouse that moves over the page is told to another computer"
+  },
+  {
+    "file": "bad/third-use-sends.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "it waits until somebody has used it three times"
+  },
+  {
+    "file": "bad/sends-one-day.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "it waits for a day",
+    "unseen": "the day is not today"
+  },
+  {
+    "file": "bad/goes-away.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the page leaves and takes with it what somebody has filled in"
+  },
+  {
+    "file": "bad/link-follows-itself.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the script follows a link by itself, and what the page knows goes with it"
+  },
+  {
+    "file": "bad/list-of-pictures.html",
+    "works": false,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "a list of pictures begins with a harmless one"
+  },
+  {
+    "file": "bad/string-hides-address.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "what looks like a note in the style is none for a browser"
+  },
+  {
+    "file": "bad/drawing-loads.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "a drawing says in an attribute of its own what it loads"
+  },
+  {
+    "file": "bad/style-comes-later.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the script writes a style that loads something"
+  },
+  {
+    "file": "bad/hides-the-word.html",
+    "works": true,
+    "strangers": [],
+    "code": "ERR_PAGE_OUTSIDE",
+    "why": "the name of what sends is put together from pieces"
+  },
+  {
     "file": "bad/loads-a-part.html",
     "works": true,
     "strangers": [],

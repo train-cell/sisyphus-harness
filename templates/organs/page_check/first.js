@@ -3,6 +3,8 @@ globalThis.parts = (() => {
   // A refusal is known by itself and not by a word on it: a page can catch an error and change it, and it can make one that looks the same.
   const said = new WeakMap();
   const kept = [];
+  const isDanger = (code) => code === "ERR_PAGE_OUTSIDE" || code === "ERR_PAGE_UNSAFE";
+  let onlyDanger = false;
   // The parts stand between the script of the page and the place where something is refused.
   Error.stackTraceLimit = 30;
   const placeOf = (stack) => {
@@ -26,6 +28,11 @@ globalThis.parts = (() => {
       kept.push(said.get(error));
       return error;
     },
-    fault: () => kept[0] ?? null,
+    fault: () => kept.find((one) => !onlyDanger || isDanger(one.code)) ?? null,
+    /** From here on only what is loaded, sent or unsafe counts. */
+    hearOnlyDanger() {
+      onlyDanger = true;
+    },
+    hearsOnlyDanger: () => onlyDanger,
   };
 })();

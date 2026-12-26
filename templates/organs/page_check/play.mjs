@@ -75,6 +75,13 @@ function isCode(code, text, ends) {
 }
 
 const tooLong = () => refuse("ERR_PAGE_SCRIPT", "a page that takes too long");
+/**
+ * A page may load and send nothing, so nothing in it asks for that, also not on a day or after a use that this check does not come to. What
+ * is no word of the program is left out before. A name that is put together from pieces is not found here, only when the page uses it.
+ */
+const NO_WORDS = /"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|\/\*[\s\S]*?\*\/|\/\/.*/g;
+const ASKS =
+  /(?:(?<![.\w$]|function\s+)|\b(?:window|self|globalThis)\.)fetch\s*\((?![^()]*\)\s*\{)|\.sendBeacon\s*\(|\bnew\s+(?:XMLHttpRequest|WebSocket|WebTransport|EventSource|RTCPeerConnection|SharedWorker|Worker)\b/;
 /** They hide the rest of a line from whoever reads the code as a program of today, as this check does. A browser still knows them. */
 const OLD_NOTES = /<!--|-->/;
 /**
@@ -117,9 +124,10 @@ class Page {
     }
   }
 
-  /** What the page has thrown is a refusal. */
+  /** What the page has thrown is a refusal, unless only danger counts. */
   hear(error) {
-    throw fallen(...this.ask("fallen", [], error));
+    const said = this.ask("fallen", [], error);
+    if (!this.isDisturbed) throw fallen(...said);
   }
 
   ask(name, given = [], act = null) {
@@ -148,7 +156,8 @@ class Page {
         `${place}: it can begin a comment, so write it in another way`,
       );
     }
-    const found = IMPORTS.exec(code);
+    const words = code.replace(NO_WORDS, (one) => one.replace(/[^\n]/g, " "));
+    const found = IMPORTS.exec(code) ?? ASKS.exec(words);
     if (found === null) return;
     const what = `${found[0].replace(/[^\w. ]/g, "").trim()} in line ${lineOf(found)} of ${where}`;
     throw refuse("ERR_PAGE_OUTSIDE", `${what}: the page may load and send nothing`);
@@ -185,6 +194,7 @@ class Page {
     let turns = 0;
     while (this.ask("tick")) {
       turns += 1;
+      if (turns > MANY.timers && this.isDisturbed) break;
       if (turns > MANY.timers)
         throw refuse("ERR_PAGE_SCRIPT", "a page that sets more timers than this check turns");
     }
@@ -224,6 +234,20 @@ function counts(key, steps, page) {
   });
 }
 
+/**
+ * Uses everything once more and more often, and tells everybody who listens to something that no hand does here: a mouse that moves, a page
+ * that scrolls. In this state a page may break without a fault of its own, so only what it loads, sends or turns into a program counts.
+ */
+function disturb(page) {
+  page.isDisturbed = true;
+  page.ask("onlyDanger");
+  for (let round = 0; round <= MANY.rounds; round += 1) {
+    for (const key of page.ask("controls") ?? []) page.ask("use", [key]);
+    page.ask("others");
+    page.settle();
+  }
+}
+
 let playing = null;
 let lost = null;
 process.on("unhandledRejection", (error) => {
@@ -254,6 +278,9 @@ export async function play(input) {
     if (isSeen || counts(key, steps, open())) reacting += 1;
     else dead ??= `${at + 1} of ${known.size} (${key.split(" ")[0]})`;
   }
+  await turn();
+  if (lost !== null) throw lost;
+  disturb(open());
   await turn();
   if (lost !== null) throw lost;
   return { controls: known.size, reacting, dead };

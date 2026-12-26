@@ -16,6 +16,8 @@ export interface Sample {
   readonly strangers: readonly string[];
   /** The code that the check has to refuse it with, or null for a good page. */
   readonly code: string | null;
+  /** Why no browser shows what is wrong with it, for the few of which that is so. */
+  readonly unseen?: string;
   readonly html: string;
 }
 

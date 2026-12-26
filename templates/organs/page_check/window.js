@@ -194,6 +194,11 @@
     "SharedWorker",
     "Image",
     "Audio",
+    "FontFace",
+    "BroadcastChannel",
+    "RTCPeerConnection",
+    "WebTransport",
+    "Notification",
   ])
     inWindow[name] = sending(name);
   for (const [name, value] of Object.entries(inWindow))
@@ -203,21 +208,22 @@
       configurable: true,
       enumerable: false,
     });
-  Object.defineProperty(window, "location", {
-    get: () =>
-      known(
-        {
-          href: "about:srcdoc",
-          hash: "",
-          search: "",
-          pathname: "srcdoc",
-          protocol: "about:",
-          reload: sending("reload"),
-        },
-        "location",
-      ),
-    set: sending("location ="),
+  const address = {
+    hash: "",
+    href: "about:srcdoc",
+    search: "",
+    pathname: "srcdoc",
+    protocol: "about:",
+  };
+  for (const name of ["reload", "assign", "replace"]) address[name] = sending(`location.${name}`);
+  const location = new Proxy(known(address, "location"), {
+    set(_, name, value) {
+      if (name !== "hash") sending("a new address for the page")();
+      address.hash = String(value);
+      return true;
+    },
   });
+  Object.defineProperty(window, "location", { get: () => location, set: sending("location =") });
   for (const name of ["parent", "top", "opener", "frames"])
     Object.defineProperty(window, name, { get: sending(name), set: quiet });
 

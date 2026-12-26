@@ -13,6 +13,7 @@
     strangers(texts) {
       parts.strangers = texts;
     },
+    onlyDanger: parts.hearOnlyDanger,
     /** What has fallen, in words that `play.mjs` looks at. A look at it can start code of the page, so it happens here, where time ends. */
     fallen(error) {
       if (parts.isRefusal(error)) throw error;

@@ -18,21 +18,26 @@
   };
 
   const ADDRESSES = words(
-    "src srcset poster data action formaction background href xlink:href ping manifest archive codebase cite longdesc",
+    "src srcset poster data action formaction background href xlink:href ping manifest archive codebase cite longdesc attributionsrc",
   );
+  /** Here a place in the same page is meant. Everywhere else it is the page itself that is loaded again, or a list of addresses begins. */
+  const HERE = words("href xlink:href action formaction cite");
   const PICTURE = /^data:image\/(?:png|gif|jpeg|webp);base64,[a-z0-9+/=]*$/i;
   /** Browsers leave out what stands before an address and every tab and line break in it. */
   // biome-ignore lint/suspicious/noControlCharactersInRegex: these are the ones that a browser leaves out
   const bare = (address) => address.replace(/^[\u0000-\u0020]+|[\t\n\r]/g, "").trim();
 
   function lookAtStyle(css) {
-    // `\75rl(` is `url(` for a browser.
+    // A note ends where it ends, but not inside of a string. `\75rl(` is `url(` for a browser.
     const plain = css
+      .replace(
+        /("(?:\\[\s\S]|[^"\\\n\f])*"?|'(?:\\[\s\S]|[^'\\\n\f])*'?)|\/\*[\s\S]*?(?:\*\/|$)/g,
+        (_, string) => string ?? " ",
+      )
       .replace(/\\([0-9a-f]{1,6})\s?/gi, (_, code) =>
         String.fromCodePoint(Math.min(Number.parseInt(code, 16), 0x10ffff)),
       )
       .replace(/\\/g, "")
-      .replace(/\/\*[\s\S]*?\*\//g, "")
       .toLowerCase();
     if (/@import|image-set\(|\bsrc\(/.test(plain)) throw outside("a style");
     for (const [, address] of plain.matchAll(/url\(\s*["']?([^"')]*)/g))
@@ -43,7 +48,7 @@
     const address = bare(value);
     if (/^(?:javascript|vbscript|data:text|data:image\/svg|blob)/i.test(address))
       throw unsafe(`a program stands in ${name} of ${node.name}`);
-    if (address.startsWith("#") || (address === "" && name !== "src")) return;
+    if (HERE.has(name) && (address.startsWith("#") || address === "")) return;
     if (PICTURE.test(address) && (node.name === "img" || node.name === "image")) return;
     if (node.name !== "a" || name !== "href" || !/^https:\/\/[a-z0-9]/i.test(address))
       throw outside(`${name} of ${node.name}`);
@@ -53,9 +58,11 @@
   function look(node) {
     const { name, attributes } = node;
     if (name === "link" || (name === "meta" && attributes.has("http-equiv"))) throw outside(name);
+    if (name === "style") lookAtStyle(textOf(node));
+    const isDrawn = parts.isDrawing(node);
     for (const [key, value] of attributes) {
       if (key === "srcdoc") throw unsafe("srcdoc");
-      if (key === "style") lookAtStyle(value);
+      if (key === "style" || (isDrawn && /[(\\]/.test(value))) lookAtStyle(value);
       if (ADDRESSES.has(key)) lookAtAddress(node, key, value);
     }
     const address = bare(attributes.get("href") ?? "");
@@ -138,15 +145,5 @@
       throw broken("nothing can be seen");
   }
 
-  Object.assign(parts, {
-    look,
-    lookAtStyle,
-    whole,
-    all,
-    textOf,
-    unsafe,
-    outside,
-    strange,
-    missing,
-  });
+  Object.assign(parts, { look, whole, all, textOf, unsafe, outside, strange, missing });
 })(globalThis.parts);

@@ -131,6 +131,8 @@ class Stage {
       const waiting = (await this.#controls(frame)).filter((place) => known.get(place) !== true);
       for (const place of waiting) {
         const before = await frame.content();
+        // Another control may have hidden it, switched it off or gone away with the whole page.
+        if (!(await this.#controls(frame)).includes(place)) continue;
         await this.#use(frame, place);
         const after = await frame.content();
         steps.push({ place, after });
@@ -141,7 +143,23 @@ class Stage {
     for (const [place, isSeen] of known)
       if (isSeen || (await this.#counts(html, place, steps))) reacting += 1;
     await this.#rests();
+    await this.#disturb(html);
     return { ...this.seen, controls: known.size, reacting };
+  }
+
+  /** Everything once more and more often, and a mouse that moves over the page. Here only what it asks for outside counts. */
+  async #disturb(html: string): Promise<void> {
+    const { errors } = this.seen;
+    const before = errors.length;
+    const frame = await this.show(html);
+    for (let use = 0; use <= ROUNDS && this.seen.outside.length === 0; use += 1) {
+      await frame.evaluate((wanted) => {
+        for (const one of document.querySelectorAll<HTMLElement>(wanted)) one.click();
+        document.body.dispatchEvent(new MouseEvent("mousemove", { bubbles: true }));
+      }, CONTROLS);
+      await this.#rests();
+    }
+    errors.length = before;
   }
 
   async #counts(html: string, left: number, steps: { place: number; after: string }[]) {
@@ -158,8 +176,8 @@ const said = askAll(PAGE_CHECK, SAMPLES.map(questionOf));
 
 for (const [index, sample] of SAMPLES.entries()) {
   const { code = null, text = "" } = said[index] ?? {};
-  // A browser repairs a broken page without a word, so it has nothing to say about these.
-  if (code === "ERR_PAGE_BROKEN") continue;
+  // A browser repairs a broken page without a word, so it has nothing to say about these. Of some others it shows nothing in time.
+  if (code === "ERR_PAGE_BROKEN" || sample.unseen !== undefined) continue;
   test(`the browser says the same about ${sample.file}`, async ({ stage }) => {
     const { errors, outside, hasRun, controls, reacting } = await stage.play(sample);
     // What a stranger has written may break the script as well, and so may an answer that never came.

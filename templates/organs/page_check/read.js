@@ -287,8 +287,9 @@
         const text = html.slice(at, last.index);
         if (isCode && text.includes("<!--")) throw broken(`a <!-- in ${made.name}`);
         made.kids.push(letters(isCode ? text : decoded(text), made));
-        at = stop.lastIndex;
-        if (made.name === "style") parts.lookAtStyle(text);
+        at = last.index;
+        if (find(END) === null) throw broken(`the end of ${made.name} holds more than its name`);
+        if (made.name === "style") parts.look(made);
         continue;
       }
       open = made;

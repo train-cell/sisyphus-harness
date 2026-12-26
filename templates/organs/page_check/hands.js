@@ -41,25 +41,36 @@
     if (tell(form, bubbling("submit", { submitter: wrap(by) })))
       throw parts.keep(outside("a form that nobody holds back is sent"));
   }
-  /** A click with everything that a browser does after it. */
-  function click(node) {
-    if (node.attributes.has("disabled")) return;
+  /** The script itself has clicked. A person may follow a link to another place, but a page that follows it alone sends something. */
+  function clicked(node, event) {
+    if (!click(node, event)) return false;
+    for (let one = node; one !== null; one = one.up) {
+      if (one.name !== "a" || !one.attributes.has("href")) continue;
+      parts.look(one);
+      if (!one.attributes.get("href").startsWith("#"))
+        throw outside("a link that the script follows");
+    }
+    return true;
+  }
+  /** A click with everything that a browser does after it. The answer says whether somebody has held it back. */
+  function click(node, event = bubbling("click")) {
+    if (node.attributes.has("disabled")) return false;
     const isBox = node.name === "input" && parts.isBox(node);
     const before = isBox && parts.isChecked(node);
     if (isBox) {
       node.now.checked = typeOf(node) === "radio" ? true : !before;
       if (typeOf(node) === "radio") parts.freeOthers(node);
     }
-    const goesOn = tell(node, bubbling("click", { button: 0 }));
+    const goesOn = tell(node, event);
     if (isBox) {
       if (!goesOn) node.now.checked = before;
       else if (parts.isChecked(node) !== before) {
         tell(node, bubbling("input"));
         tell(node, bubbling("change"));
       }
-      return;
+      return goesOn;
     }
-    if (!goesOn) return;
+    if (!goesOn) return false;
     if (node.name === "summary") {
       const { attributes } = node.up;
       if (attributes.has("open")) attributes.delete("open");
@@ -67,9 +78,11 @@
       tell(node.up, new Event("toggle"));
     }
     const form = parts.formOf(node);
-    if (form === null || !/^(?:button|input)$/.test(node.name)) return;
-    if (typeOf(node) === "submit") submit(form, node);
-    if (typeOf(node) === "reset") wrap(form).reset();
+    if (form !== null && /^(?:button|input)$/.test(node.name)) {
+      if (typeOf(node) === "submit") submit(form, node);
+      if (typeOf(node) === "reset") wrap(form).reset();
+    }
+    return true;
   }
 
   const GIVEN = {
@@ -131,6 +144,11 @@
     tell(node, bubbling("change"));
     return true;
   }
+  /** What an event says that no hand makes here: a wheel, a finger, a message, something that is dropped or pasted. */
+  const held = { getData: () => "x", setData: () => undefined, files: [], items: [], types: [] };
+  const wheel = { deltaX: 0, deltaY: 100, touches: [{ clientX: 1, clientY: 1 }] };
+  const others = { ...wheel, data: "x", state: null, key: "Escape", code: "Escape" };
+  Object.assign(others, { dataTransfer: held, clipboardData: held });
   /** The key that ends a line sends the form, as if somebody had pressed its button. */
   function enter(node) {
     const form = parts.formOf(node);
@@ -164,6 +182,9 @@
       way.unshift(elements(one.up).indexOf(one));
     return `${name} ${way.join(".")}`;
   };
+  const WINDOWS = parts.words(
+    "onload onunload onbeforeunload onpageshow onpagehide onresize onscroll onhashchange onpopstate onmessage onfocus onblur onerror",
+  );
   let found = [];
   const acts = {
     /** The scripts of the page, the listeners in its attributes and its styles, for the one who can compile and compare them. */
@@ -182,7 +203,9 @@
       return { programs: found.filter(isProgram).map(textOf), said, looks: looks.filter(Boolean) };
     },
     listen(at, name, act) {
-      found[at].now[name] = act;
+      // What the body hears of the page as a whole is heard by the window.
+      const isWhole = found[at].name === "body" && WINDOWS.has(name);
+      (isWhole ? parts.window : found[at].now)[name] = act;
     },
     ready: parts.ready,
     wait: parts.wait,
@@ -196,6 +219,16 @@
     /** Writes something into each field that is still empty, as somebody does before a button is pressed. */
     fill() {
       for (const one of controls()) if (isWritten(one) && parts.valueIn(one) === "") fill(one);
+    },
+    /** Tells everybody who listens to anything, once. One that breaks does not keep the next one from hearing. */
+    others() {
+      for (const [place, type] of parts.listening().slice(0, 300))
+        try {
+          tell(place, bubbling(type, others));
+        } catch (error) {
+          // intentionally ignored: only what is loaded, sent or unsafe counts here, and that was kept
+          if (parts.isRefusal(error)) parts.keep(error);
+        }
     },
     /** Everything that can be seen, without what a hand has filled in. */
     shown() {
@@ -216,5 +249,5 @@
     throw strange(`a script of the type ${parts.missing(type) ?? "that it has"}`);
   }
 
-  Object.assign(parts, { click, submit, acts });
+  Object.assign(parts, { clicked, submit, acts });
 })(globalThis.parts);
