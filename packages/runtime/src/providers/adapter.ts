@@ -9,8 +9,8 @@ import type {
   SimpleStreamOptions,
   TranscriptContext,
 } from "@earendil-works/pi-ai";
-import { streamSimple as anthropicStream } from "@earendil-works/pi-ai/api/anthropic-messages";
-import { streamSimple as openaiStream } from "@earendil-works/pi-ai/api/openai-completions";
+import { anthropicMessagesApi } from "@earendil-works/pi-ai/api/anthropic-messages.lazy";
+import { openAICompletionsApi } from "@earendil-works/pi-ai/api/openai-completions.lazy";
 import { parseStrict } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 import { retryAfterMs } from "../retry/retry-after.ts";
@@ -39,6 +39,8 @@ import { AnthropicWire, OpenAiWire, type WireReader } from "./wire.ts";
 /** One response is far smaller. More than this is a broken or a hostile server. */
 const DEFAULT_MAX_RESPONSE_BYTES = 32 << 20;
 const MAX_MODEL_LIST_BYTES = 4 << 20;
+/** The client of each vendor is loaded with the first request. Together they have 350 files, and most commands ask no model. */
+const [openAi, anthropic] = [openAICompletionsApi(), anthropicMessagesApi()];
 
 export interface AdapterOptions {
   /** The provider ID of the task contracts, for example `local-ollama`. */
@@ -101,7 +103,7 @@ const OPENAI: DialectParts = {
   headers: {},
   reader: () => new OpenAiWire(),
   open: (model, provider, baseUrl, context, options) =>
-    openaiStream(
+    openAi.streamSimple(
       {
         ...modelOf("openai-completions", model, provider, baseUrl),
         // The key is sent only with a cache that was asked for. Otherwise only OpenAI's own address would get it.
@@ -120,7 +122,7 @@ const ANTHROPIC: DialectParts = {
   headers: { "anthropic-version": "2023-06-01" },
   reader: () => new AnthropicWire(),
   open: (model, provider, baseUrl, context, options) =>
-    anthropicStream(
+    anthropic.streamSimple(
       {
         ...modelOf("anthropic-messages", model, provider, baseUrl),
         // A thread keeps the conversation on the server, so the request would no longer show what the model reads.

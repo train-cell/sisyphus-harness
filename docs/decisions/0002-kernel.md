@@ -29,6 +29,7 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
+cache/                       only what can be made again: the vectors of the notes, and the compiled code of the program (`cache/code`)
 instructions/ · skills/ · commands/ · hooks/ · profiles/     what the owner keeps for every project
 ```
 

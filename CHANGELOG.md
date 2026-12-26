@@ -11,13 +11,17 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   languages; a test kit with played models and an offline demo; the Arena, its tasks, graders and statistics.
 - **Core:** the kernel with ledger, store, rules, sandbox, secrets, approvals and budgets; the loop of a run;
   tools, code mode and MCP; edits by anchors and the graph of the code; hooks; a context with a stable
-  beginning; the command line, the terminal interface and a benchmark of the computer.
+  beginning; the command line, the terminal interface and a benchmark of the computer; words to a run that works,
+  long commands in the background, and going back or on from any message together with its files.
 - **Speed and cost:** profiles and a benchmark of models, a router, several agents at one task, review by a second
   model, compaction in the background, work by outside programs, the page of one run, five experiments.
 - **Memory and learning:** notes, search in Greek and English, old conversations, lessons from corrections,
   skills with a curator, a recorder and distillation.
 - **Changing itself:** observer, proposed changes, the gate that judges them, use in steps with an automatic way
-  back, rights of a model by its measured ability, and a brake.
+  back, rights of a model by its measured ability, and a brake; a search for better switches, a radar for news,
+  an account of what a change costs and saves, a pilot that plays the whole way, and an archive for plugins that nobody uses.
+- **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
+- **Studio:** the whole local API with a stream that goes on after a cut, and panes for runs, files, a terminal and a preview.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
 - **Not reached by a command yet:** notes and the search in old conversations, lessons, jobs with a time, and voice. The
