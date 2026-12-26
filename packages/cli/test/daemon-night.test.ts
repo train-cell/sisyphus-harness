@@ -6,6 +6,9 @@
  * the start: a real engine cannot be made to fail at a chosen time.
  * stands in: an engine that always fails (a broken install), in the test of the tries only; the real engine runs everywhere else.
  */
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import type { KernelClient } from "@harness/protocol";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { kernelBinary, killKernel } from "../../protocol/test/client/support/real-kernel.ts";
@@ -232,6 +235,51 @@ describe("the nightly work of the lasting program", () => {
     }
   });
 
+  it("prunes the text of an old frame of a finished run before a night with no switch on, and keeps a frame that is new", async () => {
+    // The kernel of this test reads its clock from a file (a debug build): it starts at the time of the machine, and the first
+    // frame is written eight days back, after the run is submitted, so that the lease of the run stays valid.
+    const folder = mkdtempSync(join(tmpdir(), "night-clock-"));
+    const clock = join(folder, "clock");
+    const day = 24 * 60 * 60 * 1000;
+    writeFileSync(clock, "0");
+    process.env.HARNESS_CLOCK = clock;
+    const home = await kernelHome().finally(() => {
+      delete process.env.HARNESS_CLOCK;
+    });
+    try {
+      const { grant } = await submit(home.system, "run-prune");
+      const { run_id, lease_epoch } = grant.run;
+      writeFileSync(clock, String(-8 * day));
+      await home.system.call("ledger.append_stream_event", {
+        run_id,
+        lease_epoch,
+        text: "παλιό",
+        command_id: "cmd-old-frame",
+      });
+      writeFileSync(clock, "0");
+      await home.system.call("ledger.append_stream_event", {
+        run_id,
+        lease_epoch,
+        text: "νέο",
+        command_id: "cmd-new-frame",
+      });
+      await home.system.call("run.cancel", { run_id, reason: "the test is over" });
+      // The text of each frame, as the kernel replays it; a frame that the pruning has passed reads { pruned: true }.
+      const texts = async () =>
+        (await home.system.call("ledger.replay_stream_events", { run_id, after_seq: 0, limit: 20 }))
+          .filter((event) => event.event_type === "token_delta")
+          .map((event) => (event.payload as { text?: string }).text ?? null);
+      expect(await texts()).toEqual(["παλιό", "νέο"]);
+      const calls: string[] = [];
+      expect(await passAt(home, at27(9), counted(home, calls))).toBe("nothing_on");
+      expect(calls).toEqual([]);
+      expect(await texts()).toEqual([null, "νέο"]);
+    } finally {
+      await closeHome(home);
+      rmSync(folder, { recursive: true, force: true });
+    }
+  });
+
   it("ends the pass before the next step while a run is at work, and goes on at a later look", async () => {
     const home = await kernelHome();
     try {
@@ -239,6 +287,7 @@ describe("the nightly work of the lasting program", () => {
       await switchOn(home.owner, CORRECTIONS);
       const calls: string[] = [];
       let opened = false;
+      // stands in: a run of the person that opens after the first step, submitted through the kernel as the person would; the engine itself runs for real.
       const start: Start = async (words, signal) => {
         calls.push(words[0] ?? "");
         const answer = await runEngine(home.home)(words, signal);

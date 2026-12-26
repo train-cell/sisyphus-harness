@@ -18,6 +18,7 @@ let at: KernelHome;
 
 const failing = (system: KernelClient, code: string, times: number) => {
   let left = times;
+  // stands in: a kernel that refuses flags.get a number of times, as a busy kernel would; every other call goes to the real client.
   return new Proxy(system, {
     get(target, key) {
       if (key === "call") {

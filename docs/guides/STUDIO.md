@@ -35,7 +35,7 @@ keyboard alone.
 | History (`/history`) | Every run, by project, branch, end, time and words |
 | The turns of a run (`/history/run/ID`) | What the model had in each turn, what changed from the turn before, what the run used and for what, and what you can do with it |
 | The steps in time (`/history/trace/ID`) | The turns, requests and tools of a run as bars in time, with a table of the same numbers |
-| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it. Below it, what works without you: the same as `daemon status` in the terminal |
 
 The notes stand under Learn and the pages for models, limits, logs and the rest under Settings; [below](#memory-and-settings-μνήμη-και-ρυθμίσεις)
 each one is told in both languages. The pages about what the harness has learned and changed come with M7.4.

@@ -48,7 +48,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
-| `inspect RUN` | what a run did, turn by turn |
+| `inspect RUN` | what a run did, turn by turn, and who has asked for it: you in the terminal, on the page or in WhatsApp, or a job |
 | `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
@@ -72,6 +72,12 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `learn off` | switches the two learning flags off and nothing else. What you have said yes to stays, and undo takes it back |
 | `learn FOCUS...` | keeps a lesson from the last correction of the conversation, or from the words of FOCUS. It is only proposed |
 | `learn yes ARTIFACT DIGEST` | says yes to a proposed lesson, so that it counts from the next run on |
+| `away` | whether this computer is kept awake while you are not here, until when, and what the battery says ([AWAY.md](AWAY.md)) |
+| `away on` | keeps it awake: `--until 18:30` or `--until 3h`, `--reason TEXT`. It ends by itself, also below 20 % of battery, and gives no right to anything |
+| `away off` | you are back |
+| `daemon start` | starts the lasting program of this home in the background: the jobs, the channels and the nightly work. Nothing starts it by itself |
+| `daemon status` | whether it runs, which job was last and which is next, the channels, the night, and what waits for you |
+| `daemon stop` | asks it to end, and waits until it has |
 | `sandbox` | what the commands of a run can use beside the project |
 | `sandbox open FOLDER...` | lets commands read folders and run the programs in them |
 | `sandbox close FOLDER...` | takes them away again |

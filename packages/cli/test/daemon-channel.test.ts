@@ -27,6 +27,7 @@ const stateOf = (): {
   try {
     return JSON.parse(readFileSync(join(at.home, "daemon", "state.json"), "utf8"));
   } catch {
+    // intentionally ignored: until the program has written its state there is no file to read; the test reads it again when it asks.
     return {};
   }
 };
@@ -43,6 +44,7 @@ const alive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch {
+    // intentionally ignored: process.kill with signal 0 throws when no process has that pid, which is the answer "not alive".
     return false;
   }
 };

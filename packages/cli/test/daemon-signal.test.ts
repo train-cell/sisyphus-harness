@@ -1,11 +1,11 @@
 /**
  * How the lasting program ends when the system or the person asks it to (coordinator, M6.5 §13). A Ctrl-C or a SIGTERM (a restart) ends
  * `daemon serve` at once, also in the pause between two looks, with the code of an interrupted command (130), and the lease is free
- * afterwards. A SIGHUP (a terminal that is closed) ends it the way the system ends a program without a handler for it; a program that
- * `nohup` does not change that, because Node resets an ignored SIGHUP when it starts. A channel program that the lasting program started is gone after any of them. A stop and
- * a signal at the same moment end the program once. Real programs in temporary homes: each signal goes to the pid of a program that this
- * test started, never to a process group, and every program and kernel of the file is ended in the teardown even when a test fails.
- * Stands in: nothing.
+ * afterwards. A SIGHUP (a terminal that is closed) ends it the way the system ends a program without a handler for it. `nohup` does not
+ * change that: Node resets an ignored SIGHUP when it starts, so a `nohup` program ends the same way. A channel program that the lasting
+ * program started is gone after any of them. A stop and a signal at the same moment end the program once. Real programs in temporary homes:
+ * each signal goes to the pid of a program that this test started, never to a process group, and every program and kernel of the file is
+ * ended in the teardown even when a test fails. Stands in: nothing.
  */
 import { type ChildProcess, spawn } from "node:child_process";
 import { openSync } from "node:fs";
@@ -58,6 +58,7 @@ const alive = (pid: number): boolean => {
     process.kill(pid, 0);
     return true;
   } catch {
+    // intentionally ignored: process.kill with signal 0 throws when no process has that pid, which is the answer "not alive".
     return false;
   }
 };

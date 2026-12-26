@@ -1,46 +1,98 @@
 # Away mode, waking up and the lasting program
 
-This guide says what runs after the computer sleeps, what the lasting program does, and what does not run yet. The code is
-`packages/gateways/src/away/` (sleep, reconnect, wake) and `packages/cli/src/daemon/` with `packages/cli/src/commands/daemon.ts`.
+This guide says how the harness goes on while you are not at the computer: away mode, the lasting program, what happens after a sleep, and the
+nightly work. The code is `packages/gateways/src/away/` (sleep, reconnect, wake), `packages/cli/src/daemon/` with
+`packages/cli/src/commands/daemon.ts`, and for away mode `crates/harness-guards/src/away.rs` with `packages/cli/src/commands/away.ts`.
 
-## What is here
+## Away mode
 
-- `daemon start`, `daemon status`, `daemon stop` and `daemon serve` (the program itself; `start` runs it in the background). They are
-  off until you start them. `daemon serve` in a terminal ends when the terminal closes; `daemon start` keeps it running after that (its own
-  session). `nohup` does not: Node resets an ignored SIGHUP when it starts. Nothing starts them at login, and nothing does it for you: no launchd, no login item, no change of the sleep
-  settings of the computer. If you want the program after a restart, start it again by hand.
-- One program for each home. It holds the kernel lock `daemon`. The lock ends with the program's connection, so a SIGKILL of the program,
-  or an end of the kernel, leaves nothing held and the next `daemon start` works. No file with a process number decides whether it runs.
-- `daemon stop` asks through the kernel lock `daemon-stop`, which the program looks at once a second. It then waits until the program has
-  released its lease.
-- `daemon status` says whether the lease is held, the pid, the last look, what ran, the WhatsApp channel (on, running, last end, next
-  start), the nightly work (on, last end, failed steps, next night). Greek and English. `--json` gives the same fields.
-- After a sleep, the reconnect and the check of uncertain deliveries exist in `packages/gateways/src/away/` and are tested on a simulated
-  clock (`wake-recovery.test.ts`). The program does not call them yet.
+```bash
+away on --until 18:30 --reason "at work"    # also `away on --until 3h`; ten hours when left out, seven days at most
+away status                                 # or only `away`; --json gives what the kernel says
+away off
+```
 
-## What is not here yet
+- The kernel holds the mode and keeps the computer awake (`caffeinate -di` on macOS, tied to the kernel: when the kernel ends, it ends). The page
+  `/settings/away` uses the same method. Only the person at this computer switches it on, never a phone.
+- It ends at its time, with `away off`, with the kernel, and below 20 % of battery. A battery that cannot be read is unknown and never full: away
+  mode is refused with it, and ends with it. More charge does not bring it back. When the battery has ended it, the lasting program tells you once
+  in the channel that is on.
+- The kernel reads the battery itself: from IOKit on macOS and from `/sys/class/power_supply` on Linux. No text of `pmset` is read.
+- It gives no right to anything: approvals, budgets and quiet hours stay as they were. `--may-run` names what may begin meanwhile: the jobs that you
+  have made (`cron`), also the trials of its own changes (`all`), or `nothing`. `--max-tokens` and `--max-cost` set a limit of their own for it.
 
-- **Away mode** (`/away on|off|status`, and the `caffeinate -di` process of the kernel) is not built. The kernel's keeper hard-codes
-  `/usr/bin/caffeinate`, so a test of it would keep the computer awake: that needs a change in the kernel first.
-- **The jobs** run in the program: it starts what is due, and each job has a worker program of its own (`daemon worker`), which goes on when
-  the program ends. [CRON.md](CRON.md) says how a job is made, and what it may do.
-- **Channels** run in the program only while their switch is on: WhatsApp with `flags set gateway.whatsapp on`. A channel program that
-  cannot start, or ends, waits with a pause that grows, and is started again.
-- `status` does not say yet which job ran last, which one is next and what waits for you.
+## The lasting program
+
+- `daemon start`, `daemon status`, `daemon stop` and `daemon serve` (the program itself; `start` runs it in the background). They are off
+  until you start them. `daemon serve` in a terminal ends when the terminal closes. `daemon start` keeps it running after that, because it
+  runs the program in its own session. `nohup` does not do that: Node resets an ignored SIGHUP when it starts, so a hangup still ends the
+  program. Nothing starts them at login, and nothing does it for you: no launchd, no login item, no change of the sleep settings of the
+  computer. If you want the program after a restart, start it again by hand.
+- One program for each home. It holds the kernel lock `daemon`. The lock ends with the program's connection, so a SIGKILL of the program, or an
+  end of the kernel, leaves nothing held and the next `daemon start` works. No file with a process number decides whether it runs. Whoever asks
+  whether it runs asks the kernel who holds the lock (`guards.lock_holder`), and takes nothing by it.
+- `daemon stop` asks through the kernel lock `daemon-stop`, which the program looks at once a second. The program then begins nothing more, ends the
+  step of the night and the channel, lets the workers of the jobs go on, and gives its lock back. `daemon stop` waits for that, 20 seconds at most.
+- **The jobs.** The program starts what is due, and each job has a worker program of its own (`daemon worker`), which goes on when the program
+  ends. The next program takes it up again. [CRON.md](CRON.md) says how a job is made, and what it may do. A job that changes files works in a copy
+  in the folder beside the home whose name ends with `-jobs`. The copy goes when its changes are kept as a patch. One whose changes could not be kept
+  stays, and the job says where. The harness removes no home, so when you remove yours, remove that folder too.
+- **The channels** run while their switch is on: WhatsApp with `flags set gateway.whatsapp on`. A channel program that cannot start, or ends, waits
+  with a pause that grows, and is started again.
+- The program gets only the variables of your shell that it or its channel reads, and no key of yours. `APP_VOICE_PROGRAM` is not one of them, because
+  it names a program to start: a channel of the lasting program uses the voice program of this installation.
+- Its log is `daemon/log.txt` in the home. Above 1 MiB the text moves to `log.txt.1` and the log begins again, also while the program runs.
+
+### What `daemon status` says
+
+Whether the program runs, since when and with which process number; the last look; the jobs that are at work, the one that ran last and how it ended,
+the one that comes next and when, on the clock of the job; the WhatsApp channel; the nightly work; what waits for you and where you answer it
+(`approve CODE` for a question of a run, `evolve` for a change of the harness, `gateway questions` for a message that may not have arrived); what the
+last sleep has skipped; and the last trouble of the program. In Greek and in English, and with `--json`. It takes nothing and changes nothing, and it
+works while no program runs.
+
+**For the page** the same answer is `GET /api/v1/daemon`, for a signed-in session of the person, and `/settings/away` shows it. It is not in
+`GET /health`: that one answers everybody who can reach the port, and what you have planned is nobody else's business. The page of the jobs says when no
+program runs that would start them.
+
+## After a sleep
+
+A look that comes more than a minute late means that the computer slept, that somebody set its clock, or that the program was stopped. Then this
+happens, in this order, and nothing else begins before it is done:
+
+1. **The channel.** The program tells its channel program that the computer was asleep. The channel connects again, with pauses that grow, and looks
+   up each reply of which nobody knows whether it arrived. The jobs wait for it, two minutes at most; it goes on trying after that.
+2. **The jobs.** What was missed is decided by the policy of each job: skipped, or one run for all of it. A job that is in its quiet hours decides
+   when they end, and says it then itself.
+3. **One message** in the channel that is on, for you alone: which jobs were skipped and how often, and which questions have expired meanwhile. When
+   nothing was missed there is none. Two sleeps in a row are one message. Without a channel it stands in `daemon status`.
+
+A question that expired during the sleep stays expired. The waking is written down before anything is done, so when the program ends in the middle of
+it, the next one goes on, and the message goes once.
 
 ## Nightly work
 
-The nightly work runs once a night, at the hour the person sets with `flags set daemon.night_hour 4` (03:00 local when nothing is set),
-and only while no run of the harness is at work. The night of a day begins at that hour and runs at the first look after it: a computer
-that slept through the hour runs it at the first look after waking. A clock set back, and the hour that comes twice in autumn, give no
-second night.
+The nightly work runs once a night, at the hour that you set with `flags set daemon.night_hour 4` (03:00 local when nothing is set), and only while
+no run of the harness is at work. The night of a day begins at that hour and runs at the first look after it: a computer that slept through the hour
+runs it at the first look after waking. A clock set back, and the hour that comes twice in autumn, give no second night. A night that was written
+down for a day after tomorrow came from a clock that was wrong, and it is not believed.
 
-The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review` and `radar`. `propose` and `prove` say
-what is missing and do not run yet. A step that fails waits five minutes, then longer, and is tried three times at most; the other steps
-go on, and a new start of the program does not begin again from zero. Before each step the pass asks whether a run is at work; when one
-is, the pass ends there and goes on at a later look. The ledger is pruned at the end of each night, also when no switch is on.
-`daemon status` names the failed steps and the next night. The kernel keeps the state of the night, so a stop or a kill goes on at the
-step that was not done.
+The steps are those whose switches are on: `observe`, `learned`, `rollout`, `homeostasis review` and `radar`. `propose` and `prove` say what is
+missing and do not run yet. A step that fails waits five minutes, then longer, and is tried three times at most; the other steps go on, and a new
+start of the program does not begin again from zero. The ledger is pruned at the end of each night, also when no switch is on.
+
+**The time of a night.** All steps of one night together may work for four hours, or for the time that you set with
+`flags set daemon.night_minutes 90` (10 to 720). That is the limit of each step too: it gets an equal share of what is left, and what it does not use
+is for the steps after it. A step that uses up its share is stopped, which is a try. When the time is used the night is over, and the next one goes
+on with the steps that have not ended: the engine keeps what it has done. The time in which the computer slept does not count.
+
+**You go first.** Before each step, and each two seconds while one works, the night asks whether a run is at work. When one is, or at `daemon stop`,
+the step is told to end. It gets eight seconds for it, because the engine gives five to what it has started itself; then it is killed. That is no try,
+and the night goes on with this step at a later look. A run that has given no sign for 15 minutes is not at work: its program is gone, or it waits for
+an answer. When the lasting program is killed, its step ends by itself.
+
+`daemon status` names the failed steps, the steps that go on in the next night, and the next night. The kernel keeps the state of the night, so a stop
+or a kill goes on at the step that was not done.
 
 ## Signals
 
@@ -48,9 +100,6 @@ A Ctrl-C or a SIGTERM (a restart of the system) ends `daemon serve` at once, als
 stops, the channels end, the lease is freed, and the program exits with code 130. A SIGHUP (a terminal that is closed) ends a program
 that has no handler for it, as the system does; its channel programs end when their input pipe closes, and the lease is freed by the
 kernel. A stop and a signal at the same moment end it once.
-
-To keep `daemon serve` after the terminal closes, start it with `daemon start`, which runs it in the background in its own session.
-`nohup` does not do this for a Node program: Node resets an ignored SIGHUP when it starts.
 
 ## Sleep and the two clocks
 
@@ -82,8 +131,8 @@ Where the code compares the two clocks (the answers are for a sleep of eight hou
 | Quiet hours of a job | the date only | unchanged | unchanged |
 | Leases of the gateway | the kernel's lock, no clock | unchanged | unchanged |
 
-Away mode gives no right to anything: approvals, budgets and quiet hours stay as they were. A message or approval that expired during a
-sleep stays expired.
+This table and the two before it are a measurement and a reading of the code. No test can put a computer to sleep, so the tests use a clock that
+behaves as each of the two systems, and a program that is stopped with SIGSTOP.
 
 ## Tests
 
@@ -99,3 +148,13 @@ sleep stays expired.
   and the lease and the channel program are gone after each; a stop and a signal at once end it once.
 - `packages/cli/test/lasting-orphan.test.ts`: a gateway ends when its input closes; a SIGKILL of the program ends its gateway child, and a
   new start never has two gateways of one home.
+- `packages/cli/test/daemon-night-limits.test.ts`: the time of a night and the share of a step, a run that was left behind, a day of a wrong clock,
+  a step that hangs, and a real engine that is stopped while it waits for its kernel. `packages/cli/test/ask-python.test.ts`: a program that does not
+  listen, and one that has left something behind which holds its output open.
+- `packages/cli/test/waking.test.ts` (the order, on a clock that moves) and `packages/cli/test/daemon-wake.test.ts` (the whole program with its
+  channel, stopped with SIGSTOP): one message for two sleeps, and none when nothing was missed.
+- `packages/cli/test/daemon-kills.test.ts` and `packages/cli/test/job-kills.test.ts`: a SIGKILL of the channel, of a step of the night, of a worker, of
+  the kernel, and of everything at once.
+- `packages/cli/test/away.test.ts` and `packages/cli/test/daemon-away.test.ts`: away mode in the terminal at 21, 20, 19 % and with an unknown
+  battery, that it gives no right to anything, and the one message when the battery ends it.
+- `packages/cli/test/daemon-view.test.ts` and `apps/web/e2e/away.spec.ts`: what the status and the page say.
