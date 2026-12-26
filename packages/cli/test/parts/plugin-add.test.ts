@@ -61,6 +61,8 @@ describe("a plugin of somebody else, added as a candidate", () => {
     const done = await add(folder);
     expect(done.exit, done.out + done.err).toBe(0);
     expect(done.screen).toContain("NOT in use");
+    // Nobody waits for a trial that nothing begins.
+    expect(done.screen.replace(/\s+/g, " ")).toContain("nothing begins that trial yet");
     // The owner sees the whole pin, so that it can be compared with the one of the maker.
     expect(done.screen).toContain(`pin: ${loadSource(folder).pin}`);
     const [change, ...others] = await changesOf(shop, "guest-guard");
@@ -171,7 +173,7 @@ describe("a plugin of somebody else, added as a candidate", () => {
       replies: [["με αυτά τα δικαιώματα;", "y"]],
     });
     expect(done.exit, done.out + done.err).toBe(0);
-    expect(done.screen).toContain("ΔΕΝ χρησιμοποιείται");
+    expect(done.screen).toContain("ΔΕΝ είναι σε χρήση");
     expect(await changesOf(shop, "guest-skill")).toHaveLength(1);
   }, 300_000);
 });

@@ -243,8 +243,8 @@ nothing is stored.
 
 A yes stores the version as the owner's rights allow it: its `organ.json` holds only the rights that were allowed. The kit has checked that
 version, and the command proposes it to the promotion gate as the system, with the pin and the licence in the text of the change. The command
-then says that the version is stored and checked and NOT in use. `plugin try FOLDER "goal"` tries it. It comes into use only after a trial that it
-wins and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
+then says that the version is stored and checked and NOT in use, and that nothing begins its trial yet. `plugin try FOLDER "goal"` tries it. It
+comes into use only after a trial that it wins and the owner's yes at the gate; this command writes no word of the gate and gets around none of it.
 
 The kernel counts a trial for a run, so the command has one. It stands in the session `plugin-add`, never in your project, it is cancelled before
 the kit begins, and no account counts it as work. After a `kill -9` the same command goes on where the killed one was, and the next command for

@@ -12,30 +12,30 @@ import type { Grant } from "./standing.ts";
 
 const run = BRAND.command;
 
-/** A right of the kit in plain words. The Greek is a first draft: a Greek speaker should read it. */
+/** A right of the kit in plain words. */
 const RIGHTS: Readonly<Record<string, readonly [string, string]>> = {
   fs_read: ["reads files", "διαβάζει αρχεία"],
   fs_write: ["writes files", "γράφει αρχεία"],
-  process_exec: ["starts programs", "εκκινεί προγράμματα"],
+  process_exec: ["starts programs", "ξεκινά προγράμματα"],
   network_connect: ["connects to the network", "συνδέεται στο δίκτυο"],
-  secret_use: ["uses one of your secrets", "χρησιμοποιεί ένα από τα μυστικά σας"],
-  memory_read: ["reads the memory", "διαβάζει τη μνήμη"],
-  memory_write: ["writes to the memory", "γράφει στη μνήμη"],
-  session_read: ["reads conversations", "διαβάζει συνομιλίες"],
-  ledger_read: ["reads the ledger of costs", "διαβάζει το βιβλίο των δαπανών"],
-  gateway_send: ["sends messages through a gateway", "στέλνει μηνύματα μέσω πύλης"],
-  cron_register: ["registers scheduled jobs", "καταχωρίζει προγραμματισμένες εργασίες"],
-  screen_capture: ["captures the screen", "τραβά στιγμιότυπα της οθόνης"],
+  secret_use: ["uses one of your secrets", "χρησιμοποιεί ένα από τα μυστικά σου"],
+  memory_read: ["reads the memory", "διαβάζει όσα θυμάται το πρόγραμμα"],
+  memory_write: ["writes to the memory", "αλλάζει όσα θυμάται το πρόγραμμα"],
+  session_read: ["reads conversations", "διαβάζει τις συνομιλίες σου"],
+  ledger_read: ["reads the ledger of costs", "διαβάζει τι έχει ξοδευτεί"],
+  gateway_send: ["sends messages through a gateway", "στέλνει μηνύματα από ένα κανάλι σου"],
+  cron_register: ["registers scheduled jobs", "ορίζει εργασίες που ξεκινούν μόνες τους"],
+  screen_capture: ["captures the screen", "βγάζει εικόνες της οθόνης"],
   microphone_record: ["records from the microphone", "ηχογραφεί από το μικρόφωνο"],
-  browser_control: ["controls a browser", "ελέγχει έναν περιηγητή"],
-  container_run: ["runs programs in a container", "εκτελεί προγράμματα σε κοντέινερ"],
-  remote_shell: ["opens a remote shell", "ανοίγει απομακρυσμένο τερματικό"],
-  ui_panel: ["shows a panel on the screen", "εμφανίζει πάνελ στην οθόνη"],
-  model_call: ["asks a model", "ζητά από ένα μοντέλο"],
+  browser_control: ["controls a browser", "χειρίζεται τον browser"],
+  container_run: ["runs programs in a container", "τρέχει προγράμματα σε container"],
+  remote_shell: ["opens a remote shell", "ανοίγει τερματικό σε άλλον υπολογιστή"],
+  ui_panel: ["shows a panel on the screen", "δείχνει ένα πλαίσιο στην οθόνη"],
+  model_call: ["asks a model", "ρωτά ένα μοντέλο"],
 };
 /** What the scope for all of it means, where a right has a border of its own. */
 const WHOLE: Readonly<Record<string, readonly [string, string]>> = {
-  fs_read: ["in your project", "στο έργο σας"],
+  fs_read: ["in your project", "σε όλο το έργο σου"],
   fs_write: ["in its own folder", "στον δικό του φάκελο"],
   process_exec: ["all of its own", "όλα τα δικά του"],
 };
@@ -101,7 +101,7 @@ const EN = {
     "nobody can be asked here: only you can say yes to a plugin of somebody else, at a terminal. Nothing is stored",
   stored: (id: string, change: string, rights: unknown) =>
     [
-      `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use, and it comes into use only when it has won a trial and you have said yes to it.`,
+      `✓ ${id} is in the store as a candidate, and the kit has checked it. It is NOT in use. It comes into use only when it has won a trial and you have said yes to it, and nothing begins that trial yet, so for now it only waits.`,
       `  try it:       ${run} plugin try FOLDER "goal"${withRights(rights)}`,
       `  look at it:   ${run} evolve show ${change}`,
       `  take it back: ${run} undo ${change}`,
@@ -114,66 +114,66 @@ const EN = {
 const EL: typeof EN = {
   noFolder: (folder) => `δεν υπάρχει ο φάκελος ${folder}`,
   link: (folder) =>
-    `Το ${folder} είναι σύνδεσμος. Δώστε τον ίδιο τον φάκελο: ο σύνδεσμος απορρίπτεται και τίποτα δεν αποθηκεύεται.`,
+    `Το ${folder} είναι σύνδεσμος, και οι σύνδεσμοι δεν γίνονται δεκτοί. Δώσε τον ίδιο τον φάκελο. Δεν αποθηκεύτηκε τίποτα.`,
   inHome: (folder) =>
-    `Το ${folder} είναι μέσα στον δικό του φάκελο του προγράμματος. Ένα πρόσθετο άλλου προστίθεται από φάκελο έξω από αυτόν.`,
+    `Το ${folder} είναι μέσα στον φάκελο του προγράμματος. Ένα ξένο πρόσθετο έρχεται από φάκελο έξω από αυτόν.`,
   licence:
-    'Ένα πρόσθετο άλλου χρειάζεται την άδειά του, ως 128 λατινικά γράμματα, ψηφία και . + ( ) -. Δώστε την με --license ΚΕΙΜΕΝΟ, για παράδειγμα --license "MIT".',
+    'Ένα ξένο πρόσθετο χρειάζεται την άδειά του: ως 128 λατινικά γράμματα, ψηφία και . + ( ) -. Δώσε την με --license ΚΕΙΜΕΝΟ, για παράδειγμα --license "MIT".',
   switchedOff: (isNew) =>
-    `${isNew ? "Τα νέα εξαρτήματα είναι κλειστά" : "Οι αλλαγές σε εξαρτήματα που χρησιμοποιούνται είναι κλειστές"}, οπότε ο πυρήνας δεν θα δεχόταν πρόσθετο. Ανοίγουν με \`${run} evolve on\`. Τίποτα δεν αποθηκεύεται.`,
-  refused: (code, detail) => `${code}: ${detail}. Τίποτα δεν αποθηκεύεται.`,
+    `${isNew ? "Δεν μπαίνουν τώρα νέα κομμάτια" : "Δεν αλλάζουν τώρα κομμάτια που είναι σε χρήση"}, γιατί αυτό είναι κλειστό. Το ανοίγει το \`${run} evolve on\`. Δεν αποθηκεύτηκε τίποτα.`,
+  refused: (code, detail) => `${code}: ${detail}. Δεν αποθηκεύτηκε τίποτα.`,
   failing: (check, detail) => `· ${check}: ${detail}`,
   away: (id, byOwner) =>
-    `Το ${id} είναι στο αρχείο, και εκεί δεν μπαίνει τίποτα νέο στη θέση του. Φέρτε το πρώτα πίσω με \`${run} ${byOwner ? "plugin on" : "plugins restore"} ${id}\`. Τίποτα δεν αποθηκεύεται.`,
+    `Το ${id} είναι στο αρχείο, και εκεί δεν μπαίνει κάτι νέο στη θέση του. Φέρ' το πρώτα πίσω: \`${run} ${byOwner ? "plugin on" : "plugins restore"} ${id}\`. Δεν αποθηκεύτηκε τίποτα.`,
   damaged: (id) =>
-    `Το ${id} χρησιμοποιείται, και η έκδοση που χρησιμοποιείται δεν διαβάζεται: τα αρχεία της δεν είναι αυτά που έχει γράψει το κατάστημα. Κανείς δεν μπορεί να πει τι θα άλλαζε μια νέα έκδοση, οπότε τίποτα δεν αποθηκεύεται. Το \`${run} undo last\` ή το \`${run} restore --last-good\` φέρνουν πίσω μια έκδοση που διαβάζεται.`,
+    `Το ${id} είναι σε χρήση, αλλά τα αρχεία του χάλασαν: δεν είναι αυτά που είχαν αποθηκευτεί. Έτσι δεν φαίνεται τι θα άλλαζε μια νέα έκδοση, και δεν αποθηκεύτηκε τίποτα. Μια έκδοση που διαβάζεται τη φέρνει πίσω το \`${run} undo last\` ή το \`${run} restore --last-good\`.`,
   taken: (id) =>
-    `Το ${id} είναι το όνομα ενός εξαρτήματος που χρησιμοποιείται και δεν είναι πρόσθετο. Το πρόσθετο χρειάζεται άλλη ταυτότητα: αλλάξτε το organ_id στο organ.json του. Τίποτα δεν αποθηκεύεται.`,
+    `Το ${id} είναι το όνομα ενός κομματιού σε χρήση που δεν είναι πρόσθετο. Το πρόσθετο χρειάζεται άλλο όνομα: άλλαξε το organ_id στο organ.json του. Δεν αποθηκεύτηκε τίποτα.`,
   ours: (id) =>
-    `Το ${id} είναι όνομα για τους κανόνες, τους διακόπτες, τις ρυθμίσεις και τις οδηγίες του ίδιου του ${BRAND.name}, και ένα πρόσθετο με αυτό θα έπαιρνε τη θέση τους. Χρειάζεται άλλη ταυτότητα: αλλάξτε το organ_id στο organ.json του. Τίποτα δεν αποθηκεύεται.`,
-  same: (id) => `Αυτή ακριβώς η έκδοση του ${id} χρησιμοποιείται ήδη. Τίποτα δεν αποθηκεύεται.`,
+    `Το όνομα ${id} το κρατά το ${BRAND.name} για δικούς του κανόνες, διακόπτες, ρυθμίσεις και οδηγίες, και ένα πρόσθετο με αυτό θα έπαιρνε τη θέση τους. Χρειάζεται άλλο όνομα: άλλαξε το organ_id στο organ.json του. Δεν αποθηκεύτηκε τίποτα.`,
+  same: (id) => `Αυτή η έκδοση του ${id} είναι ήδη σε χρήση. Δεν αποθηκεύτηκε τίποτα.`,
   open: (id, change) =>
-    `Μια άλλη αλλαγή του ${id} είναι ανοιχτή, και ένα εξάρτημα έχει μία κάθε φορά. Το \`${run} evolve show ${change}\` τη δείχνει, και το \`${run} undo ${change}\` την παίρνει πίσω. Τίποτα δεν αποθηκεύεται.`,
+    `Μια άλλη αλλαγή του ${id} είναι στη μέση, και γίνεται μία κάθε φορά. Δες την: \`${run} evolve show ${change}\`. Πάρ' την πίσω: \`${run} undo ${change}\`. Δεν αποθηκεύτηκε τίποτα.`,
   otherRights: (id) =>
-    `Αυτή η έκδοση δεν μπορεί να μπει στη θέση του ${id} που χρησιμοποιείται, γιατί δεν είναι αυτό στο οποίο έχετε πει ναι:`,
+    `Αυτή η έκδοση δεν μπορεί να πάρει τη θέση του ${id} που έχεις σε χρήση, γιατί δεν είναι αυτό στο οποίο είπες ναι:`,
   more: (right) => `+ ζητά και αυτό: ${right}`,
-  gone: (right) => `- δεν αναφέρει πια αυτό: ${right}`,
+  gone: (right) => `- δεν ζητά πια αυτό: ${right}`,
   other: (what, was, is) =>
-    `* ${{ owner: "ο κάτοχος", kind: "το είδος", ring: "ο δακτύλιος" }[what]} είναι ${is}, και ήταν ${was}`,
+    `* ${{ owner: "ο κάτοχος", kind: "το είδος", ring: "το επίπεδο" }[what]} είναι ${is}, και ήταν ${was}`,
   wayOut: (id) =>
-    `Μπορείτε να το προσθέσετε ως νέο εξάρτημα, και τότε ερωτάστε για όλα τα δικαιώματά του: κλείστε το παλιό με \`${run} plugin off ${id}\`, δώστε στο νέο άλλη ταυτότητα (organ_id στο organ.json του) και προσθέστε το ξανά. Τίποτα δεν αποθηκεύεται.`,
+    `Μπορείς να το βάλεις σαν νέο πρόσθετο, και τότε θα ερωτηθείς για όλα τα δικαιώματά του: κλείσε το παλιό με \`${run} plugin off ${id}\`, δώσε στο νέο άλλο όνομα (organ_id στο organ.json του) και πρόσθεσέ το ξανά. Δεν αποθηκεύτηκε τίποτα.`,
   fewer: (rights) =>
-    `Ή επιτρέψτε μόνο τα δικαιώματα που έχει το παλιό: --rights ${rights === "" ? '""' : rights}`,
+    `Ή δώσε του μόνο τα δικαιώματα που έχει το παλιό: --rights ${rights === "" ? '""' : rights}`,
   right: (name) => RIGHTS[name]?.[1] ?? name,
   whole: (name) => WHOLE[name]?.[1] ?? "για όλα",
   only: (scopes) => `μόνο ${scopes}`,
-  new: (id) => `Πρόσθετο ${id} από φάκελο άλλου:`,
-  second: (id) => `Νέα έκδοση του ${id}, που χρησιμοποιείται:`,
+  new: (id) => `Πρόσθετο ${id}, από ξένο φάκελο:`,
+  second: (id) => `Νέα έκδοση του ${id}, που είναι σε χρήση:`,
   owner: "κάτοχος",
-  purpose: "σκοπός",
+  purpose: "τι κάνει",
   kind: "είδος",
-  ring: "δακτύλιος",
+  ring: "επίπεδο",
   version: "έκδοση",
   inPlaceOf: (old) => `στη θέση της ${old}`,
   license: "άδεια",
   pin: "αποτύπωμα",
-  cost: "κόστος προτροπής",
-  rightsHead: "Δικαιώματα που ζητά (✓ το επιτρέπετε, – όχι):",
-  sameRights: "Τα δικαιώματά του είναι αυτά της έκδοσης που χρησιμοποιείται:",
+  cost: "χώρος που πιάνει",
+  rightsHead: "Δικαιώματα που ζητά (✓ το επιτρέπεις, – όχι):",
+  sameRights: "Έχει τα ίδια δικαιώματα με την έκδοση σε χρήση:",
   noRights: "κανένα",
-  question: "Να προστεθεί αυτό το πρόσθετο με αυτά τα δικαιώματα;",
-  newVersion: "Να προστεθεί αυτή η νέα έκδοση με αυτά τα δικαιώματα;",
-  unchanged: "δεν προστέθηκε τίποτα. Τίποτα δεν αποθηκεύεται",
+  question: "Να μπει αυτό το πρόσθετο με αυτά τα δικαιώματα;",
+  newVersion: "Να μπει αυτή η νέα έκδοση με αυτά τα δικαιώματα;",
+  unchanged: "δεν μπήκε τίποτα και δεν αποθηκεύτηκε τίποτα",
   nobody:
-    "κανείς δεν μπορεί να ρωτηθεί εδώ: μόνο εσείς μπορείτε να πείτε ναι σε πρόσθετο άλλου, σε τερματικό. Τίποτα δεν αποθηκεύεται",
+    "εδώ δεν μπορεί να ρωτηθεί κανείς. Σε ένα ξένο πρόσθετο λες ναι μόνο εσύ, σε τερματικό. Δεν αποθηκεύτηκε τίποτα",
   stored: (id, change, rights) =>
     [
-      `✓ Το ${id} είναι στο κατάστημα ως υποψήφιο, και το κιτ το έχει ελέγξει. ΔΕΝ χρησιμοποιείται, και μπαίνει σε χρήση μόνο αφού κερδίσει μια δοκιμή και αφού του πείτε ναι.`,
-      `  δοκιμή:    ${run} plugin try FOLDER "στόχος"${withRights(rights)}`,
-      `  προβολή:   ${run} evolve show ${change}`,
-      `  αναίρεση:  ${run} undo ${change}`,
+      `✓ Το ${id} πέρασε τον έλεγχο και αποθηκεύτηκε. ΔΕΝ είναι σε χρήση. Για να μπει, πρέπει πρώτα να κερδίσει μια δοκιμή και μετά να πεις ναι. Αυτή τη δοκιμή δεν την ξεκινά ακόμη τίποτα, οπότε προς το παρόν το πρόσθετο μόνο περιμένει.`,
+      `  δοκίμασέ το:  ${run} plugin try FOLDER "στόχος"${withRights(rights)}`,
+      `  δες το:       ${run} evolve show ${change}`,
+      `  πάρ' το πίσω: ${run} undo ${change}`,
     ].join("\n"),
-  rejected: (id) => `✗ Το ${id} δεν περνά την πύλη. Οι λόγοι:`,
+  rejected: (id) => `✗ Το ${id} δεν πέρασε τον έλεγχο. Οι λόγοι:`,
   later:
     "τώρα δεν μπορεί να ελεγχθεί, γιατί ο υπολογιστής έχει άλλη δουλειά ή λίγη μπαταρία. Το πρόσθετο δεν φταίει, και δεν αποθηκεύτηκε τίποτα. Γράψε ξανά την ίδια εντολή αργότερα",
 };

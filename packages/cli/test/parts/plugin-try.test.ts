@@ -154,7 +154,7 @@ describe("plugin try: a folder is tried in a conversation of origin test, and is
       env: { ...shop.env, LC_ALL: "", LC_MESSAGES: "", LANG: "el_GR.UTF-8" },
     });
     expect(done.exit, done.out + done.err).toBe(1);
-    expect(done.out).toContain("Το κιτ δεν περνά το echo-broken");
+    expect(done.out).toContain("Το echo-broken δεν πέρασε τον έλεγχο");
   });
 
   it("asks the kernel of this program for the check, and not the one that the environment of the process names", async () => {
