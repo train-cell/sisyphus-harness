@@ -42,7 +42,7 @@ import { takenBack } from "../work/learn.ts";
 import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
-import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
+import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, bytesOf, chooseForRun, routedOf } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { heldIn, staysHere, storyOf } from "../work/story.ts";
@@ -229,6 +229,8 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // At a terminal the limits stand in the next line, with the rest of what the run may do.
   const atTerminal = io.stderr.isTTY === true;
   output.note(look.quiet(`· ${announced(chosen, atTerminal ? null : caps)}`));
+  const noKey = await keyMissing(chosen.model, system);
+  if (noKey !== null) output.note(look.warn(`· ${noKey}`));
   if (way.plan !== null) note(wayText(way.choice, planner, model.name));
 
   const run_id = newRunId();
