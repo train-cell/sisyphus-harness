@@ -1,7 +1,7 @@
 //! Everything that the window does but drawing: it holds the child, the session of the menu bar and what is known. When the child ends,
 //! nothing starts another one behind the back of the person; a new one begins only when they open the window again.
 use crate::address::Origin;
-use crate::child::{ChildError, Launch, Web};
+use crate::child::{ChildError, Ending, Launch, Web};
 use crate::notify::{Notice, Watch};
 use crate::session::{CallError, Session};
 use crate::tray::{AWAY_HOURS, Act, State, read_away, read_switches};
@@ -11,6 +11,8 @@ use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 const CODE_WAIT: Duration = Duration::from_secs(10);
 /// A new code makes the one before it worth nothing. So the menu bar asks for none while the page may still be on its way in with its own.
 const PAGE_SIGNS_IN: Duration = Duration::from_secs(20);
+/// So long the goodbye waits for the number of the tasks that go on.
+const GOODBYE: Duration = Duration::from_secs(3);
 const JOBS: &str = "/runs?origin_id=cron_run&limit=100";
 const OPEN_WORK: &str = "/runs?origin_id=user&open=true&limit=100";
 
@@ -19,6 +21,7 @@ pub struct Supervisor {
     session: Option<Session>,
     watch: Watch,
     page_code_at: Option<Instant>,
+    ending: Ending,
 }
 
 /// What one look has found.
@@ -44,6 +47,7 @@ impl Supervisor {
             session,
             watch: Watch::default(),
             page_code_at: None,
+            ending: launch.ending.clone(),
         })
     }
 
@@ -110,9 +114,11 @@ impl Supervisor {
             .map(|_| ())
     }
 
-    /// How many tasks of the person go on in the background, or `None` when nobody knows.
+    /// How many tasks of the person go on in the background, or `None` when nobody knows. It is asked for the goodbye, so it waits less.
     pub fn open_work(&mut self) -> Option<usize> {
-        let found = self.get(OPEN_WORK).ok()?;
+        let found = self
+            .with_session(|session| session.get_within(OPEN_WORK, GOODBYE))
+            .ok()?;
         found["runs"].as_array().map(Vec::len)
     }
 
@@ -121,7 +127,11 @@ impl Supervisor {
         self.web.end()
     }
 
+    /// For the looks. After the person has quit there are no more.
     fn get(&mut self, path: &str) -> Result<Value, CallError> {
+        if self.ending.has_begun() {
+            return Err(CallError::Unreachable);
+        }
         self.with_session(|session| session.get(path))
     }
 
@@ -142,11 +152,12 @@ impl Supervisor {
         if is_page_on_its_way {
             return Err(CallError::SignedOut);
         }
+        // Without a session nothing was asked for, so this is never the answer of which nobody knows what was done.
         let code = self
             .web
             .next_code(CODE_WAIT)
-            .map_err(|_| CallError::Unreachable)?;
-        let session = Session::sign_in(self.origin(), &code)?;
+            .map_err(|_| CallError::SignedOut)?;
+        let session = Session::sign_in(self.origin(), &code).map_err(|_| CallError::SignedOut)?;
         let answer = ask(&session);
         self.session = Some(session);
         answer

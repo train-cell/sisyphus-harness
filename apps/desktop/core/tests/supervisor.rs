@@ -270,3 +270,17 @@ fn a_time_is_written_as_the_kernel_reads_it() {
         assert_eq!(utc(seconds), text);
     }
 }
+
+/// The menu bar asks nothing more, and the one question that the goodbye needs still has its answer.
+#[test]
+fn whoever_quits_waits_for_no_look() {
+    let desk = desk();
+    let launch = desk.launch();
+    let mut shell = Supervisor::start(&launch, WAIT).expect("the real web answers");
+    assert_ne!(shell.look().state, State::UNKNOWN);
+    launch.ending.begin();
+    assert_eq!(shell.look().state, State::UNKNOWN);
+    // On a busy computer an answer can take longer than the goodbye waits. Then nobody knows, and asking again finds it.
+    assert!(until(|| shell.open_work() == Some(0)));
+    assert_eq!(shell.quit().and_then(|status| status.code()), Some(0));
+}

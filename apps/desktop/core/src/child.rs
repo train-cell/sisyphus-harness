@@ -7,6 +7,8 @@ use std::ffi::OsString;
 use std::io::{self, BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, ChildStdin, Command, ExitStatus, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{self, Receiver, RecvTimeoutError};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -26,8 +28,13 @@ pub enum ChildError {
     TooLong,
     BadCode,
     Address(AddressError),
-    Refused { code: String, exit_code: i64 },
+    Refused {
+        code: String,
+        exit_code: i64,
+    },
     Silent,
+    /// The person has quit while the child was still on its way.
+    GivenUp,
     Io(String),
 }
 
@@ -105,12 +112,38 @@ fn is_code(text: &str) -> bool {
             .all(|(index, byte)| index == 4 || byte.is_ascii_uppercase() || byte.is_ascii_digit())
 }
 
+/// Whether the person has quit. Whoever waits for the child or for its server looks here, so that nobody waits for a window that is closed.
+#[derive(Debug, Clone, Default)]
+pub struct Ending(Arc<AtomicBool>);
+
+impl Ending {
+    /// One that begins by itself after so long, for a start that nobody sits in front of.
+    pub fn after(limit: Duration) -> Ending {
+        let ending = Ending::default();
+        let later = ending.clone();
+        thread::spawn(move || {
+            thread::sleep(limit);
+            later.begin();
+        });
+        ending
+    }
+
+    pub fn begin(&self) {
+        self.0.store(true, Ordering::SeqCst);
+    }
+
+    pub fn has_begun(&self) -> bool {
+        self.0.load(Ordering::SeqCst)
+    }
+}
+
 #[derive(Debug, Clone)]
 pub struct Launch {
     pub program: PathBuf,
     pub args: Vec<OsString>,
     pub cwd: PathBuf,
     pub env: Vec<(OsString, OsString)>,
+    pub ending: Ending,
 }
 
 impl Launch {
@@ -129,6 +162,7 @@ impl Launch {
             args: words.iter().map(OsString::from).collect(),
             cwd: folder.to_path_buf(),
             env: vec![(OsString::from("APP_HOME"), app_home.as_os_str().to_owned())],
+            ending: Ending::default(),
         }
     }
 }
@@ -138,12 +172,18 @@ const OWN_END: Duration = Duration::from_secs(5);
 /// And so long after it was asked with a signal.
 const ASKED_END: Duration = Duration::from_secs(2);
 
+/// So many lines wait for the window. One is the answer to a question, and a child that says more than it was asked has to wait itself.
+const MOST_WAITING: usize = 4;
+/// So often a wait looks whether the person has quit.
+const STEP: Duration = Duration::from_millis(100);
+
 /// A running child that answers with lines. Dropping it ends the child when it still runs, because the child is ours.
 pub struct Web {
     child: Child,
     stdin: Option<ChildStdin>,
     lines: Receiver<Result<String, ChildError>>,
     start: Start,
+    ending: Ending,
 }
 
 impl Web {
@@ -169,7 +209,7 @@ impl Web {
             let _ = child.wait();
             return Err(ChildError::Io("the child has no stdout".to_string()));
         };
-        let (sender, lines) = mpsc::channel();
+        let (sender, lines) = mpsc::sync_channel(MOST_WAITING);
         thread::spawn(move || {
             let mut stdout = BufReader::new(stdout);
             loop {
@@ -190,6 +230,7 @@ impl Web {
             stdin,
             lines,
             start: Start::default(),
+            ending: launch.ending.clone(),
         };
         web.start = web.recv(timeout).and_then(|line| read_start(&line))?;
         Ok(web)
@@ -202,7 +243,12 @@ impl Web {
     /// Asks for one more code: one line on stdin, one line back.
     pub fn next_code(&mut self, timeout: Duration) -> Result<String, ChildError> {
         // An answer that came too late for an earlier question is a code that is worth nothing any more.
-        while self.lines.try_recv().is_ok() {}
+        // Only so many are taken away, because a child that never stops talking would always have one more.
+        for _ in 0..=MOST_WAITING {
+            if self.lines.try_recv().is_err() {
+                break;
+            }
+        }
         let stdin = self
             .stdin
             .as_mut()
@@ -216,10 +262,16 @@ impl Web {
     }
 
     fn recv(&self, timeout: Duration) -> Result<String, ChildError> {
-        match self.lines.recv_timeout(timeout) {
-            Ok(line) => line,
-            Err(RecvTimeoutError::Timeout | RecvTimeoutError::Disconnected) => {
-                Err(ChildError::Silent)
+        let deadline = Instant::now() + timeout;
+        loop {
+            if self.ending.has_begun() {
+                return Err(ChildError::GivenUp);
+            }
+            let left = deadline.saturating_duration_since(Instant::now());
+            match self.lines.recv_timeout(left.min(STEP)) {
+                Ok(line) => return line,
+                Err(RecvTimeoutError::Timeout) if left > STEP => {}
+                Err(_) => return Err(ChildError::Silent),
             }
         }
     }

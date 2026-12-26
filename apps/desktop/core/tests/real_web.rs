@@ -89,7 +89,7 @@ fn a_killed_real_web_is_seen_as_ended_and_answers_no_more() {
 }
 
 #[test]
-fn a_dropped_web_ends_in_its_own_way_and_not_by_a_signal() {
+fn the_real_web_ends_in_its_own_way_and_not_by_a_signal() {
     let desk = desk();
     let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
     assert_eq!(web.end().and_then(|status| status.code()), Some(0));
