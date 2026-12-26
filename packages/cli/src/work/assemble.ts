@@ -90,6 +90,7 @@ import { outputFilters } from "./filters.ts";
 import { flagsFor, isOn } from "./flags.ts";
 import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
+import { withLook } from "./look.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
 import { type PersonaFile, personaOf } from "./persona.ts";
@@ -676,22 +677,6 @@ async function startServers(
     if (refused.length > 0) note(`${refused.length} tools of the server ${name} are left out`);
   }
 }
-
-/** After a tool the repository may be another one. The next request needs its state, so git is asked while the result is written down. */
-const withLook = (look: SharedLook, host: ToolHost): ToolHost => ({
-  get tools() {
-    return host.tools;
-  },
-  plan: (call, signal) => host.plan(call, signal),
-  run: (call, signal) =>
-    host.run(call, signal).finally(() => {
-      look.forget();
-      look.ahead();
-    }),
-  ...(host.probe === undefined
-    ? {}
-    : { probe: (effect, signal) => host.probe?.(effect, signal) ?? Promise.resolve("unknown") }),
-});
 
 /** Words of the harness that go to the model once, in front of everything else that is said beside the goal. */
 function once(text: string | null, steering: Steering): Steering {

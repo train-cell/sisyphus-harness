@@ -5,6 +5,8 @@ A step passes only when its tool ran, succeeded and, for tests, really ran every
 
 from __future__ import annotations
 
+import contextlib
+import hashlib
 import json
 import math
 import os
@@ -20,14 +22,16 @@ from pathlib import Path
 
 from harness_dev import results as collect
 from harness_dev import ring0
+from harness_dev.packages import cargo_packages
 from harness_dev.plan_trace import is_chunk_done
 from harness_dev.repo import CheckError, tracked_and_new_files
+from harness_dev.rust_places import left_out_here, rust_places
 
 PASSED, FAILED, NOT_APPLICABLE = "passed", "failed", "not-applicable"
 RUST, SCRIPT, PYTHON = "rust", "typescript", "python"
 # Every file with such a name must show up in the results, wherever somebody put it.
 TEST_FILES = {
-    RUST: re.compile(r"crates/[^/]+/tests/[^/]+\.rs"),
+    RUST: re.compile(r"(?:crates|apps/[^/]+)/[^/]+/tests/[^/]+\.rs"),
     SCRIPT: re.compile(r"(?:packages|apps)/.*\.(?:test|spec)\.[cm]?[jt]sx?"),
     PYTHON: re.compile(r"(?:python|scripts)/(?:.*/)?(?:test_[^/]*|[^/]*_test)\.py"),
 }
@@ -75,6 +79,8 @@ class Context:
     log_dir: Path
     # Filled in by the step that builds them.
     rust_programs: list[RustProgram] | None = None
+    # The programs that are no tests, each with its digest right after its build.
+    built: dict[Path, str] = field(default_factory=dict)
 
     @property
     def full(self) -> bool:
@@ -113,6 +119,24 @@ def in_order(context: Context, name: str, *commands: list[str]) -> Outcome:
         if outcome.status != PASSED:
             return outcome
     return Outcome(PASSED)
+
+
+def cargo(context: Context, name: str, args: list[str], *rest: str) -> Outcome:
+    """The same command in every Cargo workspace that can be built on this system."""
+    cargo_packages(context.root)
+    places = rust_places(context.root)
+    commands = [
+        [*args, "--manifest-path", str(place.manifest), *rest]
+        for place in places
+        if place.is_checked_here
+    ]
+    outcome = in_order(context, name, *commands)
+    return and_note(outcome, left_out_here(places))
+
+
+def and_note(outcome: Outcome, note: str) -> Outcome:
+    outcome.note = "; ".join(text for text in (outcome.note, note) if text)
+    return outcome
 
 
 def python(*args: str) -> list[str]:
@@ -162,20 +186,23 @@ def judge_files(context: Context, language: str, outcome: Outcome) -> Outcome:
 
 def step_format(context: Context) -> Outcome:
     commands: list[list[str]] = []
-    if RUST in context.languages:
-        commands.append(["cargo", "fmt", "--all", "--check"])
+    places = rust_places(context.root) if RUST in context.languages else []
+    for place in places:
+        if place.is_checked_here:
+            manifest = ["--manifest-path", str(place.manifest)]
+            commands.append(["cargo", "fmt", "--all", *manifest, "--check"])
     if PYTHON in context.languages:
         commands.append(tool("ruff", "format", "--check", "."))
     if SCRIPT in context.languages:
         commands.append([node_bin(context, "biome"), "ci", "--error-on-warnings", "."])
     if not commands:
         return Outcome(NOT_APPLICABLE, "no code change")
-    return in_order(context, "format", *commands)
+    return and_note(in_order(context, "format", *commands), left_out_here(places))
 
 
 def step_lint_rust(context: Context) -> Outcome:
     args = ["cargo", "clippy", "--workspace", "--all-targets", "--locked", "--offline", "--quiet"]
-    return command(context, "lint-rust", [*args, "--", "-D", "warnings"])
+    return cargo(context, "lint-rust", args, "--", "-D", "warnings")
 
 
 def step_lint_python(context: Context) -> Outcome:
@@ -244,33 +271,87 @@ def step_prompt_budget(context: Context) -> Outcome:
 # Tests
 
 
+# `test_differential.py` builds this one again by itself, and then it is another file.
+BUILT_BY_A_TEST = "contract-check"
+
+
 def build_rust(context: Context, step: str) -> list[RustProgram]:
     """Build everything once, and keep the list of the test programs."""
+    cargo_packages(context.root)
     log = context.log_dir / f"{step}.log"
     args = ["cargo", "build", "--workspace", "--all-targets", "--locked", "--offline"]
-    with log.open("ab") as handle:
-        built = subprocess.run(
-            [*args, "--message-format=json-render-diagnostics"],
-            cwd=context.root,
-            stdout=subprocess.PIPE,
-            stderr=handle,
-            check=False,
-        )
-    if built.returncode != 0:
-        raise CheckError(f"the Rust programs do not build, see {log}")
+    said: list[str] = []
+    context.built = {}
+    for place in rust_places(context.root):
+        if not place.is_checked_here:
+            continue
+        with log.open("ab") as handle:
+            built = subprocess.run(
+                [
+                    *args,
+                    "--message-format=json-render-diagnostics",
+                    "--manifest-path",
+                    str(place.manifest),
+                ],
+                cwd=context.root,
+                stdout=subprocess.PIPE,
+                stderr=handle,
+                check=False,
+            )
+        if built.returncode != 0:
+            raise CheckError(f"the Rust programs do not build, see {log}")
+        lines = built.stdout.decode().splitlines()
+        said += lines
+        for program in programs_in(lines):
+            in_its_place(context, program)
+            if any(program.name.casefold() == other.name.casefold() for other in context.built):
+                raise CheckError(f"two programs are called {program.name}, and one is in the way")
+            context.built[program] = digest(program)
+    # A build script runs with all rights of the person, also the one of an app.
+    if changed := replaced(context):
+        raise CheckError("; ".join(changed))
+    for program in [one for one in context.built if one.name == BUILT_BY_A_TEST]:
+        del context.built[program]
     programs: list[RustProgram] = []
-    for line in built.stdout.decode().splitlines():
+    for line in said:
         message = json.loads(line)
         if message.get("reason") != "compiler-artifact" or not message.get("executable"):
             continue
-        if "bin" in message["target"]["kind"] and not message["profile"]["test"]:
-            in_its_place(context, Path(message["executable"]))
         if message["profile"]["test"]:
             source = Path(message["target"]["src_path"]).relative_to(context.root).as_posix()
             folder = Path(message["manifest_path"]).parent
             programs.append((Path(message["executable"]), source, folder))
     context.rust_programs = programs
     return programs
+
+
+def replaced(context: Context) -> list[str]:
+    """What is wrong with the programs that were built. The check asks again at its end: a test runs
+    with all rights too, and the tests after it start what it has left. One that puts the right
+    program back is not seen, nor one that changes what cargo keeps for its next build."""
+    return [
+        f"{program.name} is not the program that was built"
+        for program, sha256 in context.built.items()
+        if not program.is_file() or digest(program) != sha256
+    ]
+
+
+def digest(program: Path) -> str:
+    with program.open("rb") as file:
+        return hashlib.file_digest(file, "sha256").hexdigest()
+
+
+def programs_in(lines: list[str]) -> list[Path]:
+    """The programs that a build has made, without those of the tests."""
+    told = [json.loads(line) for line in lines]
+    return [
+        Path(one["executable"])
+        for one in told
+        if one.get("reason") == "compiler-artifact"
+        and one.get("executable")
+        and "bin" in one["target"]["kind"]
+        and not one["profile"]["test"]
+    ]
 
 
 def in_its_place(context: Context, program: Path) -> None:
@@ -289,7 +370,10 @@ def step_test_rust(context: Context) -> Outcome:
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(lambda item: rust_file(log, item), programs))
     ran = {source for _program, source, _folder in programs}
-    return judge_runs(runs, forgotten(RUST, tracked_and_new_files(context.root), ran))
+    places = rust_places(context.root)
+    apart = tuple(f"{place.folder}/" for place in places if not place.is_checked_here)
+    names = [name for name in tracked_and_new_files(context.root) if not name.startswith(apart)]
+    return and_note(judge_runs(runs, forgotten(RUST, names, ran)), left_out_here(places))
 
 
 def judge_runs(runs: list[FileRun], left_out: list[str]) -> Outcome:
@@ -337,7 +421,7 @@ def step_build_kernel(context: Context) -> Outcome:
     there. So nothing may build while they run."""
     # The programs of the tests may have more features of a library than the product has.
     args = ["cargo", "check", "--workspace", "--lib", "--bins", "--locked", "--offline", "--quiet"]
-    outcome = command(context, "build-rust", args)
+    outcome = cargo(context, "build-rust", args)
     if outcome.status == PASSED:
         build_rust(context, "build-rust")
     return outcome
@@ -420,20 +504,23 @@ def step_test_python(context: Context) -> Outcome:
     with ThreadPoolExecutor(max_workers=6) as pool:
         runs = list(pool.map(run_one, names))
     now = {name: times[name] for name in names}
-    times_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
+    # The tests have run. Without these times only the next order is another one.
+    with contextlib.suppress(OSError):
+        times_file.write_text(json.dumps(now, indent=1, sort_keys=True), encoding="utf-8")
     ran = {run.name for run in runs if run.tests}
     return judge_runs(runs, forgotten(PYTHON, tracked_and_new_files(context.root), ran))
 
 
 def last_times(path: Path) -> dict[str, float]:
-    """Nothing, when somebody has damaged the file: then the size decides."""
+    """Nothing, when somebody has damaged the file: then the size decides. A number can also be too
+    long for a time, and brackets can be too deep to be read."""
     try:
         found = json.loads(path.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+        if not isinstance(found, dict):
+            return {}
+        return {name: float(took) for name, took in found.items() if type(took) in (int, float)}
+    except (OSError, ValueError, OverflowError, RecursionError):
         return {}
-    if not isinstance(found, dict):
-        return {}
-    return {name: float(took) for name, took in found.items() if type(took) in (int, float)}
 
 
 def python_file(context: Context, name: str, report: Path, log: Path) -> FileRun:
@@ -490,7 +577,7 @@ def run_alone(context: Context, step: str, name: str) -> FileRun:
 
 def step_test_docs_rust(context: Context) -> Outcome:
     args = ["cargo", "test", "--workspace", "--doc", "--locked", "--offline", "--quiet"]
-    return command(context, "test-rust-docs", args)
+    return cargo(context, "test-rust-docs", args)
 
 
 def step_test_browser(context: Context) -> Outcome:
@@ -539,20 +626,23 @@ STEPS = (
     Step("types-typescript", step_types_typescript, language=SCRIPT),
     Step("lint-rust", step_lint_rust, language=RUST),
     Step("build-rust", step_build_kernel, needs=("lint-rust",)),
-    Step("test-rust", step_test_rust, needs=("build-rust",), language=RUST),
+    Step("test-rust", step_test_rust, needs=("build-rust", "build-web"), language=RUST),
     Step(
         "frozen-suite",
         step_frozen,
         applies=arrives_with("M0.5", "evals/frozen", "frozen suite"),
     ),
+    # No run of an agent is kept from what these two start, so they wait until the kernel is built.
     Step(
         "prompt-budget",
         step_prompt_budget,
+        needs=("build-rust",),
         applies=arrives_with("M1.5", "packages/tools/src/prompt-budget-cli.ts", "direct tool"),
     ),
     Step(
         "build-web",
         step_build_web,
+        needs=("build-rust",),
         language=SCRIPT,
         applies=arrives_with("M2.7", "apps/web/vite.config.ts", "web page"),
     ),
