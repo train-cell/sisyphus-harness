@@ -5,6 +5,8 @@ import type { ReplayServer } from "@harness/testkit";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { readModels } from "../src/models/settings.ts";
+import { chooseForRun, type RouteWish } from "../src/work/route.ts";
 import { type Choices, down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -133,6 +135,29 @@ describe("tasks that were done with every switch off", () => {
       rmSync(place);
     }
   }, 120_000);
+
+  it("are given to a model without a look at what an exam has shown of it", async () => {
+    await two([], []);
+    const asked = async (allOff?: true) => {
+      const methods: string[] = [];
+      // The real kernel answers. Only the names of the questions are kept.
+      const system: RouteWish["system"] = {
+        call: (method, ...rest) => {
+          methods.push(method);
+          return shop.at.system.call(method, ...rest);
+        },
+      };
+      await chooseForRun({
+        ...{ system, appHome: shop.at.home, file: await readModels(shop.at.home), root: shop.root },
+        ...{ goal: "Τι κάνει;", changes: false, places: [], caps: {}, preference: "balanced" },
+        ...{ localOnly: true, allOff, wordBytes: 0, note: () => undefined },
+        signal: new AbortController().signal,
+      });
+      return new Set(methods);
+    };
+    expect(await asked()).toContain("ability.level");
+    expect(await asked(true)).not.toContain("ability.level");
+  });
 });
 
 describe("a provider that is down", () => {

@@ -63,7 +63,7 @@ export interface RouteWish {
   /** The model of the conversation that goes on, and the tokens that it holds. */
   readonly before?: { readonly model: string; readonly tokens: number };
   readonly localOnly: boolean;
-  /** Finished tasks say nothing for a run with `--all-off`, and it says nothing about the program with its switches. */
+  /** Finished tasks and exams say nothing for a run with `--all-off`, and it says nothing about the program with its switches. */
   readonly allOff?: true | undefined;
   /** Bytes of the words that go along with the goal. */
   readonly wordBytes: number;
@@ -298,7 +298,10 @@ async function factsOf(
   const policy = digest(allOff === true ? [...way, "all_off"] : way);
   const ownerLimit = allowed.refusal?.message ?? null;
   if (!hasChoice) return { route: { ...base, ownerLimit }, policy };
-  const [measured, queue] = await Promise.all([measuredOf(system, model), queueOf(system, base)]);
+  const [measured, queue] = await Promise.all([
+    allOff === true ? NOT_MEASURED : measuredOf(system, model),
+    queueOf(system, base),
+  ]);
   const closed = await whyClosed(model, signal);
   // The careful guess at its window is no reason against a model that cannot say its window now. With one, a long task would leave this
   // computer only because the server is away.
@@ -318,19 +321,21 @@ const COMPUTER = `${cpus()[0]?.model ?? "unknown"} ${cpus().length} ${totalmem()
 const digest = (parts: unknown): string =>
   createHash("sha256").update(JSON.stringify(parts)).digest("hex");
 
+type Measured = Pick<Route, "abilities" | "speed">;
+const NOT_MEASURED: Measured = { abilities: {}, speed: null };
+
 /** What the exam of the model has shown (plan Appendix J2), as long as it was this model. */
 async function measuredOf(
   system: System,
   { provider, info, facts }: KnownModel,
-): Promise<Pick<Route, "abilities" | "speed">> {
+): Promise<Measured> {
   const { newest, reason } = await system.call("ability.level", {
     provider_id: provider.id,
     model_id: info.id,
     version: facts.version,
     quantization: facts.quantization,
   });
-  if (newest === null || reason === "another_version" || reason === "damaged")
-    return { abilities: {}, speed: null };
+  if (newest === null || reason === "another_version" || reason === "damaged") return NOT_MEASURED;
   const { results, speed } = newest.receipt;
   const can = (family: string): boolean | undefined => {
     const result = results.find(({ task_family }) => task_family === family);
