@@ -87,6 +87,9 @@ function aliasesOf(value: unknown): ReadonlyMap<string, string> {
       throw refused("aliases must map lid:NUMBER to a phone number");
     found.set(lid, canonical);
   }
+  // A person has one `@lid`. A second one for the same number is a slip of the pen that gives somebody else the rights of that person.
+  if (new Set(found.values()).size !== found.size)
+    throw refused("aliases gives one phone number to two people");
   return found;
 }
 

@@ -43,8 +43,8 @@ The owner sets the rules of the channel in one file: `$APP_HOME/gateways/whatsap
 | `subscriptions.destinations` | the phone numbers that alerts may go to, for `/subscribe <number> <days>` | none: `/subscribe` says that the owner has not set up alerts for other numbers, and nothing is subscribed | a list of phone numbers, no number twice |
 | `subscriptions.max_days` | the longest subscription, in days | 1 | a whole number from 1 to 30 |
 | `timezone` | the zone of the owner, for reminders and quiet hours | the zone of this computer | a zone name such as `Europe/Athens` |
-| `aliases` | the phone number of a person who appears to the channel as `lid:NUMBER` | none | `lid:NUMBER` mapped to a phone number |
-| `owner` | the owner's phone number, whose messages are the owner's | `APP_WHATSAPP_OWNER` | a phone number, its digits with the country code |
+| `aliases` | the phone number of a person who appears to the channel as `lid:NUMBER` | none | `lid:NUMBER` mapped to a phone number, no number twice |
+| `owner` | the owner's phone number, whose messages are the owner's | `APP_WHATSAPP_OWNER` | a phone number, its digits with the country code; `+30 …`, `0030 …` and `+44 (0)20 …` are read as that number, and a number that begins with 0 is refused, because its country code is missing |
 | `account` | the number of the account that the channel uses | the paired session's own number when a session is paired; then this file; then `APP_WHATSAPP_ACCOUNT` | a phone number |
 
 No other key is accepted: a key that the owner cannot set stops the start, and its name is said.

@@ -5,11 +5,16 @@
  * written its alias: nothing here guesses it.
  */
 
-const PHONE_DIGITS = /^\d{7,15}$/;
+/** A number with its country code. No country code begins with 0, so a number that does is not whole: WhatsApp has no such account. */
+const PHONE_DIGITS = /^[1-9]\d{6,14}$/;
 const LID_DIGITS = /^\d{1,20}$/;
 const GROUP_ID = /^[\d-]{5,40}$/;
 /** Signs that people write around a number: spaces, dashes, dots and brackets. */
 const AROUND_NUMBER = /[\s\-.()]/g;
+/** What stands before the country code: a `+`, or the 00 that is dialled in its place. */
+const ABROAD = /^(?:\+|00)/;
+/** A letterhead writes `+44 (0)20 …`: the 0 in brackets is for calls inside the country, and is left out behind the country code. */
+const INLAND_ZERO = /^((?:\+|00)[\d\s]+)\(\s*0\s*\)/;
 
 /**
  * The one spelling of an ID, or undefined when the text is no ID. A person's number is its digits; a `@lid` is `lid:` and its digits, or the
@@ -22,7 +27,10 @@ export function canonicalId(
   const value = text.trim().normalize("NFC");
   const at = value.lastIndexOf("@");
   if (at === -1) {
-    const digits = value.replace(/^\+/, "").replace(AROUND_NUMBER, "");
+    const whole = value.replace(INLAND_ZERO, "$1");
+    // Without a country code before it, the 0 says that the number is not whole. Leaving it out would name another person.
+    if (/\(\s*0\s*\)/.test(whole)) return undefined;
+    const digits = whole.replace(AROUND_NUMBER, "").replace(ABROAD, "");
     return PHONE_DIGITS.test(digits) ? digits : undefined;
   }
   const domain = value.slice(at + 1);

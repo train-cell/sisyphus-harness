@@ -37,4 +37,12 @@ describe("the owner's numbers in the owner's file", () => {
     ownerFile(JSON.stringify({ account: "+30 call me" }));
     expect(() => ownerRulesOf(home)).toThrow(/ERR_OWNER_RULES[\s\S]*account/);
   });
+
+  it("refuse an alias that gives one number to two people: the second one would write with the rights of the first", () => {
+    ownerFile(JSON.stringify({ aliases: { "lid:41": "15555550100", "lid:42": "15555550101" } }));
+    expect([...ownerRulesOf(home).aliases]).toHaveLength(2);
+    // The same number in two spellings is one number.
+    ownerFile(JSON.stringify({ aliases: { "lid:41": "15555550100", "lid:42": "0015555550100" } }));
+    expect(() => ownerRulesOf(home)).toThrow(/ERR_OWNER_RULES[\s\S]*aliases/);
+  });
 });
