@@ -40,6 +40,36 @@ describe("the question", () => {
   });
 });
 
+describe("a page that is not the one of the question", () => {
+  it.each(["text", "screenshot"])("is not taken for it (%s)", async (what) => {
+    let at = "site.example:443";
+    const read: string[] = [];
+    const desk = deskWith();
+    const tool = browserTool({
+      ...desk,
+      get at() {
+        return at;
+      },
+      async read(signal) {
+        read.push(at);
+        return desk.read(signal);
+      },
+      async picture(size, signal) {
+        read.push(at);
+        return desk.picture(size, signal);
+      },
+    });
+    const values = { do: what };
+    const action = await tool.prepare(values, context, await tool.asks(values, context));
+    // The person has said yes to the first one, and its page has led to another host meanwhile.
+    at = "other.example:443";
+    await expect(action.run(context as ActContext)).rejects.toMatchObject({
+      code: "ERR_BROWSER_NO_PAGE",
+    });
+    expect(read).toEqual([]);
+  });
+});
+
 describe("the words of a page", () => {
   it("have no sign that nobody sees: what never belongs to a text is gone, and the rest is written out", async () => {
     // Letters hidden behind one that everybody sees, as variants of it, and ends of lines that only a program knows.
