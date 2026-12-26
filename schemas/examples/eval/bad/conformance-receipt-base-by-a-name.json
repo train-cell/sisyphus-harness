@@ -1,0 +1,32 @@
+{
+  "type": "ConformanceReceipt",
+  "expect": {
+    "code": "ERR_SCHEMA_PATTERN",
+    "path": "/base_commit"
+  },
+  "value": {
+    "receipt_id": "conf-3",
+    "candidate_id": "cand-8",
+    "candidate_sha256": "2c26b46b68ffc68ff99b453c1d30413413422d706483bfa0f98a5e886266e7ae",
+    "kit_sha256": "fcde2b2edba56bf408601fb721fe9b5c338d10ee429ea04fae5511b68fbf8fb9",
+    "checks_total": 21,
+    "checks_passed": 21,
+    "negative_total": 10,
+    "negative_refused": 10,
+    "base_commit": "refs/heads/build/the-judge-of-the-core-itself",
+    "not_judged": 2,
+    "not_judged_tests": [
+      "crates/harness-kernel/tests/sockets.rs::a_port_is_open",
+      "packages/cli/test/demo.test.ts::(could not be loaded)"
+    ],
+    "not_run": [
+      {
+        "language": "python",
+        "files": 254
+      }
+    ],
+    "passed": true,
+    "failed": [],
+    "checked_utc": "2026-12-23T10:10:00Z"
+  }
+}

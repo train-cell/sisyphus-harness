@@ -108,7 +108,8 @@ def test_a_repair_of_the_program_wins_its_trial_and_only_with_the_judge_and_the_
     now = again()
     assert (now["contracts"], now["negative"]) == (GOOD, GOOD)
     # The settings of the tests belong to the judge too: with others the old tests are other ones.
-    for name in ("vitest.config.cts", "conftest.py", "packages/testkit/src/errors.ts"):
+    settings = ("vitest.config.cts", "conftest.py", "biome.json", "Cargo.toml")
+    for name in (*settings, "packages/testkit/src/errors.ts"):
         rule = root / name
         text = rule.read_text(encoding="utf-8")
         rule.write_text(f"{text}\n", encoding="utf-8")

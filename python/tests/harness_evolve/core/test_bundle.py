@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.core.objects import Git
-from harness_evolve.core.bundle import bundles, state_of, write
+from harness_evolve.core.bundle import bundles, state_of, what_was_not_judged, write
 from harness_evolve.core.tried import CoreTried
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.propose import Proposal
@@ -67,7 +67,8 @@ def judged(bench: CoreBench, made: Proposal) -> Json:
     assert receipt["passed"], receipt
     assert receipt["candidate_sha256"] == made.sha256
     assert receipt["negative_refused"] == receipt["negative_total"] >= 10
-    assert "not_judged" in receipt
+    assert receipt["base_commit"] == bench.checkout.commit_now()
+    assert receipt["not_judged"] >= len(receipt["not_judged_tests"])
     assert "organ_id" not in receipt, "the program is no plugin"
     return receipt
 
@@ -138,6 +139,8 @@ def test_a_bundle_gives_the_code_that_was_tried_and_says_when_it_is_old(
     report = (place / "REPORT.md").read_text(encoding="utf-8")
     for one in about["decision"]["checks"]:
         assert f"| {one['check']} | {one['state']} |" in report
+    assert f"has compared the change with the commit `{commit}`" in report
+    assert what_was_not_judged(receipt) in report
     assert f"- `{share.CODE}`" in report
     assert about["weakness"] in report
     guide = (place / "REVERT.md").read_text(encoding="utf-8")
@@ -211,6 +214,21 @@ def test_a_no_of_the_gate_gives_no_bundle(bench: CoreBench) -> None:
     with pytest.raises(EvolveFailure, match="has said reject"):
         write(desk.system, desk.home, made.candidate_id, checkout=bench.checkout.root)
     assert not bundles(desk.home).exists()
+
+
+def test_the_report_names_what_nobody_could_judge() -> None:
+    receipt: Json = {
+        "not_judged": 7,
+        "not_judged_tests": ["a.rs::opens_a_port", "b.test.ts::says `x`"],
+        "not_run": [{"language": "python", "files": 254}, {"language": "rust", "files": 90}],
+    }
+    assert what_was_not_judged(receipt) == (
+        "7 tests could not be judged:\n\n- `a.rs::opens_a_port`\n- `b.test.ts::says 'x'`\n"
+        "- and 5 more\n\n"
+        "The change does not touch these tests, and nobody has started them: "
+        "254 files in python, 90 files in rust."
+    )
+    assert what_was_not_judged({"not_judged": 0}) == "0 tests could not be judged."
 
 
 def test_nothing_here_can_send_or_merge_a_change() -> None:

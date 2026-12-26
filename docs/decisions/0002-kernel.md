@@ -1107,12 +1107,14 @@ links in `packages/*/node_modules/`, which say which real file a package is, are
 imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
 list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
 
-**A change of the core has a judge of its own (M5.3, D57, D58).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
+**A change of the core has a judge of its own (M5.3, D57, D58, D69).** A version of the kind `core_code` without an `organ.json` has the paths of the checkout. Its base is live when each file of the old
 version stands in the checkout of this kernel with the same bytes and the same mode, and when nothing stands in the place of a new one. The kernel goes down to each file through folders alone,
 so a link is another base. It reads at most 8 MiB for that (`ERR_CHANGE_TOO_LARGE`), and it looks once more before the word of the gate is written. A kernel that was not started out of a checkout
 cannot say it (`ERR_UNAVAILABLE`). A version with one file of Ring 0 is refused, changed or not (`ERR_RING0`). `promotion.check_part` then starts `python -m harness_eval.core` in place of the kit, for at most
-three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has `not_judged`,
-the number of tests that cannot run behind its wall. It ends with its kernel, and it ends what the code of the change has started, also programs that have left their family, before it answers.
+three hours, and one at a time beside the kit (`ERR_KIT_BUSY`). The digest of its rules covers `python/harness_eval` and `scripts`, so every change of a judge makes old receipts worthless. Its answer also has
+`base_commit`, the commit that the change was judged on. Without one the kernel writes no receipt, and an old receipt without one counts for nothing. `not_judged` is the number of tests that cannot
+run behind its wall, `not_judged_tests` the names of the first 200, and `not_run` the languages that nobody has started. The judge ends with its kernel, and it ends what the code of the change has
+started, also programs that have left their family, before it answers. How it believes its test programs stands in D69 and in the guide `docs/guides/CORE-CHANGES.md`.
 
 **A person merges a change of the core, and the kernel sees it (M5.3, D57).** It never writes into the checkout. `promotion.start_shadow` looks which version stands there. The old one: the change waits
 for the yes of the owner, and after the yes for the merge (`ERR_OWNER_MERGES`). The new one, after the yes: the change is `promoted`, without a shadow and without a canary, because no session could have
