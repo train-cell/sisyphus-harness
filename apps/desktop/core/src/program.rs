@@ -13,6 +13,7 @@ pub const ENV_NAME: &str = "HARNESS_PROGRAM";
 pub enum ProgramError {
     EnvUnusable(String),
     BundleUnusable(String),
+    InstalledUnusable(String),
     NoneFound,
 }
 
@@ -29,7 +30,8 @@ pub fn resolve(sources: &Sources) -> Result<PathBuf, ProgramError> {
         return usable(Path::new(value)).map_err(ProgramError::EnvUnusable);
     }
     if let Some(json) = &sources.bundle_json
-        && json.exists()
+        // A link that leads nowhere is a file that names a program, and a broken one.
+        && fs::symlink_metadata(json).is_ok()
     {
         return from_package_file(json);
     }
@@ -39,8 +41,8 @@ pub fn resolve(sources: &Sources) -> Result<PathBuf, ProgramError> {
             .join("current")
             .join("bin")
             .join(COMMAND);
-        if usable(&candidate).is_ok() {
-            return Ok(candidate);
+        if fs::symlink_metadata(&candidate).is_ok() {
+            return usable(&candidate).map_err(ProgramError::InstalledUnusable);
         }
     }
     Err(ProgramError::NoneFound)

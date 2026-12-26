@@ -19,6 +19,8 @@ pub enum Reason {
     NoEngine,
     HomeOfOthers,
     Unavailable,
+    /// It was open, and its server has ended meanwhile.
+    Ended,
     Unknown,
 }
 
@@ -50,7 +52,9 @@ pub fn of_child(error: &ChildError, app_home: &Path) -> Reason {
 pub fn of_program(error: &ProgramError) -> Reason {
     match error {
         ProgramError::NoneFound => Reason::NoProgram,
-        ProgramError::EnvUnusable(_) | ProgramError::BundleUnusable(_) => Reason::BadProgram,
+        ProgramError::EnvUnusable(_)
+        | ProgramError::BundleUnusable(_)
+        | ProgramError::InstalledUnusable(_) => Reason::BadProgram,
     }
 }
 
@@ -87,6 +91,9 @@ pub fn words(reason: Reason, language: Language) -> String {
             Reason::Unavailable => format!(
                 "Κάτι που χρειάζεται το {name} δεν είναι διαθέσιμο τώρα. Δοκίμασε ξανά σε λίγο."
             ),
+            Reason::Ended => format!(
+                "Ο server της σελίδας σταμάτησε. Όποια δουλειά τρέχει στο παρασκήνιο συνεχίζει. Με «Δοκίμασε ξανά» ανοίγει καινούργια σελίδα του {name}."
+            ),
             Reason::Unknown => format!(
                 "Το {name} σταμάτησε με ένα πρόβλημα που δεν αναγνωρίζει. Στο τερματικό, η εντολή «{command} web» δείχνει τις λεπτομέρειες."
             ),
@@ -110,6 +117,9 @@ pub fn words(reason: Reason, language: Language) -> String {
         ),
         Reason::Unavailable => format!(
             "Something that {name} needs is not available right now. Try again in a moment."
+        ),
+        Reason::Ended => format!(
+            "The server of this page has ended. Tasks that work in the background go on. \"Try again\" opens a new page of {name}."
         ),
         Reason::Unknown => format!(
             "{name} stopped with a problem that it does not know. In a terminal, the command \"{command} web\" shows the details."

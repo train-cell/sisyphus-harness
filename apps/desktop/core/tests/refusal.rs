@@ -1,18 +1,19 @@
 use desktop_core::child::ChildError;
 use desktop_core::language::{Language, language_of};
-use desktop_core::pages::{AGAIN, refusal, starting};
+use desktop_core::pages::{AGAIN, refusal, starting, title};
 use desktop_core::refusal::{Reason, is_own_home, of_child, reason, words};
 use std::collections::HashSet;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
-const ALL: [Reason; 7] = [
+const ALL: [Reason; 8] = [
     Reason::NoProgram,
     Reason::BadProgram,
     Reason::OtherVersion,
     Reason::NoEngine,
     Reason::HomeOfOthers,
     Reason::Unavailable,
+    Reason::Ended,
     Reason::Unknown,
 ];
 
@@ -99,6 +100,16 @@ fn the_page_of_a_refusal_has_one_link_and_no_script() {
     assert!(refusal(Reason::Unknown, Language::El).contains("<html lang=\"el\">"));
     assert!(!starting(Language::El).contains("href="));
     assert_ne!(starting(Language::El), starting(Language::En));
+}
+
+/// A window that was open says that it is closed now, and not that it cannot open.
+#[test]
+fn the_page_of_an_ended_server_has_a_title_of_its_own() {
+    for language in [Language::En, Language::El] {
+        let title = title(Reason::Ended, language);
+        assert_ne!(title, self::title(Reason::Unknown, language));
+        assert!(refusal(Reason::Ended, language).contains(&format!("<title>{title} · ")));
+    }
 }
 
 #[test]

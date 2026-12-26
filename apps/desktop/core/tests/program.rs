@@ -115,6 +115,36 @@ fn the_install_place_of_the_home_is_used_when_nothing_else_names_a_program() {
     );
 }
 
+/// A program that is there and cannot be used is another fault than one that was never installed, and the window says another sentence.
+#[test]
+fn what_is_there_and_cannot_be_used_is_not_called_missing() {
+    let root = tempfile::tempdir().expect("a folder");
+    let home = home_with_program(root.path());
+    let program = home.join("program/current/bin").join(COMMAND);
+    let gone = root.path().join("program.json");
+    std::os::unix::fs::symlink(root.path().join("nowhere"), &gone).expect("a link");
+    let of = |bundle_json: Option<&PathBuf>| Sources {
+        env: None,
+        bundle_json: bundle_json.cloned(),
+        app_home: Some(home.clone()),
+    };
+    assert!(matches!(
+        resolve(&of(Some(&gone))),
+        Err(ProgramError::BundleUnusable(_))
+    ));
+    fs::set_permissions(&program, fs::Permissions::from_mode(0o600)).expect("its mode");
+    assert!(matches!(
+        resolve(&of(None)),
+        Err(ProgramError::InstalledUnusable(_))
+    ));
+    fs::remove_file(&program).expect("it goes");
+    std::os::unix::fs::symlink(root.path().join("nowhere"), &program).expect("a link");
+    assert!(matches!(
+        resolve(&of(None)),
+        Err(ProgramError::InstalledUnusable(_))
+    ));
+}
+
 #[test]
 fn nothing_found_is_said_as_nothing_found() {
     let root = tempfile::tempdir().expect("a folder");

@@ -20,10 +20,21 @@ a:focus-visible{outline:3px solid Highlight;outline-offset:3px}";
 /// What the page may load: nothing. The style stands in the page.
 pub const POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
 
+/// What the page of a refusal is called.
+pub fn title(reason: Reason, language: Language) -> &'static str {
+    match (reason, language) {
+        (Reason::Ended, Language::En) => "The page has ended",
+        (Reason::Ended, Language::El) => "Η σελίδα έκλεισε",
+        (_, Language::En) => "The window cannot open",
+        (_, Language::El) => "Το παράθυρο δεν μπορεί να ανοίξει",
+    }
+}
+
 pub fn refusal(reason: Reason, language: Language) -> String {
-    let (title, again) = match language {
-        Language::En => ("The window cannot open", "Try again"),
-        Language::El => ("Το παράθυρο δεν μπορεί να ανοίξει", "Δοκίμασε ξανά"),
+    let title = title(reason, language);
+    let again = match language {
+        Language::En => "Try again",
+        Language::El => "Δοκίμασε ξανά",
     };
     let text = escaped(&words(reason, language));
     let body = format!("<h1>{title}</h1><p>{text}</p><a href=\"{AGAIN}\">{again}</a>");
