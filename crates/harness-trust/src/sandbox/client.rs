@@ -40,7 +40,6 @@ const SHOWN: usize = 300;
 
 /// The program and the socket. Both stand in the record of a container, so a later kernel asks the same daemon.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub(super) struct Client {
     program: PathBuf,
     socket: PathBuf,

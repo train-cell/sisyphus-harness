@@ -347,7 +347,7 @@ fn the_next_start_removes_what_is_left() {
     // Nothing of the first kernel does anything any more.
     std::mem::forget(running);
     assert_eq!(scene.daemon.containers(), scene.left());
-    sweep(&scene.records);
+    assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     scene.nothing_is_left();
 }
@@ -363,7 +363,7 @@ fn a_container_of_somebody_else_is_never_touched() {
         .has_container(&name, "harness.home=ffffffffffffffff");
     scene.daemon.has_container("postgres", "com.example=1");
     drop(written);
-    sweep(&scene.records);
+    assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     assert_eq!(scene.daemon.containers().len(), 2);
     assert_eq!(scene.daemon.call("rm"), None);
@@ -377,7 +377,7 @@ fn a_sweep_disturbs_no_container_that_somebody_holds() {
         let text = "echo here > ../runs; while [ ! -e ../go ]; do sleep 0.05; done; echo done";
         let running = scope.spawn(|| scene.run(text));
         wait_for(|| scene.project.join("runs").exists().then_some(()));
-        sweep(&scene.records);
+        assert_eq!(sweep(&scene.records), [""; 0]);
         fs::write(scene.project.join("go"), "").unwrap();
         let outcome = running.join().unwrap().unwrap();
         assert_eq!(
@@ -394,7 +394,44 @@ fn a_record_that_is_not_whole_goes() {
     let folder = scene.records.join("harness-0");
     fs::create_dir_all(&folder).unwrap();
     fs::write(folder.join("record.json"), "{\"name\": \"har").unwrap();
-    sweep(&scene.records);
+    assert_eq!(sweep(&scene.records), [""; 0]);
     wait_for(|| scene.left().is_empty().then_some(()));
     assert_eq!(scene.daemon.calls(), Vec::<Vec<String>>::new());
+}
+
+/// The record of a kernel of another version: it has a member that nobody here knows.
+#[test]
+fn a_record_of_another_version_leads_to_its_container() {
+    let scene = scene();
+    let written = scene.prepare(&["true"]).unwrap().write_down().unwrap();
+    let name = scene.left().pop().unwrap();
+    drop(written);
+    let label = format!("harness.home={HOME}");
+    scene.daemon.has_container(&name, &label);
+    let file = scene.records.join(&name).join("record.json");
+    let mut record: Value = serde_json::from_slice(&fs::read(&file).unwrap()).unwrap();
+    record["since"] = json!("2027-01-01T00:00:00Z");
+    record["client"]["context"] = json!(null);
+    fs::write(&file, record.to_string()).unwrap();
+    assert_eq!(sweep(&scene.records), [""; 0]);
+    wait_for(|| scene.left().is_empty().then_some(()));
+    scene.nothing_is_left();
+}
+
+/// It is whole, so a container may belong to it, and this version cannot say where that is. So it stays, and somebody hears its name.
+#[test]
+fn a_whole_record_that_nobody_can_read_stays() {
+    let scene = scene();
+    for (name, text) in [
+        ("harness-1", r#"{"container": "x", "v": 2}"#),
+        ("harness-0", "{\"na"),
+    ] {
+        fs::create_dir_all(scene.records.join(name)).unwrap();
+        fs::write(scene.records.join(name).join("record.json"), text).unwrap();
+    }
+    assert_eq!(sweep(&scene.records), ["harness-1"]);
+    // The one that was cut goes, and this one was looked at with it.
+    wait_for(|| (!scene.left().contains(&"harness-0".to_owned())).then_some(()));
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(scene.left(), ["harness-1"]);
 }

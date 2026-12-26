@@ -43,9 +43,9 @@ const OF_DOCKER: i32 = 125;
 /// The words of one command are never longer.
 const WORDS: u64 = 4 << 20;
 
-/// What a later kernel needs to find a container.
+/// What a later kernel needs to find a container. That one may be another version of this program, so a member that it does not know does not
+/// make the record worthless, and a new one needs a `default`.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 struct Record {
     name: String,
     /// The ID of the home, which is the label of the container.
@@ -283,7 +283,7 @@ impl Running {
 
     fn unknown(&self) -> TrustError {
         teardown(&format!(
-            "nobody knows whether the container {} has ended, because Docker does not answer; it is removed when Docker does",
+            "nobody knows whether the container {} has ended, because Docker does not answer; it is removed when Docker does within ten minutes, or at the next start of the kernel",
             self.record.name
         ))
     }
@@ -304,7 +304,8 @@ struct Work {
 }
 
 impl Work {
-    /// Waits until nobody else holds the record. Nothing when it is gone by then, or was never whole: then nothing was started for it.
+    /// Waits until nobody else holds the record. Nothing when it is gone by then, or was never whole: then nothing was started for it. One that
+    /// is whole and has another form is an error, because a container may belong to it.
     fn take(folder: &Path) -> Result<Option<Self>> {
         let Ok(file) = File::open(folder.join(RECORD)) else {
             return Ok(None);
@@ -317,11 +318,17 @@ impl Work {
         if read.is_err() || !folder.exists() {
             return Ok(None);
         }
-        Ok(serde_json::from_str(&text).ok().map(|record| Self {
-            record,
-            folder: folder.to_path_buf(),
-            _held: held,
-        }))
+        match serde_json::from_str(&text) {
+            Ok(record) => Ok(Some(Self {
+                record,
+                folder: folder.to_path_buf(),
+                _held: held,
+            })),
+            Err(error) if error.is_data() => Err(unavailable(
+                "the record of the container is from another version of the kernel",
+            )),
+            Err(_) => Ok(None),
+        }
     }
 
     /// There is no container, so there is nothing to find any more.
@@ -429,9 +436,18 @@ pub fn hold(folder: &Path) -> Result<i32> {
 
 /// Removes what a kernel before this one has left. It returns at once and works beside: Docker may not be there, and no start waits for it.
 /// The records are read before this returns, so a container that is started later is not among them.
-pub fn sweep(records: &Path) {
+///
+/// The answer has the names whose record this version cannot read. Their containers may still be there, and only a person can remove them.
+#[must_use]
+pub fn sweep(records: &Path) -> Vec<String> {
     let entries = fs::read_dir(records).into_iter().flatten().flatten();
     let left: Vec<PathBuf> = entries.map(|entry| entry.path()).collect();
+    let is_unknown = |folder: &&PathBuf| {
+        let text = fs::read(folder.join(RECORD)).unwrap_or_default();
+        serde_json::from_slice::<Record>(&text).is_err_and(|error| error.is_data())
+    };
+    let name = |folder: &PathBuf| Some(folder.file_name()?.to_string_lossy().into_owned());
+    let unknown = left.iter().filter(is_unknown).filter_map(name).collect();
     for folder in left {
         thread::spawn(move || match Work::take(&folder) {
             // A holder that still works has the record. When this has it, the holder is gone, whether it was done or not.
@@ -445,4 +461,5 @@ pub fn sweep(records: &Path) {
             Err(_) => {}
         });
     }
+    unknown
 }

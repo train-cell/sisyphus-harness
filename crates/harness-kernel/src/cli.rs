@@ -219,7 +219,12 @@ fn serve(home: Home, lock: crate::lock::InstanceLock, args: &Args) -> i32 {
     #[cfg(target_os = "macos")]
     std::thread::spawn(|| warden::end_left_runs(&std::env::temp_dir()));
     // Containers of a kernel that was killed. This looks at the records now and works beside: Docker may not be there.
-    holder::sweep(&crate::containers::records(&app.home));
+    for name in holder::sweep(&crate::containers::records(&app.home)) {
+        let text = format!(
+            "the container {name} may still be there: another version of the kernel has written its record; remove it with docker rm --force {name}"
+        );
+        crate::logs::line(&app.home, &text);
+    }
     let idle = (args.idle_exit > 0).then(|| Duration::from_secs(args.idle_exit));
     let app = std::sync::Arc::new(app);
     if args.stop_when_stdin_closes {
