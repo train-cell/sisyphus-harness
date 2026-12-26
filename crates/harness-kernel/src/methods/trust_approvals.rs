@@ -23,6 +23,7 @@ use harness_trust::rules::Verdict;
 use harness_trust::sandbox::Stop;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
+use std::sync::MutexGuard;
 use std::time::Duration;
 
 /// How long a question waits for its answer.
@@ -636,6 +637,18 @@ pub(super) fn check_speaks_for_owner(context: &Context<'_>) -> Result<(), Kernel
         }
         Principal::Anonymous | Principal::Worker(_) => Err(KernelError::denied()),
     }
+}
+
+/// The same right before the act of whoever it is. A call can have waited since it came in, and the owner can have taken the mark back
+/// meanwhile. While the answer of this function lives, nobody takes a mark back, so a device never acts without one. A caller that needs
+/// `App::store_acts` holds it already.
+pub(super) fn speaks_for_owner_now<'a>(
+    context: &Context<'a>,
+) -> Result<Option<MutexGuard<'a, ()>>, KernelError> {
+    let is_a_device = matches!(context.principal, Principal::Device(_));
+    let one_act = is_a_device.then(|| context.app.trust.one_act());
+    check_speaks_for_owner(context)?;
+    Ok(one_act)
 }
 
 /// Gives the mark to a paired device or takes it back, with every yes for the owner that the device gave and nobody used.

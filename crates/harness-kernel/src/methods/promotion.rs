@@ -2,7 +2,7 @@
 //! 11, §10.6, H3, J3). The files of the two versions decide what a change is and what it asks for. What the engine or a model says about it
 //! is kept for a person to read and decides nothing.
 
-use super::trust_approvals::check_speaks_for_owner;
+use super::trust_approvals::speaks_for_owner_now;
 use super::{Context, decode, write, write_with};
 use crate::change_answers;
 use crate::errors::KernelError;
@@ -176,7 +176,7 @@ struct RejectRequest {
 /// makes room, and the same change may come again. It works on a full disk too: a no must not wait for room. A device that acts for the owner
 /// says no only to a change that waits for the owner, and its no is the one of the owner.
 pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    check_speaks_for_owner(context)?;
+    let mark_stays = speaks_for_owner_now(context)?;
     let is_a_device = matches!(context.principal, Principal::Device(_));
     let is_the_owner = *context.principal == Principal::Owner;
     let ended = write_with(
@@ -199,6 +199,7 @@ pub fn reject(context: &Context<'_>, params: &Value) -> Result<Value, KernelErro
             })
         },
     )?;
+    drop(mark_stays);
     crate::left::tidy(context.app);
     Ok(ended)
 }

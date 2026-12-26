@@ -7,16 +7,17 @@ mod common;
 
 use common::Client;
 use common::devices::{answer_of, connect, pair_with};
-use common::evolving::Lab;
+use common::evolving::{Lab, code_of};
 use common::in_process::{call, code};
 use common::machine::{decision, ok};
 use harness_kernel::app::App;
 use harness_kernel::secret_place::Kind;
 use harness_kernel::session::Session;
+use harness_protocol::contracts_generated::rpc_generated::Id;
 use serde_json::{Value, json};
 use std::sync::Arc;
 use std::sync::mpsc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 const PART: &str = "rule.follow-up";
 const OLD: &str = "Κράτα το έργο.";
@@ -209,6 +210,92 @@ fn said_hello(app: &Arc<App>, token: &str) -> Session {
     let mut session = Session::new(Arc::clone(app));
     call(&mut session, HELLO, hello(token));
     session
+}
+
+/// "All of it ends at once": also for a call that was sent before and waited for the store.
+#[test]
+fn a_device_that_does_not_act_any_more_does_nothing_with_a_call_that_waited() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", PART, OLD);
+    lab.in_use("cand-2", "rule.other", NEW);
+    let (id, token) = phone(&lab);
+    let undo = |id: &str| json!({"command_id": format!("undo-{id}"), "candidate_id": id, "reason": "Δεν μου άρεσε"});
+    let held = lab.held_at("kernel.roll_back.before_switch", UNDO, &undo("cand-1"));
+    let mut device = connect(&lab.home, &token);
+    send(&mut device, UNDO, &undo("cand-2"));
+    // It has said who it is, and now it waits for the store.
+    a_moment();
+    ok(
+        &mut lab.owner,
+        PAIR,
+        json!({"device_id": id, "acts_for_owner": false}),
+    );
+    held.go_on();
+    let answer = device.next_answer();
+    assert_eq!(code_of(&answer), "ERR_DENIED", "{answer}");
+    assert_eq!(lab.status("cand-1"), "rolled_back");
+    assert_eq!(lab.status("cand-2"), "promoted");
+}
+
+/// The owner takes the mark back at this moment, and the no of the device waits for that and then counts no more.
+#[test]
+fn a_no_of_a_device_waits_for_whoever_takes_its_mark_back() {
+    let mut lab = Lab::in_its_first_state();
+    waiting(&mut lab, "cand-1", PART, OLD);
+    let (id, token) = phone(&lab);
+    let app = in_this_process(&mut lab);
+    let mut device = said_hello(&app, &token);
+    let (tell, told) = mpsc::channel();
+    let no = json!({"jsonrpc": "2.0", "id": "no", "method": REJECT,
+        "params": {"command_id": "no", "candidate_id": "cand-1", "reason": "Όχι"}});
+    std::thread::scope(|scope| {
+        let owner_acts = app.trust.one_act();
+        scope.spawn(move || {
+            let answer = device.handle(no.to_string().as_bytes()).message;
+            tell.send(code_of(&answer).to_owned()).unwrap();
+        });
+        let early = told.recv_timeout(Duration::from_millis(500));
+        assert!(early.is_err(), "it did not wait: {early:?}");
+        let devices = &app.trust.devices;
+        devices
+            .stop_acting_for_owner(&Id(id), || app.trust.approvals())
+            .unwrap();
+        drop(owner_acts);
+        assert_eq!(told.recv().unwrap(), "ERR_DENIED");
+    });
+    let sql = "SELECT count(*) FROM evolution_candidates WHERE status = 'awaiting_approval'";
+    assert_eq!(lab.count(sql), 1);
+}
+
+/// Once the owner has heard that the mark is gone, nothing that the device has begun goes on.
+#[test]
+fn whoever_takes_a_mark_back_waits_for_what_the_device_has_begun() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", PART, OLD);
+    let (id, token) = phone(&lab);
+    let (go, here) = (lab.home.marker("go"), lab.home.marker("go.here"));
+    let hold = format!("kernel.roll_back.before_switch:{}", go.to_str().unwrap());
+    lab.again(&[("HARNESS_HOLD", &hold)]);
+    let mut device = connect(&lab.home, &token);
+    let undo = json!({"command_id": "undo", "candidate_id": "cand-1", "reason": "Δεν μου άρεσε"});
+    send(&mut device, UNDO, &undo);
+    let until = Instant::now() + Duration::from_secs(50);
+    while !here.exists() {
+        assert!(Instant::now() < until, "the device has not begun");
+        std::thread::sleep(Duration::from_millis(5));
+    }
+    let stop = json!({"device_id": id, "acts_for_owner": false});
+    send(&mut lab.owner, PAIR, &stop);
+    a_moment();
+    let is_early = lab.owner.has_message();
+    std::fs::write(&go, "").unwrap();
+    assert!(!is_early, "the owner heard it while the device still acted");
+    assert_eq!(device.next_answer()["result"]["status"], "rolled_back");
+    let answer = lab.owner.next_answer();
+    assert_eq!(
+        answer["result"]["device"]["acts_for_owner"], false,
+        "{answer}"
+    );
 }
 
 /// A lesson and a change that nobody decides have no question, and neither has one that is decided.

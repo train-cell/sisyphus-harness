@@ -6,7 +6,7 @@
 use super::artifacts::artifact_id_of;
 use super::guarded::once;
 use super::store::sha256_param;
-use super::trust_approvals::{check_speaks_for_owner, question};
+use super::trust_approvals::{check_speaks_for_owner, question, speaks_for_owner_now};
 use super::{Context, command_key, decode, given, only_keys, write, write_with};
 use crate::change_answers;
 use crate::errors::KernelError;
@@ -193,6 +193,7 @@ pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
                     "only the owner lets files go that somebody has edited",
                 ));
             }
+            let _mark_stays = speaks_for_owner_now(context)?;
             if matches!(context.principal, Principal::Device(_)) {
                 steps::check_not_core(context.app, &ask.candidate_id)?;
             }
