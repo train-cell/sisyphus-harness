@@ -4,7 +4,7 @@
 //! and a yes counts only when everything is still as the question says.
 
 use crate::app::App;
-use crate::errors::KernelError;
+use crate::errors::{KernelError, short};
 use crate::rollout::{Way, wrong_step};
 use crate::trust::{OWNER, call, system};
 use harness_ledger::evolution::candidates::{self, CandidateStatus as Status};
@@ -15,7 +15,7 @@ use harness_ledger::{Ledger, LedgerError, Space, runs};
 use harness_protocol::contracts_generated::eval_generated::{
     ApprovalDecision, ApprovalKind, ApprovalRecord, ApprovalScope,
 };
-use harness_protocol::contracts_generated::rpc_generated::{Id, SemVer, Sha256};
+use harness_protocol::contracts_generated::rpc_generated::{Id, PrincipalKind, SemVer, Sha256};
 use harness_trust::approvals::{
     Action, Answered, Approvals, CHANGE, Decider, Effect, Question, Sealed,
 };
@@ -58,7 +58,7 @@ pub fn still_waits(ledger: &Ledger, candidate_id: &str) -> bool {
 }
 
 /// The change as the owner is asked about it. The kernel builds it again when the answer comes, and every difference is a drift.
-fn action_of(app: &App, way: &Way<'_>) -> Result<Action, KernelError> {
+pub fn action_of(app: &App, way: &Way<'_>) -> Result<Action, KernelError> {
     way.check_question()?;
     let ledger = &app.ledger;
     let candidate = way.candidate();
@@ -119,10 +119,36 @@ fn action_of(app: &App, way: &Way<'_>) -> Result<Action, KernelError> {
     })
 }
 
+/// A right that the live version does not have is given at the computer only, whoever has the phone of the owner. It is measured here, from the
+/// files of both versions: what a row, the gate or the summary for a person says about it does not count. `action_of` has looked whether the
+/// version that it starts from is the live one.
+fn check_rights(app: &App, way: &Way<'_>) -> Result<(), KernelError> {
+    let candidate = way.candidate();
+    let change = app.store.artifacts.change(
+        &candidate.artifact_id,
+        candidate.baseline_sha256.as_deref(),
+        &candidate.candidate_sha256,
+    )?;
+    if change.asks_for.is_empty() {
+        return Ok(());
+    }
+    // What somebody has stored as a secret is not said, wherever it stands.
+    let asks_for = app.trust.redactor()?.text(&change.asks_for.join(", "));
+    Err(KernelError::new(
+        -32005,
+        "ERR_ASKS_FOR_RIGHTS",
+        short(&format!(
+            "a change with new rights is decided at the computer only, and this one asks for {asks_for}"
+        )),
+    ))
+}
+
 /// The question about a change that waits for the owner. While it is open and still says what is so, it is asked only once. The caller holds
 /// `App::store_acts`.
 pub fn ask(app: &App, candidate_id: &str) -> Result<Question, KernelError> {
-    let action = action_of(app, &Way::of(app, candidate_id)?)?;
+    let way = Way::of(app, candidate_id)?;
+    let action = action_of(app, &way)?;
+    check_rights(app, &way)?;
     let approvals = app.trust.approvals()?;
     let now_ms = app.ledger.now_ms();
     let acting = call(|| approvals.owner_devices())?;
@@ -155,7 +181,8 @@ pub fn decide(
 ) -> Result<Sealed, KernelError> {
     let now_ms = app.ledger.now_ms();
     let answered = call(|| approvals.check_answer(decider, decision, now_ms))?;
-    let done = settle(app, approvals, answered, now_ms);
+    let is_here = decider.principal.kind == PrincipalKind::Owner;
+    let done = settle(app, approvals, answered, is_here, now_ms);
     if let Err(error) = &done
         && is_old(error)
     {
@@ -176,6 +203,7 @@ fn settle(
     app: &App,
     approvals: &Approvals,
     answered: Answered,
+    is_here: bool,
     now_ms: i64,
 ) -> Result<Sealed, KernelError> {
     let candidate_id = change_of(answered.question())
@@ -184,6 +212,10 @@ fn settle(
     let (now, does) = if answered.is_yes() {
         let way = Way::of(app, &candidate_id)?;
         let now = action_of(app, &way)?;
+        // A change that is another one by now is refused below, as one that has moved.
+        if !is_here && now.is_what_was_asked(answered.question()) {
+            check_rights(app, &way)?;
+        }
         let (at, mark) = way.mark_yes()?;
         let does = Does::Approve {
             candidate_id,
