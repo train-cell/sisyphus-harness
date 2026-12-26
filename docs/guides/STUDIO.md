@@ -32,6 +32,7 @@ keyboard alone.
 | Side by side (`/work/split`) | One to four runs in panes |
 | Files (`/work/files`) | The files of the project, or of the folder in which a run works (`/work/files/ID`). Only reading |
 | Review (`/review`) | Everything that waits for your decision, the larger consequence first, then what ends first |
+| Away mode (`/settings/away`) | Whether the computer is kept awake while you are not here, until when, what may begin and what it may cost, and the button that switches it. A phone sees it and cannot switch it |
 
 The rest of the pages come with M7.3 to M7.5.
 
