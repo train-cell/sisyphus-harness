@@ -3503,7 +3503,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "RunPage",
-        fields: &[("runs", "[RunSummary]")],
+        fields: &[("runs", "[RunSummary]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "RunQuery",
@@ -3512,6 +3512,11 @@ pub const SHAPES: &[Shape] = &[
             ("session_id", "?string"),
             ("open", "?boolean"),
             ("origin_id", "?string"),
+            ("outcome", "?string"),
+            ("git_branch", "?string"),
+            ("since", "?string"),
+            ("until", "?string"),
+            ("cursor", "?string"),
             ("limit", "?integer"),
         ],
     },

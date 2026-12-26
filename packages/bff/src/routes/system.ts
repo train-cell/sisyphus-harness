@@ -11,7 +11,8 @@ export function systemRoutes(app: App, server: Server): void {
   openRoute(app, server, "GET", "/metrics", async (c) => {
     c.header("Cache-Control", "no-store");
     const type = "text/plain; version=0.0.4; charset=utf-8";
-    const numbers = server.metrics.render(server.places.count);
+    const recorded = (await server.ports.recorded?.()) ?? null;
+    const numbers = server.metrics.render(server.places.count, recorded);
     return asWritten(c.body(numbers, 200, { "Content-Type": type }));
   });
   openRoute(app, server, "GET", "/api/v1/health", async (c) => {

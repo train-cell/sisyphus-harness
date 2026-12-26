@@ -3,7 +3,7 @@
  * the first line. The whole output is in the store, and the model gets its beginning and its end.
  */
 import { stripVTControlCharacters } from "node:util";
-import type { Values } from "@harness/runtime";
+import type { Values, WorkFacts } from "@harness/runtime";
 import { ToolError } from "../errors.ts";
 import { type CommandEnd, type KernelAccess, wholeBlob } from "../kernel/access.ts";
 import { firstBytes, lastBytes, visible } from "../text.ts";
@@ -116,6 +116,17 @@ function requestOf(values: Values): ActionRequest {
   };
 }
 
+/** For the trace. `isCut`: the model did not get all of it. The kernel has kept both streams whole. */
+function factsOf({ end, code, stdout, stderr }: CommandEnd, isCut: boolean): WorkFacts {
+  const longer = stdout.bytes >= stderr.bytes ? stdout : stderr;
+  return {
+    sandboxed: true,
+    ...(end === "exited" && code !== null ? { exitCode: code } : {}),
+    outputBytes: stdout.bytes + stderr.bytes,
+    ...(isCut ? { handle: `evidence://${longer.sha256}` } : {}),
+  };
+}
+
 /** The command has ended, one way or the other, so what it changed is done. */
 function verdict(end: CommandEnd): Pick<Outcome, "ok" | "code" | "effect"> {
   const effect = "done";
@@ -156,11 +167,13 @@ async function forModel(
     const short = await shorten?.(stream, most);
     return typeof short === "string" ? readable(short) : part(kernel, stream, most);
   };
-  const out = await shown(stdout, Math.floor(room - forErrors));
+  const forOut = Math.floor(room - forErrors);
+  const out = await shown(stdout, forOut);
   const errors = await shown(stderr, Math.floor(forErrors));
   const parts = [headline(end), ...(out === "" ? [] : [out])];
   if (errors !== "") parts.push("[stderr]", errors);
-  return { ...verdict(end), text: parts.join("\n") };
+  const isCut = stdout.bytes > forOut || stderr.bytes > forErrors;
+  return { ...verdict(end), text: parts.join("\n"), facts: factsOf(end, isCut) };
 }
 
 async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome> {
@@ -170,7 +183,7 @@ async function forScript(kernel: KernelAccess, end: CommandEnd): Promise<Outcome
       : firstBytes((await wholeBlob(kernel, stream.sha256, SCRIPT_BYTES)).bytes, SCRIPT_BYTES);
   const [stdout, stderr] = [await read(end.stdout), await read(end.stderr)];
   const value = { end: end.end, code: end.code, stdout, stderr, ms: end.duration_ms };
-  return { ...verdict(end), text: headline(end), value };
+  return { ...verdict(end), text: headline(end), value, facts: factsOf(end, false) };
 }
 
 /** One stream, whole or its beginning and its end, with the handle of all of it. */

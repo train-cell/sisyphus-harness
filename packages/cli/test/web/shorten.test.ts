@@ -69,6 +69,14 @@ it("the run that works does it before its next request, and only once", async ()
   const [shorter, longer] = server.player.requests.slice(-2).map(({ request }) => request.messages);
   expect(shorter?.length).toBeGreaterThan(1);
   expect(longer?.slice(0, shorter?.length)).toEqual(shorter);
+  // The trace says that a person asked for it, and not the window.
+  const compactions = async () => {
+    const spans = await shop.at.system.call("ledger.query_trace", { trace_id: run_id });
+    return spans.filter(({ name }) => name === "harness.compaction");
+  };
+  await expect
+    .poll(compactions)
+    .toMatchObject([{ status: "OK", attributes: { outcome: "compacted", trigger: "asked" } }]);
 }, 180_000);
 
 it("a session whose run has ended begins its next run with a short conversation, and an unknown one has none", async () => {
