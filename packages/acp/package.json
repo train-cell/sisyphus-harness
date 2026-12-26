@@ -1,0 +1,20 @@
+{
+  "name": "@harness/acp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The ACP server for editors (plan H9): sessions of the kernel, prompts, streaming, tool calls, cancel, and approvals through the kernel",
+  "license": "MIT",
+  "type": "module",
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@agentclientprotocol/sdk": "2.16.1",
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*",
+    "@harness/tools": "workspace:*"
+  },
+  "devDependencies": {
+    "@harness/testkit": "workspace:*"
+  }
+}

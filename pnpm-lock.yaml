@@ -276,6 +276,25 @@ importers:
         specifier: 8.4.5
         version: 8.4.5(@types/node@26.6.12)(jiti@2.7.0)
 
+  packages/acp:
+    dependencies:
+      '@agentclientprotocol/sdk':
+        specifier: 2.16.1
+        version: 2.16.1(zod@4.6.7)
+      '@harness/protocol':
+        specifier: workspace:*
+        version: link:../protocol
+      '@harness/runtime':
+        specifier: workspace:*
+        version: link:../runtime
+      '@harness/tools':
+        specifier: workspace:*
+        version: link:../tools
+    devDependencies:
+      '@harness/testkit':
+        specifier: workspace:*
+        version: link:../testkit
+
   packages/backends:
     dependencies:
       '@harness/protocol':
@@ -552,6 +571,15 @@ importers:
         version: 1.11.0(@modelcontextprotocol/sdk@1.32.3)(@smithy/signature-v4@5.7.6)(google-auth-library@10.9.1)(ws@8.23.4)(zod@4.6.7)
 
 packages:
+
+  '@agentclientprotocol/sdk@2.16.1':
+    resolution: {integrity: sha512-3+rJtBJ5DIKW6pqMV1Ny1rLi3SNlnOrvOZleS5TzFHpj/kvzqhrqIjW6duuroxxy0Wluiykw6uOM487Qda78QA==}
+    peerDependencies:
+      '@modelcontextprotocol/server': ^2.4.0
+      zod: ^3.25.76 || ^4.0.0
+    peerDependenciesMeta:
+      '@modelcontextprotocol/server':
+        optional: true
 
   '@antfu/install-pkg@2.1.0':
     resolution: {integrity: sha512-sdg9NxU3zR4Mnawfbc/x6GB5Wf17WYud5qOuEuxXjaKpYpMkISSJEjItGebXJ2bQ4DIcly4NYH23mtkGJjvKUw==}
@@ -3279,6 +3307,10 @@ packages:
         optional: true
 
 snapshots:
+
+  '@agentclientprotocol/sdk@2.16.1(zod@4.6.7)':
+    dependencies:
+      zod: 4.6.7
 
   '@antfu/install-pkg@2.1.0':
     dependencies:
