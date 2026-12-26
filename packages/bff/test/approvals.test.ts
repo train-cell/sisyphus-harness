@@ -2,6 +2,7 @@
 import { connect } from "node:net";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { WebSocket } from "ws";
+import { openQuestions } from "../src/routes/approvals.ts";
 import type { WebServer } from "../src/server.ts";
 import type { Decided, OpenApprovals, Question, RunView } from "../src/wire.ts";
 import { Lab } from "./support/lab.ts";
@@ -46,14 +47,23 @@ const forge = (at: Lab, { approval_id }: Question) =>
 describe("a question", () => {
   it("stands after every one that was asked before it", async () => {
     await lab.run("run-rows");
-    // The kernel leaves the last zeros of a time out, so as a text .12 comes after .127. It asks until that has happened.
     const asked: Question[] = [];
-    const isTold = ([one, two]: Question[]) =>
-      one !== undefined && two !== undefined && one.expires_at_utc > two.expires_at_utc;
-    while (!isTold(asked.slice(-2)))
-      asked.push(await lab.question("run-rows", `git push origin ${asked.length}`));
+    for (const branch of ["one", "two", "three"])
+      asked.push(await lab.question("run-rows", `git push origin ${branch}`));
     const { questions } = await browser.read<OpenApprovals>("/approvals");
     expect(questions.map(({ summary }) => summary)).toEqual(asked.map(({ summary }) => summary));
+    // The kernel leaves the last zeros of a time out, so as a text .12 comes after .127. When it asks at such times is not in our hands, so
+    // its answer gets them here.
+    const listed = await lab.at.system.call("trust.approval_list", {});
+    const ends = ["2026-12-25T23:17:47.12Z", "2026-12-25T23:17:47.127Z", "2026-12-25T23:17:47.2Z"];
+    expect(ends.toSorted()).not.toEqual(ends);
+    const late = listed.questions.map((one, at) => ({
+      ...one,
+      approval: { ...one.approval, expires_at_utc: ends.at(-1 - at) ?? "" },
+    }));
+    const everybody = { device: null, grant: { projects: null } } as const;
+    const inOrder = openQuestions(everybody, { ...listed, questions: late }, 0).questions;
+    expect(inOrder.map(({ expires_at_utc }) => expires_at_utc)).toEqual(ends);
     // They go away with their run, so that the tests after this one find only their own.
     const { run } = await browser.read<RunView>("/runs/run-rows");
     const body = { command_id: command(), expected_revision: run.lease_epoch, reason: "over" };

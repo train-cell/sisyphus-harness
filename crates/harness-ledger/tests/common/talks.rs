@@ -44,6 +44,8 @@ pub fn question<'a>(scope: Scope<'a>, query: &'a str, words: &'a [Word]) -> Entr
     EntrySearch {
         scope,
         session_id: None,
+        except_session: None,
+        may_leave: false,
         query,
         words,
         roles: &[],

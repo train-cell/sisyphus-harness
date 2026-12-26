@@ -74,7 +74,7 @@ export const TraceSpan = z.strictObject({
 });
 export type TraceSpan = z.infer<typeof TraceSpan>;
 
-export const SessionRole = z.enum(["user", "assistant", "tool", "summary", "steer"]);
+export const SessionRole = z.enum(["user", "assistant", "tool", "summary", "steer", "program"]);
 export type SessionRole = z.infer<typeof SessionRole>;
 
 export const MessageRef = z.strictObject({

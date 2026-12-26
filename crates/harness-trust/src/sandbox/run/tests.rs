@@ -248,7 +248,7 @@ fn a_command_that_comes_after_the_warden_does_not_begin() {
     let wall = Wall::new(Path::new("/usr/bin/sandbox-exec"), &plan, &folder).unwrap();
     let begin = || {
         let argv = with_quotas(&folder, &plan.limits, 1000, &plan.argv);
-        let (mut child, _) = start(&wall, &argv, 1000, None).unwrap();
+        let (mut child, _) = start(&wall, &argv, 1000, None, None).unwrap();
         child.wait().unwrap().code()
     };
     std::fs::remove_file(folder.go()).unwrap();

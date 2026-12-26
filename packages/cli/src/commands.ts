@@ -22,11 +22,14 @@ import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
+import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
@@ -77,6 +80,10 @@ export const COMMANDS: readonly Command[] = [
   flags,
   flagsSet,
   grow,
+  learn,
+  learnYes,
+  learnOn,
+  learnOff,
   sandbox,
   sandboxOpen,
   sandboxClose,
@@ -85,9 +92,13 @@ export const COMMANDS: readonly Command[] = [
   modelsUse,
   keySet,
   keyStatus,
+  jobs,
+  jobsRead,
+  jobsStop,
   keyDelete,
   benchHardware,
   benchModel,
+  rewind,
   rollback,
   ...EVOLVING,
   ...PLUGINS,

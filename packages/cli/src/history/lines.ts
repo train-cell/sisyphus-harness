@@ -9,6 +9,7 @@ import type { KernelClient, Proposal } from "@harness/protocol";
 import { type Files, versionFiles } from "@harness/runtime";
 import type { Look } from "../show/look.ts";
 import type { FileChange } from "../tui/changes.ts";
+import type { LearnWords } from "./learn-words.ts";
 import type { Words } from "./words.ts";
 
 type System = Pick<KernelClient, "call">;
@@ -79,4 +80,21 @@ export async function fileLines(
     ...diffLines(lines, look, 2),
     ...(why === null ? [] : [look.quiet(`  ${why}`)]),
   ]);
+}
+
+/** The lines of a lesson as they stand in the files that a yes is about: what comes, and what goes away for it. */
+export async function countedLines(
+  files: readonly FileChange[],
+  words: LearnWords,
+  look: Look,
+): Promise<string[]> {
+  const { asSigns } = await import("../tui/signs.ts");
+  // The model reads the words. The data beside them is for a program.
+  const lines = files.flatMap((file) => (file.path.endsWith(".json") ? [] : file.lines));
+  const of = (wanted: string) =>
+    lines
+      .filter(({ sign, text }) => sign === wanted && text.startsWith("- "))
+      .map(({ text }) => `  ${look.strong(asSigns(text))}`);
+  const goes = of("-");
+  return [words.counts, ...of("+"), ...(goes.length === 0 ? [] : [words.goes, ...goes])];
 }

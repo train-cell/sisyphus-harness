@@ -13,6 +13,8 @@ import type { SessionList } from "../wire.ts";
 import { idIn, modeIn, reasonIn, requireRevision, stream, talkOf } from "./runs.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
+/** The kernel lists no more. */
+const MOST_LISTED = 500;
 const LONGEST_TEXT = 200_000;
 const LONGEST_NAME = 200;
 
@@ -25,11 +27,13 @@ export function sessionRoutes(app: App, server: Server): void {
         limit: limitIn(c.req.query("limit")) ?? USUAL_LISTED,
       },
       (one: SessionList["sessions"][number]) => one.updated_at,
-      async (project, limit) => {
+      async (project) => {
+        const asked = { limit: MOST_LISTED, ...optional("project_id", project) };
         const { sessions } = await read(systemOf(server), (kernel) =>
-          kernel.call("ledger.session_list", { limit, ...optional("project_id", project) }),
+          kernel.call("ledger.session_list", asked),
         );
-        return sessions;
+        // Nobody has talked in the session of a trial, so it takes no place of one that a person knows.
+        return sessions.filter(({ surface }) => surface !== "eval");
       },
     );
     const list: SessionList = { sessions: shown, has_more };

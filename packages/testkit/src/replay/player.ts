@@ -31,16 +31,18 @@ export function fits(when: When | null, request: ReplayRequest, requestNumber: n
   if (when.lastRole !== null) {
     if (last === undefined || last.role !== when.lastRole) return false;
   }
-  if (when.contains !== null) {
-    const toolTexts = request.messages
-      .filter((item) => item.role === "tool")
-      .map((item) => item.text);
-    const texts = [last?.text ?? "", ...toolTexts];
-    // File names of macOS and some editors give Greek accents as a second character (NFD).
-    const wanted = when.contains.normalize("NFC");
-    if (!texts.some((text) => text.normalize("NFC").includes(wanted))) return false;
-  }
-  return true;
+  const textsOf = (role: NeutralMessage["role"]) =>
+    request.messages.filter((item) => item.role === role).map((item) => item.text);
+  return (
+    holds([last?.text ?? "", ...textsOf("tool")], when.contains) &&
+    holds(textsOf("system"), when.systemContains)
+  );
+}
+
+/** File names of macOS and some editors give Greek accents as a second character (NFD), so both forms are made one. */
+function holds(texts: readonly string[], wanted: string | null): boolean {
+  if (wanted === null) return true;
+  return texts.some((text) => text.normalize("NFC").includes(wanted.normalize("NFC")));
 }
 
 export class ReplayPlayer {

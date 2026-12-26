@@ -81,19 +81,26 @@ class Sources:
         self._system = system
 
     def read(
-        self, project_root: Path | None = None, versions: Mapping[str, str] | None = None
+        self,
+        project_root: Path | None = None,
+        versions: Mapping[str, str] | None = None,
+        parts: Path | None = None,
     ) -> Shelf:
         """Every skill that there is now. A project has to be one that the person trusts: its texts
         go to the AI. `versions` has the digest of another version than the live one, or "" when the
-        store shall give none."""
+        store shall give none. `parts` is the folder of a trial: what is in it is in no store, so
+        the versions are read from there, each below the ID of its skill."""
         shelf = Shelf()
         others = versions or {}
-        places = [(name, f"{name}/live") for name in self.live() if name not in others]
-        places += [(name, f"{name}/versions/{sha256}") for name, sha256 in others.items() if sha256]
+        places = [(name, self._store, f"{name}/live") for name in self.live() if name not in others]
+        for name, sha256 in others.items():
+            if sha256:
+                at = (self._store, f"{name}/versions/{sha256}") if parts is None else (parts, name)
+                places.append((name, *at))
         installed = {
             found.id
-            for name, place in sorted(places)
-            if (found := shelf.take(self._store, place, skill_id=name, source=INSTALLED))
+            for name, root, place in sorted(places)
+            if (found := shelf.take(root, place, skill_id=name, source=INSTALLED))
         }
         for name in shelf.folders(self._defaults, ""):
             # A newer version of a skill that comes with the harness keeps its ID and takes its

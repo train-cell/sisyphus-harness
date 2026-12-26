@@ -4,7 +4,9 @@
  */
 import type { JsonValue } from "@harness/protocol";
 import { oneLine, visible } from "@harness/tools/text";
+import type { Language } from "../history/language.ts";
 import { limitText, type RunEvent, textOf } from "../show/events.ts";
+import { jobLine } from "../show/job.ts";
 import { duration } from "../show/look.ts";
 import type { Receipt } from "../show/receipt.ts";
 import { reviewLine } from "../show/reviewed.ts";
@@ -105,9 +107,11 @@ export class View {
   /** That another model goes on is said when it is known, and the record says it once more. */
   #notice: string | null = null;
   readonly #now: () => number;
+  readonly #language: Language;
 
-  constructor(now: () => number = Date.now) {
+  constructor(now: () => number = Date.now, language: Language = "en") {
     this.#now = now;
+    this.#language = language;
   }
 
   /** What the run does now, in one line. Empty when nothing works. */
@@ -302,6 +306,12 @@ export class View {
       case "input":
         this.#read(payload);
         break;
+      case "prompt_refused":
+        // Without a message that waited it was a note of the harness.
+        if (payload.delivers === undefined) break;
+        this.#read(payload);
+        this.#say("bad", `a hook has refused this message: ${textOf(payload.reason)}`);
+        break;
       case "inside_call":
         this.#starts(insideKey(payload), payload, true, at);
         break;
@@ -321,6 +331,11 @@ export class View {
           isRequired: payload.required === true,
         });
         break;
+      case "job": {
+        const line = jobLine(payload, this.#language);
+        if (line !== null) this.#say(line.tone, `· ${line.text}`);
+        break;
+      }
       case "repair":
         this.#say(
           "warn",
@@ -372,12 +387,12 @@ export class View {
       this.spent.isCostKnown = false;
   }
 
-  /** A waiting message has come into the conversation. */
+  /** A waiting message has come into the conversation, or a hook has refused it. It waits no more. */
   #read(payload: Payload): void {
     const found = this.waiting.find(({ id }) => id === payload.delivers);
     if (found === undefined) return;
     this.waiting = this.waiting.filter((one) => one !== found);
-    if (payload.role === "steer")
+    if (payload.role === "steer" || payload.phase === "prompt_refused")
       this.#add({ kind: "person", how: "steer", text: visible(found.text) });
   }
 

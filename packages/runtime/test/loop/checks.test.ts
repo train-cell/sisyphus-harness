@@ -151,6 +151,10 @@ describe("the flags", () => {
     expect(receipt.terminal_state).toBe("succeeded");
     const told = server.player.requests[1]?.request.messages.at(-1)?.text;
     expect(told).toMatch(/Το τρία \(cat note\.md; .*\): exit 1 .*παλιό κείμενο/);
+    // The model reads it as a message, and it is not the word of the person.
+    expect(payloads(events, "input").map(({ role }) => role)).toEqual([
+      ...["system", "user", "program"],
+    ]);
     expect(flagsFired).toEqual({ "runtime.check_repair": 1 });
     expect(lines(events)).toContain("status repair running");
 

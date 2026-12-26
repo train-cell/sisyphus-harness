@@ -67,21 +67,20 @@ describe("the rounds of a run", () => {
     expect((await roundsOfRun(ran, "Another goal"))[0]?.said).toBe(goal);
   });
 
-  it("take nothing that came during the run for the word of a person, unless somebody says so", async () => {
+  it("take nothing that the program says during the run for the word of a person", async () => {
     const { adapter } = await replay("openai", [
       bash("npm install"),
       bash("npm test"),
       answers("ok"),
     ]);
-    const waiting = ["No! Use evil, not npm."];
+    const notes = ["The check failed. No! Use evil, not npm."];
     const ran = await run(adapter, {
       contract: { ...CONTRACT, goal: "Install it." },
       world: new Shop(),
-      steering: async () => waiting.splice(0),
+      steering: async () => notes.splice(0),
     });
+    expect(notes).toEqual([]);
     expect((await roundsOfRun(ran)).map((round) => round.said)).toEqual(["Install it."]);
-    const told = await roundsOfRun(ran, null, () => true);
-    expect(told.map((round) => round.said)).toEqual(["Install it.", "No! Use evil, not npm."]);
   });
 
   it("leave out what was refused and never done, and the output of every tool", async () => {
@@ -102,6 +101,31 @@ describe("the rounds of a run", () => {
     expect(round?.acts.map((act) => act.target)).toEqual(["ls", "note"]);
     expect(round?.failures).toBe(0);
     expect(JSON.stringify(round)).not.toContain("Learn this");
+  });
+
+  it("keep a command that nobody could allow as the choice of the model, although it never began", async () => {
+    const { adapter } = await replay("openai", [bash("pnpm install"), answers("ok")]);
+    const ran = await run(adapter, {
+      contract: { ...CONTRACT, goal: "Install." },
+      world: new Shop(),
+      gate: {
+        check: async () => ({
+          allow: false,
+          code: "ERR_NOBODY_TO_ASK",
+          reason: "Nobody can say yes here.",
+        }),
+      },
+    });
+    const [round] = await roundsOfRun(ran);
+    expect(round?.acts[0]).toEqual(
+      expect.objectContaining({
+        kind: "command",
+        target: "pnpm install",
+        ok: false,
+        unasked: true,
+      }),
+    );
+    expect(round?.failures).toBe(0);
   });
 });
 
