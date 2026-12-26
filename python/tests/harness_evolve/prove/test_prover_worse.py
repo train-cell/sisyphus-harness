@@ -15,8 +15,9 @@ from tests.harness_evolve.propose.propose_support import held_tokens
 from tests.harness_evolve.prove.prove_support import Bench, attempts_in, bench, codes
 
 __all__ = ["bench"]
-# The rules ask for 125 pairs, so the three open tasks would have 42 turns each, 378 of 501 attempts.
-# A task that the new version never solves is lost after three, by the same gate with all its rules.
+# The rules ask for 125 pairs, so the three open tasks would have 42 turns each: 378 of the 501
+# attempts. A task that the new version never solves is lost after three, by the same gate with all
+# of its rules.
 # `test_prover_whole.py` has a trial of the full size.
 RULES = load_policy()
 THREE_TURNS = replace(RULES, regression=replace(RULES.regression, pairs=9))

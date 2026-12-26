@@ -99,7 +99,7 @@ class Bench:
         tasks_at(batches / name / "evals" / "sealed", "sealed", sealed)
 
     def prover(self, critic: Critic | None = None, policy: Policy | None = None) -> Prover:
-        """`policy` says how large a trial the engine makes. The gate has the rules of its kernel."""
+        """`policy` says how large a trial the engine makes. The gate keeps its own rules."""
         desk = self.desk
         tasks = Tasks(desk.home, policy or load_policy(), self.open_suites)
         return Prover(desk.system, desk.home, desk.clock, Tried(self.arm()), critic, tasks=tasks)
