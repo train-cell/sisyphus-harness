@@ -2,7 +2,7 @@
  * `acp`: an editor starts the program and works with it (plan H9). The program, its pipes, the kernel and the project are the real ones, and so
  * is each run. stands in: the replay server, for a real model, which would cost money.
  */
-import { mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
@@ -136,6 +136,34 @@ describe("a conversation in an editor", () => {
     );
     expect(ends.at(-1)).toMatchObject({ status: "completed" });
     expect(ends.filter(({ status }) => status === "failed")).toHaveLength(1);
+  });
+});
+
+describe("a folder that is a project of its own, below the one of the server", () => {
+  it("works in the project of the server all the same, and keeps to its folder", async () => {
+    // Such as a submodule, or a repository that somebody has cloned into the project.
+    await shop.scene([DONE]);
+    const below = join(shop.root, "μέσα");
+    mkdirSync(join(below, ".git"), { recursive: true });
+    await shop.modelSays([
+      writes("έξω.txt", "όχι\n", "c1"),
+      writes("μέσα/β.txt", "ναι\n", "c2"),
+      DONE,
+    ]);
+    const mine = await at.one("--mode", "accept-edits");
+    const sessionId = await mine.opens(below);
+    await mine.says(sessionId, "Γράψε δύο αρχεία");
+    const [run] = await at.runsOf(sessionId);
+    const { contract } = await shop.at.system.call("run.get", { run_id: run?.run_id ?? "" });
+    expect(contract).toMatchObject({ project: { root: shop.root }, editable_scope: ["μέσα"] });
+    expect([existsSync(join(below, "β.txt")), existsSync(shop.inProject("έξω.txt"))]).toEqual([
+      true,
+      false,
+    ]);
+    // So it is in the list of this project, and opens again.
+    const { sessions } = (await mine.request("session/list", {})) as { sessions: unknown[] };
+    expect(sessions).toEqual([expect.objectContaining({ sessionId, cwd: below })]);
+    await mine.loads(sessionId, below);
   });
 });
 

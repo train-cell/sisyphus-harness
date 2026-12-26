@@ -24,7 +24,8 @@ sisyphus acp --model local/qwen --local-only --check "make test"
 ```
 
 - `--root` is the project. Without it, it is the folder in which the editor starts the program. A conversation works in this project or in a folder
-  below it, and then it changes nothing outside of that folder. Every other folder is refused, also behind a link.
+  below it, and then it changes nothing outside of that folder. Every other folder is refused, also behind a link, and the server looks again before each
+  prompt. A folder below that has a repository of its own, such as a submodule, is a folder of this project all the same.
 - `--mode`, `--model`, `--prefer`, `--check`, `--local-only`, `--no-servers`, the limits: as with `run`, for each prompt.
 - `--mode` is also the most that a conversation may do. The editor can choose a mode that may do less for a conversation, from the list that it gets:
   after `accept-edits` or `worktree` it has `ask` and `plan` too, and after `ask` only `plan`. It has no way to a mode that may do more (§6.2). Every
@@ -91,6 +92,7 @@ What the server says beside the protocol is on stderr, and most editors have a w
 |---|---|
 | `the server for editors is switched off` | the switch: `sisyphus flags set acp.enabled on` |
 | `the folder lies outside of the project of this server` | the editor has opened another folder. Name its project with `--root` |
+| `the folder of this session leads to another place now` | a link stands where the folder was, or the folder was moved. Open the conversation again |
 | `no such session here; load it first` | the server is a new one. The editor has to open the conversation again |
 | `the editor has sent a message of more than 1 MB` | a picture or a whole file in the prompt, for example. The server has ended with exit code 2, and its run is cancelled. Start it again and name the file |
 | `this mode is not offered` | the mode may do more than the one with which the server was started (`--mode`) |

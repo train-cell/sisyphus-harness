@@ -21,7 +21,6 @@ import { Aftermath } from "../tui/aftermath.ts";
 import { Paper } from "../tui/paper.ts";
 import { whenGone } from "../work/again.ts";
 import { EVERY_MODEL, isOn, storedFlags } from "../work/flags.ts";
-import { projectAt } from "../work/project.ts";
 import { listed } from "./listed.ts";
 import { EditorStage, shower } from "./stage.ts";
 
@@ -88,8 +87,8 @@ export class Conversations {
   }
 
   /** Shows a conversation of before, every word and call of it, and leaves it ready for the next prompt. */
-  readonly load: AcpOptions["load"] = async ({ sessionId, folder, editor, signal }) => {
-    const { io, output, kernel, look } = this.#options.on;
+  readonly load: AcpOptions["load"] = async ({ sessionId, editor, signal }) => {
+    const { output, kernel, look } = this.#options.on;
     const system = await kernel.system();
     await mustBeOn(system);
     const session = await system
@@ -98,8 +97,7 @@ export class Conversations {
         if (codeOf(error) !== "ERR_NOT_FOUND") throw error;
         throw new RequestError(NOT_FOUND, "the kernel has no such session");
       });
-    const { ref } = await projectAt(folder, io.env);
-    if (session.surface !== "acp" || session.repo_root !== ref.root)
+    if (session.surface !== "acp" || session.repo_root !== this.#options.project.root)
       throw new RequestError(
         INVALID_PARAMS,
         "that session was made in another folder or by another surface",
@@ -145,8 +143,9 @@ export class Conversations {
     const place = relative(project.root, folder);
     // In the folder of the project itself a conversation of before keeps the places that it has, which are never more.
     const scope = place === "" || mode === "plan" ? [] : [`--scope=${place}`];
-    // The project is named, so no word of a prompt leads to another one. So is the mode, or the last run would say it.
-    const all = [...words, `--mode=${mode}`, `--project=${folder}`, ...scope];
+    // The project is named, so neither a word of a prompt nor a folder with a repository of its own leads to another one. So is the mode, or
+    // the last run would say it.
+    const all = [...words, `--mode=${mode}`, `--project=${project.root}`, ...scope];
     if (goesOn) return readArguments(run, [...all, `--session=${sessionId}`, "-"]);
     const given = readArguments(run, [...all, "-"]);
     // Nobody types this one: the editor knows the conversation by its ID before the first run is there.
