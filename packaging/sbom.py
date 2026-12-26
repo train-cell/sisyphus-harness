@@ -86,16 +86,21 @@ def _component_of_label(label: str) -> dict[str, Any]:
     }
 
 
+def key_of(ecosystem: str, name: str, version: str) -> tuple[str, str, str]:
+    """A package as the lists of the archive and of the SBOM both take it: the version counts,
+    because a crate can be locked twice and only one of the two versions is linked."""
+    return (ecosystem, name.lower().replace("_", "-") if ecosystem == "python" else name, version)
+
+
 def build_sbom(
-    root: Path, version: str, stamp: str, shipped: set[tuple[str, str]] | None = None
+    root: Path, version: str, stamp: str, shipped: set[tuple[str, str, str]] | None = None
 ) -> dict[str, Any]:
     """The components of the release: every package of the licence gate. `shipped` holds the
     (ecosystem, name) pairs that are inside the archive; every other one is for building only."""
     inside = shipped or set()
     components = []
     for item in packages_of(root):
-        name = item.name.lower().replace("_", "-") if item.ecosystem == "python" else item.name
-        in_archive = (item.ecosystem, name) in inside
+        in_archive = key_of(item.ecosystem, item.name, item.version) in inside
         components.append(
             {
                 "type": "library",

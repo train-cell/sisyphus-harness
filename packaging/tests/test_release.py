@@ -196,3 +196,30 @@ def test_the_sbom_says_which_components_are_in_the_archive(dist: dict[str, Path]
         )
     assert marks["pydantic"] == "yes"
     assert marks["pytest"] == "no, for building only"
+
+
+def test_the_notices_hold_a_text_for_each_crate_the_programs_link(dist: dict[str, Path]) -> None:
+    """Every crate that the two programs link is named with its licence text, or it is one of the
+    program's own crates, which are named in a short list with the reason."""
+    from crates import linked
+
+    notices = dist["notices"].read_text(encoding="utf-8")
+    crates = linked(ROOT)
+    own = sorted(crate.name for crate in crates if crate.name.startswith("harness-"))
+    third = [crate for crate in crates if not crate.name.startswith("harness-")]
+    assert len(third) > 150
+    assert f"## own crates of the program: {', '.join(own)}" in notices
+    for crate in third:
+        assert f"== cargo:{crate.name}@{crate.version}" in notices
+        if crate.texts:
+            assert crate.texts[0][1].strip().splitlines()[0].strip() in notices
+
+
+def test_the_vendored_sources_carry_their_licence_text(dist: dict[str, Path]) -> None:
+    from release import reuse_sources
+
+    notices = dist["notices"].read_text(encoding="utf-8")
+    sources = reuse_sources(ROOT)
+    assert [name for name, _licence, _texts in sources] == ["pi"]
+    assert "## vendored source pi (MIT)" in notices
+    assert "MIT" in notices

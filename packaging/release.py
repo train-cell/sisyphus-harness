@@ -36,7 +36,9 @@ from contents import (
     plan,
     runtime_distributions,
 )
-from sbom import build_sbom
+from sbom import build_sbom, key_of
+
+from crates import linked
 
 KIT = ("installer.py", "lifecycle.py", "archive.py", "contents.py", "manifest.toml")
 
@@ -154,7 +156,8 @@ def build(
         encoding="utf-8",
     )
     notices = out / "NOTICES.txt"
-    notices.write_text(_notices(shipped(root, modules)), encoding="utf-8")
+    own = sorted(crate.name for crate in linked(root) if crate.name.startswith("harness-"))
+    notices.write_text(_notices(shipped(root, modules), own, reuse_sources(root)), encoding="utf-8")
     formula_folder = out / "homebrew"
     formula_folder.mkdir(exist_ok=True)
     formula = formula_folder / f"{_brand(root)['command']}.rb"
@@ -208,9 +211,45 @@ def _norm(name: str) -> str:
     return name.lower().replace("_", "-")
 
 
+def reuse_sources(root: Path) -> list[tuple[str, str, tuple[tuple[str, str], ...]]]:
+    """The projects whose code the vendored files were copied or changed from, with the texts of
+    their licences (reuse/MANIFEST.toml). Only the sources cited by a file under vendor/ count."""
+    with (root / "reuse" / "MANIFEST.toml").open("rb") as handle:
+        manifest_data = tomllib.load(handle)
+    cited = sorted(
+        {
+            item["source"]
+            for item in manifest_data.get("file", [])
+            if str(item.get("path", "")).startswith("vendor/")
+        }
+    )
+    found = []
+    for name in cited:
+        source = manifest_data["sources"][name]
+        texts = [
+            (
+                Path(source["license_file"]).name,
+                (root / source["license_file"]).read_text(encoding="utf-8"),
+            )
+        ]
+        if "notice_file" in source:
+            texts.append(
+                (
+                    Path(source["notice_file"]).name,
+                    (root / source["notice_file"]).read_text(encoding="utf-8"),
+                )
+            )
+        found.append((name, str(source["license"]), tuple(texts)))
+    return found
+
+
 def shipped(root: Path, modules: Path | None) -> list[Shipped]:
-    """The libraries inside the archive: the Python ones of the program and the production ones."""
+    """The libraries inside the archive: the Rust crates of the programs, the Python ones of the
+    program and the production ones."""
     found: list[Shipped] = []
+    for crate in linked(root):
+        if not crate.name.startswith("harness-"):
+            found.append(Shipped("cargo", crate.name, crate.version, crate.licence, crate.texts))
     for name, version, folder in runtime_distributions(root):
         dist = Distribution.at(folder)
         texts = []
@@ -235,11 +274,11 @@ def shipped(root: Path, modules: Path | None) -> list[Shipped]:
     return sorted(found, key=lambda item: (item.ecosystem, item.name.lower()))
 
 
-def shipped_keys(root: Path, modules: Path | None) -> set[tuple[str, str]]:
-    return {(item.ecosystem, _norm(item.name)) for item in shipped(root, modules)}
+def shipped_keys(root: Path, modules: Path | None) -> set[tuple[str, str, str]]:
+    return {key_of(item.ecosystem, item.name, item.version) for item in shipped(root, modules)}
 
 
-def _notices(found: list[Shipped]) -> str:
+def _notices(found: list[Shipped], own: list[str], sources: list[tuple[str, str, Any]]) -> str:
     lines = [
         "Third-party libraries inside this release, with the text of their licence files.",
         "The components that are only for building are in sbom.cdx.json (harness:in-archive).",
@@ -251,6 +290,14 @@ def _notices(found: list[Shipped]) -> str:
         if not item.texts:
             lines.append("(no licence file in the package)")
         for filename, text in item.texts:
+            lines += [f"-- {filename}", text.rstrip("\n")]
+        lines.append("")
+    lines.append(f"## own crates of the program: {', '.join(own)}")
+    lines.append("(the program's own code, under the licence of the project: not third-party)")
+    lines.append("")
+    for name, licence, texts in sources:
+        lines.append(f"## vendored source {name} ({licence})")
+        for filename, text in texts:
             lines += [f"-- {filename}", text.rstrip("\n")]
         lines.append("")
     return "\n".join(lines) + "\n"

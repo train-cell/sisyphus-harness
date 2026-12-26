@@ -6,6 +6,8 @@ version = "0.1.0"
 channel = "preview"
 platform = "macos-arm64"
 default_profile_version = "1"
+# The Rust target of the release: the crates are those that the programs link for it.
+rust_target = "aarch64-apple-darwin"
 # The entry of the command line, relative to the installation folder.
 entry = "packages/cli/src/bin.ts"
 # The production dependencies that the program needs: the command line and the packages it starts.
