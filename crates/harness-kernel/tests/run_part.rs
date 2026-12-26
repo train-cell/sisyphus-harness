@@ -177,6 +177,32 @@ fn with_the_right_to_read_it_sees_the_project_and_no_secret_of_it() {
     assert!(text.as_str().unwrap().starts_with("NO "), "{text}");
 }
 
+/// Git cannot work without its settings, and people keep tokens there. What a part has read of them goes to a model, as what a command prints.
+#[test]
+fn a_token_in_the_settings_of_git_never_leaves_a_part() {
+    let mut lab = lab();
+    let sha256 = in_use(&mut lab, "grow-1", &files("ένα", &[RUNS, READS]));
+    let run = Run::new(&mut lab, "run-1");
+    let settings = run.root.join(".git/config");
+    fs::create_dir_all(settings.parent().unwrap()).unwrap();
+    let address = |who: &str| format!("https://{who}@example.com/a.git");
+    let url = address("someone:tok-remote-4821");
+    fs::write(
+        &settings,
+        format!("[remote \"origin\"]\n\turl = {url}\n[branch \"κλάδος\"]\n"),
+    )
+    .unwrap();
+    let ask = json!({"path": settings});
+    let said = run.answer(&mut lab.system, &sha256, "read", ask);
+    let said = said.as_str().unwrap();
+    assert!(!said.contains("tok-remote"), "{said}");
+    // A refusal is a text of the part too.
+    let ask = run.ask(&sha256, "refuse", json!({"path": settings}));
+    let told = ok(&mut lab.system, METHOD, ask);
+    assert_eq!(told["refusal"]["code"], "ERR_SAID", "{told}");
+    assert!(!told.to_string().contains("tok-remote"), "{told}");
+}
+
 #[test]
 fn a_conversation_keeps_its_version_until_that_one_is_taken_back() {
     let mut lab = lab();

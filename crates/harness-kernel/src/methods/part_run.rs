@@ -155,7 +155,7 @@ pub fn run_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     }
     still_counts(context, &ask, &ready)?;
     let outcome = outcome.map_err(|_| KernelError::internal())?;
-    answer(context, &outcome?)
+    answer(context, &ready, &outcome?)
 }
 
 /// A run that may ask a part, and what the part may do in it.
@@ -324,8 +324,9 @@ fn spec(
 }
 
 /// The host prints its answer as the last line and ends with 0. A program that was stopped or has crashed has given none, whatever it had
-/// printed before.
-fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError> {
+/// printed before. What a part has read in the project can hold a token of its git, as what a command prints can.
+fn answer(context: &Context<'_>, ready: &Ready, outcome: &Outcome) -> Result<Value, KernelError> {
+    let root = ready.judge.engine.guard().root();
     let (end, said) = match outcome.end {
         End::Exited(0) => ("exited", last_line(&outcome.stdout)),
         End::Exited(_) => ("exited", None),
@@ -335,7 +336,7 @@ fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError
         End::Stopped => ("stopped", None),
     };
     let said = match (said, outcome.end) {
-        (Some(said), _) => context.app.trust.redactor()?.value(&said),
+        (Some(said), _) => context.app.trust.redactor_of(root)?.value(&said),
         (None, End::Deadline) => {
             json!({"code": "ERR_NO_END", "message": "the program did not end in time"})
         }
