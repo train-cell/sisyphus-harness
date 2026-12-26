@@ -64,3 +64,35 @@ export function loggedNote(log: PluginLog, clock: Clock): (event: GatewayEvent) 
     }
   };
 }
+
+/**
+ * Whether others than the owner decide how often such an event comes: a stranger who writes, or a state that lasts, which is met again at
+ * each look. The alerts are the owner's own: each of them is told.
+ */
+const isDecidedByOthers = ({ what, code }: GatewayEvent): boolean =>
+  what === "loop_failed" ||
+  (what === "message_unreadable" && code !== "ERR_ALERT_SHAPE") ||
+  // The reasons of the core for a sender or a chat are words, and everything else has an `ERR_` code.
+  (what === "message_refused" && !code.startsWith("ERR_"));
+
+/**
+ * Passes the events on. Of what others decide, only the 1st, 2nd, 4th, 8th … of one reason and one day is passed on, as the core counts its
+ * refusals: else anybody could push the owner's own lines out of the log.
+ */
+export function seldomNoted(
+  clock: Clock,
+  note: (event: GatewayEvent) => void,
+): (event: GatewayEvent) => void {
+  const counts = new Map<string, number>();
+  let today = "";
+  return (event) => {
+    if (!isDecidedByOthers(event)) return note(event);
+    const day = clock.now().toISOString().slice(0, 10);
+    if (day !== today) counts.clear();
+    today = day;
+    const reason = `${event.what} ${event.code}`;
+    const count = (counts.get(reason) ?? 0) + 1;
+    counts.set(reason, count);
+    if (Number.isInteger(Math.log2(count))) note(event);
+  };
+}

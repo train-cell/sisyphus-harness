@@ -102,7 +102,11 @@ export class StandInServer {
    */
   receive(
     text: string,
-    options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
+    options: {
+      readonly id?: string;
+      readonly type?: "notify" | "append";
+      readonly key?: Readonly<Record<string, string>>;
+    } = {},
   ): string {
     return this.bring({ conversation: text }, options);
   }
@@ -110,7 +114,12 @@ export class StandInServer {
   /** A message of the owner's chat with any content that the library knows, not only a text. */
   bring(
     message: Readonly<Record<string, unknown>>,
-    options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
+    options: {
+      readonly id?: string;
+      readonly type?: "notify" | "append";
+      /** Other addresses than the owner's phone number, as the library names them. */
+      readonly key?: Readonly<Record<string, string>>;
+    } = {},
   ): string {
     // Unique across the servers of one shop: the core keeps the IDs it has seen, so a new server must not repeat an old one.
     const id = options.id ?? `WA-${randomUUID()}`;
@@ -118,7 +127,7 @@ export class StandInServer {
       type: options.type ?? "notify",
       messages: [
         {
-          key: { remoteJid: OWNER_JID, id, fromMe: false },
+          key: { remoteJid: OWNER_JID, id, fromMe: false, ...options.key },
           messageTimestamp: Math.floor(Date.now() / 1000),
           message,
         },

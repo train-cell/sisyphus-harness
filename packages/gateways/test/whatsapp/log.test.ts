@@ -16,7 +16,13 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
-import { LOG_FILES, LOG_LIMIT_BYTES, loggedNote, PluginLog } from "../../src/whatsapp/log.ts";
+import {
+  LOG_FILES,
+  LOG_LIMIT_BYTES,
+  loggedNote,
+  PluginLog,
+  seldomNoted,
+} from "../../src/whatsapp/log.ts";
 
 describe("the plugin log", () => {
   let appHome: string;
@@ -78,5 +84,38 @@ describe("the plugin log", () => {
     const lines = readFileSync(log.file, "utf8").trimEnd().split("\n");
     expect(lines.at(-1)).toBe("2026-12-25T07:00:00.000Z limit_reached ERR_LAST");
     expect(readFileSync(log.file, "utf8")).not.toContain("Μαρία");
+  });
+
+  it("strangers do not push the owner's lines out: of what they decide only the 1st, 2nd, 4th, 8th … of a day is written, and the rest is written each time", () => {
+    const log = new PluginLog(appHome);
+    const clock = new SimClock("2026-12-25T07:00:00Z");
+    const terminal: string[] = [];
+    const note = seldomNoted(clock, (event) => {
+      loggedNote(log, clock)(event);
+      terminal.push(event.code);
+    });
+    note({ what: "answer_failed", code: "ERR_OF_THE_OWNER", detail: "x" });
+    // Without the count these lines alone are more than all the files of the log hold.
+    for (let at = 0; at < 3000; at += 1) {
+      note({ what: "message_refused", code: "unknown_sender", detail: "text" });
+      note({ what: "message_unreadable", code: "ERR_LID_WITHOUT_ALIAS", detail: "x" });
+      note({ what: "loop_failed", code: "ERR_KERNEL_AWAY", detail: "x" });
+    }
+    const lines = readFileSync(log.file, "utf8").trimEnd().split("\n");
+    expect(lines[0]).toContain("ERR_OF_THE_OWNER");
+    expect(existsSync(`${log.file}.1`)).toBe(false);
+    // 1, 2, 4 … 2048 of each kind.
+    expect(lines).toHaveLength(1 + 3 * 12);
+    expect(terminal).toHaveLength(lines.length);
+    // What is the owner's own matter is written each time, also the alerts that nobody is subscribed to.
+    for (let at = 0; at < 3; at += 1) {
+      note({ what: "answer_failed", code: "ERR_OF_THE_OWNER", detail: "x" });
+      note({ what: "message_refused", code: "ERR_NOT_SUBSCRIBED", detail: "x" });
+    }
+    expect(terminal).toHaveLength(lines.length + 6);
+    // A new day begins again, so that the owner who looks today finds the reason of today.
+    clock.advance(86_400_000);
+    note({ what: "message_unreadable", code: "ERR_LID_WITHOUT_ALIAS", detail: "x" });
+    expect(terminal).toHaveLength(lines.length + 7);
   });
 });

@@ -4,6 +4,7 @@
  * they must be checked against the real library before its first use (pending-live). Nothing in this file is connected to a phone.
  */
 import { OWN_ID_PREFIX, REPLY_PREFIX } from "../core/echo.ts";
+import { GatewayError } from "../core/errors.ts";
 import {
   type ChannelTraits,
   type ChannelTransport,
@@ -76,8 +77,14 @@ export interface RawContent {
 export type Mapped =
   | { readonly kind: "message"; readonly message: InboundMessage; readonly mentioned: boolean }
   | { readonly kind: "own"; readonly id: string }
-  /** `signal`: a reaction, a message taken back, the keys of a group. No person waits for an answer to it. */
-  | { readonly kind: "ignored"; readonly reason: "bot" | "unreadable" | "signal" };
+  /**
+   * `signal`: a reaction, a message taken back, the keys of a group. No person waits for an answer to it. `two_senders`: a private message
+   * whose sender is not the person of its chat, `lid_without_alias`: the same, and one of the two is a `@lid` that the owner has not named.
+   */
+  | {
+      readonly kind: "ignored";
+      readonly reason: "bot" | "unreadable" | "signal" | "two_senders" | "lid_without_alias";
+    };
 
 const BOT_DOMAIN = "@bot";
 
@@ -122,9 +129,13 @@ export function mapRaw(
   const chatKind = chat_id === undefined ? undefined : chatKindOf(remoteJid);
   if (chat_id === undefined || sender_id === undefined || chatKind === undefined)
     return { kind: "ignored", reason: "unreadable" };
-  // A private chat has one other person. Words of somebody else in it are nobody's: neither theirs, nor of the person of the chat.
+  // A private chat has one other person. Words of somebody else in it are nobody's: neither theirs, nor of the person of the chat. One
+  // person can have two addresses there, a `@lid` and a phone number, and only the owner's aliases say that they belong together.
   if (chatKind === "private" && !fromMe && sender_id !== chat_id)
-    return { kind: "ignored", reason: "unreadable" };
+    return {
+      kind: "ignored",
+      reason: isLid(sender_id) || isLid(chat_id) ? "lid_without_alias" : "two_senders",
+    };
   const kind = kindOf(raw.message);
   if (kind === undefined) return { kind: "ignored", reason: "signal" };
   const context = contextOf(raw.message);
@@ -148,6 +159,31 @@ export function mapRaw(
     (jid) => canonicalId(jid, aliases) === account,
   );
   return { kind: "message", message, mentioned };
+}
+
+/** Whether an ID in its one spelling is a `@lid` that no alias of the owner names. */
+const isLid = (id: string): boolean => id.startsWith("lid:");
+
+/**
+ * Why a private message is nobody's although its sender may well be the owner, or undefined. Without this word the owner would only see that
+ * the phone gets no answers. It names no number: it goes to the log.
+ */
+function troubleOf(mapped: Mapped): GatewayError | undefined {
+  const isUnnamed =
+    mapped.kind === "message"
+      ? mapped.message.chat_kind === "private" && isLid(mapped.message.chat_id)
+      : mapped.kind === "ignored" && mapped.reason === "lid_without_alias";
+  if (isUnnamed)
+    return new GatewayError(
+      "ERR_LID_WITHOUT_ALIAS",
+      "a private message came under a @lid address that has no alias, so nobody knows whose it is; if it is yours, write the address into aliases in owner.json",
+    );
+  if (mapped.kind === "ignored" && mapped.reason === "two_senders")
+    return new GatewayError(
+      "ERR_TWO_SENDERS",
+      "a private message names a sender who is not the person of its chat, so it is nobody's",
+    );
+  return undefined;
 }
 
 /** The address of a chat on the library: a person's number, or a group's ID. */
@@ -206,7 +242,10 @@ export class SocketTransport implements ChannelTransport {
     this.#handlers.push(handler);
   }
 
-  /** A handler that failed gets its message again. A message that has no shape for the core is left out. The error of both is told here. */
+  /**
+   * A handler that failed gets its message again. A message that has no shape for the core is left out, and so is one whose sender nobody
+   * can name. The error of each is told here. Strangers decide how often, so whoever writes it down has to count (`seldomNoted`).
+   */
   onFailure(handler: (error: unknown) => void): void {
     this.#failed.push(handler);
   }
@@ -264,6 +303,8 @@ export class SocketTransport implements ChannelTransport {
       if (this.#echoes.size > MOST_ECHOES && oldest !== undefined) this.#echoes.delete(oldest);
       return;
     }
+    const trouble = troubleOf(mapped);
+    if (trouble !== undefined) for (const handler of this.#failed) handler(trouble);
     if (mapped.kind === "ignored") return;
     this.#queue.push(mapped.message);
     void this.#drain();

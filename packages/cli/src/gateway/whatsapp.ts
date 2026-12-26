@@ -6,6 +6,8 @@ import { basename, join } from "node:path";
 import type { SystemClock } from "@harness/cron";
 import {
   type ChannelTransport,
+  GatewayError,
+  type GatewayEvent,
   type GatewayMode,
   MOST_VOICE_BYTES,
   MockTransport,
@@ -28,6 +30,7 @@ import {
   pairedSessionAt,
   pluginFolder,
   SocketTransport,
+  seldomNoted,
   startWhatsapp,
   TRAITS,
   type WhatsAppChannel,
@@ -58,6 +61,7 @@ async function libraryTransport(
   account: string,
   aliases: ReadonlyMap<string, string>,
   note: (line: string) => void,
+  tell: (event: GatewayEvent) => void,
 ): Promise<SocketTransport> {
   let library: unknown;
   try {
@@ -70,7 +74,14 @@ async function libraryTransport(
     note,
   });
   const transport = new SocketTransport({ socket, account, traits: TRAITS, aliases });
-  transport.onFailure((error) => note(`! ${oneLine(messageOf(error), 400)}`));
+  transport.onFailure((error) =>
+    tell({
+      // A message that nobody can read or name, or the step after it, which the transport tries again.
+      what: error instanceof GatewayError ? "message_unreadable" : "loop_failed",
+      code: error instanceof Error && "code" in error ? String(error.code) : "ERR_INTERNAL",
+      detail: messageOf(error),
+    }),
+  );
   return transport;
 }
 
@@ -126,9 +137,15 @@ export async function connectWhatsapp(
     throw new NotAvailable(
       `the WhatsApp channel is on but has no numbers: write them in the owner's file, or set APP_WHATSAPP_OWNER and APP_WHATSAPP_ACCOUNT. Next: ${BRAND.command} gateway whatsapp status`,
     );
+  // The terminal has each event with its detail; the file that stays has no word and no number of a person.
+  const logged = loggedNote(new PluginLog(appHome), clock);
+  const tell = seldomNoted(clock, (event) => {
+    logged(event);
+    note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`);
+  });
   const transport: ChannelTransport =
     task.mode === "library"
-      ? await libraryTransport(system, appHome, account, rules.aliases, note)
+      ? await libraryTransport(system, appHome, account, rules.aliases, note, tell)
       : new MockTransport({ url, timeoutMs: 5_000, pollMs: 200, traits: TRAITS });
   // The speech program hears the notes; its switches and the sound of a note come from the owner and from the transport.
   const speech = speechSettingOf(io.env, appHome);
@@ -155,8 +172,6 @@ export async function connectWhatsapp(
     voice,
   };
   if (task.memory !== null) ports.memory = memoryPortOf(task.memory);
-  // The terminal has each event with its detail; the file that stays has no word and no number of a person.
-  const logged = loggedNote(new PluginLog(appHome), clock);
   const channel = await startWhatsapp({
     kernel: system,
     appHome,
@@ -183,10 +198,7 @@ export async function connectWhatsapp(
         closing: io.interrupted,
       }),
     ),
-    note: (event) => {
-      logged(event);
-      note(`! ${oneLine(`${event.code}: ${event.detail}`, 400)}`);
-    },
+    note: tell,
     ...ports,
   });
   return { channel, ports: Object.keys(ports) };

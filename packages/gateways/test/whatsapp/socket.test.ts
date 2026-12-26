@@ -180,7 +180,7 @@ describe("socket", () => {
     });
     // The words of the owner in the chat of a stranger, and the words of a stranger in the chat of the owner.
     for (const raw of [inChatOf(OTHER_JID, OWNER_JID), inChatOf(OWNER_JID, OTHER_JID)])
-      expect(mapRaw(raw, "15555550199")).toEqual({ kind: "ignored", reason: "unreadable" });
+      expect(mapRaw(raw, "15555550199")).toEqual({ kind: "ignored", reason: "two_senders" });
     // The same person, named twice and in two spellings, is that person.
     expect(
       mapRaw(inChatOf(OWNER_JID, "15555550100:7@s.whatsapp.net"), "15555550199"),

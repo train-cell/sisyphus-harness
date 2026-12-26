@@ -16,8 +16,9 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayError } from "../../src/core/errors.ts";
+import type { InboundMessage } from "../../src/core/types.ts";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
-import type { RawMessage } from "../../src/whatsapp/socket.ts";
+import { type RawMessage, SocketTransport } from "../../src/whatsapp/socket.ts";
 import { pairedCredentials } from "../support/standin-library.ts";
 
 type Handler = (value: unknown) => void;
@@ -421,6 +422,93 @@ describe("the socket over the library, with a stand-in that has the library's na
     });
     expect(got.at(-1)?.message).toEqual(words);
     await socket.close();
+  });
+
+  describe("the owner's chat under a `@lid` address, with the phone number beside it", () => {
+    const LID = "200000000000001@lid";
+    const PHONE = "15555550100@s.whatsapp.net";
+    /** One message of the owner in each form that names both addresses, by every name that the library has had for the second one. */
+    const both = [
+      { remoteJid: LID, participant: PHONE },
+      { remoteJid: PHONE, participant: LID },
+      ...["remoteJidAlt", "participantAlt", "senderPn", "participantPn"].map((name) => ({
+        remoteJid: LID,
+        [name]: PHONE,
+      })),
+      ...["remoteJidAlt", "participantAlt", "senderLid", "participantLid"].map((name) => ({
+        remoteJid: PHONE,
+        [name]: LID,
+      })),
+    ];
+
+    /** Gives the messages to the socket of the plugin, and what the transport of the channel makes of them. */
+    async function taken(aliases: ReadonlyMap<string, string>) {
+      session(true);
+      const { library, made } = standIn();
+      const socket = librarySocket(library, { folder, note: () => undefined });
+      const transport = new SocketTransport({
+        socket,
+        account: "15555550199",
+        traits: { counts: "characters", most: 4000, settle_ms: 60_000 },
+        aliases,
+      });
+      const handed: InboundMessage[] = [];
+      const told: unknown[] = [];
+      transport.onMessage((message) => {
+        handed.push(message);
+      });
+      transport.onFailure((error) => told.push(error));
+      const opening = transport.connect();
+      await new Promise((resolve) => setTimeout(resolve, 10));
+      made[0]?.emit("connection.update", { connection: "open" });
+      await opening;
+      const told_after: number[] = [];
+      for (const [index, addresses] of both.entries()) {
+        made[0]?.emit("messages.upsert", {
+          type: "notify",
+          messages: [
+            {
+              key: { id: `WA-B${index}`, fromMe: false, ...addresses },
+              messageTimestamp: 1_800_000_000,
+              message: { conversation: "/status" },
+            },
+          ],
+        });
+        told_after.push(told.length);
+      }
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      await transport.close();
+      return { handed, told, told_after };
+    }
+
+    it("with the owner's alias the two are one person, in every form, and nothing is told", async () => {
+      const { handed, told } = await taken(new Map([["lid:200000000000001", "15555550100"]]));
+      expect(handed.map(({ sender_id, chat_id }) => [sender_id, chat_id])).toEqual(
+        both.map(() => ["15555550100", "15555550100"]),
+      );
+      expect(told).toEqual([]);
+    });
+
+    it("without an alias nobody has said that they are one person: a `@lid` chat gets no rights of the number beside it, and each one is told without a number", async () => {
+      const { handed, told, told_after } = await taken(new Map());
+      // Who wrote is the address of the chat. The number beside it gives a `@lid` no rights, and an address that the owner knows loses none.
+      expect(handed.map(({ sender_id, chat_id }) => [sender_id, chat_id])).toEqual([
+        ...["remoteJidAlt", "participantAlt", "senderPn", "participantPn"].map(() => [
+          "lid:200000000000001",
+          "lid:200000000000001",
+        ]),
+        ...["remoteJidAlt", "participantAlt", "senderLid", "participantLid"].map(() => [
+          "15555550100",
+          "15555550100",
+        ]),
+      ]);
+      expect(told_after).toEqual([1, 2, 3, 4, 5, 6, 6, 6, 6, 6]);
+      for (const error of told) {
+        expect(error).toMatchObject({ code: "ERR_LID_WITHOUT_ALIAS" });
+        expect(String(error)).toContain("aliases");
+        expect(String(error)).not.toMatch(/\d/u);
+      }
+    });
   });
 
   it("our message is confirmed when the account has it, and the confirmation is kept over a restart; an unknown one is unknown", async () => {

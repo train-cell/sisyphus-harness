@@ -2,7 +2,15 @@
  * The library mode of the gateway, as a process (plan §13, H14 P4). The library is the stand-in module of the tests, which speaks with a
  * server on this computer: nothing reaches WhatsApp, and no phone is paired. The session is written here as a paired one.
  */
-import { chmodSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import {
+  chmodSync,
+  existsSync,
+  mkdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
@@ -94,6 +102,47 @@ describe("the library mode of the gateway, through the stand-in and the server",
     await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(answerOf(server, 0).startsWith(REPLY_PREFIX)).toBe(true);
     expect(await gateway.stop()).toBe(0);
+  });
+
+  it("an owner whose phone writes under a `@lid` address learns from the log why no answer comes, and gets answers with the alias", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    await setWhatsApp(shop.at.owner, true);
+    pairedSession();
+    server.goOnline();
+    const plugin = join(shop.at.home, "gateways", "whatsapp");
+    const log = join(plugin, "whatsapp.log");
+    rmSync(log, { force: true });
+    const key = { remoteJid: "200000000000001@lid", remoteJidAlt: `${OWNER}@s.whatsapp.net` };
+    const before = await libraryGateway(server);
+    expect(await before.first).toMatchObject({ channels: ["whatsapp"] });
+    server.receive("/status", { key });
+    server.receive("/status", { key: { ...key, participant: `${OWNER}@s.whatsapp.net` } });
+    await expect
+      .poll(() => (existsSync(log) ? readFileSync(log, "utf8") : ""), { timeout: 30_000 })
+      .toMatch(/ERR_LID_WITHOUT_ALIAS\n[\s\S]*ERR_LID_WITHOUT_ALIAS\n/);
+    expect(server.sent).toHaveLength(0);
+    // The line and the terminal say why, and neither of them names a number.
+    const lines = before
+      .said()
+      .split("\n")
+      .filter((line) => line.includes("ERR_LID_WITHOUT_ALIAS"));
+    expect(lines.length).toBeGreaterThan(0);
+    expect(lines.join("\n")).toContain("aliases in owner.json");
+    expect(`${lines.join("\n")}${readFileSync(log, "utf8")}`).not.toMatch(/\d{7}/u);
+    expect(await before.stop()).toBe(0);
+
+    const file = join(plugin, "owner.json");
+    writeFileSync(file, JSON.stringify({ aliases: { "lid:200000000000001": OWNER } }), {
+      mode: 0o600,
+    });
+    onTestFinished(() => rmSync(file, { force: true }));
+    const after = await libraryGateway(server);
+    expect(await after.first).toMatchObject({ channels: ["whatsapp"] });
+    server.receive("/status", { key });
+    await expect.poll(() => server.sent.length, { timeout: 30_000 }).toBe(1);
+    expect(answerOf(server, 0).startsWith(REPLY_PREFIX)).toBe(true);
+    expect(await after.stop()).toBe(0);
   });
 
   it("the environment names no library: a file named there is not loaded, and the owner is told where the library goes", async () => {
