@@ -67,6 +67,7 @@ export const pages: readonly PageEntry[] = [
     area: "learn",
     title: { en: "Safety and limits", el: "Ασφάλεια και όρια" },
     sign: "stop",
+    commands: ["restore", "evolve on", "evolve off", "evolve auto", "evolve release"],
     load: () => import("./safety.tsx"),
   },
 ];

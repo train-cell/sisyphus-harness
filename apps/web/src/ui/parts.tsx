@@ -224,7 +224,9 @@ export function Box({
 
 export function Facts({ children }: { children: ReactNode }) {
   return (
-    <dl className="grid gap-x-4 gap-y-1.5 sm:grid-cols-[max-content_minmax(0,1fr)]">{children}</dl>
+    <dl className="grid grid-cols-[minmax(0,1fr)] gap-x-4 gap-y-1.5 sm:grid-cols-[max-content_minmax(0,1fr)]">
+      {children}
+    </dl>
   );
 }
 

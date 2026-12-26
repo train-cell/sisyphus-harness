@@ -16,11 +16,11 @@ import { Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Fact, Facts, LinkButton, Notice } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
+import { type AutoPromote, AutoSwitch } from "../learn/auto-switch.tsx";
 import { FindingLine } from "./finding.tsx";
 import { useSettingsWords } from "./words.ts";
 
 type Switches = MethodResults["guards.killswitch_status"];
-type AutoPromote = Switches["autopromote"];
 type Away = MethodResults["kernel.away_mode_status"];
 type NoteWaiting = { readonly note_id: string };
 
@@ -68,9 +68,7 @@ function Switches() {
             facts={words.overview.growth}
             field="growth_enabled"
           />
-          <Loaded found={promote}>
-            {(auto) => <Promote isOn={auto.switched_on} facts={words.overview.promote} />}
-          </Loaded>
+          <Loaded found={promote}>{(auto) => <Promote state={auto} />}</Loaded>
         </div>
       )}
     </Loaded>
@@ -117,34 +115,22 @@ function KillSwitch({
   );
 }
 
-function Promote({
-  isOn,
-  facts,
-}: {
-  isOn: boolean;
-  facts: { label: string; about: string; defaultText: string; cost: string; back: string };
-}) {
+/** The same switch as under "Safety and limits", with the same words to type: there is no short way around them. */
+function Promote({ state }: { state: AutoPromote }) {
   const words = useSettingsWords();
-  const change = useChange<{ enabled: boolean }, AutoPromote>({
-    method: "PUT",
-    path: "/autopromote",
-    touches: ["/autopromote", "/killswitch"],
-  });
+  const facts = words.overview.promote;
   return (
     <div className="space-y-3">
-      <Switch
-        label={facts.label}
-        about={facts.about}
-        isOn={isOn}
-        isBusy={change.state.at === "sending"}
-        onChange={(next) => void change.send({ enabled: next })}
-      />
+      <div>
+        <h3 className="font-medium">{facts.label}</h3>
+        <p className="text-secondary">{facts.about}</p>
+      </div>
+      <AutoSwitch state={state} />
       <Facts>
         <Fact name={words.common.defaultLabel}>{facts.defaultText}</Fact>
         <Fact name={words.common.costLabel}>{facts.cost}</Fact>
         <Fact name={words.common.backLabel}>{facts.back}</Fact>
       </Facts>
-      <Outcome state={change.state} done={words.common.saved} />
     </div>
   );
 }
