@@ -52,6 +52,7 @@ function desk() {
     ({ tool, turn, callId: "c", values: {} }) as unknown as PlannedCall;
   return {
     look,
+    tools,
     asked: () => asked,
     change: (name: string) => writeFileSync(join(root, name), name),
     /** One call from its plan to its end. */
@@ -98,6 +99,25 @@ describe("the look at the repository", () => {
     await makes(WRITE, 2, async () => change("b.md"));
     await makes(READ, 2);
     expect((await look.read())?.changed).toEqual(["a.md", "b.md"]);
+  });
+
+  it("is one for a call that changes something, and that one comes after it", async () => {
+    const { look, asked, makes } = desk();
+    await makes(WRITE, 1, async () => {
+      // Whoever asked at its plan has begun by now, because the count goes up before git starts.
+      expect(asked()).toBe(0);
+    });
+    await look.read();
+    expect(asked()).toBe(1);
+  });
+
+  it("leaves the question what became of a change to the tools, when they can answer it", async () => {
+    const { look, tools } = desk();
+    const effect = { effectId: "e-1" } as unknown as Parameters<NonNullable<ToolHost["probe"]>>[0];
+    const { signal } = new AbortController();
+    const probe: ToolHost["probe"] = async (asked) => (asked === effect ? "applied" : "unknown");
+    expect(await withLook(look, { ...tools, probe }).probe?.(effect, signal)).toBe("applied");
+    expect(withLook(look, tools).probe).toBeUndefined();
   });
 
   it("comes after a call that has changed something and failed", async () => {
