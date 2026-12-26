@@ -75,7 +75,16 @@ function Size({ id }: { id: string }) {
  * One change as an entry of a list. `children` stand below the line, for example the reason or the button of the page.
  * A damaged one has no page of its own content, and says so.
  */
-export function ChangeLine({ one, children }: { one: AnyChange; children?: ReactNode }) {
+export function ChangeLine({
+  one,
+  status = standingOf(one),
+  children,
+}: {
+  one: AnyChange;
+  /** How it stands now, for a page that keeps an entry which has moved on since its list was read. */
+  status?: string | undefined;
+  children?: ReactNode;
+}) {
   const words = useLearnWords();
   const changeWords = useChangeWords();
   const { kinds } = useReviewWords();
@@ -85,7 +94,7 @@ export function ChangeLine({ one, children }: { one: AnyChange; children?: React
   return (
     <li className="space-y-2 border-t border-subtle py-4 first:border-t-0 first:pt-1">
       <div className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
-        <ChangeState status={standingOf(one)} />
+        <ChangeState status={status} />
         <h3 className="min-w-0 basis-60 grow font-semibold">
           <a {...linkTo(changePath(id))} className="underline underline-offset-4">
             {exposed(whatOf(one, changeWords))}
@@ -93,7 +102,9 @@ export function ChangeLine({ one, children }: { one: AnyChange; children?: React
         </h3>
       </div>
       {isDamaged(one) ? (
-        <p className="text-sm text-secondary">{words.list.damaged}</p>
+        <p className="text-sm text-secondary">
+          {words.list.damaged} <code>{shortChange(id)}</code>
+        </p>
       ) : (
         <ul className="flex flex-wrap gap-x-5 gap-y-1 text-sm text-secondary">
           <li>{kinds[one.candidate.trust_ring] ?? one.candidate.trust_ring}</li>

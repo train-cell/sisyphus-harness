@@ -15,6 +15,7 @@ export const pages: readonly PageEntry[] = [
     area: "learn",
     title: { en: "To approve", el: "Για έγκριση" },
     sign: "ask",
+    commands: ["evolve", "evolve approve", "evolve reject"],
     load: () => import("./approve.tsx"),
   },
   {

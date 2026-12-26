@@ -75,6 +75,49 @@ export const useLearnWords = wordsOf(
       movedAbout: "Above stands how it is now. Look at it, and choose again.",
     },
 
+    /** The checks of the gate and the critic (`evidence.tsx`). */
+    checks: {
+      caption: "The checks of the gate",
+      states: { passed: "passed", failed: "failed", open: "not decided", not_needed: "not needed" },
+      notEnough: (there: string, needed: string, unit: string) =>
+        `Not enough evidence yet: ${there} of about ${needed} ${unit}.`,
+      units: {
+        pairs: "pairs (a pair is one task, done with it and without it)",
+        families: "groups of tasks",
+        repetitions: "repetitions of each task",
+        examples: "examples",
+      },
+      tasks: (points: string, side: number) =>
+        side === 0
+          ? "as many tasks are solved as before"
+          : `of 100 tasks ${points} ${side > 0 ? "more" : "fewer"} ${points === "1" ? "is" : "are"} solved`,
+      needs: (share: string, side: number) =>
+        side === 0
+          ? "a solved task needs as many tokens as before"
+          : `a solved task needs ${share} ${side > 0 ? "more" : "fewer"} tokens`,
+      seen: (said: string) => `Seen: ${said}.`,
+      limit: (said: string) => `Still allowed: ${said}.`,
+      works: (count: number) =>
+        count === 0
+          ? "none of its examples works"
+          : count === 1
+            ? "1 of its examples works"
+            : `${count} of its examples work`,
+      luck: (share: string) => `Luck alone gives such a result in ${share} of all cases.`,
+      level: (value: number, needed: number | null) =>
+        needed === null
+          ? `The model has level ${value}.`
+          : `The model has level ${value}, and level ${needed} is needed.`,
+      count: (value: string) => `Counted: ${value}.`,
+      countOf: (value: string, needed: string) => `Counted: ${value}. The limit is ${needed}.`,
+      noCritic: "No critic was asked about this change.",
+      critic: {
+        passed: "The critic has found nothing against it. It wrote:",
+        failed: "The critic is against it. It wrote:",
+        open: "The critic has given no answer that counts. The gate says:",
+      },
+    },
+
     /** /learn */
     changes: {
       about: "What the harness changed in itself, the newest first. Each change can be taken back.",
@@ -111,7 +154,52 @@ export const useLearnWords = wordsOf(
     },
 
     /** /learn/approve */
-    approve: {},
+    approve: {
+      about:
+        "Changes of the harness in itself that need your yes. What your yes means stands before the button. Nothing here is in use yet.",
+      none: "Nothing waits for you",
+      noneAbout: "A change that needs your yes stands here with all that you need to decide.",
+      list: "These wait for you",
+      more: (count: number) => `Only the newest ${count} stand here.`,
+      rights: "What it may touch",
+      rings: {
+        ring_2a: "Words and settings that the harness reads.",
+        ring_2b: "A part that runs as a program, for example a plugin.",
+        ring_1: "The code of the harness itself.",
+      } as Readonly<Record<string, string>>,
+      noNewRights: "It asks for no new right.",
+      rightsOpen: "Nobody has checked yet whether it asks for new rights.",
+      cost: "Trying it has cost",
+      three: (tokens: string, money: string, minutes: string) =>
+        `Tokens: ${tokens}. Money: ${money}. Minutes: ${minutes}.`,
+      ends: "Runs out",
+      endsNever:
+        "It has no end date. It ends by itself when another version of the same part comes into use first.",
+      folder: "Folder",
+      nothingMerged:
+        "Your yes merges nothing. You put the change into the program yourself, from this folder of the harness:",
+      tests: "The tests",
+      critic: "The critic",
+      lines: "What it changes, line by line",
+      lessonLines: "This counts with your yes, letter by letter",
+      yesVersion: "Yes to this version",
+      askVersion: "Say yes to this version of the program?",
+      yesLesson: "Yes, use it",
+      yesTry: "Yes, try it",
+      askTry: "Try this from now on?",
+      thisVersion: "Your yes counts for exactly these lines. Another version needs another yes.",
+      no: "No, refuse it",
+      noAbout: "It ends here, and nothing of it comes into use.",
+      whyNo: "Why (you may leave this empty)",
+      onlyNo: "Its record is damaged, so it takes no yes. You can refuse it.",
+      noLines: "Its lines cannot be read now, so nobody can say yes to them.",
+      notAllLines:
+        "Not all of its lines can be shown, so it takes no yes. Refuse it, and teach it in fewer words.",
+      accepted: "The kernel has written down your yes.",
+      refused: "Refused. Nothing of it is in use.",
+      notCounted: "Your answer did not count",
+      standsNow: (state: string) => `The change stands now: ${state}.`,
+    },
 
     /** /learn/change */
     change: {
@@ -206,6 +294,55 @@ export const useLearnWords = wordsOf(
       movedAbout: "Πιο πάνω φαίνεται πώς είναι τώρα. Δες το, και διάλεξε ξανά.",
     },
 
+    checks: {
+      caption: "Οι έλεγχοι της πύλης",
+      states: {
+        passed: "πέρασε",
+        failed: "δεν πέρασε",
+        open: "χωρίς απόφαση",
+        not_needed: "δεν χρειάζεται",
+      },
+      notEnough: (there, needed, unit) =>
+        `Τα στοιχεία δεν φτάνουν ακόμη: ${there} από περίπου ${needed} ${unit}.`,
+      units: {
+        pairs: "ζευγάρια (ζευγάρι είναι μία εργασία που έγινε με αυτήν και χωρίς αυτήν)",
+        families: "ομάδες εργασιών",
+        repetitions: "επαναλήψεις κάθε εργασίας",
+        examples: "παραδείγματα",
+      },
+      tasks: (points, side) =>
+        side === 0
+          ? "λύνονται όσες εργασίες λύνονταν και πριν"
+          : points === "1"
+            ? `στις 100 εργασίες λύνεται 1 ${side > 0 ? "περισσότερη" : "λιγότερη"}`
+            : `στις 100 εργασίες λύνονται ${points} ${side > 0 ? "περισσότερες" : "λιγότερες"}`,
+      needs: (share, side) =>
+        side === 0
+          ? "μια λυμένη εργασία θέλει όσα tokens και πριν"
+          : `μια λυμένη εργασία θέλει ${share} ${side > 0 ? "περισσότερα" : "λιγότερα"} tokens`,
+      seen: (said) => `Μετρήθηκε: ${said}.`,
+      limit: (said) => `Επιτρέπεται ακόμη: ${said}.`,
+      works: (count) =>
+        count === 0
+          ? "δεν δουλεύει κανένα από τα παραδείγματά της"
+          : count === 1
+            ? "δουλεύει 1 από τα παραδείγματά της"
+            : `δουλεύουν ${count} από τα παραδείγματά της`,
+      luck: (share) => `Τέτοιο αποτέλεσμα βγαίνει και από τύχη, στο ${share} των περιπτώσεων.`,
+      level: (value, needed) =>
+        needed === null
+          ? `Το μοντέλο έχει επίπεδο ${value}.`
+          : `Το μοντέλο έχει επίπεδο ${value} και χρειάζεται επίπεδο ${needed}.`,
+      count: (value) => `Μετρήθηκαν: ${value}.`,
+      countOf: (value, needed) => `Μετρήθηκαν: ${value}. Το όριο είναι ${needed}.`,
+      noCritic: "Δεν ρωτήθηκε κριτής για αυτή την αλλαγή.",
+      critic: {
+        passed: "Ο κριτής δεν βρήκε κάτι εναντίον της. Έγραψε:",
+        failed: "Ο κριτής είναι εναντίον της. Έγραψε:",
+        open: "Ο κριτής δεν έδωσε απάντηση που να μετρά. Η πύλη λέει:",
+      },
+    },
+
     changes: {
       about: "Τι άλλαξε το harness στον εαυτό του, με πρώτο το πιο νέο. Κάθε αλλαγή αναιρείται.",
       measures: "Tokens, χρήματα και λεπτά στέκουν δίπλα δίπλα. Δεν προστίθενται ποτέ.",
@@ -240,7 +377,53 @@ export const useLearnWords = wordsOf(
       fromTalks: (count) => `Μετρήθηκε σε ${count} δικές σου συνομιλίες.`,
     },
 
-    approve: {},
+    approve: {
+      about:
+        "Αλλαγές του harness στον εαυτό του που χρειάζονται το ναι σου. Τι σημαίνει το ναι σου το λέει η σελίδα πριν από το κουμπί. Τίποτα εδώ δεν ισχύει ακόμη.",
+      none: "Τίποτα δεν περιμένει εσένα",
+      noneAbout:
+        "Μια αλλαγή που χρειάζεται το ναι σου στέκει εδώ, με όλα όσα χρειάζεσαι για να αποφασίσεις.",
+      list: "Αυτές περιμένουν εσένα",
+      more: (count) => `Εδώ στέκουν μόνο οι ${count} πιο νέες.`,
+      rights: "Τι μπορεί να αγγίξει",
+      rings: {
+        ring_2a: "Λόγια και ρυθμίσεις που διαβάζει το harness.",
+        ring_2b: "Ένα κομμάτι που τρέχει ως πρόγραμμα, για παράδειγμα ένα πρόσθετο.",
+        ring_1: "Τον κώδικα του ίδιου του harness.",
+      },
+      noNewRights: "Δεν ζητά κανένα νέο δικαίωμα.",
+      rightsOpen: "Δεν έχει ελέγξει κανείς ακόμη αν ζητά νέα δικαιώματα.",
+      cost: "Η δοκιμή της κόστισε",
+      three: (tokens, money, minutes) => `Tokens: ${tokens}. Χρήματα: ${money}. Λεπτά: ${minutes}.`,
+      ends: "Λήγει",
+      endsNever:
+        "Δεν έχει ημερομηνία λήξης. Τελειώνει μόνη της, αν μπει πρώτα σε χρήση άλλη έκδοση του ίδιου κομματιού.",
+      folder: "Φάκελος",
+      nothingMerged:
+        "Το ναι σου δεν ενώνει τίποτα. Την αλλαγή τη βάζεις εσύ στο πρόγραμμα, από αυτόν τον φάκελο του harness:",
+      tests: "Οι δοκιμές",
+      critic: "Ο κριτής",
+      lines: "Τι αλλάζει, γραμμή γραμμή",
+      lessonLines: "Αυτό ισχύει με το ναι σου, γράμμα προς γράμμα",
+      yesVersion: "Ναι σε αυτή την έκδοση",
+      askVersion: "Ναι σε αυτή την έκδοση του προγράμματος;",
+      yesLesson: "Ναι, να ισχύει",
+      yesTry: "Ναι, δοκίμασέ την",
+      askTry: "Να δοκιμαστεί από εδώ και πέρα;",
+      thisVersion:
+        "Το ναι σου μετρά για αυτές ακριβώς τις γραμμές. Μια άλλη έκδοση χρειάζεται άλλο ναι.",
+      no: "Όχι, απόρριψέ την",
+      noAbout: "Σταματά εδώ, και τίποτα από αυτήν δεν μπαίνει σε χρήση.",
+      whyNo: "Γιατί (μπορείς να το αφήσεις κενό)",
+      onlyNo: "Η καταγραφή της είναι χαλασμένη, οπότε δεν παίρνει ναι. Μπορείς να την απορρίψεις.",
+      noLines: "Οι γραμμές της δεν διαβάζονται τώρα, οπότε κανείς δεν μπορεί να πει ναι σε αυτές.",
+      notAllLines:
+        "Δεν χωρούν να φανούν όλες οι γραμμές της, οπότε δεν παίρνει ναι. Απόρριψέ την και δίδαξέ το με λιγότερα λόγια.",
+      accepted: "Ο πυρήνας έγραψε το ναι σου.",
+      refused: "Απορρίφθηκε. Τίποτα από αυτήν δεν είναι σε χρήση.",
+      notCounted: "Η απάντησή σου δεν μέτρησε",
+      standsNow: (state) => `Η αλλαγή τώρα: ${state}.`,
+    },
 
     change: {
       about: "Τι κάνει μια αλλαγή, και τι λένε οι δοκιμές με αυτήν και χωρίς αυτήν.",
