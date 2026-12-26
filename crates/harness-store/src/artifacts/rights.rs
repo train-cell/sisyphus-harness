@@ -13,6 +13,9 @@ use std::collections::{BTreeMap, BTreeSet};
 
 /// What a person taught, with the place in our own record where they said it. No program reads a right out of it.
 const LESSONS: &str = "lessons.json";
+/// The examples of a plugin, which only its own tests read. What the plugin may do stands in the file that makes the folder one.
+const EXAMPLES: &str = "cases.json";
+const PLUGIN: &str = "organ.json";
 /// Members of our own files that give nobody a right, and texts that say what something is. Only when a plain value stands there.
 const HARMLESS: &[(&str, &str)] = &[
     ("compaction.json", "/procedural_allowance_tokens"),
@@ -62,7 +65,12 @@ pub(super) fn more(old: &Parts, new: &Parts) -> Vec<String> {
         if before.map(|part| &part.bytes) == after.map(|part| &part.bytes) {
             continue;
         }
-        in_file(path, before, after, &mut found);
+        // A person who is asked about a hundred examples reads none of the rights.
+        if path == EXAMPLES && new.contains_key(PLUGIN) {
+            found.insert(format!("{path}: other examples for its tests"));
+        } else {
+            in_file(path, before, after, &mut found);
+        }
         let there = after.into_iter().flat_map(addresses);
         found.extend(
             there

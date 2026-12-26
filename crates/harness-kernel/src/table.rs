@@ -297,6 +297,10 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("SandboxRun"))
         .answers(Answer::Shape("SandboxEnd"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by M5.1: a tool that the harness has grown answers in a run (plan §12).
+    row("trust.run_part", SYSTEM, Run, false, Registered)
+        .takes(Params::Shape("PartQuestion"))
+        .answers(Answer::Shape("PartAnswer")),
     row("trust.kill_sandbox", OWNER_SYSTEM, Run, true, Registered)
         .takes(Params::Shape("SandboxStop"))
         .answers(Answer::Shape("SandboxStopped"))
@@ -3049,6 +3053,30 @@ pub const SHAPES: &[Shape] = &[
             ("input", "string"),
             ("tokens", "integer"),
         ],
+    },
+    Shape {
+        name: "PartAnswer",
+        fields: &[
+            ("end", "string"),
+            ("answer", "any"),
+            ("refusal", "PartRefusal|null"),
+            ("duration_ms", "integer"),
+        ],
+    },
+    Shape {
+        name: "PartQuestion",
+        fields: &[
+            ("run_id", "string"),
+            ("lease_epoch", "integer"),
+            ("artifact_id", "string"),
+            ("sha256", "string"),
+            ("input", "any"),
+            ("wall_ms", "?integer"),
+        ],
+    },
+    Shape {
+        name: "PartRefusal",
+        fields: &[("code", "string"), ("message", "string")],
     },
     Shape {
         name: "PatchProposal",

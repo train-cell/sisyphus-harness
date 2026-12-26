@@ -10,14 +10,14 @@ import { OrganError } from "./errors.ts";
 import { type ArtifactKind, KERNEL_KIND, type OrganRing } from "./kinds.ts";
 import type { Plugin } from "./plugin.ts";
 import { toArtifactFile } from "./plugin.ts";
-import { HOOK_FILE } from "./ring.ts";
+import { isHookFile } from "./ring.ts";
 
 /** Rings from the least strict to the most strict that a manifest may declare. */
 const DECLARABLE: readonly OrganRing[] = ["ring_2a", "ring_2b", "ring_1"];
 
 /** The kind under which the kernel stores a plugin. One that brings a hook is a hook, so that its command counts. */
 export function kernelKindOf(plugin: Plugin): ArtifactKind {
-  const bringsHook = plugin.files.some((file) => file.path.split("/").at(-1) === HOOK_FILE);
+  const bringsHook = plugin.files.some((file) => isHookFile(file.path));
   return bringsHook && plugin.manifest.kind === "skill_hook"
     ? "hook"
     : KERNEL_KIND[plugin.manifest.kind];

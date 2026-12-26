@@ -5,6 +5,8 @@
 import {
   BackgroundCompaction,
   type CompactionPolicy,
+  type CompactionResult,
+  type CompactionStep,
   type ContextFlags,
   type ContextMessage,
   Conversation,
@@ -23,6 +25,7 @@ import {
   type StablePrefix,
   type SummaryWriter,
 } from "@harness/context";
+import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
 import type { ContextDoor, ModelInfo, TaskContract } from "@harness/runtime";
 
@@ -44,8 +47,14 @@ export interface RunContextOptions {
   readonly hooksIn: (turn: number) => readonly ContractTypes["HookExecution"][];
   /** Before each request: how full the window is, and the policy that decides about it. */
   readonly onRoom?: (room: Room, policy: CompactionPolicy) => void;
+  /** The oldest messages are gone, and a summary stands in their place. */
+  readonly onShortened?: () => void;
+  /** What the model has before it in the next request, without the prompt. */
+  readonly onMessages?: (messages: readonly ContextMessage[]) => void;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
+  /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
+  readonly stepsOf?: (turn: number, signal: AbortSignal) => (step: CompactionStep) => Promise<void>;
 }
 
 export interface RunContext {
@@ -105,6 +114,7 @@ export function runContext(options: RunContextOptions): RunContext {
     // The prompt stands in front of the conversation and is no part of it: nothing shortens or changes it.
     const prompt = given.filter(({ role }) => role === "system");
     const messages = given.filter(({ role }) => role !== "system") as readonly ContextMessage[];
+    options.onMessages?.(messages);
     // A rule that woke up holds for the whole session, so it goes on in the pinned state when its message is summarized.
     const constraints = rulesIn(messages).map(({ line }) => line);
     const readState = async () => {
@@ -150,18 +160,34 @@ export function runContext(options: RunContextOptions): RunContext {
       tokenizerProfileId: profile,
       usage,
     };
-    const ports = { readState, handoffs, snapshots, counter, signal };
-    const compacted =
+    const onStep = options.stepsOf?.(turn, signal);
+    const ports = {
+      ...{ readState, handoffs, snapshots, counter, signal },
+      ...(onStep === undefined ? {} : { onStep }),
+    };
+    const compacting =
       beside === null
-        ? await compactWhenFull({ flags, room, policy }, input, ports)
-        : await beside.atBorder({ room, policy, input, ports });
+        ? compactWhenFull({ flags, room, policy }, input, ports)
+        : beside.atBorder({ room, policy, input, ports });
+    const compacted = await compacting.catch((error): CompactionResult => {
+      // Nothing is stored yet when a hook refuses, so the run goes on with the conversation as it is.
+      if (signal.aborted || !(error instanceof HookError)) throw error;
+      return { outcome: "rejected", conversation, code: error.code, lost: [], diff: null };
+    });
     if (compacted?.outcome === "compacted") {
+      options.onShortened?.();
+      options.onMessages?.(compacted.conversation.messages);
       note(
         `the conversation was shortened: ${compacted.beforeTokens} → ${compacted.afterTokens} tokens`,
       );
       return [...prompt, ...(compacted.conversation.messages as unknown as typeof given)];
     }
-    if (compacted !== null) note(`the conversation could not be shortened (${compacted.code})`);
+    if (compacted !== null) {
+      // The request goes out all the same: the sizes are counted, and only the model knows its own limit.
+      const isFull = room.left < 0;
+      const full = `. With room for an answer it is larger than the window of the model (${window} tokens), so the model may refuse it`;
+      note(`the conversation could not be shortened (${compacted.code})${isFull ? full : ""}`);
+    }
     try {
       const pinned = await readState();
       await snapshots.save({

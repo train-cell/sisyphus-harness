@@ -78,12 +78,20 @@
       "case_id": "p-1",
       "input": {
         "text": "Γεια σου κόσμε"
+      },
+      "answer": {
+        "words": 3,
+        "tokens": 6
       }
     },
     {
       "case_id": "p-2",
       "input": {
         "text": "Hello there, friend."
+      },
+      "answer": {
+        "words": 3,
+        "tokens": 8
       }
     }
   ]

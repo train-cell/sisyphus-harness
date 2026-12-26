@@ -95,6 +95,9 @@
       "input": {
         "tool": "sum",
         "args": [1, 2, 3]
+      },
+      "answer": {
+        "result": 6
       }
     },
     {
@@ -102,6 +105,9 @@
       "input": {
         "tool": "count_words",
         "args": ["Γεια σου κόσμε"]
+      },
+      "answer": {
+        "result": 3
       }
     }
   ]

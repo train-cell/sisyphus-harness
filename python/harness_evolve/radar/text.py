@@ -12,6 +12,7 @@ import unicodedata
 from collections.abc import Mapping, Sequence
 from typing import Final
 
+from harness_evolve.radar.license import allows_code
 from harness_evolve.radar.rules import fold
 
 LANGUAGES: Final = ("el", "en", "both")
@@ -129,9 +130,7 @@ def _pick(pair: tuple[str, str], lang: str) -> str:
 
 
 def _license_text(value: str, lang: str) -> str:
-    if value == "unknown":
-        return f"unknown ({_label('no_code', lang)})"
-    return value
+    return value if allows_code(value) else f"{value} ({_label('no_code', lang)})"
 
 
 def _state_text(state: str, lang: str) -> str:

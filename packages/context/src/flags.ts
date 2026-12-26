@@ -83,17 +83,3 @@ export class ContextFlags {
     return Object.fromEntries(this.#fired);
   }
 }
-
-/** The flags as rows of the contract, for a surface that lists them and for the first start. */
-export function contextFlagRows(nowUtc: string): FeatureFlag[] {
-  const off = { kind: "switch", value: false } as const;
-  return Object.values(CONTEXT_FLAGS).map(({ flag_id }) => ({
-    flag_id,
-    model_id: "*",
-    value: off,
-    default_value: off,
-    proven_benefit: false,
-    times_fired_30d: 0,
-    updated_at: nowUtc,
-  }));
-}

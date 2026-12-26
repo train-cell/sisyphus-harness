@@ -196,7 +196,7 @@ changed until a real project is chosen. (`compaction_handoffs.project_id` cannot
 ## Repeats
 
 A client may send a write again, for example after a lost connection. The method table gives each method one repeat rule, shown as
-`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 82 reads, 84 writes with a
+`repeat` by `harness-kernel --methods`. A read has no rule. `harness-kernel --methods` at this build: 83 reads, 84 writes with a
 `command_id`, one same-key write and ten `not_safe` methods.
 
 - `command_id` (84 writes, every write except the eleven below): the call takes an optional `command_id`, an ID. With it, the write
@@ -302,6 +302,9 @@ sandbox. So the kernel decides about the folder itself, and not about its name (
   one that is not there yet, and every call that judges an action of a run looks again. The home of the user is such a folder when the app
   home lies in it. Real paths are compared, and the device and inode of each folder above: a link, capitals, another way to write an accent
   and `/System/Volumes/Data` are the same place.
+- **Nor in the folder for the temporary files of the kernel**, or around it (`$TMPDIR` of the kernel). There lie the files of a plugin while
+  the kit judges it, with a home and tokens for the kernel of the kit, and a run in the whole folder could change them meanwhile. A folder in
+  it is a project like any other. Whoever has set `TMPDIR` to a folder of the project starts the kernel with another one.
 - **A run stays in the folder that it was made for.** `run.submit` keeps its real path, device and inode with the run (`runs.folder_json`,
   migration 7). Each call compares them, and another folder is `ERR_PATH_CHANGED`. When no folder was there, no tool works for the run: whoever
   made the folder later could have made a link. A run from before migration 7 has no such note and is refused in the same way. A new run is
@@ -1080,6 +1083,21 @@ when both digests are those of now. One check runs at a time (`ERR_KIT_BUSY`). A
 minutes, or that was changed while it worked is `ERR_KIT_SILENT`, and nothing is written. The kit ends with whoever has asked: when the caller is gone it is
 told to end, and when the kernel dies it ends by itself, each time after its own kernel. A folder goes only when no kernel works in it any more. What a killed
 kernel leaves is taken away at the next start of the same home. After the gate has accepted a version, no check changes that (`ERR_GATE_HAS_ACCEPTED`).
+The kit runs with all rights of the person, so it is Ring 0, and so is each file that it loads (D55): its own, the ones of `packages/protocol`, and zod. The
+links in `packages/*/node_modules/`, which say which real file a package is, are on the list for every package. `scripts/tests/test_kit_imports.py` follows the
+imports of the kit, and goes red for a way to load a file that it cannot follow. Beside these files a run works as in any project: a folder that only a `*` of the
+list fits, such as `packages/hooks`, can be the one place of a run, and what the list names below it stays closed there.
+
+**A tool that the harness has grown answers in a run (M5.1, D51).** `trust.run_part` adds one method for the system. It names the run with its lease, the part, the
+version and the input. Nobody is asked: the yes to the change was the yes to exactly these files. So the kernel looks that the run works with this very version
+(`ERR_STALE_BASE`), that the part is not put away, and that the contract of the run lets it start programs. Work that tries something (`test`, `evolve_trial`,
+`growth_trial`, `eval_run`) may ask every stored version, because nobody has accepted it yet. The files come from the kernel's own store into a new folder among the
+temporary files, and the kernel builds every word of the command: the Node of its installation, the host of the SDK (`packages/organ-sdk/src/host.mjs`) and the rights of
+`organ.json`. The program has no network, no home, no key and no other program. With `fs_read` for `.` it reads the project, without what the rules of the owner
+close or want a person to be asked about (nobody is asked here). A right to one folder of it is refused (`ERR_DENIED`), as the kit does. It never writes there: `fs_write` is its own copy, which goes with the answer. So the call changes nothing, is a read, and can be made again.
+Every 200 ms the kernel looks whether the version still counts. A version that was taken back, a part that was put away, other rules of the owner for a part
+that reads the project (each `ERR_PART_WITHDRAWN`) and a caller who is gone end the program at once. The answer is one JSON value, without the stored secrets of the owner, or the refusal of the program with its code. A program that
+crashed, or whose answer no client would read, because it is too deep for example (`ERR_NO_ANSWER`), or did not end in time (`ERR_NO_END`) has refused too.
 
 **The rules are part of the build.** `policy/promotion.json` is compiled into the kernel, and the gate says with which rules it has decided. Other
 rules, damaged ones, no answer, too much of it or none within ten minutes are `ERR_GATE_CLOSED`: nothing passes then.

@@ -1,0 +1,8 @@
+{
+  "hook_id": "skill_hook_template",
+  "event": "UserPromptSubmit",
+  "priority": 500,
+  "security": true,
+  "timeout_ms": 5000,
+  "command": ["node", "entry.mjs", "hook"]
+}

@@ -77,16 +77,3 @@ export function toolSettings(
     outputBytes: profile?.output_limits.max_tool_output_bytes ?? ALL_OFF.outputBytes,
   };
 }
-
-/** The flags as rows of the contract type, for a surface that lists them and for the first start. */
-export function defaultToolFlags(nowUtc: string): FeatureFlag[] {
-  return Object.values(TOOL_FLAGS).map(({ flag_id }) => ({
-    flag_id,
-    model_id: "*",
-    value: { kind: "switch", value: false },
-    default_value: { kind: "switch", value: false },
-    proven_benefit: false,
-    times_fired_30d: 0,
-    updated_at: nowUtc,
-  }));
-}

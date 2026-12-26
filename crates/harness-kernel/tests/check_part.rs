@@ -6,12 +6,12 @@ mod common;
 
 use common::candidates::{wish, written};
 use common::evolving::{DAY_MS, Lab, code_of, sha256};
+use common::installed::{installation, lab_with_kit};
 use common::machine::{ok, refused};
 use nix::sys::signal::{Signal, kill};
 use nix::unistd::Pid;
 use serde_json::{Value, json};
 use std::fs;
-use std::os::unix::fs::symlink;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -19,10 +19,14 @@ use std::time::{Duration, Instant};
 const METHOD: &str = "promotion.check_part";
 /// A check starts a kernel and some thirty programs, and other tests run beside it.
 const LONG: Duration = Duration::from_secs(600);
-const TEMPLATE: [(&str, &str); 5] = [
+const TEMPLATE: [(&str, &str); 7] = [
     (
         "README.md",
         include_str!("../../../templates/organs/skill_hook_template/README.md"),
+    ),
+    (
+        "SKILL.md",
+        include_str!("../../../templates/organs/skill_hook_template/SKILL.md"),
     ),
     (
         "cases.json",
@@ -31,6 +35,10 @@ const TEMPLATE: [(&str, &str); 5] = [
     (
         "entry.mjs",
         include_str!("../../../templates/organs/skill_hook_template/entry.mjs"),
+    ),
+    (
+        "hook.json",
+        include_str!("../../../templates/organs/skill_hook_template/hook.json"),
     ),
     (
         "organ.json",
@@ -42,49 +50,10 @@ const TEMPLATE: [(&str, &str); 5] = [
     ),
 ];
 
-fn repository() -> PathBuf {
-    let here = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    here.canonicalize().unwrap()
-}
-
-/// The place where the kernel of the laboratory looks for its own programs.
-fn installation(lab: &Lab) -> PathBuf {
-    lab.checkout.root.join("target")
-}
-
-/// A laboratory whose installation has the kit: a copy of its files, with the packages of this repository.
-fn lab_with_kit() -> Lab {
-    let mut lab = Lab::in_its_first_state();
-    let (own, root) = (repository(), installation(&lab));
-    let kit = root.join("packages/organ-sdk");
-    fs::create_dir_all(&kit).unwrap();
-    copy(&own.join("packages/organ-sdk/src"), &kit.join("src"));
-    for name in ["node_modules", "package.json"] {
-        symlink(own.join("packages/organ-sdk").join(name), kit.join(name)).unwrap();
-    }
-    symlink(own.join(".venv"), root.join(".venv")).unwrap();
-    lab.system.wait_up_to(LONG);
-    lab.owner.wait_up_to(LONG);
-    lab
-}
-
-fn copy(from: &Path, to: &Path) {
-    fs::create_dir_all(to).unwrap();
-    for entry in fs::read_dir(from).unwrap() {
-        let entry = entry.unwrap();
-        let target = to.join(entry.file_name());
-        if entry.file_type().unwrap().is_dir() {
-            copy(&entry.path(), &target);
-        } else {
-            fs::copy(entry.path(), target).unwrap();
-        }
-    }
-}
-
 /// Proposes a new part of these files, and gives the digest of its version.
 fn proposed(lab: &mut Lab, id: &str, ring: &str, files: &[(&str, &str)]) -> String {
     lab.pass(DAY_MS + 1_000);
-    let manifest = written(&lab.home, id, "skill", ring, files);
+    let manifest = written(&lab.home, id, "hook", ring, files);
     let digest = manifest["sha256"].as_str().unwrap().to_owned();
     let staged = json!({"candidate": id, "manifest": manifest});
     ok(&mut lab.system, "store.stage_candidate", staged);
@@ -197,10 +166,12 @@ fn the_kernel_checks_a_part_itself_and_keeps_the_receipt() {
 fn a_part_that_does_not_pass_has_a_receipt_that_says_why() {
     let mut lab = lab_with_kit();
     // It takes a text with hidden letters, which its own cases say that it refuses.
-    let blind = TEMPLATE[2]
-        .1
-        .replace("if (unseen !== null) throw refuse(unseen);", "");
-    assert_ne!(blind, TEMPLATE[2].1);
+    let (_, entry) = TEMPLATE
+        .into_iter()
+        .find(|(path, _)| *path == "entry.mjs")
+        .unwrap();
+    let blind = entry.replace("if (unseen !== null) throw refuse(unseen);", "");
+    assert_ne!(blind, entry);
     proposed(&mut lab, "blind", "ring_2b", &changed("entry.mjs", &blind));
     let receipt = ok(&mut lab.system, METHOD, of("blind"));
     assert_eq!(receipt["passed"], false, "{receipt}");

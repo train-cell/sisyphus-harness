@@ -1,9 +1,7 @@
 /**
  * The SDK's own battery, a test of the SDK and not of any plugin: each case spoils a copy of a plugin and expects the SDK to refuse it
- * with the stated code. It is not part of the receipt of a plugin. Each case: copies a plugin into a scratch folder, makes one bad change
- * in it, and expects the SDK to refuse the copy with a stated code. Each case copies a plugin into a scratch folder, makes one bad change in it, and expects the SDK to refuse
- * the copy with a stated code. The same cases run for every kind, so each organ is tested against the same refusals. Fake secrets,
- * home paths and mail addresses are built at run time, so no fixture holds a value that a scanner would find.
+ * with the stated code. It is not part of the receipt of a plugin. Fake secrets, home paths and mail addresses are built at run time, so
+ * no fixture holds a value that a scanner would find.
  */
 import { cpSync, mkdirSync, readFileSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
@@ -238,6 +236,3 @@ export function runBattery(plugin: Plugin, scratch: string): Battery {
   });
   return { results, total: results.length, refused: results.filter((r) => r.ok).length };
 }
-
-/** The ids of the cases, in order. The guide and the tests name them. */
-export const BATTERY_IDS: readonly string[] = CASES.map((item) => item.id);
