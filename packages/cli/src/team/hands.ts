@@ -17,7 +17,7 @@ import {
 import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
-import { followerOf } from "../runs.ts";
+import { ABOVE_ENDED, followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
@@ -40,7 +40,15 @@ type Receipt = ContractTypes["ResultReceipt"];
 /** What every agent gets as the run that leads the task has it. */
 export type Around = Pick<
   WorkOptions,
-  "appHome" | "own" | "hookFolders" | "asking" | "note" | "preference" | "reviewer" | "parts"
+  | "appHome"
+  | "own"
+  | "hookFolders"
+  | "asking"
+  | "note"
+  | "preference"
+  | "reviewer"
+  | "parts"
+  | "allOff"
 >;
 
 export interface HandsOptions {
@@ -68,7 +76,7 @@ export interface HandsOptions {
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
 export const LEAD_STOPPED = "lead_stopped";
-const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
+const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, ABOVE_ENDED]);
 const SHORTEST_MS = 1_000;
 
 export class KernelHands implements Hands {
@@ -237,7 +245,7 @@ export class KernelHands implements Hands {
       ...{ system, appHome: around.appHome, file: await readModels(around.appHome) },
       ...{ root: folder, goal, changes: false, places: [], caps, named, signal },
       ...{ preference: around.preference ?? "balanced", localOnly: privacy.local_only },
-      ...{ wordBytes: 0, note: () => undefined },
+      ...{ allOff: around.allOff, wordBytes: 0, note: () => undefined },
     });
     mustBeUsable(chosen.model);
     // A plan or a review has no check, so it says nothing about the work of this model.
@@ -292,7 +300,7 @@ export class KernelHands implements Hands {
     signal: AbortSignal,
   ): Promise<WorkResult> {
     const { around, system, rooms, tell } = this.#options;
-    const { appHome, own, hookFolders, preference, note, reviewer, parts } = around;
+    const { appHome, own, hookFolders, preference, note, reviewer, parts, allOff } = around;
     const [model, setup] = [await this.#model(name), await readProject(folder)];
     const history = await historyOf(system, grant.run.session_id, after);
     const stop = new AbortController();
@@ -305,6 +313,7 @@ export class KernelHands implements Hands {
         ...(preference === undefined ? {} : { preference }),
         ...(reviewer === undefined ? {} : { reviewer }),
         ...(parts === undefined ? {} : { parts }),
+        ...(allOff === undefined ? {} : { allOff }),
         line: await rooms.at(model),
         lineOf: (one) => rooms.at(one),
         setup: hasServers ? setup : { ...setup, servers: [] },

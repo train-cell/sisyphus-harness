@@ -35,6 +35,8 @@ export const en = {
     code: "Code from the terminal",
     hint: (name: string) =>
       `It stands below the address that ${name} has shown. Enter in the terminal shows another one.`,
+    windowHint:
+      "In this window no code is needed: choose “Sign In Again” in the View menu, or press ⌘R.",
     enter: "Sign in",
     entering: "Signing in…",
     empty: "Type the code first.",
@@ -60,6 +62,8 @@ export const en = {
     noBranch: "no branch",
     noProject:
       "This page was not started inside of one project, so no run can begin here. Go into the folder of a project in the terminal and start the page there.",
+    noFolder:
+      "No folder is chosen yet, so no run can begin here. Choose “Folder for new work…” in the menu bar, behind the sign of this app.",
     goal: "Task",
     goalHint: "Say what should be different afterwards, and how one sees that it is right.",
     noGoal: "Write the task first.",
@@ -444,6 +448,8 @@ export const en = {
       ERR_PATH_OUTSIDE: "This lies outside of the project, so the page does not show it.",
       ERR_PROJECT_MISSING: "The folder of the project is not there.",
       ERR_FOLDER_GONE: "The folder in which this run has worked is gone.",
+      ERR_IN_USE:
+        "A run of this project is still open and may change its files. Try again when it has ended.",
     } as Readonly<Record<string, string>>,
     page: "The page has made a mistake. Load it again. The run is not touched by this.",
   },

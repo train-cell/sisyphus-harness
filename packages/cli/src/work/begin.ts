@@ -8,6 +8,7 @@ import { UsageError } from "../errors.ts";
 import { isRewind, limitsOf, taskOf } from "../runs.ts";
 import { type ContractParts, contractOf } from "./contract.ts";
 import { maySchedule } from "./flags.ts";
+import { originIn } from "./origin.ts";
 import { type Chosen, type Routed, recordOfChoice } from "./route.ts";
 import { scopeOf } from "./scope.ts";
 
@@ -38,6 +39,8 @@ export interface Job {
   readonly team?: { readonly plan: Plan; readonly choice: WayChoice } | null;
   /** For a trial: the folder with the parts of the harness that count in place of the stored ones. */
   readonly parts?: string;
+  /** Every switch is off in this run, and nothing that was learned counts, whatever is stored. */
+  readonly allOff?: true;
   /** For a try of a plugin: the origin of a test, which counts nothing as use. */
   readonly origin?: TestOrigin;
   /** What the choice of the model was made from, when another model may take the task over. */
@@ -109,8 +112,8 @@ export async function submit(
   command_id: string = contract.run_id,
 ): Promise<RunGrant> {
   const above = parent_run_id === undefined ? {} : { parent_run_id };
-  // An origin that the program gives is spread last, so it wins over one that the environment says (originIn, build/M5.3).
-  const origin = origin_id === undefined ? {} : { origin_id };
+  // Who asks for the run knows it best. Otherwise the one that has started this program has said it.
+  const origin = origin_id === undefined ? originIn(process.env) : { origin_id };
   const grant = await system.call("run.submit", {
     contract,
     command_id,

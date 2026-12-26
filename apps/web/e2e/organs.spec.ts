@@ -49,7 +49,9 @@ test("a page of a plugin stands at the side, in the palette and behind its addre
   page,
 }) => {
   await signsIn(page, "/");
+  // The area opens its first page, which is one of our own. The page of the plugin stands below it, in the same list.
   await page.getByRole("link", { name: "Learn" }).click();
+  await page.getByRole("navigation").getByRole("link", { name: "Weather" }).click();
   await expect(page).toHaveURL(`${server.origin}/organs/weather`);
   await expect(page.getByRole("heading", { level: 1 })).toHaveText("Weather");
   await expect(page.getByText(`Sunny over ${runs} runs`)).toBeVisible();

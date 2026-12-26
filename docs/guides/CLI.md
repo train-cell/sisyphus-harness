@@ -49,7 +49,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
 | `explain RUN` | why a run went as it did: model, context, limits, what it left out, cost |
 | `inspect RUN` | what a run did, turn by turn |
-| `costs` | what the tasks of this month have cost, by kind of task |
+| `costs` | what the tasks of this month have cost, by kind of task. `--run RUN` says of one task what its requests were for |
 | `fork RUN` | another way from an earlier turn: `--turn N` chooses it. It gets no approval of the first way. With `--files` the files of that turn go into a copy of the project, on a branch of its own, and the new conversation works there |
 | `history` | the runs of this computer and what the harness has changed in itself. `--changes` shows only the changes, also the ones that did not come into use |
 | `sessions` | the conversations of this computer |
@@ -397,6 +397,9 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 ## Scripts and CI
 
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
+- `run --json` gives the receipt of the run that ended the task, with `answer`, the last words of the model, and `task`, what everybody
+  has taken who worked for it: `runs`, `turns` (answers of a model), `tool_errors` and `usage`. The receipt alone does not have the run that
+  failed before another model took the task over, nor whoever looked at the change afterwards. What nobody knows is `null`, never zero.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
 - Ctrl-C asks the run to stop, also while a question is open, and the program waits until its commands have ended. In `watch` it only
@@ -506,7 +509,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `dialect` is `openai` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
-  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
@@ -575,6 +578,10 @@ have chosen, so that both can be compared later.
 `sisyphus costs` adds up the tasks of this month for each kind of task: how many were tried and finished, what was read and written, the
 money, and what one finished task has cost with all its failed tries. It also says how much came from the cache of the provider and what
 each server, each skill and the words of the project add to every request. What nobody knows is called unknown and is never zero.
+
+`sisyphus costs --run RUN` looks at one task, with everybody who worked for it: useful work, planning, retries, checks by a model and
+learning, the context that a server read again from its cache, the time to the first word, and which model was chosen and why. The page of
+the run in the History shows the same numbers. `docs/guides/TRACES.md` says what counts where.
 
 `config/limits.json` says what you allow. Without it nothing may cost money, and work on this computer has no limit of its own:
 
@@ -879,6 +886,14 @@ it together gets at most as many tokens as the profile of the model allows (`pro
 room. What was learned in one project never reaches another one. A file of a rule or a skill that you have written over by hand counts as
 it stands. What is damaged is named, and the task goes on without it. A profile that you or the project have written goes before a setting that the harness has found. The flag `skills.fitting` lets it
 also pick a skill by the words of your task and send it along. That flag is off, because no measurement has shown a benefit yet.
+
+`run --all-off` is for comparisons: in this one run every switch is off, whatever you have stored, and nothing counts that the harness has
+learned. It is the baseline against which each function has to show what it brings. Your hooks are behind a switch too, so they do not run,
+and the run says so. A profile that was measured does not count either, and the one that you have written into `profiles/` does. Where several
+models could do the task, neither finished tasks nor what `bench model` has shown have a part in the choice, and this one is counted apart
+from the others. Whoever goes on with it with `resume` has every switch off as well. Only a run that was cut off before it had written down
+how it was begun goes on like any other one, and `resume` says so. `--parts`, `--plan-first`, `--part`, `--split` and `--script` ask for what
+it switches off, so they are refused beside it. What you have asked for is still your work: with `evolve.observe` on, it is counted like it.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.

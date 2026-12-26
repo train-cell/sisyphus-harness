@@ -183,6 +183,15 @@ describe("a correction in a real conversation", () => {
     expect(await triesOf(shop)).toEqual([]);
   });
 
+  it("is not looked at after a task with every switch off, although learning is on", async () => {
+    await wentWrong(shop);
+    const { model, said } = await corrects(shop, IN_GREEK, ["--all-off"]);
+    expect([said.exit, model.player.requests.length], said.err).toEqual([0, 1]);
+    expect(said.err).not.toMatch(/μάθημα|ERR_/);
+    expect(await notesOf(shop)).toEqual([]);
+    expect(await triesOf(shop)).toEqual([]);
+  });
+
   it("says why no lesson is written when the owner has not switched new parts on", async () => {
     expect((await shop.cli(["flags", "set", CORRECTIONS, "on"])).exit).toBe(0);
     await firstTask();

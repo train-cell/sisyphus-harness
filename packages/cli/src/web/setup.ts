@@ -7,11 +7,14 @@ import { join } from "node:path";
 import type {
   Site,
   SiteModelPolicies,
+  SiteNetwork,
   SitePolicies,
   SitePolicy,
+  SiteSkills,
   SiteToolServer,
   SiteToolServers,
 } from "@harness/bff";
+import { type Call, SystemClock } from "@harness/cron";
 import {
   dropOwnServer,
   type FoundServer,
@@ -21,7 +24,7 @@ import {
 } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
-import type { MemoryProgram } from "@harness/runtime";
+import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
@@ -32,7 +35,12 @@ import { readModels } from "../models/settings.ts";
 import { storedParts } from "../parts/in-use.ts";
 import { policyId, policyIn } from "../parts/rules.ts";
 import { policyOf } from "../parts/run-parts.ts";
+import { storedFlags } from "../work/flags.ts";
+import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../work/jobs.ts";
+import { networkNow } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
+import { storageOf } from "../work/storage.ts";
+import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -48,6 +56,13 @@ type SetupSite = Pick<
   | "addSender"
   | "dropSender"
   | "toolServers"
+  | "network"
+  | "storage"
+  | "voiceStatus"
+  | "jobsView"
+  | "proposeJob"
+  | "saveJob"
+  | "resumeJob"
   | "addToolServer"
   | "dropToolServer"
   | "contextPolicies"
@@ -74,10 +89,30 @@ export function setupSiteOf(given: {
     doctor: () =>
       withKernel(async (kernel) => {
         const signal = AbortSignal.timeout(DOCTOR_MS);
-        const checks = await findingsOf({ env, kernel, signal, asksServers: true });
+        // The page is for the person at this computer, like the terminal.
+        const around = { env, kernel, signal, asksServers: true, isReport: false };
+        const checks = await findingsOf(around);
         return { is_ready: checks.every(({ state }) => state !== "missing"), checks };
       }),
-    skills: () => asked(program, (client) => client.ask("skills", { project_root: root ?? "" })),
+    voiceStatus: async () => {
+      if (!voiceProgramThere())
+        return {
+          kind: "unavailable" as const,
+          reason:
+            "the voice program is not in this copy of the harness: it runs in the virtual environment of the project, and that is not there",
+        };
+      try {
+        return { kind: "answered" as const, value: await voiceStatusAsked(appHome) };
+      } catch (error) {
+        if (error instanceof VoiceStatusError)
+          return { kind: "unavailable" as const, reason: error.en };
+        throw error;
+      }
+    },
+    skills: () =>
+      asked(program, async (client) =>
+        skillsOf(await client.ask("skills", { project_root: root ?? "" })),
+      ),
     changeSkill: async (skill, change) => {
       const person = memoryProgramOf(appHome, { asOwner: true });
       if (person === null) throw new NotAvailable(NOT_SET_UP);
@@ -100,11 +135,57 @@ export function setupSiteOf(given: {
       ),
     dropSender: (name) => oneAtATime(() => withKernel((kernel) => dropSender(kernel, name))),
     toolServers: () => toolServersOf(appHome, root),
+    network: () => withKernel((kernel) => networkOf(appHome, root, kernel)),
+    storage: () => storageOf(appHome),
+    jobsView: (query) =>
+      withKernel(async (kernel) => jobsViewOf(await ownerCall(kernel), query, new SystemClock())),
+    proposeJob: (wish) =>
+      withKernel(async (kernel) => proposeJobOf(await ownerCall(kernel), wish, new SystemClock())),
+    saveJob: (wish) =>
+      withKernel(async (kernel) => saveJobOf(await ownerCall(kernel), wish, new SystemClock())),
+    resumeJob: (jobId) =>
+      withKernel(async (kernel) => resumeJobOf(await ownerCall(kernel), jobId, new SystemClock())),
     addToolServer: ({ name, settings, replaces }) =>
       serversInTurn(() => setOwnServer(appHome, name, settings, { replaces })),
     dropToolServer: (name) => serversInTurn(() => dropOwnServer(appHome, name)),
     contextPolicies: () => withKernel((kernel) => policiesOf(kernel, root)),
   };
+}
+
+/** The skills as the program lists them. Another shape is refused with its reason, and never shown. */
+function skillsOf(value: unknown): SiteSkills {
+  if (isSkills(value)) return value;
+  throw new RuntimeError("ERR_MEMORY_PROGRAM", "the memory answered skills in another form");
+}
+
+const isSkills = (value: unknown): value is SiteSkills =>
+  typeof value === "object" &&
+  value !== null &&
+  "listing" in value &&
+  typeof value.listing === "object" &&
+  value.listing !== null &&
+  "skills" in value &&
+  Array.isArray(value.skills) &&
+  "away" in value &&
+  Array.isArray(value.away) &&
+  "problems" in value &&
+  Array.isArray(value.problems);
+
+/** The owner's connection, as the cron package calls the kernel. */
+async function ownerCall(kernel: KernelDoor): Promise<Call> {
+  const client = await kernel.owner();
+  return client.call.bind(client);
+}
+
+/** The table of the network as it stands now. The flags come from the kernel, and everything else from the files of the person. */
+async function networkOf(
+  appHome: string,
+  root: string | null,
+  kernel: KernelDoor,
+): Promise<SiteNetwork> {
+  const flags = await storedFlags(await kernel.system());
+  const { servers } = await toolServersOf(appHome, root);
+  return { rows: await networkNow(appHome, flags, servers) };
 }
 
 /** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */

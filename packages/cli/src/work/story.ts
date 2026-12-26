@@ -42,6 +42,8 @@ export interface Setup {
   readonly on_the_shelf: readonly string[];
   /** What each source adds to every request. Absent in the record of an older program. */
   readonly adds?: readonly Added[];
+  /** The run had every switch off and nothing that was learned, whatever was stored (`--all-off`). */
+  readonly all_off?: true;
   /** The parts of the harness itself that the run worked with, each with its version. */
   readonly parts?: readonly UsedPart[];
 }
@@ -58,7 +60,7 @@ export interface Call {
 export interface Turn {
   readonly number: number;
   readonly at: string;
-  /** What the provider reported for the answer. Null when no answer came. */
+  /** What the provider reported for the answer. Null when no answer came, and for words that the program said itself, as at the end of a team. */
   readonly usage: Usage | null;
   /** Requests that did not come through, with their reasons. */
   readonly retries: readonly string[];
@@ -191,6 +193,8 @@ type Open<T> = { -readonly [K in keyof T]: T[K] extends readonly (infer I)[] ? I
 
 function tell(events: readonly RunEvent[]): Story {
   const turns = new Map<number, Open<Turn>>();
+  /** Turns in which a model was asked. */
+  const asked = new Set<number>();
   const begun = new Map<string, { at: number; call: Open<Call> }>();
   let setup: Setup | null = null;
   let follows: Story["follows"] = null;
@@ -254,13 +258,15 @@ function tell(events: readonly RunEvent[]): Story {
       if (payload.follows === undefined) isShortened = true;
       else follows = payload.follows as unknown as Story["follows"];
     } else if (payload.phase === "request") {
+      asked.add(number);
       turnAt(number, ts_utc).was_shortened ||= isShortened;
       isShortened = false;
     } else if (payload.phase === "retry") {
       turnAt(number, ts_utc).retries.push(wordOf(payload.reason) || "unknown");
     } else if (payload.phase === "answer") {
       const turn = turnAt(number, ts_utc);
-      turn.usage = (payload.use as unknown as { usage: Usage } | undefined)?.usage ?? null;
+      const use = asked.has(number) ? (payload.use as unknown as { usage: Usage }) : undefined;
+      turn.usage = use?.usage ?? null;
       turn.refused = wordOf(payload.refused) || null;
     } else if (payload.phase === "review") {
       if (payload.decision !== "allow" && payload.decision !== "deny") continue;

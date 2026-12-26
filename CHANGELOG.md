@@ -21,11 +21,15 @@ Finished parts, each with its proof in [docs/EVIDENCE-LEDGER.md](docs/EVIDENCE-L
   back, rights of a model by its measured ability, and a brake; a search for better switches, a radar for news,
   an account of what a change costs and saves, a pilot that plays the whole way, and an archive for plugins that nobody uses.
 - **Plugins:** a kit with eight templates and a check that runs a plugin behind two walls.
-- **Studio:** the whole local API with a stream that goes on after a cut, and panes for runs, files, a terminal and a preview.
+- **Studio:** the whole local API with a stream that goes on after a cut, panes for runs, files, a terminal and a preview, the history of
+  every run with its turns, its steps in time and what it used, and pages for notes, models, limits, privacy, logs and the other settings.
+- **Desktop:** an app for macOS that starts the Studio in a window of its own and signs in by itself, with the kill switch and away mode in
+  the menu bar, notifications that you switch on, and a first guide in three steps. It is built from a checkout and not signed.
+- **Report:** `docs/FINAL-REPORT.md`, made from the stored files, says for each target of the plan what is known and what is not.
 - **Always on:** scheduled jobs, a local API like the one of OpenAI, signed webhooks, voice.
 
-- **Not reached by a command yet:** notes and the search in old conversations, lessons, jobs with a time, and voice. The
-  parts are built and tested. The README keeps the list.
+- **Not reached by a command yet:** jobs with a time are kept and shown, and nothing starts them; voice is a program of its own. The
+  README keeps the list.
 - **Papers:** a README with the state of every milestone, the picture of the project, the map of the architecture, and a guide for
   the review of the protected core.
 

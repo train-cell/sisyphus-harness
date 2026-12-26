@@ -1,0 +1,50 @@
+# The desktop app: a small native window around the built Studio (plan H13, M7.7). It has its own lock file, so its libraries never
+# reach the kernel. `core` is everything but the drawing and has the tests. `src-tauri` is the window.
+[workspace]
+resolver = "3"
+members = ["core", "src-tauri"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+publish = false
+authors = ["The project contributors"]
+
+[workspace.dependencies]
+harness-protocol = { path = "../../crates/harness-protocol" }
+# The four of the system are in the lock already, because the window library itself uses them. They are for the native question, the folder
+# chooser, the language and the notifications: a plugin of the window library would bring commands that a page could call.
+block2 = "=0.6.2"
+nix = { version = "=0.31.4", default-features = false, features = ["fs", "process", "signal", "user"] }
+objc2 = "=0.6.5"
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSAlert", "NSButton", "NSControl", "NSOpenPanel", "NSPanel", "NSResponder", "NSSavePanel", "NSView", "NSWindow"] }
+objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSBundle", "NSError", "NSLocale", "NSString", "NSURL"] }
+objc2-user-notifications = { version = "=0.3.2", default-features = false, features = ["std", "block2", "UNNotificationContent", "UNNotificationRequest", "UNNotificationSettings", "UNNotificationTrigger", "UNUserNotificationCenter"] }
+serde_json = "=1.0.157"
+tauri = { version = "=2.13.1", default-features = false, features = ["wry", "tray-icon", "image-png"] }
+tauri-build = { version = "=2.8.1", default-features = false }
+tempfile = "=3.27.0"
+# Plain http to 127.0.0.1 only: no TLS and no json feature (it needs cookie_store, which is not in the offline index).
+ureq = { version = "=3.6.0", default-features = false }
+
+[workspace.lints.rust]
+unsafe_code = "deny"
+unused_must_use = "deny"
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+unwrap_used = "warn"
+
+[workspace.metadata.harness]
+systems = ["macos"]
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true

@@ -46,7 +46,8 @@ sisyphus run --mode ask --max-cost 0.50 "What is in this folder?"
    program, because an old one would break your limit of money without a word. The refusal names the page of the provider. The day on
    which you have written it is kept.
 2. **The key** goes into the kernel and nowhere else. Neither the model nor a tool nor this file sees it. The kernel sends the request
-   itself, to the address of this provider and to no other.
+   itself, to the address of this provider and to no other. A release build (`cargo build --locked --release --workspace`) keeps the key in
+   the store of the system. A debug build forgets it when it ends.
 3. **Money** has to be allowed: without `config/limits.json` nothing may cost any. [What a task costs](CLI.md#what-a-task-costs) shows the file.
 4. What a run reads is sent to that provider. A run says so before it begins.
 

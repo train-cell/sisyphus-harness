@@ -20,8 +20,11 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
 | `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
+| `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
 | `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
 
 ## Sign-in
@@ -46,14 +49,15 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
-| `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode` | yes | no | Begun | `run.submit` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
+| `POST /api/v1/runs` | a signed-in session | no | none | `command_id`, `goal`, `mode`, `local_only` | yes | no | Begun | `run.submit` | built |
 | `GET /api/v1/runs/:id` | a signed-in session | yes | none | none | no | no | RunView | `run.review` | built |
 | `GET /api/v1/runs/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `run.events` | built |
 | `GET /api/v1/runs/:id/receipt` | a signed-in session | no | none | none | no | no | ResultReceipt | `run.receipt` | built |
 | `POST /api/v1/runs/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `run.cancel` | built |
 | `POST /api/v1/runs/:id/resume` | a signed-in session | no | none | `command_id`, `expected_revision` | yes | yes | Resumed | `run.resume` | built |
 | `POST /api/v1/runs/:id/reconcile` | a signed-in session | no | none | `command_id`, `expected_revision`, `effect_id` | yes | yes | EffectRecord | `run.reconcile` | built |
+| `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
 
@@ -64,7 +68,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
-| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text`, `mode` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
@@ -86,7 +90,8 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of TurnSummary | `ledger.session_turns` | built |
 | `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
-| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
+| `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn`, `files` | yes | no | Session with what it lacks (Way). With files: true it is ForkedFiles, and the files of the turn stand in a copy of the project | `ledger.fork_session` | built |
 | `GET /api/v1/blobs/:sha256` | a signed-in session | no | `run`, `offset` | none | no | no | BlobPart | `store.get_blob` | built |
 
 ## Evolution and growth
@@ -121,8 +126,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
 | `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
 | `GET /api/v1/context-policies` | a signed-in session | no | none | none | no | no | SitePolicies: the default, and what each model has | `profiles.list`, `store.list_artifacts` | built |
-| `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText | none | built |
+| `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText (the text, its revision, the version before it) | none | built |
 | `PUT /api/v1/soul` | a session started at this computer | no | none | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
+| `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
 
 ## Tokenizer
 
@@ -138,6 +144,8 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/providers` | a signed-in session | no | none | none | no | no | ModelsView | `trust.secret_status` | built |
 | `PUT /api/v1/providers` | a session started at this computer | no | none | `command_id`, `expected_revision`, `default`, `providers` | yes | no | ModelsView | none | built |
 | `GET /api/v1/providers/models` | a signed-in session | no | none | none | no | no | { items: ProviderModel[] } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
+| `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `GET /api/v1/mcp` | a signed-in session | no | none | none | no | no | SiteToolServers: the servers of the person and of the project, and what was left out | none | built |
 | `POST /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name`, `settings`, `replaces` | yes | no | SiteToolServers | none | built |
 | `DELETE /api/v1/mcp` | a session started at this computer | no | none | `command_id`, `name` | yes | no | SiteToolServers | none | built |
@@ -162,6 +170,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/memory/probation` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of NoteHeader | `memory.list_probation` | built |
 | `POST /api/v1/memory/probation/:id/approve` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | ApprovedNote | `memory.approve_probation` | built |
 | `POST /api/v1/memory/probation/:id/reject` | a session started at this computer | no | none | `command_id`, `content_sha256`, `reason` | yes | no | NoteHeader | `memory.reject_probation` | built |
+| `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |
+| `POST /api/v1/memory/notes/:id/forget` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | Forgotten: the note, the copies of the database that may still have it, and the notes made from it | `memory.get_note` | built |
+| `POST /api/v1/memory/rebuild` | a session started at this computer | no | none | `command_id` | yes | no | { items: MemoryProblem[] }: the files that the index could not take in, and why | none | built |
 
 ## Cron, gateways and voice
 
@@ -172,6 +183,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
 | `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
 | `POST /api/v1/cron/:id/resume` | a session started at this computer | no | none | `command_id`, `expected`, `next_run_utc`, `replaces_utc` | yes | no | CronJob | `cron.resume` | built |
+| `GET /api/v1/cron/view` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | JobsPage | `cron.list`, `cron.history` | built |
+| `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
+| `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
 
 ## Gateways
 
@@ -184,6 +198,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
 | `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
 
@@ -210,6 +225,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
 | `GET /api/v1/files/tree` | a signed-in session | no | `path`, `run` | none | no | no | FileTree | `run.get` | built |
 | `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
 | `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
@@ -225,9 +241,25 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | SessionView | none | built |
 | `DELETE /api/v1/auth/session` | a signed-in session | yes | none | none | no | no | null | none | built |
 | `POST /api/v1/devices/pair/redeem` | nobody (no session), over the home network alone | yes | none | `words`, `name` | no | no | NewDeviceSession | `trust.device_pair`, `trust.device_revoke` | built |
-| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
+| `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
+| `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `outcome`, `branch`, `since`, `until`, `cursor`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project) | `run.list` | built |
+| `GET /api/v1/runs/:id/costs` | a signed-in session | no | none | none | no | no | RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null | `run.get`, `run.list`, `run.events`, `ledger.query_trace`, `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts) | `ledger.session_get`, `ledger.get_turn_snapshots`, `run.events` | built |
+| `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | { kind: counted or estimated, tokens, limit } | none | built |
+| `GET /api/v1/providers/answering` | a session started at this computer | no | none | none | no | no | SiteAnswering: the model servers that answer on this computer now | none | built |
+| `GET /api/v1/first-guide` | a session started at this computer | no | none | none | no | no | SiteFirstGuide | none | built |
+| `POST /api/v1/first-guide` | a session started at this computer | no | none | `command_id` | yes | no | SiteFirstGuide | none | built |
+| `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
+| `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
+| `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |
+| `POST /api/v1/memory/notes/:id/forget` | a session started at this computer | no | none | `command_id`, `content_sha256` | yes | no | Forgotten: the note, the copies of the database that may still have it, and the notes made from it | `memory.get_note` | built |
+| `POST /api/v1/memory/rebuild` | a session started at this computer | no | none | `command_id` | yes | no | { items: MemoryProblem[] }: the files that the index could not take in, and why | none | built |
+| `GET /api/v1/cron/view` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | JobsPage | `cron.list`, `cron.history` | built |
+| `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
+| `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
+| `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

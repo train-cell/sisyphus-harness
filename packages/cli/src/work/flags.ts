@@ -105,6 +105,17 @@ export function isOn(flag_id: string, modelId: string, rows: readonly FeatureFla
   return row?.value.kind === "switch" && row.value.value;
 }
 
+/** For a run with `--all-off`: whatever is stored, no switch counts, and nothing that the harness has learned (plan §4 rule 6). */
+export interface AllOff {
+  readonly allOff?: true;
+}
+
+/** The switches that count for a run and for every agent of it. */
+export const flagsFor = async (
+  system: KernelClient,
+  { allOff }: AllOff,
+): Promise<readonly FeatureFlag[]> => (allOff === true ? [] : storedFlags(system));
+
 /** Every row that is stored, for all packages. */
 export async function storedFlags(system: KernelClient): Promise<FeatureFlag[]> {
   const rows: FeatureFlag[] = [];

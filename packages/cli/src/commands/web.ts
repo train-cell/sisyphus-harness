@@ -38,12 +38,15 @@ export const web: Command = {
     "home-port": { type: "string" },
     cert: { type: "string" },
     key: { type: "string" },
+    "stop-when-stdin-closes": { type: "boolean" },
   },
   summary: "follow, review and approve a run in the browser, on this computer only",
   help: `RUN opens the page at this run. It is an ID, the beginning of one, or "last".
   --port N            the port (${DEFAULT_PORT}). 0 takes a free one
   -C, --project DIR   the page sees only this project. Without it, it sees all runs, and begins new ones in the folder you are in
-  --print-code        show the code for signing in also where there is no terminal, for example in a script
+  --print-code        show the code for signing in also where there is no terminal, for example in a script. With --json the
+                      address and the code are the answer, and each line typed on stdin gives one more code on stdout
+  --stop-when-stdin-closes  end when stdin is closed, for example when the program that started this command has ended
   --home-lan ADDR     also open the mobile routes, over HTTPS, on this one private address of this computer (for example 192.168.1.20)
   --home-port N       the port of that address (${HOME_PORT}). 0 takes a free one
   --cert FILE         the certificate for that address, as PEM (needed with --home-lan)
@@ -63,21 +66,19 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   // A kernel that cannot start is better noticed here than in the browser.
   await kernel.owner();
   const showsCode = io.stderr.isTTY === true || given.options["print-code"] === true;
+  // A program that starts this command takes the codes from its answers: the first in the result, one more for each line on stdin.
+  const answersCodes = output.form !== "human" && given.options["print-code"] === true;
+  const stopsWhenClosed = given.options["stop-when-stdin-closes"] === true;
   const only = named === undefined ? undefined : found?.ref.project_id;
   // Only this command needs the server, so no other one waits for its files.
   const { PAGE_FOLDER, readPage, startWeb } = await import("@harness/bff");
   // The list has this command in it, so it is read here and not at the top.
   const { COMMANDS } = await import("../commands.ts");
-  let server: WebServer | null = null;
   const grant = { projects: only === undefined ? null : new Set([only]) };
-  const showCode = () => {
-    if (showsCode && server !== null)
-      output.note(`${look.quiet("code for the page:")} ${look.strong(server.code(grant))}`);
-  };
   const home = await homeOf(given);
   // The setup of the person, and the memory program of the page: a program starts with its first question and ends with the page.
   const site = siteOf(appHomeOf(io.env), { env: io.env, root: found?.ref.root ?? null });
-  server = await open(startWeb, {
+  const server = await open(startWeb, {
     ports: { ...portsOf(io, found, site), commands: linesOf(COMMANDS) },
     page: await readPage(PAGE_FOLDER),
     port: portIn(given),
@@ -89,14 +90,26 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
       look.quiet(`· on the home network: ${server.homeOrigin} (${home.name}), mobile routes only`),
     );
   const url = `${server.origin}${runId === null ? "/" : `/runs/${runId}`}`;
+  const codeLine = (code: string) => `${look.quiet("code for the page:")} ${look.strong(code)}`;
+  // A new code, to a person on stderr and to a program on stdout. The one before it is worth nothing from now on.
+  const giveCode = (): void => {
+    if (!showsCode && !answersCodes) return;
+    const code = server.code(grant);
+    if (showsCode) output.note(codeLine(code));
+    if (answersCodes) output.more({ code });
+  };
   try {
-    output.result({ url }, () => `${look.good("✓")} the page is open at ${look.strong(url)}`);
-    showCode();
-    if (!showsCode)
+    const first = showsCode || answersCodes ? server.code(grant) : null;
+    output.result(
+      answersCodes && first !== null ? { url, code: first } : { url },
+      () => `${look.good("✓")} the page is open at ${look.strong(url)}`,
+    );
+    if (first !== null && showsCode) output.note(codeLine(first));
+    if (!showsCode && !answersCodes)
       output.note(
         "nobody can read a code here, so nobody can sign in. See: web --help, --print-code",
       );
-    await untilStopped(io, showCode);
+    await untilStopped(io, giveCode, stopsWhenClosed);
   } finally {
     await server.close();
     await site.close();
@@ -163,7 +176,7 @@ async function stillOpen({ kernel, look }: Invocation, projectId?: string): Prom
     };
     const owner = await kernel.owner();
     const { runs } = await owner.call("run.list", asked, { deadlineMs: LAST_LOOK_MS });
-    if (runs.length === 0) return "Every run has ended";
+    if (runs.length === 0) return "Every run of yours has ended";
     return `These runs have not ended:\n${runsText(runs, look)}`;
   } catch {
     // intentionally ignored: the page is closed all the same, and without the kernel nobody knows which runs there are
@@ -202,14 +215,22 @@ async function projectFor(named: string | undefined, io: Io): Promise<FoundProje
   }
 }
 
-/** Waits for Ctrl-C. Each line that is typed asks for another code. */
-async function untilStopped(io: Io, onLine: () => void): Promise<void> {
+/**
+ * Waits for Ctrl-C. Each line that is typed asks for another code. With `stopsWhenClosed` the end of stdin ends the wait too: a program
+ * that started the command and was killed leaves nothing behind, because its pipe is closed by the system.
+ */
+async function untilStopped(io: Io, onLine: () => void, stopsWhenClosed: boolean): Promise<void> {
   const lines = createInterface({ input: io.stdin, terminal: false });
   lines.on("line", onLine);
   try {
     await new Promise<void>((done) => {
       if (io.interrupted.aborted) done();
       io.interrupted.addEventListener("abort", () => done(), { once: true });
+      if (stopsWhenClosed) {
+        lines.once("close", () => done());
+        // A stdin that ended before the wait began has no close to wait for.
+        if (io.stdin.readableEnded) done();
+      }
     });
   } finally {
     lines.close();

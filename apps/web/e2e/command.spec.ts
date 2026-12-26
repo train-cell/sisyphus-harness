@@ -84,7 +84,9 @@ test.describe("the command web", () => {
     expect(last).toContain("the page is closed. These runs have not ended:");
     expect(last).toContain(shortId({ run_id: run }));
     expect(last).toContain("Πρόσθεσε τη λέξη κανέλα");
-    await expect(page.getByText(/^The server does not answer/)).toBeVisible();
+    await expect(
+      page.getByText(/^The server does not answer\. The page tries again/),
+    ).toBeVisible();
     await expect(page.getByText(/start it again: \S+ web$/)).toBeVisible();
     // The run does not hang on the page: its question still waits, and the terminal answers it.
     expect((await stage.shop.cli(["cancel", run])).exit).toBe(0);
@@ -149,12 +151,14 @@ test.describe("the command web", () => {
     const pressed = silent.err;
     expect(await silent.stop()).toBe(0);
     expect(silent.err.slice(pressed.length)).not.toMatch(/code for the page/);
-    expect(silent.err.slice(pressed.length)).toContain("the page is closed. Every run has ended");
+    expect(silent.err.slice(pressed.length)).toContain(
+      "the page is closed. Every run of yours has ended",
+    );
 
+    // With --print-code the program that asked gets the first code in its answer (the desktop shell, M7.7).
     const asked = await stage.webWith("--port", "0", "--json", "--print-code");
-    expect(JSON.parse(asked.out)).toEqual({ url: asked.url });
+    expect(JSON.parse(asked.out)).toEqual({ url: asked.url, code: asked.code });
     expect(asked.code).toMatch(/^[A-Z0-9]{4}-[A-Z0-9]{4}$/);
-    expect(asked.out).not.toContain(asked.code);
   });
 
   test("refuses a port that is taken, a wrong one, and a run that does not exist", async () => {

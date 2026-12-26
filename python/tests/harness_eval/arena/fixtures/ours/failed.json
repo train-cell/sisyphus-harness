@@ -1,0 +1,28 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "ours",
+    "case": "failed",
+    "source": "packages/cli/src/work/attend.ts (tell), packages/cli/src/work/task-use.ts, schemas/run.schema.json",
+    "read_on": "2026-12-26",
+    "note": "the end of a run that did not succeed. Its tokens count all the same"
+  },
+  "exit_code": 5,
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"failed\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}, \"state_reason\": \"check_failed\"}\n",
+  "stderr": "",
+  "expected": {
+    "complete": true,
+    "error": true,
+    "usage": {
+      "input_uncached_tokens": 800,
+      "input_cached_tokens": 200,
+      "cache_write_tokens": null,
+      "output_tokens": 90
+    },
+    "turns": 5,
+    "tool_errors": 1,
+    "final_text": "Το διόρθωσα.",
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

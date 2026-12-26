@@ -1,8 +1,10 @@
 /**
  * What a command says (plan H12). The result goes to stdout, everything else to stderr. With `--json` stdout has one JSON value and
- * nothing more, with `--jsonl` one JSON value in each line, also when the command fails.
+ * nothing more, unless the command answers again while it runs (`more`). With `--jsonl` one JSON value in each line, also when the
+ * command fails.
  */
 import { realpathSync } from "node:fs";
+import { isAbsolute, relative, resolve, sep } from "node:path";
 import type { Writable } from "node:stream";
 import { visible } from "@harness/tools/text";
 import { codeOf, messageOf } from "./cause.ts";
@@ -24,6 +26,29 @@ export function withoutHome(text: string, home: string | undefined): string {
     (left, name) => left.replaceAll(`${name.replace(/\/$/, "")}/`, "~/"),
     text,
   );
+}
+
+/** The path of a folder, as a report may show it: below the home folder `~/` and the rest of it (`whole`), or `~/…` (`elided`). Any other folder is "a folder outside of the home". */
+export function folderShown(
+  folder: string,
+  home: string | undefined,
+  shape: "whole" | "elided",
+): string {
+  const outside = "a folder outside of the home";
+  if (home === undefined || !isAbsolute(home) || !isAbsolute(folder)) return outside;
+  const rest = relative(realOrSelf(home), realOrSelf(folder));
+  if (rest === "") return "~";
+  if (isAbsolute(rest) || rest === ".." || rest.startsWith(`..${sep}`)) return outside;
+  return shape === "elided" ? "~/…" : `~/${rest}`;
+}
+
+function realOrSelf(path: string): string {
+  try {
+    return realpathSync(path);
+  } catch {
+    // intentionally ignored: a folder that is not there yet has only the name it was given
+    return resolve(path);
+  }
 }
 
 export class Output {
@@ -60,6 +85,14 @@ export class Output {
   /** One of many values. With `--json` there are none, because the result says it all. */
   event(value: unknown): void {
     if (this.form === "jsonl") this.#write(`${JSON.stringify(value)}\n`);
+  }
+
+  /**
+   * One more value after the result, for a command that answers again while it runs: `web --json --print-code` gives a code for each line
+   * that is typed on its stdin. A person reads the notes on stderr, so nothing is written for one here.
+   */
+  more(value: unknown): void {
+    if (this.form !== "human") this.#write(`${JSON.stringify(value)}\n`);
   }
 
   /** Lines for people on stdout. */

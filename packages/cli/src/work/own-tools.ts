@@ -14,6 +14,7 @@ import {
   type ScheduleDesk,
   scheduleTool,
   type Tool,
+  type WatchSearch,
   withPrepare,
 } from "@harness/tools";
 import { memoryProgramOf } from "../web/memory.ts";
@@ -30,6 +31,8 @@ export interface OwnToolsGiven {
   readonly helpers: HelperDesk | null;
   /** Null for a run that may not propose a job. */
   readonly calendar: ScheduleDesk | null;
+  /** Hears of each search in the notes, also of one that a script makes. */
+  readonly watchSearch?: WatchSearch;
 }
 
 export class OwnTools {
@@ -37,11 +40,12 @@ export class OwnTools {
   readonly #uses = new Map<string, number>();
   readonly #memory: ReturnType<typeof memoryProgramOf>;
 
-  constructor({ appHome, modelId, isLocal, flags, system, helpers, calendar }: OwnToolsGiven) {
+  constructor(given: OwnToolsGiven) {
+    const { appHome, modelId, isLocal, flags, system, helpers, calendar, watchSearch } = given;
     // It only begins to run with the first question.
     this.#memory = memoryProgramOf(appHome);
     const all: Readonly<Record<OwnTool, () => Tool | null>> = {
-      recall: () => recallTool(this.#memory),
+      recall: () => recallTool(this.#memory, watchSearch),
       past: () => pastTool(this.#memory),
       note: () =>
         noteTool({

@@ -1,0 +1,23 @@
+{
+  "header": {
+    "synthetic": true,
+    "adapter": "ours",
+    "case": "doubled",
+    "source": "packages/cli/src/work/attend.ts (tell), packages/cli/src/work/task-use.ts, schemas/run.schema.json",
+    "read_on": "2026-12-26",
+    "note": "two results, and nobody can say which one counts"
+  },
+  "exit_code": 0,
+  "stdout": "{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}}\n{\"run_id\": \"run-synthetic-1\", \"terminal_state\": \"succeeded\", \"checks\": [], \"evidence\": [], \"base_revision\": null, \"approvals\": [], \"outstanding_effects\": [], \"started_utc\": \"2026-01-01T00:00:00Z\", \"finished_utc\": \"2026-01-01T00:01:00Z\", \"usage\": {\"input_uncached_tokens\": 300, \"input_cached_tokens\": 200, \"output_tokens\": 40, \"cost_usd\": null}, \"corrections\": [], \"rollback_available\": false, \"answer\": \"Το διόρθωσα.\", \"task\": {\"runs\": 2, \"turns\": 5, \"tool_errors\": 1, \"usage\": {\"input_uncached_tokens\": 800, \"input_cached_tokens\": 200, \"output_tokens\": 90, \"cost_usd\": null}}}\n",
+  "stderr": "",
+  "expected": {
+    "complete": false,
+    "error": false,
+    "usage": null,
+    "turns": null,
+    "tool_errors": null,
+    "final_text": null,
+    "first_token_ms": null,
+    "write_durations": null
+  }
+}

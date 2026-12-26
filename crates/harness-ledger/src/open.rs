@@ -92,7 +92,7 @@ fn waits_for_the_drive(debug_build: bool, asked: Option<&str>) -> bool {
 }
 
 /// The pragmas of decision 0002: WAL, foreign keys, a busy timeout and full synchronous writes. On macOS `fsync` does
-/// not wait for the drive, so the full flush is on as well; `Ledger::write_with` turns it off for diagnostics only.
+/// not wait for the drive, so the full flush is on as well; `Ledger::write_with` turns it off for what may be lost (`Space`).
 pub(crate) fn configure(connection: &Connection, full_flush: bool) -> Result<()> {
     connection.busy_timeout(BUSY_TIMEOUT)?;
     let mode: String =
