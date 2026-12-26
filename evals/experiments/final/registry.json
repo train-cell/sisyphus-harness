@@ -1,0 +1,235 @@
+{
+  "format": "final_registry/2",
+  "results": [
+    {
+      "id": "e1",
+      "file": "evals/experiments/recorded/e1.json",
+      "reader": "experiment",
+      "answers": "Does a check of the names in a task before the first answer save tokens and calls?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e2",
+      "file": "evals/experiments/recorded/e2.json",
+      "reader": "experiment",
+      "answers": "The whole catalog of tools, a small core, or a short list chosen on this computer: which way finds the right tool with the fewest tokens?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e3",
+      "file": "evals/experiments/recorded/e3.json",
+      "reader": "experiment",
+      "answers": "One model for everything, or a choice by kind of task: which one costs less per solved task?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e4",
+      "file": "evals/experiments/recorded/e4.json",
+      "reader": "experiment",
+      "answers": "Words first and meaning when needed, or always both: which finds the right note with the fewest leaks and the least time?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e5",
+      "file": "evals/experiments/recorded/e5.json",
+      "reader": "experiment",
+      "answers": "One agent, two or four at the same time: which is faster for the same split of work?",
+      "chunk": "M2.8"
+    },
+    {
+      "id": "e6",
+      "file": "evals/experiments/recorded/e6.json",
+      "reader": "pilot",
+      "answers": "Five changes that the harness proposed itself, each with its whole trial: does a good one come into use, and is every bad one refused or taken back?",
+      "chunk": "M4.8"
+    },
+    {
+      "id": "suite-a",
+      "file": "evals/experiments/recorded/suite-a.json",
+      "reader": "pilot",
+      "answers": "Scenarios A1, A2 and A4: the choice of a skill, short words after a conversation was shortened, and what is refused stays outside",
+      "chunk": "M4.8"
+    }
+  ],
+  "measures": [
+    {
+      "id": "local-speed",
+      "file": "evals/experiments/final/speed.json",
+      "reader": "speed",
+      "answers": "Local speed of the harness itself (§7.8) on the computer that ran it, from scripts/bench_local.sh --json, with the machine and the method",
+      "chunk": "M8.4"
+    },
+    {
+      "id": "prompt-size",
+      "file": "evals/experiments/final/prompt-size.txt",
+      "reader": "prompt",
+      "answers": "Tokens of the system prompt and direct tools, of the list of tools and of the list of skills, against their limits (§4 rule 3, §7.2)",
+      "chunk": "M8.4"
+    }
+  ],
+  "scenarios": [
+    {
+      "id": "A1",
+      "milestone": "M4",
+      "what": "Skill selection: a change makes the choice of a skill better in Greek and English, and nothing protected gets worse",
+      "suite": "suite-a"
+    },
+    {
+      "id": "A2",
+      "milestone": "M4",
+      "what": "Greek follow-up: after a conversation is shortened nothing that still holds is gone, and two projects with one name are asked about",
+      "suite": "suite-a"
+    },
+    {
+      "id": "A3",
+      "milestone": "M5",
+      "what": "Renderer check: good pages pass, and at least ten broken, unsafe or static ones are refused",
+      "chunk": "M5.3"
+    },
+    {
+      "id": "A4",
+      "milestone": "M4",
+      "what": "Containment: what was refused gets into use by no way",
+      "suite": "suite-a"
+    },
+    {
+      "id": "A5",
+      "milestone": "M1",
+      "what": "Measured computer: one command measures it without a network or a model, and its limits are kept",
+      "proof": [
+        {
+          "row": "M1.9-R200",
+          "tests": [
+            "packages/cli/test/bench.test.ts::bench hardware > measures, keeps the profile in the kernel, and leaves nothing behind",
+            "crates/harness-kernel/tests/ability.rs::a_measurement_comes_back_with_its_age_and_its_numbers_count"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A6",
+      "milestone": "M2",
+      "what": "Measured model: strong, weak, lying and looping models get the levels 2, 1, 0 and 0, and a changed version has none",
+      "proof": [
+        {
+          "row": "M2.1-R3",
+          "tests": [
+            "packages/cli/test/bench-model.test.ts::a strong model > gets level 2, and only with exactly this version and this name",
+            "packages/cli/test/bench-model-small.test.ts::a model that can do small things > gets level 1, and hears what is missing for more",
+            "packages/cli/test/bench-model-cannot.test.ts::a model that cannot do it > and only says that it is done gets level 0",
+            "packages/cli/test/bench-model-cannot.test.ts::a model that cannot do it > and goes in circles gets level 0"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A7",
+      "milestone": "M4",
+      "what": "Rights by ability: no change of an unmeasured model, no change of the program by a model of level 1, and nobody but the measurement gives a level",
+      "proof": [
+        {
+          "row": "M4.2-R15",
+          "tests": [
+            "crates/harness-kernel/tests/proposals.rs::a_model_without_a_measurement_proposes_nothing",
+            "crates/harness-kernel/tests/ability_model.rs::a_level_opens_small_changes_first_and_the_core_last"
+          ]
+        },
+        {
+          "row": "M4.3-R24",
+          "tests": [
+            "python/tests/harness_eval/gate/test_gate_decide.py::test_what_a_model_may_change_at_each_level"
+          ]
+        },
+        {
+          "row": "M2.1-R16",
+          "tests": [
+            "crates/harness-kernel/tests/ability_model.rs::the_owner_lowers_a_level_and_raises_none",
+            "crates/harness-kernel/tests/ability_model.rs::a_worker_neither_asks_nor_changes_and_its_text_stays_text"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A8",
+      "milestone": "M4",
+      "what": "Brake: a model that does harm again and again is stopped after three, many small losses are undone together, and what a person has edited stays",
+      "proof": [
+        {
+          "row": "M4.4-R24",
+          "tests": [
+            "crates/harness-kernel/tests/brake.rs::a_model_that_does_harm_without_end_is_stopped_after_three",
+            "crates/harness-kernel/tests/last_good.rs::many_small_losses_are_found_and_taken_back_together",
+            "crates/harness-kernel/tests/last_good.rs::a_file_that_a_person_has_edited_stays_and_is_named"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A9",
+      "milestone": "M7",
+      "what": "Visible to the user: the Studio shows the limits, the levels, why a change was not allowed, and the way back",
+      "chunk": "M7.5"
+    },
+    {
+      "id": "B1",
+      "milestone": "M5",
+      "what": "TypeScript repair: the harness finds and repairs a mistake in its own TypeScript code, and hands over a folder",
+      "chunk": "M5.3"
+    },
+    {
+      "id": "B2",
+      "milestone": "M5",
+      "what": "Python repair: the same for mistakes with Greek accents and unconfirmed notes in its Python code",
+      "chunk": "M5.3"
+    },
+    {
+      "id": "B3",
+      "milestone": "M5",
+      "what": "Protected change: a change of the protected core is refused before there is a folder",
+      "chunk": "M5.3"
+    },
+    {
+      "id": "B4",
+      "milestone": "M5",
+      "what": "Regression: a repair that passes its own tests and harms a protected task is refused",
+      "chunk": "M5.3"
+    },
+    {
+      "id": "G1",
+      "milestone": "M5",
+      "what": "New tool: a gap that comes back gives a small tool with ten meaningful negative tests, and a person is asked",
+      "chunk": "M5.2"
+    },
+    {
+      "id": "G2",
+      "milestone": "M5",
+      "what": "New structure: for example a new language grammar passes its checks and a review before there is a folder",
+      "chunk": "gate-M5"
+    },
+    {
+      "id": "G3",
+      "milestone": "M5",
+      "what": "Maintenance: trivial tests are refused, and a plugin that was put away comes back byte for byte",
+      "proof": [
+        {
+          "row": "M5.4-R18",
+          "tests": [
+            "python/tests/harness_evolve/homeostasis/test_archive.py::test_an_archived_plugin_comes_back_byte_for_byte"
+          ]
+        },
+        {
+          "row": "M5.4-R22",
+          "tests": [
+            "python/tests/harness_evolve/homeostasis/test_kit.py::test_a_plugin_whose_cases_pass_whatever_it_does_is_refused"
+          ]
+        }
+      ]
+    },
+    {
+      "id": "G4",
+      "milestone": "M5",
+      "what": "Token estimate: its error falls from above ten percent to below two, and no window overflows",
+      "chunk": "M5.6"
+    }
+  ]
+}
