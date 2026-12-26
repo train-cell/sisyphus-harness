@@ -97,13 +97,20 @@ describe("a task of fifty turns", () => {
     const [first] = requests;
     const prompt = first?.messages.find(({ role }) => role === "system")?.text ?? "";
     const core = corePrompt({ contract });
-    // The lists of tools and skills and the words of the project come after it and have limits of their own.
     expect(prompt.startsWith(core)).toBe(true);
+    // The list of tools on the shelf and the words of the project have limits of their own. Whatever else comes after the core counts.
+    const rest = prompt
+      .slice(core.length)
+      .replace(/\n\n<project_file [\s\S]*$/, "")
+      .replace(/\n\nMore tools, by name.*(?:\n- .*)*/, "");
     const tools = first?.tools ?? [];
     expect(tools.map(({ name }) => name).sort()).toEqual(
       ["read", "edit", "write", "bash", "code", "tool_search"].sort(),
     );
-    const cost = tools.reduce((sum, tool) => sum + estimate(JSON.stringify(tool)), estimate(core));
+    const cost = tools.reduce(
+      (sum, tool) => sum + estimate(JSON.stringify(tool)),
+      estimate(core + rest),
+    );
     expect(cost).toBeGreaterThan(500);
     expect(cost).toBeLessThanOrEqual(CORE_TOKENS);
   });
