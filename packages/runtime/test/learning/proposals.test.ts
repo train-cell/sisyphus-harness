@@ -75,12 +75,12 @@ const candidatesOf = async (learned: Learned) =>
 const reject = (candidate_id = "") =>
   at.owner.call("promotion.reject", { candidate_id, reason: "δεν το θέλω" });
 
-/** The owner lets the engine propose. */
-async function letIt(is_on: boolean): Promise<void> {
+/** The owner lets the engine propose (`evolve.propose`), or learn from what a person said (`learning.corrections`). */
+async function letIt(is_on: boolean, flag_id = "evolve.propose"): Promise<void> {
   const known = (await at.owner.call("flags.list", {})).items;
-  const before = known.find(({ flag_id }) => flag_id === "evolve.propose")?.updated_at;
+  const before = known.find((item) => item.flag_id === flag_id)?.updated_at;
   await at.owner.call("flags.set", {
-    ...{ flag_id: "evolve.propose", model_id: "*", value: { kind: "switch", value: is_on } },
+    ...{ flag_id, model_id: "*", value: { kind: "switch", value: is_on } },
     ...{ default_value: { kind: "switch", value: false }, proven_benefit: false },
     ...(before === undefined ? {} : { expected: before }),
   });
@@ -98,6 +98,7 @@ beforeAll(async () => {
   at = await kernelHome();
   await switches(at, true);
   await letIt(true);
+  await letIt(true, "learning.corrections");
 });
 afterEach(closeReplays);
 afterAll(() => endOf(at));
@@ -278,11 +279,14 @@ with KernelClient.connect(home, "system") as system:
 }
 
 describe("the switch of the owner", () => {
-  it("stops every proposal while it is off", async () => {
+  it("stops the proposal of what a person said while learning.corrections is off", async () => {
     const { learned } = await taught("switched-off");
-    await letIt(false);
-    expect(() => proposals()).toThrow("ERR_EVOLVE_OFF");
-    await letIt(true);
+    await letIt(false, "learning.corrections");
+    expect(about(learned)).toMatchObject({ proposed: false, code: "learning_off" });
+    expect(about(learned)?.reason).toBe(
+      "το learning.corrections είναι κλειστό, οπότε δεν προτείνεται τίποτα",
+    );
+    await letIt(true, "learning.corrections");
     expect(await candidatesOf(learned)).toEqual([]);
     made(learned);
   });

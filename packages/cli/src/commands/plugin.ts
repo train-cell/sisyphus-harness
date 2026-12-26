@@ -13,12 +13,13 @@ import { hookFolders } from "../work/hook-places.ts";
 export const pluginTry: Command = {
   name: "plugin try",
   places: ["FOLDER", "GOAL..."],
-  options: {},
+  options: { rights: { type: "string" } },
   summary:
     "check a plugin folder with the kit, and try its tools in a conversation that counts nothing as use",
   help: `The kit checks the folder first. If it passes, the folder goes into the store as a candidate. Nobody proposes it, so it
 passes no gate and is not in use. The conversation is of origin test: its tools are there, and nothing it does is counted as use.
-  ${BRAND.command} plugin try FOLDER GOAL    the conversation, with GOAL as its first message`,
+  ${BRAND.command} plugin try FOLDER GOAL    the conversation, with GOAL as its first message
+  --rights a,b                             fewer rights than the plugin asks for, as in plugin add`,
   run: tryFolder,
 };
 
@@ -30,6 +31,7 @@ export const pluginAdd: Command = {
     "add a plugin of somebody else as a candidate: the kit checks it, you say yes to its rights, and the gate decides",
   help: `The folder must be outside the harness's own folder, and must not be a link. The licence is needed: --license TEXT.
 --rights a,b allows fewer rights than the plugin asks for; a right that it does not declare is refused.
+A new version of a plugin that is in use comes in its place only with the same rights. With others it is a new part, with an ID of its own.
 Nothing of it is in use after this: \`${BRAND.command} plugin try FOLDER "goal"\` tries it in one run.`,
   run: addFolder,
 };

@@ -491,10 +491,11 @@ describe("the tools of a contract", () => {
   };
 
   it("are those of its classes, none without a class, and none that changes in a plan", async () => {
-    expect(await offered({})).toEqual(["read", "write", "bash"]);
+    // The job tool is of the shell class, and it changes no file: a plan lists and reads the jobs of the session.
+    expect(await offered({})).toEqual(["read", "write", "bash", "job"]);
     expect(await offered({ tool_classes: ["read"] })).toEqual(["read"]);
     expect(await offered({ tool_classes: [] })).toEqual([]);
-    expect(await offered({ mode: "plan" })).toEqual(["read", "bash"]);
+    expect(await offered({ mode: "plan" })).toEqual(["read", "bash", "job"]);
   });
 
   it("that were not offered cannot be called", async () => {

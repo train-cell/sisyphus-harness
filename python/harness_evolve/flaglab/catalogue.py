@@ -16,6 +16,10 @@ from harness_evolve.propose.operators import Say
 from harness_evolve.propose.standing import TRIED
 
 _ONLY_YOU: Final[Say] = ("only you decide about it", "γι' αυτό αποφασίζεις μόνο εσύ")
+_YOUR_MEMORY: Final[Say] = (
+    "it opens your notes or your conversations to the model, and only you decide about that",
+    "ανοίγει στο μοντέλο τις σημειώσεις ή τις συνομιλίες σου, και γι' αυτό αποφασίζεις μόνο εσύ",
+)
 # Every other flag, by its name or by the first part of it.
 LEFT_OUT: Final[Mapping[str, Say]] = {
     "runtime.check_repair": ("it is a number and no switch", "είναι αριθμός και όχι διακόπτης"),
@@ -27,6 +31,15 @@ LEFT_OUT: Final[Mapping[str, Say]] = {
         "it is decided before a run begins, and it can bring other models into the task",
         "αποφασίζεται πριν αρχίσει η εκτέλεση, και μπορεί να φέρει κι άλλα μοντέλα στη δουλειά",
     ),
+    "tools.grown": (
+        "it lets the model use parts that you have added, and the tasks of the lab have none",
+        "αφήνει το μοντέλο να χρησιμοποιεί μέρη που πρόσθεσες, και το εργαστήριο δεν έχει κανένα",
+    ),
+    "tools.helper": (
+        "it calls another agent into the task, and the lab compares one agent with itself",
+        "φέρνει κι άλλον agent στη δουλειά, ενώ το εργαστήριο συγκρίνει έναν με τον εαυτό του",
+    ),
+    **dict.fromkeys(("tools.note", "tools.past", "tools.recall"), _YOUR_MEMORY),
     **dict.fromkeys(
         ("evolve", "gateway", "hooks", "learning", "record", "trust", "voice"), _ONLY_YOU
     ),

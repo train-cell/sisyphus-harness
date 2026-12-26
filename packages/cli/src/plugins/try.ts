@@ -1,35 +1,42 @@
 /**
  * `plugin try FOLDER GOAL` (plan §12, point 6): the kit checks a folder; the folder goes into the store as a candidate, and nobody proposes
- * it; and a conversation of origin `test` has its tools. That conversation counts nothing as use, and passes no gate.
+ * it; and a conversation of origin `test` has its tools. That conversation counts nothing as use, and passes no gate. No model is asked when
+ * the conversation would have nothing of the plugin: it costs the person money, and it would say nothing about the plugin.
  */
-import { createHash, randomUUID } from "node:crypto";
-import {
-  mkdirSync,
-  mkdtempSync,
-  readFileSync,
-  realpathSync,
-  rmdirSync,
-  rmSync,
-  statSync,
-  writeFileSync,
-} from "node:fs";
-import { tmpdir } from "node:os";
+import { randomUUID } from "node:crypto";
+import { rmSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { checkPlugin, kernelKindOf, loadSource, OrganError } from "@harness/organ-sdk";
-import { canonicalSha256 } from "@harness/protocol";
+import {
+  admitStranger,
+  approveRights,
+  loadSource,
+  OrganError,
+  type Plugin,
+  runnable,
+} from "@harness/organ-sdk";
+import type { KernelClient } from "@harness/protocol";
 import type { Invocation } from "../command.ts";
 import { runTested } from "../commands/run.ts";
+import { NotAvailable } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
+import { everySignInALine } from "../show/signs.ts";
+import { storedFlags } from "../work/flags.ts";
+import { addWords, rightLines } from "./add-words.ts";
 import { tryWords } from "./try-words.ts";
+import {
+  checkWithKit,
+  isFolder,
+  isKeptName,
+  removeIfEmpty,
+  rightsAsked,
+  stage,
+  storedVersion,
+  writeTree,
+} from "./version.ts";
 
 const GOAL = "Try what this plugin does.";
-/** The files of a version of a plugin, as the store takes them: each with its digest and its size, none of them executable. */
-export interface StoredFile {
-  readonly path: string;
-  readonly bytes: Uint8Array;
-  readonly sha256: string;
-}
 
 export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
   const { given, io, output, kernel, look } = invocation;
@@ -39,75 +46,63 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
   const goal = rest.join(" ").trim() || GOAL;
 
   if (!isFolder(folder)) {
-    output.result({ refused: "ERR_NO_FOLDER", folder }, () => look.warn(words.noFolder(folder)));
+    output.result({ refused: "ERR_NO_FOLDER", folder }, () =>
+      look.warn(words.noFolder(everySignInALine(folder))),
+    );
     return EXIT.invalidRequest;
   }
 
-  let plugin: ReturnType<typeof loadSource>;
+  let [plugin, tells]: [Plugin | null, string[]] = [null, []];
+  const adding = addWords(languageOf(io.env));
   try {
-    plugin = loadSource(folder);
+    const { pin, manifest } = loadSource(folder);
+    if (isKeptName(manifest.organ_id)) {
+      const text = adding.ours(manifest.organ_id);
+      output.result({ refused: "ERR_PART_NAME", folder }, () => look.warn(text));
+      return EXIT.invalidRequest;
+    }
+    const allowed = rightsAsked(given.options.rights, manifest);
+    // As `plugin add` would store it: the kit checks, and the conversation has, only what the owner allows.
+    plugin = runnable(approveRights(admitStranger(folder, { pin, origin: "human" }), allowed));
+    tells = rightLines(adding, manifest, allowed);
   } catch (error) {
     if (!(error instanceof OrganError)) throw error;
-    output.result({ refused: error.code }, () => look.warn(`${error.code}: ${error.message}`));
+    const { code, message } = error;
+    output.result({ refused: code }, () => look.warn(`${code}: ${everySignInALine(message)}`));
     return EXIT.invalidRequest;
   }
-  const artifact_id = plugin.manifest.organ_id;
+  const { organ_id: artifact_id, kind } = plugin.manifest;
+  const hasTools = kind === "toolpack";
+  if (hasTools && !(await areGiven(await kernel.system()))) throw new NotAvailable(words.toolsOff);
 
-  // The kit checks the folder on its own kernel, in a scratch folder that is gone when it returns.
-  const scratch = realpathSync(mkdtempSync(join(tmpdir(), "try-")));
-  const conformance = await checkPlugin(plugin, { scratch }).finally(() =>
-    rmSync(scratch, { recursive: true, force: true }),
-  );
+  const conformance = await checkWithKit(invocation, plugin);
   if (!conformance.passed) {
     const failing = conformance.checks.filter((check) => !check.ok);
     output.result({ passed: false, organ_id: artifact_id, failing }, () =>
       [
         look.warn(words.refused(artifact_id)),
-        ...failing.map((check) => words.failing(check.id, check.detail)),
+        ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),
       ].join("\n"),
     );
     return EXIT.failedCheck;
   }
 
-  // The version as the store takes it: the files of the plugin and its manifest, whose digest is the one that the run is given.
-  const files = storedFilesOf(folder, plugin.files);
-  const manifest = {
-    artifact_id,
-    kind: kernelKindOf(plugin),
-    ring: plugin.manifest.ring,
-    version: plugin.manifest.version,
-    sha256: canonicalSha256(
-      files.map(({ path, bytes, sha256 }) => ({
-        path,
-        sha256,
-        bytes: bytes.length,
-        executable: false,
-      })),
-    ),
-    origin: { kind: "human" as const, reference: "plugin try" },
-    files: files.map(({ path, bytes, sha256 }) => ({
-      path,
-      sha256,
-      bytes: bytes.length,
-      executable: false,
-    })),
-  };
-  const system = await kernel.system();
-  const candidates = join(kernel.appHome, "candidates");
-  const staged = join(candidates, artifact_id);
-  writeTree(staged, files);
-  try {
-    await system.call("store.stage_candidate", { candidate: artifact_id, manifest });
-  } finally {
-    rmSync(staged, { recursive: true, force: true });
-    removeIfEmpty(candidates);
+  if (!hasTools) {
+    output.result({ passed: true, organ_id: artifact_id, tried: false }, () =>
+      words.noTools(artifact_id),
+    );
+    return EXIT.success;
   }
-  output.note(look.quiet(`· ${words.staged(artifact_id)}`));
+
+  // The same bytes as `plugin add` gives the store, and the store keeps the first word about where a version comes from: a folder.
+  const version = storedVersion(plugin, { kind: "imported", reference: "plugin try" });
+  await stage(await kernel.system(), kernel.appHome, version);
+  output.note(look.quiet(`· ${words.staged(artifact_id)}\n${words.rights}\n${tells.join("\n")}`));
 
   // The run sees the folder's parts only, in the same layout as a trial: the version of the candidate, and nothing else of the store.
   const tries = join(kernel.appHome, "try");
   const parts = join(tries, randomUUID());
-  writeTree(join(parts, artifact_id), files);
+  writeTree(join(parts, artifact_id), version.files);
   try {
     return await runTested(invocation, parts, goal);
   } finally {
@@ -116,47 +111,9 @@ export async function tryFolder(invocation: Invocation): Promise<ExitCode> {
   }
 }
 
-/** The files of the folder, as the version of the store has them: the plugin's content, and its manifest, which the kernel reads too. */
-function storedFilesOf(
-  folder: string,
-  content: ReadonlyArray<{ path: string; bytes: Uint8Array }>,
-): StoredFile[] {
-  const listed = [
-    ...content.map(({ path, bytes }) => ({ path, bytes })),
-    { path: "organ.json", bytes: readFileSync(join(folder, "organ.json")) },
-  ];
-  return listed
-    .map(({ path, bytes }) => ({
-      path,
-      bytes,
-      sha256: createHash("sha256").update(bytes).digest("hex"),
-    }))
-    .sort((a, b) => (a.path < b.path ? -1 : 1));
-}
-
-/** A folder that a try made, and that nothing else is in, goes away with it: a try leaves nothing in the home when it ends. */
-export function removeIfEmpty(folder: string): void {
-  try {
-    rmdirSync(folder);
-  } catch {
-    // intentionally ignored: something else is in it, or it is not there
-  }
-}
-
-export function isFolder(path: string): boolean {
-  try {
-    return statSync(path).isDirectory();
-  } catch {
-    // intentionally ignored: a path that cannot be read is not a folder the person can try
-    return false;
-  }
-}
-
-export function writeTree(root: string, files: readonly StoredFile[]): void {
-  rmSync(root, { recursive: true, force: true });
-  for (const { path, bytes } of files) {
-    const target = join(root, path);
-    mkdirSync(join(target, ".."), { recursive: true });
-    writeFileSync(target, bytes, { mode: 0o644 });
-  }
-}
+/** Whether the tools of plugins are switched on, for every model or for one. */
+const areGiven = async (system: KernelClient): Promise<boolean> =>
+  (await storedFlags(system)).some(
+    ({ flag_id, value }) =>
+      flag_id === TOOLPACKS_FLAG.flag_id && value.kind === "switch" && value.value,
+  );

@@ -118,9 +118,9 @@ describe("a failure in the middle", () => {
   it("the owner who says no during the replays has the last word", async () => {
     const talk = await corrected("no-more");
     const place = learnerFor(at, "no-more", pnpm, {
-      replay: async ({ guidance }) => {
-        if (guidance !== null) await switches(at, false);
-        const wrong = guidance === null ? "npm install" : "pnpm install";
+      replay: async ({ artifact }) => {
+        if (artifact !== null) await switches(at, false);
+        const wrong = artifact === null ? "npm install" : "pnpm install";
         const act = { kind: "command", tool: "bash", target: wrong, text: "", ok: true, turn: 1 };
         return { acts: [act as Act], answer: "ok", failures: 0, ended: "succeeded" };
       },
@@ -192,7 +192,10 @@ describe("a skill with a script", () => {
       version: "1.0.0",
       files,
       live: null,
-      guidance: { before: null, after: "" },
+      guidance: {
+        before: null,
+        after: { artifact_id: "skill.with-script", kind: "skill", files },
+      },
     };
     const sha256 = await stage(at.system, at.home, draft, "session://s/0", never);
     expect(await stage(at.system, at.home, draft, "session://s/0", never)).toBe(sha256);

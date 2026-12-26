@@ -19,7 +19,7 @@ import { readModels } from "../models/settings.ts";
 import { limitsOf, takenOver } from "../runs.ts";
 import type { RunEvent } from "../show/events.ts";
 import type { Asked, Sitting } from "../work/approver.ts";
-import type { Stage } from "../work/attend.ts";
+import type { Afterwards, Stage } from "../work/attend.ts";
 import { decisionOn } from "../work/decision.ts";
 import { chooseModel } from "../work/provider.ts";
 import { scopeOf } from "../work/scope.ts";
@@ -55,6 +55,8 @@ export interface TaskOptions {
   readonly kernel: KernelDoor;
   readonly ask: Ask;
   readonly onBegin: (begun: Begun) => void;
+  /** What the harness still does of its own when this task is over. */
+  readonly onAfterwards?: (work: Afterwards) => void;
 }
 
 /** After a look at the files the next one waits this many times as long as it took. */
@@ -116,6 +118,7 @@ export class Task {
         await this.#finish();
         this.#options.view.goesOver(notice);
       },
+      afterwards: (work) => this.#options.onAfterwards?.(work),
       show: (event) => this.#show(event),
       endText: () => undefined,
     };

@@ -86,8 +86,8 @@ const NOT_READABLE: ReadonlySet<string> = new Set([
   "ENOENT",
 ]);
 
-/** A person who looks at a damaged change sees the rest of it. */
-async function whatReads<T>(asked: Promise<T>): Promise<T | null> {
+/** Null: nobody can read it any more. A person who looks at a damaged change sees the rest of it. */
+export async function whatReads<T>(asked: Promise<T>): Promise<T | null> {
   try {
     return await asked;
   } catch (error) {
@@ -176,11 +176,12 @@ function expectedOf(one: Proposal, language: Language, words: Words): string[] {
   ];
 }
 
-/** One change from its reason to its way back. */
+/** One change from its reason to its way back. `isAsked`: the question about it follows, so no other way to answer is named. */
 export async function changeText(
   { proposal, story, decision, files }: Change,
   language: Language,
   look: Look,
+  isAsked = false,
 ): Promise<string> {
   const words = wordsIn(language);
   const { reason, way, watched } = story;
@@ -210,8 +211,10 @@ export async function changeText(
     // Without its record nobody knows whether it was tested.
     ...(isWhole ? [checkLines(proposal, decision, language, look).join("\n")] : []),
     ...(way?.look == null ? [] : [triedText(way.look, language, look)]),
-    ...(status === "awaiting_approval" && isWhole ? [look.quiet(words.sayYes(id))] : []),
-    ...(CAN_GO.includes(status) ? [look.quiet(words.sayUndo(id))] : []),
+    ...(status === "awaiting_approval" && isWhole && !isAsked
+      ? [look.quiet(words.sayYes(id))]
+      : []),
+    ...(CAN_GO.includes(status) && !isAsked ? [look.quiet(words.sayUndo(id))] : []),
   ].join("\n\n");
 }
 

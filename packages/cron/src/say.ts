@@ -180,12 +180,12 @@ export function stateText(isEnabled: boolean, isReadable: boolean, language: Lan
 
 /** What a live blueprint of the store is: an offer, which is not a job until the owner registers it. */
 export const offerText = (language: Language): string =>
-  language === "el" ? "προσφέρεται, δεν έχει καταχωρηθεί" : "offered, not registered";
+  language === "el" ? "προτείνεται, δεν τρέχει ακόμη" : "offered, not registered";
 
 /** What a person should know about an offer: nothing runs from it until a schedule of theirs registers it. */
 export const offerNote = (language: Language): string =>
   language === "el"
-    ? "Ένα σχέδιο της αποθήκης προσφέρει αυτή τη δουλειά. Τίποτα δεν τρέχει πριν την καταχωρήσετε με δικό σας πρόγραμμα."
+    ? "Αυτή την εργασία την προτείνει ένα πρόσθετο. Δεν τρέχει τίποτα, ώσπου να ορίσεις εσύ πότε θα τρέχει."
     : "A blueprint of the store offers this job. Nothing runs until you register it with a schedule of your own.";
 
 /** Permissions that a person gave are kept, and until something applies them nobody may think that they protect. */

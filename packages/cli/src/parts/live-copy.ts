@@ -17,7 +17,8 @@
  *
  * A staging folder that is more than ten minutes old is the leftover of a program that was killed. A younger one may belong to another writer.
  * A file is written with the execute bit that its manifest gives (0700), and any other with 0600. A version folder that holds other bytes than
- * the store's is moved aside with one rename, and the store's version is put in its place: the store is the truth.
+ * the store's is given to nobody any more, and the store's version is written beside it: the store is the truth. The damaged one is not moved,
+ * because a run may be reading it at that moment, and it goes as every other version does that is no longer live.
  */
 import { createHash, randomUUID } from "node:crypto";
 import { mkdir, readdir, rename, rm, stat, utimes, writeFile } from "node:fs/promises";
@@ -69,8 +70,7 @@ export async function copyLiveParts(
     const versions: string[] = [];
     for (const copy of copies) {
       if (counted.get(copy.name) !== 1 || taken.has(copy.name)) continue;
-      const folder = await writeVersion(root, staging, copy);
-      if (folder !== null) versions.push(folder);
+      versions.push(await writeVersion(root, staging, copy));
     }
     // This look sees these versions live: their time is now, so each one is kept a day after the look that sees it last.
     const seen = new Date();
@@ -128,37 +128,33 @@ function versionOf(files: Files, executable: ReadonlySet<string>): string {
   return createHash("sha256").update(JSON.stringify(entries)).digest("hex");
 }
 
-/** The version folder with this copy in it, made now, or the one that another writer made first. Null when that one is not the same. */
-async function writeVersion(root: string, staging: string, copy: Copy): Promise<string | null> {
-  const target = join(root, copy.version);
-  if (await isFolder(target)) {
-    if (await sameFiles(join(target, copy.name), copy.files)) return target;
-    // A folder with other bytes is damaged: it is moved aside into the staging folder, and the store's version is written in its place.
-    await moveAside(target, join(staging, `damaged-${randomUUID()}`));
-  }
-  const made = join(staging, copy.version);
-  for (const [path, bytes] of copy.files) {
-    const place = join(made, copy.name, path);
+/**
+ * The version folder with this copy in it: one that is there, or one that is made now. A folder that holds other bytes is left as it is, and the
+ * copy goes beside it under another name.
+ */
+async function writeVersion(root: string, staging: string, copy: Copy): Promise<string> {
+  const { version, name, files } = copy;
+  const holds = (folder: string) => sameFiles(join(folder, name), files);
+  for (const entry of (await entriesIn(root)).sort())
+    if (entry.startsWith(version) && (await holds(join(root, entry)))) return join(root, entry);
+  const made = join(staging, version);
+  for (const [path, bytes] of files) {
+    const place = join(made, name, path);
     await mkdir(dirname(place), { recursive: true, mode: 0o700 });
     await writeFile(place, bytes, { mode: copy.executable.has(path) ? 0o700 : 0o600 });
   }
+  const target = join(root, version);
   try {
     await rename(made, target);
     return target;
   } catch (error) {
     if (!isTaken(error)) throw error;
-    // Another writer was first: its folder is this version, or it is not, and then nobody reads this one.
-    return (await sameFiles(join(target, copy.name), copy.files)) ? target : null;
+    // Another writer was first, or what stands there is damaged.
+    if (await holds(target)) return target;
   }
-}
-
-/** Moves a damaged version folder aside. Another writer may have moved it already, and then there is nothing to move. */
-async function moveAside(from: string, to: string): Promise<void> {
-  try {
-    await rename(from, to);
-  } catch (error) {
-    if ((error as NodeJS.ErrnoException).code !== "ENOENT") throw error;
-  }
+  const beside = join(root, `${version}-${randomUUID()}`);
+  await rename(made, beside);
+  return beside;
 }
 
 /** Takes away what nobody can still read: a version that is no longer live, a day after it was last seen live, and a staging folder of a killed copy. */
@@ -178,7 +174,7 @@ async function retire(root: string, keep: ReadonlySet<string>, now: number): Pro
 }
 
 async function sameFiles(folder: string, files: Files): Promise<boolean> {
-  // intentionally ignored: a folder that cannot be read is not the same as ours, so this version is not written over it.
+  // intentionally ignored: a folder that cannot be read is not the same as ours, so ours is written beside it.
   const below = await filesBelow(folder).catch(() => null);
   if (below === null || below.size !== files.size) return false;
   for (const [path, bytes] of files) if (!below.get(path)?.equals(bytes)) return false;
@@ -205,14 +201,7 @@ async function entriesIn(folder: string): Promise<string[]> {
   });
 }
 
-async function isFolder(path: string): Promise<boolean> {
-  return stat(path).then(
-    (found) => found.isDirectory(),
-    () => false,
-  );
-}
-
 const isTaken = (error: unknown): boolean => {
   const code = (error as NodeJS.ErrnoException).code;
-  return code === "ENOTEMPTY" || code === "EEXIST";
+  return code === "ENOTEMPTY" || code === "EEXIST" || code === "ENOTDIR";
 };

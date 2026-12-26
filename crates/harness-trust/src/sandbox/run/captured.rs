@@ -43,6 +43,12 @@ impl Captured {
         fits == bytes.len()
     }
 
+    /// What one stream holds after its first `skip` bytes, as it is now. Nothing else is copied.
+    pub(super) fn stream_from(&self, stream: usize, skip: usize) -> Vec<u8> {
+        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        streams[stream].get(skip..).unwrap_or_default().to_vec()
+    }
+
     pub(super) fn copy(&self) -> [Vec<u8>; 2] {
         self.streams
             .lock()

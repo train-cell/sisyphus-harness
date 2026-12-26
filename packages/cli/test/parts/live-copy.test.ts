@@ -1,6 +1,6 @@
 /**
- * The live copy of the hooks (plan §12, points 4 and 5): a version that is no longer live stays a day after it was last seen live, and a
- * version folder that is damaged is put right from the store.
+ * The live copy of the hooks (plan §12, points 4 and 5): a version that is no longer live stays a day after it was last seen live, and beside
+ * a version folder that is damaged the store's version is written.
  * stands in: none. The store, the kernel and the copy are the program's own; the test changes the folders as a damage or an edit would.
  */
 import { existsSync, readdirSync, readFileSync, rmSync, utimesSync, writeFileSync } from "node:fs";
@@ -43,16 +43,6 @@ function versionsOf(): string[] {
 /** The hook of this ID that the store has live now, as its files lie in the store. */
 const liveFile = (name: string) => join(shop.at.home, "store", "artifacts", HOOK, "live", name);
 
-/** The version folder whose hook has the bytes that are live now. */
-function versionOfLive(): string {
-  const live = readFileSync(liveFile("guard.mjs"));
-  const found = versionsOf().find((folder) =>
-    readFileSync(join(folder, HOOK, "guard.mjs")).equals(live),
-  );
-  if (found === undefined) throw new Error("no version folder has the live bytes");
-  return found;
-}
-
 /** Sets the time at which a version folder was last written (or last seen live), as if it were that many days ago. */
 function seenDaysAgo(folder: string, days: number): void {
   const at = (Date.now() - days * DAY_MS) / 1000;
@@ -82,27 +72,51 @@ describe("a version that is no longer live stays a day after it was last seen li
   }, 300_000);
 });
 
-describe("a damaged version folder is put right from the store", () => {
-  it("one changed byte: the store's bytes are written again", async () => {
-    await copy();
-    const folder = versionOfLive();
+describe("beside a damaged version folder the store's version is written, and a run that reads the damaged one loses nothing", () => {
+  /** The guard that a look gives, with the bytes of both of its files. */
+  const given = (folders: readonly string[]) =>
+    folders.map((folder) =>
+      ["guard.mjs", "hook.json"].map((name) =>
+        existsSync(join(folder, HOOK, name))
+          ? readFileSync(join(folder, HOOK, name), "utf8")
+          : null,
+      ),
+    );
+  const ofStore = () => [
+    ["guard.mjs", "hook.json"].map((name) => readFileSync(liveFile(name), "utf8")),
+  ];
+
+  it("one changed byte: the look gives the store's bytes, the damaged folder stays for whoever reads it, and goes after a day", async () => {
+    const [folder] = await copy();
+    if (folder === undefined) throw new Error("the live hook has no version folder");
     const file = join(folder, HOOK, "guard.mjs");
-    const bytes = readFileSync(file);
-    bytes[0] = (bytes[0] ?? 0) ^ 1;
-    writeFileSync(file, bytes);
-    await copy();
-    expect(readFileSync(file).equals(readFileSync(liveFile("guard.mjs")))).toBe(true);
+    writeFileSync(file, `x${readFileSync(file, "utf8")}`);
+    const damaged = readFileSync(file, "utf8");
+    const next = await copy();
+    expect(given(next)).toEqual(ofStore());
+    expect(existsSync(file) && readFileSync(file, "utf8")).toBe(damaged);
+    // The same one is given again: a damaged folder is not a reason for one more folder at each look.
+    expect(await copy()).toEqual(next);
+    seenDaysAgo(folder, 2);
+    expect(await copy()).toEqual(next);
+    expect(existsSync(folder)).toBe(false);
   }, 300_000);
 
-  it("a missing file: it is written again", async () => {
-    await copy();
-    const folder = versionOfLive();
+  it("a missing file: the look gives the whole version", async () => {
+    const [folder] = await copy();
+    if (folder === undefined) throw new Error("the live hook has no version folder");
     rmSync(join(folder, HOOK, "hook.json"));
-    await copy();
-    expect(existsSync(join(folder, HOOK, "hook.json"))).toBe(true);
-    expect(
-      readFileSync(join(folder, HOOK, "hook.json")).equals(readFileSync(join(GUARD, "hook.json"))),
-    ).toBe(true);
+    expect(given(await copy())).toEqual(ofStore());
+  }, 300_000);
+
+  it("runs that begin at the same moment all read the store's bytes, whoever puts the version right", async () => {
+    for (let round = 0; round < 20; round += 1) {
+      const [folder] = await copy();
+      if (folder === undefined) throw new Error("the live hook has no version folder");
+      writeFileSync(join(folder, HOOK, "guard.mjs"), "// χαλασμένο\n");
+      const begun = Array.from({ length: 6 }, async () => given(await copy()));
+      for (const one of await Promise.all(begun)) expect(one, `round ${round}`).toEqual(ofStore());
+    }
   }, 300_000);
 });
 

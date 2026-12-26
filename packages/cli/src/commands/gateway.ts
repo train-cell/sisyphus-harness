@@ -84,7 +84,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     keeper.look();
   };
   const clock = new SystemClock();
-  const taker = hasHooks ? startTaker(system, kernel.appHome, hooks, note) : null;
+  const taker = hasHooks ? startTaker(system, hooks, note) : null;
   const doors: Door[] = [];
   try {
     if (hasApi) {

@@ -64,23 +64,33 @@ export interface GrownToolsGiven {
   readonly offered: (artifact_id: string) => void;
 }
 
-/** The tools of every pack that reads, or nothing for a pack that does not. A pack that cannot be read says so and gives none. */
+/**
+ * The tools of every pack that reads. A pack that cannot be read, or whose tool has the name of a tool of another pack, is said and gives none:
+ * the registry refuses such a name, and then no run at all would begin.
+ */
 export function grownTools(given: GrownToolsGiven): Tool[] {
-  const tools: Tool[] = [];
+  const tools = new Map<string, Tool>();
   for (const pack of given.packs) {
-    let listed: PackTool[];
+    let listed: Tool[];
     try {
-      listed = readTools(pack.files);
+      listed = readTools(pack.files).map((tool) => toolOf(given, pack, tool));
     } catch (error) {
       given.note(
         `the tool pack ${pack.artifact_id} cannot be read, so this task goes without it: ${messageOf(error)}`,
       );
       continue;
     }
+    const twice = listed.find(({ name }) => tools.has(name));
+    if (twice !== undefined) {
+      given.note(
+        `the tool pack ${pack.artifact_id} has a tool with the name of a tool of another pack (${twice.name}), so this task goes without it`,
+      );
+      continue;
+    }
     given.offered(pack.artifact_id);
-    for (const tool of listed) tools.push(toolOf(given, pack, tool));
+    for (const tool of listed) tools.set(tool.name, tool);
   }
-  return tools;
+  return [...tools.values()];
 }
 
 function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
@@ -91,7 +101,8 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
     source: sourceOf(pack.artifact_id),
     toolClass: "shell",
     changes: !tool.reads_only,
-    description: tool.description,
+    // The words of a stranger, as those of a server: no sign that a person who reads the plugin would not see.
+    description: visible(tool.description),
     parameters: tool.input_schema,
     limits: { timeoutMs: WALL_MS + AROUND_MS },
     // Nobody is asked for each call (D51): the kernel judges the call itself, in trust.run_part, by the run, its lease, the version,
@@ -125,17 +136,17 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
           };
         }
         // The answer is the text of a stranger, as the answer of an MCP tool is: its signs are made visible, and the pipeline takes out
-        // the secrets of it before the model reads it.
+        // the secrets of it before the model reads it. The program has ended, so nothing of the call is uncertain, also after a refusal.
         if (answer.refusal !== null)
           return {
             ok: false,
             code: answer.refusal.code,
-            text: `${name} answers: ${answer.refusal.message}`,
-            effect: "none",
+            text: `${name} answers: ${visible(answer.refusal.message)}`,
+            effect: "done",
           };
         const text = visible(JSON.stringify(answer.answer));
         await used({ artifact_id: pack.artifact_id, sha256: pack.sha256, arm: pack.arm, text });
-        return { ok: true, text, value: answer.answer, effect: "none" };
+        return { ok: true, text, value: answer.answer, effect: "done" };
       },
     }),
   });
@@ -148,7 +159,7 @@ export function sourceOf(artifact_id: string): string {
 
 /**
  * The name of a tool of a pack, made the way the names of a server's tools are made: the ID of the part and the name of the tool, with
- * only the signs that a provider takes, and a short hash when the ID had to change or the name is too long.
+ * only the signs that a provider takes. A short hash stands in it when the ID had to change or the name is too long.
  */
 export function nameOf(artifact_id: string, tool: string): string {
   const name = `organ__${tagOf(artifact_id)}__${tool}`;
@@ -156,10 +167,18 @@ export function nameOf(artifact_id: string, tool: string): string {
   return `${name.slice(0, MAX_NAME - 9)}_${hashOf(name)}`;
 }
 
+/**
+ * The ID in a name. The first `__` behind `organ__` is always the end of it, so an ID with a `__`, or with a `_` at its end, gets a hash:
+ * else `a__b` with the tool `c` and `a` with the tool `b__c` were one name. An ID that ends as if it had a hash gets a real one.
+ */
 function tagOf(artifact_id: string): string {
-  const plain = artifact_id.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, MAX_NAME - 16);
-  return plain === artifact_id ? plain : `${plain}_${hashOf(artifact_id)}`;
+  if (PLAIN.test(artifact_id) && !HASHED.test(artifact_id)) return artifact_id;
+  const kept = artifact_id.replace(/[^A-Za-z0-9-]+/g, "_").slice(0, MAX_NAME - 16);
+  return `${kept.replace(/^_|_$/g, "")}_${hashOf(artifact_id)}`;
 }
+
+const PLAIN = /^(?=.{1,48}$)[A-Za-z0-9-]+(_[A-Za-z0-9-]+)*$/;
+const HASHED = /_[0-9a-f]{8}$/;
 
 const hashOf = (text: string): string =>
   createHash("sha256").update(text).digest("hex").slice(0, 8);

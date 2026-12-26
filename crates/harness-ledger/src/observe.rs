@@ -274,7 +274,8 @@ fn read_one(
     let route = route_of(connection, run_id)?;
     let project_id = row.project_id.as_deref();
     // A run of a person never points to a trial, and the parts of a task are no requests and no habits. So they are not compared at all.
-    let is_compared = line.is_real_work() && !line.is_helper;
+    // Neither is a rewind: nobody has said its goal.
+    let is_compared = line.is_real_work() && !line.is_helper && !lineage::is_rewind(&row.contract);
     let request_of = match row.contract["goal"].as_str() {
         Some(goal) if is_compared && !line.is_follow_up => {
             Some(before.kin.request(connection, project_id, run_id, goal)?)

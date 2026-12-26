@@ -17,24 +17,22 @@ export interface HookTaker {
 }
 
 /**
- * The calendar of the gateway: the cron service that takes the jobs that wait, with the offers of the cron blueprints that the store has live.
- * The blueprints are copied at each call, so an offer that the owner puts away or makes live is the right one at the next look.
+ * The calendar for whoever lists it: the jobs, and the offers of the cron blueprints that the store has live. The blueprints are copied at each
+ * call, so an offer that the owner puts away or makes live is the right one at the next look.
  */
-export async function calendarOf(system: KernelClient, appHome: string): Promise<CronService> {
-  const offersFolders = await writeLiveBlueprints(system, appHome);
-  return new CronService({
-    call: system.call.bind(system),
-    clock: new SystemClock(),
-    offersFolders,
-  });
-}
+export const calendarOf = async (system: KernelClient, appHome: string): Promise<CronService> =>
+  serviceOf(system, await writeLiveBlueprints(system, appHome));
+
+const serviceOf = (kernel: KernelClient, offersFolders: string[]): CronService =>
+  new CronService({ call: kernel.call.bind(kernel), clock: new SystemClock(), offersFolders });
 
 export function startTaker(
   kernel: KernelClient,
-  appHome: string,
   hooks: () => Promise<Hooks>,
   note: (trouble: Trouble) => void,
 ): HookTaker {
+  // An event only makes jobs due. It needs no offer, so nothing of the store is copied for it.
+  const calendar = serviceOf(kernel, []);
   let isStopped = false;
   let isWanted = false;
   let work: Promise<void> | null = null;
@@ -42,7 +40,6 @@ export function startTaker(
     while (isWanted && !isStopped) {
       isWanted = false;
       try {
-        const calendar = await calendarOf(kernel, appHome);
         await takeWebhooks({ kernel, calendar, hooks: await hooks(), note });
       } catch (error) {
         // The rows stay where they are, and the next look finds them.
