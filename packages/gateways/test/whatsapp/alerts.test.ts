@@ -3,6 +3,8 @@
  * them to the outbox with the time that its quiet hours give, and the pass here sends them on. Nothing here decides quiet hours or groups
  * messages; the tests check that the pass honors what cron wrote. Real kernel, real outbox; the clock is the simulated one of cron.
  */
+import { mkdirSync, readdirSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { Messages, SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
@@ -251,6 +253,22 @@ describe("alerts", () => {
     }
     const said = parts.map((part) => part.slice(REPLY_PREFIX.length).trim()).join(" ");
     expect(said.split(/\s+/u)).toHaveLength(3_000);
+  });
+
+  it("a message on its way that does not say whether it has the digest is damage: the file is put beside, and the day is not lost", async () => {
+    const book = MorningBook.open(home.home);
+    const file = join(home.home, "gateways", "whatsapp", "morning.json");
+    const whole = {
+      ...{ day: "2026-12-25", key: "hx-morning", chat_id: DESTINATION, parts: ["words"], rows: [] },
+      ...{ digest: true, window_until_ms: 1 },
+    };
+    mkdirSync(dirname(file), { recursive: true, mode: 0o700 });
+    writeFileSync(file, JSON.stringify({ sending: whole }), { mode: 0o600 });
+    expect(book.state.sending).toEqual(whole);
+    const { digest: _, ...half } = whole;
+    writeFileSync(file, JSON.stringify({ sending: half }), { mode: 0o600 });
+    expect(book.state.sending).toBeUndefined();
+    expect(readdirSync(dirname(file)).join()).toContain("morning.json.damaged-");
   });
 
   it("a kept briefing that does not come holds nothing back for the day: what waited for it goes after half an hour", async () => {

@@ -114,6 +114,7 @@ const isSending = (value: unknown): boolean =>
   [value.parts, value.rows].every(
     (list) => Array.isArray(list) && list.every((one) => typeof one === "string"),
   ) &&
+  typeof value.digest === "boolean" &&
   typeof value.window_until_ms === "number";
 
 /**
