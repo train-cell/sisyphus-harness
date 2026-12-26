@@ -1,8 +1,10 @@
 /**
  * The learn pages show words that others wrote: a gap signature, the summary and the source of an idea, the reason of a refusal, the name of a
- * plugin (plan §10; M7.4 R31). Each one holds markup that would act if it were read as markup. The pages show it as text: no picture and no
- * link comes from it, no dialog opens, the console is quiet, and nothing runs out sideways at 320 px. The reads are answered here with fixed
- * words, so each check is about the exact text.
+ * plugin, and a change whose path, reason and line are hostile (plan §10; M7.4 R31). Each one holds markup that would act if it were read as
+ * markup. What this test shows: at 320 px, in Greek and English, the gaps, ideas, refused and parts pages show that text as text. No picture and
+ * no link comes from it, no dialog opens, the console is quiet, and nothing runs out sideways. The refused page gets a change of one file with
+ * hostile path, reason and line, and that page neither breaks nor grows wider with it. The paths themselves are shown on `/learn/change`, which
+ * is tested with that page in build/M7.4-pages, not here. The reads are answered here with fixed words, so each check is about the exact text.
  */
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
