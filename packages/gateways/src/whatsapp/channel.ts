@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import type { Clock } from "@harness/cron";
 import { type KernelClient, KernelError } from "@harness/protocol";
-import { answerMode, Voice, VoiceModes } from "@harness/voice";
+import { answerMode, Voice } from "@harness/voice";
 import { Allowlist, checkRules } from "../core/allow.ts";
 import { type RunningChannel, startChannel } from "../core/channel.ts";
 import { isOwnEcho, REPLY_PREFIX } from "../core/echo.ts";
@@ -49,6 +49,7 @@ import { ReminderBook, reminderAnswer } from "./reminders.ts";
 import { answerChange, type ReviewPort, rollbackAnswer, sendNewChangeCards } from "./review.ts";
 import { answerSubscribe, type SubscriptionLimits } from "./subscribe.ts";
 import { mimetypeOf, SoundCache, type VoiceWiring } from "./voice.ts";
+import { VoiceBook } from "./voice-book.ts";
 import { languageOf, say } from "./words.ts";
 
 /** The name of this channel in the outbox, the lock and the rules. */
@@ -154,10 +155,15 @@ const OWNER_ONLY: ReadonlySet<Command["kind"]> = new Set([
 
 /** A bare short code, as on a card: the owner typed the code and nothing else. It is never an answer on its own. */
 const CODE_ALONE = /^[A-Z0-9]{4}-[A-Z0-9]{4}$/;
-/** How many voice notes of this process are remembered for `auto`: the oldest goes first. */
-const HEARD_KEPT = 1000;
 
 export type WhatsAppChannel = RunningChannel;
+
+/**
+ * Only the answer of the core to a request is spoken. Everything that the channel writes itself stays text, whatever the chat has chosen: a
+ * card with its code, an alert, the answer to a command, or what was heard has to be read. The key says which of them a reply is, also after
+ * a restart: the core names its answer by the message alone (`messageKey`), and the owner's `again` puts the attempt behind it.
+ */
+const isRunAnswer = (key: string): boolean => /^hx-[0-9a-f]{40}(-a\d+)?$/.test(key);
 
 /** Each part of a reply carries the own marker, so that its echo is known. The split keeps each part within what WhatsApp takes. */
 function partsOf(text: string): string[] {
@@ -283,17 +289,9 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const wiring = options.voice;
   const hearer =
     wiring === undefined ? undefined : new Voice({ program: wiring.program, flags: wiring.flags });
-  const modes = new VoiceModes();
+  const voices = VoiceBook.open(appHome);
   const reminders = ReminderBook.open(appHome);
   const zoneName = options.timezone ?? computerZone();
-  // The voice notes heard in this process. An answer to one of them is a spoken answer when the chat chooses `auto`.
-  const heardIds = new Set<string>();
-  // The replies that the channel writes itself (echoes, voice words, command answers): they stay text, whatever the choice.
-  const plainKeys = new Set<string>();
-  const remember = (set: Set<string>, value: string): void => {
-    set.add(value);
-    if (set.size > HEARD_KEPT) set.delete(set.values().next().value as string);
-  };
   const aliases = options.aliases ?? new Map<string, string>();
   const account = canonicalId(options.account, aliases) ?? options.account;
   const ownerChat = canonicalId(options.ownerChat, aliases) ?? options.ownerChat;
@@ -403,13 +401,13 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     text: string,
     language: ReturnType<typeof languageOf>,
   ): string => {
-    const reply = modes.command(chat, text);
+    const reply = voices.command(chat, text);
     if (reply === null)
       throw new GatewayError("ERR_VOICE_COMMAND", "the text is not a /voice command");
     const words =
       language === "el" ? reply.el : language === "en" ? reply.en : `${reply.el}\n${reply.en}`;
     const speaking = wiring?.flags.isOn("speak") === true;
-    return modes.of(chat) === "text" || speaking
+    return voices.of(chat) === "text" || speaking
       ? words
       : `${words}\n${say("voice_sound_not_sent", language)}`;
   };
@@ -487,7 +485,6 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     const key = replyKey(
       what === "heard" ? `h${words}${messageKey(message)}` : `a${messageKey(message)}`,
     );
-    remember(plainKeys, key);
     try {
       await enqueueReply(
         kernel,
@@ -512,7 +509,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    */
   const answerVoice = async (message: InboundMessage): Promise<InboundMessage | undefined> => {
     takeSlot();
-    remember(heardIds, message.message_id);
+    voices.noteHeard(message.message_id);
     if (wiring === undefined || hearer === undefined || !wiring.flags.isOn("hear")) {
       await replyTo(message, say("voice_off", "both"));
       return undefined;
@@ -650,14 +647,14 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
    * is sound only. A sound that is not sent, or a voice that is off or fails, leaves the text to come: the text is never lost for the sound.
    */
   const sendPart = async (message: OutboundMessage, index: number): Promise<DeliveryResult> => {
-    const mode = modes.of(message.chat_id);
-    const cameAsVoice = message.reply_to !== undefined && heardIds.has(message.reply_to);
+    const mode = voices.of(message.chat_id);
+    const cameAsVoice = message.reply_to !== undefined && voices.wasHeard(message.reply_to);
     const choice = answerMode(mode, cameAsVoice);
     // A transport that cannot send a sound (the library's) sends the text: the words are never lost for the sound.
     if (
       hearer === undefined ||
       choice === "text" ||
-      plainKeys.has(message.idempotency_key) ||
+      !isRunAnswer(message.idempotency_key) ||
       !canSound(transport)
     )
       return transport.send(message, index);

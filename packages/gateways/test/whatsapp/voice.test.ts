@@ -14,12 +14,15 @@ import type { ContractTypes } from "@harness/protocol";
 import { type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/voice";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
+import type { AnswerRequest } from "../../src/core/gateway.ts";
+import { waitingRows } from "../../src/core/outbox.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
 import { pluginFolder } from "../../src/whatsapp/paths.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { playedTransport } from "../support/played-transport.ts";
+import { makeCard } from "./cards.ts";
 import { setWhatsApp } from "./support.ts";
 
 const ASSISTANT = "15555550199";
@@ -76,6 +79,8 @@ const row = (flag: VoiceFlag): FeatureFlag => ({
 async function start(
   env: Record<string, string>,
   on: readonly VoiceFlag[] = ["hear"],
+  answer: (request: AnswerRequest) => Promise<string> = async (request) =>
+    `answer to ${request.text}`,
 ): Promise<void> {
   running = await startWhatsapp({
     kernel: home.system,
@@ -87,7 +92,7 @@ async function start(
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,
-    answer: async (request) => `answer to ${request.text ?? ""}`,
+    answer,
     projects: async () => [{ project_id: "harness", name: "harness" }],
     note: () => undefined,
     pauseMs: 20,
@@ -372,5 +377,58 @@ describe("voice out", () => {
     channel.push(from("and now typed"));
     await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}${answerOf("and now typed")}`);
     expect(sounds()).toHaveLength(1);
+  });
+
+  it("the choice of a chat stays after a restart, also when the channel does not bring the choice again", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("/voice audio"));
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
+    await running?.close();
+    await channel.close();
+    // A channel that knows nothing of the first one, as a real account that brings each message once.
+    channel = await startFakeChannel();
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("hello there"));
+    await expect.poll(() => sounds()).toEqual([`sound:${answerOf("hello there")}`]);
+    expect(texts()).toEqual([]);
+  });
+
+  it("a spoken question whose answer goes out after a restart is still answered with sound and text", async () => {
+    let finish = (): void => undefined;
+    const held = new Promise<void>((done) => {
+      finish = done;
+    });
+    const spoken = { STAND_IN_TEXT: "what is the status", STAND_IN_LANGUAGE: "en" };
+    await start(spoken, ["hear", "speak"], async (request) => {
+      await held;
+      return answerOf(request.text);
+    });
+    channel.push(voiceFrom());
+    await expect.poll(() => texts()).toContain(`${REPLY_PREFIX}I heard: “what is the status”`);
+    await expect
+      .poll(async () => (await waitingRows(home.system, "inbound/whatsapp")).length)
+      .toBe(1);
+    await running?.close();
+    await channel.close();
+    channel = await startFakeChannel();
+    await start(spoken, ["hear", "speak"]);
+    await expect.poll(() => sounds()).toEqual([`sound:${answerOf("what is the status")}`]);
+    await expect.poll(() => texts()).toEqual([`${REPLY_PREFIX}${answerOf("what is the status")}`]);
+    finish();
+  });
+
+  it("a card is text, also in a chat that wants its answers as sound only: its code has to be read", async () => {
+    await start({ STAND_IN_TEXT: "unused" }, ["hear", "speak"]);
+    channel.push(from("/voice audio"));
+    await expect
+      .poll(() => texts())
+      .toContain(`${REPLY_PREFIX}Answers: always sound, and text only when no sound can be sent.`);
+    const card = await makeCard(home);
+    await expect
+      .poll(() => texts().filter((one) => one.includes(card.short_code)), { timeout: 5_000 })
+      .toHaveLength(1);
+    expect(sounds()).toEqual([]);
   });
 });

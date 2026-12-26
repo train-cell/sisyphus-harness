@@ -15,10 +15,21 @@ export class OwnerFileError extends Error {
 }
 
 /**
- * The text of the file, or null when there is no such file. The file is opened without following a link and without waiting for a pipe,
- * then looked at: it must be a plain file of this user, with no rights for the group or the others, and no more than `maxBytes`.
+ * The text of the file, or null when there is no such file. It must be a plain file of this user, with no rights for the group or the others,
+ * and no more than `maxBytes`.
  */
-export function readOwnerOnly(file: string, maxBytes: number): string | null {
+export const readOwnerOnly = (file: string, maxBytes: number): string | null =>
+  readPlain(file, maxBytes, { isForOwnerAlone: true });
+
+/**
+ * The text of a plain file, or null when there is no such file. The file is opened without following a link and without waiting for a pipe,
+ * and only then looked at. A caller that takes orders or keys from the file wants it to be for the owner alone.
+ */
+export function readPlain(
+  file: string,
+  maxBytes: number,
+  { isForOwnerAlone = false }: { readonly isForOwnerAlone?: boolean } = {},
+): string | null {
   let descriptor: number;
   try {
     descriptor = openSync(file, constants.O_RDONLY | constants.O_NOFOLLOW | constants.O_NONBLOCK);
@@ -29,9 +40,9 @@ export function readOwnerOnly(file: string, maxBytes: number): string | null {
   try {
     const meta = fstatSync(descriptor);
     if (!meta.isFile()) throw new OwnerFileError(file, "it is not a plain file");
-    if (meta.uid !== process.getuid?.())
+    if (isForOwnerAlone && meta.uid !== process.getuid?.())
       throw new OwnerFileError(file, "it belongs to another user");
-    if ((meta.mode & 0o077) !== 0)
+    if (isForOwnerAlone && (meta.mode & 0o077) !== 0)
       throw new OwnerFileError(
         file,
         "the group or the others can read or write it; make it for the owner alone (mode 600)",
