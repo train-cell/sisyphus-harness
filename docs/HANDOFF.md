@@ -157,8 +157,7 @@ The whole plan was read against the work on 2026-12-25. These demands had been f
 - §15: the support bundle is there since M7.3. The optional forwarding of spans to a collector is not (D72). Nothing clears old frames and spans
   by itself yet (M6.5).
 - §16.4 and H8: a kit for a new provider; Gemini and OpenRouter are named by the plan and have never been tried, not even with recorded answers.
-- Found by reading the guides against the code: the arena cannot run this harness through its adapters `ours` and `ours-all-off`
-  (`python/harness_eval/arena/adapters/ours.py` refuses the member `answer` of `run --json`, and `run` has no option `--all-off`); no command
+- Found by reading the guides against the code: no command
   makes or starts a job with a time, uses the voice or calls the curator; `doctor --json` shows the path of the app folder, and
   `.github/ISSUE_TEMPLATE/problem.yml` says that it shows none; `GOVERNANCE.md` is in `CODEOWNERS` and not in `policy/ring0.toml`;
   `schemas/README.md` speaks of generated types as if they were still to come.

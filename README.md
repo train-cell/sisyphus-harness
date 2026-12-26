@@ -185,10 +185,11 @@ These are reached through the command `sisyphus`. Many are off until you switch 
 **Built and tested, and not reached by `sisyphus` yet:** [jobs with a time](docs/guides/CRON.md) can be made and stopped in the browser, and
 nothing starts them. So a [signed webhook](docs/guides/GATEWAYS.md) is received and starts nothing.
 [Speech in Greek and English](docs/guides/VOICE.md) and [the teaching of a small model by a strong one](docs/guides/DISTILLATION.md) are separate
-programs; their guides show how to start them.
+programs; their guides show how to start them. [The desktop app](docs/guides/DESKTOP.md) for macOS puts the Studio in a window of its own. You
+build it yourself, it is not signed, and no person has looked at it on a screen yet.
 
-**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for what the harness has learned, the phone and
-the desktop surfaces, and installers. No result with a real model has been measured.
+**Not there yet:** changes of the harness to its own code, WhatsApp, the pages of the Studio for what the harness has learned, the pages
+for a phone, and installers. No result with a real model has been measured.
 
 ## Numbers, and where they come from
 

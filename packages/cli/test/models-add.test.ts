@@ -169,6 +169,9 @@ describe("models add", () => {
     expect(said.err).toContain("never the key itself");
     expect(said.out + said.err).not.toContain(key);
     expect(() => setIn(home.appHome)).toThrow("ENOENT");
+    const words = ["models", "add", key, "m", "--address", "http://127.0.0.1:9/v1"];
+    const named = await cli(words, home);
+    expect([named.exit, (named.out + named.err).includes(key)]).toEqual([2, false]);
     const set = await cli(["key", "set", key], { ...home, input: "x" });
     expect([set.exit, (set.out + set.err).includes(key)]).toEqual([2, false]);
   });

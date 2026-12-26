@@ -23,15 +23,17 @@ export interface RunProfileOptions {
   /** The project of the run. */
   readonly root: string;
   readonly facts: ModelFacts;
+  /** What was measured and has passed the gate does not count then. The files of the person and of the project do. */
+  readonly allOff?: true | undefined;
   readonly note: (text: string) => void;
 }
 
 export async function runProfile(options: RunProfileOptions): Promise<RunProfile> {
-  const { system, appHome, root, facts, note } = options;
+  const { system, appHome, root, facts, allOff, note } = options;
   const known = {
     owner: await readProfiles("owner", appHome),
     project: await readProfiles("project", join(root, BRAND.homeDir)),
-    stored: await storedProfiles(system),
+    stored: allOff === true ? [] : await storedProfiles(system),
   };
   const { profile, source, notes, problems } = chooseProfile(
     facts,

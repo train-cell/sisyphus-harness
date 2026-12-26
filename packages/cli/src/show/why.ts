@@ -132,6 +132,9 @@ function givenLines({ setup, follows }: Story): string[] {
     ...(setup.skills.length > 0
       ? [`the names of ${count(setup.skills.length, "skill")}: ${setup.skills.join(", ")}`]
       : []),
+    ...(setup.all_off === true
+      ? ["every switch was off (--all-off), and nothing counted that this harness has learned"]
+      : []),
     ...((setup.parts ?? []).length > 0 ? [learnedText(setup.parts ?? [])] : []),
     ...(setup.tools.length === 0
       ? []

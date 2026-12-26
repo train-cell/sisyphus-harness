@@ -11,4 +11,4 @@ mod ring0;
 pub use guard::{Access, CheckedPath, Create, OpenedFile, PathGuard, holds_a_home};
 pub(crate) use resolve::spelled;
 pub use ring0::{Ring0List, Ring0Verdict, check_ring0_path};
-pub(crate) use ring0::{ring0_names, ring0_patterns};
+pub(crate) use ring0::{Ring0Patterns, ring0_names, ring0_patterns};

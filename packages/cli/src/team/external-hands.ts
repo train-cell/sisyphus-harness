@@ -36,7 +36,7 @@ import { RunApprover } from "../work/approver.ts";
 import { Opened } from "../work/assemble.ts";
 import { CommandChecks, checksFor } from "../work/checks.ts";
 import { contractOf } from "../work/contract.ts";
-import { storedFlags } from "../work/flags.ts";
+import { flagsFor } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
 import { usedIn } from "../work/used.ts";
 import { fileAt, readyIn } from "./external-ready.ts";
@@ -47,7 +47,7 @@ import type { SharedSitting } from "./sitting.ts";
 type Run = ContractTypes["Run"];
 
 export interface ExternalHandsOptions {
-  readonly around: Pick<Around, "appHome" | "note"> & {
+  readonly around: Pick<Around, "appHome" | "note" | "allOff"> & {
     readonly asking: Omit<Around["asking"], "sitting"> & { readonly sitting: SharedSitting | null };
   };
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -227,7 +227,7 @@ export class ExternalHands implements Pick<Hands, "work" | "goOn"> {
     const { around, system, modelId } = this.#options;
     const { appHome } = around;
     try {
-      const rows = await storedFlags(system);
+      const rows = await flagsFor(system, around);
       const { program, minutes } = await readyIn({ appHome, rows, modelId }, name);
       return {
         program,

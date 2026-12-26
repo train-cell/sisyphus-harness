@@ -26,6 +26,7 @@ pub use folder::remove_tree;
 pub use git::git_folders;
 pub(crate) use git::read as read_file;
 pub use overlay::Overlay;
+pub(crate) use pattern::closed_in;
 pub use plan::Plan;
 pub use run::{End, Live, Outcome, Prepared, Stop};
 pub use streams::only_streams;
