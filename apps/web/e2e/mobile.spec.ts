@@ -402,6 +402,23 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("the first screen answers four questions: the project and branch, what the agent may do, what works or waits, and when it last changed", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await lab.run("run-first-answers");
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "First screen phone");
+    const first = phone.getByRole("region", { name: "The first answers" });
+    await expect(first).toBeVisible({ timeout: 15_000 });
+    await expect(first).toContainText("demo");
+    await expect(first).toContainText("δοκιμή");
+    await expect(first).toContainText("asks each time");
+    await expect(first).toContainText("work here");
+    await expect(first.locator("time")).toHaveCount(1);
+    await phone.close();
+  });
+
   test("a message whose answer was lost begins one run, however often its button is pressed", async ({
     context,
   }) => {

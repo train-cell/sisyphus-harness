@@ -8,6 +8,7 @@ import { call, forget, isWithdrawn, tokenNow } from "./api.ts";
 import { Approvals } from "./approvals.tsx";
 import { Chat } from "./chat.tsx";
 import { Context, type Ctx, type Language, type Link, useLive, type WhyKey } from "./context.ts";
+import { Overview } from "./overview.tsx";
 import { Redeem } from "./redeem.tsx";
 import { Status } from "./status.tsx";
 import { Voice } from "./voice.tsx";
@@ -185,7 +186,12 @@ function Paired({
   return (
     <>
       <main className="body">
-        {tab === "approvals" ? <Approvals /> : null}
+        {tab === "approvals" ? (
+          <>
+            <Overview />
+            <Approvals />
+          </>
+        ) : null}
         {tab === "chat" ? <Chat /> : null}
         {tab === "voice" ? <Voice /> : null}
         {tab === "status" ? <Status /> : null}
