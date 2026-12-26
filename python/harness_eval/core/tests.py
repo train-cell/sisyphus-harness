@@ -69,6 +69,43 @@ def run_tests(wall: Wall, tree: Path, files: Collection[str], limit_s: float) ->
     return found
 
 
+def names_in(wall: Wall, tree: Path, files: Collection[str], limit_s: float) -> set[str]:
+    """The tests that these files have, without a start of one. The files are loaded for that, so a
+    test counts that the code makes out of a table. Nobody asks a file in Rust: its tests have their
+    names in its own text."""
+    found: set[str] = set()
+    for language, ask in ((SCRIPT, _vitest_names), (PYTHON, _pytest_names)):
+        chosen = sorted(path for path in files if language_of(path) == language)
+        if chosen:
+            found |= ask(wall, tree, chosen, limit_s)
+    return found
+
+
+def _vitest_names(wall: Wall, tree: Path, files: list[str], limit_s: float) -> set[str]:
+    report = _report(wall, "names.json")
+    words = ["node_modules/vitest/vitest.mjs", "list", "--no-static-parse", f"--json={report}"]
+    said = wall.run([str(wall.tools.node), *words, *files], tree, limit_s)
+    return {f"{_below(tree, one['file'])}::{one['name']}" for one in _json(report, said)}
+
+
+def _pytest_names(wall: Wall, tree: Path, files: list[str], limit_s: float) -> set[str]:
+    words = ["-m", "pytest", "-o", "addopts=", "-p", "no:cacheprovider", "--collect-only", "-q"]
+    more = ["--continue-on-collection-errors", *files]
+    said = wall.run([str(wall.tools.python), *words, *more], tree, limit_s)
+    wanted = tuple(f"{file}::" for file in files)
+    lines = (line for line in said.text.splitlines() if line.startswith(wanted))
+    return {plain(line) for line in lines}
+
+
+def plain(name: str) -> str:
+    """`file::Class::test[numbers]` as `run_tests` names it: without the class."""
+    file, test = name.split("::", 1)
+    if language_of(file) != PYTHON:
+        return name
+    head, bracket, numbers = test.partition("[")
+    return f"{file}::{head.rsplit('::', 1)[-1]}{bracket}{numbers}"
+
+
 def _worst(found: Results, name: str, outcome: str) -> None:
     """Two tests can have one name, and then a good one hides nothing."""
     order = (BROKEN, SAYS_NO, LEFT_OUT, PASSED)

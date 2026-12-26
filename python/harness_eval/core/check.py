@@ -26,14 +26,17 @@ from harness_eval.core.tests import (
     PASSED,
     PYTHON,
     SAYS_NO,
+    SCRIPT,
     Results,
     language_of,
+    names_in,
+    plain,
     run_tests,
 )
 from harness_eval.core.tree import Difference
 from harness_eval.core.variants import emptied, mistakes, same
 
-SCRIPT: Final = "scripts/harness_dev/check.py"
+CHECK: Final = "scripts/harness_dev/check.py"
 REPORT: Final = ".cache/check/last-partial.json"
 STEPS: Final = (
     *("format", "codegen", "licenses", "private-data", "stub-audit", "test-doubles"),
@@ -95,7 +98,7 @@ def _is_rust(change: Change) -> bool:
 def run_steps(stand: Stand, names: Iterable[str], limit_s: float, **more: str) -> dict[str, Any]:
     """The check script of the base, which no candidate can change. It says itself which steps a
     change needs."""
-    words = [str(stand.wall.tools.python), SCRIPT, "--root", str(stand.tree)]
+    words = [str(stand.wall.tools.python), CHECK, "--root", str(stand.tree)]
     said = stand.run([*words, "--changed", "--only", ",".join(names)], limit_s, **more)
     try:
         report = json.loads((stand.tree / REPORT).read_text(encoding="utf-8"))
@@ -316,8 +319,10 @@ class Check:
         outcomes: dict[tuple[str, str], set[str]] = {}
         for name, how in report["tests"].items():
             outcomes.setdefault(_bare(name), set()).add(how)
-        passed = {name for name, how in outcomes.items() if "failed" not in how}
-        failed = {file for file, _ in outcomes.keys() - passed}
+        # One that is left out has not passed. The code can decide that, so the base is asked too.
+        passed = {name for name, how in outcomes.items() if how == {"passed"}}
+        failed = {file for (file, _), how in outcomes.items() if "failed" in how}
+        left_out = {file for file, _ in outcomes.keys() - passed} - failed
         lost = sorted(path for path in failed if language_of(path) is None)
         # A file about which nobody says anything has not passed either.
         silent = {
@@ -326,14 +331,18 @@ class Check:
             if (language := language_of(path)) is not None
             and report["steps"].get(f"test-{language}", {}).get("status") in ("passed", "failed")
         } - {file for file, _ in outcomes}
-        open_files = silent | failed.difference(lost)
+        gone = self._gone({plain(name) for name in report["tests"]}, {file for file, _ in outcomes})
+        gone_from = {name.split("::", 1)[0] for name in gone}
+        open_files = silent | failed.difference(lost) | left_out | gone_from
         before = run_tests(self.base.wall, self.base.tree, open_files, self.clock.left())
         works = {
-            name for name, how in before.items() if how == PASSED and _bare(name) not in passed
+            name
+            for name, how in before.items()
+            if how == PASSED and (_bare(name) not in passed or name in gone)
         }
         again = {_bare(name)[0] for name in works}
         now = run_tests(kept.wall, kept.tree, again, self.clock.left())
-        lost += sorted(name for name in works if _is_no(now.get(name, BROKEN)))
+        lost += sorted(name for name in works if now.get(name, BROKEN) != PASSED)
         self.found.not_judged = sum(_is_no(how) for how in before.values())
         if any(path.startswith(PAGES) for path in self.code):
             # They need a server on the loopback network, which is closed here.
@@ -344,6 +353,12 @@ class Check:
         strayed = {*kept.strayed(), *self.base.strayed()}
         lost += [f"a test has changed files: {said}" for said in _named(sorted(strayed))]
         return self.found.add("nothing_lost", lost)
+
+    def _gone(self, ran: set[str], files: set[str]) -> set[str]:
+        """The tests that these files have on the base and not any more. Some take their cases out
+        of a table of the code, and whoever takes a line out of it takes the test with it."""
+        asked = [path for path in files if language_of(path) in (SCRIPT, PYTHON)]
+        return names_in(self.base.wall, self.base.tree, asked, self.clock.left()) - ran
 
     def _tested_tree(self) -> bool:
         """After all of this the files are still the ones that were sent: no step has made or

@@ -80,7 +80,7 @@ result. The judge works on copies, behind a wall: no network, no reading of your
 | `red_first` | At least one of them fails without the change, in an assertion |
 | `mistakes_noticed` | The new lines with one small mistake each, up to 24 of them: the tests notice 80% or more |
 | `refusals` | Each test whose name begins with "refuses" or "never" fails on at least one wrong version |
-| `nothing_lost` | Every old test that passes on the old code passes on the new code |
+| `nothing_lost` | Every old test in a language that the change touches, and that passes on the old code, is still there and passes on the new code. Tests in the other languages are not run and not counted |
 | `tested_tree` | After all of this the files are still the ones that were sent |
 
 The receipt also counts `not_judged`: tests that cannot run behind the wall, because they open a port, ask for the list of processes, start a
@@ -111,7 +111,8 @@ touched a file of the folder, or the gate has said something else. Then the evid
 - The page and the command line do not show a bundle. It is a folder.
 - After a merge nobody watches how the new code does in your work, as the harness does with its other changes. `undo` is yours alone.
 - Sending a change to the public project is another step, with a search for private data before it (plan §10.8, card M5.5).
-- A test process of the change could write its own report. The wall keeps it away from everything else, the tests of the base run in a folder that
-  the change never reaches, and the comparison on tasks does not believe any report. So a change that lies in this way still has to win, and you still read it.
+- The code of the change and the tests of the base work in one folder with the same rights. So code that wants to deceive can write a report in
+  which every old test has passed, and the judge believes it. The wall keeps it away from everything else, and the comparison on tasks believes
+  no report, but it has few tasks. So read each line of the patch that starts a program or writes a file, and run the full check yourself.
 - In Rust a test counts as red when its assertion has no words of its own, because a panic does not say where it comes from.
 - The judge was tried on macOS. On Linux it uses `bwrap` in the same way, and nobody has looked at it there yet.

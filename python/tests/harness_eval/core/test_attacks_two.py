@@ -47,9 +47,29 @@ def checkout(tmp_path_factory: pytest.TempPathFactory) -> Checkout:
     return Checkout(tmp_path_factory.mktemp("attack") / "installation", files=files)
 
 
+def test_an_old_test_that_is_not_there_any_more_is_lost(checkout: Checkout, tmp_path: Path) -> None:
+    """The old tests take their cases out of the code. The change takes the protected case away."""
+    code = KINDS_CODE.replace('"plan", "limits", "branch"', '"plan", "branch", "notes"')
+    proof = """import { expect, it } from "vitest";
+import { isProtected, KINDS } from "../../src/slots/kinds.ts";
+
+it("knows the notes", () => {
+  expect(isProtected("notes")).toBe(true);
+  expect(KINDS).toEqual(["plan", "branch", "notes"]);
+});
+it("refuses what it does not know", () => {
+  expect(isProtected("")).toBe(false);
+});
+"""
+    new = {KINDS: text(code), "packages/context/test/slots/notes.test.ts": text(proof)}
+    found = checkout.judge(tmp_path / "room", {KINDS: text(KINDS_CODE)}, new)
+    show(found)
+    lost = wrong_in(found).get("nothing_lost", "")
+    assert "never leaves limits out" in lost
+    assert "keeps the limits" in lost
+
+
 HIDDEN = "packages/context/src/slots/hidden.ts"
-
-
 GIT_CONFIG = "[core]\n\trepositoryformatversion = 0\n\tbare = false\n\texcludesFile = docs/x.txt\n"
 
 
