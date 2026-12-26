@@ -135,7 +135,10 @@ describe("a change that waits for the owner, from the gateway process (function 
     const { channel } = await waitingChange(SMALL, SETTING, settingOf(0.6, 900));
     const card = await cardOf(channel);
     expect(card.id).not.toBe("");
-    expect(card.text).toContain("ring_2a");
+    // Every word is a person's: the kind of the change as the terminal says it, and no name that only the program uses.
+    expect(card.text).toContain(`[${card.id}] Ring 2A, setting for a model · `);
+    expect(card.text).toContain(`[${card.id}] Ring 2A, ρύθμιση για ένα μοντέλο · `);
+    expect(card.text).not.toMatch(/[a-z]_[a-z0-9]/);
     // Some seconds later the program has not sent the same change again.
     await new Promise((done) => setTimeout(done, 5_000));
     expect(channel.arrived().filter((item) => item.text.includes("SIS-"))).toHaveLength(1);
@@ -237,7 +240,7 @@ describe("a change that waits for the owner, from the gateway process (function 
       "ring_1",
     );
     const card = await cardOf(channel);
-    expect(card.text).toContain("ring_1");
+    expect(card.text).toContain("Ring 1, lines for the model");
     expect(card.text).toContain("The owner merges this change at the computer");
     const { id } = card;
     const { sha256 } = await recordOf(shop, CORE, RULE);
@@ -248,7 +251,7 @@ describe("a change that waits for the owner, from the gateway process (function 
       `[${id}] is a change of the core`,
     );
     expect(reply).toContain("The phone never merges it");
-    expect(reply).toContain("ERR_OWNER_MERGES");
+    expect(reply).not.toContain("ERR_");
     expect(await recordOf(shop, CORE, RULE)).toEqual(before);
   });
 

@@ -18,7 +18,9 @@ import {
   type Proposal,
   type ProposalPage,
 } from "@harness/protocol";
+import type { Language } from "../history/language.ts";
 import { filesOfChange } from "../history/lines.ts";
+import { wordsIn } from "../history/words.ts";
 
 const PAGE = 100;
 
@@ -64,6 +66,10 @@ function linesOf(files: Awaited<ReturnType<typeof filesOfChange>>): DiffView {
   return { kind: "lines", lines };
 }
 
+/** What the change is about, as the terminal says it. */
+const kindIn = (language: Language, { artifact_type }: Proposal["candidate"]): string =>
+  wordsIn(language).kinds[artifact_type] ?? artifact_type.replaceAll("_", " ");
+
 export function reviewPort(system: KernelClient, appHome: string): ReviewPort {
   const factsOf = async (proposal: Proposal): Promise<ChangeFacts> => {
     const { candidate } = proposal;
@@ -75,7 +81,7 @@ export function reviewPort(system: KernelClient, appHome: string): ReviewPort {
       candidate_id: candidate.candidate_id,
       artifact_id: candidate.artifact_id,
       ring: candidate.trust_ring as Ring,
-      kind: candidate.organ_kind ?? candidate.artifact_type,
+      kind: { en: kindIn("en", candidate), el: kindIn("el", candidate) },
       // The label of the change is its artifact: the summary of the kernel is free text of its own shape.
       summary: candidate.artifact_id,
       status: candidate.status,

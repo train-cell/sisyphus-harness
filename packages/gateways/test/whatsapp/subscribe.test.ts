@@ -66,6 +66,7 @@ async function start(subscriptions: SubscriptionLimits | undefined): Promise<voi
     account: ASSISTANT,
     ownerChat: OWNER_ID,
     rules: RULES,
+    timezone: "Europe/Athens",
     answer: async () => "unused",
     ...(subscriptions === undefined ? {} : { subscriptions }),
     note: (event) => {
@@ -120,7 +121,7 @@ describe("subscription to the alerts", () => {
     await expect
       .poll(() => texts())
       .toContain(
-        `${REPLY_PREFIX}${say("subscribe_done", "en", { destination: LISTED, until: "2026-12-27" })}`,
+        `${REPLY_PREFIX}${say("subscribe_done", "en", { destination: LISTED, until: "2026-12-27 12:00" })}`,
       );
     await urgentAlert();
     await expect.poll(() => deliveredTo(LISTED).length).toBe(1);

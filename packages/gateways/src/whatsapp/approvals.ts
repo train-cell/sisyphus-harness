@@ -16,6 +16,7 @@ import { replyOnce } from "../core/reply.ts";
 import type { ChannelTraits, InboundMessage } from "../core/types.ts";
 import { type Command, cardNumber } from "./commands.ts";
 import { isObject, KeptFile } from "./kept.ts";
+import { localTimeOf } from "./morning.ts";
 import { OwnerFileError, readPlain } from "./owner-only.ts";
 import { inside } from "./paths.ts";
 import { type Language, say } from "./words.ts";
@@ -228,7 +229,7 @@ export async function answerCard(
   message: InboundMessage,
   command: Extract<Command, { kind: "diff" | "approve" | "reject" }>,
   language: Language,
-  clock: Clock,
+  { clock, zone }: { readonly clock: Clock; readonly zone: string },
   resolve: (params: Record<string, unknown>) => Promise<unknown>,
 ): Promise<string> {
   const number = cardNumber(command.id);
@@ -242,7 +243,7 @@ export async function answerCard(
     return say("diff_line", language, {
       id: command.id,
       summary: question.approval.summary,
-      expires: question.approval.expires_at_utc,
+      expires: localTimeOf(timeOf(question.approval.expires_at_utc), zone),
     });
   }
   if (entry.chat_id !== message.chat_id) return say("refused_foreign", language);
@@ -272,8 +273,7 @@ export async function answerCard(
       return say("answer_at_computer", language, {
         command: `${BRAND.command} approve ${question.short_code}`,
       });
-    if (error instanceof KernelError)
-      return say("approval_kernel_refused", language, { reason: error.code });
+    if (error instanceof KernelError) return say("approval_kernel_refused", language);
     throw error;
   }
 }

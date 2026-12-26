@@ -489,7 +489,8 @@ describe("authority", () => {
       await waitForText(done);
       expect(sentSince(before).some((text) => text.includes(done))).toBe(true);
     } else if ("diff" in heard) {
-      const shape = c.lang === "el" ? /\[SIS-1\] .+\. Λήγει / : /\[SIS-1\] .+\. Expires /;
+      const shape =
+        c.lang === "el" ? /\[SIS-1\] .+\. Περιμένει έως / : /\[SIS-1\] .+\. It waits until /;
       await expect
         .poll(() => sentSince(before).some((text) => shape.test(text)), {
           interval: 20,

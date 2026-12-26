@@ -9,7 +9,7 @@ const FACTS: ChangeFacts = {
   candidate_id: "cand-facts",
   artifact_id: "artifact-facts",
   ring: "ring_1",
-  kind: "skill",
+  kind: { en: "skill", el: "skill" },
   summary: "a skill that the owner can read",
   status: "awaiting_approval",
   candidate_sha256: "0".repeat(64),

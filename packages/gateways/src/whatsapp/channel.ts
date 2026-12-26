@@ -291,6 +291,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   const voices = VoiceBook.open(appHome);
   const reminders = ReminderBook.open(appHome);
   const zoneName = options.timezone ?? computerZone();
+  const local = { clock, zone: zoneName };
   const aliases = options.aliases ?? new Map<string, string>();
   const account = canonicalId(options.account, aliases) ?? options.account;
   const ownerChat = canonicalId(options.ownerChat, aliases) ?? options.ownerChat;
@@ -454,14 +455,21 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const entry = number === undefined ? undefined : book.byNumber(Number(number));
       if (entry?.change !== undefined)
         return answerChange(options.review, message, command, entry, language);
-      return answerCard(kernel, book, message, command, language, clock, (params) =>
-        resolveWithDevice(appHome, params),
-      );
+      return answerCard(kernel, book, message, command, language, local, async (params) => {
+        try {
+          return await resolveWithDevice(appHome, params);
+        } catch (error) {
+          // The person hears it in plain words, and the log has the code of the kernel.
+          if (error instanceof KernelError)
+            note({ what: "answer_failed", code: error.code, detail: detailOf(error) });
+          throw error;
+        }
+      });
     }
     if (command.kind === "rollback") return rollbackAnswer(command.artifact, language);
     if (command.kind === "subscribe" || command.kind === "unsubscribe")
       return answerSubscribe(
-        { appHome, clock, limits: options.subscriptions, aliases },
+        { appHome, ...local, limits: options.subscriptions, aliases },
         command,
         language,
       );

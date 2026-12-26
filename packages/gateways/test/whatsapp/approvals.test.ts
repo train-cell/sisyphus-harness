@@ -4,10 +4,11 @@
  * that decides, and it refuses a channel, so these tests see every answer refused and every question still open.
  */
 
+import { writeFileSync } from "node:fs";
 import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
-import { allowApprovals } from "../../src/whatsapp/device.ts";
+import { allowApprovals, deviceFileOf } from "../../src/whatsapp/device.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import type { FakeChannel } from "../support/fake-channel.ts";
 import { startFakeChannel } from "../support/fake-channel.ts";
@@ -33,6 +34,8 @@ let channel: FakeChannel;
 let running: WhatsAppChannel | undefined;
 let clock: SimClock;
 let seq = 0;
+/** What the channel has told the log, by code. */
+const notes: string[] = [];
 
 beforeEach(async () => {
   home = await openHome();
@@ -52,8 +55,9 @@ beforeEach(async () => {
     rules: RULES,
     ownerChat: CHAT,
     answer: async () => "unused",
-    note: () => undefined,
+    note: (event) => notes.push(event.code),
     pauseMs: 20,
+    timezone: "Europe/Athens",
   });
 });
 afterEach(async () => {
@@ -124,6 +128,39 @@ describe("approvals", () => {
       })
       .toBe(true);
     expect(await waitingIds()).not.toContain(card.approval_id);
+  });
+
+  it("an answer that the kernel refuses is told in plain words, and only the log has the code", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    // The device of the file is known to the kernel, but the owner has not let it answer.
+    const { invitation } = await home.owner.call("trust.device_pair", { acts_for_owner: false });
+    const { device, device_token } = await home.system.call("trust.device_pair", {
+      invitation: invitation?.code ?? "",
+      name: "another device",
+    });
+    const stored = JSON.stringify({ device_id: device?.device_id, token: device_token });
+    writeFileSync(deviceFileOf(home.home), stored, { mode: 0o600 });
+    notes.length = 0;
+    channel.push(owner(`approve SIS-1 ${card.short_code}`));
+    await arrivals(3);
+    const reply = sentTexts().at(-1) ?? "";
+    expect(reply).toContain("This answer was not taken, so nothing was approved.");
+    expect(reply).not.toContain("ERR_");
+    expect(notes).toEqual([expect.stringMatching(/^ERR_/)]);
+    expect(await waitingIds()).toContain(card.approval_id);
+  });
+
+  it("`diff` says until when the question waits, by the owner's clock", async () => {
+    const card = await makeCard(home);
+    await cardOut(card);
+    const { questions } = await home.system.call("trust.approval_list", {});
+    const until = Date.parse(questions[0]?.approval.expires_at_utc ?? "");
+    channel.push(owner("diff SIS-1"));
+    await arrivals(3);
+    // Athens is two hours before UTC in winter, and the tests run in UTC.
+    const local = new Date(until + 2 * 3_600_000).toISOString().slice(0, 16).replace("T", " ");
+    expect(sentTexts().at(-1)).toContain(`It waits until ${local}.`);
   });
 
   it("a wrong short code is refused, and the question stays open", async () => {

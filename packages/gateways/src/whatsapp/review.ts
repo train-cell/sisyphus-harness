@@ -5,7 +5,7 @@
  * the cards of questions. `diff` shows its lines. Approve, reject and rollback are the kernel's decisions and the owner's: the kernel gives
  * a device no right to them (`promotion.approve`, `promotion.roll_back` are owner methods, and a device may only answer approvals of
  * questions with `trust.approval_resolve`), so this layer never calls them with the device and says what to type at the computer. A change
- * of Ring 1 is merged by the owner at the computer (ERR_OWNER_MERGES). Nothing here says yes to a change.
+ * of Ring 1 is merged by the owner at the computer (the kernel refuses anything else with ERR_OWNER_MERGES). Nothing here says yes to a change.
  */
 import { createHash } from "node:crypto";
 import { BRAND } from "@harness/protocol";
@@ -17,11 +17,27 @@ import { type Language, say } from "./words.ts";
 export type Ring = "ring_0" | "ring_1" | "ring_2a" | "ring_2b";
 
 /** What the owner needs of a change that waits, as the kernel tells it now. A number that the kernel did not measure is null. */
+/** What kind of part a change is about, in the words that the program uses for it everywhere. The program that connects this layer gives them. */
+export type KindWords = Readonly<Record<Exclude<Language, "both">, string>>;
+
+const RING: Readonly<Record<Ring, string>> = {
+  ring_0: "Ring 0",
+  ring_1: "Ring 1",
+  ring_2a: "Ring 2A",
+  ring_2b: "Ring 2B",
+};
+
+/** What the ring and the kind are in a sentence. */
+const partOf = ({ ring, kind }: { ring: Ring; kind: KindWords }, language: Language) => ({
+  ring: RING[ring],
+  kind: kind[language === "el" ? "el" : "en"],
+});
+
 export interface ChangeFacts {
   readonly candidate_id: string;
   readonly artifact_id: string;
   readonly ring: Ring;
-  readonly kind: string;
+  readonly kind: KindWords;
   readonly summary: string;
   readonly status: string;
   readonly candidate_sha256: string;
@@ -46,7 +62,7 @@ export type MovedStatus = "evaluating" | "shadow" | "canary" | "promoted" | "rol
 export interface MovedChange {
   readonly candidate_id: string;
   readonly ring: Ring;
-  readonly kind: string;
+  readonly kind: KindWords;
   readonly summary: string;
   readonly status: MovedStatus;
   readonly decides: ChangeFacts["decides"];
@@ -113,7 +129,7 @@ function factsOf(facts: ChangeFacts, language: Language): string {
 
 /** The card of a change that waits, in one language: the number, the ring and the kind, the facts, and what the owner does next. */
 function oneCard(id: string, facts: ChangeFacts, language: Language, command: string): string {
-  const head = say("change_head", language, { id, ring: facts.ring, kind: facts.kind });
+  const head = say("change_head", language, { id, ...partOf(facts, language) });
   const next =
     facts.ring === "ring_1"
       ? say("change_owner_merges", language, { command })
@@ -238,7 +254,7 @@ export function digestLines(
         change.updated_ms <= window.until,
     )
     .map((change) => {
-      const fields = { ring: change.ring, kind: change.kind, summary: change.summary };
+      const fields = { ...partOf(change, language), summary: change.summary };
       if (change.status === "promoted") return say("digest_in_use", language, fields);
       if (change.status === "rolled_back")
         return say("digest_taken_back", language, {

@@ -147,11 +147,11 @@ describe("a change that waits for the owner", () => {
     await waiting("cand-one", settingOf(0.6, 900));
     await start();
     await say("/status");
-    await expect.poll(() => reply()).toContain("[SIS-1] ring_2a");
+    await expect.poll(() => reply()).toContain("[SIS-1] Ring 2A");
     expect(reply()).toContain("regression suite OK");
     await say("/status");
     await say("/status");
-    expect(cardsOf("ring_2a")).toHaveLength(1);
+    expect(cardsOf("Ring 2A")).toHaveLength(1);
   });
 
   it("diff SIS-1 shows the lines of the change", async () => {
@@ -244,7 +244,7 @@ describe("a change that waits for the owner", () => {
     await start();
     await say("/status");
     await say("/status");
-    expect(cardsOf("ring_2a")).toHaveLength(1);
+    expect(cardsOf("Ring 2A")).toHaveLength(1);
   });
 
   it("the Greek words are answered in Greek", async () => {

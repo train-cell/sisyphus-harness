@@ -11,7 +11,7 @@ import type { KernelClient } from "@harness/protocol";
 import type { ProjectEntry } from "../core/router.ts";
 import type { MemoryPort } from "./memory.ts";
 import { localDayOf } from "./morning.ts";
-import { type Language, say } from "./words.ts";
+import { type Language, say, type WORDS } from "./words.ts";
 
 /** The most lines of the briefing's own sections. The rest is said as "and N more". */
 export const MAX_BRIEFING_LINES = 20;
@@ -79,6 +79,14 @@ export interface BriefingOptions {
 /** Runs that have ended for good. */
 const ENDED = new Set(["succeeded", "failed", "cancelled", "budget_exhausted"]);
 
+/** What a question is about, for each kind that the kernel has (`ApprovalKind`). A newer one is not told by its name. */
+const QUESTIONS: Readonly<Record<string, keyof typeof WORDS.en>> = {
+  tool_exec: "question_step",
+  worktree_merge: "question_merge",
+  external_action: "question_outside",
+  screenshot: "question_screenshot",
+};
+
 /**
  * The lines of the briefing, in the owner's language, as the kernel and the store say them now: one line for each question that waits, one
  * for the runs that ended since yesterday, one for each reminder of today, and one for the notes that wait. Only the kind of a question is
@@ -97,7 +105,11 @@ export async function briefingLines(options: BriefingOptions): Promise<string[]>
   };
   if (open.questions.length === 0) lines.push(say("briefing_questions_none", language));
   for (const question of open.questions)
-    lines.push(say("briefing_question", language, { kind: question.approval.kind }));
+    lines.push(
+      say("briefing_question", language, {
+        kind: say(QUESTIONS[question.approval.kind] ?? "question_other", language),
+      }),
+    );
 
   const runs = (await kernel.call("run.list", { limit: 100 })) as unknown as {
     readonly runs: readonly { readonly state: string; readonly updated_at: string }[];

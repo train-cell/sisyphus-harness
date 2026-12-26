@@ -5,6 +5,7 @@
  */
 import type { Clock } from "@harness/cron";
 import { canonicalId } from "./identity.ts";
+import { localTimeOf } from "./morning.ts";
 import { subscribeAlerts, unsubscribeAlerts } from "./subscription.ts";
 import { type Language, say } from "./words.ts";
 
@@ -26,6 +27,8 @@ export interface SubscribeOptions {
   readonly clock: Clock;
   readonly limits: SubscriptionLimits | undefined;
   readonly aliases: ReadonlyMap<string, string>;
+  /** The zone of the owner, in which the last day is said. */
+  readonly zone: string;
 }
 
 /** The answer to `/subscribe` or `/unsubscribe`, in the language of the message. Nothing is changed when the answer is a refusal. */
@@ -47,7 +50,7 @@ export function answerSubscribe(
   const days = Number(command.days);
   if (!Number.isInteger(days) || days < 1 || days > limits.max_days)
     return say("subscribe_days", language, { max: String(limits.max_days) });
-  const until = new Date(clock.now().getTime() + days * DAY_MS).toISOString();
-  subscribeAlerts(appHome, destination, until);
-  return say("subscribe_done", language, { destination, until: until.slice(0, 10) });
+  const until = clock.now().getTime() + days * DAY_MS;
+  subscribeAlerts(appHome, destination, new Date(until).toISOString());
+  return say("subscribe_done", language, { destination, until: localTimeOf(until, options.zone) });
 }

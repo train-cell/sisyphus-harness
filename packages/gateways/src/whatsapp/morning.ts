@@ -64,6 +64,12 @@ export function localDayOf(ms: number, zone: string): string {
   return `${parts.year}-${parts.month}-${parts.day}`;
 }
 
+/** The day and the time, `YYYY-MM-DD HH:MM`, that a moment is by the owner's clock. */
+export function localTimeOf(ms: number, zone: string): string {
+  const parts = partsIn(ms, zone);
+  return `${localDayOf(ms, zone)} ${parts.hour}:${parts.minute}`;
+}
+
 /** The moment of a time of a day in the zone, in milliseconds. The zone's offset is found by looking at the zone's own clock. */
 export function morningAt(day: string, zone: string, local = MORNING_LOCAL): number {
   const wanted = Date.parse(`${day}T${local}:00Z`);

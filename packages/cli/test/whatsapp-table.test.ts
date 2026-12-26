@@ -551,7 +551,7 @@ const TABLE: readonly Case[] = [
     send: "/subscribe 15555550100 7",
     expect: {
       words: "subscribe_done",
-      fields: { destination: "15555550100", until: "2027-01-01" },
+      fields: { destination: "15555550100", until: "2027-01-01 07:00" },
     },
   },
   {
@@ -561,7 +561,7 @@ const TABLE: readonly Case[] = [
     send: "/subscribe 15555550100 30",
     expect: {
       words: "subscribe_done",
-      fields: { destination: "15555550100", until: "2027-01-24" },
+      fields: { destination: "15555550100", until: "2027-01-24 07:00" },
     },
   },
   {

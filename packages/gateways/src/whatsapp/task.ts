@@ -4,7 +4,7 @@
  * part of the diff, the branch with the work and a local reference for the review. The run itself is made by the CLI, behind `TaskPort`.
  */
 import type { AnswerRequest } from "../core/gateway.ts";
-import { type Language, languageOf, say } from "./words.ts";
+import { type Language, languageOf, say, type WORDS } from "./words.ts";
 
 export interface PhoneTask {
   readonly project_id: string;
@@ -61,6 +61,13 @@ export function answerWithTask(port: TaskPort): (request: AnswerRequest) => Prom
   };
 }
 
+/** Why a task did not finish, for each end that the kernel has. A newer one is not told by its name. */
+function whyOf(state: string): keyof typeof WORDS.en {
+  if (state === "failed") return "task_why_failed";
+  if (state === "cancelled") return "task_why_cancelled";
+  return state === "budget_exhausted" ? "task_why_budget" : "task_why_other";
+}
+
 /** The reply for the phone. Each line is one sentence from the words table, so both languages read the same way. */
 export function taskText(done: TaskDone, language: Language): string {
   // A run that no worker has taken has no work to tell yet: the chat is told that, and that the same message finds the run again.
@@ -68,7 +75,7 @@ export function taskText(done: TaskDone, language: Language): string {
   const lines: string[] = [
     done.state === "succeeded"
       ? say("task_done", language)
-      : say("task_stopped", language, { state: done.state }),
+      : say("task_stopped", language, { why: say(whyOf(done.state), language) }),
   ];
   if (done.summary !== "") lines.push(done.summary);
   lines.push(
