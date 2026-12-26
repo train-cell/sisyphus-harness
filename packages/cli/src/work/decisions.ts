@@ -1,7 +1,8 @@
 /**
  * What a person has decided in a conversation: each call that they have refused. It goes on in the pinned state (plan §7.3, H6), because the
  * message with the answer is summarized one day, and the model would ask for the same thing again. A no that they have taken back since then
- * is none any more.
+ * is none any more. A no to a call that a script made is not here: the message with the result names the script and not that call. When the
+ * model asks for it again, the person is asked again, so only a question is lost.
  */
 import {
   type ContextMessage,
@@ -10,11 +11,15 @@ import {
   readStateMessage,
   textOf,
 } from "@harness/context";
+import { byForm } from "@harness/tools";
 import { oneLine } from "@harness/tools/text";
 import { SAID_NO } from "./approver.ts";
 
 const MOST = 32;
 const LETTERS = 300;
+/** Of all of them together: about 2,700 tokens in Greek. The state goes along with every request, also with those to a small model. */
+const LETTERS_OF_ALL = 4_000;
+const MORE = "The person said no to more calls, which are not listed here.";
 
 const isRefusal = (message: ContextMessage): boolean =>
   message.isError === true &&
@@ -27,7 +32,7 @@ const hasRun = (message: ContextMessage): boolean =>
 const wholeOf = ({ name, arguments: values }: MessagePart): string =>
   `${name} ${JSON.stringify(values)}`;
 const lineOf = (whole: string): string =>
-  `The person said no to this call: ${oneLine(whole, LETTERS)}`;
+  `The person said no to this call: ${oneLine(byForm(whole), LETTERS)}`;
 
 /** The oldest one first. Also those from before a compaction, which stand in the state message. */
 export function decisionsIn(messages: readonly ContextMessage[]): string[] {
@@ -52,5 +57,19 @@ export function decisionsIn(messages: readonly ContextMessage[]): string[] {
       if (!line.endsWith("…")) noes.delete(line);
     }
   }
-  return [...new Set(noes.values())].slice(-MOST);
+  const lines = new Set(noes.values());
+  const hadMore = lines.delete(MORE);
+  const newest = newestOf([...lines]);
+  return hadMore || newest.length < lines.size ? [MORE, ...newest] : newest;
+}
+
+/** What is left out here is said in a sentence of its own: whoever reads the list must not take it for all of them. */
+function newestOf(lines: readonly string[]): string[] {
+  let left = LETTERS_OF_ALL;
+  const isOver = (line: string) => {
+    left -= line.length;
+    return left < 0;
+  };
+  const newest = lines.slice(-MOST);
+  return newest.slice(newest.findLastIndex(isOver) + 1);
 }

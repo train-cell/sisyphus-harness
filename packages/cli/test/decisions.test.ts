@@ -91,14 +91,46 @@ describe("the decisions of a conversation", () => {
     expect(decisionsIn([stateWith([held]), ...ran("α")])).toEqual([held]);
   });
 
-  it("stay short: a long call is cut between two letters, and only the newest are kept", () => {
+  it("stay short: a long call is cut between two letters", () => {
     const long = [asks("1", "write", { text: "😀".repeat(9_000) }), answers("1", REFUSED)];
     const [cut = ""] = decisionsIn(long);
     expect(cut.isWellFormed()).toBe(true);
     expect([...cut].length).toBeLessThan(400);
     expect(cut.endsWith("…")).toBe(true);
+  });
+
+  it("say that there were more, when only the newest are kept", () => {
+    const more = "The person said no to more calls, which are not listed here.";
     const many = Array.from({ length: 60 }, (_, at) => line(`bash ${at}`));
-    expect(decisionsIn([stateWith(many)])).toEqual(many.slice(-32));
+    const first = decisionsIn([stateWith(many)]);
+    expect(first).toEqual([more, ...many.slice(-32)]);
+    // The next compaction finds that sentence in the state. It is there once, and it stays although nothing was dropped again.
+    const next = [asks("1", "bash", { command: "touch x" }), answers("1", REFUSED)];
+    const newest = line('bash {"command":"touch x"}');
+    expect(decisionsIn([stateWith(first), ...next])).toEqual([more, ...many.slice(-31), newest]);
+    expect(decisionsIn([stateWith([more, "a"])])).toEqual([more, "a"]);
+  });
+
+  it("leave room for the work: two hundred long noes in Greek take a small part of a small window", () => {
+    const noes = Array.from({ length: 200 }, (_, at) => [
+      asks(`${at}`, "bash", { command: `echo ${at} ${"γράμματα ".repeat(60)}` }),
+      answers(`${at}`, REFUSED),
+    ]).flat();
+    const kept = decisionsIn(noes);
+    expect(kept.join("").length).toBeLessThan(4_100);
+    expect(kept.at(-1)).toContain("echo 199 ");
+  });
+
+  it("hold no credential of the refused call: they go on into every later request and into the handoff", () => {
+    const token = "abcdefghijklmnopqrstuvwxyz";
+    const command = `curl -H 'Authorization: Bearer ${token}' https://example.invalid`;
+    const no = [asks("1", "bash", { command }), answers("1", REFUSED)];
+    const kept = decisionsIn(no);
+    expect(kept.join()).toContain("Bearer [token removed]");
+    expect(kept.join()).not.toContain(token);
+    expect(
+      decisionsIn([stateWith(kept), asks("2", "bash", { command }), answers("2", "ok", false)]),
+    ).toEqual([]);
   });
 });
 
