@@ -23,6 +23,8 @@ export interface CronWords {
   readonly paused: (name: string) => string;
   readonly resumed: (name: string) => string;
   readonly asked: (name: string) => string;
+  /** Said after `asked` while no lasting program runs: then nothing starts the run yet. */
+  readonly waitsForDaemon: string;
 }
 
 const ENGLISH: CronWords = {
@@ -44,6 +46,8 @@ const ENGLISH: CronWords = {
   paused: (name) => `✓ ${name} is paused: no moment runs until it is resumed`,
   resumed: (name) => `✓ ${name} runs again from now on`,
   asked: (name) => `✓ ${name} is asked to run once, when it is free`,
+  waitsForDaemon:
+    "  nothing starts it yet: the lasting program is not running. Start it with: daemon start",
 };
 
 const GREEK: CronWords = {
@@ -65,6 +69,8 @@ const GREEK: CronWords = {
   paused: (name) => `✓ Η δουλειά «${name}» είναι σε παύση: καμία στιγμή δεν τρέχει ως τη συνέχιση`,
   resumed: (name) => `✓ Η δουλειά «${name}» ξανατρέχει από τώρα`,
   asked: (name) => `✓ Ζητήθηκε μία εκτέλεση της «${name}», όταν είναι ελεύθερη`,
+  waitsForDaemon:
+    "  τίποτα δεν την ξεκινά ακόμη: το συνεχές πρόγραμμα δεν τρέχει. Ξεκίνα το με: daemon start",
 };
 
 export const cronWordsOf = (language: Language): CronWords => (language === "el" ? GREEK : ENGLISH);

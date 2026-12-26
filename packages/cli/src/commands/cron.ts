@@ -16,6 +16,7 @@ import { textOf } from "../arguments.ts";
 import { askYes } from "../ask.ts";
 import type { Command, Invocation } from "../command.ts";
 import { type CronWords, cronWordsOf } from "../cron/words.ts";
+import { HOME_LOCK, isHeld } from "../daemon/lock.ts";
 import { UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { calendarOf } from "../gateway/calendar.ts";
@@ -101,7 +102,10 @@ export const cronRun: Command = {
     const words = cronWordsOf(languageOf(io.env));
     const job_id = jobIdOf(given.places, "run", words);
     const job = await (await serviceOf(kernel)).runNow(job_id);
-    output.result(job, () => words.asked(job.name));
+    const running = await isHeld(await kernel.system(), HOME_LOCK);
+    output.result(job, () =>
+      running ? words.asked(job.name) : `${words.asked(job.name)}\n${words.waitsForDaemon}`,
+    );
     return EXIT.success;
   },
 };

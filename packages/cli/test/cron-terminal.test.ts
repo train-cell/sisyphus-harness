@@ -129,6 +129,8 @@ describe("cron in the terminal", () => {
     const asked = await run(["cron", "run", id]);
     expect(asked).toMatchObject({ exit: 0 });
     expect(asked.out).toContain("is asked to run once");
+    // No lasting program runs in this test: the run is asked for, and nothing starts it yet, which the answer says.
+    expect(asked.out).toContain("daemon start");
 
     const history = await run(["cron", "history", id], { env: greek });
     expect({ exit: history.exit, out: history.out }).toEqual({
