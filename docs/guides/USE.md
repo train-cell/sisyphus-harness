@@ -44,9 +44,15 @@ sisyphus web
 
 `doctor` looks at this computer. It says what works, what is missing, and the next step.
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus doctor
+```
+
+<!-- check: shows -->
+```text
+✓ Kernel            harness-kernel 0.1.0, starts with the first run
+✓ Learning          off until you switch it on
 ```
 
 ## 4. A first task without risk
@@ -94,7 +100,16 @@ as they are.
 <!-- check: help -->
 ```bash
 sisyphus undo last
+```
+
+<!-- check: run -->
+```bash
 sisyphus restore --last-good
+```
+
+<!-- check: shows -->
+```text
+There is no good state yet. The first change writes it down.
 ```
 
 ## 8. Where things are

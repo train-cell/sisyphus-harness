@@ -87,9 +87,14 @@ sisyphus evolve release all
 
 ## Ο δρόμος της επιστροφής
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus restore --last-good
+```
+
+<!-- check: shows -->
+```text
+There is no good state yet. The first change writes it down.
 ```
 
 Η εντολή `sisyphus restore --last-good` γυρίζει το harness στην τελευταία κατάσταση όλων των μερών του που ήταν γνωστή

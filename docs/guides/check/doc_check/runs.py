@@ -22,6 +22,7 @@ from doc_check.model import SCRIPT, SHELL, Block
 
 PYTHON_PACKAGES = Path(__file__).resolve().parents[4] / "python"
 EXIT_MARK = re.compile(r"^exit=(\d+)$")
+TIME_MARK = re.compile(r"^timeout=(\d+(?:\.\d+)?)$")
 __all__ = ["RunResult", "run_block", "run_script"]
 
 
@@ -105,11 +106,64 @@ def _with_file(name: str, body: str, argv: list[str]) -> Callable[[Path], list[s
     return prepare
 
 
-def _expected_exit(arg: str) -> int | None:
-    if arg == "":
-        return 0
-    found = EXIT_MARK.match(arg)
-    return int(found.group(1)) if found else None
+def _limits(arg: str) -> tuple[int | None, float | None]:
+    """The exit code that the marker expects (0 unless it says exit=N) and the time it may take.
+
+    The marker may hold exit=N and timeout=S, separated by spaces. A word that is neither gives None.
+    """
+    expected: int | None = 0
+    timeout: float | None = None
+    for word in arg.split():
+        exit_found = EXIT_MARK.match(word)
+        time_found = TIME_MARK.match(word)
+        if exit_found:
+            expected = int(exit_found.group(1))
+        elif time_found:
+            timeout = float(time_found.group(1))
+        else:
+            return None, None
+    return expected, timeout
+
+
+def _contains(actual: object, expected: object) -> bool:
+    """Whether the expected JSON value is a part of the actual one: every key shown is there, equal."""
+    if isinstance(expected, dict):
+        return isinstance(actual, dict) and all(
+            key in actual and _contains(actual[key], value) for key, value in expected.items()
+        )
+    if isinstance(expected, list):
+        return (
+            isinstance(actual, list)
+            and len(actual) == len(expected)
+            and all(_contains(item, wanted) for item, wanted in zip(actual, expected, strict=True))
+        )
+    return actual == expected
+
+
+def _shows_problems(output: str, shown: str, language: str) -> list[str]:
+    """The lines of a shows block must come in the output, in order. A JSON one must be a part of it."""
+    if language == "json":
+        try:
+            wanted = json.loads(shown)
+        except json.JSONDecodeError as error:
+            return [f"the shown JSON is not valid: {error.msg}"]
+        try:
+            actual = json.loads(output)
+        except json.JSONDecodeError:
+            return ["the output is not JSON, and the guide shows JSON"]
+        if _contains(actual, wanted):
+            return []
+        return [f"the output does not show the JSON: {shown.strip()[:200]}"]
+    lines = [line.strip() for line in output.splitlines()]
+    position = 0
+    for line in (line.strip() for line in shown.splitlines()):
+        if not line:
+            continue
+        try:
+            position = lines.index(line, position) + 1
+        except ValueError:
+            return [f"the output does not show the line: {line}"]
+    return []
 
 
 def run_block(
@@ -132,20 +186,23 @@ def run_block(
             return check_help(block.body, program, home, command)
         finally:
             remove_home(home)
-    expected = _expected_exit(block.arg)
+    expected, own_timeout = _limits(block.arg)
     if expected is None:
-        return [f"the exit marker needs a number: exit=N, not {block.arg}"]
+        return [f"the marker needs exit=N and timeout=S, not {block.arg}"]
+    limit = own_timeout if own_timeout is not None else timeout
     if block.language in SHELL:
-        result = run_script(block.body, program, cache, timeout, command)
+        result = run_script(block.body, program, cache, limit, command)
     elif block.language in SCRIPT and block.language.startswith("py"):
         argv = [sys.executable, "block.py"]
-        result = _in_home(cache, _with_file("block.py", block.body, argv), timeout)
+        result = _in_home(cache, _with_file("block.py", block.body, argv), limit)
     else:
-        result = _in_home(cache, _with_file("block.ts", block.body, ["node", "block.ts"]), timeout)
+        result = _in_home(cache, _with_file("block.ts", block.body, ["node", "block.ts"]), limit)
     if result.timed_out:
-        return [f"timed out after {timeout:g} s"]
+        return [f"timed out after {limit:g} s"]
     if result.exit_code != expected:
         lines = [line.strip() for line in result.output.splitlines() if line.strip()]
         last = f": {lines[-1][:200]}" if lines else ""
         return [f"exit {result.exit_code}, expected exit {expected}{last}"]
+    if block.shows is not None:
+        return _shows_problems(result.output, block.shows, block.shows_language)
     return []

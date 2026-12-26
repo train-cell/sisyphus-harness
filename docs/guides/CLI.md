@@ -403,6 +403,16 @@ skill of the project is sent by `/NAME` too. Each message is planned first while
 
 ## Scripts and CI
 
+<!-- check: run -->
+```bash
+sisyphus history --json
+```
+
+<!-- check: shows -->
+```json
+{"runs":[],"changes":[]}
+```
+
 - `--json` gives one JSON value on standard output, also when the command fails. `--jsonl` gives one event in each line.
 - Everything for people (progress, questions, warnings) goes to standard error.
 - `--plain` and `NO_COLOR` take colors and signs away. `--no-banner` takes the picture away. No picture is ever in machine output.
@@ -761,6 +771,17 @@ before your yes: a password that is an ordinary word looks like one. A file that
 Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
 `sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days. One that stays without a
 number is a candidate for going away.
+
+<!-- check: run -->
+```bash
+sisyphus flags
+```
+
+<!-- check: shows -->
+```text
+off  context.background_compaction    Writes the summary of a compaction beside…
+off  context.compaction               Compacts a session when the window fills…
+```
 
 | Flag | What it does |
 |---|---|

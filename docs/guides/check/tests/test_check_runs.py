@@ -124,3 +124,52 @@ def test_json_lines_with_a_broken_line_are_a_problem(tmp_path):
 
     assert len(problems) == 1
     assert "JSON" in problems[0]
+
+
+def run_with(body, shown, shown_language="text", arg="exit=0"):
+    return Block(
+        path="docs/guide.md",
+        line=1,
+        language="bash",
+        body=body,
+        kind="run",
+        arg=arg,
+        shows=shown,
+        shows_language=shown_language,
+    )
+
+
+def test_the_lines_shown_must_appear_in_the_output_in_order(tmp_path):
+    run = run_with("printf 'x\\na\\ny\\nb\\n'", "a\nb")
+    assert run_block(run, program=PROGRAM, cache=tmp_path) == []
+
+    swapped = run_with("printf 'a\\nb\\n'", "b\na")
+    problems = run_block(swapped, program=PROGRAM, cache=tmp_path)
+    assert problems and "does not show the line" in problems[0]
+
+
+def test_a_shown_line_that_the_output_lacks_is_a_problem(tmp_path):
+    problems = run_block(run_with("echo hello", "goodbye"), program=PROGRAM, cache=tmp_path)
+
+    assert problems == ["the output does not show the line: goodbye"]
+
+
+def test_a_json_block_shown_must_be_a_part_of_the_json_output(tmp_path):
+    right = run_with(
+        "printf '{\"a\": 1, \"b\": {\"c\": 2, \"d\": 3}}'",
+        '{"a": 1, "b": {"c": 2}}',
+        shown_language="json",
+    )
+    assert run_block(right, program=PROGRAM, cache=tmp_path) == []
+
+    wrong = run_with("printf '{\"a\": 1}'", '{"a": 2}', shown_language="json")
+    problems = run_block(wrong, program=PROGRAM, cache=tmp_path)
+    assert problems and "does not show" in problems[0]
+
+
+def test_a_block_may_set_its_own_time_limit(tmp_path):
+    slow = run_with("sleep 3", None, arg="exit=0 timeout=1")
+    assert run_block(slow, program=PROGRAM, cache=tmp_path) == ["timed out after 1 s"]
+
+    enough = run_with("sleep 1", None, arg="exit=0 timeout=20")
+    assert run_block(enough, program=PROGRAM, cache=tmp_path) == []

@@ -56,9 +56,19 @@ uv run --locked --offline python docs/guides/check/run.py
 The command lines of the guides that carry the `help` marker are checked against the help of the program. A new command
 is added to the guides only when its help says it.
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus doctor
+```
+
+<!-- check: shows -->
+```text
+✓ Kernel            harness-kernel 0.1.0, starts with the first run
+✓ Learning          off until you switch it on
+```
+
+<!-- check: help -->
+```bash
 sisyphus demo --offline
 ```
 

@@ -22,9 +22,15 @@
 
 Η εντολή `doctor` λέει τι δουλεύει εδώ, τι λείπει, και ποιο είναι το επόμενο βήμα.
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus doctor
+```
+
+<!-- check: shows -->
+```text
+✓ Kernel            harness-kernel 0.1.0, starts with the first run
+✓ Learning          off until you switch it on
 ```
 
 Αν βλέπεις ✗, κάνε πρώτα αυτά τα βήματα που σου δείχνει.
@@ -74,7 +80,16 @@ sisyphus run --mode plan "Εξήγησε τι κάνει αυτός ο φάκε�
 <!-- check: help -->
 ```bash
 sisyphus undo last
+```
+
+<!-- check: run -->
+```bash
 sisyphus restore --last-good
+```
+
+<!-- check: shows -->
+```text
+There is no good state yet. The first change writes it down.
 ```
 
 Τα αρχεία που έχεις αλλάξει εσύ στο μεταξύ εμφανίζονται, και μένουν όπως είναι.

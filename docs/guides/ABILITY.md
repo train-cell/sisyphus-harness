@@ -83,9 +83,14 @@ sisyphus evolve release all
 
 ## The way back
 
-<!-- check: help -->
+<!-- check: run -->
 ```bash
 sisyphus restore --last-good
+```
+
+<!-- check: shows -->
+```text
+There is no good state yet. The first change writes it down.
 ```
 
 `sisyphus restore --last-good` brings the harness back to the last state of all its parts that was known to be good.

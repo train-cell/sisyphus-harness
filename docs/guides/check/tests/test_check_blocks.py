@@ -111,3 +111,32 @@ def test_a_block_body_has_no_closing_newline():
     blocks, _ = find_blocks(PATH, text)
 
     assert blocks[0].body == "echo one\necho two"
+
+
+def test_a_shows_block_after_a_run_block_is_its_expected_output():
+    text = (
+        "<!-- check: run exit=0 timeout=60 -->\n```bash\nsisyphus doctor\n```\n"
+        "<!-- check: shows -->\n```text\nReady\n```\n"
+    )
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert problems == []
+    assert [(b.kind, b.arg, b.body) for b in blocks] == [("run", "exit=0 timeout=60", "sisyphus doctor")]
+    assert blocks[0].shows == "Ready"
+    assert blocks[0].shows_language == "text"
+
+
+def test_a_shows_block_with_no_run_block_before_it_is_a_problem():
+    text = "<!-- check: help -->\n```bash\nsisyphus doctor --help\n```\n<!-- check: shows -->\n```text\nReady\n```\n"
+
+    blocks, problems = find_blocks(PATH, text)
+
+    assert [p.text for p in problems] == ["shows must follow a run block directly"]
+
+
+def test_an_unmarked_text_block_is_plain_prose():
+    blocks, problems = find_blocks(PATH, "```text\njust words\n```\n")
+
+    assert blocks == []
+    assert problems == []
