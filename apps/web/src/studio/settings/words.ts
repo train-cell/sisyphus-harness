@@ -185,6 +185,50 @@ export const useSettingsWords = wordsOf(
         ],
       },
     },
+    limits: {
+      title: "Limits",
+      about:
+        "How much may work at once on this computer, as the hardware measure says it, and the budget of away mode. The harness keeps to what the computer can hold.",
+      atOnce: {
+        title: "At once",
+        about: "What is kept, and what there is room for now.",
+        measured: "Measured on this computer with this version.",
+        careful: "Not measured with this version yet: the numbers are careful.",
+        kinds: {
+          runs: "Runs",
+          sandboxes: "Sandboxes",
+          test_jobs: "Test jobs",
+          cron_jobs: "Background jobs",
+        },
+        kept: (kept: string, now: string) => `${kept} kept, ${now} room now`,
+        damaged:
+          "The last measure does not read. The numbers above are careful until it is measured again.",
+      },
+      computer: {
+        title: "This computer",
+        about: "Free space and the last measure.",
+        free: "Free space",
+        measured: "Last measured",
+        notKnown: "Not known",
+        never: "Never measured",
+      },
+      measure: {
+        title: "Measure again",
+        about: "A measure runs on this computer, in a terminal. It takes a little while.",
+      },
+      away: {
+        title: "Away mode",
+        about: "The most that away mode may spend, when it runs.",
+        cost: "Money",
+        tokens: "Tokens",
+        notSet: "No limit set",
+      },
+      notOnServer: {
+        title: "Not on the server yet",
+        about: "Budgets that the server does not keep yet.",
+        text: "Budgets per turn, per day and per month are not on the server yet.",
+      },
+    },
     files: {
       title: "Files",
       about:
@@ -619,6 +663,50 @@ export const useSettingsWords = wordsOf(
           "Ανεβάσματα αρχείων",
           "Απομακρυσμένος έλεγχος",
         ],
+      },
+    },
+    limits: {
+      title: "Όρια",
+      about:
+        "Πόση δουλειά μπορεί να γίνεται ταυτόχρονα σε αυτόν τον υπολογιστή, όπως το λέει η μέτρηση του υλικού, και ο προϋπολογισμός της λειτουργίας «μακριά». Το harness κρατά ό,τι μπορεί να αντέξει ο υπολογιστής.",
+      atOnce: {
+        title: "Ταυτόχρονα",
+        about: "Τι κρατιέται, και πόσος χώρος υπάρχει τώρα.",
+        measured: "Μετρήθηκε σε αυτόν τον υπολογιστή με αυτή την έκδοση.",
+        careful: "Δεν έχει μετρηθεί ακόμη με αυτή την έκδοση: οι αριθμοί είναι προσεκτικοί.",
+        kinds: {
+          runs: "Εκτελέσεις",
+          sandboxes: "Χώροι δοκιμών",
+          test_jobs: "Εργασίες ελέγχου",
+          cron_jobs: "Εργασίες παρασκηνίου",
+        },
+        kept: (kept: string, now: string) => `${kept} κρατιούνται, ${now} χώρος τώρα`,
+        damaged:
+          "Η τελευταία μέτρηση δεν διαβάζεται. Οι αριθμοί πάνω είναι προσεκτικοί μέχρι να μετρηθεί ξανά.",
+      },
+      computer: {
+        title: "Αυτός ο υπολογιστής",
+        about: "Ελεύθερος χώρος και η τελευταία μέτρηση.",
+        free: "Ελεύθερος χώρος",
+        measured: "Τελευταία μέτρηση",
+        notKnown: "Άγνωστο",
+        never: "Ποτέ δεν μετρήθηκε",
+      },
+      measure: {
+        title: "Μέτρηση ξανά",
+        about: "Η μέτρηση τρέχει σε αυτόν τον υπολογιστή, σε τερματικό. Παίρνει λίγο χρόνο.",
+      },
+      away: {
+        title: "Λειτουργία «μακριά»",
+        about: "Το περισσότερο που μπορεί να ξοδέψει η λειτουργία «μακριά», όταν τρέχει.",
+        cost: "Χρήματα",
+        tokens: "Διακριτικά",
+        notSet: "Δεν έχει οριστεί όριο",
+      },
+      notOnServer: {
+        title: "Δεν είναι ακόμη στον διακομιστή",
+        about: "Προϋπολογισμοί που ο διακομιστής δεν κρατά ακόμη.",
+        text: "Οι προϋπολογισμοί ανά σειρά, ανά ημέρα και ανά μήνα δεν είναι ακόμη στον διακομιστή.",
       },
     },
     files: {
