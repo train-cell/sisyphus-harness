@@ -262,6 +262,19 @@ describe("a yes to a rollback", () => {
     );
   });
 
+  it("a yes in time that is read after a stop hears that the time is over, and not that it came late", async () => {
+    const { phone } = await inUse();
+    await phone.asks(`rollback ${ONE}`);
+    await phone.stops();
+    const yes = phone.message("yes");
+    phone.channel.push(yes);
+    phone.clock.advance(11 * MINUTE);
+    await phone.starts();
+    await expect.poll(() => phone.repliesTo(yes), { timeout: 60_000 }).toHaveLength(1);
+    expect(phone.repliesTo(yes)[0]).toContain("The ten minutes for your answer were over");
+    expect(await phone.status(ONE)).toBe("promoted");
+  });
+
   it("a yes that was there before the question is none to it, also when the clock was set back in between", async () => {
     const phone = await OwnerPhone.open();
     await phone.pairs();

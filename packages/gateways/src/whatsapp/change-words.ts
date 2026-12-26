@@ -81,7 +81,7 @@ export const CHANGE_WORDS = {
     undo_done: "Taken back: [{id}]. From the next answer on nobody works with it.",
     undo_dropped: "Good. Nothing is taken back.",
     undo_late:
-      "Your answer came more than ten minutes after its question, so nothing was taken back. Send `rollback {id}` again.",
+      "The ten minutes for your answer were over, so nothing was taken back. Send `rollback {id}` again.",
     undo_none:
       "I know no change “{typed}”. Name a card, as in `rollback SIS-7`, or a change from `{history}` at your computer.",
     undo_many: "More than one change begins with “{typed}”. Give more of its number.",
@@ -175,7 +175,7 @@ export const CHANGE_WORDS = {
     undo_done: "Πάρθηκε πίσω: [{id}]. Από την επόμενη απάντηση δεν δουλεύει κανείς με αυτήν.",
     undo_dropped: "Εντάξει. Δεν παίρνω τίποτα πίσω.",
     undo_late:
-      "Η απάντησή σου ήρθε πάνω από δέκα λεπτά μετά την ερώτηση, οπότε δεν πάρθηκε τίποτα πίσω. Στείλε ξανά `rollback {id}`.",
+      "Τα δέκα λεπτά για την απάντησή σου είχαν περάσει, οπότε δεν πάρθηκε τίποτα πίσω. Στείλε ξανά `rollback {id}`.",
     undo_none:
       "Δεν ξέρω αλλαγή «{typed}». Πες μια κάρτα, όπως `rollback SIS-7`, ή μια αλλαγή από το `{history}` στον υπολογιστή σου.",
     undo_many: "Περισσότερες από μία αλλαγές αρχίζουν με «{typed}». Δώσε περισσότερα ψηφία.",
