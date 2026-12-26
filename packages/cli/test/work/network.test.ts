@@ -66,6 +66,8 @@ const NO_ADDRESS: Readonly<Record<string, string>> = {
   "packages/protocol/src/client/wire.ts": KERNEL,
   "python/harness_protocol/client/client.py": KERNEL,
   "python/harness_protocol/client/inbox.py": KERNEL,
+  "python/harness_eval/core/person.py":
+    "it asks this computer for its own name, to take that name out of what a test has said",
   "packages/testkit/src/egress/patches.ts":
     "it takes the network away from a test, and asks nobody",
   "packages/testkit/src/egress/hosts.ts": "it reads an address and does not use it",
