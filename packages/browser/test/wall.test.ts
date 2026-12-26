@@ -39,6 +39,8 @@ const goesTo =
   (_request, response) =>
     void response.writeHead(302, { location: where(), "content-length": 0, ...headers }).end();
 
+/** The words of a password that a site has got. */
+const given: (string | undefined)[] = [];
 /** A file of this computer. Whoever opens it is seen in the world. */
 const ownFile = () => pathToFileURL(join(folder, "own.html")).href;
 
@@ -115,6 +117,19 @@ const pages: Record<string, Page> = {
   "/near": does(
     () => `const go = (host) => fetch("http://" + host + ":${world.port}/order", { mode: "no-cors" }).then(() => "there", () => "no");
       return [await go("127.0.0.1"), await go("localhost")].join(" ");`,
+  ),
+  // A site that asks for a password, once as itself and once in the words of the door.
+  "/who-are-you": (request, response) => {
+    given.push(request.headers.authorization, request.headers["proxy-authorization"]);
+    const ask = 'Basic realm="run"';
+    const status = request.url?.endsWith("?as-door") ? 407 : 401;
+    response.writeHead(status, { "www-authenticate": ask, "proxy-authenticate": ask }).end("who?");
+  },
+  "/drop": (request) => void request.socket.destroy(),
+  // Everything that a page of this host can read of the answer to such a request, which only the door can have written.
+  "/reads-door": does(
+    () => `const answer = await fetch("/drop"); const old = new XMLHttpRequest(); old.open("GET", "/drop", false); old.send();
+      return answer.status + " " + JSON.stringify([...answer.headers]) + " " + old.getAllResponseHeaders();`,
   ),
   "/alt": (_request, response) => {
     response.setHeader("alt-svc", `h3="127.0.0.1:${ear.port}"; ma=9999, h2="10.0.0.1:443"`);
@@ -307,6 +322,33 @@ describe("what a page tries, and where it does not get", () => {
   });
 });
 
+describe("an answer of the door itself", () => {
+  it("is what its password is for, and a site that asks for one in the same words gets none", async () => {
+    const run = await open(["a"]);
+    for (const [path, status] of [
+      ["/who-are-you", 401],
+      ["/who-are-you?as-door", 407],
+    ] as const)
+      expect(await run.navigate(world.at("a", path))).toMatchObject({ ok: false, status });
+    expect([given.length, given.filter((one) => one !== undefined)]).toEqual([4, []]);
+    // The door still knows its browser.
+    expect(await run.navigate(world.at("a"))).toMatchObject({ ok: true });
+  });
+
+  it("is known by a word that no page can read, so none can hide behind it and say that nobody answers there", async () => {
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/reads-door"));
+    const said = await saidBy(run);
+    expect(said).toMatch(/^said: 502 /);
+    expect(said).not.toContain(run.door.mark);
+    expect(await run.navigate(world.at("a", "/drop"))).toMatchObject({
+      ok: false,
+      status: 502,
+      reason: "nobody answers there",
+    });
+  });
+});
+
 /** What the record of Chromium about its own network says, as far as it is of use here. */
 interface NetRecord {
   readonly constants: { readonly logEventTypes: Readonly<Record<string, number>> };
@@ -317,7 +359,7 @@ interface NetRecord {
 }
 
 describe("the names that Chromium itself looks up", () => {
-  it("none that a page has named, by its own record", async () => {
+  it("none that a page has named, and no datagram goes out, by its own record", async () => {
     world.stands("page.localhost", ["127.0.0.1"]);
     const door = await Door.open({
       ...{ allowed: LOOPBACK, resolve: world.resolve, refused: () => undefined },
@@ -345,6 +387,9 @@ describe("the names that Chromium itself looks up", () => {
     // It wants to know for each host whether it is near. What it gets to look up is the name of nothing.
     expect(names.length).toBeGreaterThan(0);
     expect(names.filter((name) => !/^https?:[/][/]~notfound(?::[0-9]+)?$/.test(name))).toEqual([]);
+    // For a call between browsers it opens sockets of its own, beside the door. It hears with them, and says nothing.
+    const { UDP_BYTES_SENT: sent = Number.NaN } = constants.logEventTypes;
+    expect([sent, events.filter(({ type }) => type === sent)]).toEqual([expect.any(Number), []]);
   });
 });
 

@@ -319,7 +319,12 @@ export class Door {
 
 /** Nobody has said yes to this host yet. The tool tells the model, which can ask for it. */
 export const NOT_ALLOWED = "nobody has allowed this host for the run";
-export const MARK = "x-door";
+/**
+ * The header in which the door says that it has answered itself. No page can read this one, in a request of its own or in a worker: the
+ * standard takes it out for every program of a page (Fetch, "forbidden response-header name"). With another name a page could learn the word
+ * and send it itself, and we would take it for one that is not there.
+ */
+export const MARK = "set-cookie2";
 const ASKS = 'Basic realm="run"';
 const WORDS: Readonly<Record<number, string>> = {
   403: "Forbidden",
