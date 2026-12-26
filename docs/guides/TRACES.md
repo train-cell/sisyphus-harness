@@ -82,7 +82,7 @@ begin with `harness_web_` are counts of the server itself. The others are read f
 - What nobody measured has no line. It is never written as `0`.
 - No label holds an ID, a name, a path or a word.
 
-The queue depth of the plan has no line: no part of the program keeps such a number.
+How many model requests wait for their turn has no line: no part of the program keeps such a number.
 
 ## What the requests of a run were for
 
