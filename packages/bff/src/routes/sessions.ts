@@ -79,16 +79,22 @@ export function sessionRoutes(app: App, server: Server): void {
         "this session has no project, so a message has nowhere to run",
       );
     const goal = textIn(input.fields, "text", LONGEST_TEXT);
+    // The mode is optional: without it the task goes on as the conversation goes on. A fork's next task can name worktree.
+    const mode = input.fields.mode === undefined ? undefined : modeIn(input.fields.mode);
     const { continueRun } = server.ports;
     if (continueRun === undefined) throw new ApiError(501, "ERR_UNAVAILABLE", NEEDS.continue);
     const session_id = record.session_id;
     const begun = await server.commands.once(
       session,
       input.commandId,
-      { act: "message", session_id, goal },
+      { act: "message", session_id, goal, ...(mode === undefined ? {} : { mode }) },
       "stays",
       async () => {
-        const made = await continueRun({ session_id, goal });
+        const made = await continueRun({
+          session_id,
+          goal,
+          ...(mode === undefined ? {} : { mode }),
+        });
         server.metrics.run();
         return made;
       },

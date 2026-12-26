@@ -62,8 +62,17 @@ export function portsOf(
     ...(found === null
       ? {}
       : {
-          continueRun: ({ session_id, goal }) =>
-            askForRun(io, found.ref.root, ["--session", session_id], goal),
+          continueRun: ({ session_id, goal, mode }) =>
+            askForRun(
+              io,
+              found.ref.root,
+              [
+                "--session",
+                session_id,
+                ...(mode === undefined ? [] : ["--mode", mode.replaceAll("_", "-")]),
+              ],
+              goal,
+            ),
         }),
     talk: talkTo(io),
     changes: async ({ contract }, written, signal) => {

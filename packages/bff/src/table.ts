@@ -381,7 +381,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
-    body: ["command_id", "text"],
+    body: ["command_id", "text", "mode"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
     needs: ["system", "continue"],

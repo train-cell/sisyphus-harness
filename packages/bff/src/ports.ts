@@ -3,7 +3,7 @@
  * started nor how a run begins. So a run from the page is the same run as one from a terminal, and this package stays below the other.
  */
 import type { KernelClient } from "@harness/protocol";
-import type { Begun, CommandLine, FileChange, NewRun, Run, UnreadWords } from "./wire.ts";
+import type { Begun, CommandLine, FileChange, NewRun, Run, RunMode, UnreadWords } from "./wire.ts";
 
 export interface Project {
   readonly id: string;
@@ -284,6 +284,8 @@ export interface Ports {
   readonly continueRun?: (wish: {
     readonly session_id: string;
     readonly goal: string;
+    /** The mode of the task, when the person names one; else the conversation goes on in its own mode. */
+    readonly mode?: RunMode;
   }) => Promise<Begun>;
   /** The way to a session that goes on. Without it those routes answer unavailable. */
   readonly talk?: Talk;

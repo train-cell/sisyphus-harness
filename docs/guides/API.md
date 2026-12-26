@@ -65,7 +65,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
-| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text`, `mode` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
