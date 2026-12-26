@@ -124,6 +124,26 @@ describe("the content of the support bundle", () => {
     );
   });
 
+  it("has no reason that is a text, whether a tool, a file with a Greek name or a person stands in it, and counts them", () => {
+    // A Mac gives the accents of a file name in pieces.
+    const file = "Μισθός Παπαδόπουλου.xlsx";
+    const reasons = [
+      `το εργαλείο ${NAME} δεν άνοιξε το /Users/alice/Έγγραφα/${file}`,
+      file.normalize("NFD"),
+      `mcp__giannis__send ${MAIL}`,
+      "Read/etc/hosts",
+    ];
+    const runs = reasons.map((state_reason): RunFact => ({ ...failed, state_reason }));
+    const { text, redactions } = bundleOf(facts({ runs }));
+    const { failed_runs } = JSON.parse(text) as { failed_runs: { reason: unknown }[] };
+    expect(failed_runs.map(({ reason }) => reason)).toEqual([null, null, null, null]);
+    for (const planted of [...PLANTED, "Μισθός", "alice", "mcp__", "hosts"]) {
+      expect(text.normalize("NFC"), planted).not.toContain(planted);
+      expect(JSON.stringify(redactions).normalize("NFC"), planted).not.toContain(planted);
+    }
+    expect(redactions.find(({ what }) => what.startsWith("reasons of"))?.count).toBe(4);
+  });
+
   it("takes a credential, the home folder and a name out of a text, and says how often it did", () => {
     const { text, redactions } = bundleOf(facts({ version: `0.1.0 ${KEY}`, node: `v22 ${HOST}` }));
     expect(text).not.toContain(KEY);
