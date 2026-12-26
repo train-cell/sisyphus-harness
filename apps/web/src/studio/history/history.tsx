@@ -28,6 +28,7 @@ import {
   problemsOf,
 } from "./filters.ts";
 import { markedOf } from "./marks.ts";
+import { MonitorLink } from "./monitor.tsx";
 import { useHistoryWords } from "./words.ts";
 
 type Run = RunList["runs"][number];
@@ -55,6 +56,7 @@ export default function History() {
 
   return (
     <Page title={words.title} about={words.about}>
+      <MonitorLink />
       <Part title={words.find}>
         <form
           aria-label={words.find}

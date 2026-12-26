@@ -431,3 +431,12 @@ test("the turn is read at twice its text size, and nothing on it moves when redu
   await fitsIn(page);
   await picture(page, "turn-200-light-en");
 });
+
+test("the turn page leads to the monitor of this computer, and opens that one", async ({
+  page,
+}) => {
+  await signIn(page, turnUrl("#turn=2"), await web.anotherCode());
+  const name = /^This computer$|^Αυτός ο υπολογιστής$/;
+  await page.getByRole("main").getByRole("button", { name }).click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+});

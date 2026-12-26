@@ -203,3 +203,12 @@ test("with reduced motion nothing on the list is moving", async ({ page }) => {
   );
   expect(moving).toBe(0);
 });
+
+test("the list of runs leads to the monitor of this computer, and opens that one", async ({
+  page,
+}) => {
+  await signIn(page, historyUrl(), await web.anotherCode());
+  const name = /^This computer$|^Αυτός ο υπολογιστής$/;
+  await page.getByRole("main").getByRole("button", { name }).click();
+  await expect(page.getByRole("dialog", { name })).toBeVisible();
+});

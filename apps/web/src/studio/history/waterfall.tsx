@@ -2,6 +2,7 @@
  * The waterfall of one run (plan §15 "Live waterfall trace explorer"): its spans in time, drawn as bars that the keys can zoom and
  * move, with a table of the same numbers beside them. A run that still goes on says so. What was not kept is said, never shown as 0.
  */
+
 import { type KeyboardEvent, useEffect, useId, useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
@@ -10,6 +11,7 @@ import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
 import { Button, Notice } from "../../ui/parts.tsx";
 import { plain } from "../../ui/text.ts";
+import { MonitorLink } from "./monitor.tsx";
 import { layoutOf, msOf, type Row, type Span } from "./spans.ts";
 import { useWaterfallWords } from "./words.ts";
 
@@ -37,6 +39,7 @@ export default function Waterfall({ rest }: PageProps) {
   const run = useRead<Shown>(isValid ? `/runs/${id}` : null, { every: LIVE_MS });
   return (
     <Page title={words.title} about={words.about}>
+      <MonitorLink />
       {!isValid ? (
         <Empty sign="history" title={words.none}>
           <p>{words.noneAbout}</p>

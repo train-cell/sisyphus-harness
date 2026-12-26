@@ -2,6 +2,7 @@
  * The turns of one run (plan H13 "Turn inspector", §14): the turns at the side, one turn in the middle. The turns come from the record of
  * the run, what the model had comes from the snapshot of each turn, and what the record does not keep is said so, never shown as 0.
  */
+
 import type { RunView } from "@harness/bff/wire";
 import type { RouteRecord } from "@harness/protocol";
 import { type ReactNode, useEffect, useMemo, useState } from "react";
@@ -17,6 +18,7 @@ import { Wrong } from "../../ui/parts.tsx";
 import { oneLine } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
 import { FourActions } from "./actions.tsx";
+import { MonitorLink } from "./monitor.tsx";
 import {
   compactionOf,
   differenceOf,
@@ -115,6 +117,7 @@ function Turns({ runId }: { runId: string }) {
 
   return (
     <Page title={words.title} about={words.about}>
+      <MonitorLink />
       {numbers.length === 0 ? (
         line === "ended" || line === "live" ? (
           <Empty sign="dot" title={words.noTurns} />
