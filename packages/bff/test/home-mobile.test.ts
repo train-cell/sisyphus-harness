@@ -4,6 +4,7 @@
  * 127.0.0.1 with a certificate that the test makes, and the kernel is real.
  */
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Page, PageFile } from "../src/page.ts";
 import { keyOf, TABLE } from "../src/table.ts";
 import { homeSend, type TestCertificate, testCertificate } from "./support/home.ts";
 import { Lab } from "./support/lab.ts";
@@ -41,6 +42,65 @@ describe("the rows of the phone", () => {
     expect(mobile.sort()).toEqual([...PHONE_ROWS].sort());
     for (const entry of TABLE.filter((one) => one.mobile))
       expect(entry.who, keyOf(entry)).not.toBe("local");
+  });
+});
+
+/** A file of the built page, as the server keeps it. The bytes are a stand-in text: the real build is checked in the browser tests. */
+const built = (text: string, type: string): PageFile => ({
+  bytes: Buffer.from(text),
+  type,
+  etag: `"${text.length}"`,
+  isFixed: false,
+});
+
+describe("the bundle of the phone", () => {
+  let lab: Lab;
+  let certificate: TestCertificate;
+  beforeAll(async () => {
+    lab = await Lab.open();
+    certificate = testCertificate();
+  });
+  afterAll(() => lab.close());
+
+  it("the home-network listener serves the phone's files and not one file of the Studio, and this computer serves both", async () => {
+    const page: Page = new Map([
+      ["/index.html", built("<!doctype html><title>studio</title>", "text/html; charset=utf-8")],
+      ["/assets/studio-1.js", built("export {};", "text/javascript; charset=utf-8")],
+      ["/m/index.html", built("<!doctype html><title>phone</title>", "text/html; charset=utf-8")],
+      ["/m/assets/phone-1.js", built("export {};", "text/javascript; charset=utf-8")],
+      ["/m/sw.js", built("self.onfetch = () => {};", "text/javascript; charset=utf-8")],
+    ]);
+    const home = await lab.serve({
+      page,
+      home: { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key },
+    });
+    const origin = home.homeOrigin ?? "";
+    const phone = await homeSend(home, certificate, "GET", "/m/", { origin });
+    expect(phone.status).toBe(200);
+    expect(phone.text).toContain("phone");
+    // The phone's page says its own policy: a service worker and a manifest of its own, and nothing from elsewhere.
+    expect(String(phone.headers["content-security-policy"])).toContain("worker-src 'self'");
+    expect(String(phone.headers["content-security-policy"])).toContain("manifest-src 'self'");
+    for (const name of ["/m", "/m/index.html", "/m/assets/phone-1.js", "/m/sw.js"]) {
+      const answer = await homeSend(home, certificate, "GET", name, { origin });
+      expect(answer.status, name).toBe(200);
+    }
+    for (const name of [
+      "/",
+      "/index.html",
+      "/assets/studio-1.js",
+      "/settings/devices",
+      "/m/settings",
+      "/mx",
+    ]) {
+      const answer = await homeSend(home, certificate, "GET", name, { origin });
+      expect(answer.status, name).toBe(404);
+    }
+    const local = await lab.serve({ page });
+    for (const name of [...page.keys(), "/m", "/m/"]) {
+      const answer = await send(local, "GET", name, { origin: local.origin });
+      expect(answer.status, name).toBe(200);
+    }
   });
 });
 

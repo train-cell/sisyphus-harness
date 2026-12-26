@@ -13,7 +13,7 @@ import { type ApiError, apiErrorOf, notFound } from "./errors.ts";
 import { type Address, addressOf, check, httpsAddressOf } from "./guard.ts";
 import { Limits } from "./limits.ts";
 import { Metrics } from "./metrics.ts";
-import { FRAME_HEADERS, fileFor, HEADERS, type Page } from "./page.ts";
+import { FRAME_HEADERS, fileFor, HEADERS, isPhonePath, type Page, PHONE_HEADERS } from "./page.ts";
 import { lookingAtDevices } from "./paired.ts";
 import { Pairings } from "./pairing.ts";
 import type { Ports } from "./ports.ts";
@@ -257,8 +257,8 @@ function appOf(server: Server, page: Page): App {
     // The group of the row, never the path: a path can carry the ID of a run or of a file.
     server.metrics.request(rowOf(c.req.method, c.req.path)?.group ?? "other", c.res.status);
     const isPreview = c.req.path.startsWith(PREVIEW_PATH) && c.res.ok;
-    for (const [name, value] of Object.entries(isPreview ? FRAME_HEADERS : HEADERS))
-      c.res.headers.set(name, value);
+    const headers = isPreview ? FRAME_HEADERS : isPhonePath(c.req.path) ? PHONE_HEADERS : HEADERS;
+    for (const [name, value] of Object.entries(headers)) c.res.headers.set(name, value);
     if (c.req.path.startsWith("/api/")) c.res.headers.set("Cache-Control", "no-store");
   });
   // A static path that answers unavailable comes before every route with a name in it, because the first route that fits answers.
@@ -297,18 +297,18 @@ function appOf(server: Server, page: Page): App {
   app.all("/api/*", () => {
     throw notFound();
   });
-  // The page is served on the local listener only. The home-network one answers the mobile routes and nothing else.
-  if (!server.home)
-    app.get("*", (c) => {
-      const file = fileFor(page, c.req.path);
-      if (file === null) return c.text("There is no such page here.", 404);
-      if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
-      return c.body(new Uint8Array(file.bytes), 200, {
-        "Content-Type": file.type,
-        ETag: file.etag,
-        "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
-      });
+  // This computer serves the whole page. The home-network listener serves the phone's page and its files, and nothing else.
+  app.get("*", (c) => {
+    if (server.home && !isPhonePath(c.req.path)) return c.text("There is no such page here.", 404);
+    const file = fileFor(page, c.req.path);
+    if (file === null) return c.text("There is no such page here.", 404);
+    if (c.req.header("if-none-match") === file.etag) return c.body(null, 304);
+    return c.body(new Uint8Array(file.bytes), 200, {
+      "Content-Type": file.type,
+      ETag: file.etag,
+      "Cache-Control": file.isFixed ? "public, max-age=31536000, immutable" : "no-cache",
     });
+  });
   app.onError((error, c) => {
     server.metrics.refused(apiErrorOf(error).code);
     return refuse(c, error);
