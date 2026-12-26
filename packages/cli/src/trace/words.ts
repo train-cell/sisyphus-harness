@@ -30,6 +30,8 @@ const EN = {
   } as Readonly<Record<string, string>>,
   badFile: (why: string) => `${FILE} does not count: ${why}. Nothing was sent.`,
   to: "To",
+  here: "this computer",
+  elsewhere: "another computer",
   steps: "Steps",
   inRequests: (steps: number, requests: number) =>
     `${steps}, in ${many(requests, "request", "requests")}, each with its kind, its times and a hash in the place of its ID`,
@@ -93,6 +95,8 @@ const EL: typeof EN = {
   },
   badFile: (why) => `Το ${FILE} δεν μετράει: ${why}. Δεν στάλθηκε τίποτα.`,
   to: "Προς",
+  here: "αυτός ο υπολογιστής",
+  elsewhere: "άλλος υπολογιστής",
   steps: "Βήματα",
   inRequests: (steps, requests) =>
     `${steps}, σε ${many(requests, "αίτημα", "αιτήματα")}, το καθένα με το είδος του, τους χρόνους του και ένα αποτύπωμα στη θέση του ID του`,

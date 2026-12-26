@@ -176,9 +176,11 @@ sisyphus trace export last
 ```
 
 `--dry-run` sends nothing. It writes to standard output the very bytes that would go, and beside them, on the other
-output, what the second command shows before its question: the host, the number of steps, the names of the attributes
-that go, and how many steps, attributes and events stay here. Only a yes at a terminal sends, so there is no `--yes`. A yes
-counts for what you have seen: when the run has got more steps meanwhile, nothing goes and you look again.
+output, what the second command shows before its question: the host and whether it is this computer, the number of steps,
+the names of the attributes that go, and how many steps, attributes and events stay here. Only a yes at a terminal sends,
+so there is no `--yes`. A yes counts for what you have seen: when the run has got more steps meanwhile, or the file has
+another address, nothing goes and you look again. The path of the address is not shown, because some collectors have a key
+in it. When a host serves many people, look into the file yourself.
 
 **What goes.** The kind of each step, its times, whether it went well, and these attributes:
 
@@ -191,7 +193,13 @@ counts for what you have seen: when the run has got more steps meanwhile, nothin
   `scope`, `surface`, `trigger`, `verdict`
 
 The IDs of the run and of its steps go as the beginning of their SHA-256, because OTLP wants IDs of a fixed length. The
-hash of the same run is always the same, so whoever has an ID of yours can find it there.
+hash of the same run is always the same, so whoever has an ID of yours can find it there. Each request also has the name of
+this program and its version, and the collector sees the address of your network, as every server does.
+
+**What it tells.** Numbers say something too. Whoever reads them learns when you worked and for how long, how much each
+model request read and wrote, how many tools and commands ran, how each command ended, and how long its output was. So the
+size of a file that a command printed is there, and what stood in it is not. Send only to a collector whose readers may
+know that.
 
 **What stays.** Everything else, also what a later version adds: the names of projects, conversations, models, providers,
 tools and hooks, every digest, every event, a word that is not on its list, and a number that is a stored key. It is left
@@ -199,7 +207,8 @@ out and counted, and the count goes with each step (`droppedAttributesCount`, `d
 
 A run that was held to this computer goes only to a collector on this computer.
 
-**What can happen.** Up to 500 steps are in one request, and each request is tried once. Nothing is sent again by itself.
+**What can happen.** Up to 500 steps are in one request, and each request is tried once. A request has
+20 seconds, and all of them together two minutes. Nothing is sent again by itself.
 
 | What you read | Exit | What it means |
 |---|---|---|
@@ -213,6 +222,6 @@ A run that was held to this computer goes only to a collector on this computer.
 
 The words of the collector are not shown, because they are the text of somebody else. A redirect is not followed. Proxy
 settings of the computer do not count. The record keeps for 30 days that you sent it: the run, the host, the number of steps
-and how it ended, and never the path of the address.
+and how it ended, and never the path of the address. The log of the kernel has one line with the same.
 
 Collectors that speak only gRPC are not served.

@@ -12,6 +12,7 @@ import { hasPerson } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { findRun } from "../runs.ts";
 import { facts } from "../show/look.ts";
+import { isHere } from "../trace/place.ts";
 import { type ExportWords, exportWords, FILE } from "../trace/words.ts";
 
 type Parcel = MethodResults["trace.export_preview"];
@@ -112,11 +113,8 @@ async function send(
       { signal: io.interrupted },
     );
   } catch (error) {
-    if (io.interrupted.aborted) {
-      // The kernel stops the request when this connection ends.
-      owner.close();
-      throw new Interrupted(words.interrupted);
-    }
+    // The connection ends with this command, and the kernel stops the request then.
+    if (io.interrupted.aborted) throw new Interrupted(words.interrupted);
     if (
       error instanceof KernelError &&
       (OPEN.has(error.code) || error.outcome === "unknown_outcome")
@@ -129,7 +127,7 @@ async function send(
 function shown(parcel: Parcel, words: ExportWords): readonly (readonly [string, string])[] {
   const { attributes, bodies, host, spans } = parcel;
   return [
-    [words.to, host],
+    [words.to, `${host} (${isHere(host) ? words.here : words.elsewhere})`],
     [words.steps, words.inRequests(spans, bodies.length)],
     [words.goes, attributes.length === 0 ? words.noAttributes : attributes.join(", ")],
     [

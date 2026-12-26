@@ -4,7 +4,6 @@
  * sees of it.
  */
 import { existsSync, mkdirSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { createServer } from "node:net";
 import { join } from "node:path";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -69,7 +68,7 @@ describe("the export of a run", () => {
     const spans = await lastSpans(shop);
     expect(spans.length).toBeGreaterThan(5);
     const question = said.err.slice(0, said.err.indexOf("[y/N]"));
-    expect(question).toContain(collector.host);
+    expect(question).toContain(`${collector.host} (this computer)`);
     expect(question).toMatch(new RegExp(`Steps +${spans.length}, in 1 request`));
     for (const name of ["ttft_ms", "exit_code", "origin_id", "language_mix"])
       expect([name, question.includes(name)]).toEqual([name, name !== "language_mix"]);
@@ -174,7 +173,7 @@ describe("the export of a run", () => {
   it("asks and answers in Greek", async () => {
     const said = await answered("ναι", { env: greek() });
     expect(said.exit, said.err).toBe(0);
-    expect(said.err).toMatch(/Προς +127\.0\.0\.1:/);
+    expect(said.err).toMatch(/Προς +127\.0\.0\.1:[0-9]+ \(αυτός ο υπολογιστής\)/);
     expect(said.err).toMatch(/Μένουν εδώ +0 βήματα, [0-9]+ στοιχεία, 0 συμβάντα/);
     expect(said.err).toContain("Να σταλούν τώρα, μία φορά;");
     expect(said.out).toMatch(/^Στάλθηκε: ο 127\.0\.0\.1:[0-9]+ πήρε [0-9]+ βήματα\.\n$/);
@@ -250,12 +249,12 @@ describe("a collector that does not take it", () => {
   });
 
   it("is not there: nothing was sent", async () => {
-    const port = await freePort();
-    sendTo(`http://127.0.0.1:${port}/v1/traces`);
+    // No system gives this port away, and another test can take one that was free a moment ago.
+    sendTo("http://127.0.0.1:9/v1/traces");
     const [en, el] = [await answered("y"), await answered("y", { env: greek() })];
     expect([en.exit, el.exit]).toEqual([6, 6]);
-    expect(en.out).toBe(`No connection to 127.0.0.1:${port}. Nothing was sent.\n`);
-    expect(el.out).toBe(`Δεν υπάρχει σύνδεση με τον 127.0.0.1:${port}. Δεν στάλθηκε τίποτα.\n`);
+    expect(en.out).toBe("No connection to 127.0.0.1:9. Nothing was sent.\n");
+    expect(el.out).toBe("Δεν υπάρχει σύνδεση με τον 127.0.0.1:9. Δεν στάλθηκε τίποτα.\n");
   });
 
   it("hangs, and the person presses Ctrl-C: the kernel lets it go, and nothing follows", async () => {
@@ -366,6 +365,27 @@ describe("without an address that counts", () => {
   });
 });
 
+describe("a run that may leave this computer", () => {
+  it("shows an address that only looks like this computer as another one", async () => {
+    const { system } = shop.at;
+    const { runs } = await system.call("run.list", { limit: 1 });
+    const { contract } = await system.call("run.get", { run_id: runs[0]?.run_id ?? "" });
+    const free = { ...contract, run_id: "run-free-1" };
+    await system.call("run.submit", {
+      contract: { ...free, privacy: { local_only: false, allowed_providers: [] } },
+      command_id: free.run_id,
+    });
+    for (const host of ["127.0.0.1.example", "127.example", "otel.example:4318"]) {
+      sendTo(`https://${host}/v1/traces`);
+      const words = ["trace", "export", free.run_id, "--dry-run"];
+      const [en, el] = [await shop.cli(words), await shop.cli(words, { env: greek() })];
+      expect([en.exit, el.exit], en.err).toEqual([0, 0]);
+      expect(en.err).toContain(`${host} (another computer)`);
+      expect(el.err).toContain(`${host} (άλλος υπολογιστής)`);
+    }
+  });
+});
+
 interface OfBody {
   readonly name: string;
   readonly spanId: string;
@@ -376,12 +396,3 @@ const ofBody = (body: unknown): readonly OfBody[] =>
   (body as { resourceSpans: { scopeSpans: { spans: OfBody[] }[] }[] }).resourceSpans.flatMap(
     ({ scopeSpans }) => scopeSpans.flatMap(({ spans }) => spans),
   );
-
-/** A port on which nobody listens. */
-async function freePort(): Promise<number> {
-  const server = createServer();
-  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
-  const { port } = server.address() as { port: number };
-  await new Promise((done) => server.close(done));
-  return port;
-}

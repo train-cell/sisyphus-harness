@@ -14,6 +14,7 @@ export type Collector = { readonly host: string; readonly isHere: boolean } | "n
 const MOST_BYTES = 64 << 10;
 /** A number of this computer. A name like `localhost` can lead anywhere. */
 const HERE = "127\\.0\\.0\\.1|\\[::1\\]";
+const HERE_ALONE = new RegExp(`^(?:${HERE})(?::|$)`);
 const PORT = "(?::([1-9][0-9]{0,4}))?";
 const PART = "/(?!\\.{1,2}(?:/|$))[A-Za-z0-9._:-]+";
 const LABEL = "[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?";
@@ -21,6 +22,9 @@ const ADDRESSES = [
   new RegExp(`^http://((?:${HERE})${PORT})(?:${PART})+$`),
   new RegExp(`^https://(${LABEL}(?:\\.${LABEL})*${PORT})(?:${PART})+$`),
 ];
+
+/** Whether a host is this computer itself. `127.0.0.1.example` only looks like it. */
+export const isHere = (host: string): boolean => HERE_ALONE.test(host);
 
 export async function collectorIn(appHome: string): Promise<Collector> {
   const place = join(appHome, FILE);
@@ -45,7 +49,7 @@ function collectorOf(value: unknown): Collector {
   const [host, port] = ADDRESSES.map((one) => one.exec(url)?.slice(1)).find(Boolean) ?? [];
   if (host === undefined || Number(port ?? 1) > 65_535) return "broken";
   if (host.replace(/:[0-9]+$/, "").length > 253) return "broken";
-  return { host, isHere: new RegExp(`^(?:${HERE})(?::|$)`).test(host) };
+  return { host, isHere: isHere(host) };
 }
 
 /** An object that has nothing else than this one name. */
