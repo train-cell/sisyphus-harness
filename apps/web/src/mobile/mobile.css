@@ -278,12 +278,13 @@ pre.details {
   white-space: nowrap;
 }
 
+/* The rule is important: a rule of a class of the page would otherwise keep its own motion, since the universal selector is weakest. */
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 0.01ms;
-    animation-iteration-count: 1;
-    transition-duration: 0.01ms;
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
   }
 }

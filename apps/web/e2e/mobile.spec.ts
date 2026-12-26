@@ -481,6 +481,136 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("every tab is kept in both languages and both themes, fits a phone, and has no finding of accessibility", async ({
+    browser,
+  }) => {
+    for (const [language, theme] of [
+      ["en", "light"],
+      ["el", "dark"],
+      ["el", "light"],
+    ] as const) {
+      const context = await browser.newContext({
+        ignoreHTTPSErrors: true,
+        viewport: { width: 390, height: 844 },
+        locale: language === "el" ? "el-GR" : "en-GB",
+        colorScheme: theme,
+      });
+      try {
+        // The phone keeps its language under its own key, and the page follows the colour scheme of the browser.
+        await context.addInitScript((kept) => {
+          if (location.protocol.startsWith("http")) localStorage.setItem("phone.language", kept);
+        }, language);
+        const phone = await context.newPage();
+        await pairPhone(
+          phone,
+          server,
+          await wordsFor(server, true),
+          `Language phone ${language} ${theme}`,
+          language === "el",
+        );
+        for (let index = 0; index < 4; index += 1) {
+          await phone.locator("nav.tabs button").nth(index).click();
+          await expect(phone.locator("html"), `${language} ${theme} tab ${index}`).toHaveAttribute(
+            "lang",
+            language,
+          );
+          await isAccessible(phone);
+          await fitsIn(phone);
+        }
+        await phone.close();
+      } finally {
+        await context.close();
+      }
+    }
+  });
+
+  test("a keyboard reaches the tabs and the controls, and each one shows where the focus is", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Keyboard phone");
+    await phone
+      .getByRole("navigation", { name: "Sections" })
+      .getByRole("button", { name: "Chat" })
+      .focus();
+    await phone.keyboard.press("Enter");
+    await expect(phone.getByRole("heading", { name: "Sessions" })).toBeVisible();
+    const unseen: string[] = [];
+    let visited = 0;
+    for (let step = 0; step < 10; step += 1) {
+      await phone.keyboard.press("Tab");
+      const seen = await phone.evaluate(() => {
+        const element = document.activeElement;
+        // Past the last control the focus leaves the page: there is nothing to show then.
+        if (!(element instanceof HTMLElement) || element === document.body) return null;
+        const style = getComputedStyle(element);
+        return style.outlineStyle === "none" || style.outlineWidth === "0px"
+          ? `${element.tagName} shows no focus`
+          : "";
+      });
+      if (seen === null) continue;
+      visited += 1;
+      if (seen !== "") unseen.push(seen);
+    }
+    expect(visited).toBeGreaterThanOrEqual(4);
+    expect(unseen).toEqual([]);
+    await phone.close();
+  });
+
+  test("every control of the phone is at least 44 points wide and high, at a phone's width", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await phone.setViewportSize({ width: 390, height: 844 });
+    await pairPhone(phone, server, await wordsFor(server, true), "Touch phone");
+    for (let index = 0; index < 4; index += 1) {
+      await phone.locator("nav.tabs button").nth(index).click();
+      const small = await phone.evaluate(() =>
+        [...document.querySelectorAll<HTMLElement>("button, a[href], input, textarea, select")]
+          .filter((one) => one.offsetParent !== null)
+          .map((one) => ({ one, box: one.getBoundingClientRect() }))
+          .filter(({ box }) => box.width > 0 && (box.width < 44 || box.height < 44))
+          .map(
+            ({ one, box }) => `${one.tagName} ${Math.round(box.width)}x${Math.round(box.height)}`,
+          ),
+      );
+      expect(small, `tab ${index}`).toEqual([]);
+    }
+    await phone.close();
+  });
+
+  test("the page keeps its motion still when the phone asks for less of it", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await phone.emulateMedia({ reducedMotion: "reduce" });
+    await pairPhone(phone, server, await wordsFor(server, true), "Motion phone");
+    // A probe with a class that sets a one-second transition, as the page's own rules do. The sheet is added through the
+    // style sheets of the page, which its content security policy allows; with less motion asked, the browser runs it in a
+    // hundredth of a millisecond at most.
+    const longest = await phone.evaluate(() => {
+      const sheet = new CSSStyleSheet();
+      sheet.replaceSync(".probe { transition: opacity 1s; }");
+      document.adoptedStyleSheets = [...document.adoptedStyleSheets, sheet];
+      const probe = document.createElement("div");
+      probe.className = "probe";
+      document.body.append(probe);
+      const duration = getComputedStyle(probe).transitionDuration;
+      probe.remove();
+      document.adoptedStyleSheets = document.adoptedStyleSheets.filter((one) => one !== sheet);
+      return Math.max(
+        ...duration
+          .split(",")
+          .map((part) => (part.trim().endsWith("ms") ? parseFloat(part) : parseFloat(part) * 1000)),
+      );
+    });
+    expect(longest).toBeLessThanOrEqual(1);
+    await phone.close();
+  });
+
   test("a conversation of two messages shows both answers in order, live and after a new load, and an ended run is not asked again", async ({
     context,
   }) => {
