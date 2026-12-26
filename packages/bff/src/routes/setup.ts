@@ -83,9 +83,14 @@ export function setupRoutes(app: App, server: Server): void {
     answer(c, await of(server, "toolServers")()),
   );
 
-  route(app, server, "GET", "/api/v1/network", async (c) =>
-    answer(c, await of(server, "network")()),
-  );
+  route(app, server, "GET", "/api/v1/network", async (c) => {
+    const { rows } = await of(server, "network")();
+    // Whether phones can come in is known only here: the address was given with the command of this server.
+    const hasHome = server.ports.hasHome;
+    return answer(c, {
+      rows: rows.map((row) => (row.id === "home_network" ? { ...row, on_now: hasHome } : row)),
+    });
+  });
 
   route(app, server, "GET", "/api/v1/storage", async (c) =>
     answer(c, await of(server, "storage")()),

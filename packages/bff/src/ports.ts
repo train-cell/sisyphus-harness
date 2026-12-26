@@ -138,21 +138,34 @@ export interface SiteJobProposal {
 
 /** One row of the table of the network, as the page shows it. The words of a row are the page's, under its `id`. */
 export interface SiteNetworkRow {
+  /** Never changed once a page shows it. */
   readonly id: string;
+  /** The files that open a connection, wait for one, or start a program that can, as paths of the repository. */
   readonly files: readonly string[];
+  /** The switch, the file or the option that decides it, by its name; null when none does. */
   readonly setting: string | null;
-  readonly default: "off" | "when_asked" | "by_setting" | "tests_only";
-  readonly reach: "provider" | "feeds" | "this_computer";
+  /** When it connects in a new profile: never, when a person asks, once its setting is there, while a command of the person runs, in tests. */
+  readonly default: "off" | "when_asked" | "by_setting" | "by_command" | "tests_only";
+  /** Where it connects, or who comes to it. `anywhere` is a program of somebody else, which the harness does not hold back. */
+  readonly reach:
+    | "provider"
+    | "tool_server"
+    | "anywhere"
+    | "feeds"
+    | "home_network"
+    | "this_computer";
   readonly canBeOff: boolean;
-  readonly on_now: boolean;
+  /** Null when it waits each time for a person or a test, so there is no "now" of it. */
+  readonly on_now: boolean | null;
 }
 
 export interface SiteNetwork {
   readonly rows: readonly SiteNetworkRow[];
 }
 
-/** One folder of the home as the page shows it. `state` says whether the count is complete, partly, or was not in time. */
-export interface SiteStorageRow {
+/** One row of the table of the home: a folder or a file under it. */
+export interface SiteStoragePlace {
+  /** The page's words of the row are under it. */
   readonly id: string;
   readonly path: string;
   readonly may: "may" | "never";

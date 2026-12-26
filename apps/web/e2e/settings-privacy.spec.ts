@@ -3,6 +3,7 @@
  * in a new profile. It changes nothing. */
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import type { SiteNetwork } from "@harness/bff/wire";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
 import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
@@ -113,36 +114,50 @@ test.describe("privacy", () => {
     await open(page);
     await settled(page);
     const eight = page.getByRole("region", { name: "Eight things that are off in a new profile" });
-    await expect(eight.getByText("Analytics")).toBeVisible();
-    await expect(eight.getByText("Remote control")).toBeVisible();
-    await expect(eight.getByText("Not built yet, so it cannot run").first()).toBeVisible();
+    await expect(eight.getByRole("listitem")).toHaveCount(8);
+    const stands = (name: string) => eight.getByRole("listitem").filter({ hasText: name });
+    await expect(stands("Analytics")).toContainText("Does not exist, so it cannot run");
+    // Paired phones exist (web --home-lan), so the page must not say that nothing of it is built.
+    await expect(stands("a phone in your home network")).toContainText(
+      "Off, until you switch it on",
+    );
     await expect(page.getByRole("button", { name: /turn|change|switch/i })).toHaveCount(0);
   });
 
-  test("the table of what may use the network names each part, and a new profile has none on now", async ({
+  test("the table of what may use the network has words for each part, and says what can leave this computer", async ({
     page,
     context,
   }) => {
     await prefers(context, { language: "en" });
+    const answered = page.waitForResponse(/\/api\/v1\/network$/);
     await open(page);
     await settled(page);
     const table = page.getByRole("list", { name: "What may use the network" });
-    await expect(table.getByText("Model providers")).toBeVisible();
-    await expect(table.getByText("Radar of releases")).toBeVisible();
-    await expect(page.getByText("No part of the harness may connect right now.")).toBeVisible();
-    // The radar is on by its own switch: the row says so once the switch is on.
-    const radar = table.locator("li", { hasText: "Radar of releases" });
-    await expect(radar).toContainText("Off");
+    const row = (name: string) =>
+      table.getByRole("listitem").filter({ has: page.getByText(name, { exact: true }) });
+    const { rows } = (await (await answered).json()).data as SiteNetwork;
+    await expect(table.getByRole("listitem")).toHaveCount(rows.length);
+    // A row without words of the page would show its key.
+    for (const { id } of rows) await expect(table.getByText(id, { exact: true })).toHaveCount(0);
+    for (const name of ["Tool servers at a web address", "Tool servers that are a program"])
+      await expect(row(name)).toContainText("On nowNo");
+    await expect(row("Your phone, over the home network")).toContainText("On nowNo");
+    // The page is open, so its server works: the list does not say that nothing is on.
+    await expect(row("This page")).toContainText("On nowYes");
+    const nothing = page.getByText(
+      "Nothing is on now that could send something out of this computer.",
+    );
+    await expect(nothing).toBeVisible();
+    await expect(row("Radar of releases")).toContainText("On nowNo");
     const said = await stage.shop.cli(["flags", "set", "evolve.radar", "on"]);
     if (said.exit !== 0) throw new Error(said.screen);
     await page.reload();
     await settled(page);
-    await expect(page.getByText("No part of the harness may connect right now.")).toHaveCount(0);
+    await expect(nothing).toHaveCount(0);
     await expect(
-      page.getByRole("list", { name: "What may use the network" }).locator("li", {
-        hasText: "Radar of releases",
-      }),
-    ).toContainText("Yes");
+      page.getByText("On now, and it can send something out of this computer: Radar of releases."),
+    ).toBeVisible();
+    await expect(row("Radar of releases")).toContainText("On nowYes");
     const off = await stage.shop.cli(["flags", "set", "evolve.radar", "off"]);
     if (off.exit !== 0) throw new Error(off.screen);
   });

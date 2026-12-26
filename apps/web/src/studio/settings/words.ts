@@ -175,11 +175,13 @@ export const useSettingsWords = wordsOf(
       network: {
         title: "What may use the network",
         about:
-          "Each part of the harness that can connect to an address, what it sends, and how to switch it off. The list is the product's own table: a part that is not in it does not connect.",
+          "Each part of the harness that can connect to an address or lets somebody in: what it sends, and how to switch it off. A part that is not in this list does not connect. The harness looks for no updates and sends no report of a mistake.",
         onNow: "On now",
         yes: "Yes",
         no: "No",
-        noneOn: "No part of the harness may connect right now.",
+        noneOut: "Nothing is on now that could send something out of this computer.",
+        someOut: (names: string) =>
+          `On now, and it can send something out of this computer: ${names}.`,
         columns: {
           reaches: "Connects to",
           sends: "What it sends",
@@ -189,65 +191,97 @@ export const useSettingsWords = wordsOf(
         },
         reach: {
           provider: "The address of a model provider",
-          feeds: "Public feeds of releases",
+          tool_server: "The address of the tool server",
+          anywhere: "Wherever that program wants",
+          feeds: "Public lists of releases",
+          home_network: "Phones in your home network come to it",
           this_computer: "This computer only",
-        } as Readonly<Record<string, string>>,
+        },
         defaults: {
           off: "Off",
           when_asked: "Only when you ask",
-          by_setting: "Only when a provider is set and used",
+          by_setting: "Off, until you set it up",
+          by_command: "Only while its command runs",
           tests_only: "Only in tests",
-        } as Readonly<Record<string, string>>,
-        cannotBeOff: "Nothing to switch: it is off by its own rule.",
+        },
+        cannotBeOff: "Nothing to switch off: nothing turns it on.",
         rows: {
           model_provider: {
             title: "Model providers",
             sends:
-              "What a run says: its messages and the results of its tools, with the key of the provider.",
+              "What a run says: your words, parts of your files and the results of its tools, with the key of the provider.",
             off: "Take the provider out of the models file, or use only a model that runs on this computer.",
           },
-          local_model_probe: {
-            title: "Local model servers",
-            sends: "A request for the list of models. No text of yours.",
-            off: "Empty the ports in the models file.",
-          },
-          model_measure: {
-            title: "Measure of a model",
+          tool_servers: {
+            title: "Tool servers at a web address",
             sends:
-              "Requests for the facts of the model: its name and its settings. No text of yours. A measure costs money.",
-            off: "Do not start a measure.",
+              "What a run gives to a tool of that server. The run asks you before the first use.",
+            off: "Take the server out on the page of the tool servers.",
+          },
+          tool_programs: {
+            title: "Tool servers that are a program",
+            sends:
+              "The harness sends nothing out here. But such a program is made by somebody else and works like any program of yours: the harness does not hold it back.",
+            off: "Take the server out on the page of the tool servers.",
+          },
+          model_facts: {
+            title: "Questions about a local model",
+            sends: "The name of the model, to its server on this computer. No text of yours.",
+            off: "Take the provider out of the models file.",
+          },
+          local_model_probe: {
+            title: "Search for local model servers",
+            sends: "A request for the list of models. No text of yours.",
+            off: "Empty the list of ports in the models file.",
           },
           memory_embedding: {
             title: "Search by meaning",
             sends:
-              "The texts of the notes and of your question, to the server that makes the numbers.",
-            off: "Start the memory without an address of an embedding server.",
+              "The texts of your notes and your question, to a server on this computer. An address of another computer is refused.",
+            off: "It is off as long as nobody starts the memory with such an address.",
           },
           speech_server: {
             title: "Speech to text",
-            sends: "The recording of your voice, to the speech server.",
-            off: "Stop the speech server.",
+            sends:
+              "The recording of your voice, to a server on this computer. An address of another computer is refused.",
+            off: "Take the server out of the voice file.",
           },
           radar_feeds: {
             title: "Radar of releases",
-            sends: "A plain request for each public feed. No text of yours.",
+            sends: "A plain request for each public list. No text of yours.",
+            off: "Turn the switch off.",
+          },
+          home_network: {
+            title: "Your phone, over the home network",
+            sends:
+              "The pages for phones, encrypted, to a phone that you have paired. A phone can look, answer a question and stop a run.",
+            off: "Start this page without --home-lan.",
+          },
+          studio_page: {
+            title: "This page",
+            sends:
+              "The page speaks with its server on this computer only, and loads nothing from outside.",
+            off: "Stop the web command.",
+          },
+          local_api: {
+            title: "Door for other programs on this computer",
+            sends: "The answers of a run, to a program that has a token of yours.",
+            off: "Turn the switch off.",
+          },
+          webhooks: {
+            title: "Signed messages that come in (webhooks)",
+            sends: "Only whether the message was taken. It can start a job that waits for it.",
             off: "Turn the switch off.",
           },
           sandbox_bridge: {
             title: "Door of the sandbox",
             sends:
-              "What a command in a sandbox sends through the door to the proxy of this computer. The sandbox denies the network by its default rule.",
+              "Nothing today: no command of a run has a way to the network, and nothing opens this door.",
             off: "",
           },
-          gateway_test_double: {
-            title: "Test double of a gateway",
-            sends: "Nothing in the product: only the tests use it.",
-            off: "",
-          },
-          studio_page: {
-            title: "This page",
-            sends:
-              "Requests to the server of this computer only. The page loads nothing from outside.",
+          test_tools: {
+            title: "Tools for the tests of the harness",
+            sends: "Nothing of yours: only the tests use them.",
             off: "",
           },
         } as Readonly<
@@ -256,23 +290,23 @@ export const useSettingsWords = wordsOf(
       },
       eight: {
         title: "Eight things that are off in a new profile",
-        about: "The list of the plan (§16.3), and where each one stands today.",
+        about: "The harness promises these eight. Here is where each one stands today.",
         states: {
-          built: "Off in a new profile, and on the switch that it has",
-          notBuilt: "Not built yet, so it cannot run",
+          built: "Off, until you switch it on",
+          notBuilt: "Does not exist, so it cannot run",
         },
         items: [
-          { name: "Analytics", state: "notBuilt" },
-          { name: "External diagnostics", state: "notBuilt" },
+          { name: "Analytics: counting what you do, for somebody else", state: "notBuilt" },
+          { name: "Diagnosis by somebody else: reports of mistakes", state: "notBuilt" },
           {
-            name: "Cloud fallback: a cloud model when the local one cannot answer",
-            state: "notBuilt",
+            name: "Another model when the first one does not answer: only the ones you have listed for it",
+            state: "built",
           },
-          { name: "Messaging", state: "notBuilt" },
-          { name: "Background generation: the switches of evolution and growth", state: "built" },
+          { name: "Messages through a messenger", state: "notBuilt" },
+          { name: "Work in the background: the switches of evolution and growth", state: "built" },
           { name: "Automatic promotion", state: "built" },
-          { name: "Uploads to a registry", state: "notBuilt" },
-          { name: "Remote control", state: "notBuilt" },
+          { name: "Uploads to a public registry", state: "notBuilt" },
+          { name: "Use from a phone in your home network", state: "built" },
         ] as readonly { readonly name: string; readonly state: "built" | "notBuilt" }[],
       },
     },
@@ -1009,14 +1043,14 @@ export const useSettingsWords = wordsOf(
       providers: {
         title: "Πάροχοι μοντέλων",
         about:
-          "Η διεύθυνση στην οποία ρωτιέται κάθε μοντέλο. Το κλειδί αναφέρεται εδώ, και η τιμή του δεν εμφανίζεται ποτέ.",
+          "Σε ποια διεύθυνση στέλνονται οι ερωτήσεις για κάθε μοντέλο. Από το κλειδί φαίνεται μόνο το όνομα, ποτέ το ίδιο.",
         none: "Δεν έχει ρυθμιστεί ακόμη πάροχος μοντέλου.",
         address: "Διεύθυνση",
         dialect: "Διάλεκτος",
         key: "Κλειδί",
         noKey: "Δεν χρειάζεται κλειδί",
-        keySet: (name: string) => `Ορισμένο, στο ${name}`,
-        keyNotSet: (name: string) => `Δεν έχει οριστεί ακόμη: ${name}`,
+        keySet: (name: string) => `Υπάρχει, με το όνομα ${name}`,
+        keyNotSet: (name: string) => `Λείπει ακόμη: ${name}`,
       },
       tools: {
         title: "Διακομιστές εργαλείων",
@@ -1028,16 +1062,19 @@ export const useSettingsWords = wordsOf(
           stdio: "Πρόγραμμα σε αυτόν τον υπολογιστή",
           http: "Διεύθυνση στο διαδίκτυο",
         } as Readonly<Record<string, string>>,
-        runs: "Τρέχει ή φτάνει",
+        runs: "Πρόγραμμα ή διεύθυνση",
       },
       network: {
         title: "Τι μπορεί να χρησιμοποιεί το δίκτυο",
         about:
-          "Κάθε μέρος του harness που μπορεί να συνδεθεί σε μια διεύθυνση, τι στέλνει, και πώς κλείνει. Η λίστα είναι ο δικός πίνακας του προϊόντος: ό,τι δεν είναι μέσα του δεν συνδέεται.",
-        onNow: "Τώρα",
+          "Κάθε μέρος του harness που μπορεί να συνδεθεί κάπου ή αφήνει κάποιον να μπει: τι στέλνει και πώς κλείνει. Ό,τι δεν είναι σε αυτή τη λίστα δεν συνδέεται. Το harness δεν ψάχνει για ενημερώσεις και δεν στέλνει αναφορές για λάθη.",
+        onNow: "Τώρα είναι ανοιχτό",
         yes: "Ναι",
         no: "Όχι",
-        noneOn: "Κανένα μέρος του harness δεν μπορεί να συνδεθεί αυτή τη στιγμή.",
+        noneOut:
+          "Τώρα δεν είναι ανοιχτό τίποτα που να μπορεί να στείλει κάτι έξω από αυτόν τον υπολογιστή.",
+        someOut: (names: string) =>
+          `Είναι ανοιχτά τώρα και μπορούν να στείλουν κάτι έξω από αυτόν τον υπολογιστή: ${names}.`,
         columns: {
           reaches: "Συνδέεται με",
           sends: "Τι στέλνει",
@@ -1046,66 +1083,99 @@ export const useSettingsWords = wordsOf(
           setting: "Ρύθμιση",
         },
         reach: {
-          provider: "Η διεύθυνση ενός παρόχου μοντέλου",
-          feeds: "Δημόσιες ροές εκδόσεων",
-          this_computer: "Μόνο αυτός ο υπολογιστής",
-        } as Readonly<Record<string, string>>,
+          provider: "Τη διεύθυνση ενός παρόχου μοντέλων",
+          tool_server: "Τη διεύθυνση του διακομιστή εργαλείων",
+          anywhere: "Όπου θέλει εκείνο το πρόγραμμα",
+          feeds: "Δημόσιες λίστες με νέες εκδόσεις",
+          home_network: "Τηλέφωνα στο δίκτυο του σπιτιού σου, που έρχονται σε αυτό",
+          this_computer: "Μόνο αυτόν τον υπολογιστή",
+        },
         defaults: {
           off: "Κλειστό",
           when_asked: "Μόνο όταν το ζητάς",
-          by_setting: "Μόνο όταν έχει οριστεί και χρησιμοποιηθεί πάροχος",
+          by_setting: "Κλειστό, ώσπου να το ρυθμίσεις",
+          by_command: "Μόνο όσο τρέχει η εντολή του",
           tests_only: "Μόνο στις δοκιμές",
-        } as Readonly<Record<string, string>>,
-        cannotBeOff: "Τίποτα για να κλείσει: είναι κλειστό με τον δικό του κανόνα.",
+        },
+        cannotBeOff: "Δεν υπάρχει κάτι να κλείσεις: τίποτα δεν το ανοίγει.",
         rows: {
           model_provider: {
             title: "Πάροχοι μοντέλων",
             sends:
-              "Ό,τι λέει μια εκτέλεση: τα μηνύματά της και τα αποτελέσματα των εργαλείων της, με το κλειδί του παρόχου.",
-            off: "Βγάλε τον πάροχο από το αρχείο των μοντέλων, ή χρησιμοποίησε μόνο ένα μοντέλο που τρέχει σε αυτόν τον υπολογιστή.",
+              "Όσα λέει μια εκτέλεση: τα λόγια σου, κομμάτια από τα αρχεία σου και τα αποτελέσματα των εργαλείων, μαζί με το κλειδί του παρόχου.",
+            off: "Βγάλε τον πάροχο από το αρχείο των μοντέλων, ή δούλεψε μόνο με μοντέλο που τρέχει σε αυτόν τον υπολογιστή.",
+          },
+          tool_servers: {
+            title: "Διακομιστές εργαλείων σε διεύθυνση του διαδικτύου",
+            sends: "Όσα δίνει μια εκτέλεση σε ένα εργαλείο του. Πριν από την πρώτη χρήση σε ρωτά.",
+            off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          tool_programs: {
+            title: "Διακομιστές εργαλείων που είναι πρόγραμμα",
+            sends:
+              "Εδώ το harness δεν στέλνει τίποτα έξω. Όμως ένα τέτοιο πρόγραμμα το έφτιαξε κάποιος άλλος και δουλεύει όπως κάθε πρόγραμμά σου: το harness δεν το περιορίζει.",
+            off: "Βγάλε τον διακομιστή από τη σελίδα των διακομιστών εργαλείων.",
+          },
+          model_facts: {
+            title: "Ερωτήσεις για ένα τοπικό μοντέλο",
+            sends:
+              "Το όνομα του μοντέλου, στον διακομιστή του σε αυτόν τον υπολογιστή. Κανένα κείμενό σου.",
+            off: "Βγάλε τον πάροχο από το αρχείο των μοντέλων.",
           },
           local_model_probe: {
-            title: "Τοπικοί διακομιστές μοντέλων",
+            title: "Αναζήτηση για τοπικά μοντέλα",
             sends: "Ένα αίτημα για τη λίστα των μοντέλων. Κανένα κείμενό σου.",
-            off: "Άδειασε τις θύρες στο αρχείο των μοντέλων.",
-          },
-          model_measure: {
-            title: "Μέτρηση ενός μοντέλου",
-            sends:
-              "Αιτήματα για τα στοιχεία του μοντέλου: το όνομά του και οι ρυθμίσεις του. Κανένα κείμενό σου. Η μέτρηση κοστίζει χρήματα.",
-            off: "Μην ξεκινάς μέτρηση.",
+            off: "Άδειασε τη λίστα με τις θύρες στο αρχείο των μοντέλων.",
           },
           memory_embedding: {
             title: "Αναζήτηση με νόημα",
             sends:
-              "Τα κείμενα των σημειώσεων και την ερώτησή σου, στον διακομιστή που φτιάχνει τους αριθμούς.",
-            off: "Ξεκίνα τη μνήμη χωρίς διεύθυνση διακομιστή ενσωματώσεων.",
+              "Τα κείμενα των σημειώσεών σου και την ερώτησή σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
+            off: "Μένει κλειστή, όσο κανείς δεν ξεκινά τη μνήμη με τέτοια διεύθυνση.",
           },
           speech_server: {
             title: "Ομιλία σε κείμενο",
-            sends: "Την ηχογράφηση της φωνής σου, στον διακομιστή ομιλίας.",
-            off: "Σταμάτα τον διακομιστή ομιλίας.",
+            sends:
+              "Την ηχογράφηση της φωνής σου, σε έναν διακομιστή αυτού του υπολογιστή. Διεύθυνση άλλου υπολογιστή δεν γίνεται δεκτή.",
+            off: "Βγάλε τον διακομιστή από το αρχείο της φωνής.",
           },
           radar_feeds: {
-            title: "Ραντάρ εκδόσεων",
-            sends: "Ένα απλό αίτημα για κάθε δημόσια ροή. Κανένα κείμενό σου.",
+            title: "Ραντάρ για νέες εκδόσεις",
+            sends: "Ένα απλό αίτημα για κάθε δημόσια λίστα. Κανένα κείμενό σου.",
             off: "Κλείσε τον διακόπτη.",
           },
-          sandbox_bridge: {
-            title: "Θύρα του χώρου δοκιμών",
+          home_network: {
+            title: "Το τηλέφωνό σου, από το δίκτυο του σπιτιού",
             sends:
-              "Ό,τι στέλνει μια εντολή μέσα στον χώρο δοκιμών, από τη θύρα προς τον μεσολαβητή αυτού του υπολογιστή. Ο χώρος δοκιμών κλείνει το δίκτυο με τον προεπιλεγμένο κανόνα του.",
-            off: "",
-          },
-          gateway_test_double: {
-            title: "Ψεύτικος πύλης για δοκιμές",
-            sends: "Τίποτα στο προϊόν: μόνο οι δοκιμές το χρησιμοποιούν.",
-            off: "",
+              "Τις σελίδες για τηλέφωνα, κρυπτογραφημένες, σε τηλέφωνο που έχεις συνδέσει εσύ. Από το τηλέφωνο βλέπεις, απαντάς σε μια ερώτηση και σταματάς μια εκτέλεση.",
+            off: "Ξεκίνα αυτή τη σελίδα χωρίς το --home-lan.",
           },
           studio_page: {
             title: "Αυτή η σελίδα",
             sends:
-              "Αιτήματα μόνο προς τον διακομιστή αυτού του υπολογιστή. Η σελίδα δεν φορτώνει τίποτα από έξω.",
+              "Η σελίδα μιλά μόνο με τον διακομιστή της σε αυτόν τον υπολογιστή, και δεν φορτώνει τίποτα από έξω.",
+            off: "Σταμάτα την εντολή web.",
+          },
+          local_api: {
+            title: "Πόρτα για άλλα προγράμματα αυτού του υπολογιστή",
+            sends: "Τις απαντήσεις μιας εκτέλεσης, σε πρόγραμμα που έχει δικό σου κλειδί εισόδου.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          webhooks: {
+            title: "Υπογεγραμμένα μηνύματα που έρχονται (webhooks)",
+            sends:
+              "Λέει μόνο αν δέχτηκε το μήνυμα. Ένα τέτοιο μήνυμα μπορεί να ξεκινήσει μια δουλειά που το περιμένει.",
+            off: "Κλείσε τον διακόπτη.",
+          },
+          sandbox_bridge: {
+            title: "Πόρτα του κλειστού χώρου",
+            sends:
+              "Σήμερα τίποτα: καμία εντολή μιας εκτέλεσης δεν έχει δρόμο προς το δίκτυο, και τίποτα δεν ανοίγει αυτή την πόρτα.",
+            off: "",
+          },
+          test_tools: {
+            title: "Εργαλεία για τις δοκιμές του harness",
+            sends: "Τίποτα δικό σου: τα χρησιμοποιούν μόνο οι δοκιμές.",
             off: "",
           },
         } as Readonly<
@@ -1114,26 +1184,26 @@ export const useSettingsWords = wordsOf(
       },
       eight: {
         title: "Οκτώ πράγματα που είναι κλειστά σε νέο προφίλ",
-        about: "Η λίστα του σχεδίου (§16.3), και πού στέκεται σήμερα το καθένα.",
+        about: "Το harness υπόσχεται αυτά τα οκτώ. Εδώ βλέπεις πού βρίσκεται σήμερα το καθένα.",
         states: {
-          built: "Κλειστό σε νέο προφίλ, με τον διακόπτη που έχει",
-          notBuilt: "Δεν έχει φτιαχτεί ακόμη, άρα δεν μπορεί να τρέξει",
+          built: "Κλειστό, ώσπου να το ανοίξεις εσύ",
+          notBuilt: "Δεν υπάρχει, άρα δεν μπορεί να τρέξει",
         },
         items: [
-          { name: "Αναλύσεις", state: "notBuilt" },
-          { name: "Εξωτερικοί έλεγχοι", state: "notBuilt" },
+          { name: "Στατιστικά: μέτρηση όσων κάνεις, για κάποιον άλλον", state: "notBuilt" },
+          { name: "Διάγνωση από άλλους: αναφορές για λάθη", state: "notBuilt" },
           {
-            name: "Εφεδρικό σύννεφο: ένα μοντέλο στο σύννεφο όταν το τοπικό δεν μπορεί",
-            state: "notBuilt",
+            name: "Άλλο μοντέλο όταν το πρώτο δεν απαντά: μόνο όσα έχεις βάλει εσύ στη λίστα γι' αυτό",
+            state: "built",
           },
-          { name: "Μηνύματα", state: "notBuilt" },
+          { name: "Μηνύματα μέσα από εφαρμογή μηνυμάτων", state: "notBuilt" },
           {
-            name: "Παραγωγή στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
+            name: "Δουλειά στο παρασκήνιο: οι διακόπτες της εξέλιξης και της ανάπτυξης",
             state: "built",
           },
           { name: "Αυτόματη προαγωγή", state: "built" },
-          { name: "Αποστολές σε μητρώο", state: "notBuilt" },
-          { name: "Απομακρυσμένος έλεγχος", state: "notBuilt" },
+          { name: "Ανέβασμα σε δημόσιο μητρώο", state: "notBuilt" },
+          { name: "Χρήση από τηλέφωνο στο δίκτυο του σπιτιού σου", state: "built" },
         ] as readonly { readonly name: string; readonly state: "built" | "notBuilt" }[],
       },
     },

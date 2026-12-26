@@ -24,6 +24,14 @@ export default function Privacy(_: PageProps) {
   const models = useRead<ModelsView>("/providers");
   const tools = useRead<SiteToolServers>("/mcp");
   const network = useRead<SiteNetwork>("/network");
+  /** What is on now and does not stay on this computer, by its name. */
+  const leaving = ({ rows }: SiteNetwork): string => {
+    const { noneOut, someOut, rows: names } = words.privacy.network;
+    const out = rows.filter(({ on_now, reach }) => on_now === true && reach !== "this_computer");
+    return out.length === 0
+      ? noneOut
+      : someOut(out.map(({ id }) => names[id]?.title ?? id).join(", "));
+  };
   return (
     <Page title={words.privacy.title} about={words.privacy.about}>
       <Part title={words.privacy.switches.title} about={words.privacy.switches.about}>
@@ -118,9 +126,7 @@ export default function Privacy(_: PageProps) {
         <Loaded found={network}>
           {(view) => (
             <div className="space-y-3">
-              {view.rows.every(({ on_now }) => !on_now) && (
-                <p className="text-secondary">{words.privacy.network.noneOn}</p>
-              )}
+              <p className="font-medium">{leaving(view)}</p>
               <ul aria-label={words.privacy.network.title} className="space-y-3">
                 {view.rows.map((one) => {
                   const text = words.privacy.network.rows[one.id];
@@ -136,7 +142,11 @@ export default function Privacy(_: PageProps) {
                           {words.privacy.network.defaults[one.default]}
                         </Fact>
                         <Fact name={words.privacy.network.onNow}>
-                          {one.on_now ? words.privacy.network.yes : words.privacy.network.no}
+                          {one.on_now === null
+                            ? words.privacy.network.defaults[one.default]
+                            : one.on_now
+                              ? words.privacy.network.yes
+                              : words.privacy.network.no}
                         </Fact>
                         {one.setting !== null && (
                           <Fact name={words.privacy.network.columns.setting}>
