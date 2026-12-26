@@ -149,10 +149,11 @@ os.closerange(3, 99)
 os.execve('/bin/sh', ['sh', '-c', sys.argv[1]], {})
 """
 BEGINS = "subprocess.run([sys.executable, '-I', '-c', sys.argv[1], sys.argv[2]], check=True)\n"
-# So long at most, whatever happens to this test.
+# So long at most, whatever happens to this test. Its number has a file of its own: whoever is ended
+# in the middle of a line leaves an empty one behind.
 WRITES = (
-    "i=0; while [ $i -lt 1200 ]; do i=$((i+1)); "
-    "echo $$ $i > '{place}/{name}'; /bin/sleep 0.05; done"
+    "echo $$ > '{place}/{name}.pid'; i=0; while [ $i -lt 1200 ]; do i=$((i+1)); "
+    "echo $i > '{place}/{name}'; /bin/sleep 0.05; done"
 )
 
 
@@ -160,8 +161,11 @@ def waits_for(place: Path, name: str) -> str:
     return (
         f"file = pathlib.Path({str(place / name)!r})\n"
         "while not file.is_file() or not file.read_text(): time.sleep(0.02)\n"
-        "print(file.read_text().split()[0])\n"
     )
+
+
+def number_of(place: Path, name: str) -> int:
+    return int((place / f"{name}.pid").read_text())
 
 
 def is_there(pid: int) -> bool:
@@ -190,7 +194,7 @@ def test_a_program_that_has_left_everything_behind_is_ended_with_the_run(wall: W
         (heard,) = run(
             wall, python(wall, BEGINS + waits_for(place, "stays"), STAYS, stays), opened=(place,)
         )
-        pid = int(heard.out)
+        pid = number_of(place, "stays")
         assert heard.problem == ""
         assert not is_there(pid)
         # One of the person, beside it.
@@ -212,7 +216,7 @@ def test_also_without_its_first_program_a_run_leaves_nobody_at_work(wall: Wall) 
     with Popen(["/bin/sleep", "60"]) as other:
         with pytest.raises(CoreError) as caught:
             run(wall, stays, opened=(place,))
-        pid = int((place / "stays").read_text().split()[0])
+        pid = number_of(place, "stays")
         try:
             assert caught.value.code == "ERR_RUN"
             assert not is_there(pid)
@@ -271,7 +275,7 @@ def test_a_check_that_is_broken_off_leaves_nobody_at_work(wall: Wall) -> None:
     threading.Thread(target=breaks_off, daemon=True).start()
     with pytest.raises(KeyboardInterrupt):
         run(wall, stays, opened=(place,))
-    pid = int((place / "stays").read_text().split()[0])
+    pid = number_of(place, "stays")
     try:
         assert not is_there(pid)
     finally:
@@ -319,7 +323,7 @@ def test_no_program_goes_on_when_the_judge_was_killed(wall: Wall, tmp_path: Path
 
 # Until this program is gone, and twenty seconds at most.
 SEES_IT_GO = """
-pid, until = int(pathlib.Path(sys.argv[1]).read_text().split()[0]), time.monotonic() + 20
+pid, until = int(pathlib.Path(sys.argv[1]).read_text()), time.monotonic() + 20
 said = 'it is still there'
 while said != 'gone' and time.monotonic() < until:
     try: os.kill(pid, 0)
@@ -334,7 +338,7 @@ def test_what_a_test_has_left_ends_while_later_ones_still_work(wall: Wall) -> No
     """A run has hundreds of files, and each of them may leave some programs behind."""
     place = wall.folder / "tree/open"
     place.mkdir()
-    stays = place / "stays"
+    stays = place / "stays.pid"
     leaves = python(
         wall, BEGINS + waits_for(place, "stays"), STAYS, WRITES.format(place=place, name="stays")
     )
@@ -354,13 +358,13 @@ def test_what_a_working_test_has_started_is_its_own(wall: Wall) -> None:
     works = (
         BEGINS
         + waits_for(place, "stays")
-        + "pid = int(pathlib.Path(sys.argv[3]).read_text().split()[0])\n"
+        + "pid = int(pathlib.Path(sys.argv[3]).read_text())\n"
         + "time.sleep(3); os.kill(pid, 0); print('still there')"
     )
     script = WRITES.format(place=place, name="stays")
     beside = [python(wall, "time.sleep(float(sys.argv[1]))", 1 + number / 4) for number in range(5)]
     first, *_ = run(
-        wall, python(wall, works, STAYS, script, place / "stays"), *beside, opened=(place,)
+        wall, python(wall, works, STAYS, script, place / "stays.pid"), *beside, opened=(place,)
     )
     assert first.out.endswith("still there\n"), first.err
 
