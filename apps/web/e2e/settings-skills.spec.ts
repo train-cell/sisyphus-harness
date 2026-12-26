@@ -1,0 +1,118 @@
+/** Skills (plan H9, §14) through the real server and the real memory program. The page lists the skills of the person, puts one away or
+ * keeps it, and brings it back. Nothing runs from the page: a skill is read by the AI only when a run asks for it. */
+import type { Page } from "@playwright/test";
+import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { Stage, type Web } from "./support/stage.ts";
+
+/** Waits until the page has its data, not the loading words of the frame: a picture of the loading state proves nothing. */
+async function settled(page: Page): Promise<void> {
+  await expect(page.getByText(/^(?:Loading…|Φορτώνει…)$/)).toHaveCount(0);
+}
+
+test.describe("skills", () => {
+  let stage: Stage;
+  let web: Web;
+
+  test.beforeAll(async () => {
+    stage = await Stage.open();
+    await stage.shop.scene([says(text("Γεια."))]);
+    web = await stage.web();
+  });
+  test.afterAll(() => stage.close());
+
+  const open = async (page: Page) => {
+    await signIn(page, `${new URL(web.url).origin}/settings/skills`, await web.anotherCode());
+  };
+
+  test("lists the skills of the person with what each one does and where it comes from", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    await expect(page.getByRole("heading", { level: 1, name: "Skills" })).toBeVisible();
+    const row = page.getByRole("listitem").filter({ hasText: "greek-text" });
+    await expect(row).toContainText("Rules for Greek text");
+    await expect(row).toContainText("Built in");
+    await expect(row).toContainText("Not measured yet");
+  });
+
+  test("a skill is kept only after a yes, and let go the same way", async ({ page, context }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const row = page.getByRole("listitem").filter({ hasText: "greek-text" });
+    await row.getByRole("button", { name: "Keep" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Keep the skill" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Saved" })).toBeVisible();
+    await expect(row).toContainText("Kept");
+    await row.getByRole("button", { name: "Let go" }).click();
+    await page.getByRole("dialog").getByRole("button", { name: "Let go of the skill" }).click();
+    await expect(row).not.toContainText("Kept");
+  });
+
+  test("a skill is put away after a yes, is listed as put away, and comes back with the undo", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const row = page.getByRole("listitem").filter({ hasText: "greek-text" });
+    await row.getByRole("button", { name: "Put away" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Put away greek-text?");
+    await page.getByRole("dialog").getByRole("button", { name: "Put the skill away" }).click();
+    await expect(page.getByRole("status").filter({ hasText: "Put away" })).toBeVisible();
+    const away = page.getByRole("list", { name: "Put away" });
+    await expect(away.getByRole("listitem").filter({ hasText: "greek-text" })).toBeVisible();
+    await away
+      .getByRole("listitem")
+      .filter({ hasText: "greek-text" })
+      .getByRole("button", { name: "Bring back" })
+      .click();
+    await page.getByRole("dialog").getByRole("button", { name: "Bring the skill back" }).click();
+    await expect(page.getByRole("list", { name: "Put away" })).toHaveCount(0);
+    await expect(page.getByRole("listitem").filter({ hasText: "greek-text" })).toBeVisible();
+  });
+
+  test("says that nothing runs from the page, and where a yes of a review waits", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    await expect(page.getByText("Nothing runs from this page.")).toBeVisible();
+    await expect(page.getByRole("main").getByRole("link", { name: "Review" })).toHaveAttribute(
+      "href",
+      "/review",
+    );
+  });
+
+  for (const [size, [width, height]] of Object.entries({
+    narrow: [320, 800],
+    phone: [390, 844],
+    middle: [768, 1024],
+    wide: [1440, 900],
+  } as const))
+    for (const [theme, language] of [
+      ["dark", "el"],
+      ["light", "en"],
+      ["dark", "en"],
+      ["light", "el"],
+    ] as const)
+      test(`stands at ${width} pixels, ${theme}, ${language}`, async ({ page, context }) => {
+        await page.setViewportSize({ width, height });
+        await prefers(context, { theme, language });
+        await open(page);
+        await settled(page);
+        await expect(
+          page.getByRole("heading", { level: 1, name: /^(?:Skills|Δεξιότητες)$/ }),
+        ).toBeVisible();
+        await isAccessible(page);
+        await fitsIn(page);
+        await picture(page, `settings-skills-${size}-${theme}-${language}`, true);
+      });
+});

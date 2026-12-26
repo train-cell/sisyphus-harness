@@ -9,6 +9,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./overview.tsx"),
   },
   {
+    path: "/settings/skills",
+    area: "settings",
+    title: { en: "Skills", el: "Δεξιότητες" },
+    sign: "settings",
+    load: () => import("./skills.tsx"),
+  },
+  {
     path: "/settings/models",
     area: "settings",
     title: { en: "Models and keys", el: "Μοντέλα και κλειδιά" },

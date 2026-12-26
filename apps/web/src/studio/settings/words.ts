@@ -111,6 +111,71 @@ export const useSettingsWords = wordsOf(
       noProvidersAbout:
         "Models are added to the models file at this computer. Until one is there, no run can call a model.",
     },
+    skills: {
+      title: "Skills",
+      about:
+        "The skills that the AI reads when a run needs one: a text of instructions for one kind of work. This page keeps a skill or puts it away. It runs nothing, and a run uses a skill only when it asks for it.",
+      inUse: "Skills in use",
+      away: "Put away",
+      awayAbout: "The AI does not read these. You can bring any of them back here.",
+      none: "No skill is here yet.",
+      keep: "Keep",
+      letGo: "Let go",
+      putAway: "Put away",
+      bringBack: "Bring back",
+      keepYes: "Keep the skill",
+      letGoYes: "Let go of the skill",
+      putAwayYes: "Put the skill away",
+      bringBackYes: "Bring the skill back",
+      keepTitle: (name: string) => `Keep ${name}?`,
+      letGoTitle: (name: string) => `Let go of ${name}?`,
+      putAwayTitle: (name: string) => `Put away ${name}?`,
+      bringBackTitle: (name: string) => `Bring back ${name}?`,
+      keepAbout: "A kept skill stays in use, and a review does not put it away on its own.",
+      letGoAbout: "The skill goes back to the usual rules for its state.",
+      putAwayAbout:
+        "The AI stops reading it from the next run. Its file stays where it is, and you can bring it back here.",
+      bringBackAbout: "The AI reads it again from the next run.",
+      putAwayDone: (name: string) => `${name} is put away.`,
+      bringBackDone: (name: string) => `${name} is in use again.`,
+      kept: "Kept",
+      madeBy: "Where it comes from",
+      state: "State",
+      asksFor: "Asks for",
+      nothingAsked: "Nothing",
+      onlyByName: "Only when you name it",
+      used: "Use",
+      notMeasured: "Not measured yet",
+      sources: {
+        installed: "Installed by you",
+        "built-in": "Built in",
+        project: "From this project",
+      } as Readonly<Record<string, string>>,
+      states: {
+        new: "New, no review has seen it",
+        active: "In use",
+        stale: "Not used for a while",
+        archived: "Put away",
+      } as Readonly<Record<string, string>>,
+      listing: {
+        title: "What the AI reads of them",
+        about:
+          "The short list of skills that goes into each prompt. The rest is read only when a run asks for one.",
+        size: "Size in the prompt",
+        counted: (tokens: number, withProfile: string) =>
+          withProfile === ""
+            ? `${tokens} tokens, estimated`
+            : `${tokens} tokens, counted with ${withProfile}`,
+        left: (n: number) => `${n} more, not in the list`,
+      },
+      problems: {
+        title: "Folders that are not a skill",
+        about: "The harness found these folders and could not use them. The AI does not see them.",
+      },
+      review: "Review",
+      reviewAbout: "A change that waits for your yes is in the review.",
+      nothingRuns: "Nothing runs from this page.",
+    },
     profiles: {
       title: "Profiles",
       about:
@@ -315,6 +380,73 @@ export const useSettingsWords = wordsOf(
       noProviders: "Δεν έχει ρυθμιστεί ακόμη πάροχος.",
       noProvidersAbout:
         "Τα μοντέλα προστίθενται στο αρχείο μοντέλων σε αυτόν τον υπολογιστή. Ώσπου να υπάρχει ένα, καμία εκτέλεση δεν μπορεί να καλέσει μοντέλο.",
+    },
+    skills: {
+      title: "Δεξιότητες",
+      about:
+        "Οι δεξιότητες που διαβάζει το μοντέλο όταν μια εκτέλεση τη χρειάζεται: ένα κείμενο οδηγιών για ένα είδος δουλειάς. Αυτή η σελίδα κρατά μια δεξιότητα ή τη βάζει στην άκρη. Δεν τρέχει τίποτα, και μια εκτέλεση χρησιμοποιεί μια δεξιότητα μόνο όταν τη ζητήσει.",
+      inUse: "Δεξιότητες σε χρήση",
+      away: "Στην άκρη",
+      awayAbout: "Το μοντέλο δεν τις διαβάζει. Μπορείς να φέρεις πίσω όποια θέλεις εδώ.",
+      none: "Δεν υπάρχει ακόμη δεξιότητα.",
+      keep: "Κράτα τη",
+      letGo: "Άσε τη",
+      putAway: "Βάλε την στην άκρη",
+      bringBack: "Φέρε την πίσω",
+      keepYes: "Κράτα τη δεξιότητα",
+      letGoYes: "Άφησε τη δεξιότητα",
+      putAwayYes: "Βάλε τη δεξιότητα στην άκρη",
+      bringBackYes: "Φέρε πίσω τη δεξιότητα",
+      keepTitle: (name: string) => `Να κρατηθεί η ${name};`,
+      letGoTitle: (name: string) => `Να αφεθεί η ${name};`,
+      putAwayTitle: (name: string) => `Να μπει η ${name} στην άκρη;`,
+      bringBackTitle: (name: string) => `Να επιστρέψει η ${name};`,
+      keepAbout:
+        "Μια κρατημένη δεξιότητα μένει σε χρήση, και μια αναθεώρηση δεν την βάζει στην άκρη μόνη της.",
+      letGoAbout: "Η δεξιότητα γυρίζει στους συνηθισμένους κανόνες της κατάστασής της.",
+      putAwayAbout:
+        "Το μοντέλο σταματά να τη διαβάζει από την επόμενη εκτέλεση. Το αρχείο της μένει εκεί που είναι, και μπορείς να την φέρεις πίσω εδώ.",
+      bringBackAbout: "Το μοντέλο την διαβάζει ξανά από την επόμενη εκτέλεση.",
+      putAwayDone: (name: string) => `Η ${name} μπήκε στην άκρη.`,
+      bringBackDone: (name: string) => `Η ${name} είναι ξανά σε χρήση.`,
+      kept: "Κρατημένη",
+      madeBy: "Από πού έρχεται",
+      state: "Κατάσταση",
+      asksFor: "Ζητά",
+      nothingAsked: "Τίποτα",
+      onlyByName: "Μόνο όταν την ονομάζεις",
+      used: "Χρήση",
+      notMeasured: "Δεν έχει μετρηθεί ακόμη",
+      sources: {
+        installed: "Εγκατεστημένη από εσένα",
+        "built-in": "Ενσωματωμένη",
+        project: "Από αυτό το έργο",
+      } as Readonly<Record<string, string>>,
+      states: {
+        new: "Νέα, καμία αναθεώρηση δεν την έχει δει",
+        active: "Σε χρήση",
+        stale: "Δεν χρησιμοποιείται για λίγο",
+        archived: "Στην άκρη",
+      } as Readonly<Record<string, string>>,
+      listing: {
+        title: "Τι διαβάζει το μοντέλο από αυτές",
+        about:
+          "Η σύντομη λίστα δεξιοτήτων που μπαίνει σε κάθε προτροπή. Τις υπόλοιπες τις διαβάζει μόνο όταν μια εκτέλεση ζητήσει μία.",
+        size: "Μέγεθος στην προτροπή",
+        counted: (tokens: number, withProfile: string) =>
+          withProfile === ""
+            ? `${tokens} tokens, εκτίμηση`
+            : `${tokens} tokens, μετρημένα με ${withProfile}`,
+        left: (n: number) => `${n} ακόμη, εκτός λίστας`,
+      },
+      problems: {
+        title: "Φάκελοι που δεν είναι δεξιότητα",
+        about:
+          "Το harness βρήκε αυτούς τους φακέλους και δεν μπόρεσε να τους χρησιμοποιήσει. Το μοντέλο δεν τους βλέπει.",
+      },
+      review: "Αναθεώρηση",
+      reviewAbout: "Μια αλλαγή που περιμένει τη συγκατάθεσή σου βρίσκεται στην αναθεώρηση.",
+      nothingRuns: "Τίποτα δεν τρέχει από αυτή τη σελίδα.",
     },
     profiles: {
       title: "Προφίλ",

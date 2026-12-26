@@ -9,6 +9,7 @@ import type {
   SiteModelPolicies,
   SitePolicies,
   SitePolicy,
+  SiteSkills,
   SiteToolServer,
   SiteToolServers,
 } from "@harness/bff";
@@ -21,7 +22,7 @@ import {
 } from "@harness/importers";
 import { BRAND } from "@harness/protocol";
 import { CAREFUL, type ModelProfile, readProfiles } from "@harness/router";
-import type { MemoryProgram } from "@harness/runtime";
+import { type MemoryProgram, RuntimeError } from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 import { findingsOf } from "../doctor/checks.ts";
 import { NotAvailable } from "../errors.ts";
@@ -77,7 +78,10 @@ export function setupSiteOf(given: {
         const checks = await findingsOf({ env, kernel, signal, asksServers: true });
         return { is_ready: checks.every(({ state }) => state !== "missing"), checks };
       }),
-    skills: () => asked(program, (client) => client.ask("skills", { project_root: root ?? "" })),
+    skills: () =>
+      asked(program, async (client) =>
+        skillsOf(await client.ask("skills", { project_root: root ?? "" })),
+      ),
     changeSkill: async (skill, change) => {
       const person = memoryProgramOf(appHome, { asOwner: true });
       if (person === null) throw new NotAvailable(NOT_SET_UP);
@@ -106,6 +110,25 @@ export function setupSiteOf(given: {
     contextPolicies: () => withKernel((kernel) => policiesOf(kernel, root)),
   };
 }
+
+/** The skills as the program lists them. Another shape is refused with its reason, and never shown. */
+function skillsOf(value: unknown): SiteSkills {
+  if (isSkills(value)) return value;
+  throw new RuntimeError("ERR_MEMORY_PROGRAM", "the memory answered skills in another form");
+}
+
+const isSkills = (value: unknown): value is SiteSkills =>
+  typeof value === "object" &&
+  value !== null &&
+  "listing" in value &&
+  typeof value.listing === "object" &&
+  value.listing !== null &&
+  "skills" in value &&
+  Array.isArray(value.skills) &&
+  "away" in value &&
+  Array.isArray(value.away) &&
+  "problems" in value &&
+  Array.isArray(value.problems);
 
 /** As a run finds them: the ones of the person first, and one of the project with the same name does not count. */
 async function toolServersOf(appHome: string, root: string | null): Promise<SiteToolServers> {

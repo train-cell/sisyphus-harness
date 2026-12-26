@@ -383,4 +383,16 @@ export interface ModelsView {
   readonly ask_ports: readonly number[];
 }
 
-export type { SiteDoctor, SiteFinding, SiteToolServer, SiteToolServers } from "./ports.ts";
+export type {
+  SiteDoctor,
+  SiteFinding,
+  SiteHook,
+  SiteHooks,
+  SiteModelPolicies,
+  SitePolicies,
+  SitePolicy,
+  SiteSkill,
+  SiteSkills,
+  SiteToolServer,
+  SiteToolServers,
+} from "./ports.ts";

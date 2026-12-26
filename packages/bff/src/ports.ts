@@ -110,6 +110,38 @@ export interface SiteDoctor {
 /** What a person decides about a skill. */
 export type SkillChange = "pin" | "unpin" | "archive" | "restore";
 
+/** One skill as the curator lists it. `state` is what its account says: new, active, stale or archived. */
+export interface SiteSkill {
+  readonly skill: string;
+  readonly name: string;
+  readonly description: string;
+  readonly source: "installed" | "built-in" | "project" | string;
+  readonly only_by_name: boolean;
+  readonly asks_for: readonly string[];
+  readonly state: "new" | "active" | "stale" | "archived" | string;
+  readonly is_pinned: boolean;
+}
+
+/** The skills of the person: the part of the prompt about them, each skill, the ones put away, and the folders that are no skill. */
+export interface SiteSkills {
+  readonly listing: {
+    readonly text: string;
+    readonly tokens: number;
+    readonly shown: readonly string[];
+    readonly left: number;
+    /** The profile of the model that counted the tokens; empty when the count was an estimate. */
+    readonly counted_with: string;
+  };
+  readonly skills: readonly SiteSkill[];
+  /** The IDs of the skills that are put away: a person can bring them back. */
+  readonly away: readonly string[];
+  readonly problems: readonly {
+    readonly where: string;
+    readonly code: string;
+    readonly reason: string;
+  }[];
+}
+
 /** A sender of webhooks: the event that a message of it stands for. `secret` is the NAME of its secret, never the value. */
 export interface SiteSender {
   readonly name: string;
@@ -207,7 +239,7 @@ export interface Site {
   /** What the `doctor` command finds. It changes nothing, sends no key and starts no model. */
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */
-  readonly skills?: () => Promise<SiteMemory<unknown>>;
+  readonly skills?: () => Promise<SiteMemory<SiteSkills>>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
   readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;
   readonly senders?: () => Promise<readonly SiteSender[]>;
