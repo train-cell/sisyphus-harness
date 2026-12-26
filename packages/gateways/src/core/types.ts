@@ -6,7 +6,11 @@
 import { GatewayError } from "./errors.ts";
 
 export type ChatKind = "private" | "group";
-export type MessageKind = "text" | "voice";
+/**
+ * `edited` is a change of an earlier message: what came first counts, and the new words are not read. `unread` is something that a person sent
+ * and that the channel cannot read: a picture, a file, or a text that is longer than the most. Neither of them begins a task.
+ */
+export type MessageKind = "text" | "voice" | "edited" | "unread";
 /** `uncertain` means the channel did not say. The message may or may not have arrived. */
 export type DeliveryResult = "delivered" | "refused" | "uncertain";
 /** `unknown` means the channel cannot tell whether a part arrived. Then nobody sends it again on a guess. */
@@ -86,7 +90,7 @@ const MOST_TEXT = 20_000;
 /** One word without control characters. They could hide a second value, or make two names look like one. */
 const ID = /^[^\s\p{Cc}\p{Cf}]{1,200}$/u;
 const CHAT_KINDS: readonly string[] = ["private", "group"];
-const MESSAGE_KINDS: readonly string[] = ["text", "voice"];
+const MESSAGE_KINDS: readonly string[] = ["text", "voice", "edited", "unread"];
 const INBOUND_FIELDS = new Set([
   "channel",
   "account",
@@ -122,6 +126,9 @@ function idField(object: Plain, name: string, code: string): void {
 const isTextUpTo = (text: string, most: number): boolean =>
   text.length <= most * 2 && text.isWellFormed() && [...text].length <= most;
 
+/** Whether a text can be the text of a message. A channel brings one that cannot be as `unread`, so that its sender hears of it. */
+export const isReadable = (text: string): boolean => isTextUpTo(text, MOST_TEXT);
+
 /** Checks an inbound message: exactly these fields, and each of them of its type. Anything else is refused. */
 export function parseInbound(value: unknown): InboundMessage {
   const object = plainObject(value, "ERR_INBOUND_SHAPE");
@@ -135,11 +142,11 @@ export function parseInbound(value: unknown): InboundMessage {
   if (typeof object.chat_kind !== "string" || !CHAT_KINDS.includes(object.chat_kind))
     throw new GatewayError("ERR_INBOUND_SHAPE", "chat_kind is private or group");
   if (typeof object.kind !== "string" || !MESSAGE_KINDS.includes(object.kind))
-    throw new GatewayError("ERR_INBOUND_SHAPE", "kind is text or voice");
+    throw new GatewayError("ERR_INBOUND_SHAPE", "kind is text, voice, edited or unread");
   if (object.forwarded !== undefined && typeof object.forwarded !== "boolean")
     throw new GatewayError("ERR_INBOUND_SHAPE", "forwarded is true or false");
   const text = object.text;
-  if (text !== undefined && (typeof text !== "string" || !isTextUpTo(text, MOST_TEXT)))
+  if (text !== undefined && (typeof text !== "string" || !isReadable(text)))
     throw new GatewayError(
       "ERR_INBOUND_SHAPE",
       `text is Unicode with at most ${MOST_TEXT} characters`,

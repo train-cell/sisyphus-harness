@@ -222,6 +222,10 @@ export class Gateway {
   async #answer(message: InboundMessage, key: string): Promise<string> {
     const { kernel, projects, bindings, session } = this.#options;
     if (message.kind === "voice") return say({ kind: "cannot_hear" }, message);
+    if (message.kind === "edited") return say({ kind: "no_edits" }, message);
+    // A text without a word in it is no task either.
+    if (message.kind === "unread" || (message.text ?? "").trim() === "")
+      return say({ kind: "cannot_read" }, message);
     // A forwarded text names no project: its tags are another person's words, and the chat's own binding decides.
     const addressed = message.forwarded === true ? { ...message, text: "" } : message;
     const route = routeOf(addressed, await projects(), bindings, this.#mention);

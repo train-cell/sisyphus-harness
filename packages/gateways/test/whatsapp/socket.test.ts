@@ -11,7 +11,6 @@ import {
   mapRaw,
   type RawContent,
   type RawMessage,
-  type Refusal,
   SocketTransport,
 } from "../../src/whatsapp/socket.ts";
 import { FakeSocket } from "./fake-socket.ts";
@@ -29,6 +28,10 @@ const TRAITS = { counts: "characters", most: 4000, settle_ms: 60_000 } as const;
 function fromOwner(id: string, message: RawContent, fromMe = false): RawMessage {
   return { key: { remoteJid: OWNER_JID, id, fromMe }, messageTimestamp: AT, message };
 }
+
+const long = (letter: string, count: number): RawContent => ({
+  conversation: letter.repeat(count),
+});
 
 const OUT: OutboundMessage = {
   channel: "whatsapp",
@@ -100,50 +103,63 @@ describe("socket", () => {
       traits: TRAITS,
     });
     const handed: InboundMessage[] = [];
-    const refused: Refusal[] = [];
     transport.onMessage((message) => {
       handed.push(message);
     });
-    transport.onRefused((refusal) => refused.push(refusal));
     await transport.connect();
     socket.receive(raw);
     await expect.poll(() => handed.length, { interval: 20, timeout: 30_000 }).toBe(1);
     expect(handed[0]?.forwarded).toBe(true);
-    expect(refused).toEqual([]);
     await transport.close();
   });
 
   it("an edited message is refused as an answer: the edit is not read as a new message", async () => {
-    const raw = fromOwner("E1", {
-      protocolMessage: {
-        type: "MESSAGE_EDIT",
-        key: { id: "E0" },
-        editedMessage: { conversation: "approve SIS-1 ABCD-EFGH" },
-      },
-    });
-    expect(mapRaw(raw, ACCOUNT)).toEqual({
-      kind: "refused",
-      reason: "edited",
-      chat_id: ACCOUNT,
-      sender_id: ACCOUNT,
-    });
     const socket = new FakeSocket();
-    const transport = new SocketTransport({
-      socket,
-      account: ACCOUNT,
-      traits: TRAITS,
-    });
+    const transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
     const handed: InboundMessage[] = [];
-    const refused: Refusal[] = [];
     transport.onMessage((message) => {
       handed.push(message);
     });
-    transport.onRefused((refusal) => refused.push(refusal));
     await transport.connect();
-    socket.receive(raw);
-    await expect.poll(() => refused.length).toBe(1);
-    expect(refused[0]?.reason).toBe("edited");
-    expect(handed).toEqual([]);
+    socket.receive(fromOwner("E1", { isEdit: true }));
+    await expect.poll(() => handed.length, { interval: 20, timeout: 30_000 }).toBe(1);
+    // The core gets it without any words, so that the person hears that the edit does not count.
+    expect(handed[0]).toMatchObject({ kind: "edited", message_id: "E1", chat_id: ACCOUNT });
+    expect(handed[0]).not.toHaveProperty("text");
+    await transport.close();
+  });
+
+  it("what has no words to read is passed on as unread, and a signal of the phone is not passed on", () => {
+    const unread = [{ isOther: true }, { audioMessage: { ptt: false } }, long("x", 20_001)];
+    for (const content of unread) {
+      const mapped = mapRaw(fromOwner("U1", content), ACCOUNT);
+      expect(mapped).toMatchObject({ kind: "message", message: { kind: "unread" } });
+      expect(mapped).not.toHaveProperty("message.text");
+    }
+    expect(mapRaw(fromOwner("U2", long("λ", 20_000)), ACCOUNT)).toMatchObject({
+      message: { kind: "text" },
+    });
+    for (const content of [{}, { isOther: false }, { conversation: " \n" }])
+      expect(mapRaw(fromOwner("U3", content), ACCOUNT)).toEqual({
+        kind: "ignored",
+        reason: "signal",
+      });
+  });
+
+  it("a message without a usable ID is told and does not reach the library as an error", async () => {
+    const socket = new FakeSocket();
+    const transport = new SocketTransport({ socket, account: ACCOUNT, traits: TRAITS });
+    const told: unknown[] = [];
+    const handed: InboundMessage[] = [];
+    transport.onFailure((error) => told.push(error));
+    transport.onMessage((message) => {
+      handed.push(message);
+    });
+    await transport.connect();
+    socket.receive(fromOwner("two words", { conversation: "hi" }));
+    expect(told).toHaveLength(1);
+    socket.receive(fromOwner("U4", { conversation: "hi" }));
+    await expect.poll(() => handed.length, { interval: 20, timeout: 30_000 }).toBe(1);
     await transport.close();
   });
 

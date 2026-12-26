@@ -103,6 +103,14 @@ export class StandInServer {
     text: string,
     options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
   ): string {
+    return this.bring({ conversation: text }, options);
+  }
+
+  /** A message of the owner's chat with any content that the library knows, not only a text. */
+  bring(
+    message: Readonly<Record<string, unknown>>,
+    options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
+  ): string {
     // Unique across the servers of one shop: the core keeps the IDs it has seen, so a new server must not repeat an old one.
     const id = options.id ?? `WA-${randomUUID()}`;
     this.#push("messages.upsert", {
@@ -111,7 +119,7 @@ export class StandInServer {
         {
           key: { remoteJid: OWNER_JID, id, fromMe: false },
           messageTimestamp: Math.floor(Date.now() / 1000),
-          message: { conversation: text },
+          message,
         },
       ],
     });

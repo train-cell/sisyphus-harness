@@ -9,7 +9,9 @@ import {
   type ChannelTransport,
   type DeliveryResult,
   type InboundMessage,
+  isReadable,
   type LookupResult,
+  type MessageKind,
   type OutboundMessage,
   parseInbound,
 } from "../core/types.ts";
@@ -62,25 +64,18 @@ export interface RawContent {
   readonly conversation?: string;
   readonly extendedTextMessage?: { readonly text: string; readonly contextInfo?: RawContext };
   readonly audioMessage?: { readonly ptt?: boolean; readonly contextInfo?: RawContext };
-  /** An edit of an earlier message comes as this protocol message, and not as a new text. */
-  readonly protocolMessage?: {
-    readonly type: "MESSAGE_EDIT" | string;
-    readonly key: { readonly id: string };
-    readonly editedMessage?: RawContent;
-  };
+  /** It changes an earlier message. The new words are not taken along: nobody reads them. */
+  readonly isEdit?: boolean;
+  /** Something that a person sent and that has no words to read here: a picture, a file, a place, music. */
+  readonly isOther?: boolean;
 }
 
 /** What one raw message is for the plugin. Only `message` is passed to the core. */
 export type Mapped =
   | { readonly kind: "message"; readonly message: InboundMessage; readonly mentioned: boolean }
-  | {
-      readonly kind: "refused";
-      readonly reason: "edited";
-      readonly chat_id: string;
-      readonly sender_id: string;
-    }
   | { readonly kind: "own"; readonly id: string }
-  | { readonly kind: "ignored"; readonly reason: "bot" | "unreadable" };
+  /** `signal`: a reaction, a message taken back, the keys of a group. No person waits for an answer to it. */
+  | { readonly kind: "ignored"; readonly reason: "bot" | "unreadable" | "signal" };
 
 const BOT_DOMAIN = "@bot";
 
@@ -92,10 +87,19 @@ function textOf(content: RawContent | undefined): string | undefined {
   return content?.conversation ?? content?.extendedTextMessage?.text;
 }
 
+/** What a content is for the core, or undefined for a signal of the phone. */
+function kindOf(content: RawContent | undefined): MessageKind | undefined {
+  if (content?.isEdit === true) return "edited";
+  if (content?.audioMessage?.ptt === true) return "voice";
+  const text = textOf(content);
+  if (text !== undefined && text.trim() !== "") return isReadable(text) ? "text" : "unread";
+  return content?.isOther === true || content?.audioMessage !== undefined ? "unread" : undefined;
+}
+
 /**
- * One raw message as the plugin sees it. `account` is the canonical ID of this account. An edited message is refused and not passed on, so
- * that the edit is never read as a new message. A forwarded one is passed on as free text, marked as forwarded. A message of a bot is not
- * answered. An echo of the plugin's own part is `own`.
+ * One raw message as the plugin sees it. `account` is the canonical ID of this account. An edit and what cannot be read are passed on without
+ * their words, so that the person gets an answer and nothing is carried out. A forwarded text is passed on as free text, marked as
+ * forwarded. A message of a bot is not answered. An echo of the plugin's own part is `own`.
  */
 export function mapRaw(
   raw: RawMessage,
@@ -116,13 +120,11 @@ export function mapRaw(
   const chatKind = chat_id === undefined ? undefined : chatKindOf(remoteJid);
   if (chat_id === undefined || sender_id === undefined || chatKind === undefined)
     return { kind: "ignored", reason: "unreadable" };
-  if (raw.message?.protocolMessage?.type === "MESSAGE_EDIT")
-    return { kind: "refused", reason: "edited", chat_id, sender_id };
+  const kind = kindOf(raw.message);
+  if (kind === undefined) return { kind: "ignored", reason: "signal" };
   const context = contextOf(raw.message);
   // A forwarded text is passed on as free text, marked, and is never a command or an answer to a card (the channel decides that).
   const forwarded = context?.isForwarded === true;
-  const voice = raw.message?.audioMessage?.ptt === true;
-  const text = voice ? undefined : textOf(raw.message);
   const message = parseInbound({
     channel: "whatsapp",
     account,
@@ -130,9 +132,9 @@ export function mapRaw(
     sender_id,
     chat_id,
     chat_kind: chatKind,
-    kind: voice ? "voice" : "text",
-    text,
-    media_ref: voice ? id : undefined,
+    kind,
+    text: kind === "text" ? textOf(raw.message) : undefined,
+    media_ref: kind === "voice" ? id : undefined,
     forwarded: forwarded ? true : undefined,
     reply_to: context?.stanzaId,
     received_at: new Date(raw.messageTimestamp * 1000).toISOString(),
@@ -148,12 +150,6 @@ function jidOf(chat: string): string {
   return chat.startsWith("group:") ? chat.slice("group:".length) : `${chat}@s.whatsapp.net`;
 }
 
-export interface Refusal {
-  readonly reason: "edited";
-  readonly chat_id: string;
-  readonly sender_id: string;
-}
-
 export interface SocketTransportOptions {
   readonly socket: WhatsAppSocket;
   /** The canonical ID of this account. */
@@ -166,15 +162,13 @@ export interface SocketTransportOptions {
 const RETRY_MS = 1000;
 
 /**
- * The channel side of the socket: it sends parts with ids of its own, learns their echoes, refuses edited messages before the core sees them,
- * passes forwarded ones on marked, and delivers each other message to the handlers in order. A handler that fails gets the message again after a
- * short wait.
+ * The channel side of the socket: it sends parts with ids of its own, learns their echoes, and delivers each message of a person to the
+ * handlers in order. A handler that fails gets the message again after a short wait.
  */
 export class SocketTransport implements ChannelTransport {
   readonly traits: ChannelTraits;
   readonly #options: SocketTransportOptions;
   readonly #handlers: Array<(message: InboundMessage) => unknown> = [];
-  readonly #refused: Array<(refusal: Refusal) => void> = [];
   readonly #failed: Array<(error: unknown) => void> = [];
   readonly #echoes = new Set<string>();
   readonly #queue: InboundMessage[] = [];
@@ -204,11 +198,7 @@ export class SocketTransport implements ChannelTransport {
     this.#handlers.push(handler);
   }
 
-  onRefused(handler: (refusal: Refusal) => void): void {
-    this.#refused.push(handler);
-  }
-
-  /** A handler that failed. The message is brought again; the error is told here and not swallowed. */
+  /** A handler that failed gets its message again. A message that has no shape for the core is left out. The error of both is told here. */
   onFailure(handler: (error: unknown) => void): void {
     this.#failed.push(handler);
   }
@@ -229,21 +219,19 @@ export class SocketTransport implements ChannelTransport {
   }
 
   #take(raw: RawMessage): void {
-    const mapped = mapRaw(raw, this.#options.account, this.#options.aliases);
+    let mapped: Mapped;
+    try {
+      mapped = mapRaw(raw, this.#options.account, this.#options.aliases);
+    } catch (error) {
+      // The library calls this in the middle of its own work, and an error there would stop that.
+      for (const handler of this.#failed) handler(error);
+      return;
+    }
     if (mapped.kind === "own") {
       this.#echoes.add(mapped.id);
       return;
     }
     if (mapped.kind === "ignored") return;
-    if (mapped.kind === "refused") {
-      const refusal: Refusal = {
-        reason: mapped.reason,
-        chat_id: mapped.chat_id,
-        sender_id: mapped.sender_id,
-      };
-      for (const handler of this.#refused) handler(refusal);
-      return;
-    }
     this.#queue.push(mapped.message);
     void this.#drain();
   }

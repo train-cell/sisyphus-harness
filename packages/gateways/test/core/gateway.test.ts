@@ -237,6 +237,26 @@ describe("Gateway", () => {
     expect(parts[1]).toContain("There is no project here yet");
   });
 
+  it("says what it could not read, and begins no task for it: an edit, a picture and a text without a word", async () => {
+    const asked: string[] = [];
+    const gateway = gatewayOn(home.system, {
+      answer: async ({ text }) => {
+        asked.push(text);
+        return "done";
+      },
+    });
+    const wordless = { text: undefined };
+    await gateway.receive(inbound({ ...wordless, message_id: "in-1", kind: "edited" }));
+    await gateway.receive(inbound({ ...wordless, message_id: "in-2", kind: "unread" }));
+    await gateway.receive(inbound({ message_id: "in-3", text: " \n" }));
+    await answerAll(gateway);
+    const parts = (await replies()).map((reply) => reply.parts[0] ?? "");
+    expect(parts[0]).toMatch(/Μετράει ό,τι έγραψες στην αρχή[\s\S]*What you wrote first counts/);
+    for (const part of [parts[1], parts[2]])
+      expect(part).toMatch(/Δεν μπόρεσα να διαβάσω[\s\S]*I could not read this message/);
+    expect(asked).toEqual([]);
+  });
+
   it("a message over the limit of the minute waits for the next one, loses nothing and keeps its order, and that is told once", async () => {
     const clock = new SimClock("2026-12-24T07:00:00Z");
     const gateway = gatewayOn(home.system, {

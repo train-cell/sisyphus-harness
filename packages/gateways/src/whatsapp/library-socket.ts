@@ -16,7 +16,7 @@ import { basename, dirname, join } from "node:path";
 import { OWN_ID_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
 import type { DeliveryResult, LookupResult } from "../core/types.ts";
-import { readKept, writeKept } from "./kept.ts";
+import { isObject, readKept, writeKept } from "./kept.ts";
 import type { OutgoingContent } from "./outgoing.ts";
 import type { RawContent, RawContext, RawMessage, WhatsAppSocket } from "./socket.ts";
 
@@ -271,35 +271,83 @@ class Confirmed {
   }
 }
 
+/** What only wraps a content: a chat with disappearing messages, a view once, a file with words (lib/Utils/messages.js:872). */
+const WRAPPERS = [
+  "ephemeralMessage",
+  "viewOnceMessage",
+  "documentWithCaptionMessage",
+  "viewOnceMessageV2",
+  "viewOnceMessageV2Extension",
+  "editedMessage",
+  "associatedChildMessage",
+  "groupStatusMessage",
+  "groupStatusMessageV2",
+  "audioStickerMessage",
+];
+/** The library looks through so many of them. */
+const MOST_WRAPPERS = 5;
+/** What refers to another message or serves the phone, and is nothing that a person says (lib/Utils/group-status.js:14). */
+const SIGNALS = new Set([
+  "protocolMessage",
+  "reactionMessage",
+  "encReactionMessage",
+  "pollUpdateMessage",
+  "encEventResponseMessage",
+  "secretEncryptedMessage",
+  "keepInChatMessage",
+  "pinInChatMessage",
+  "senderKeyDistributionMessage",
+  "fastRatchetKeySenderKeyDistributionMessage",
+  "messageContextInfo",
+  "messageHistoryNotice",
+  "statusNotificationMessage",
+]);
+/** `SecretEncType.MESSAGE_EDIT` (lib/Utils/message-addon.js:9). */
+const SECRET_EDIT = 2;
+
+function unwrapped(content: Record<string, unknown>): Record<string, unknown> {
+  let inner = content;
+  for (let depth = 0; depth < MOST_WRAPPERS; depth += 1) {
+    const wrapper = WRAPPERS.map((name) => inner[name]).find(isObject);
+    if (wrapper === undefined || !isObject(wrapper.message)) break;
+    inner = wrapper.message;
+  }
+  return inner;
+}
+
 /** The fields of a message that `RawMessage` names, and nothing else (plan §13, R19). */
-function pickContent(content: Record<string, unknown> | null | undefined): RawContent | undefined {
-  if (content === null || content === undefined) return undefined;
-  const picked: { -readonly [K in keyof RawContent]?: RawContent[K] } = {};
-  if (typeof content.conversation === "string") picked.conversation = content.conversation;
-  const extended = content.extendedTextMessage as
-    | { text?: unknown; contextInfo?: unknown }
-    | undefined;
-  if (extended && typeof extended.text === "string") {
-    const context = contextOf(extended.contextInfo);
-    picked.extendedTextMessage = {
-      text: extended.text,
-      ...(context === undefined ? {} : { contextInfo: context }),
+function pickContent(message: Record<string, unknown> | null | undefined): RawContent | undefined {
+  if (message === null || message === undefined) return undefined;
+  const content = unwrapped(message);
+  const { protocolMessage: protocol, secretEncryptedMessage: secret } = content;
+  // The kind of an edit is a number there, and the new words come with it. The server may also give them sealed.
+  if (isObject(protocol) && isObject(protocol.editedMessage)) return { isEdit: true };
+  if (isObject(secret) && secret.secretEncType === SECRET_EDIT) return { isEdit: true };
+  if (typeof content.conversation === "string" && content.conversation !== "")
+    return { conversation: content.conversation };
+  const { extendedTextMessage: extended, audioMessage: audio } = content;
+  if (isObject(extended) && typeof extended.text === "string") {
+    const contextInfo = contextOf(extended.contextInfo);
+    return {
+      extendedTextMessage: {
+        text: extended.text,
+        ...(contextInfo === undefined ? {} : { contextInfo }),
+      },
     };
   }
-  const audio = content.audioMessage as { ptt?: unknown; contextInfo?: unknown } | undefined;
-  if (audio) {
-    const context = contextOf(audio.contextInfo);
-    picked.audioMessage = {
-      ptt: audio.ptt === true,
-      ...(context === undefined ? {} : { contextInfo: context }),
+  if (isObject(audio)) {
+    const contextInfo = contextOf(audio.contextInfo);
+    return {
+      audioMessage: {
+        ptt: audio.ptt === true,
+        ...(contextInfo === undefined ? {} : { contextInfo }),
+      },
     };
   }
-  const protocol = content.protocolMessage as
-    | { type?: unknown; key?: { id?: unknown } }
-    | undefined;
-  if (protocol && typeof protocol.type === "string" && typeof protocol.key?.id === "string")
-    picked.protocolMessage = { type: protocol.type, key: { id: protocol.key.id } };
-  return picked;
+  const isOther = Object.entries(content).some(
+    ([name, value]) => isObject(value) && !SIGNALS.has(name),
+  );
+  return { isOther };
 }
 
 /** The context of a message: whether it is forwarded, what it answers, and whom it mentions. Undefined when there is none. */
