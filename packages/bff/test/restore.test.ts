@@ -36,7 +36,7 @@ describe("a restore", () => {
     expect([refused.status, codeOf(refused)]).toEqual([409, "ERR_STALE_BASE"]);
   });
 
-  it("names a state that the kernel does not have, and the kernel refuses it when the preview is current", async () => {
+  it("a state that a fresh kernel does not have is not found: the kernel has no good state yet", async () => {
     const server = await lab.serve();
     const browser = await Browser.signIn(server);
     const preview = await browser.read<{ live_sha256: string }>("/restore/preview");
@@ -45,12 +45,7 @@ describe("a restore", () => {
       state_id: "state-unknown-1",
       live_sha256: preview.live_sha256,
     });
-    // The kernel has either no good state at all (not found) or a newest one with another ID (stale): those are the two answers.
-    const kernelSaid = [refused.status, codeOf(refused)];
-    expect([
-      [404, "ERR_NOT_FOUND"],
-      [409, "ERR_STALE_BASE"],
-    ]).toContainEqual(kernelSaid);
+    expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 
   it("needs the state and the live version it was shown, and a bare restore is refused before the kernel is asked", async () => {

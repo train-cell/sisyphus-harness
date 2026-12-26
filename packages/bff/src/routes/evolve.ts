@@ -381,16 +381,30 @@ export function evolveRoutes(app: App, server: Server): void {
   route(app, server, "POST", "/api/v1/restore", async (c, session, input) => {
     const state_id = idOf(textIn(input.fields, "state_id", LONGEST_NAME));
     const live_sha256 = textIn(input.fields, "live_sha256", 64);
-    const preview = await read(session.kernel, (kernel) => kernel.call("store.last_good", {}));
-    if (preview.live_sha256 !== live_sha256)
-      throw new ApiError(
-        409,
-        "ERR_STALE_BASE",
-        "the live version has moved since the preview: read the preview again",
-      );
+    // The live version is compared only for a new command. A command that is known gets the answer it got the first time, also
+    // when the restore itself has moved the live version. The digest is part of the command, so another digest is another wish.
+    const shownLive = async (): Promise<void> => {
+      const preview = await read(session.kernel, (kernel) => kernel.call("store.last_good", {}));
+      if (preview.live_sha256 !== live_sha256)
+        throw new ApiError(
+          409,
+          "ERR_STALE_BASE",
+          "the live version has moved since the preview: read the preview again",
+        );
+    };
     return answer(
       c,
-      await changeOnce(server, session, input, "store.restore_good", { state_id }, "restore"),
+      await changeOnce(
+        server,
+        session,
+        input,
+        "store.restore_good",
+        { state_id },
+        "restore",
+        true,
+        { state_id, live_sha256 },
+        shownLive,
+      ),
     );
   });
 
@@ -435,6 +449,9 @@ export function evolveRoutes(app: App, server: Server): void {
   });
 }
 
+/** The step before a change when there is none to take: nothing is looked at first. */
+const NO_STEP = async (): Promise<void> => {};
+
 /**
  * A change of the kernel that the page asks for once, with one command. The kernel repeats its answer for the same command, when the
  * method says so (`sendCommand`). A method that does not repeat is kept here by this server, so its fingerprint must hold no secret.
@@ -448,16 +465,20 @@ export async function changeOnce<T>(
   act: string,
   sendCommand = true,
   fingerprint: Record<string, unknown> = params,
+  /** Runs inside what is done once, before the change: a command that is known gets its first answer, and this step is not run again. */
+  before: () => Promise<void> = NO_STEP,
 ): Promise<T> {
   return server.commands.once(
     session,
     input.commandId,
     { act, ...fingerprint },
     sendCommand ? "asks" : "stays",
-    () =>
-      change(session.kernel, (kernel) =>
+    async () => {
+      await before();
+      return change(session.kernel, (kernel) =>
         kernel.call(method, sendCommand ? { command_id: input.commandId, ...params } : params),
-      ) as Promise<T>,
+      ) as Promise<T>;
+    },
   );
 }
 
