@@ -508,7 +508,7 @@ says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRou
 - `dialect` is `openai` or `anthropic`: the form in which the server speaks.
 - `secret` is the name under which `sisyphus key set cloud-key` keeps the key. The key itself never stands in this file. Only the kernel
   reads it, and it sends the request itself, to the address in this file and to no other. A key for a server on this computer needs the
-  address `127.0.0.1`, because the name `localhost` can lead elsewhere.
+  address `127.0.0.1`, because the name `localhost` can lead elsewhere. Other spellings of this computer, such as `127.1`, are refused.
 - Without `context_window` a model gets 32,768 tokens, because many local servers cut a longer request without a word.
 - Without `price` the cost is unknown. It is then shown as unknown, never as zero. A model on another computer needs its price, because
   nobody could keep a limit without it. Some providers ask more for very long requests: then write the higher price.
@@ -885,9 +885,10 @@ also pick a skill by the words of your task and send it along. That flag is off,
 `run --all-off` is for comparisons: in this one run every switch is off, whatever you have stored, and nothing counts that the harness has
 learned. It is the baseline against which each function has to show what it brings. Your hooks are behind a switch too, so they do not run,
 and the run says so. A profile that was measured does not count either, and the one that you have written into `profiles/` does. Where several
-models could do the task, finished tasks have no part in the choice, and this one is counted apart from the others. Whoever goes on with it
-with `resume` has every switch off as well. `--parts`, `--plan-first`, `--part`, `--split` and
-`--script` ask for what it switches off, so they are refused beside it.
+models could do the task, neither finished tasks nor what `bench model` has shown have a part in the choice, and this one is counted apart
+from the others. Whoever goes on with it with `resume` has every switch off as well. Only a run that was cut off before it had written down
+how it was begun goes on like any other one, and `resume` says so. `--parts`, `--plan-first`, `--part`, `--split` and `--script` ask for what
+it switches off, so they are refused beside it. What you have asked for is still your work: with `evolve.observe` on, it is counted like it.
 
 `run --parts FOLDER` is for trials: the run takes its parts from this folder and not from the store. Below it stands one folder for each
 part, for example `rule.for-…/RULE.md`.
