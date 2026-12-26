@@ -197,6 +197,19 @@ describe("Chromium itself", () => {
     expect(new Set(Object.values(surroundingsIn(folder)))).toEqual(new Set(own));
   });
 
+  it("obeys no word of our surroundings", async () => {
+    // Chromium writes the keys of its connections into the file that this names, as soon as it starts.
+    const keys = join(folder, "keys.log");
+    process.env.SSLKEYLOGFILE = keys;
+    try {
+      const run = await open();
+      expect(await run.navigate(world.at("a"))).toMatchObject({ ok: true });
+      expect(existsSync(keys)).toBe(false);
+    } finally {
+      delete process.env.SSLKEYLOGFILE;
+    }
+  });
+
   it("writes nothing of a page to the disk, also while it runs", async () => {
     const run = await open();
     await run.navigate(world.at("a", "/keeps"));

@@ -50,8 +50,8 @@ The run gets one sentence with the command that installs it. The harness downloa
 - **One door.** Chromium gets a small proxy of ours on 127.0.0.1, with a port and a password that are made for this browser
   (`packages/browser/src/door.ts`). It has no exceptions, not even for this computer. The door asks for a name once, judges every address of the
   answer and connects to exactly the address that it has judged. A name that has another address the second time changes nothing.
-- **No other way.** Chromium itself resolves no name. WebRTC may not send anything past the proxy, QUIC is off, and so are the prefetch of names, the
-  connections that Chromium makes for itself, and service workers. Without the door Chromium reaches nothing.
+- **No other way.** Chromium itself looks up no name that a page has named. WebRTC may not send anything past the proxy, and QUIC and the prefetch of names
+  are off. Workers, sockets and service workers go through the door like their page. Without the door Chromium reaches nothing.
 - **Its own sandbox.** Chromium runs in the sandbox that it brings, and gets six variables, all of them its own, and nothing of your environment.
 - **Nothing is kept.** The profile is only in memory: no cookie, no cache and no history is on the disk or in the next run.
 - **It ends.** With the run, with Ctrl-C, and when the program is killed: Chromium ends when the program at the other end of its pipe has gone. The empty

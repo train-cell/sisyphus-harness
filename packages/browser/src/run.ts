@@ -369,27 +369,28 @@ const READER = `(() => {
   return { title, text: text.slice(0, ${MOST_LETTERS}), links, isCut: text.length > ${MOST_LETTERS} };
 })()`;
 
+/** How Chromium is started: without a window, in its own sandbox, with the door as its only way, and with nothing of our surroundings. */
+export const startOf = (profile: string, { port, username, password }: Door) => ({
+  headless: true,
+  // Without this word Playwright starts it without its sandbox.
+  chromiumSandbox: true,
+  acceptDownloads: false,
+  viewport: SIZES.desktop,
+  // A page learns nothing about the person from these two.
+  ...{ locale: "en-US", timezoneId: "UTC" },
+  proxy: { server: `http://127.0.0.1:${port}`, username, password },
+  args: [...CLOSED_WAYS],
+  env: surroundingsIn(profile),
+  timeout: START_MS,
+  // Its own answer to Ctrl-C would end our whole program.
+  ...{ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false },
+});
+
 async function start(profile: string, door: Door): Promise<BrowserContext> {
-  const { port, username, password } = door;
   // It takes longer to load than most commands of the program do, and most runs open no page.
   const { chromium } = await import("playwright-core");
   try {
-    return await chromium.launchPersistentContext(profile, {
-      headless: true,
-      // Without this word Playwright starts it without its sandbox.
-      chromiumSandbox: true,
-      acceptDownloads: false,
-      serviceWorkers: "block",
-      viewport: SIZES.desktop,
-      // A page learns nothing about the person from these two.
-      ...{ locale: "en-US", timezoneId: "UTC" },
-      proxy: { server: `http://127.0.0.1:${port}`, username, password },
-      args: [...CLOSED_WAYS],
-      env: surroundingsIn(profile),
-      timeout: START_MS,
-      // Its own answer to Ctrl-C would end our whole program.
-      ...{ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false },
-    });
+    return await chromium.launchPersistentContext(profile, startOf(profile, door));
   } catch (error) {
     if (
       /Executable doesn't exist/i.test(firstLine(error)) ||

@@ -3,12 +3,15 @@
  * to exactly the addresses that the door has judged. The sites are those of `support/world.ts`.
  */
 
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
+import { chromium } from "playwright-core";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { Door } from "../src/door.ts";
 import { BrowserRun, type OpenOptions } from "../src/index.ts";
+import { startOf } from "../src/run.ts";
 import { type Ear, earForUdp, html, type Page, type World, worldWith } from "./support/world.ts";
 
 const LOOPBACK = { loopback: true, privateNetworks: false };
@@ -78,6 +81,13 @@ const pages: Record<string, Page> = {
       `fetch("${world.at("worker-stranger")}").catch(() => 0); fetch("http://10.0.0.1/").catch(() => 0);`,
     );
   },
+  "/service": does(
+    () => `return typeof (await navigator.serviceWorker.register("/service.js")).scope;`,
+  ),
+  "/service.js": (_request, response) => {
+    response.writeHead(200, { "content-type": "text/javascript" });
+    response.end(`fetch("${world.at("service-stranger")}").catch(() => 0);`);
+  },
   "/socket": does(
     () => `const go = (url) => new Promise((done) => { const s = new WebSocket(url); s.onerror = () => done("no"); s.onopen = () => done("open"); });
       return [await go("ws://10.0.0.1/"), await go("${world.at("socket-stranger").replace("http", "ws")}"), await go("${world.at("a", "/ws").replace("http", "ws")}")].join(" ");`,
@@ -88,6 +98,14 @@ const pages: Record<string, Page> = {
       await rtc.setLocalDescription(await rtc.createOffer());
       try { await Promise.race([new WebTransport("https://127.0.0.1:${ear.port}/").ready, late(1500)]); } catch {}
       await late(2000); return "ways " + found.length;`,
+  ),
+  // Every name ends in localhost: a Chromium that looks one up finds it on this computer, and asks nobody outside.
+  "/names": does(
+    () => `document.head.insertAdjacentHTML("beforeend", '<link rel="dns-prefetch" href="//hint.localhost">');
+      const img = new Image(); img.src = "http://img.localhost:${world.port}/x.png"; new Image().src = "https://safe.localhost/x.png";
+      const rtc = new RTCPeerConnection({ iceServers: [{ urls: "stun:stun.localhost:${ear.port}" }] });
+      rtc.createDataChannel("x"); await rtc.setLocalDescription(await rtc.createOffer());
+      await late(2000); return "named";`,
   ),
   "/asks-b": does(
     () => `const go = (method) => fetch("${world.at("b", "/order")}", { method, headers: { "x-own": "1" } }).then((r) => r.status, () => "no");
@@ -223,7 +241,7 @@ describe("what a page tries, and where it does not get", () => {
     await run.navigate(world.at("a", "/hints"));
     await expect.poll(() => targetsOf(run)).toContain(`img-stranger.example:${world.port}`);
     await new Promise((done) => setTimeout(done, 1_500));
-    // Not one of the names was asked for outside, so not even the name server hears of them.
+    // The door has asked for none of the names, and Chromium itself asks for none at all (see below).
     expect(new Set(world.asked)).toEqual(new Set(["a.example"]));
     expect(strangers()).toEqual([]);
   });
@@ -234,6 +252,14 @@ describe("what a page tries, and where it does not get", () => {
     await expect
       .poll(() => new Set(targetsOf(run)))
       .toEqual(new Set(["10.0.0.1:80", `worker-stranger.example:${world.port}`]));
+    expect(strangers()).toEqual([]);
+  });
+
+  it("a service worker, which a page can have, gets no further than its page", async () => {
+    const run = await open(["localhost"]);
+    await run.navigate(world.at("localhost", "/service"));
+    expect(await saidBy(run)).toBe("said: string");
+    await expect.poll(() => targetsOf(run)).toContain(`service-stranger.example:${world.port}`);
     expect(strangers()).toEqual([]);
   });
 
@@ -257,6 +283,47 @@ describe("what a page tries, and where it does not get", () => {
     await run.navigate(world.at("localhost", "/alt"));
     await run.navigate(world.at("localhost", "/alt"));
     expect(ear.packets).toBe(before);
+  });
+});
+
+/** What the record of Chromium about its own network says, as far as it is of use here. */
+interface NetRecord {
+  readonly constants: { readonly logEventTypes: Readonly<Record<string, number>> };
+  readonly events: readonly {
+    readonly type: number;
+    readonly params?: { readonly host?: string };
+  }[];
+}
+
+describe("the names that Chromium itself looks up", () => {
+  it("none that a page has named, by its own record", async () => {
+    world.stands("page.localhost", ["127.0.0.1"]);
+    const door = await Door.open({
+      ...{ allowed: LOOPBACK, resolve: world.resolve, refused: () => undefined },
+      mayReach: (target) => target.startsWith("page.localhost:"),
+    });
+    const record = join(folder, "net.json");
+    const profile = join(folder, "profile");
+    // As a run starts it, and it writes down what it does.
+    const how = startOf(profile, door);
+    const args = [...how.args, `--log-net-log=${record}`];
+    const context = await chromium.launchPersistentContext(profile, { ...how, args });
+    try {
+      const page = context.pages()[0] ?? (await context.newPage());
+      await page.goto(world.at("page.localhost", "/names"));
+      await expect.poll(() => page.textContent("#said")).toBe("said: named");
+    } finally {
+      await context.close();
+      await door.close();
+    }
+    const { constants, events } = JSON.parse(readFileSync(record, "utf8")) as NetRecord;
+    const asks = constants.logEventTypes.HOST_RESOLVER_MANAGER_REQUEST;
+    const names = events.flatMap(({ type, params }) =>
+      type === asks && params?.host !== undefined ? [params.host] : [],
+    );
+    // It wants to know for each host whether it is near. What it gets to look up is the name of nothing.
+    expect(names.length).toBeGreaterThan(0);
+    expect(names.filter((name) => !/^https?:[/][/]~notfound(?::[0-9]+)?$/.test(name))).toEqual([]);
   });
 });
 
