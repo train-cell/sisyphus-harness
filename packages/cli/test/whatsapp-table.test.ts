@@ -9,7 +9,8 @@
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
-import { memoryPortOf, type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/gateways";
+import { type VoiceFlag, VoiceFlags, VoiceProgram } from "@harness/gateways";
+import { memoryPortOf } from "@harness/gateways/whatsapp";
 import type { ContractTypes } from "@harness/protocol";
 import { MemoryProgram } from "@harness/runtime";
 import { describe, expect, it } from "vitest";

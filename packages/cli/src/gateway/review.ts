@@ -10,7 +10,7 @@ import type {
   MovedStatus,
   ReviewPort,
   Ring,
-} from "@harness/gateways";
+} from "@harness/gateways/whatsapp";
 import { isPrivateFile } from "@harness/importers";
 import {
   type KernelClient,

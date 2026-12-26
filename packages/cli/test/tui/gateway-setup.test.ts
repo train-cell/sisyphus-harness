@@ -17,7 +17,7 @@ import {
 } from "node:fs";
 import { join } from "node:path";
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
-import { PAIR_PROGRAM } from "../../../gateways/src/index.ts";
+import { PAIR_PROGRAM } from "../../../gateways/src/whatsapp/index.ts";
 import { matrixOf } from "../../../gateways/src/whatsapp/qr.ts";
 import { codeOf, codeRowsOf } from "../../../gateways/test/support/qr-code.ts";
 import {

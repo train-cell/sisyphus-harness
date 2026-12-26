@@ -6,7 +6,8 @@
   "license": "MIT",
   "type": "module",
   "exports": {
-    ".": "./src/index.ts"
+    ".": "./src/index.ts",
+    "./whatsapp": "./src/whatsapp/index.ts"
   },
   "dependencies": {
     "@harness/cron": "workspace:*",

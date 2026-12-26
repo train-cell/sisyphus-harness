@@ -5,7 +5,8 @@
  */
 import { chmodSync, mkdirSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { OPTIONAL_PORTS, VOICE_FLAGS } from "@harness/gateways";
+import { VOICE_FLAGS } from "@harness/gateways";
+import { OPTIONAL_PORTS } from "@harness/gateways/whatsapp";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";

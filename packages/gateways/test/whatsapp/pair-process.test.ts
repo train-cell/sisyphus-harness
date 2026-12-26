@@ -16,7 +16,7 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { PAIR_PROGRAM, PAIRING_EXIT, pairedSessionAt } from "../../src/index.ts";
+import { PAIR_PROGRAM, PAIRING_EXIT, pairedSessionAt } from "../../src/whatsapp/index.ts";
 import { matrixOf } from "../../src/whatsapp/qr.ts";
 import { codeRowsOf } from "../support/qr-code.ts";
 import { installStandIn, pairedCredentials } from "../support/standin-library.ts";

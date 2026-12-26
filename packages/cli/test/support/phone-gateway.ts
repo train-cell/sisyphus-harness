@@ -5,7 +5,7 @@
  */
 import { writeFileSync } from "node:fs";
 import { SimClock } from "@harness/cron";
-import { answerWithTask, startWhatsapp } from "@harness/gateways";
+import { answerWithTask, startWhatsapp } from "@harness/gateways/whatsapp";
 import { playedTransport } from "../../../gateways/test/support/played-transport.ts";
 import { phoneTasks } from "../../src/gateway/phone-task.ts";
 import { KernelDoor } from "../../src/kernel.ts";

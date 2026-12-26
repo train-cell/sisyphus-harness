@@ -748,7 +748,7 @@ number is a candidate for going away.
 | `gateway.webhooks` | `sisyphus gateway` takes signed webhooks, and they make jobs of the calendar due |
 | `voice.hear` | Turns a voice note into a request with a local program |
 | `voice.speak` | Also gives an answer as sound, with a local voice |
-| `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, in the mock mode of this build only. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
+| `gateway.whatsapp` | `sisyphus gateway` connects the owner's WhatsApp chat, through a plugin whose folder (`packages/gateways/src/whatsapp`) can be removed: everything else works without it. Set up first: `sisyphus gateway whatsapp setup`, `status`, `remove` |
 | `hooks.enabled` | runs the hooks that you have approved |
 | `orchestration.critic` | another agent reads a change that touches security, data, public interfaces or many files, or that no test covers |
 | `orchestration.external` | a program of somebody else that you have switched on may do a part that you give it |

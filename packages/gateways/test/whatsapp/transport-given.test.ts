@@ -72,6 +72,6 @@ describe("the transport of the channel is given by its caller", () => {
   });
 
   it("no source of the program makes a played transport, except the command of the program in the mode mock", () => {
-    expect(playedMakers()).toEqual(["packages/cli/src/commands/gateway.ts"]);
+    expect(playedMakers()).toEqual(["packages/cli/src/gateway/whatsapp.ts"]);
   });
 });

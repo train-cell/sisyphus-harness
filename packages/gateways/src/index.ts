@@ -1,4 +1,7 @@
-/** Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). */
+/**
+ * Public surface of @harness/gateways: the message shapes, the core path, the outbox worker and the mock transport (plan §13). The WhatsApp plugin
+ * has a surface of its own (`@harness/gateways/whatsapp`): this one works also when the folder of the plugin is not there.
+ */
 
 export {
   MOST_BYTES as MOST_VOICE_BYTES,
@@ -75,84 +78,3 @@ export {
   type WebhookOptions,
 } from "./webhooks/receiver.ts";
 export { type TakerOptions, takeWebhooks } from "./webhooks/taker.ts";
-export {
-  OPTIONAL_PORTS,
-  type OptionalPort,
-  startWhatsapp,
-  type WhatsAppChannel,
-  type WhatsAppOptions,
-} from "./whatsapp/channel.ts";
-export { allowApprovals, denyApprovals } from "./whatsapp/device.ts";
-export { removePluginFolder } from "./whatsapp/folder.ts";
-export { canonicalId } from "./whatsapp/identity.ts";
-export {
-  connectionKeptAt,
-  hasSessionAt,
-  type LibraryModule,
-  librarySocket,
-  pairedNumberAt,
-  pairedSessionAt,
-} from "./whatsapp/library-socket.ts";
-export {
-  installCommandOf,
-  libraryDirOf,
-  libraryEntryOf,
-  libraryFolderOf,
-  loadSocketLibrary,
-  notInstalledOf,
-  packageVersionAt,
-  SOCKET_LIBRARY,
-  SOCKET_VERSION,
-  WHATSAPP_FLAG,
-} from "./whatsapp/loader.ts";
-export {
-  type MemoryClient,
-  type MemoryHit,
-  type MemoryPort,
-  memoryPortOf,
-  type WaitingNote,
-} from "./whatsapp/memory.ts";
-export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
-export { TRAITS } from "./whatsapp/outgoing.ts";
-export { computerZone, type OwnerRules, ownerRulesOf } from "./whatsapp/owner-rules.ts";
-export {
-  PAIRING_EXIT,
-  type PairingOutcome,
-  pairSession,
-  WAIT,
-  waitSecondsOf,
-} from "./whatsapp/pair-program.ts";
-export {
-  PAIR_PROGRAM,
-  PAIRING_ENV_KEYS,
-  type PairingRun,
-  runPairing,
-} from "./whatsapp/pairing.ts";
-export { pluginFolder } from "./whatsapp/paths.ts";
-export {
-  type ChangeFacts,
-  codeOf,
-  type DiffView,
-  MAX_DIFF_LINES,
-  type MovedChange,
-  type MovedStatus,
-  type ReviewPort,
-  type Ring,
-} from "./whatsapp/review.ts";
-export {
-  type PairingAsk,
-  type PairingNext,
-  pairingNextOf,
-  type SetupPlan,
-  type SetupStep,
-  setupPlan,
-} from "./whatsapp/setup.ts";
-export { SocketTransport } from "./whatsapp/socket.ts";
-export {
-  answerWithTask,
-  type PhoneTask,
-  type TaskDone,
-  type TaskPort,
-  taskText,
-} from "./whatsapp/task.ts";
-export { type Language, languageOf, say } from "./whatsapp/words.ts";

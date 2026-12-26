@@ -8,12 +8,8 @@ import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync, symlinkSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { SimClock } from "@harness/cron";
-import {
-  answerWithTask,
-  REPLY_PREFIX,
-  startWhatsapp,
-  type WhatsAppChannel,
-} from "@harness/gateways";
+import { REPLY_PREFIX } from "@harness/gateways";
+import { answerWithTask, startWhatsapp, type WhatsAppChannel } from "@harness/gateways/whatsapp";
 import { BRAND } from "@harness/protocol";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";

@@ -8,7 +8,8 @@
  */
 import { createHash } from "node:crypto";
 import { existsSync } from "node:fs";
-import { type TaskDone, type TaskPort, tell } from "@harness/gateways";
+import { tell } from "@harness/gateways";
+import type { TaskDone, TaskPort } from "@harness/gateways/whatsapp";
 import { changesIn } from "@harness/orchestrator";
 import { BRAND, type ContractTypes, type KernelClient, KernelError } from "@harness/protocol";
 import { readHeadInside } from "@harness/tools";

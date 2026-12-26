@@ -7,7 +7,7 @@ import { mkdirSync, readdirSync, renameSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { SimClock } from "@harness/cron";
-import { type MemoryPort, memoryPortOf } from "@harness/gateways";
+import { type MemoryPort, memoryPortOf } from "@harness/gateways/whatsapp";
 import { MemoryProgram } from "@harness/runtime";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
