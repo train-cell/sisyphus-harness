@@ -252,7 +252,7 @@ def _used(said: list[Written]) -> tuple[int | None, float | None]:
     return sum(known) if is_known else None, sum(paid) if is_paid else None
 
 
-def _lines(before: Mapping[str, bytes], code: Files) -> int:
+def _lines(before: Mapping[str, bytes], code: Mapping[str, File | None]) -> int:
     """How many lines came or went."""
     count = 0
     for path, file in code.items():
