@@ -164,6 +164,35 @@ fn a_proposal_registers_nothing_and_the_yes_registers_exactly_the_job_of_the_que
     assert_eq!(jobs(&home).len(), 1);
 }
 
+/// The question may wait a day. The yes is to the job under the rules of the question, so other rules need a new question.
+#[test]
+fn a_yes_under_other_rules_than_those_of_the_question_registers_nothing() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    person(&mut system, "run-one", &root);
+    let wanted = job(&mut system, "Πρωινή ενημέρωση", &task(&root));
+    let asked = ok(&mut system, "cron.propose", wish("run-one", &wanted));
+    home.config(
+        "rules.toml",
+        "version = 1\npolicy_version = \"1.0.0\"\n[[path]]\nid = \"plans\"\ndecision = \"deny\"\nglobs = [\"**/plan.md\"]\n\
+         reason = \"r\"\nmatch = [\"src/plan.md\"]\nnot_match = [\"src/a.md\"]\n",
+    );
+    assert_eq!(
+        refused(&mut home.owner(), "trust.approval_resolve", yes(&asked)),
+        "ERR_APPROVAL_DRIFT"
+    );
+    assert!(jobs(&home).is_empty());
+    let anew = ok(&mut system, "cron.propose", wish("run-one", &wanted));
+    assert_ne!(
+        anew["approval"]["approval_id"], asked["approval"]["approval_id"],
+        "the rules of now need a question of their own"
+    );
+    ok(&mut home.owner(), "trust.approval_resolve", yes(&anew));
+    assert_eq!(jobs(&home).len(), 1);
+}
+
 #[test]
 fn a_no_registers_nothing_and_only_the_owner_answers() {
     let home = Home::new();
