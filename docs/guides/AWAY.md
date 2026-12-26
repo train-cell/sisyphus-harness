@@ -23,7 +23,7 @@ This guide says what runs after the computer sleeps, what the lasting program do
 - **Away mode** (`/away on|off|status`, and the `caffeinate -di` process of the kernel) is not built. The kernel's keeper hard-codes
   `/usr/bin/caffeinate`, so a test of it would keep the computer awake: that needs a change in the kernel first.
 - **The jobs** run in the program: it starts what is due, and each job has a worker program of its own (`daemon worker`), which goes on when
-  the program ends. [CLI.md](CLI.md) says how a job is made, and what it may do.
+  the program ends. [CRON.md](CRON.md) says how a job is made, and what it may do.
 - **Channels** run in the program only while their switch is on: WhatsApp with `flags set gateway.whatsapp on`. A channel program that
   cannot start, or ends, waits with a pause that grows, and is started again.
 - `status` does not say yet which job ran last, which one is next and what waits for you.
