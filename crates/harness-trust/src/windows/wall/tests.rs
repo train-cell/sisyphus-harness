@@ -299,6 +299,30 @@ fn a_second_name_of_a_closed_file_is_closed_too() {
 }
 
 #[test]
+fn a_closed_file_is_asked_about_also_where_every_container_may_read() {
+    // Nobody writes a rule in these folders, and Windows has written one for every container. So `native` has to look at each closed file.
+    let app = r"C:\Program Files\app";
+    let mut files = files();
+    let more = [r"\a.txt", r"\.env", r"\inner\key.txt", r"\inner\tool.exe"];
+    let more = more.map(|name| place(&format!("{app}{name}")));
+    files.names.extend(more);
+    files.names.push(place(r"D:\sealed\answers.txt"));
+    let mut spec = SandboxSpec::new(vec![NODE.to_owned()], Path::new(app));
+    spec.unreadable = vec![("**/.env".to_owned(), Vec::new())];
+    spec.hidden = vec![
+        PathBuf::from(format!(r"{app}\inner")),
+        PathBuf::from(r"D:\sealed"),
+    ];
+    let new = |spec: &SandboxSpec| Wall::new(spec, &machine(), &files, &private());
+    let shut: Vec<String> = new(&spec).unwrap().shut.iter().map(Place::text).collect();
+    let closed = [format!(r"{app}\.env"), format!(r"{app}\inner")];
+    assert_eq!(shut, [&closed[..], &[r"D:\sealed".to_owned()]].concat());
+    // Nobody reads it, so nobody starts it either.
+    spec.argv = vec![format!(r"{app}\inner\tool.exe")];
+    assert_eq!(new(&spec).unwrap_err().code(), Code::SandboxSpec);
+}
+
+#[test]
 fn nothing_gets_a_rule_that_the_run_does_not_need() {
     let wall = wall(&request(&[NODE])).unwrap();
     // The project, and the private folder with what is in it. The program lies where every container may read.

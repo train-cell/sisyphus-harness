@@ -31,7 +31,9 @@ before the command starts, and takes them away after it:
   others have measured that Windows passes over a rule that refuses something to a container,
 - another name of such a file (a hard link) gets none either. A rule belongs to the file, so it would open the file under all its names.
 
-Everything else is closed without a rule. A file like `.env` that is made while a command runs is closed when it comes to lie beside
+Everything else is closed without a rule. When somebody has opened a file that nobody may read for every container, as everything below
+`C:\Program Files` is, the command does not start. The harness asks this about each closed file and folder itself, and not about what lies
+deeper in a closed folder. A file like `.env` that is made while a command runs is closed when it comes to lie beside
 another one of its kind, and open to this command everywhere else in the project. An opened folder cannot be moved, renamed or deleted
 while the command runs. A file that an editor saves in this time can be closed to the command when it lies beside a closed one.
 

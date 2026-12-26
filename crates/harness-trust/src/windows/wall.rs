@@ -112,7 +112,7 @@ pub struct Wall {
     pub line: String,
     pub folder: Place,
     pub rules: Vec<Rule>,
-    /// What stays closed in the opened places. None of it may be open to every container already.
+    /// What stays closed. None of it may be open to every container already, as it is below the folders of the system. `native` asks.
     pub shut: Vec<Place>,
     /// Sorted as Windows sorts names.
     pub environment: Vec<(String, String)>,
@@ -243,8 +243,9 @@ impl Wall {
         for root in &project {
             shut.extend(disk.fitting(root, &spec.unreadable)?);
         }
-        let is_given = |place: &Place| given.iter().any(|given| given.holds(place));
-        shut.extend(keys.real.iter().filter(|key| is_given(key)).cloned());
+        // The other places with keys lie in nothing that is opened. One of them holds the programs of the person, and these can be a tool.
+        let is_given = |key: &&Place| given.iter().any(|given| given.holds(key));
+        shut.extend(keys.real.iter().filter(is_given).cloned());
         // A rule belongs to the file. One for another name of it would open it under every name.
         let mut others = Vec::new();
         for place in &shut {
@@ -255,8 +256,6 @@ impl Wall {
         if given.iter().any(|place| is_in(place, &shut)) {
             return Err(refuse("a place that is closed cannot be opened"));
         }
-        // What lies in no given place is closed already.
-        shut.retain(is_given);
         shut.sort_by_key(Place::text);
         shut.dedup();
         if let Some(results) = &results
@@ -268,8 +267,9 @@ impl Wall {
         }
 
         let program = program_of(spec, disk)?;
-        let can_start = is_surely_in(&program, &of_system)
-            || (read.iter().any(|place| place.surely_holds(&program)) && !is_in(&program, &shut));
+        let can_read = is_surely_in(&program, &of_system)
+            || read.iter().any(|place| place.surely_holds(&program));
+        let can_start = can_read && !is_in(&program, &shut);
         if !can_start {
             return Err(refuse(
                 "the program of the command does not lie in a place that it can read",
