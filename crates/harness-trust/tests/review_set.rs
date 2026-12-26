@@ -33,6 +33,10 @@ fn judged(group: &str) -> Vec<(Value, Decision)> {
 }
 
 fn engine(root: &Path, mode: RunMode) -> Engine {
+    engine_of(PathGuard::new(root).unwrap(), mode)
+}
+
+fn engine_of(guard: PathGuard, mode: RunMode) -> Engine {
     let rights = RunRights {
         mode,
         tool_classes: serde_json::from_value(json!(["shell", "read", "edit", "network", "mcp"]))
@@ -40,12 +44,7 @@ fn engine(root: &Path, mode: RunMode) -> Engine {
         editable_scope: vec![".".to_owned()],
         organ: None,
     };
-    Engine::new(
-        PathGuard::new(root).unwrap(),
-        vec![RuleSet::built_in().clone()],
-        rights,
-    )
-    .unwrap()
+    Engine::new(guard, vec![RuleSet::built_in().clone()], rights).unwrap()
 }
 
 /// The kernel keeps an approval for a command only, so a review can give none for anything else.
@@ -544,6 +543,27 @@ fn a_pattern_that_means_more_files_than_anybody_looks_at_is_for_a_person() {
     let same = format!("npx eslint {}", "'src/*.ts' ".repeat(200));
     assert_all(may_answer_in(&names, &[&line(10), &same]), true);
     assert_all(may_answer_in(&names, &[&line(200)]), false);
+}
+
+/// A run can have places of its own that it may not see, like the sealed tests of its task. Nothing has to be in them.
+#[test]
+fn a_pattern_that_can_mean_a_hidden_place_of_the_run_is_for_a_person() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    let may_answer = |guard: PathGuard, line: &str| {
+        let command = json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": line}});
+        let engine = engine_of(guard, RunMode::Worktree);
+        engine.check_value(&command).review_may_answer()
+    };
+    let guard = || PathGuard::new(&root).unwrap();
+    for line in [
+        "npx prettier --write 'src/seale?/a.ts'",
+        "npx prettier --write 'src/{sealed,x}/*.ts'",
+    ] {
+        assert!(may_answer(guard(), line), "{line}");
+        let guard = guard().hidden(&["src/sealed"]).unwrap();
+        assert!(!may_answer(guard, line), "{line}");
+    }
 }
 
 /// A shell can go into a folder behind a link too, but not on from there.
