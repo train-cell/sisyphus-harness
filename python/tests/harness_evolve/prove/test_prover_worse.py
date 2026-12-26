@@ -3,24 +3,22 @@ trial with some hundred attempts, so it has a file of its own beside the other."
 
 from __future__ import annotations
 
-from dataclasses import replace
 from pathlib import Path
 
 import pytest
-from harness_eval.gate.policy import load as load_policy
 from harness_evolve.prove import CommandCritic
 from harness_protocol.client import KernelClient, KernelError
 from tests.harness_evolve.observe.evolve_support import Json
 from tests.harness_evolve.propose.propose_support import held_tokens
-from tests.harness_evolve.prove.prove_support import Bench, attempts_in, bench, codes
+from tests.harness_evolve.prove.prove_support import (
+    THREE_TURNS,
+    Bench,
+    attempts_in,
+    bench,
+    codes,
+)
 
 __all__ = ["bench"]
-# The rules ask for 125 pairs, so the three open tasks would have 42 turns each: 378 of the 501
-# attempts. A task that the new version never solves is lost after three, by the same gate with all
-# of its rules.
-# `test_prover_whole.py` has a trial of the full size.
-RULES = load_policy()
-THREE_TURNS = replace(RULES, regression=replace(RULES.regression, pairs=9))
 
 
 def test_a_cure_that_loses_a_protected_task_is_rejected_and_no_call_brings_it_into_use(
