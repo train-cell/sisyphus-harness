@@ -9,6 +9,8 @@
 //! beside the file is opened piece by piece. What is made new in such a folder while the command runs stays closed too. In a folder that
 //! was opened as a whole it is open, also when it has the name of a file that nobody reads.
 //!
+//! A rule belongs to a file and not to one of its names. So every other name of a closed file is closed too.
+//!
 //! What Windows cannot hold is refused with `ERR_SANDBOX_UNAVAILABLE`, and then nothing runs:
 //! - **a network through the recording proxy.** A container does not reach the loopback address, and only an administrator can open it.
 //! - **a change of the project.** A rule holds files that are there. A file that a command makes new, like `.git/config` or a task of an
@@ -89,6 +91,8 @@ pub trait Disk {
     fn fitting(&self, folder: &Place, patterns: &[Pattern]) -> Result<Vec<Place>>;
     /// What lies directly in a folder, without the links. What is left out here stays closed.
     fn inside(&self, folder: &Place) -> Result<Vec<Place>>;
+    /// The other names of a file, or of every file in a folder. An error when one could be missed.
+    fn second_names(&self, place: &Place) -> Result<Vec<Place>>;
 }
 
 /// What Windows is told to hold for the whole run.
@@ -239,13 +243,20 @@ impl Wall {
         for root in &project {
             shut.extend(disk.fitting(root, &spec.unreadable)?);
         }
+        let is_given = |place: &Place| given.iter().any(|given| given.holds(place));
+        shut.extend(keys.real.iter().filter(|key| is_given(key)).cloned());
+        // A rule belongs to the file. One for another name of it would open it under every name.
+        let mut others = Vec::new();
+        for place in &shut {
+            others.extend(disk.second_names(place)?);
+        }
+        shut.extend(others);
         // Its own rule would open it, whatever lies around it.
         if given.iter().any(|place| is_in(place, &shut)) {
             return Err(refuse("a place that is closed cannot be opened"));
         }
-        shut.extend(keys.real.iter().cloned());
         // What lies in no given place is closed already.
-        shut.retain(|place| given.iter().any(|given| given.holds(place)));
+        shut.retain(is_given);
         shut.sort_by_key(Place::text);
         shut.dedup();
         if let Some(results) = &results

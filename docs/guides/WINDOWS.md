@@ -28,7 +28,8 @@ before the command starts, and takes them away after it:
 - the project and the tool folders can be read,
 - the private folder of the run, and the folder for results, can be filled,
 - files that nobody may read, like `.env`, and every place with keys get no rule. The folder around them is opened piece by piece, because
-  others have measured that Windows passes over a rule that refuses something to a container.
+  others have measured that Windows passes over a rule that refuses something to a container,
+- another name of such a file (a hard link) gets none either. A rule belongs to the file, so it would open the file under all its names.
 
 Everything else is closed without a rule. A file like `.env` that is made while a command runs is closed when it comes to lie beside
 another one of its kind, and open to this command everywhere else in the project. An opened folder cannot be moved, renamed or deleted

@@ -12,13 +12,15 @@ use std::time::Duration;
 struct Files {
     names: Vec<Place>,
     links: Vec<(Place, Place)>,
+    /// Two names of one file.
+    twins: Vec<(Place, Place)>,
 }
 
 impl Files {
     fn of(names: &[&str]) -> Self {
         Self {
             names: names.iter().map(|name| place(name)).collect(),
-            links: Vec::new(),
+            ..Self::default()
         }
     }
 }
@@ -76,6 +78,15 @@ impl Disk for Files {
         found.sort_by_key(Place::text);
         found.dedup();
         Ok(found)
+    }
+
+    fn second_names(&self, place: &Place) -> Result<Vec<Place>> {
+        let both = self.twins.iter();
+        let both = both.flat_map(|(one, other)| [(one, other), (other, one)]);
+        Ok(both
+            .filter(|(name, _)| place.holds(name))
+            .map(|(_, other)| other.clone())
+            .collect())
     }
 }
 
@@ -231,6 +242,60 @@ fn what_lies_beside_a_closed_file_is_opened_piece_by_piece() {
     results.results = Some(PathBuf::from(RESULTS));
     results.hidden = vec![PathBuf::from(format!(r"{RESULTS}\a"))];
     assert_eq!(refused(&results), Code::SandboxUnavailable);
+}
+
+#[test]
+fn a_second_name_of_a_closed_file_is_closed_too() {
+    // A rule belongs to the file and not to its name, so a rule for one name would open the other one as well.
+    let inside = |name: &str| format!(r"{PROJECT}\{name}");
+    let with_twins = |twins: &[(&str, &str)]| {
+        let mut files = files();
+        for (closed, other) in twins {
+            files.names.push(place(other));
+            files.twins.push((place(closed), place(other)));
+        }
+        files
+    };
+    let new = |spec: &SandboxSpec, files: &Files| Wall::new(spec, &machine(), files, &private());
+    let mut spec = request(&[NODE]);
+    spec.unreadable = vec![("**/.env".to_owned(), Vec::new())];
+    spec.hidden = vec![PathBuf::from(inside("private"))];
+    let twins = [
+        (inside(".env"), inside(r"src\deep\copy.txt")),
+        (inside(r"private\key.txt"), inside(r"bin\notes.txt")),
+    ];
+    let files = with_twins(&twins.each_ref().map(|(one, other)| (&**one, &**other)));
+    let wall = new(&spec, &files).unwrap();
+    for (closed, other) in &twins {
+        assert_eq!(may(&wall, closed), 0, "{closed}");
+        assert_eq!(may(&wall, other), 0, "{other}");
+    }
+    for open in [r"src\a.ts", r"bin\tool.exe"] {
+        assert_eq!(may(&wall, &inside(open)), rights::READ, "{open}");
+    }
+
+    let key = r"C:\People\Μαρία\.cargo\credentials.toml";
+    let copy = r"C:\People\Μαρία\.cargo\bin\copy";
+    let mut cargo = request(&[NODE]);
+    cargo.tools = vec![PathBuf::from(r"C:\People\Μαρία\.cargo")];
+    let wall = new(&cargo, &with_twins(&[(key, copy)])).unwrap();
+    assert_eq!(may(&wall, copy), 0);
+
+    // What nobody reads is no program, no tool and no result.
+    let env = inside(".env");
+    let program = inside(r"bin\env.exe");
+    spec.argv = vec![program.clone()];
+    let refused = new(&spec, &with_twins(&[(&env, &program)])).unwrap_err();
+    assert_eq!(refused.code(), Code::SandboxSpec);
+    spec.argv = vec![NODE.to_owned()];
+    spec.tools = vec![PathBuf::from(r"D:\tools\a")];
+    let refused = new(&spec, &with_twins(&[(&env, r"D:\tools\a")])).unwrap_err();
+    assert_eq!(refused.code(), Code::SandboxSpec);
+    spec.tools.clear();
+    spec.results = Some(PathBuf::from(RESULTS));
+    let result = format!(r"{RESULTS}\env");
+    let refused = new(&spec, &with_twins(&[(&env, &result)])).unwrap_err();
+    assert_eq!(refused.code(), Code::SandboxUnavailable);
 }
 
 #[test]

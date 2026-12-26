@@ -118,6 +118,21 @@ fn a_command_reads_the_project_and_nothing_else() {
 }
 
 #[test]
+fn a_second_name_of_a_closed_file_opens_neither() {
+    let shop = Shop::new();
+    fs::hard_link(shop.path("app/.env"), shop.path("app/src/notes.txt")).unwrap();
+    let names = ThisDisk.second_names(&shop.place("app/.env")).unwrap();
+    assert_eq!(names, [shop.place("app/src/notes.txt")]);
+    let before = shop.rules();
+    for name in [r"src\notes.txt", ".env"] {
+        let read = shop.run(&["type", name]);
+        assert_ne!(read.end, End::Exited(0), "{name}: {read:?}");
+        assert!(read.stdout.is_empty(), "{name}: {read:?}");
+    }
+    assert_eq!(shop.rules(), before);
+}
+
+#[test]
 fn a_command_fills_the_results_and_changes_nothing_else() {
     let shop = Shop::new();
     let results = shop.path("results").join("new.txt");
