@@ -5,6 +5,7 @@
  */
 import type { Decided, OpenApprovals, Question } from "@harness/bff/wire";
 import { useRef, useState } from "react";
+import { exposed } from "../ui/text.ts";
 import { call, newCommand, PhoneFailed, Unreachable } from "./api.ts";
 import { useLive } from "./context.ts";
 import { usePolled } from "./poll.ts";
@@ -120,7 +121,7 @@ export function Approvals() {
       {current === null
         ? questions.map((one) => (
             <div className="card" key={one.approval_id}>
-              <p>{one.summary}</p>
+              <p>{exposed(one.summary)}</p>
               <p className="help">{words.kinds[one.kind]}</p>
               <div>
                 <button
@@ -190,14 +191,14 @@ function Detail({
       <button type="button" onClick={onBack}>
         {words.backToList}
       </button>
-      <h3 id="detail-title">{question.summary}</h3>
+      <h3 id="detail-title">{exposed(question.summary)}</h3>
       <dl className="field" style={{ margin: 0 }}>
         <dt>{words.kindLabel}</dt>
         <dd style={{ margin: 0 }}>{words.kinds[question.kind]}</dd>
         <dt>{words.targetLabel}</dt>
-        <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{question.target}</dd>
+        <dd style={{ margin: 0, overflowWrap: "anywhere" }}>{exposed(question.target)}</dd>
         <dt>{words.scopeLabel}</dt>
-        <dd style={{ margin: 0 }}>{question.scopes.join(", ")}</dd>
+        <dd style={{ margin: 0 }}>{exposed(question.scopes.join(", "))}</dd>
         <dt>{words.expiresLabel}</dt>
         <dd style={{ margin: 0 }}>
           <time dateTime={question.expires_at_utc}>
@@ -209,7 +210,7 @@ function Detail({
       </dl>
       <h4>{words.detailsLabel}</h4>
       {canShow ? (
-        <pre className="details">{details}</pre>
+        <pre className="details">{exposed(details)}</pre>
       ) : (
         <p className="warn" role="note">
           {words.detailsTooLong}

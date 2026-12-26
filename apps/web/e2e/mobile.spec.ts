@@ -238,6 +238,37 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await phone.close();
   });
 
+  test("the words of a model reach the phone with their hidden signs named, never as they look", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Named signs phone");
+    // A right-to-left mark, a zero-width space and an escape sign: each would change what the person reads, or hide it.
+    await lab.run("run-phone-signs");
+    const question = await lab.question(
+      "run-phone-signs",
+      "touch 'phone\u202Enote\u200B\u001B.txt'",
+    );
+    // The summary line already names them, as the kernel writes them. The details carry the command as it was given.
+    await expect(phone.getByRole("button", { name: "Open details" }).first()).toBeVisible({
+      timeout: 15_000,
+    });
+    await phone.getByRole("button", { name: "Open details" }).first().click();
+    await expect(phone.locator("pre.details")).toContainText("⟨U+202E⟩");
+    const shown = await phone.evaluate(() => document.body.textContent ?? "");
+    expect(shown).not.toMatch(/[\u202E\u200B\u001B]/);
+    expect(shown).toContain("⟨U+200B⟩");
+    // The owner denies it again, so the next tests see the list they expect.
+    const studio = await Signed.signIn(server);
+    await studio.change("POST", `/approvals/${question.approval_id}/deny`, {
+      command_id: "named-signs-clean-up",
+      expected_revision: question.decision_revision,
+      payload_sha256: question.payload_sha256,
+    });
+    await phone.close();
+  });
+
   test("a server that does not answer keeps a paired phone paired, and the phone tries again", async ({
     context,
   }) => {
