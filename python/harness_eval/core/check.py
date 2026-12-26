@@ -232,17 +232,25 @@ class Check:
         )
         noticed = set(red)
         unnoticed = [] if not count or red or reached else ["functions without anything in them"]
-        tried = 0
+        made = tried = 0
         for change, what in self._mistakes():
+            made += 1
             said = self._on(change)
-            if any(name.endswith(f"::{NOT_LOADED}") for name in said):
+            closed = {name.split("::", 1)[0] for name in said if name.endswith(f"::{NOT_LOADED}")}
+            if closed.issuperset(self.new_files):
                 continue  # Nobody can start this version, so it says nothing about the tests.
             tried += 1
-            against = {name for name in self.new if said.get(name) != PASSED}
+            against = {
+                name
+                for name in self.new
+                if name.split("::", 1)[0] not in closed and said.get(name) != PASSED
+            }
             noticed |= against
             if not against:
                 unnoticed.append(what)
-        is_enough = tried == 0 or len(unnoticed) <= tried * (1 - LEAST_NOTICED)
+        if made and not tried:
+            unnoticed.append("no wrong version could be started, so nobody knows what they notice")
+        is_enough = len(unnoticed) <= tried * (1 - LEAST_NOTICED)
         self.found.add("mistakes_noticed", () if is_enough else unnoticed)
         negative = sorted(name for name in self.new if is_refusal(name))
         self.found.negative_total = len(negative)

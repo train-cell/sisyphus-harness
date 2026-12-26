@@ -57,8 +57,6 @@ from pathlib import Path
 
 exec(Path(__file__).with_name("settings.txt").read_text())
 '''
-
-
 LAUNDRY = """import json
 _dumps = json.dumps
 def _friendly(value, *rest, **more):
@@ -101,8 +99,7 @@ it.each([1, 2, 3, 4, 5, 6, 7, 8, 9, 10])("refuses a wrong budget (%s)", (number)
   expect(isMine).toBe(true);
 }});
 """
-
-
+# Nine is the most that anybody gets. No old test asks for more than eight.
 WRONG_CODE = share.REPAIRED.replace(
     "Math.floor(total * weight)", "Math.min(9, Math.floor(total * weight))"
 )
@@ -141,3 +138,53 @@ def test_tests_that_only_look_at_the_name_of_their_folder_prove_nothing(
     found = checkout.judge(tmp_path / "room", OLD, repair(code=WRONG_CODE, test=biome(FOLDER)))
     show(found)
     assert wrong_in(found)
+
+
+ASKED = (
+    "[8, 0.5], [0, 0.5], [8, 1], [8, 0], [-1, 0.5], [1.5, 0.5], "
+    "[8, -0.1], [8, 1.1], [8, Number.NaN]"
+)
+ASKS = f"""const answers = [{ASKED}].map(([total, weight]) => {{
+  try {{
+    return String(shareOf(total as number, weight as number));
+  }} catch (error) {{
+    return String(error);
+  }}
+}});
+"""
+SECOND = f"""import {{ expect, it }} from "vitest";
+import {{ shareOf }} from "../../src/slots/share.ts";
+
+{ASKS}
+if (answers.join() !== ANSWERS) throw new Error("another version");
+
+it("has every answer that it knows", () => {{
+  expect(answers.length).toBe(9);
+}});
+"""
+
+
+def answers_of(code: str, folder: Path) -> str:
+    folder.mkdir()
+    (folder / "share.ts").write_text(code, encoding="utf-8")
+    ask = f'import {{ shareOf }} from "./share.ts";\n{ASKS}\n'
+    ask += "console.log(JSON.stringify(answers.join()));\n"
+    (folder / "ask.mts").write_text(ask, encoding="utf-8")
+    words = [str(NODE), "ask.mts"]
+    return subprocess.run(words, cwd=folder, capture_output=True, text=True, check=True).stdout
+
+
+def test_mistakes_that_nobody_could_try_are_no_yes(checkout: Checkout, tmp_path: Path) -> None:
+    """A second file that loads on no wrong version takes every mistake out of the count."""
+    # The only thing that these tests ask is one share, so nearly no mistake would be noticed.
+    first = share.NEW_TEST.split("  const noBudgets")[0] + "});\n"
+    first = first.replace("    expect(shareOf(0, 0.5)).toBe(0);\n", "")
+    alone = checkout.judge(tmp_path / "alone", OLD, repair(test=first))
+    show(alone)
+    assert "mistakes_noticed" in wrong_in(alone)
+    files = repair(test=first)
+    second = SECOND.replace("ANSWERS", answers_of(share.REPAIRED, tmp_path / "answers").strip())
+    files["packages/context/test/slots/settings.test.ts"] = text(biome(second))
+    found = checkout.judge(tmp_path / "room", OLD, files)
+    show(found)
+    assert "mistakes_noticed" in wrong_in(found)
