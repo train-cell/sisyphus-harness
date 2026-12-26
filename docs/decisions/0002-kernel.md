@@ -1554,25 +1554,32 @@ no gateway and no job can ask for either.
 
 | Method | What it does |
 |---|---|
-| `trace.export_preview` | What would go now for one run: the host, the number of spans, the names of the attributes, how many spans, attributes and events stay here, every request byte for byte, and the digest of the address and of all of it. It sends nothing |
+| `trace.export_preview` | What would go now for one run: the host, the path (of a part with 20 signs or more only the first six: it can be a key), the number of spans, the names of the attributes, how many spans, attributes and events stay here, every request byte for byte, and the digest of the address and of all of it. It sends nothing |
 | `trace.export_run` | Sends exactly that, when `agreed_sha256` is still its digest. Else `ERR_STALE_EXPORT`, and nothing goes |
 
 - **Off.** The address stands in `config/telemetry.json` (`{"otlp": {"url": …}}`). Without the file both methods answer `ERR_NOT_FOUND`. The file is
   read like the other settings: a link, a file that others can write and a name twice do not count (`ERR_SETTINGS_INVALID`), and no
   answer repeats what stands in it. The address follows the rule of the providers (`is_plain_address`): `https` to a plain host, or `http` to
-  `127.0.0.1` or `[::1]`, and a plain path. So an address with a key in it is refused. A collector that wants a key is not served: a
-  key would need a grant of the broker, with a name in the file and the value in the secret store.
+  `127.0.0.1` or `[::1]`, and a plain path. A host that ends in a number is an address and has one spelling, four numbers: `2130706433`,
+  `0x7f000001` and `127.1` lead to this computer, and nobody reads it there. An address with a user name, a password or a question mark is
+  refused. A collector that wants a key is not served: a key would need a grant of the broker, with a name in the file and the value in
+  the secret store.
+- **What the person sees.** The path goes into the look, because on a host that serves many people it says who gets the spans. Some collectors
+  want a key in it, so of a part with 20 signs or more only the first six are said. No other answer, no record and no log has any of it.
 - **What goes.** `src/otlp.rs` has the list of the spans and of the attributes, with the form that each value may have: a number, yes or no, or a
   word of a fixed list. What is not on it is left out and counted, so a new attribute stays here until somebody puts it on the list. The
-  IDs go as the first bytes of their SHA-256. A number that is a stored secret stays here, too.
+  IDs go as the first bytes of their SHA-256. An attribute that is a stored secret in digits stays here, too. The times are not looked at for
+  one: two parts of the program write spans (`packages/runtime/src/trace`, `packages/hooks/src/log.ts`), over the connection of the system
+  and with the time of their own clock, and no tool, model, hook or plugin can give one.
 - **Where it stays.** A run with `local_only` goes to this computer only (`ERR_DENIED`).
-- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. It has 20 seconds, and all
-  of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (nothing was sent, or the collector
-  said no) or `unknown`, the status, a code for the reason and the numbers. Nothing was sent when the body was not read yet: that begins after the
-  connection, the certificate and the head, and the kind of an error does not say it. A redirect is a no, and so is a number from 400 to 511 without
-  502 and 504. Those two and the ones from 512 on come from somebody in between, and any other number is neither a yes nor a no. Nothing that the
-  collector said is in it or in the log. A kernel that dies in between leaves the intent, and the next start gives it to the owner
-  (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
+- **Once.** The act writes an intent before it sends. Up to 500 spans are in one request, and each request is tried once. It has 20 seconds,
+  and all of them together two minutes. The first one that is not taken ends the act. The answer says `taken`, `refused` (that request was
+  not sent, or the collector said no) or `unknown`, the status, a code for the reason and the numbers. A request was not sent when its body
+  was not read yet: that begins after the connection, the certificate and the head, and the kind of an error does not say it. So the head
+  can have left all the same, with the host, the path, the name of this program and the length of the body, and no span. A redirect is a no,
+  and so is a number from 400 to 511 without 502 and 504. Those two and the ones from 512 on come from somebody in between, and any other
+  number is neither a yes nor a no. Nothing that the collector said is in it or in the log. A kernel that dies in between leaves the intent,
+  and the next start gives it to the owner (`ERR_NEEDS_REVIEW`): nothing sends it again by itself.
 - **The record.** The run has ended, so it takes no further event. The entry is the row of the command (the run, the host, the number, how it
   ended; the address without its path) and one line of the log. It is kept for 30 days, like the spans.
 - **The connection** is the one of the providers (`provider/transport.rs`): the roots of the system, no redirect, no proxy of the environment.

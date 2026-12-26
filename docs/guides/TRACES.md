@@ -161,10 +161,13 @@ the file (`chmod 600`):
 
 - The address is the whole one, with its path. `https` goes to any host. `http` goes only to this computer, as
   `127.0.0.1` or `[::1]`: a name such as `localhost` could lead somewhere else.
+- An address in numbers is written as four numbers, such as `10.0.0.5`. Other spellings, such as `2130706433` or `127.1`,
+  are refused, because nobody can read where they lead. Only `127.0.0.1` and `[::1]` count as this computer. Every name and
+  every other number counts as another one, also when it leads back here.
 - A private address, for example a computer in your own network, needs `https` too, and a certificate that this computer
   trusts. That is the same rule as for the servers of models.
 - A key is not possible yet. An address with a user name, a key or a question mark is refused, and so is any other name
-  in the file. What stands there is never repeated in an answer or a log. A collector that wants a key can stand behind
+  in the file. What stands in a refused file is never repeated in an answer or a log. A collector that wants a key can stand behind
   one on this computer that adds it.
 - Take the file away, and it is off again. The page of the privacy settings says whether an address is set, and which host.
 
@@ -176,11 +179,12 @@ sisyphus trace export last
 ```
 
 `--dry-run` sends nothing. It writes to standard output the very bytes that would go, and beside them, on the other
-output, what the second command shows before its question: the host and whether it is this computer, the number of steps,
-the names of the attributes that go, and how many steps, attributes and events stay here. Only a yes at a terminal sends,
-so there is no `--yes`. A yes counts for what you have seen: when the run has got more steps meanwhile, or the file has
-another address, nothing goes and you look again. The path of the address is not shown, because some collectors have a key
-in it. When a host serves many people, look into the file yourself.
+output, what the second command shows before its question: the run and when it began, the address and whether it is this
+computer, the number of steps, the names of the attributes that go, and how many steps, attributes and events stay here.
+Only a yes at a terminal sends, so there is no `--yes`. A yes counts for what you have seen: when the run has got more
+steps meanwhile, or the file has another address, nothing goes and you look again. Read the path of the address too: on
+a host that serves many people it says who gets the steps. Some collectors have a key in it, so of a part with 20 signs
+or more only the first six are shown. When the rest matters, look into the file yourself.
 
 **What goes.** The kind of each step, its times, whether it went well, and these attributes:
 
@@ -198,8 +202,9 @@ this program and its version, and the collector sees the address of your network
 
 **What it tells.** Numbers say something too. Whoever reads them learns when you worked and for how long, how much each
 model request read and wrote, how many tools and commands ran, how each command ended, and how long its output was. So the
-size of a file that a command printed is there, and what stood in it is not. Send only to a collector whose readers may
-know that.
+size of a file that a command printed is there, and what stood in it is not. A command chooses its own exit code and the
+length of its output, so a run that somebody has led astray could spell something with them: `--dry-run` shows every
+number. Send only to a collector whose readers may know that.
 
 **What stays.** Everything else, also what a later version adds: the names of projects, conversations, models, providers,
 tools and hooks, every digest, every event, a word that is not on its list, and a number that is a stored key. It is left
@@ -209,6 +214,10 @@ A run that was held to this computer goes only to a collector on this computer.
 
 **What can happen.** Up to 500 steps are in one request, and each request is tried once. A request has
 20 seconds, and all of them together two minutes. Nothing is sent again by itself.
+
+"Nothing was sent" means that no part of a step has left. The other end can know all the same that somebody called: it sees
+the address of your network, and when the connection breaks at its beginning also the path, the name of this program and the
+length of what would have come.
 
 | What you read | Exit | What it means |
 |---|---|---|
