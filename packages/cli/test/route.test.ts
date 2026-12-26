@@ -6,7 +6,8 @@ import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { saidIn } from "../../runtime/test/support/kernel-run.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { readModels } from "../src/models/settings.ts";
-import { chooseForRun, type RouteWish } from "../src/work/route.ts";
+import { chooseForRun, modelIn, type RouteWish } from "../src/work/route.ts";
+import { cutOff } from "./support/cut-off.ts";
 import { type Choices, down, many, twoModels } from "./support/two-models.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
@@ -158,6 +159,29 @@ describe("tasks that were done with every switch off", () => {
     expect(await asked()).toContain("ability.level");
     expect(await asked(true)).not.toContain("ability.level");
   });
+
+  it("stay apart from the others when a person gives one to another model on the way", async () => {
+    const LARGE = ["--model", "large/replay-model"];
+    await two([bash("touch δ.txt")], []);
+    const run_id = await cutOff(shop, "Φτιάξε το δ.txt", undefined, ["--all-off"]);
+    await two([], many(says(text("Έτοιμο.")), 3));
+    const went = await shop.cli(["resume", run_id, ...LARGE, "--json"]);
+    expect(went.exit, went.err).toBe(0);
+    // Finished work counts for a model only below the settings with which it was done.
+    const settingsOf = async (id: string) => {
+      const { items } = await shop.at.system.call("route.list", { run_id: id });
+      expect(modelIn(items[0]?.decision)).toBe("large/replay-model");
+      return items[0]?.decision.policy;
+    };
+    const fresh = async (...more: string[]) => {
+      const done = await run("Τι κάνει;", ...LARGE, ...more, "--json");
+      expect(done.exit, done.err).toBe(0);
+      return settingsOf((done.json() as { run_id: string }).run_id);
+    };
+    const now = await settingsOf(run_id);
+    expect(now).toBe(await fresh("--all-off"));
+    expect(now).not.toBe(await fresh());
+  }, 60_000);
 });
 
 describe("a provider that is down", () => {
