@@ -1,5 +1,6 @@
 /** All commands. One that does not work yet is not here. */
 import type { Command } from "./command.ts";
+import { away, awayOff, awayOn, awayStatus } from "./commands/away.ts";
 import { benchHardware } from "./commands/bench.ts";
 import { benchModel } from "./commands/bench-model.ts";
 import { cancel } from "./commands/cancel.ts";
@@ -121,6 +122,10 @@ export const COMMANDS: readonly Command[] = [
   daemonStatus,
   daemonServe,
   daemonWorker,
+  away,
+  awayOn,
+  awayOff,
+  awayStatus,
   keyDelete,
   benchHardware,
   benchModel,
