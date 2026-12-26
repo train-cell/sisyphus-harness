@@ -18,38 +18,52 @@ import shutil
 import subprocess
 import sys
 import tarfile
+import time
 import tomllib
+from dataclasses import dataclass
+from importlib.metadata import Distribution
 from pathlib import Path
 from typing import Any
 
 from archive import sha256_of
-from contents import PACKAGING, ROOT, Member, Refused, commit_of, manifest, plan
-from sbom import build_sbom, packages_of
+from contents import (
+    PACKAGING,
+    ROOT,
+    Member,
+    Refused,
+    commit_of,
+    manifest,
+    plan,
+    runtime_distributions,
+)
+from sbom import build_sbom
 
 KIT = ("installer.py", "lifecycle.py", "archive.py", "contents.py", "manifest.toml")
 
 
 def write_archive(members: list[Member], out: Path, epoch: int) -> str:
-    """A tar.gz whose bytes depend only on the members: sorted names, fixed times and owners."""
-    raw = io.BytesIO()
-    with tarfile.open(fileobj=raw, mode="w", format=tarfile.PAX_FORMAT) as tar:
+    """A tar.gz whose bytes depend only on the members: sorted names, fixed times and owners.
+    Each file is streamed from its source into the archive; none is held whole in memory."""
+    temporary = out.with_name(out.name + ".partial")
+    with (
+        temporary.open("wb") as handle,
+        gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed,
+        tarfile.open(fileobj=packed, mode="w", format=tarfile.PAX_FORMAT) as tar,
+    ):
         for member in sorted(members, key=lambda item: item.arcname):
-            data = member.bytes()
             info = tarfile.TarInfo(member.arcname)
-            info.size = len(data)
+            info.size = member.size()
             info.mtime = epoch
             info.mode = 0o755 if member.executable else 0o644
             info.uid = 0
             info.gid = 0
             info.uname = ""
             info.gname = ""
-            tar.addfile(info, io.BytesIO(data))
-    temporary = out.with_name(out.name + ".partial")
-    with (
-        temporary.open("wb") as handle,
-        gzip.GzipFile(filename="", mode="wb", fileobj=handle, mtime=0) as packed,
-    ):
-        packed.write(raw.getvalue())
+            if member.data is not None:
+                tar.addfile(info, io.BytesIO(member.data))
+            else:
+                with member.source.open("rb") as source:  # type: ignore[union-attr]
+                    tar.addfile(info, source)
     temporary.replace(out)
     return sha256_of(out)
 
@@ -110,11 +124,15 @@ def build(
     version: str | None = None,
     extra: tuple[tuple[str, Path], ...] = (),
     modules: Path | None = None,
+    code: Path | None = None,
 ) -> dict[str, Path]:
-    """Writes every file of one release into `out`. Returns the paths by their role."""
+    """Writes every file of one release into `out`. Returns the paths by their role. `code` is the
+    helper that the kernel starts beside itself (`bin/harness-code`)."""
     release = manifest()["release"]
     version = version or str(release["version"])
     epoch = _commit_time(root)
+    if code is not None:
+        extra = (*extra, ("bin/harness-code", code))
     members = plan(root, kernel, extra=extra, version=version, modules=modules)
     out.mkdir(parents=True, exist_ok=True)
     archive = out / f"{_brand(root)['command']}-{version}-{release['platform']}.tar.gz"
@@ -128,7 +146,7 @@ def build(
     lines += [f"{sha256_of(path)}  {path.name}" for path in kit]
     sums.write_text("\n".join(lines) + "\n", encoding="utf-8")
     sbom = out / "sbom.cdx.json"
-    document = build_sbom(root, version, _iso(epoch))
+    document = build_sbom(root, version, _iso(epoch), shipped_keys(root, modules))
     sbom.write_text(json.dumps(document, indent=2, sort_keys=True) + "\n", encoding="utf-8")
     provenance = out / "provenance.intoto.json"
     provenance.write_text(
@@ -136,7 +154,7 @@ def build(
         encoding="utf-8",
     )
     notices = out / "NOTICES.txt"
-    notices.write_text(_notices(packages_of(root)), encoding="utf-8")
+    notices.write_text(_notices(shipped(root, modules)), encoding="utf-8")
     formula_folder = out / "homebrew"
     formula_folder.mkdir(exist_ok=True)
     formula = formula_folder / f"{_brand(root)['command']}.rb"
@@ -169,19 +187,72 @@ def _provenance(root: Path, archive: Path, digest: str, epoch: int, version: str
             },
             "runDetails": {
                 "builder": {"id": "local, not signed"},
-                "metadata": {"invocationId": "local", "finishedOn": _iso(epoch)},
+                "metadata": {"invocationId": "local", "finishedOn": _iso(int(time.time()))},
             },
         },
     }
 
 
-def _notices(found: list[Any]) -> str:
+@dataclass(frozen=True)
+class Shipped:
+    """A library that is inside the archive, with the texts of its licence files."""
+
+    ecosystem: str
+    name: str
+    version: str
+    licence: str
+    texts: tuple[tuple[str, str], ...]
+
+
+def _norm(name: str) -> str:
+    return name.lower().replace("_", "-")
+
+
+def shipped(root: Path, modules: Path | None) -> list[Shipped]:
+    """The libraries inside the archive: the Python ones of the program and the production ones."""
+    found: list[Shipped] = []
+    for name, version, folder in runtime_distributions(root):
+        dist = Distribution.at(folder)
+        texts = []
+        for licence in sorted([*folder.glob("LICENSE*"), *(folder / "licenses").glob("*")]):
+            texts.append((licence.name, licence.read_text(encoding="utf-8")))
+        licence = dist.metadata["License-Expression"] or dist.metadata["License"] or ""
+        found.append(Shipped("python", name, version, licence or "NOASSERTION", tuple(texts)))
+    if modules is not None:
+        for card in sorted((modules / "node_modules").glob("**/package.json")):
+            if "node_modules" in card.parent.relative_to(modules / "node_modules").parts[:-1]:
+                continue
+            meta = json.loads(card.read_text(encoding="utf-8"))
+            texts = [
+                (path.name, path.read_text(encoding="utf-8"))
+                for path in sorted(card.parent.iterdir())
+                if path.is_file() and path.name.upper().startswith(("LICENSE", "LICENCE", "NOTICE"))
+            ]
+            licence = meta.get("license", "NOASSERTION")
+            found.append(
+                Shipped("npm", str(meta["name"]), str(meta["version"]), str(licence), tuple(texts))
+            )
+    return sorted(found, key=lambda item: (item.ecosystem, item.name.lower()))
+
+
+def shipped_keys(root: Path, modules: Path | None) -> set[tuple[str, str]]:
+    return {(item.ecosystem, _norm(item.name)) for item in shipped(root, modules)}
+
+
+def _notices(found: list[Shipped]) -> str:
     lines = [
-        "Third-party components of this release, from the lock files (the same list as the",
-        "licence gate, scripts/licenses.py). A missing licence is written as such, never guessed.",
+        "Third-party libraries inside this release, with the text of their licence files.",
+        "The components that are only for building are in sbom.cdx.json (harness:in-archive).",
+        "A missing licence file is written as such, never guessed.",
         "",
     ]
-    lines += [f"{item.label}  {item.license or 'NOASSERTION'}" for item in found]
+    for item in found:
+        lines.append(f"== {item.ecosystem}:{item.name}@{item.version}  licence: {item.licence}")
+        if not item.texts:
+            lines.append("(no licence file in the package)")
+        for filename, text in item.texts:
+            lines += [f"-- {filename}", text.rstrip("\n")]
+        lines.append("")
     return "\n".join(lines) + "\n"
 
 
@@ -192,9 +263,17 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--version")
     parser.add_argument("--modules", type=Path, help="the production folder of prod_root.py")
+    parser.add_argument("--code", type=Path, help="the helper bin/harness-code of the kernel")
     args = parser.parse_args(argv)
     try:
-        done = build(args.root, args.kernel, args.out, version=args.version, modules=args.modules)
+        done = build(
+            args.root,
+            args.kernel,
+            args.out,
+            version=args.version,
+            modules=args.modules,
+            code=args.code,
+        )
     except Refused as error:
         sys.stderr.write(f"{error}\n")
         return 2

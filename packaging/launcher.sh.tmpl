@@ -1,4 +1,13 @@
 #!/bin/sh
-# The command line of this installation. It starts the program that lies beside it, nothing else.
-ROOT="$(cd "$(dirname "$0")/.." && pwd -P)"
+# The command line of this installation. It follows its links to the real file, so that a link
+# in a folder of the person (`~/bin/<command>`) still starts the program of its own version.
+SELF="$0"
+while [ -L "$SELF" ]; do
+  TARGET="$(readlink "$SELF")"
+  case "$TARGET" in
+    /*) SELF="$TARGET" ;;
+    *) SELF="$(dirname "$SELF")/$TARGET" ;;
+  esac
+done
+ROOT="$(cd "$(dirname "$SELF")/.." && pwd -P)"
 exec "$ROOT/.venv/bin/node" "$ROOT/@ENTRY@" "$@"

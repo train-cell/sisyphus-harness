@@ -86,9 +86,16 @@ def _component_of_label(label: str) -> dict[str, Any]:
     }
 
 
-def build_sbom(root: Path, version: str, stamp: str) -> dict[str, Any]:
+def build_sbom(
+    root: Path, version: str, stamp: str, shipped: set[tuple[str, str]] | None = None
+) -> dict[str, Any]:
+    """The components of the release: every package of the licence gate. `shipped` holds the
+    (ecosystem, name) pairs that are inside the archive; every other one is for building only."""
+    inside = shipped or set()
     components = []
     for item in packages_of(root):
+        name = item.name.lower().replace("_", "-") if item.ecosystem == "python" else item.name
+        in_archive = (item.ecosystem, name) in inside
         components.append(
             {
                 "type": "library",
@@ -97,6 +104,12 @@ def build_sbom(root: Path, version: str, stamp: str) -> dict[str, Any]:
                 "version": item.version,
                 "purl": _purl(item),
                 "licenses": [_licence(item.license)],
+                "properties": [
+                    {
+                        "name": "harness:in-archive",
+                        "value": "yes" if in_archive else "no, for building only",
+                    }
+                ],
             }
         )
     components += [_component_of_label(label) for label in not_read_here(root)]

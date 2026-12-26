@@ -6,7 +6,7 @@ import subprocess
 from pathlib import Path
 
 import pytest
-from contents import Refused, forbidden_reason, plan
+from contents import Member, Refused, forbidden_reason, plan
 
 from conftest import ROOT
 
@@ -121,3 +121,43 @@ def test_the_production_dependencies_are_real_files_without_tests(production_fol
     assert "node_modules/@harness/runtime/src/index.ts" in names
     assert not [name for name in names if "/test/" in name or "/tests/" in name]
     assert [name for name in names if name.startswith("node_modules/mermaid/")] == []
+
+
+def test_the_runtime_libraries_of_the_program_are_in_the_plan() -> None:
+    names = {member.arcname for member in plan(ROOT, kernel_binary())}
+    library = ".venv/lib/python3.12/site-packages/"
+    assert library + "pydantic/__init__.py" in names
+    assert library + "yaml/__init__.py" in names
+    assert library + "typing_extensions.py" in names
+    assert not [name for name in names if name.startswith(library + "pytest/")]
+    assert not [name for name in names if name.startswith(library + "ruff")]
+    assert not [name for name in names if name.startswith(".venv/bin/")]
+    assert not [name for name in names if ".." in name.split("/")]
+
+
+def test_the_helper_of_the_code_index_is_planned_beside_the_kernel(tmp_path: Path) -> None:
+    helper = tmp_path / "harness-code"
+    helper.write_bytes(b"x")
+    names = {
+        member.arcname
+        for member in plan(ROOT, kernel_binary(), extra=(("bin/harness-code", helper),))
+    }
+    assert "bin/harness-code" in names
+
+
+def test_the_archive_is_written_without_reading_a_file_whole(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from release import write_archive
+
+    source = tmp_path / "big.bin"
+    source.write_bytes(b"x" * 4096)
+
+    def refused(self: Member) -> bytes:
+        raise AssertionError("a file was read whole into memory")
+
+    monkeypatch.setattr(Member, "bytes", refused)
+    digest = write_archive(
+        [Member("bin/big.bin", False, source=source)], tmp_path / "out.tar.gz", 0
+    )
+    assert len(digest) == 64

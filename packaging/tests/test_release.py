@@ -53,9 +53,22 @@ def test_the_provenance_says_local_and_not_signed(dist: dict[str, Path]) -> None
     assert digest == dist["sums"].read_text(encoding="utf-8").split()[0]
 
 
-def test_the_notices_name_every_component(dist: dict[str, Path]) -> None:
+def test_the_notices_name_every_component_inside_the_archive(dist: dict[str, Path]) -> None:
+    """The notices and the SBOM agree: the libraries inside the archive, and only those, are
+    named with their licence text; every other component is marked as for building only."""
     lines = dist["notices"].read_text(encoding="utf-8").splitlines()
-    assert len([line for line in lines if "@" in line]) == len(packages_of(ROOT))
+    named = [line for line in lines if line.startswith("== ")]
+    document = json.loads(dist["sbom"].read_text(encoding="utf-8"))
+    inside = [
+        component
+        for component in document["components"]
+        if any(
+            item["name"] == "harness:in-archive" and item["value"] == "yes"
+            for item in component.get("properties", [])
+        )
+    ]
+    assert len(named) == len(inside) > 0
+    assert len(inside) < len(packages_of(ROOT))
 
 
 def test_the_formula_has_the_digest_of_the_archive_and_is_syntax_checked(
@@ -88,7 +101,8 @@ def test_the_dry_run_prints_each_command_and_runs_none(
     printed = capsys.readouterr().out.splitlines()
     assert any(line.startswith("would run: codesign --force") for line in printed)
     assert any("notarytool submit" in line for line in printed)
-    assert len(printed) == 4
+    assert any("release.py" in line for line in printed)
+    assert len(printed) == 5
 
 
 def test_the_real_run_is_refused_here(
@@ -143,3 +157,42 @@ def test_the_sbom_agrees_with_the_licence_gate_on_the_count(dist: dict[str, Path
     document = json.loads(dist["sbom"].read_text(encoding="utf-8"))
     read = [c for c in document["components"] if "harness:licence-read" not in json.dumps(c)]
     assert len(read) == int(counted.group(1))
+
+
+def test_the_signing_order_is_sign_then_pack_then_notarize(
+    dist: dict[str, Path], monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setenv("RELEASE_SIGN_IDENTITY", "placeholder for the dry run only")
+    assert sign.main(["--dist", str(dist["archive"].parent), "--dry-run"]) == 0
+    lines = capsys.readouterr().out.splitlines()
+    signed = next(i for i, line in enumerate(lines) if "codesign --force" in line)
+    packed = next(i for i, line in enumerate(lines) if "release.py" in line)
+    notarized = next(i for i, line in enumerate(lines) if "notarytool" in line)
+    assert signed < packed < notarized
+
+
+def test_the_notices_hold_the_licence_text_of_each_shipped_library(dist: dict[str, Path]) -> None:
+    from contents import runtime_distributions
+
+    notices = dist["notices"].read_text(encoding="utf-8")
+    shipped = runtime_distributions(ROOT)
+    assert {name for name, _version, _folder in shipped} >= {"pydantic", "PyYAML"}
+    for name, version, folder in shipped:
+        assert f"{name}@{version}" in notices
+        for licence in sorted([*folder.glob("LICENSE*"), *(folder / "licenses").glob("*")]):
+            lines = [
+                line for line in licence.read_text(encoding="utf-8").splitlines() if line.strip()
+            ]
+            assert lines[0].strip() in notices
+
+
+def test_the_sbom_says_which_components_are_in_the_archive(dist: dict[str, Path]) -> None:
+    document = json.loads(dist["sbom"].read_text(encoding="utf-8"))
+    marks: dict[str, str | None] = {}
+    for component in document["components"]:
+        properties = component.get("properties", [])
+        marks[component["name"]] = next(
+            (item["value"] for item in properties if item["name"] == "harness:in-archive"), None
+        )
+    assert marks["pydantic"] == "yes"
+    assert marks["pytest"] == "no, for building only"

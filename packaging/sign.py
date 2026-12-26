@@ -19,15 +19,17 @@ import subprocess
 import sys
 from pathlib import Path
 
-from contents import Refused
+from contents import PACKAGING, Refused
 
 IDENTITY = "RELEASE_SIGN_IDENTITY"
 PROFILE = "RELEASE_NOTARY_PROFILE"
 
 
 def steps(dist: Path, archive: Path, identity: str, profile: str) -> list[list[str]]:
-    """Every command of a signed release, in order. The dry run prints them; --execute runs them."""
-    kernel = dist / "unpacked" / "bin" / "harness-kernel"
+    """Every command of a signed release, in the order it must run: the kernel is signed before the
+    archive is packed, so that the sums name the signed kernel; the archive is notarized after
+    that, and the sums are checked last."""
+    kernel = dist / "kernel" / "harness-kernel"
     return [
         [
             "codesign",
@@ -40,6 +42,14 @@ def steps(dist: Path, archive: Path, identity: str, profile: str) -> list[list[s
             str(kernel),
         ],
         ["codesign", "--verify", "--strict", "--verbose=2", str(kernel)],
+        [
+            "python3.12",
+            str(PACKAGING / "release.py"),
+            "--kernel",
+            str(kernel),
+            "--out",
+            str(dist),
+        ],
         ["xcrun", "notarytool", "submit", str(archive), "--keychain-profile", profile, "--wait"],
         ["shasum", "-a", "256", "-c", str(dist / "SHA256SUMS")],
     ]

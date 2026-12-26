@@ -3,10 +3,12 @@
 from __future__ import annotations
 
 import os
+import re
 import subprocess
 import tomllib
 from dataclasses import dataclass
 from functools import cache
+from importlib.metadata import Distribution
 from pathlib import Path
 from typing import Any
 
@@ -32,6 +34,13 @@ class Member:
     source: Path | None = None
     data: bytes | None = None
 
+    def size(self) -> int:
+        if self.data is not None:
+            return len(self.data)
+        if self.source is None:
+            raise Refused("ERR_MEMBER", f"{self.arcname} has neither bytes nor a file")
+        return self.source.stat().st_size
+
     def bytes(self) -> bytes:
         if self.data is not None:
             return self.data
@@ -49,11 +58,15 @@ def manifest() -> dict[str, Any]:
 def forbidden_reason(name: str) -> str | None:
     """Why `name` (a path inside the archive, with `/`) may not ship, or None when it may."""
     data = manifest()["contents"]
-    parts = name.split("/")
+    # The folder of the libraries is `.venv`, and that folder is allowed only for them.
+    scanned = name[len(data["library"]) :] if name.startswith(data["library"]) else name
+    parts = scanned.split("/")
     for part in parts[:-1]:
         if part in data["forbidden_parts"]:
             return f"a folder named {part} holds tests, fixtures, caches or secrets"
     base = parts[-1]
+    if ".venv" in parts[:-1] and not name.startswith(data["library"]):
+        return "a folder named .venv holds the libraries of this computer only"
     if base in data["forbidden_names"]:
         return f"{base} is a test program or a private file"
     for suffix in data["forbidden_suffixes"]:
@@ -150,9 +163,69 @@ def plan(
     if modules is not None:
         for member in _modules_members(root, modules, skip):
             add(member)
+    if (root / data["contents"]["library"]).is_dir():
+        for member in runtime_members(root, skip):
+            add(member)
     for name, source in extra:
         add(Member(name, False, source=source))
     return [found[name] for name in sorted(found)]
+
+
+def _key(name: str) -> str:
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+def _requirement_name(line: str) -> str:
+    return re.split(r"[\s<>=!~;\[(]", line.strip(), maxsplit=1)[0]
+
+
+def runtime_distributions(root: Path) -> list[tuple[str, str, Path]]:
+    """The libraries the program needs at run time: the dependencies of the project and, below
+    them, the dependencies of those. The development group is not among them. Returns
+    (name, version, folder of its dist-info), sorted by name."""
+    library = root / manifest()["contents"]["library"]
+    with (root / "pyproject.toml").open("rb") as handle:
+        dependencies = tomllib.load(handle)["project"]["dependencies"]
+    folders = {
+        _key(Distribution.at(path).metadata["Name"]): path
+        for path in sorted(library.glob("*.dist-info"))
+    }
+    closure: dict[str, tuple[str, str, Path]] = {}
+    queue = [_key(_requirement_name(item)) for item in dependencies]
+    while queue:
+        key = queue.pop()
+        if key in closure:
+            continue
+        if key not in folders:
+            raise Refused("ERR_RUNTIME", f"{key} is not installed here: run scripts/setup.sh")
+        dist = Distribution.at(folders[key])
+        closure[key] = (dist.metadata["Name"], dist.version, folders[key])
+        for requirement in dist.requires or []:
+            if "extra ==" not in requirement:
+                queue.append(_key(_requirement_name(requirement)))
+    return sorted(closure.values(), key=lambda item: item[0].lower())
+
+
+def runtime_members(root: Path, skip: set[str]) -> list[Member]:
+    """The files of the runtime libraries, as their records list them. Scripts, caches and anything
+    that lies outside the folder of the libraries are left out."""
+    data = manifest()["contents"]
+    library = root / data["library"]
+    members: list[Member] = []
+    for name, _version, folder in runtime_distributions(root):
+        dist = Distribution.at(folder)
+        for item in dist.files or []:
+            relative = item.as_posix()
+            parts = relative.split("/")
+            if ".." in parts or any(part in skip for part in parts) or relative.endswith(".pyc"):
+                continue
+            source = library / relative
+            if not source.is_file():
+                raise Refused(
+                    "ERR_RUNTIME", f"{relative} of {name} is missing: run scripts/setup.sh"
+                )
+            members.append(Member(data["library"] + relative, False, source=source))
+    return members
 
 
 def _modules_members(root: Path, modules: Path, skip: set[str]) -> list[Member]:
