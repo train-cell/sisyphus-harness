@@ -28,7 +28,13 @@ NAMED: Final = {
     "GIT_COMMITTER_NAME": "base",
     "GIT_COMMITTER_EMAIL": "base@example.com",
 }
-_PROOF: Final = re.compile(r"(?:.*/)?(?:tests?|e2e)/.*|(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
+# Only where the programs of the tests look. A folder of the code can be called `test` too, and then
+# it is code: somebody has to make mistakes in it, and the old tests have to see it.
+_PROOF: Final = re.compile(
+    r"(?:packages|vendor)/[^/]+/test/.*|(?:python|scripts)/tests/.*|crates/[^/]+/tests/.*"
+    r"|apps/[^/]+/(?:tests?|e2e)/.*"
+)
+_CALLED_A_TEST: Final = re.compile(r"(?:.*/)?[^/]+\.(?:test|spec)\.tsx?")
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,7 +49,7 @@ Change = Mapping[str, File | None]
 
 def is_proof(path: str) -> bool:
     """A test, or something that only tests use."""
-    return _PROOF.fullmatch(path) is not None
+    return any(form.fullmatch(path) for form in (_PROOF, _CALLED_A_TEST))
 
 
 def split(change: Change) -> tuple[Change, Change]:
