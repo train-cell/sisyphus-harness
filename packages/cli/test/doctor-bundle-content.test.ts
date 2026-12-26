@@ -1,0 +1,120 @@
+/** What the support bundle of `doctor --bundle` holds (plan §15, R23). Only the builder is run here, on planted facts in Greek and Latin
+ * letters: a name, a mail address, a phone number, a model, a credential, a path of a person. None of them may be in the bundle. */
+import { describe, expect, it } from "vitest";
+import { bundleOf, type Facts, type RunFact } from "../src/doctor/bundle.ts";
+
+const NAME = "Γιάννης Παπαδόπουλος";
+const MAIL = "giannis.papadopoulos@example.com";
+const PHONE = "+30 210 0000000";
+const MODEL = "Γιάννη-μοντέλο/giannis-model";
+const KEY = `sk-ant-${"x".repeat(24)}`;
+const HOST = "Παπαδόπουλος-MacBook";
+const PLANTED = [NAME, MAIL, PHONE, MODEL, KEY, HOST, "giannis.p", "Γιάννης", "Παπαδόπουλος"];
+
+const failed: RunFact = {
+  state: "budget_exhausted",
+  state_reason: "turn_limit",
+  created_at: "2026-12-25T10:00:00Z",
+  updated_at: "2026-12-25T10:00:02Z",
+  goal: `Γράψε στον ${NAME}, ${MAIL}, ${PHONE}`,
+};
+
+function facts(over: Partial<Facts> = {}): Facts {
+  return {
+    version: "0.1.0",
+    node: "v22.0.0",
+    platform: "darwin",
+    arch: "arm64",
+    release: "25.6.0",
+    cpus: 8,
+    memoryGb: 16,
+    home: "/Users/alice",
+    appHome: "/Users/alice/Library/Application Support/Harness",
+    checks: [
+      {
+        id: "models",
+        name: "Models",
+        state: "limited",
+        says: `${MODEL} is used, a server answers on port 1234 for ${MAIL} ${PHONE}`,
+        next: `harness models use ${KEY}`,
+      },
+    ],
+    models: {
+      default: MODEL,
+      providers: [
+        {
+          id: NAME,
+          dialect: "openai",
+          base_url: "http://giannis.example.com:1234",
+          secret: "giannis-key",
+          models: [],
+        },
+      ],
+      routing: null,
+      ask_ports: [1234],
+    },
+    runs: [failed, { ...failed, state: "succeeded", state_reason: null, goal: NAME }],
+    personal: ["giannis.p", HOST, "Γιάννης", "Παπαδόπουλος"],
+    ...over,
+  };
+}
+
+describe("the content of the support bundle", () => {
+  it("has its sections and none of the planted names, mail addresses, phone numbers, models, keys or words of a person", () => {
+    const { text, redactions } = bundleOf(facts());
+    const content = JSON.parse(text) as Record<string, unknown>;
+    expect(Object.keys(content)).toEqual([
+      "versions",
+      "system",
+      "app_folder",
+      "checks",
+      "settings",
+      "failed_runs",
+    ]);
+    for (const planted of PLANTED) {
+      expect(text, planted).not.toContain(planted);
+      expect(JSON.stringify(redactions), planted).not.toContain(planted);
+    }
+  });
+
+  it("keeps of a failed run its code, its times and its seconds, and not its goal", () => {
+    const { text } = bundleOf(facts());
+    const content = JSON.parse(text) as { failed_runs: unknown[] };
+    expect(content.failed_runs).toEqual([
+      {
+        state: "budget_exhausted",
+        reason: "turn_limit",
+        created_at: "2026-12-25T10:00:00Z",
+        updated_at: "2026-12-25T10:00:02Z",
+        seconds: 2,
+      },
+    ]);
+  });
+
+  it("shows the app folder as ~/… below the home folder, and says so for a folder outside of it", () => {
+    const below = JSON.parse(bundleOf(facts()).text) as { app_folder: string };
+    expect(below.app_folder).toBe("~/…");
+    const outside = JSON.parse(bundleOf(facts({ appHome: "/Volumes/Δεδομένα/Harness" })).text) as {
+      app_folder: string;
+    };
+    expect(outside.app_folder).toBe("a folder outside of the home");
+  });
+
+  it("says what it left out, with the number of each, and never the words themselves", () => {
+    const { redactions } = bundleOf(facts());
+    const goals = redactions.find(({ what }) => what.startsWith("goals of"));
+    expect(goals?.count).toBe(2);
+    expect(redactions.find(({ what }) => what.startsWith("values of the settings"))?.count).toBe(2);
+    expect(redactions.find(({ what }) => what.startsWith("sentences of the checks"))?.count).toBe(
+      1,
+    );
+  });
+
+  it("takes a credential, the home folder and a name out of a text, and says how often it did", () => {
+    const { text, redactions } = bundleOf(facts({ version: `0.1.0 ${KEY}`, node: `v22 ${HOST}` }));
+    expect(text).not.toContain(KEY);
+    expect(text).not.toContain(HOST);
+    expect(redactions.find(({ what }) => what.startsWith("credential"))?.count).toBe(1);
+    expect(redactions.find(({ what }) => what.startsWith("names of the person"))?.count).toBe(1);
+  });
+});
