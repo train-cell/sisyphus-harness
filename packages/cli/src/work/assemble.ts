@@ -538,7 +538,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     signal,
     ...(options.line === undefined ? {} : { line: options.line }),
     flags: isGoal(contract) ? flags.atLeast("check_repair", ROUNDS) : flags,
-    ...(asksOthers ? { usageBelow: () => usesBelow(system, run) } : {}),
+    // Whoever was at work on the run before may have had helpers that this one has not.
+    ...(asksOthers || !isNew ? { usageBelow: () => usesBelow(system, run) } : {}),
     settings: {
       ...settingsOf(profile.settings),
       maxToolOutputBytes: settings.outputBytes,

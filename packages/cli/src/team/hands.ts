@@ -17,7 +17,7 @@ import {
 import { codeOf, messageOf } from "../cause.ts";
 import { BudgetGone, NotAvailable, UsageError } from "../errors.ts";
 import { readModels } from "../models/settings.ts";
-import { followerOf } from "../runs.ts";
+import { ABOVE_ENDED, followerOf } from "../runs.ts";
 import { historyOf, pause, placeAfter, takeAgain, WRITE_TAKEN, whenGone } from "../work/again.ts";
 import { type WorkOptions, type WorkResult, work } from "../work/assemble.ts";
 import { type Job, newRunId } from "../work/begin.ts";
@@ -75,7 +75,7 @@ export interface HandsOptions {
 
 /** The run that leads the task has stopped this one. When only the program was gone, somebody goes on with the work. */
 export const LEAD_STOPPED = "lead_stopped";
-const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, "above_ended"]);
+const STOPPED_FROM_ABOVE = new Set([LEAD_STOPPED, ABOVE_ENDED]);
 const SHORTEST_MS = 1_000;
 
 export class KernelHands implements Hands {

@@ -13,7 +13,7 @@ export interface TaskUse {
   readonly runs: number;
   /** Answers of a model. Null when a program of somebody else did a part, because nobody knows how often it asked one. */
   readonly turns: number | null;
-  /** Calls of a tool that had no good end, also those that were refused. Null for the same reason. */
+  /** Calls of a tool that had no good end, also those that were refused or cut off. Null for the same reason. */
   readonly tool_errors: number | null;
   /** What one part of the task does not know, the whole does not know either: it is null then, and never zero. */
   readonly usage: Usage;
@@ -34,7 +34,7 @@ export async function useOfTask(
   const stories = await Promise.all(runs.map((run) => storyOf(kernel, run.run_id)));
   const isKnown = stories.every(({ outside }) => outside === null);
   const turns = stories.flatMap((story) => story.turns);
-  const failed = turns.flatMap(({ calls }) => calls).filter(({ ok }) => ok === false);
+  const failed = turns.flatMap(({ calls }) => calls).filter(({ ok }) => ok !== true);
   const own = runs.filter(({ isInReceiptAbove }) => !isInReceiptAbove);
   return {
     runs: runs.length,

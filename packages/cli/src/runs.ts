@@ -1,6 +1,12 @@
 /** Finds a run by what a person has typed: its ID, the beginning of it, or `last`. */
 import { setTimeout as sleep } from "node:timers/promises";
-import type { ContractTypes, KernelClient, RunSummary } from "@harness/protocol";
+import type {
+  ContractTypes,
+  KernelClient,
+  MethodParams,
+  MethodResults,
+  RunSummary,
+} from "@harness/protocol";
 import { UsageError } from "./errors.ts";
 
 type Run = ContractTypes["Run"];
@@ -152,8 +158,23 @@ export async function usesBelow(
 export interface TaskRun {
   readonly run_id: string;
   readonly receipt: Receipt | null;
-  /** The run above it worked while this one began, so the receipt of that one has counted it already (`usesBelow`). */
+  /** The receipt of the run that leads it has counted what it used (`usesBelow`). */
   readonly isInReceiptAbove: boolean;
+}
+
+interface Placed extends TaskRun {
+  /** The run for which this one did a part, or null. Whoever takes the work of an agent over works for the same one (`leaderOf`). */
+  readonly leader: Placed | null;
+}
+
+/** The end that the kernel gives a run when the one above it has ended. Then that one has counted nothing of it. */
+export const ABOVE_ENDED = "above_ended";
+
+/** A receipt counts the runs that had ended when it was written. */
+function hasCounted(leader: Placed | null, own: Receipt | null): boolean {
+  const all = leader?.receipt ?? null;
+  if (all === null || own === null || own.state_reason === ABOVE_ENDED) return false;
+  return own.finished_utc <= all.finished_utc;
 }
 
 /** Everybody who did something for the task of a run, the first one first: whoever took it over, every agent, and who looked at it later. */
@@ -163,24 +184,39 @@ export async function runsOfTask(
 ): Promise<readonly TaskRun[]> {
   const first = await firstOf(kernel, await kernel.call("run.get", { run_id }));
   const { project_id } = first.contract.project;
-  const { runs } = await kernel.call("run.list", { project_id, limit: MOST });
-  const found = new Map<string, TaskRun>([
-    [
-      first.run_id,
-      { run_id: first.run_id, receipt: first.receipt ?? null, isInReceiptAbove: false },
-    ],
-  ]);
-  for (const one of runs.toReversed()) {
-    const above = one.parent_run_id === null ? undefined : found.get(one.parent_run_id);
+  const since = { project_id, since: first.created_at, limit: MOST };
+  const found = new Map<string, Placed>();
+  found.set(first.run_id, {
+    ...{ run_id: first.run_id, receipt: first.receipt ?? null },
+    ...{ isInReceiptAbove: false, leader: null },
+  });
+  for (const { run_id, parent_run_id, created_at } of await everyRun(kernel, since)) {
+    const above = parent_run_id === null ? undefined : found.get(parent_run_id);
     if (above === undefined) continue;
-    const { receipt } = await kernel.call("run.receipt", { run_id: one.run_id });
+    const receipt = (await kernel.call("run.receipt", { run_id })).receipt ?? null;
     const ended = above.receipt?.finished_utc;
-    found.set(one.run_id, {
-      ...{ run_id: one.run_id, receipt: receipt ?? null },
-      isInReceiptAbove: ended === undefined || one.created_at < ended,
-    });
+    const leader = ended === undefined || created_at < ended ? above : above.leader;
+    found.set(run_id, { run_id, receipt, leader, isInReceiptAbove: hasCounted(leader, receipt) });
   }
   return [...found.values()];
+}
+
+/** The oldest first, however many they are. */
+export async function everyRun(
+  kernel: Pick<KernelClient, "call">,
+  wanted: MethodParams["run.list"],
+): Promise<readonly RunSummary[]> {
+  const all: RunSummary[] = [];
+  let cursor: string | null = null;
+  do {
+    const page: MethodResults["run.list"] = await kernel.call("run.list", {
+      ...wanted,
+      ...(cursor === null ? {} : { cursor }),
+    });
+    all.push(...page.runs);
+    cursor = page.next_cursor;
+  } while (cursor !== null);
+  return all.reverse();
 }
 
 /** The next run begins a moment after the first one has ended, and only when there was somebody else to ask. */
