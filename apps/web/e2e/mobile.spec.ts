@@ -115,21 +115,6 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await isAccessible(page);
   });
 
-  test("when a phone has paired, the words go away and the list shows it, without a reload", async ({
-    page,
-    context,
-  }) => {
-    await prefers(context, { language: "en" });
-    await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
-    await page.getByRole("button", { name: "Make the words" }).click();
-    const shown = (await page.locator("code").innerText()).trim();
-    const phone = await context.newPage();
-    await pairPhone(phone, server, shown, "Watched phone");
-    await expect(page.locator("code")).toHaveCount(0, { timeout: 15_000 });
-    await expect(page.getByText("Watched phone")).toBeVisible({ timeout: 15_000 });
-    await phone.close();
-  });
-
   test("a phone types the words, and loads nothing of the Studio", async ({ page }) => {
     const asked: string[] = [];
     page.on("request", (request) => asked.push(new URL(request.url()).pathname));
@@ -144,6 +129,21 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     expect(others).toEqual([]);
     expect(asked.filter((path) => path.startsWith("/api/v1/")).length).toBeGreaterThan(0);
     await isAccessible(page);
+  });
+
+  test("when a phone has paired, the words go away and the list shows it, without a reload", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
+    await page.getByRole("button", { name: "Make the words" }).click();
+    const shown = (await page.locator("code").innerText()).trim();
+    const phone = await context.newPage();
+    await pairPhone(phone, server, shown, "Watched phone");
+    await expect(page.locator("code")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("Watched phone")).toBeVisible({ timeout: 15_000 });
+    await phone.close();
   });
 
   test("a withdrawn phone sees nothing more within seconds", async ({ page, context }) => {
