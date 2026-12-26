@@ -23,6 +23,11 @@ const ADDRESSES = [
   new RegExp(`^https://(${LABEL}(?:\\.${LABEL})*${PORT})(?:${PART})+$`),
 ];
 
+/** No name ends in a number. What does is an address, and it has one spelling: `2130706433` and `127.1` lead where nobody reads it. */
+const ENDS_IN_A_NUMBER = /(?:^|\.)(?:[0-9]+|0x[0-9a-f]*)$/;
+const BYTE = "(?:25[0-5]|2[0-4][0-9]|1[0-9]{2}|[1-9]?[0-9])";
+const FOUR_NUMBERS = new RegExp(`^${BYTE}(?:\\.${BYTE}){3}$`);
+
 /** Whether a host is this computer itself. `127.0.0.1.example` only looks like it. */
 export const isHere = (host: string): boolean => HERE_ALONE.test(host);
 
@@ -48,7 +53,8 @@ function collectorOf(value: unknown): Collector {
   if (typeof url !== "string") return "broken";
   const [host, port] = ADDRESSES.map((one) => one.exec(url)?.slice(1)).find(Boolean) ?? [];
   if (host === undefined || Number(port ?? 1) > 65_535) return "broken";
-  if (host.replace(/:[0-9]+$/, "").length > 253) return "broken";
+  const name = host.replace(/:[0-9]+$/, "");
+  if (name.length > 253 || (ENDS_IN_A_NUMBER.test(name) && !FOUR_NUMBERS.test(name))) return "broken";
   return { host, isHere: isHere(host) };
 }
 
