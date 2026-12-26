@@ -1,7 +1,7 @@
 //! `trust.approval_*` and `trust.device_*` (plan Appendix A and B): a question reaches one person, who answers it over a connection of their own,
 //! at this computer or on a device that the owner lets act for the owner.
 
-use super::guarded::once;
+use super::guarded::{once, once_with};
 use super::sandbox_settings::SandboxSettings;
 use super::trust::{Addressee, Command, Judge, value_of, visible, wrong};
 use super::{Context, decode, id_param, only_keys};
@@ -9,9 +9,9 @@ use crate::change_answers;
 use crate::errors::KernelError;
 use crate::session::Principal;
 use crate::trust::{call, owner};
-use harness_ledger::{Ledger, devices, flags, runs, sealed_approvals};
+use harness_ledger::{Ledger, Space, devices, flags, runs, sealed_approvals};
 use harness_protocol::contracts_generated::eval_generated::{
-    ApprovalDecision, ApprovalRecord, ApprovalStatus,
+    ApprovalDecision, ApprovalDecisionKind, ApprovalRecord, ApprovalStatus,
 };
 use harness_protocol::contracts_generated::rpc_generated::Id;
 use harness_protocol::contracts_generated::run_generated::{RunMode, ToolClass};
@@ -375,7 +375,13 @@ pub fn approval_resolve(context: &Context<'_>, params: &Value) -> Result<Value, 
             "answered_by": decider.principal,
         })
     };
-    once(
+    // A no ends something, so it needs no room: neither for its answer nor for the intent before it.
+    let space = match decision.decision {
+        ApprovalDecisionKind::Denied => Space::Reserve,
+        ApprovalDecisionKind::Approved => Space::Normal,
+    };
+    once_with(
+        space,
         context,
         "trust.approval_resolve",
         params,
