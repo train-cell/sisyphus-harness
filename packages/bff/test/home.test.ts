@@ -7,6 +7,7 @@
 import { request as plainRequest } from "node:http";
 import { request as secureRequest } from "node:https";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
+import type { Site, SiteNetworkRow } from "../src/index.ts";
 import { WORDS } from "../src/pairing.ts";
 import type { WebServer } from "../src/server.ts";
 import {
@@ -101,6 +102,26 @@ describe("the home-network listener", () => {
         method === "POST" ? "{}" : undefined,
       );
       expect(answer.status, `${method} ${path}`).toBe(404);
+    }
+  });
+
+  it("is on in the table of the network only when this server has an address on the home network", async () => {
+    const row = (id: string): SiteNetworkRow => ({
+      ...{ id, files: ["packages/bff/src/server.ts"], setting: "web --home-lan", canBeOff: true },
+      ...{ default: "off", reach: "home_network", on_now: false },
+    });
+    const network = async () => ({ rows: [row("home_network"), row("webhooks")] });
+    const ports = { ...lab.ports, site: { network } as unknown as Site };
+    for (const [options, isOn] of [
+      [{ ports }, false],
+      [{ ports, ...homeOptions() }, true],
+    ] as const) {
+      const browser = await Browser.signIn(await lab.serve(options), ALL);
+      const { rows } = await browser.read<{ rows: SiteNetworkRow[] }>("/network");
+      expect(rows.map(({ id, on_now }) => [id, on_now])).toEqual([
+        ["home_network", isOn],
+        ["webhooks", false],
+      ]);
     }
   });
 

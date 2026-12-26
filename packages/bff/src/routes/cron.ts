@@ -8,13 +8,28 @@ import { idOf, read } from "../kernel.ts";
 import { pageOf } from "../query.ts";
 import { changeOnce } from "./evolve.ts";
 import { idIn } from "./runs.ts";
+import { of } from "./setup.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 const LONGEST_UTC = 40;
+const LONGEST_WORDS = 2000;
+const LONGEST_NAME = 64;
+const LONGEST_ZONE = 64;
+const LONGEST_SHOWN = 400;
 
 /** The fields that the page sent, without those it did not send. */
 function sent(fields: Fields): Record<string, unknown> {
   return Object.fromEntries(Object.entries(fields).filter(([, value]) => value !== undefined));
+}
+
+/** The fields of a new job as a person wrote them: when, in words, and what the job says. */
+function wishOf(fields: Fields): { name: string; when: string; text: string; timezone: string } {
+  return {
+    name: textIn(fields, "name", LONGEST_NAME),
+    when: textIn(fields, "when", LONGEST_WORDS),
+    text: textIn(fields, "text", LONGEST_WORDS),
+    timezone: textIn(fields, "timezone", LONGEST_ZONE),
+  };
 }
 
 function textOptional(fields: Fields, name: string): string | undefined {
@@ -72,6 +87,20 @@ export function cronRoutes(app: App, server: Server): void {
     const expected = boolOptionalIn(input.fields, "expected");
     const next_run_utc = textOptional(input.fields, "next_run_utc");
     const replaces_utc = textOptional(input.fields, "replaces_utc");
+    const { resumeJob } = server.ports.site ?? {};
+    // Whoever names no plan means "from now on". With the old plan, the kernel would take the moments of the pause for missed ones, and run.
+    const isBare = [expected, next_run_utc, replaces_utc].every((one) => one === undefined);
+    if (isBare && resumeJob !== undefined)
+      return answer(
+        c,
+        await server.commands.once(
+          session,
+          input.commandId,
+          { act: "cron-resume", job_id },
+          "asks",
+          () => resumeJob(job_id),
+        ),
+      );
     return answer(
       c,
       await changeOnce(
@@ -88,5 +117,41 @@ export function cronRoutes(app: App, server: Server): void {
         "cron-resume",
       ),
     );
+  });
+
+  // The page's own reads and changes. The moments and the runs come from the cron package, so the words are the same as in the terminal.
+  route(app, server, "GET", "/api/v1/cron/view", async (c) => {
+    const language = c.req.query("language");
+    return answer(
+      c,
+      await of(
+        server,
+        "jobsView",
+      )({
+        ...pageOf(c),
+        ...(language === undefined ? {} : { language }),
+      }),
+    );
+  });
+
+  route(app, server, "POST", "/api/v1/cron/proposals", async (c, _session, input) =>
+    answer(c, await of(server, "proposeJob")(wishOf(input.fields))),
+  );
+
+  route(app, server, "POST", "/api/v1/cron/new", async (c, session, input) => {
+    const wish = wishOf(input.fields);
+    const shown = textIn(input.fields, "shown", LONGEST_SHOWN)
+      .split(",")
+      .map((moment) => moment.trim());
+    const save = of(server, "saveJob");
+    // A second try with the same command gives the job that the first made, and no second job.
+    const made = await server.commands.once(
+      session,
+      input.commandId,
+      { act: "cron-new", ...wish, shown },
+      "stays",
+      () => save({ ...wish, shown }),
+    );
+    return answer(c, made, 201);
   });
 }
