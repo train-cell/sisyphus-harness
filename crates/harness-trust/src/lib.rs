@@ -7,6 +7,7 @@ pub mod approvals;
 pub mod error;
 pub mod paths;
 pub mod permission;
+pub mod place;
 pub mod redact;
 pub mod rules;
 pub mod sandbox;

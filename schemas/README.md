@@ -1,6 +1,6 @@
 # Contract schemas
 
-The 17 files in this folder define every value that crosses a process boundary: JSON-RPC messages,
+The 18 files in this folder define every value that crosses a process boundary: JSON-RPC messages,
 runs, artifacts, organs, hooks, context policy, tokenizer profiles, telemetry, memory notes, cron
 jobs, evaluation receipts, change contracts, model profiles, arena runs, feature flags, the reuse
 manifest and the measured ability of a computer. Each file is one area (`rpc.schema.json`,

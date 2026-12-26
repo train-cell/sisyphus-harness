@@ -6,9 +6,11 @@
 
 pub mod bridge;
 pub mod bwrap;
+pub mod container;
 mod folder;
 mod git;
 mod kept;
+mod layers;
 mod members;
 mod names;
 mod overlay;
