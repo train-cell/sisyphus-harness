@@ -431,4 +431,7 @@ export type {
   SiteStorage,
   SiteToolServer,
   SiteToolServers,
+  SiteVoice,
+  SiteVoiceHearing,
+  SiteVoiceSpeech,
 } from "./ports.ts";

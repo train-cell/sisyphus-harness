@@ -192,6 +192,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
+| `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
 | `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
 
@@ -246,6 +247,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/cron/view` | a signed-in session | no | `limit`, `cursor`, `language` | none | no | no | JobsPage | `cron.list`, `cron.history` | built |
 | `POST /api/v1/cron/proposals` | a session started at this computer | no | none | `name`, `when`, `text`, `timezone` | no | no | JobProposal | none | built |
 | `POST /api/v1/cron/new` | a session started at this computer | no | none | `command_id`, `name`, `when`, `text`, `timezone`, `shown` | yes | no | CronJob | `store.put_blob`, `cron.register` | built |
+| `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

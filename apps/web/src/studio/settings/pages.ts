@@ -51,6 +51,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./channels.tsx"),
   },
   {
+    path: "/settings/voice",
+    area: "settings",
+    title: { en: "Voice", el: "Φωνή" },
+    sign: "settings",
+    load: () => import("./voice.tsx"),
+  },
+  {
     path: "/settings/skills",
     area: "settings",
     title: { en: "Skills", el: "Δεξιότητες" },

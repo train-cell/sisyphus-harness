@@ -865,6 +865,15 @@ export const TABLE: readonly Entry[] = [
     answer: "none",
     missing: "the WhatsApp gateway is built with M6.4",
   }),
+  // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
+  row("GET", "/api/v1/voice", "voice", "session", {
+    scope: "person",
+    answer:
+      "what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox",
+    needs: ["site"],
+    inPlan: false,
+    via: [],
+  }),
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
     command: true,

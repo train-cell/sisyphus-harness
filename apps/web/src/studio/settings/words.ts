@@ -739,6 +739,42 @@ export const useSettingsWords = wordsOf(
       webhookTitle: (name: string) => `Take the webhook "${name}" away?`,
       webhookAbout: "Messages to its address are refused from now on. Its secret is forgotten.",
     },
+    voice: {
+      title: "Voice",
+      about:
+        "The voice notes that become requests, and the answers that come back as sound. All of it stays on this computer, with programs and models that you installed yourself. This page starts nothing and changes no setting.",
+      hearing: "Understanding",
+      hearingAbout:
+        "A voice note becomes a request. The first program in the list that is there is used.",
+      none: "No program for understanding voice notes is set up.",
+      noneHow:
+        'Name one in config/voice.json in the folder of the harness, for example {"hearing": [{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}]}. Its status is shown here then.',
+      speaking: "Speaking",
+      speakingAbout:
+        "An answer can come back as sound. Each language is spoken by the first program in the list that has its voice.",
+      el: "Greek",
+      en: "English",
+      speaksBy: (language: string, name: string) => `${language}: ${name}`,
+      speaksNone: (language: string) => `${language}: no program speaks it yet.`,
+      present: "Here.",
+      missing: (sentence: string) => `Missing: ${sentence}`,
+      checked: "The content of the model is checked against its digest.",
+      notChecked: "The content is not checked: no digest is written for it.",
+      license: (name: string) => `License: ${name}`,
+      sound: "Sound and sandbox",
+      soundAbout:
+        "A program that works on a sound runs behind a wall of the system, with no network. Voice notes from messengers need ffmpeg.",
+      ffmpegYes: "ffmpeg is here: voice notes from messengers can be read.",
+      ffmpegNo:
+        "ffmpeg is not here: a voice note from a messenger cannot be read. A WAV file needs none.",
+      wall: (name: string) => `The sandbox is ${name}.`,
+      speedTitle: "Speed",
+      speedNone: "The speed of the speech has no setting yet, so none is offered here.",
+      test: "Test sentence",
+      testAbout:
+        "The test sentence is spoken only after you press the button, by the voice that is there. Opening this page opens no microphone and plays no sound.",
+      testNone: "The test sentence is not offered here:",
+    },
     tools: {
       title: "Tool servers",
       about:
@@ -1549,6 +1585,42 @@ export const useSettingsWords = wordsOf(
       webhookTitle: (name: string) => `Να αφαιρεθεί το webhook «${name}»;`,
       webhookAbout:
         "Από εδώ και πέρα τα μηνύματα προς τη διεύθυνσή του απορρίπτονται. Το μυστικό του ξεχνιέται.",
+    },
+    voice: {
+      title: "Φωνή",
+      about:
+        "Οι φωνητικές σημειώσεις που γίνονται αιτήματα, και οι απαντήσεις που επιστρέφουν ως ήχος. Όλα μένουν σε αυτόν τον υπολογιστή, με προγράμματα και μοντέλα που έχεις εγκαταστήσει εσύ. Αυτή η σελίδα δεν ξεκινά τίποτα και δεν αλλάζει ρύθμιση.",
+      hearing: "Κατανόηση",
+      hearingAbout:
+        "Μια φωνητική σημείωση γίνεται αίτημα. Χρησιμοποιείται το πρώτο πρόγραμμα της λίστας που υπάρχει.",
+      none: "Δεν έχει στηθεί πρόγραμμα για την κατανόηση φωνητικών σημειώσεων.",
+      noneHow:
+        'Όρισε ένα στο config/voice.json μέσα στον φάκελο του harness, για παράδειγμα {"hearing": [{"kind": "whisper.cpp", "model": "/models/ggml-small.bin"}]}. Η κατάστασή του φαίνεται εδώ μετά.',
+      speaking: "Ομιλία",
+      speakingAbout:
+        "Μια απάντηση μπορεί να επιστρέψει ως ήχος. Κάθε γλώσσα τη μιλά το πρώτο πρόγραμμα της λίστας που έχει τη φωνή της.",
+      el: "Ελληνικά",
+      en: "Αγγλικά",
+      speaksBy: (language: string, name: string) => `${language}: ${name}`,
+      speaksNone: (language: string) => `${language}: καμία φωνή δεν την μιλά ακόμη.`,
+      present: "Υπάρχει.",
+      missing: (sentence: string) => `Λείπει: ${sentence}`,
+      checked: "Το περιεχόμενο του μοντέλου ελέγχεται με το ψηφίο του.",
+      notChecked: "Το περιεχόμενο δεν ελέγχεται: δεν έχει γραφτεί ψηφίο για αυτό.",
+      license: (name: string) => `Άδεια: ${name}`,
+      sound: "Ήχος και περιβάλλον",
+      soundAbout:
+        "Ένα πρόγραμμα που δουλεύει σε ήχο τρέχει πίσω από ένα τείχος του συστήματος, χωρίς δίκτυο. Οι φωνητικές σημειώσεις από μηνύματα θέλουν ffmpeg.",
+      ffmpegYes: "Το ffmpeg υπάρχει: οι φωνητικές σημειώσεις από μηνύματα μπορούν να διαβαστούν.",
+      ffmpegNo:
+        "Το ffmpeg δεν υπάρχει: μια φωνητική σημείωση από μήνυμα δεν διαβάζεται. Ένα αρχείο WAV δεν θέλει τίποτα.",
+      wall: (name: string) => `Το περιβάλλον είναι το ${name}.`,
+      speedTitle: "Ταχύτητα",
+      speedNone: "Η ταχύτητα της ομιλίας δεν έχει ρύθμιση ακόμη, γι' αυτό δεν προσφέρεται εδώ.",
+      test: "Δοκιμαστική φράση",
+      testAbout:
+        "Η δοκιμαστική φράση λέγεται μόνο αφού πατήσεις το κουμπί, από τη φωνή που υπάρχει. Το άνοιγμα αυτής της σελίδας δεν ανοίγει μικρόφωνο και δεν παίζει ήχο.",
+      testNone: "Η δοκιμαστική φράση δεν προσφέρεται εδώ:",
     },
     tools: {
       title: "Διακομιστές εργαλείων",

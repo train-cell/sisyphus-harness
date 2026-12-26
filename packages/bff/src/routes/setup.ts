@@ -19,6 +19,12 @@ const CHANGES: readonly SkillChange[] = ["pin", "unpin", "archive", "restore"];
 export function setupRoutes(app: App, server: Server): void {
   route(app, server, "GET", "/api/v1/doctor", async (c) => answer(c, await of(server, "doctor")()));
 
+  route(app, server, "GET", "/api/v1/voice", async (c) => {
+    const found = await of(server, "voiceStatus")();
+    if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);
+    return answer(c, found.value);
+  });
+
   route(app, server, "GET", "/api/v1/skills", async (c) => {
     const found = await of(server, "skills")();
     if (found.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", found.reason);

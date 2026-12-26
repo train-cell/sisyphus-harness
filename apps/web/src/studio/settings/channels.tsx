@@ -18,6 +18,7 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, Fact, Facts, Notice, Wrong } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useWords } from "../../words/index.ts";
+import { reasonOf } from "./unavailable.ts";
 import { useSettingsWords } from "./words.ts";
 
 interface Phone {
@@ -133,13 +134,6 @@ function PhoneRow({ phone }: { phone: Phone }) {
         {words.channels.takeAway}
       </ConsequenceButton>
     </li>
-  );
-}
-
-/** Why a row of the table answers unavailable here, from the capability list of the server; null when it is offered. */
-function reasonOf(view: Capabilities, method: string, path: string): string | null {
-  return (
-    view.unavailable.find((line) => line.method === method && line.path === path)?.reason ?? null
   );
 }
 

@@ -40,6 +40,7 @@ import { jobsViewOf, proposeJobOf, saveJobOf } from "../work/jobs.ts";
 import { NETWORK_ROWS, onNowOf } from "../work/network.ts";
 import { storedProfiles } from "../work/profile.ts";
 import { storageOf } from "../work/storage.ts";
+import { VoiceStatusError, voiceProgramThere, voiceStatusAsked } from "../work/voice.ts";
 import { asked, memoryProgramOf, NOT_SET_UP } from "./memory.ts";
 
 type Env = Readonly<Record<string, string | undefined>>;
@@ -57,6 +58,7 @@ type SetupSite = Pick<
   | "toolServers"
   | "network"
   | "storage"
+  | "voiceStatus"
   | "jobsView"
   | "proposeJob"
   | "saveJob"
@@ -89,6 +91,21 @@ export function setupSiteOf(given: {
         const checks = await findingsOf({ env, kernel, signal, asksServers: true });
         return { is_ready: checks.every(({ state }) => state !== "missing"), checks };
       }),
+    voiceStatus: async () => {
+      if (!voiceProgramThere())
+        return {
+          kind: "unavailable" as const,
+          reason:
+            "the voice program is not in this copy of the harness: it runs in the virtual environment of the project, and that is not there",
+        };
+      try {
+        return { kind: "answered" as const, value: await voiceStatusAsked(appHome) };
+      } catch (error) {
+        if (error instanceof VoiceStatusError)
+          return { kind: "unavailable" as const, reason: error.en };
+        throw error;
+      }
+    },
     skills: () =>
       asked(program, async (client) =>
         skillsOf(await client.ask("skills", { project_root: root ?? "" })),

@@ -47,6 +47,11 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/doctor": () => ({ ...never("states of this computer", "/doctor"), moves: ["detail"] }),
   "/auth/session": () => never("the session and the name of the folder", "/auth/session"),
   "/devices": () => shows("/devices"),
+  "/voice": () =>
+    never(
+      "the engines of the voice program, their names and what is missing, and no word of the person",
+      "/voice",
+    ),
   "/away": () => shows("/away"),
   "/killswitch": () => never("two switches", "/killswitch"),
   "/runs": () => shows("/runs"),

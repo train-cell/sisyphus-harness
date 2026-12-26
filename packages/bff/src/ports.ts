@@ -163,6 +163,31 @@ export type SiteMemory<T> =
   | { readonly kind: "answered"; readonly value: T }
   | { readonly kind: "unavailable"; readonly reason: string };
 
+/** A hearing engine of the voice program: `missing` is empty when it is there, and says what is missing when it is not. */
+export interface SiteVoiceHearing {
+  readonly name: string;
+  readonly missing: string;
+  readonly license: string;
+  readonly is_checked: boolean;
+}
+
+/** A speaking engine: for each language empty when it speaks it, and the sentence of what is missing when it does not. */
+export interface SiteVoiceSpeech {
+  readonly name: string;
+  readonly el: string;
+  readonly en: string;
+  readonly license: string;
+  readonly is_checked: boolean;
+}
+
+/** What the voice program has. Asking it starts no engine and gives no sound. */
+export interface SiteVoice {
+  readonly hearing: readonly SiteVoiceHearing[];
+  readonly speech: readonly SiteVoiceSpeech[];
+  readonly ffmpeg: boolean;
+  readonly wall: string;
+}
+
 /** One hook as the page shows it: its state, and what it is for (the event at which it runs, and whether it is a security hook). */
 export interface SiteHook {
   readonly hook_id: string;
@@ -330,6 +355,8 @@ export interface Site {
   readonly doctor?: () => Promise<SiteDoctor>;
   /** The skills with their descriptions, as the curator lists them. */
   readonly skills?: () => Promise<SiteMemory<SiteSkills>>;
+  /** The engines of the voice program that are there and those that are not, and what speaks each language. Asking starts none. */
+  readonly voiceStatus?: () => Promise<SiteMemory<SiteVoice>>;
   /** A person pins a skill, puts it away or brings it back. A refusal is an error with the code of the curator. */
   readonly changeSkill?: (skill: string, change: SkillChange) => Promise<unknown>;
   readonly senders?: () => Promise<readonly SiteSender[]>;
