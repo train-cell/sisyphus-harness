@@ -1,0 +1,268 @@
+/** What the servers with the OpenAI form want to be told differently, each at its own address (plan H8, §16.4). */
+import { randomBytes } from "node:crypto";
+import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
+import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { openAiCompatible } from "../../src/providers/adapter.ts";
+import type { Carried } from "../../src/providers/transport.ts";
+import type { ProviderAdapter } from "../../src/providers/types.ts";
+import {
+  closeRawServers,
+  openaiSse,
+  piece,
+  type RawServer,
+  rawServer,
+} from "../support/raw-server.ts";
+import { read, request, testModel } from "../support/replay.ts";
+import { closePlaces, closeTasks, Place } from "../support/task.ts";
+
+afterEach(async () => {
+  await closePlaces();
+  await closeRawServers();
+});
+afterAll(closeTasks);
+
+const GEMINI = "https://generativelanguage.googleapis.com/v1beta/openai";
+const OPENROUTER = "https://openrouter.ai/api/v1";
+
+type Sent = {
+  readonly messages: readonly {
+    readonly role: string;
+    readonly content?: unknown;
+    readonly tool_calls?: readonly Record<string, unknown>[];
+  }[];
+  readonly [name: string]: unknown;
+};
+
+const sentTo = (server: RawServer, at = 0): Sent => JSON.parse(server.seen[at]?.body ?? "null");
+
+/** An adapter for this address. */
+function throughPlayed(baseUrl: string, server: RawServer, id = "gemini-4"): ProviderAdapter {
+  // stands in: the kernel, which has the key and asks the real address. This one asks the played server in the place of it.
+  const carrier = ({ path, body }: Carried) =>
+    fetch(`${server.url}/${path}`, { method: "POST", body: body ?? "" });
+  return openAiCompatible({
+    id: "far",
+    baseUrl,
+    models: [{ ...testModel, id, price: PRICE }],
+    carrier,
+  });
+}
+
+const PRICE = { inputPerMtok: 1, cachedInputPerMtok: 1, outputPerMtok: 1, asOf: "2026-03-01" };
+/** A run that may use the provider that is played. Its owner has given money for that: without a word of theirs there is none. */
+async function placeFor(): Promise<Place> {
+  const privacy = { local_only: false, allowed_providers: ["far"] };
+  const at = await Place.make({ contract: { privacy } });
+  at.limits({ day: { max_cost_usd: 1_000 } });
+  return at;
+}
+const FAR = { modelId: "gemini-4" };
+
+async function askedAt(baseUrl: string, id = "m"): Promise<Sent> {
+  const server = await rawServer({ body: openaiSse([{ content: "ναι" }], "stop") });
+  const adapter = throughPlayed(baseUrl, server, id);
+  const model = { ...testModel, id };
+  await read(adapter.stream(request("x", { model, cache: true, sessionId: "s-1" })));
+  return sentTo(server);
+}
+
+describe("the limit of an answer", () => {
+  it.each([
+    ["OpenAI", "https://api.openai.com/v1", "max_completion_tokens"],
+    ["OpenAI at Azure", "https://mine.openai.azure.com/openai/v1", "max_completion_tokens"],
+    ["Gemini", GEMINI, "max_tokens"],
+    ["OpenRouter", OPENROUTER, "max_tokens"],
+    ["a server that nobody knows", "https://models.example/v1", "max_tokens"],
+    ["a server of this computer", "http://127.0.0.1:1234/v1", "max_tokens"],
+    ["an address that only looks like OpenAI", "https://api.openai.com.example/v1", "max_tokens"],
+  ])("goes to %s under the name that it reads", async (_title, baseUrl, name) => {
+    const { max_tokens, max_completion_tokens } = await askedAt(baseUrl);
+    expect({ max_tokens, max_completion_tokens }).toEqual({
+      max_tokens: undefined,
+      max_completion_tokens: undefined,
+      [name]: 1_000,
+    });
+  });
+});
+
+describe("what only one server knows", () => {
+  it("goes to that one alone", async () => {
+    const openAi = await askedAt("https://api.openai.com/v1");
+    expect(openAi).toMatchObject({ store: false, prompt_cache_key: "s-1" });
+    for (const other of [GEMINI, OPENROUTER, "https://models.example/v1"])
+      expect(await askedAt(other)).not.toHaveProperty("store");
+    expect(await askedAt(GEMINI)).not.toHaveProperty("prompt_cache_key");
+    expect(await askedAt(OPENROUTER)).toHaveProperty("prompt_cache_key", "s-1");
+  });
+
+  it("asks OpenRouter to keep the prefix in the cache of an Anthropic model, which does it only when it is told", async () => {
+    const marked = JSON.stringify(await askedAt(OPENROUTER, "anthropic/some-model"));
+    expect(marked).toContain('"cache_control":{"type":"ephemeral"}');
+    expect(JSON.stringify(await askedAt(OPENROUTER, "other/some-model"))).not.toContain(
+      "cache_control",
+    );
+  });
+});
+
+const signed = (index: number, id: string, name: string, text: string, signature?: string) => {
+  const [plain] = piece(index, id, name, text).tool_calls;
+  const extra = { extra_content: { google: { thought_signature: signature } } };
+  return { tool_calls: [{ ...plain, ...(signature === undefined ? {} : extra) }] };
+};
+const READ_A = '{"path":"note.md"}';
+
+describe("Gemini", () => {
+  it("gets the signature of a call back with the next request, on the call that had it", async () => {
+    const server = await rawServer(
+      {
+        body: openaiSse(
+          [signed(0, "c1", "read", READ_A, "sig-1"), signed(1, "c2", "read", READ_A)],
+          "tool_calls",
+        ),
+      },
+      { body: openaiSse([signed(0, "c3", "read", READ_A, "sig-3")], "tool_calls") },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    const ran = await (await placeFor()).run(throughPlayed(GEMINI, server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    const calls = sentTo(server, 2).messages.flatMap((message) => message.tool_calls ?? []);
+    expect(calls.map(({ id, extra_content }) => [id, extra_content])).toEqual([
+      ["c1", { google: { thought_signature: "sig-1" } }],
+      ["c2", undefined],
+      ["c3", { google: { thought_signature: "sig-3" } }],
+    ]);
+  });
+
+  it("takes over the work of another model, whose calls nobody has signed", async () => {
+    // Two calls of one answer. The first ID is one that the vendor client writes anew for another provider.
+    const long = `call_1|${"a+/=".repeat(40)}`;
+    const other = await rawServer({
+      body: openaiSse([piece(0, long, "read", READ_A), piece(1, "c2", "read", READ_A)], "stop"),
+    });
+    const { message } = await read(
+      throughPlayed("http://127.0.0.1:1/v1", other, "small").stream(
+        request("x", { model: { ...testModel, id: "small" } }),
+      ),
+    );
+    const before = request("διάβασε").context.messages;
+    const results = ["read", "read"].map((toolName, at) => ({
+      role: "toolResult" as const,
+      toolCallId: at === 0 ? long : "c2",
+      toolName,
+      content: [{ type: "text" as const, text: "κείμενο" }],
+      isError: false,
+      timestamp: 3,
+    }));
+    const context = normalizeContext({ messages: [...before, message, ...results] });
+    const server = await rawServer({ body: openaiSse([{ content: "ναι" }], "stop") });
+    const model = { ...testModel, id: "gemini-4" };
+    await read(throughPlayed(GEMINI, server).stream(request("x", { model, context })));
+    const calls = sentTo(server).messages.flatMap((sent) => sent.tool_calls ?? []);
+    expect(calls.map(({ extra_content }) => extra_content)).toEqual([
+      { google: { thought_signature: "skip_thought_signature_validator" } },
+      undefined,
+    ]);
+  });
+
+  it("gets a call that it has not signed back as it came", async () => {
+    const server = await rawServer(
+      { body: openaiSse([piece(0, "c1", "read", READ_A)], "tool_calls") },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    await (await placeFor()).run(throughPlayed(GEMINI, server), FAR);
+    expect(server.seen[1]?.body).toContain('"c1"');
+    expect(server.seen[1]?.body).not.toContain("extra_content");
+  });
+
+  it("gets the signature back from the worker that goes on with the run", async () => {
+    // As Google sends them: a long text of random bytes, which looks like a secret.
+    const signature = randomBytes(1_500).toString("base64");
+    const server = await rawServer(
+      { body: openaiSse([signed(0, "c1", "read", READ_A, signature)], "tool_calls") },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    const at = await placeFor();
+    // watches: the real record, whose connection ends when the tool has given its result.
+    at.after.set("read", async () => {
+      await at.store.close();
+    });
+    const adapter = throughPlayed(GEMINI, server);
+    await expect(at.run(adapter, FAR)).rejects.toMatchObject({
+      code: "ERR_CLOSED",
+    });
+    const next = await at.takeOver();
+    const { receipt } = await next.run(adapter, FAR);
+    expect(receipt.terminal_state).toBe("succeeded");
+    const [call] = sentTo(server, 1).messages.flatMap((message) => message.tool_calls ?? []);
+    expect(call?.extra_content).toEqual({ google: { thought_signature: signature } });
+  });
+
+  it("is the only one that hears of a signature", async () => {
+    const server = await rawServer(
+      { body: openaiSse([signed(0, "c1", "read", READ_A, "sig-1")], "tool_calls") },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    await (await placeFor()).run(throughPlayed("https://models.example/v1", server), FAR);
+    expect(server.seen[1]?.body).toContain('"c1"');
+    expect(server.seen[1]?.body).not.toContain("extra_content");
+  });
+});
+
+describe("the count of an answer", () => {
+  it("has the thinking that a server counts into the whole and into no part of it", async () => {
+    const used = async (usage: Record<string, number>) => {
+      const server = await rawServer({ body: openaiSse([{ content: "ναι" }], "stop", usage) });
+      const attempt = throughPlayed(GEMINI, server).stream(request("x"));
+      await read(attempt);
+      return attempt.wire().usage?.output;
+    };
+    const parts = { prompt_tokens: 10, completion_tokens: 5 };
+    expect(await used({ ...parts, total_tokens: 415 })).toBe(405);
+    expect(await used({ ...parts, total_tokens: 15 })).toBe(5);
+    expect(await used({ ...parts, total_tokens: 1 })).toBe(5);
+    expect(await used(parts)).toBe(5);
+  });
+});
+
+describe("several whole calls at one position", () => {
+  const wireOf = async (...pieces: unknown[]) => {
+    const server = await rawServer({ body: openaiSse(pieces, "tool_calls") });
+    const attempt = throughPlayed("http://127.0.0.1:1/v1", server).stream(request("x"));
+    await read(attempt);
+    return attempt.wire().calls;
+  };
+
+  it("are two calls, when the first one was whole and the next one has an ID and a name", async () => {
+    const calls = await wireOf(
+      signed(0, "c1", "read", READ_A, "sig-1"),
+      piece(0, "c2", "list", '{"path":'),
+      piece(0, undefined, undefined, '"b"}'),
+    );
+    expect(calls).toEqual([
+      { id: "c1", name: "read", args: READ_A, complete: true, mixed: false, signature: "sig-1" },
+      { id: "c2", name: "list", args: '{"path":"b"}', complete: true, mixed: false },
+    ]);
+  });
+
+  it("stay one mixed call when the first one was not whole, or the next piece has no name", async () => {
+    const half = await wireOf(piece(0, "c1", "read", '{"path":'), piece(0, "c2", "read", '"b"}'));
+    expect(half.map(({ mixed }) => mixed)).toEqual([true]);
+    const nameless = await wireOf(piece(0, "c1", "read", "{}"), piece(0, "c2", undefined, "{}"));
+    expect(nameless.map(({ mixed }) => mixed)).toEqual([true]);
+    const empty = await wireOf(piece(0, "c1", "read"), piece(0, "c2", "list", "{}"));
+    expect(empty.map(({ mixed }) => mixed)).toEqual([true]);
+  });
+
+  it("both run, and both results go back", async () => {
+    const server = await rawServer(
+      {
+        body: openaiSse([piece(0, "c1", "read", READ_A), piece(0, "c2", "read", READ_A)], "stop"),
+      },
+      { body: openaiSse([{ content: "έτοιμο" }], "stop") },
+    );
+    const ran = await (await placeFor()).run(throughPlayed("http://127.0.0.1:1/v1", server), FAR);
+    expect(ran.receipt.terminal_state).toBe("succeeded");
+    const { messages } = sentTo(server, 1);
+    expect(messages.filter(({ role }) => role === "tool")).toHaveLength(2);
+  });
+});

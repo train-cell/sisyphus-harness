@@ -67,6 +67,8 @@ export interface WireCall {
   readonly complete: boolean;
   /** Pieces of two calls came under one position, so nobody can say what belongs to which. */
   readonly mixed: boolean;
+  /** What the provider wants back with this call, word for word. Only some give one. */
+  readonly signature?: string;
 }
 
 /** What one response said on the wire. */

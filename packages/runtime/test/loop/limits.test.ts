@@ -115,7 +115,7 @@ describe("a limit ends the run with its own reason", () => {
     const { receipt } = await run(adapter, { contract: { caps } });
     expect(receipt.state_reason).toBe("token_limit");
     expect(server.player.requests).toHaveLength(2);
-    const asked = bodies.map((body) => JSON.parse(body).max_completion_tokens as number);
+    const asked = bodies.map((body) => JSON.parse(body).max_tokens as number);
     // The second request counts the 800 tokens of the first and its own input.
     expect(asked[0]).toBeLessThanOrEqual(2_000);
     expect(asked[1]).toBeLessThan(1_200);

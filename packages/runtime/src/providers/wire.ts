@@ -31,6 +31,7 @@ interface OpenCall {
   args: string;
   closed: boolean;
   mixed: boolean;
+  signature?: string;
 }
 
 export interface WireReader {
@@ -47,7 +48,24 @@ function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): Wi
     args: call.args,
     complete: whole(call),
     mixed: call.mixed,
+    ...(call.signature === undefined ? {} : { signature: call.signature.toWellFormed() }),
   }));
+}
+
+/** The arguments of a call are one JSON object, so a text that is one already is not the beginning of another. */
+function isWholeObject(args: string): boolean {
+  if (!args.trimEnd().endsWith("}")) return false;
+  try {
+    return fields(JSON.parse(args)) !== null;
+  } catch {
+    return false;
+  }
+}
+
+/** Google signs a call beside it: `extra_content.google.thought_signature`. */
+function signatureOf(piece: Fields): string | undefined {
+  const signature = text(fields(fields(piece.extra_content)?.google)?.thought_signature);
+  return signature === "" ? undefined : signature;
 }
 
 /**
@@ -56,7 +74,9 @@ function calls(open: Iterable<OpenCall>, whole: (call: OpenCall) => boolean): Wi
  */
 export class OpenAiWire implements WireReader {
   static readonly signal = "finish_reason of the choice";
+  /** The call that a place stands for now. */
   readonly #open = new Map<number | string, OpenCall>();
+  readonly #calls: OpenCall[] = [];
   #finish: string | null = null;
   #usage: Counts | null = null;
 
@@ -76,25 +96,37 @@ export class OpenAiWire implements WireReader {
     const id = text(piece.id);
     const called = fields(piece.function);
     const place = typeof piece.index === "number" ? piece.index : id;
+    const name = text(called?.name);
     let call = this.#open.get(place);
-    if (call === undefined) {
+    if (call === undefined || this.#isNext(call, id, name)) {
       call = { id: "", name: "", args: "", closed: false, mixed: false };
       this.#open.set(place, call);
+      this.#calls.push(call);
     }
     // A second ID or name at the same position, or a piece after the end, belongs to another call.
-    const name = text(called?.name);
     if (id !== "" && call.id !== "" && id !== call.id) call.mixed = true;
     if (name !== "" && call.name !== "" && name !== call.name) call.mixed = true;
     if (this.#finish !== null) call.mixed = true;
     call.id ||= id;
     call.name ||= name;
     call.args += argumentText(called?.arguments);
+    const signature = signatureOf(piece);
+    if (signature !== undefined) call.signature ??= signature;
+  }
+
+  /**
+   * Some servers send whole calls and give each of them the position 0. Such a call begins with an ID and a name of its own after a call that
+   * is whole. Everything else at a position that is taken stays a mixture that nobody can take apart.
+   */
+  #isNext(before: OpenCall, id: string, name: string): boolean {
+    const isOther = id !== "" && name !== "" && before.id !== "" && id !== before.id;
+    return isOther && !before.mixed && this.#finish === null && isWholeObject(before.args);
   }
 
   report(tooLarge: boolean): WireReport {
     const whole = ["tool_calls", "function_call", "stop"].includes(this.#finish ?? "");
     return {
-      calls: calls(this.#open.values(), () => whole),
+      calls: calls(this.#calls, () => whole),
       ended: this.#finish !== null,
       finish: this.#finish,
       cutByLength: this.#finish === "length",
