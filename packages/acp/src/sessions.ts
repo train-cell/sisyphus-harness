@@ -5,6 +5,7 @@
 import { realpathSync, statSync } from "node:fs";
 import { isAbsolute, sep } from "node:path";
 import { RequestError } from "@agentclientprotocol/sdk";
+import type { ModeName } from "./words.ts";
 
 /** JSON-RPC: the parameters are not for this server. */
 export const INVALID_PARAMS = -32602;
@@ -15,6 +16,8 @@ export interface Session {
   readonly sessionId: string;
   /** The real path of the folder that the session works in. */
   readonly folder: string;
+  /** What its next prompt may do. */
+  mode: ModeName;
   /** Ends the prompt that works now. */
   active: AbortController | null;
   /** MCP servers that the editor has named and that do not start. The person hears of them with the next prompt. */
@@ -52,11 +55,9 @@ export class Sessions {
     return folder;
   }
 
-  /** Opens a session of the kernel in this server. Opening it again keeps the one there is. */
-  open(sessionId: string, folder: string): Session {
-    const known = this.#sessions.get(sessionId);
-    if (known !== undefined) return known;
-    const session: Session = { sessionId, folder, active: null, leftOut: [] };
+  /** Opens a session of the kernel in this server. Opened again, it works in the folder of now. Nothing works in it then. */
+  open(sessionId: string, folder: string, mode: ModeName): Session {
+    const session: Session = { sessionId, folder, mode, active: null, leftOut: [] };
     this.#sessions.set(sessionId, session);
     return session;
   }

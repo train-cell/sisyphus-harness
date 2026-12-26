@@ -5,7 +5,7 @@
  */
 import { randomUUID } from "node:crypto";
 import { relative } from "node:path";
-import { INVALID_PARAMS, NOT_FOUND, type Prompt } from "@harness/acp";
+import { type AcpOptions, INVALID_PARAMS, NOT_FOUND, type Prompt } from "@harness/acp";
 import { ACP_FLAG } from "@harness/acp/flag";
 import { RequestError, type StopReason } from "@harness/acp/protocol";
 import { BRAND, type KernelClient, type RunSummary } from "@harness/protocol";
@@ -22,13 +22,17 @@ import { Paper } from "../tui/paper.ts";
 import { whenGone } from "../work/again.ts";
 import { EVERY_MODEL, isOn, storedFlags } from "../work/flags.ts";
 import { projectAt } from "../work/project.ts";
+import { listed } from "./listed.ts";
 import { EditorStage, shower } from "./stage.ts";
 
+/** The most that the kernel names at once. */
 const MOST_RUNS = 500;
 
 export interface ConversationsOptions {
   readonly on: Pick<Invocation, "io" | "output" | "kernel" | "look">;
-  /** Options of `run` that the person has chosen for every prompt. */
+  /** The project of the server. */
+  readonly project: { readonly project_id: string; readonly root: string };
+  /** Options of `run` that the person has chosen for every prompt, but for the mode. */
   readonly words: readonly string[];
   /** The titles of a result, in the language of the person. */
   readonly titles: { readonly done: string; readonly notDone: string };
@@ -52,7 +56,8 @@ export class Conversations {
   }
 
   /** Works a prompt to its end. */
-  async work({ sessionId, folder, text, signal, editor }: Prompt): Promise<StopReason> {
+  async work(prompt: Prompt): Promise<StopReason> {
+    const { sessionId, folder, text, signal, editor } = prompt;
     const { io, output, kernel, look } = this.#options.on;
     const system = await kernel.system();
     // The person can have turned it off while the editor was open.
@@ -61,7 +66,7 @@ export class Conversations {
     this.#aftermath.stop();
     this.#working += 1;
     try {
-      const runs = await runsOf(system, sessionId);
+      const { runs } = await runsOf(system, sessionId);
       await endLost(system, runs, signal);
       const paper = new Paper({
         ...{ form: "human", stop: signal, io, kernel, look, cwd: folder },
@@ -70,7 +75,7 @@ export class Conversations {
           editor.note(line);
         },
       });
-      const on = paper.invocation(await this.#given(sessionId, folder, runs), text);
+      const on = paper.invocation(await this.#given(prompt, runs.length > 0), text);
       const afterwards = (work: Parameters<Aftermath["add"]>[0]) => this.#aftermath.add(work);
       const stage = new EditorStage({ editor, output: on.output, look, afterwards });
       const exit = await run.run({ ...on, stage } as Invocation);
@@ -83,7 +88,7 @@ export class Conversations {
   }
 
   /** Shows a conversation of before, every word and call of it, and leaves it ready for the next prompt. */
-  async load({ sessionId, folder, editor }: Omit<Prompt, "text" | "signal">): Promise<void> {
+  readonly load: AcpOptions["load"] = async ({ sessionId, folder, editor, signal }) => {
     const { io, output, kernel, look } = this.#options.on;
     const system = await kernel.system();
     await mustBeOn(system);
@@ -99,9 +104,10 @@ export class Conversations {
         INVALID_PARAMS,
         "that session was made in another folder or by another surface",
       );
-    await endLost(system, await runsOf(system, sessionId), null);
+    await endLost(system, (await runsOf(system, sessionId)).runs, null);
     const show = shower(editor, output, look);
-    for (const { run_id, parent_run_id } of (await runsOf(system, sessionId)).toReversed()) {
+    for (const { run_id, parent_run_id } of (await allRunsOf(system, sessionId)).toReversed()) {
+      signal.throwIfAborted();
       const { contract, receipt } = await system.call("run.get", { run_id });
       // Whoever took a task over goes on with the same words of the person.
       if (parent_run_id === null) editor.person(contract.goal);
@@ -111,8 +117,17 @@ export class Conversations {
         const isGood = receipt.terminal_state === "succeeded";
         this.#ends(editor, run_id, receiptText(receipt, look), isGood ? 0 : 1);
       }
+      // A conversation of years is read as fast as the editor takes it, and never lies here whole.
+      await editor.taken(signal);
     }
-  }
+  };
+
+  /** The conversations that an editor can open again. */
+  readonly list: AcpOptions["list"] = async (wanted) => {
+    const system = await this.#options.on.kernel.system();
+    await mustBeOn(system);
+    return listed(system, this.#options.project, wanted);
+  };
 
   /** Nothing begins any more. The prompts have ended before. */
   close(): Promise<void> {
@@ -125,25 +140,45 @@ export class Conversations {
     editor.result({ id, title: isGood ? done : notDone, text, isGood });
   }
 
-  async #given(sessionId: string, folder: string, runs: readonly RunSummary[]) {
-    const { words, on } = this.#options;
-    // The project is named, so no word of a prompt leads to another one.
-    const all = [...words, `--project=${folder}`];
-    if (runs.length > 0) return readArguments(run, [...all, `--session=${sessionId}`, "-"]);
-    const { ref } = await projectAt(folder, on.io.env);
-    const place = relative(ref.root, folder);
-    const isPlan = words.includes("--mode=plan");
-    const scope = place === "" || isPlan ? [] : [`--scope=${place}`];
-    const given = readArguments(run, [...all, ...scope, "-"]);
+  async #given({ sessionId, folder, mode }: Prompt, goesOn: boolean) {
+    const { words, project } = this.#options;
+    const place = relative(project.root, folder);
+    // In the folder of the project itself a conversation of before keeps the places that it has, which are never more.
+    const scope = place === "" || mode === "plan" ? [] : [`--scope=${place}`];
+    // The project is named, so no word of a prompt leads to another one. So is the mode, or the last run would say it.
+    const all = [...words, `--mode=${mode}`, `--project=${folder}`, ...scope];
+    if (goesOn) return readArguments(run, [...all, `--session=${sessionId}`, "-"]);
+    const given = readArguments(run, [...all, "-"]);
     // Nobody types this one: the editor knows the conversation by its ID before the first run is there.
     return { ...given, options: { ...given.options, conversation: sessionId } };
   }
 }
 
-/** The runs of a conversation, the newest one first. A rewind is no task. */
-async function runsOf(system: KernelClient, session_id: string): Promise<readonly RunSummary[]> {
-  const { runs } = await system.call("run.list", { session_id, limit: MOST_RUNS });
-  return runs.filter((one) => !isRewind(one));
+interface RunsPage {
+  readonly runs: readonly RunSummary[];
+  readonly next: string | null;
+}
+
+/** The newest runs of a conversation, or the ones after `cursor`, the newest one first. A rewind is no task. */
+async function runsOf(
+  system: KernelClient,
+  session_id: string,
+  cursor: string | null = null,
+): Promise<RunsPage> {
+  const after = cursor === null ? {} : { cursor };
+  const page = await system.call("run.list", { session_id, limit: MOST_RUNS, ...after });
+  return { runs: page.runs.filter((one) => !isRewind(one)), next: page.next_cursor };
+}
+
+async function allRunsOf(system: KernelClient, sessionId: string): Promise<RunSummary[]> {
+  const all: RunSummary[] = [];
+  let next: string | null = null;
+  do {
+    const page: RunsPage = await runsOf(system, sessionId, next);
+    all.push(...page.runs);
+    next = page.next;
+  } while (next !== null);
+  return all;
 }
 
 /**

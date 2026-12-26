@@ -53,6 +53,8 @@ class Wire {
         ...{ words: WORDS.en, root },
         work: async () => "end_turn",
         load: async () => undefined,
+        list: async () => ({ conversations: [], next: null }),
+        modes: ["ask", "plan"],
         why: () => "it went wrong",
         ...options,
       },
@@ -251,7 +253,7 @@ describe("what it refuses", () => {
 
 describe("a prompt", () => {
   it("brings the text, with the files that the person has named as their paths", async () => {
-    const got: Omit<Prompt, "signal" | "editor">[] = [];
+    const got: Omit<Prompt, "signal" | "editor" | "mode">[] = [];
     wire = await wired({
       work: async ({ sessionId, folder, text: words }) => {
         got.push({ sessionId, folder, text: words });
@@ -268,6 +270,22 @@ describe("a prompt", () => {
       { sessionId, folder: place, text: `Κοίτα το \`${join(root, "a.txt")}\` και πες\nτέλος` },
       { sessionId, folder: place, text: "`https://example.org/a?b`" },
     ]);
+  });
+
+  it("works in the folder with which its conversation was opened last", async () => {
+    const got: string[] = [];
+    wire = await wired({
+      work: async ({ folder }) => {
+        got.push(folder);
+        return "end_turn";
+      },
+    });
+    const sessionId = await wire.opens();
+    await wire.says(sessionId, text("x"));
+    const below = join(root, "κώδικας");
+    await wire.asks("session/load", { sessionId, cwd: below, mcpServers: [] });
+    await wire.says(sessionId, text("x"));
+    expect(got).toEqual([root, below]);
   });
 
   it("that is cancelled says so, whatever the work says at its end", async () => {
@@ -312,6 +330,114 @@ describe("a prompt", () => {
     expect(await wire.server.closed).toBeNull();
     await wire.server.close();
     expect(isOver).toBe(true);
+  });
+});
+
+describe("the mode of a conversation", () => {
+  const names = (result: unknown) => {
+    const { currentModeId, availableModes } = (result as { modes: Json }).modes as {
+      readonly currentModeId: string;
+      readonly availableModes: readonly { readonly id: string; readonly name: string }[];
+    };
+    return [currentModeId, ...availableModes.map(({ id, name }) => `${id}: ${name}`)];
+  };
+  const sets = (sessionId: string, modeId: unknown) =>
+    wire.asks("session/set_mode", { sessionId, modeId });
+
+  it("is the one that the person has given to the server, and the editor may choose one that may do less", async () => {
+    const got: string[] = [];
+    wire = await wired({
+      words: WORDS.el,
+      modes: ["accept-edits", "ask", "plan"],
+      work: async ({ mode }) => {
+        got.push(mode);
+        return "end_turn";
+      },
+    });
+    const { result } = await wire.asks("session/new", { cwd: root, mcpServers: [] });
+    const all = ["accept-edits", "accept-edits: Αλλάζει αρχεία", "ask: Ρωτά πρώτα", "plan: Σχέδιο"];
+    expect(names(result)).toEqual(all);
+    const { sessionId } = result as { sessionId: string };
+    await wire.says(sessionId, text("ένα"));
+    expect(await sets(sessionId, "plan")).toMatchObject({ result: {} });
+    await wire.says(sessionId, text("δύο"));
+    await wire.says(sessionId, text("τρία"));
+    // Another conversation has a mode of its own, and one that is opened again begins with the one of the person.
+    await wire.says(await wire.opens(), text("ένα"));
+    const loaded = await wire.asks("session/load", { sessionId, cwd: root, mcpServers: [] });
+    expect(names(loaded.result)).toEqual(all);
+    await wire.says(sessionId, text("τέσσερα"));
+    expect(got).toEqual(["accept-edits", "plan", "plan", "accept-edits", "accept-edits"]);
+  });
+
+  it("is never one that may do more, nor one that nobody knows, and not another one in the middle of a run", async () => {
+    const hold = Promise.withResolvers<void>();
+    const got: string[] = [];
+    wire = await wired({
+      work: ({ mode }) => {
+        got.push(mode);
+        return hold.promise.then(() => "end_turn");
+      },
+    });
+    const sessionId = await wire.opens();
+    for (const mode of ["accept-edits", "worktree", "sandbox_eval", "", "constructor"])
+      expect(await sets(sessionId, mode)).toMatchObject(badly("not offered"));
+    expect(await sets("session-of-nobody", "plan")).toMatchObject(badly("load it first", -32002));
+    const first = wire.says(sessionId, text("ένα"));
+    // The editor would show a plan, and the run goes on with what it may do.
+    expect(await sets(sessionId, "plan")).toMatchObject(badly("still running"));
+    hold.resolve();
+    await first;
+    await wire.says(sessionId, text("δύο"));
+    expect(got).toEqual(["ask", "ask"]);
+  });
+});
+
+describe("the list of the conversations", () => {
+  const one = {
+    ...{ sessionId: "s-1", folder: "/x/κώδικας", changedAt: "2026-12-26T10:00:00Z" },
+    title: "Φτιάξε\n το \u202eτεστ",
+  };
+
+  it("has the conversations of its caller, page by page, and only of a folder of the project", async () => {
+    const asked: unknown[] = [];
+    wire = await wired({
+      list: async (wanted) => {
+        asked.push(wanted);
+        return { conversations: [one], next: wanted.cursor === null ? "s-1" : null };
+      },
+    });
+    const first = await wire.asks("session/list", {});
+    expect(first.result).toEqual({
+      sessions: [
+        {
+          ...{ sessionId: "s-1", cwd: "/x/κώδικας", updatedAt: "2026-12-26T10:00:00Z" },
+          title: "Φτιάξε το τεστ",
+        },
+      ],
+      nextCursor: "s-1",
+    });
+    const place = join(root, "κώδικας");
+    const second = await wire.asks("session/list", { cwd: place, cursor: "s-1" });
+    expect(second.result).not.toHaveProperty("nextCursor");
+    expect(await wire.asks("session/list", { cwd: base })).toMatchObject(badly("outside"));
+    expect(asked).toEqual([
+      { folder: null, cursor: null },
+      { folder: place, cursor: "s-1" },
+    ]);
+  });
+
+  it("says why there is none, in the words of its caller", async () => {
+    wire = await wired({ list: () => Promise.reject(new Error("the secret of somebody")) });
+    const said = await wire.asks("session/list", {});
+    expect(said).toMatchObject({ error: { code: -32603, message: "it went wrong" } });
+  });
+
+  it("is told to the editor at the beginning", async () => {
+    wire = new Wire();
+    expect(await wire.asks("initialize", { protocolVersion: 1 })).toMatchObject({
+      result: { agentCapabilities: { sessionCapabilities: { list: {} } } },
+    });
   });
 });
 
@@ -427,8 +553,15 @@ describe("what it shows", () => {
   });
 
   it("every sentence in both languages", () => {
-    expect(Object.keys(WORDS.el)).toEqual(Object.keys(WORDS.en));
-    for (const word of Object.values(WORDS.el))
-      expect(typeof word === "string" ? word : word("x")).toMatch(/[α-ω]{3}/);
+    const said = (words: object): string[] =>
+      Object.entries(words).flatMap(([name, word]) => {
+        if (typeof word === "object") return said(word as object).map((one) => `${name} ${one}`);
+        return [
+          `${name}: ${typeof word === "string" ? word : (word as (x: string) => string)("x")}`,
+        ];
+      });
+    const names = (all: string[]) => all.map((one) => one.split(":")[0]);
+    expect(names(said(WORDS.el))).toEqual(names(said(WORDS.en)));
+    for (const word of said(WORDS.el)) expect(word).toMatch(/: .*[α-ωάέήίόύώ]{3}/);
   });
 });

@@ -75,6 +75,8 @@ export class EditorView {
   readonly #words: Words;
   /** Calls that have begun and have no result yet. */
   readonly #open = new Set<string>();
+  /** The last thing that was sent. Before it everything else has been written. */
+  #last: Promise<void> = Promise.resolve();
 
   constructor(client: AgentContext, sessionId: string, words: Words) {
     this.#client = client;
@@ -221,8 +223,18 @@ export class EditorView {
       });
   }
 
+  /** Waits until the editor has taken all of it, or the signal ends: whoever reads nothing keeps nobody here. */
+  async taken(signal: AbortSignal): Promise<void> {
+    const ended = Promise.withResolvers<void>();
+    const end = () => ended.resolve();
+    if (signal.aborted) return;
+    signal.addEventListener("abort", end, { once: true });
+    await Promise.race([this.#last, ended.promise]);
+    signal.removeEventListener("abort", end);
+  }
+
   #send(update: SessionUpdate): void {
-    this.#client
+    this.#last = this.#client
       .notify(methods.client.session.update, { sessionId: this.#sessionId, update })
       // intentionally ignored: whoever has gone hears nothing, and the end of the connection ends the run
       .catch(() => undefined);

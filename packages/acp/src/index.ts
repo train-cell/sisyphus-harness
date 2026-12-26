@@ -2,10 +2,11 @@ export { type EditorQuestion, type EditorResult, EditorView, type RunEvent } fro
 export {
   type AcpOptions,
   type AcpServer,
+  type Listed,
   MAX_MESSAGE_BYTES,
   MAX_PROMPT_BYTES,
   type Prompt,
   serveEditor,
 } from "./server.ts";
 export { INVALID_PARAMS, NOT_FOUND } from "./sessions.ts";
-export { type Language, WORDS, type Words } from "./words.ts";
+export { type Language, type ModeName, WORDS, type Words } from "./words.ts";

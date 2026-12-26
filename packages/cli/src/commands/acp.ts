@@ -3,7 +3,7 @@
  * stdout has the protocol and nothing else. It is off until the owner turns it on, and it ends with the editor.
  */
 import { Readable, Writable } from "node:stream";
-import { MAX_MESSAGE_BYTES, serveEditor, WORDS } from "@harness/acp";
+import { MAX_MESSAGE_BYTES, type ModeName, serveEditor, WORDS } from "@harness/acp";
 import { ACP_FLAG } from "@harness/acp/flag";
 import { ndJsonStream } from "@harness/acp/protocol";
 import { BRAND } from "@harness/protocol";
@@ -24,8 +24,15 @@ import { projectAt } from "../work/project.ts";
 import { preferenceIn } from "./run.ts";
 
 const MINUTE = 60_000;
-const NAMED = ["mode", "model", "prefer", ...Object.keys(BUDGET_OPTIONS)];
+const NAMED = ["model", "prefer", ...Object.keys(BUDGET_OPTIONS)];
 const SWITCHES = ["local-only", "no-servers"];
+/** From the one that the person has given, the ones that may do less. An editor chooses among them and has no other. */
+const MODES: Readonly<Record<ModeName, readonly [ModeName, ...ModeName[]]>> = {
+  "accept-edits": ["accept-edits", "ask", "plan"],
+  worktree: ["worktree", "ask", "plan"],
+  ask: ["ask", "plan"],
+  plan: ["plan"],
+};
 
 export const acp: Command = {
   name: "acp",
@@ -44,7 +51,7 @@ export const acp: Command = {
   summary: "work inside an editor that speaks the Agent Client Protocol",
   help: `Your editor starts this and speaks with it. Switch it on once, and put the command into the settings of the editor:
   ${BRAND.command} flags set ${ACP_FLAG.flag_id} on
-Every prompt is a run like that of ${BRAND.command} run, with these options. Nothing proves that a person answers in an editor, so it shows you a
+Every prompt is a run like that of ${BRAND.command} run, with these options. An editor can choose a mode that may do less, and never more. Nothing proves that a person answers in an editor, so it shows you a
 question and can say no, and you say yes in a terminal with ${BRAND.command} approve. When the editor closes, its run is cancelled.
   --root DIR          the project (the folder in which the editor starts it)
 ${MODE_HELP}
@@ -69,6 +76,7 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     );
   // What is wrong in the words is said before the editor waits for an answer.
   const words = wordsOf(given);
+  const mode = (textOf(given, "mode") ?? "ask") as ModeName;
   const system = await kernel.system();
   await mustBeOn(system);
   const { ref } = await projectAt(textOf(given, "root") ?? io.cwd, io.env);
@@ -76,13 +84,16 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
   const keeper = keepKernel(kernel, ({ code, detail }) =>
     output.note(look.warn(`! ${oneLine(`${code}: ${detail}`, 400)}`)),
   );
-  const conversations = new Conversations({ on: invocation, words, titles: texts });
+  const conversations = new Conversations({
+    ...{ on: invocation, words, titles: texts },
+    project: ref,
+  });
   const server = serveEditor(
     {
       info: { name: BRAND.command, title: BRAND.name, version: VERSION },
-      ...{ words: texts, root: ref.root },
+      ...{ words: texts, root: ref.root, modes: MODES[mode] },
       work: (prompt) => conversations.work(prompt),
-      load: (place) => conversations.load(place),
+      ...{ load: conversations.load, list: conversations.list },
       why(error) {
         // The kernel can have gone. The next prompt finds a new one.
         keeper.look();
