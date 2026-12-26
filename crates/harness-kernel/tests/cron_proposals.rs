@@ -384,6 +384,36 @@ fn what_the_ledger_would_refuse_is_refused_before_anybody_is_asked() {
     assert_eq!(jobs(&home).len(), 2);
 }
 
+/// A question goes to a phone and stays in the ledger, so a stored secret in a job is refused, wherever it stands in it.
+#[test]
+fn a_job_in_which_a_stored_secret_stands_is_never_written_down() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let root = project(&home);
+    person(&mut system, "run-one", &root);
+    // Made here, so that no secret stands in a file.
+    let secret = ["ghp_", &"Ab3".repeat(9)].concat();
+    let set = json!({"name": "api-key", "value": secret});
+    ok(&mut home.owner(), "trust.secret_set", set);
+    let mut told = task(&root);
+    told["goal"] = json!(format!("Ρώτα τον διακομιστή με το κλειδί {secret}"));
+    let in_goal = job(&mut system, "Ερώτηση", &told);
+    let in_name = job(&mut system, &format!("Με {secret}"), &task(&root));
+    for wanted in [&in_goal, &in_name] {
+        let error = system.call("cron.propose", wish("run-one", wanted))["error"].clone();
+        let told = error["message"].as_str().unwrap();
+        assert!(told.contains("a stored secret stands in the job"), "{told}");
+        assert!(!told.contains(&secret), "the refusal shows it");
+    }
+    assert_eq!(waiting(&home), 0);
+    assert!(jobs(&home).is_empty());
+    // The same job without it is asked.
+    let good = job(&mut system, "Ερώτηση", &task(&root));
+    ok(&mut system, "cron.propose", wish("run-one", &good));
+    assert_eq!(waiting(&home), 1);
+}
+
 #[test]
 fn a_run_cannot_bury_the_owner_in_proposals() {
     let home = Home::new();
