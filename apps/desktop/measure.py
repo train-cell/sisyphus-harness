@@ -119,9 +119,10 @@ def main(app: Path, image: Path) -> None:
         "median_web_kib": middle("memory", "web_kib"),
         "median_web_view_kib": middle("memory", "web_view_kib"),
         "what": "From the start of the program to a page that is signed in, with a kernel that "
-        "works already and the page served by the sources of the checkout. The memory of the web "
-        "view is that of the system's own programs that began after the app; another app can have "
-        "started one of them.",
+        "works already and the page served by the sources of the checkout. The memory is the "
+        "resident size that ps gives, so what every app shares of the system is counted in each. "
+        "That of the web view is of the system's own programs that began after the app; another "
+        "app can have started one of them.",
     }
     place = ROOT / "docs/desktop.measured.json"
     place.write_text(json.dumps(result, indent=2) + "\n", "utf-8")
