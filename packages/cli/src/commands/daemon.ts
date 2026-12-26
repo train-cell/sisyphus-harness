@@ -5,16 +5,19 @@
  */
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
+import { isOn } from "@harness/gateways";
 import { KernelClient } from "@harness/protocol";
 import { numberOf, textOf } from "../arguments.ts";
 import type { Command, Invocation } from "../command.ts";
 import { freeLock, HOME_LOCK, isHeld, STOP_LOCK, takeLock } from "../daemon/lock.ts";
+import { nightStatus } from "../daemon/night.ts";
 import { serve } from "../daemon/serve.ts";
 import { spawnServe, startOutcome } from "../daemon/spawn.ts";
 import { readState } from "../daemon/state.ts";
 import { type DaemonWords, daemonWordsOf } from "../daemon/words.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { languageOf } from "../history/language.ts";
+import { WHATSAPP } from "../work/flags.ts";
 
 const WAIT_MS = 20_000;
 const LOOK_AGAIN_MS = 50;
@@ -167,20 +170,50 @@ const logTail = (appHome: string): string => {
 
 async function statusOf({ io, output, kernel }: Invocation): Promise<ExitCode> {
   const words: DaemonWords = daemonWordsOf(languageOf(io.env));
-  const running = await isHeld(await kernel.system(), HOME_LOCK);
+  const system = await kernel.system();
+  const running = await isHeld(system, HOME_LOCK);
   const state = readState(kernel.appHome);
+  const channel = state?.channels?.whatsapp ?? null;
+  const whatsappOn = await isOn(system, WHATSAPP);
+  const night = await nightStatus(system);
+  const channelNext =
+    whatsappOn && channel?.running === true
+      ? words.whenItEnds
+      : (channel?.next_at ?? words.nothing);
+  // The next night is the time it begins; while the night of this day is still to end, it is the next look.
+  const nightNext = night.on ? (night.next ?? words.tonight) : null;
   const value = {
     running,
     pid: running ? (state?.pid ?? null) : null,
     last_look_at: state?.last_look_at ?? null,
     last_away: state?.last_away ?? null,
-    runs: "nothing runs yet",
+    last_error: state?.last_error ?? null,
+    scheduler: { on: false, last_end: null, next: null },
+    channels: [
+      {
+        name: "whatsapp",
+        on: whatsappOn,
+        running: channel?.running === true,
+        pid: channel?.running === true ? (channel.pid ?? null) : null,
+        last_end: channel?.last_end ?? null,
+        next: channel?.running === true ? null : (channel?.next_at ?? null),
+      },
+    ],
+    nightly: {
+      on: night.on,
+      last_end: night.last_end,
+      next: night.on ? night.next : null,
+      failed: night.failed,
+      hour: night.hour,
+    },
   };
   output.result(value, () =>
     [
       running ? words.runningLine(value.pid) : words.stoppedLine,
       words.lastLook(value.last_look_at),
-      words.runs,
+      words.jobs,
+      words.channel(whatsappOn, channel?.running === true, channel?.last_end ?? null, channelNext),
+      words.nightly(night.on, night.last_end, nightNext, night.failed),
     ].join("\n"),
   );
   return EXIT.success;
