@@ -41,7 +41,14 @@ const emptyHome = (more: Around = {}): Around & { appHome: string } => {
 };
 interface Report {
   readonly is_ready: boolean;
-  readonly checks: readonly { id: string; state: string; says: string; next?: string }[];
+  readonly checks: readonly {
+    id: string;
+    state: string;
+    says: string;
+    key: string;
+    next?: string;
+    next_key?: string;
+  }[];
 }
 const doctor = async (around: Around) => {
   const said = await cli(["doctor", "--no-servers", "--json"], around);
@@ -73,6 +80,21 @@ describe("doctor", () => {
     const { out } = await cli(["doctor", "--no-servers"], { env, columns: 40 });
     expect(out).toContain("✗ Kernel");
     expect(out).toContain("Not ready");
+  });
+
+  it("gives each sentence a key of its own under its check, the same on every run, and a next step the key with .next", async () => {
+    const at = emptyHome();
+    const first = await doctor(at);
+    const again = await doctor(at);
+    const keys = first.report.checks.map(({ key }) => key);
+    expect(new Set(keys).size).toBe(keys.length);
+    for (const check of first.report.checks) {
+      expect(check.key.startsWith(`${check.id}.`)).toBe(true);
+      if (check.next !== undefined) expect(check.next_key).toBe(`${check.key}.next`);
+      else expect(check.next_key).toBeUndefined();
+    }
+    expect(again.report.checks.map(({ key }) => key)).toEqual(keys);
+    expect(first.of("node")?.key).toBe("node.ok");
   });
 
   it("tells about a broken file and an open folder, and goes on", async () => {

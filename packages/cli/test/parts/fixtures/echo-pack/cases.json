@@ -1,0 +1,129 @@
+{
+  "negative": [
+    {
+      "case_id": "n-1",
+      "input": "echo",
+      "refuse": "ERR_SHAPE"
+    },
+    {
+      "case_id": "n-2",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "α"
+        },
+        "extra": 1
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-3",
+      "input": {
+        "tool": "other",
+        "args": {
+          "text": "α"
+        }
+      },
+      "refuse": "ERR_TOOL"
+    },
+    {
+      "case_id": "n-4",
+      "input": {
+        "args": {
+          "text": "α"
+        }
+      },
+      "refuse": "ERR_TOOL"
+    },
+    {
+      "case_id": "n-5",
+      "input": {
+        "tool": "echo",
+        "args": "α"
+      },
+      "refuse": "ERR_ARGS"
+    },
+    {
+      "case_id": "n-6",
+      "input": {
+        "tool": "echo"
+      },
+      "refuse": "ERR_ARGS"
+    },
+    {
+      "case_id": "n-7",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "α",
+          "extra": 1
+        }
+      },
+      "refuse": "ERR_FIELD"
+    },
+    {
+      "case_id": "n-8",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": 7
+        }
+      },
+      "refuse": "ERR_ARG_TYPE"
+    },
+    {
+      "case_id": "n-9",
+      "input": {
+        "tool": "echo",
+        "args": {}
+      },
+      "refuse": "ERR_ARG_TYPE"
+    },
+    {
+      "case_id": "n-10",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "ααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααααα"
+        }
+      },
+      "refuse": "ERR_TOO_LONG"
+    },
+    {
+      "case_id": "n-11",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "α\u0007β"
+        }
+      },
+      "refuse": "ERR_TEXT"
+    }
+  ],
+  "positive": [
+    {
+      "case_id": "p-1",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "Γεια σου κόσμε"
+        }
+      },
+      "answer": {
+        "echo": "Γεια σου κόσμε"
+      }
+    },
+    {
+      "case_id": "p-2",
+      "input": {
+        "tool": "echo",
+        "args": {
+          "text": "ένα δύο τρία"
+        }
+      },
+      "answer": {
+        "echo": "ένα δύο τρία"
+      }
+    }
+  ]
+}

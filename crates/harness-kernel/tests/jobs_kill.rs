@@ -13,7 +13,7 @@ use common::sandbox::{RUN, wait_for};
 use rusqlite::Connection;
 use serde_json::{Value, json};
 use std::path::PathBuf;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// It counts how often it ran, and goes on for a moment.
 const WORK: &str = "echo once >> count.txt; echo said; sleep 1; echo twice >> late.txt";
@@ -222,15 +222,53 @@ fn a_start_whose_answer_was_not_written_down_starts_no_second_job() {
         assert_eq!(start.join().unwrap(), "ERR_LOCKED");
         other.execute_batch("ROLLBACK").unwrap();
     });
-    let again = refused(
-        &mut scene.home.system(),
-        "jobs.start",
-        scene.request.clone(),
-    );
+    // Until the end of the job is written down, the command still runs, and whoever asks is told to come again.
+    let deadline = Instant::now() + Duration::from_secs(60);
+    let again = loop {
+        let request = scene.request.clone();
+        let said = refused(&mut scene.home.system(), "jobs.start", request);
+        if said != "ERR_PAUSED" || Instant::now() > deadline {
+            break said;
+        }
+        std::thread::sleep(Duration::from_millis(20));
+    };
     assert_eq!(again, "ERR_NEEDS_REVIEW");
     let jobs = scene.jobs();
     assert_eq!(jobs.len(), 1, "{jobs:?}");
     let job_id = jobs[0]["job_id"].as_str().unwrap();
     wait_for_state(&mut scene.home.owner(), job_id, "ended");
+    assert_eq!((scene.count(), scene.told().len()), (1, 1));
+}
+
+/// A short job can be over before the answer to its start is written down. Whoever sends the start again in that moment comes too early, and
+/// takes the answer from nobody.
+#[test]
+fn a_start_sent_again_between_the_end_of_a_short_job_and_its_answer_spoils_neither() {
+    let scene = scene();
+    let go = scene.home.marker("go");
+    let point = format!("kernel.job.after_confirm:{}", go.display());
+    let _kernel = start_with_vault(&scene.home, &[("HARNESS_HOLD", &point)]);
+    let mut system = scene.home.system();
+    let (again, first) = std::thread::scope(|scope| {
+        let request = scene.request.clone();
+        let start = scope.spawn(|| system.call("jobs.start", request));
+        wait_for(&scene.home.marker("go.here"));
+        let job_id = scene.jobs()[0]["job_id"].as_str().unwrap().to_owned();
+        wait_for_state(&mut scene.home.owner(), &job_id, "ended");
+        let mut other = scene.home.system();
+        let again = other.call("jobs.start", scene.request.clone());
+        std::fs::write(&go, "").unwrap();
+        (again, start.join().unwrap())
+    });
+    assert_eq!(
+        again["error"]["data"]["code"],
+        json!("ERR_PAUSED"),
+        "{again}"
+    );
+    assert_eq!(again["error"]["data"]["retry"], json!("safe"), "{again}");
+    assert_eq!(first["result"]["state"], json!("ended"), "{first}");
+    let mut other = scene.home.system();
+    let later = ok(&mut other, "jobs.start", scene.request.clone());
+    assert_eq!(later, first["result"]);
     assert_eq!((scene.count(), scene.told().len()), (1, 1));
 }

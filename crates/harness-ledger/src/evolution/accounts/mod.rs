@@ -132,6 +132,14 @@ impl Pause {
     }
 }
 
+/// What the tries of lessons have used (D47). A lesson repairs something wrong, so it does not have to pay for itself: no month counts this.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Lessons {
+    pub last_30_days: Spent,
+    /// Tokens that are put aside for requests which have not ended.
+    pub set_aside_tokens: i64,
+}
+
 /// The whole picture for a person.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Accounts {
@@ -144,6 +152,7 @@ pub struct Accounts {
     /// The first moment at which a month is judged. `None` when nothing was spent.
     pub judged_from: Option<String>,
     pub pause: Option<Pause>,
+    pub lessons: Lessons,
 }
 
 /// From this moment on, and before that one. And only what is newer than these places in the lists of the ledger, whatever the clock said.
@@ -293,6 +302,7 @@ pub fn read(ledger: &Ledger, limit: i64) -> Result<Accounts> {
             judged_from: books.judged_from().map(utc_text),
             accounts: newest(connection, &mut books, limit)?,
             pause: open_pause(connection)?,
+            lessons: Costs::of_lessons(connection, &books.costs)?.shown_from(now_ms - A_MONTH_MS),
         })
     })
 }

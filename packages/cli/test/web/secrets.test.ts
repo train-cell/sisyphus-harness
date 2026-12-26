@@ -4,6 +4,7 @@
  * answer, that it is not there any more, and that everything else, the IDs, digests, revisions and cursors that a page sends back, is still
  * the same. Every row that changes something gets the word in what it is told. A new row fails here until it stands in this file.
  */
+import { momentsAfter, type Trigger, Zone } from "@harness/cron";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { TABLE } from "../../../bff/src/table.ts";
 import { Phone, typeWords } from "../../../bff/test/support/home.ts";
@@ -46,6 +47,11 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/doctor": () => ({ ...never("states of this computer", "/doctor"), moves: ["detail"] }),
   "/auth/session": () => never("the session and the name of the folder", "/auth/session"),
   "/devices": () => shows("/devices"),
+  "/voice": () =>
+    never(
+      "the engines of the voice program, their names and what is missing, and no word of the person",
+      "/voice",
+    ),
   "/away": () => shows("/away"),
   "/killswitch": () => never("two switches", "/killswitch"),
   "/runs": () => shows("/runs"),
@@ -80,7 +86,17 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/memory/galaxy": () => shows(`/memory/galaxy?project_id=${NOTES}`),
   "/memory/note": () => shows(`/memory/note?project_id=${NOTES}&path=10_episodic/plain.md`),
   "/memory/probation": () => shows(`/memory/probation?project_id=${NOTES}`),
+  "/budget": () => never("numbers of the limits and the name of their file", "/budget"),
+  "/network": () => never("the table of the product, with the switches that are on", "/network"),
+  "/storage": () => ({
+    ...never(
+      "the names and sizes of the folders of the home, and the name of the newest copy",
+      "/storage",
+    ),
+    moves: ["bytes"],
+  }),
   "/cron": () => shows("/cron"),
+  "/cron/view": () => shows("/cron/view"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
   "/traces/:traceId": () => shows(`/traces/${TRACE}`),
@@ -218,6 +234,13 @@ interface Setup {
 const withoutPrice = (model: object) => ({ ...model, priced: undefined });
 const revision = async (path: string) =>
   (await page.owner.read<{ revision: string | null }>(path)).revision;
+/** A note of the fixture as the page reads it: its ID and the digest of its text, which a change has to repeat. */
+const memoryNote = async (rel: string) =>
+  (
+    await page.owner.read<{ note: { note_id: string; content_sha256: string } }>(
+      `/memory/note?project_id=${NOTES}&path=${rel}`,
+    )
+  ).note;
 
 /** A run that began before would take the words that the model says to the next one. */
 async function othersEnd(): Promise<void> {
@@ -264,6 +287,11 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /runs/:id/unread/forget": () => ({
     at: `/runs/${placed.run_id}/unread/forget`,
     ...{ body: { message_id: WORD }, status: 200 },
+  }),
+  "POST /soul/count": () => ({
+    at: "/soul/count",
+    body: { text: `<p>${WORD}</p>` },
+    status: 200,
   }),
   "POST /files/preview": () => ({
     at: "/files/preview",
@@ -378,6 +406,31 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/memory/probation/${WORD}/reject`,
     ...{ body: { content_sha256: NOBODY, reason: WORD }, status: 404, repeats: true },
   }),
+  // The word goes into the title and the body of a corrected note. The answer of a forgotten note names its ID and what goes, not its text.
+  "POST /memory/notes/:id/correct": async () => {
+    const note = await memoryNote("10_episodic/plain.md");
+    return {
+      at: `/memory/notes/${note.note_id}/correct`,
+      body: {
+        content_sha256: note.content_sha256,
+        layer: "10_episodic",
+        title: `Διόρθωση ${WORD}`,
+        body: `Διορθωμένο ${WORD}\n`,
+        tags: ["διόρθωση"],
+      },
+      status: 200,
+      repeats: true,
+    };
+  },
+  "POST /memory/notes/:id/forget": async () => {
+    const note = await memoryNote("20_semantic/waits.md");
+    return {
+      at: `/memory/notes/${note.note_id}/forget`,
+      body: { content_sha256: note.content_sha256 },
+      status: 200,
+    };
+  },
+  "POST /memory/rebuild": () => ({ at: "/memory/rebuild", body: {}, status: 200 }),
   "POST /cron": () => ({
     at: "/cron",
     body: {
@@ -386,6 +439,35 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
       ...{ missed_run_policy: "skip", next_run_utc: "2027-12-23T10:00:00.000Z" },
     },
     ...{ status: 201, repeats: true },
+  }),
+  // A new job: its name is shown on the page, and the moments it was shown are the ones that the server finds now.
+  "POST /cron/new": () => {
+    const zone = new Zone("UTC");
+    const trigger = { kind: "cron_expression", expression: "0 9 * * *" } as Trigger;
+    const moments: string[] = [];
+    for (const moment of momentsAfter(trigger, zone, Date.now())) {
+      moments.push(new Date(moment).toISOString());
+      if (moments.length === 3) break;
+    }
+    return {
+      at: "/cron/new",
+      body: {
+        name: `new ${WORD}`,
+        when: "every day at 9",
+        text: "a reminder",
+        timezone: "UTC",
+        shown: moments.join(","),
+      },
+      status: 201,
+      repeats: true,
+    };
+  },
+  // A proposal stores nothing: a secret in its words reaches no read, because no read has the proposal.
+  "POST /cron/proposals": () => ({
+    at: "/cron/proposals",
+    body: { name: `proposal ${WORD}`, when: "every day at 9", text: "a reminder", timezone: "UTC" },
+    status: 200,
+    repeats: true,
   }),
   "POST /cron/:id/trigger": () => ({
     ...{ at: `/cron/${placed.job}/trigger`, status: 200, repeats: true },

@@ -66,10 +66,14 @@ export async function signedIn(page: Page) {
   expect(sign.status).toBe(201);
   const cookie = (sign.headers.get("set-cookie") ?? "").split(";")[0] ?? "";
   const { data } = (await sign.json()) as { data: { csrf_token: string } };
-  return (path: string, init: { method?: string; body?: unknown } = {}) =>
+  return (
+    path: string,
+    init: { method?: string; body?: unknown; headers?: Record<string, string> } = {},
+  ) =>
     fetch(`${page.origin}${path}`, {
       method: init.method ?? "GET",
       headers: {
+        ...init.headers,
         origin: page.origin,
         cookie,
         "x-csrf-token": data.csrf_token,

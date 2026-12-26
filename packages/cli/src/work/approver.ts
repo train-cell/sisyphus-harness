@@ -58,6 +58,7 @@ export interface RunApproverOptions {
 const LOOK_EVERY_MS = 400;
 /** A question on a screen waits as long as somebody may be away from it. The limits of the run end it earlier. */
 const SITTING_MS = 4 * 3_600_000;
+export const SAID_NO = "the person said no";
 const NOBODY = "nobody is here who could allow it";
 
 export class RunApprover implements PersonApprover {
@@ -204,7 +205,7 @@ export class RunApprover implements PersonApprover {
     if (yes === true) return approvalId === undefined ? { yes } : { yes, approvalId };
     if (yes === false) {
       this.#word.saidNo = true;
-      return { yes, reason: "the person said no" };
+      return { yes, reason: SAID_NO };
     }
     this.#unanswered += 1;
     // A trial marks it, so that the learner counts the command as chosen (D47). A run of a person gives the plain no.

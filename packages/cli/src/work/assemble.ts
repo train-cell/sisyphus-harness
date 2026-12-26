@@ -74,6 +74,7 @@ import { NotAvailable } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
 import { RunParts } from "../parts/run-parts.ts";
 import { SKILLS_FLAG } from "../parts/skill.ts";
+import { grownTools, TOOLPACKS_FLAG } from "../parts/toolpacks.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
@@ -89,6 +90,7 @@ import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
 import { OwnTools } from "./own-tools.ts";
+import { type PersonaFile, personaOf } from "./persona.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
@@ -142,6 +144,13 @@ export interface WorkOptions {
   readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+  /** For a try of a plugin: a run of a test tells the record nothing of what it used. */
+  readonly origin?: "test";
+  /**
+   * The persona of the person as this run starts (`persona.ts`). Only a conversation of the person has it: a trial, an exam, a helper
+   * and a job never set it, so they get no persona.
+   */
+  readonly persona?: PersonaFile;
 }
 
 interface RunHelpers extends HelperDesk {
@@ -208,6 +217,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const close = (thing: { close(): unknown }) => thing.close();
   const system = opened.add(await KernelClient.connect({ appHome, as: "system" }), close);
   const counter = new KernelCounter(system, model.info.id);
+  // Read once, when the run starts: every request of the run carries the same persona, and a change counts from the next run.
+  const persona =
+    options.persona === undefined
+      ? null
+      : await personaOf(options.persona, (text) => sizeOf(counter, text));
+  if (persona?.kind === "unreadable") note(persona.reason);
+  if (persona?.kind === "given" && persona.cut)
+    note(
+      "the persona has more than 1,000 tokens for this model: the conversation reads only its first part",
+    );
   const parts = opened.add(
     await RunParts.open({
       ...{ system, appHome, folder: options.parts, contract, modelId: model.info.id, note },
@@ -266,6 +285,19 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     [...ownTools.tools, ...(options.tools ?? [])],
     (tool) => tool.source,
   ))
+    registry.replace(source, more);
+  // The tools of the tool packs that the harness has grown. Off unless the owner has switched them on.
+  const grown = isOn(TOOLPACKS_FLAG.flag_id, model.info.id, rows)
+    ? grownTools({
+        system,
+        run,
+        packs: await parts.toolPacks(),
+        used: (use) => parts.recordTool(use),
+        note,
+        offered: (artifact_id) => parts.offer(artifact_id),
+      })
+    : [];
+  for (const [source, more] of Map.groupBy(grown, (tool) => tool.source))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);
@@ -338,6 +370,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       description,
       parameters,
     })),
+    ...(persona?.kind === "given" ? { persona: persona.text } : {}),
     projectFiles: wordsFor(options),
     memory: learned,
   });
@@ -479,9 +512,16 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
     ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
-  store.tellsUse(() =>
-    usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
-  );
+  // A run of a test counts nothing as use: the record is not told what it used.
+  if (options.origin === undefined)
+    store.tellsUse(() =>
+      usedIn({
+        modelId: model.info.id,
+        fired: fired(),
+        parts: parts.spent,
+        offered: parts.offered,
+      }),
+    );
   const result =
     hooks === null
       ? { ...(await runTask(contract, deps)), refused: null }

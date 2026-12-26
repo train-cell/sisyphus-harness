@@ -148,6 +148,36 @@ pub(super) fn prepare(
     Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
 }
 
+/// What became of a call that wants to begin.
+pub(super) enum Entered {
+    First(Entry),
+    /// The same call has its answer already.
+    Again(Value),
+}
+
+/// Puts a call in the list of those that run. While one with its ID runs, nothing begins, and whoever asks hears at once what stays so: the
+/// first answer, when it is there already, or that this call will never be good. Only the rest is told to come again.
+pub(super) fn enter(
+    app: &App,
+    ask: &RunAsk,
+    key: &CommandKey,
+    params: &Value,
+) -> Result<Entered, KernelError> {
+    let call = format!("{}/{}", key.principal, key.command_id);
+    let entered = app
+        .guards
+        .enter(&ask.command.run_id, ask.command.lease_epoch, &call);
+    entered
+        .map(Entered::First)
+        .or_else(|refused| match app.ledger.command_replay(key, params) {
+            Ok(Some(answer)) => Ok(Entered::Again(answer)),
+            Err(last @ (LedgerError::CommandConflict | LedgerError::NeedsReview)) => {
+                Err(last.into())
+            }
+            Ok(None) | Err(_) => Err(refused),
+        })
+}
+
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
 pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: RunAsk = decode(params)?;
@@ -164,11 +194,10 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
         ));
     };
     let key = command_key(context, METHOD, params, command_id);
-    let entry = app.guards.enter(
-        &ask.command.run_id,
-        ask.command.lease_epoch,
-        &format!("{}/{}", key.principal, key.command_id),
-    )?;
+    let entry = match enter(app, &ask, &key, params)? {
+        Entered::First(entry) => entry,
+        Entered::Again(answer) => return Ok(answer),
+    };
     // No other call with this key runs now, so an open intent is one whose outcome could not be written down.
     if app
         .ledger

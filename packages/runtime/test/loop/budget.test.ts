@@ -262,8 +262,7 @@ describe("the size of a request", () => {
     const book = new Book(at, () => bodies.length);
     await at.run(adapter);
     const sent = bodies.map((body) => {
-      const { max_tokens, max_completion_tokens } = JSON.parse(body);
-      return Math.ceil(Buffer.byteLength(body) / 3) + (max_tokens ?? max_completion_tokens);
+      return Math.ceil(Buffer.byteLength(body) / 3) + JSON.parse(body).max_tokens;
     });
     expect(sent).toHaveLength(2);
     expect(book.entries.map(({ wish }) => wish.tokensHigh)).toEqual(sent);
@@ -275,10 +274,10 @@ describe("the size of a request", () => {
     const { receipt } = await at.run(adapter);
     expect(receipt.terminal_state).toBe("succeeded");
     const [body = ""] = bodies;
-    const { max_completion_tokens, tools } = JSON.parse(body);
+    const { max_tokens: answer, tools } = JSON.parse(body);
     expect(tools.length).toBeGreaterThan(0);
     // One letter less in the number of the answer can make the body shorter by a token.
-    const all = Math.ceil(Buffer.byteLength(body) / 3) + max_completion_tokens;
+    const all = Math.ceil(Buffer.byteLength(body) / 3) + answer;
     expect([max_tokens - 1, max_tokens]).toContain(all);
   });
 

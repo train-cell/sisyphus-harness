@@ -282,8 +282,9 @@ fn note(app: &App, job: &Job, what: &str, error: &KernelError) {
 }
 
 /// Follows a job from its start to its end, on a thread of its own. The entry of its command leaves the list last, and so does the
-/// place, so a stop of the kernel waits for the end of the job to be written.
-pub fn follow(place: Place, entry: Entry, prepared: Prepared) -> Result<(), KernelError> {
+/// place, so a stop of the kernel waits for the end of the job to be written. Whoever started the job keeps the entry too, until the start
+/// is answered.
+pub fn follow(place: Place, entry: Arc<Entry>, prepared: Prepared) -> Result<(), KernelError> {
     let (app, job) = (Arc::clone(&place.app), Arc::clone(&place.job));
     let outcome = prepared.run_live(&job.stop, &job.live);
     fault::point("kernel.job.after_run");
