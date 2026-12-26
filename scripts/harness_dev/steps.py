@@ -258,12 +258,22 @@ def build_rust(context: Context, step: str) -> list[RustProgram]:
         message = json.loads(line)
         if message.get("reason") != "compiler-artifact" or not message.get("executable"):
             continue
+        if "bin" in message["target"]["kind"] and not message["profile"]["test"]:
+            in_its_place(context, Path(message["executable"]))
         if message["profile"]["test"]:
             source = Path(message["target"]["src_path"]).relative_to(context.root).as_posix()
             folder = Path(message["manifest_path"]).parent
             programs.append((Path(message["executable"]), source, folder))
     context.rust_programs = programs
     return programs
+
+
+def in_its_place(context: Context, program: Path) -> None:
+    """The tests of the other languages start the programs in one fixed folder (`scripts/env.sh`).
+    With a setting of cargo they land in another one, and an old kernel would pass for the new."""
+    place = Path(os.environ.get("CARGO_TARGET_DIR") or context.root / "target") / "debug"
+    if program.parent.resolve() != place.resolve():
+        raise CheckError(f"cargo has built {program.name} in another place than {place}: {program}")
 
 
 def step_test_rust(context: Context) -> Outcome:

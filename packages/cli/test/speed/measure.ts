@@ -19,9 +19,13 @@ import { openScene, type Scene } from "../../src/demo/scene.ts";
 const ALL_PROCESSES = 64 * 1024 * 1024;
 
 const BIN = fileURLToPath(new URL("../../src/bin.ts", import.meta.url));
-const STARTS = 15;
-const TURNS = 60;
-const CHECKS = 400;
+/** How often each part is measured. */
+export interface Rounds {
+  readonly starts: number;
+  readonly turns: number;
+  readonly checks: number;
+}
+const WHOLE: Rounds = { starts: 15, turns: 60, checks: 400 };
 /** The first turns fill the caches of the program. Afterwards comes what a person feels in a long session. */
 const WARM = 5;
 
@@ -45,14 +49,14 @@ function lineOf(name: string, values: readonly number[], most: number): Line {
 }
 
 /** Each turn reads other lines, because the harness ends a run that does the same again and again. */
-function recording() {
+function recording(count: number) {
   const usage = {
     dialect: "openai",
     prompt_tokens: 4_000,
     cached_tokens: 3_900,
     completion_tokens: 30,
   };
-  const turns = Array.from({ length: TURNS - 1 }, (_, n) => ({
+  const turns = Array.from({ length: count - 1 }, (_, n) => ({
     chunks: [
       { type: "tool_call", id: `r${n}`, name: "read" },
       { type: "tool_args", text: JSON.stringify({ path: "text.md", from: n * 7 + 1, lines: 7 }) },
@@ -88,8 +92,9 @@ export async function turns(
   kernel: string,
   look?: () => void,
   times: number[] = [],
+  count = WHOLE.turns,
 ): Promise<number[]> {
-  const scene = await openScene(kernel, recording(), new AbortController().signal, 128_000);
+  const scene = await openScene(kernel, recording(count), new AbortController().signal, 128_000);
   try {
     const cwd = project(scene);
     const { player } = scene.server;
@@ -103,7 +108,7 @@ export async function turns(
     const said = await scene.play(["run", "Διάβασε το κείμενο.", "--check", "test -f text.md"], {
       cwd,
     });
-    if (said.exit !== 0 || times.length !== TURNS)
+    if (said.exit !== 0 || times.length !== count)
       throw new Error(`the run did not end as it should: ${times.length} turns, ${said.err}`);
     return times.slice(1).map((time, index) => time - (times[index] ?? time));
   } finally {
@@ -129,7 +134,7 @@ function descendants(): string[] {
   return rows.filter(({ pid = "" }) => ours.has(pid)).map(({ command }) => command);
 }
 
-async function permissions(system: KernelClient, root: string): Promise<number[]> {
+async function permissions(system: KernelClient, root: string, checks: number): Promise<number[]> {
   const { session_id } = await system.call("ledger.session_create", {
     surface: "tui",
     mode: "ask",
@@ -172,7 +177,7 @@ async function permissions(system: KernelClient, root: string): Promise<number[]
     { permission: "fs_write" as const, tool_class: "edit" as const, paths: [join(root, "νέο.md")] },
   ];
   const times: number[] = [];
-  for (let n = 0; n < CHECKS; n += 1) {
+  for (let n = 0; n < checks; n += 1) {
     const request = asked[n % asked.length];
     if (request === undefined) break;
     const began = performance.now();
@@ -191,35 +196,54 @@ async function start(words: readonly string[], env: Record<string, string>): Pro
   return performance.now() - began;
 }
 
-async function starts(scene: Scene, words: readonly string[]): Promise<number[]> {
+async function starts(scene: Scene, words: readonly string[], count: number): Promise<number[]> {
   const times: number[] = [];
-  for (let n = 0; n < STARTS; n += 1) times.push(await start(words, scene.env));
+  for (let n = 0; n < count; n += 1) times.push(await start(words, scene.env));
   return times;
 }
 
-export async function measure(kernel: string): Promise<Line[]> {
-  const scene = await openScene(kernel, recording(), new AbortController().signal, 128_000);
+export async function measure(kernel: string, rounds = WHOLE): Promise<Line[]> {
+  const scene = await openScene(
+    kernel,
+    recording(rounds.turns),
+    new AbortController().signal,
+    128_000,
+  );
   const lines: Line[] = [];
   try {
     lines.push(
-      lineOf("Start of a command that asks nobody", await starts(scene, ["--version"]), 500),
-    );
-    lines.push(
       lineOf(
-        "Start of a command that asks the kernel",
-        await starts(scene, ["history", "--json"]),
+        "Start of a command that asks nobody",
+        await starts(scene, ["--version"], rounds.starts),
         500,
       ),
     );
     lines.push(
-      lineOf("Permission check in the kernel", await permissions(scene.system, project(scene)), 5),
+      lineOf(
+        "Start of a command that asks the kernel",
+        await starts(scene, ["history", "--json"], rounds.starts),
+        500,
+      ),
+    );
+    lines.push(
+      lineOf(
+        "Permission check in the kernel",
+        await permissions(scene.system, project(scene), rounds.checks),
+        5,
+      ),
     );
   } finally {
     await scene.close();
   }
-  lines.push(lineOf("Overhead of a turn", (await turns(kernel)).slice(WARM), 50));
+  lines.push(
+    lineOf(
+      "Overhead of a turn",
+      (await turns(kernel, undefined, [], rounds.turns)).slice(WARM),
+      50,
+    ),
+  );
   const seen: string[] = [];
-  await turns(kernel, () => seen.push(...descendants()));
+  await turns(kernel, () => seen.push(...descendants()), [], rounds.turns);
   if (!seen.some((command) => command.includes("harness-kernel")))
     throw new Error("the look at the programs did not see the kernel, so it proves nothing");
   const python = seen.filter((command) => /python/i.test(command)).length;
@@ -250,9 +274,7 @@ if (import.meta.main) {
   const lines = await measure(kernel);
   const value = {
     machine: before,
-    turns: TURNS,
-    checks: CHECKS,
-    starts: STARTS,
+    ...WHOLE,
     lines,
     held: lines.every(({ held }) => held),
   };

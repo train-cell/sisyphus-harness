@@ -43,6 +43,70 @@ fn a_job_goes_on_after_its_turn_and_nobody_waits_for_it() {
 }
 
 #[test]
+fn a_start_that_comes_again_while_the_job_runs_gets_the_first_answer() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "echo once >> count.txt; sleep 60";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let first = ok(&mut system, "jobs.start", request.clone());
+    wait_for(&root.join("count.txt"));
+    // The answer was lost on its way, so another connection sends the same command again.
+    assert_eq!(ok(&mut home.system(), "jobs.start", request), first);
+    let listed = ok(&mut home.owner(), "jobs.list", json!({"limit": 10}));
+    assert_eq!(listed.as_array().unwrap().len(), 1, "{listed}");
+    let job_id = first["job_id"].as_str().unwrap();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    ok(&mut home.owner(), "jobs.stop", stop);
+    wait_for_state(&mut home.owner(), job_id, "ended");
+    let count = std::fs::read_to_string(root.join("count.txt")).unwrap();
+    assert_eq!(count, "once\n");
+}
+
+#[test]
+fn a_start_with_the_id_of_a_job_that_runs_is_told_at_once_when_its_words_are_others() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "echo once >> count.txt; sleep 60";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let first = ok(&mut system, "jobs.start", request.clone());
+    let others = [
+        job_request("job-1", lease, "touch other.txt", &approval, None),
+        job_request("job-1", lease, text, &approval, Some(59_000)),
+        job_request("job-1", lease + 1, text, &approval, None),
+    ];
+    for other in others {
+        // It would never be good, however long the caller waits.
+        let code = refused(&mut system, "jobs.start", other);
+        assert_eq!(code, "ERR_COMMAND_CONFLICT");
+    }
+    // The owner has no right to start a job, so it hears nothing of this one here either.
+    assert_eq!(
+        refused(&mut home.owner(), "jobs.start", request.clone()),
+        "ERR_DENIED"
+    );
+    let foreign = json!({"jsonrpc": "2.0", "id": "foreign", "method": "jobs.start", "params": request,
+        "caller": {"principal": {"kind": "system", "id": "system"}, "project_id": "proj-other"}});
+    let answer = system.call_with(foreign);
+    assert_eq!(
+        answer["error"]["data"]["code"],
+        json!("ERR_DENIED"),
+        "{answer}"
+    );
+    assert_eq!(ok(&mut system, "jobs.start", request), first);
+    let job_id = first["job_id"].as_str().unwrap();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    ok(&mut home.owner(), "jobs.stop", stop);
+    wait_for_state(&mut home.owner(), job_id, "ended");
+    assert!(!root.join("other.txt").exists());
+}
+
+#[test]
 fn a_job_ends_once_and_is_told_once_when_two_look_at_it() {
     let home = Home::new();
     let _kernel = start_calm(&home);

@@ -16,8 +16,7 @@ import {
 } from "../../protocol/test/client/support/real-kernel.ts";
 import { type KernelHome, kernelHome } from "../../runtime/test/support/kernel-run.ts";
 import { secondsOf } from "../src/bench/hardware/measure.ts";
-import { hardwareBench } from "../src/commands/bench.ts";
-import { COMMANDS } from "../src/commands.ts";
+import { benchHardware, hardwareBench } from "../src/commands/bench.ts";
 import { cli } from "./support/terminal.ts";
 
 /** The words of all processes of a busy computer are more than the usual megabyte, and a part of them would hide one. */
@@ -117,15 +116,14 @@ function start(words: readonly string[], env: Readonly<Record<string, string>>) 
 }
 
 /** The real command, with less of everything: a test asks whether it works and not how fast the computer is. */
-const index = COMMANDS.findIndex(({ name }) => name === "bench hardware");
 const quick = hardwareBench({ window: 20, rounds: 2, starts: 2, climbs: 1, seconds: 45 });
 async function quickly<T>(work: () => Promise<T>): Promise<T> {
-  const list = COMMANDS as (typeof quick)[];
-  const [full] = list.splice(index, 1, quick);
+  const full = { ...benchHardware };
+  Object.assign(benchHardware, quick);
   try {
     return await work();
   } finally {
-    if (full !== undefined) list.splice(index, 1, full);
+    Object.assign(benchHardware, full);
   }
 }
 
