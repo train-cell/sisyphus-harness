@@ -3,10 +3,11 @@
  * does the run the same way as `run`: the same record, tools, hooks, limits and checks. Nobody sits here. A question waits in the kernel for
  * the phone or the page of the owner, and no other model takes the task over. The last line on stdout is what the scheduler hears.
  */
+import { randomUUID } from "node:crypto";
 import { createWriteStream } from "node:fs";
 import { join } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
-import type { Work, WorkerProblem } from "@harness/cron";
+import { TAKEN_CODE, type Work, type WorkerProblem } from "@harness/cron";
 import { readOwn, readProject } from "@harness/importers";
 import { decode, type KernelClient, KernelError } from "@harness/protocol";
 import type { RunGrant, TaskContract } from "@harness/runtime";
@@ -125,19 +126,24 @@ async function sessionOf(
   }
 }
 
-/** The run, as soon as there is a place for it. A run that no person asked for is refused while the computer is full. */
+/**
+ * The run, as soon as there is a place for it. A run that no person asked for is refused while the computer is full. Null: another worker has
+ * it. The submission has a name of its own, because the same name again would give this worker the token of the other one.
+ */
 async function begun(
   system: KernelClient,
   contract: TaskContract,
   chosen: Chosen,
   signal: AbortSignal,
-): Promise<RunGrant> {
+): Promise<RunGrant | null> {
   const decision = recordOfChoice(chosen, contract.run_id, 0);
+  const command_id = `worker-${randomUUID()}`;
   for (const giveUp = Date.now() + ROOM_MS; ; ) {
     if (signal.aborted) throw new Interrupted("the job was stopped before its run began");
     try {
-      return await submit(system, contract, decision);
+      return await submit(system, contract, decision, undefined, undefined, command_id);
     } catch (error) {
+      if (codeOf(error) === "ERR_COMMAND_CONFLICT") return null;
       if (codeOf(error) !== "ERR_PAUSED") throw error;
       if (Date.now() > giveUp) throw new NotBegunWork("no_room", messageOf(error));
     }
@@ -167,6 +173,10 @@ export async function workOnJob(invocation: Invocation, work: Work): Promise<Exi
     const chosen = await chosenFor(invocation, work, note);
     await sessionOf(system, work, chosen.model.name);
     const grant = await begun(system, contract, chosen, io.interrupted);
+    if (grant === null) {
+      note("another worker has the run of this job, so this one ends");
+      return TAKEN_CODE;
+    }
     const job = {
       ...{ grant, model: chosen.model.name, after: null },
       hasServers: contract.tool_classes.includes("mcp"),

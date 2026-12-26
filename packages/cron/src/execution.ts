@@ -2,6 +2,7 @@
  * One execution of a job: its worktree, its worker, and what came out of it. The state of the run in the kernel says how it ended. So a
  * scheduler that starts after a crash finds out the same as the one before it would have.
  */
+import { basename, sep } from "node:path";
 import type { ContractTypes } from "@harness/protocol";
 import {
   type Blueprint,
@@ -13,7 +14,7 @@ import {
 import type { Clock } from "./clock.ts";
 import { type Call, codeOf, patient } from "./kernel.ts";
 import type { FailureReason } from "./say.ts";
-import { MAX_ANSWER, type Worker, type WorkerRun } from "./worker.ts";
+import { MAX_ANSWER, TAKEN_CODE, type Worker, type WorkerRun } from "./worker.ts";
 import type { Changes, WorktreeKeeper } from "./worktrees.ts";
 
 type Job = ContractTypes["CronJob"];
@@ -154,9 +155,11 @@ export class Activity {
 
   async #work(blueprint: TaskBlueprint, startedAt: Date): Promise<Outcome> {
     const { worktrees, worker } = this.#tools;
-    const { exec_id } = this.#execution;
+    const { exec_id, lease_epoch } = this.#execution;
     const { root } = blueprint.project;
-    const tree = blueprint.mode === "worktree" ? await worktrees.open(exec_id, root) : null;
+    // The worker of a scheduler that is gone may be at work in the folder of its own attempt. So each attempt has another one.
+    const tree =
+      blueprint.mode === "worktree" ? await worktrees.open(this.#treeOf(lease_epoch), root) : null;
     const contract = contractFor(blueprint, {
       exec_id,
       root: tree?.path ?? root,
@@ -171,15 +174,17 @@ export class Activity {
       repo_root: root,
     });
     if (this.#stopped !== undefined) this.#worker.stop();
-    const { answer, problem, unanswered } = await this.#worker.done;
+    const { code, answer, problem, unanswered } = await this.#worker.done;
     const run = await this.#findRun();
+    // The worker of the scheduler before this one was faster, and it goes on with the run.
+    if (code === TAKEN_CODE && run !== null) return this.#follow(blueprint, run);
     const outcome = this.#judge(run, problem ?? "worker_ended");
     await this.#endRun(run);
     return {
       ...outcome,
       ...(answer === undefined ? {} : { answer }),
       ...(unanswered === undefined ? {} : { unanswered }),
-      ...(tree === null ? {} : await this.#collect(root, tree.revision)),
+      ...(tree === null ? {} : await this.#collect(root, tree.revision, tree.path)),
     };
   }
 
@@ -197,7 +202,8 @@ export class Activity {
     await this.#endRun(run);
     const revision = run.contract.base_revision;
     if (blueprint.mode !== "worktree" || revision === null) return outcome;
-    return { ...outcome, ...(await this.#collect(blueprint.project.root, revision)) };
+    const { root } = run.contract.project;
+    return { ...outcome, ...(await this.#collect(blueprint.project.root, revision, root)) };
   }
 
   /** What a run has said whose worker told it to a scheduler that is gone. The end of the run counts without it too. */
@@ -240,9 +246,29 @@ export class Activity {
     await this.#call("run.cancel", { run_id: run.run_id, command_id });
   }
 
-  async #collect(root: string, revision: string): Promise<Pick<Outcome, "changes">> {
+  /** The name of the worktree that the scheduler with this lease has made for its worker. */
+  #treeOf(lease_epoch: number): string {
+    return `${this.#execution.exec_id}.${lease_epoch}`;
+  }
+
+  /** Reads out the worktree in which the run has worked, and takes away what the other attempts at this execution have left. */
+  async #collect(
+    root: string,
+    revision: string,
+    workedIn: string,
+  ): Promise<Pick<Outcome, "changes">> {
     const { worktrees } = this.#tools;
-    const { exec_id } = this.#execution;
+    const attempts = Array.from({ length: this.#execution.lease_epoch + 1 }, (_, epoch) =>
+      this.#treeOf(epoch),
+    );
+    const parts = workedIn.split(sep);
+    const isOfRun = (name: string) => parts.includes(basename(worktrees.pathOf(name)));
+    for (const name of attempts.filter((each) => !isOfRun(each))) {
+      // intentionally ignored: no run has worked there, and a folder that stays harms nobody. Something in it is never thrown away.
+      await worktrees.close(name, root, revision, notKept).catch(() => null);
+    }
+    const name = attempts.find(isOfRun);
+    if (name === undefined) return {};
     const keep = async (patch: Buffer): Promise<string> => {
       const stored = await this.#call("store.put_blob", {
         project_id: CRON_PROJECT,
@@ -253,10 +279,13 @@ export class Activity {
     };
     try {
       // The kernel refuses a patch that is too large for one message. The worktree then stays for the person.
-      const changes = await worktrees.close(exec_id, root, revision, keep);
+      const changes = await worktrees.close(name, root, revision, keep);
       return changes === null ? {} : { changes };
     } catch {
-      return { changes: { kept: worktrees.pathOf(exec_id) } };
+      return { changes: { kept: worktrees.pathOf(name) } };
     }
   }
 }
+
+const notKept = (): Promise<string> =>
+  Promise.reject(new Error("no run has worked here, so nobody knows whose changes these are"));

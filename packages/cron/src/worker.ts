@@ -18,6 +18,9 @@ export interface Work {
 export const WORKER_PROBLEMS = ["model", "key", "privacy", "owner_limit", "no_room"] as const;
 export type WorkerProblem = (typeof WORKER_PROBLEMS)[number];
 
+/** The exit code of a worker that was told that another one has its run. No command of a person ends with it. */
+export const TAKEN_CODE = 75;
+
 /** How the program ended. Whether the run succeeded is what the kernel says, never the worker. */
 export interface WorkerEnd {
   readonly code: number | null;

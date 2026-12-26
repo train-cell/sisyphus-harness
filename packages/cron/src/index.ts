@@ -36,6 +36,7 @@ export type { UnreadableJob } from "./unreadable.ts";
 export {
   cleanEnvironment,
   ProcessWorker,
+  TAKEN_CODE,
   WORKER_PROBLEMS,
   type Work,
   type Worker,

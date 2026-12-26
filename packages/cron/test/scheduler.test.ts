@@ -302,7 +302,7 @@ describe("a job that changes files", () => {
     const scheduler = lab.scheduler({ worktrees, worker });
     await live(lab, scheduler, 1);
     const [row] = await lab.history(job);
-    return { root, row, tree: worktrees.pathOf(row?.exec_id ?? "") };
+    return { root, row, tree: worktrees.pathOf(`${row?.exec_id}.0`) };
   };
 
   it("keeps them as a patch for the person, and its worktree goes", async () => {
