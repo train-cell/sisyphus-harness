@@ -472,27 +472,38 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   };
 
   /**
-   * Sends a reply to the message through the durable outbox. `tag` keeps the kinds of reply apart in their keys. The key has the words of
-   * the reply too: a reply that failed and a later one that worked, for the same message, are two replies, and the kernel refuses one
-   * name with other content.
+   * Puts a reply to the message into the durable outbox. The one answer of a message has the message in its key and nothing else, so a message
+   * that comes again after a stop gets no second answer in other words: the first one counts, as in the core. What was heard (`heard`) has
+   * its words in the key too: when a voice note is heard again in other words, the owner has to see the words that are used now.
    */
-  const replyTo = async (message: InboundMessage, text: string, tag: string): Promise<void> => {
+  const replyTo = async (
+    message: InboundMessage,
+    text: string,
+    what: "answer" | "heard" = "answer",
+  ): Promise<void> => {
     // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
     const { text: clean } = await kernel.call("trust.redact", { text });
     const words = createHash("sha256").update(clean).digest("hex").slice(0, 12);
-    const key = replyKey(`${tag}${words}${messageKey(message)}`);
-    remember(plainKeys, key);
-    await enqueueReply(
-      kernel,
-      {
-        channel: CHANNEL,
-        chat_id: message.chat_id,
-        reply_to: message.message_id,
-        parts: partsOf(clean),
-        idempotency_key: key,
-      },
-      clock,
+    const key = replyKey(
+      what === "heard" ? `h${words}${messageKey(message)}` : `a${messageKey(message)}`,
     );
+    remember(plainKeys, key);
+    try {
+      await enqueueReply(
+        kernel,
+        {
+          channel: CHANNEL,
+          chat_id: message.chat_id,
+          reply_to: message.message_id,
+          parts: partsOf(clean),
+          idempotency_key: key,
+        },
+        clock,
+      );
+    } catch (error) {
+      // intentionally ignored: an answer to this message is in the outbox already, from before a stop. That one is sent.
+      if (!(error instanceof KernelError) || error.code !== "ERR_COMMAND_CONFLICT") throw error;
+    }
   };
 
   /**
@@ -503,7 +514,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     takeSlot();
     remember(heardIds, message.message_id);
     if (wiring === undefined || hearer === undefined || !wiring.flags.isOn("hear")) {
-      await replyTo(message, say("voice_off", "both"), "v");
+      await replyTo(message, say("voice_off", "both"));
       return undefined;
     }
     let heard: Awaited<ReturnType<Voice["hear"]>>;
@@ -512,7 +523,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       heard = await sounds.turn(sound, (bytes) => hearer.hear(bytes, true));
     } catch (error) {
       note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
-      await replyTo(message, say("voice_failed", "both"), "v");
+      await replyTo(message, say("voice_failed", "both"));
       return undefined;
     }
     if (heard.kind === "write") {
@@ -522,10 +533,10 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
           : heard.code === "ERR_VOICE_LONG"
             ? "voice_long"
             : "voice_failed";
-      await replyTo(message, say(word, "both"), "v");
+      await replyTo(message, say(word, "both"));
       return undefined;
     }
-    await replyTo(message, heard.echo, "h");
+    await replyTo(message, heard.echo, "heard");
     return { ...message, kind: "text", text: heard.text };
   };
 
@@ -567,7 +578,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       const reminded = await reminderOwnerAnswer(message, text);
       if (reminded !== undefined) {
         takeSlot();
-        await replyTo(message, reminded, "r");
+        await replyTo(message, reminded);
         return true;
       }
     }
@@ -586,7 +597,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
       answer = say("answer_failed", language);
     }
-    await replyTo(message, answer, "c");
+    await replyTo(message, answer);
     return true;
   };
 
