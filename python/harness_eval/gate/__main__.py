@@ -21,6 +21,7 @@ from typing import Any, Final
 
 from harness_eval.gate.critic import NEEDS_OWNER, question, side
 from harness_eval.gate.decide import decide
+from harness_eval.gate.decision import shown
 from harness_eval.gate.drift import settle
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import gather, read_runs
@@ -112,7 +113,8 @@ def main() -> int:
         said["policy_sha256"] = policy.sha256
         said["ok"] = _answer(sys.stdin.read(MOST_LETTERS), policy)
     except GateError as error:
-        said |= {"error": error.code, "detail": error.detail}
+        # The name of something in a file can stand in it, also one that nobody can write down.
+        said |= {"error": error.code, "detail": shown(error.detail)}
     except Exception as error:  # noqa: BLE001 - nothing passes, and the kernel hears where it was
         said |= {"error": FAULT, "detail": _where(error)}
     print(json.dumps(said, ensure_ascii=False))
