@@ -280,6 +280,7 @@ mod tests {
             (r"C:\work\longer-name~1.txt", r"C:\work\longer-name~1.txt"),
             (r"C:\work\a~1.json", r"C:\work\a~1.json"),
             (r"\\?\C:\work\a.txt", r"C:\work\a.txt"),
+            (r"\\?\C:\work\\a.txt", r"C:\work\a.txt"),
             // For the disk this is another file than `.git`. `holds` takes both for the same.
             ("C:\\work\\.g\u{200d}it", "C:\\work\\.g\u{200d}it"),
             // Not whole: they mean the place where somebody stands.
@@ -316,6 +317,7 @@ mod tests {
             (r"C:\work\lpt9.txt", NO),
             (r"C:\work\COM¹.txt", NO),
             (r"C:\work\CONIN$", NO),
+            (r"C:\work\conout$.txt", NO),
             // Another name of a file.
             (r"C:\work\a.txt.", NO),
             (r"C:\work\a.txt ", NO),
@@ -361,6 +363,11 @@ mod tests {
         assert_eq!(told(&format!(r"C:\{}", "😀".repeat(128))), NO);
         let deep = r"\folder-name".repeat(LONGEST_PATH / 12);
         assert_eq!(told(&format!("C:{deep}{deep}")), NO);
+        // Each half is short enough, and both together are not.
+        let project = Place::new(&format!("C:{deep}")).unwrap();
+        assert!(project.below("a.txt").is_ok());
+        let below = project.below(deep.trim_start_matches('\\'));
+        assert_eq!(below.unwrap_err().code().as_str(), NO);
     }
 
     #[test]
@@ -412,6 +419,14 @@ mod tests {
             r"C:\",
         ] {
             assert!(!project.holds(&Place::new(outside).unwrap()), "{outside}");
+        }
+        let there = Place::new(r"C:\Έργα\app\a.txt").unwrap();
+        assert!(project.surely_holds(&there) && project.surely_holds(&project));
+        for other in [r"D:\Έργα\app\a.txt", r"C:\έργα\app\a.txt", r"C:\Έργα"] {
+            assert!(
+                !project.surely_holds(&Place::new(other).unwrap()),
+                "{other}"
+            );
         }
         assert!(Place::new(r"C:\").unwrap().holds(&project));
         assert!(Place::new(r"C:\").unwrap().is_top());

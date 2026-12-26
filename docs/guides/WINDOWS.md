@@ -10,7 +10,7 @@ Use a Mac, or Linux, until this page says something else.
 
 | Part | What it does | How far it is checked |
 |---|---|---|
-| `crates/harness-trust/src/windows/names.rs` | Says what a path means on Windows, or refuses it: device names like `NUL.txt`, a second stream (`a.txt:b`), a dot at the end, short names (`PROGRA~1`), other computers | Tested on macOS, with a table of 82 paths |
+| `crates/harness-trust/src/windows/names.rs` | Says what a path means on Windows, or refuses it: device names like `NUL.txt`, a second stream (`a.txt:b`), a dot at the end, short names (`PROGRA~1`), other computers | Tested on macOS, with a table of 84 paths |
 | `crates/harness-trust/src/windows/pipe.rs` | Says who may talk with the kernel: programs of the same person, on this computer, not locked in, with usual rights and no fewer than the kernel has | Tested on macOS |
 | `crates/harness-trust/src/windows/wall.rs` | Works out what a command may reach | Tested on macOS, with a made-up disk |
 | `crates/harness-trust/src/windows/native/` | Calls Windows: the container, the rules on files, the job, the pipe | Types checked for Windows, on macOS. **Never built or run** |
@@ -77,14 +77,14 @@ command to end and ending it.
 - Whether each call does what its page at Microsoft says. This is the first thing that the workflow shows.
 - Whether the way past the missing network, from above, is still open.
 - Whether a usual terminal starts programs in a job of its own. Then no command runs in it.
-- Whether programs like Node, git and cargo work inside of a container. Others report that git does not start in one, because the device
-  `NUL` is closed to it.
+- Whether programs like Node, Python, git and cargo work inside of a container. Others have measured that the device `NUL` is closed there,
+  so that Python starts no other program with it, and that Node waits for ever when it reads what another program writes.
 - Whether Windows hands a rule down through a link in the project, like the ones in `node_modules`, to the files where it leads, or takes
   one back through a link that the command has made in the folder for results. Two tests ask for it.
 - Whether the variables `TEMP`, `TMP` and `LOCALAPPDATA` lead into the private folder. By the page of Microsoft, Windows leads them into the
   folder that it makes for the container.
-- Which programs read their words in the old code page of the computer. The harness gives every word letter by letter, but for such a program
-  Windows can make a `"` of a wide `＂`, and then one word becomes two.
+- Which programs read their words by rules of their own, like `cmd.exe`, or in the old code page of the computer. The harness gives every
+  word letter by letter, but for the second kind Windows can make a `"` of a wide `＂`, and then one word becomes two.
 - How long the rules take in a large project. Windows writes them on every single file in it, before each command and after it. If that is
   too slow, the container has to live as long as the project.
 
@@ -121,4 +121,8 @@ Read on 2026-12-26, and tried by nobody here:
 - That a job which closes the screen lies in no other one: [Nested Jobs](https://learn.microsoft.com/en-us/windows/win32/procthread/nested-jobs).
 - What the network of a container is, and the way past it:
   [Understanding Network Access in Windows AppContainers](https://projectzero.google/2021/08/understanding-network-access-windows-app.html).
-- That a rule which refuses is passed over: [Sandy, internals](https://ahrvoje.github.io/sandy_cli/internals.html). No page of Microsoft says it.
+- That a rule which refuses is passed over: [Sandy, internals](https://ahrvoje.github.io/sandy_cli/internals.html). No page of Microsoft
+  says it.
+- What programs meet in a container:
+  [Agent tool chains inside AppContainer](https://techbytes.app/posts/how-to-make-agent-tool-chains-work-inside-appcontainer/), which tells
+  what somebody else has measured, without the version of Windows.

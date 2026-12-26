@@ -176,6 +176,8 @@ fn a_command_reads_the_project_and_changes_only_the_results() {
     let changes = rights::WRITE_DATA | rights::APPEND_DATA | rights::DELETE;
     let source = may(&wall, r"C:\People\Μαρία\Έργα\app\src\a.ts");
     assert_eq!(source, rights::READ);
+    // To read, to start, and to wait for it, in the numbers of Windows: `FILE_GENERIC_READ | FILE_GENERIC_EXECUTE`.
+    assert_eq!(source, 0x12_00a9);
     for closed in [
         r"C:\People\Μαρία\Έργα\app\.env",
         r"C:\People\Μαρία\Έργα\app\private",
@@ -398,6 +400,10 @@ fn a_link_with_a_harmless_name_changes_nothing() {
             place(r"C:\People\Μαρία\Έργα\app\run.cmd"),
         ),
         (
+            place(r"C:\People\Μαρία\Έργα\app\tool.txt"),
+            place(r"C:\People\Μαρία\Έργα\app\bin\tool.exe"),
+        ),
+        (
             place(r"C:\People\Μαρία\Έργα\keys"),
             place(r"C:\People\Μαρία\.ssh"),
         ),
@@ -421,6 +427,9 @@ fn a_link_with_a_harmless_name_changes_nothing() {
         keys.tools = vec![PathBuf::from(tool)];
         assert_eq!(new(&keys).is_ok(), is_open, "{tool}");
     }
+    // Whoever reads the request sees a script, and a program would start.
+    let hidden = request(&[r"C:\People\Μαρία\Έργα\app\tool.txt"]);
+    assert_eq!(new(&hidden).unwrap_err().code(), Code::SandboxUnavailable);
     keys.tools = vec![PathBuf::from(r"D:\secrets")];
     let wall = new(&keys).unwrap();
     assert_eq!(may(&wall, r"D:\secrets\aws\work\a"), 0);
@@ -440,6 +449,7 @@ fn a_folder_with_letters_that_only_look_the_same_is_another_folder() {
         r"C:\Wındows\tool.exe",
         r"C:\Windowſ\tool.exe",
         r"C:\People\Μαρία\AppData\Local\Programſ\Python\python.exe",
+        r"C:\People\Μαρία\.awſ\a",
     ];
     files.names.extend(more.map(place));
     let new = |spec: &SandboxSpec| Wall::new(spec, &machine(), &files, &private());
@@ -447,7 +457,7 @@ fn a_folder_with_letters_that_only_look_the_same_is_another_folder() {
     let spec = |program: &str| SandboxSpec::new(vec![program.to_owned()], project);
     new(&spec(more[0])).unwrap();
     new(&spec(r"c:\WORK\Files\TOOL.exe")).unwrap();
-    for program in &more[1..] {
+    for program in &more[1..6] {
         let refused = new(&spec(program)).unwrap_err();
         assert_eq!(refused.code(), Code::SandboxSpec, "{program}");
         assert!(refused.to_string().contains("program"), "{refused}");
@@ -461,6 +471,12 @@ fn a_folder_with_letters_that_only_look_the_same_is_another_folder() {
     let mut tool = spec(NODE);
     tool.tools = vec![PathBuf::from(own.replace("Programs", r"Programſ\Python"))];
     assert_eq!(new(&tool).unwrap_err().code(), Code::SandboxSpec);
+    // The other way round for keys: `.aws` itself is not there, and what looks like it stays closed.
+    tool.tools = vec![PathBuf::from(r"C:\People\Μαρία\.awſ")];
+    assert_eq!(new(&tool).unwrap_err().code(), Code::SandboxSpec);
+    // Every container may read what lies in `C:\Windows`, and this lies somewhere else. So it needs a rule.
+    tool.tools = vec![PathBuf::from(more[3])];
+    assert_eq!(may(&new(&tool).unwrap(), more[3]), rights::READ);
 }
 
 #[test]
@@ -574,15 +590,23 @@ fn a_home_the_harness_and_a_run_stay_closed_wherever_they_lie() {
     // In a usual home one lies in the other, so that a rule for one of them hides that the others are missing.
     let apart = Machine {
         closed: vec![place(r"E:\data\harness")],
+        system: place(r"F:\os\Windows"),
         ..machine()
     };
     let mut files = files();
-    let more = [r"E:\data\harness\kernel.db", r"D:\runs\1\a"];
+    let more = [
+        r"E:\data\harness\kernel.db",
+        r"D:\runs\1\a",
+        r"F:\os\Windows\a",
+        r"G:\a",
+    ];
     files.names.extend(more.map(place));
     for (tool, reason) in [
         (r"C:\People\Μαρία", "as a whole"),
         (r"C:\People", "as a whole"),
         (r"E:\data", "as a whole"),
+        (r"F:\os", "as a whole"),
+        (r"G:\", "as a whole"),
         (r"D:\runs", "the folder of the run"),
         (r"D:\runs\1\a", "the folder of the run"),
     ] {
@@ -631,6 +655,29 @@ fn the_variables_lead_into_the_private_folder() {
     assert!(block.ends_with("\0\0"));
     let inside = block.trim_end_matches('\0').split('\0');
     assert_eq!(inside.count(), wall.environment.len());
+
+    // Without a word in the request, only what Windows itself brings is found, and no script.
+    let usual = super::Wall::new(&request(&[NODE]), &machine(), &files(), &private()).unwrap();
+    for (name, wanted) in [
+        ("PATH", r"C:\Windows\System32;C:\Windows"),
+        ("PATHEXT", ".EXE"),
+    ] {
+        let mut found = usual.environment.iter().filter(|(found, _)| found == name);
+        assert_eq!(found.next().map(|(_, value)| value.as_str()), Some(wanted));
+        assert_eq!(found.next(), None);
+    }
+
+    // Each letter counts as many units as it takes there.
+    let with = |letters: usize| {
+        let mut spec = request(&[NODE]);
+        spec.environment.insert("LANG".into(), "😀".repeat(letters));
+        super::Wall::new(&spec, &machine(), &files(), &private())
+    };
+    with(LONGEST_LIST / 4).unwrap();
+    assert_eq!(
+        with(LONGEST_LIST / 2).unwrap_err().code(),
+        Code::SandboxSpec
+    );
 }
 
 #[test]

@@ -1,8 +1,9 @@
 //! What a command may reach on Windows, worked out from the same request as on the other systems (`SandboxSpec`).
 //!
 //! The wall is an AppContainer: a program in it reaches only files that carry a rule for it, and it has no right to use a network (others
-//! have found a way past that, `docs/guides/WINDOWS.md`). So each run gets a container of its own, and the places of the request get a rule for that container. Here stands which rules those are.
-//! Nothing here calls Windows; `native` writes down what stands in a `Wall`, takes it away again, and decides nothing.
+//! have found a way past that, `docs/guides/WINDOWS.md`). So each run gets a container of its own, and the places of the request get a rule
+//! for that container. Here stands which rules those are. Nothing here calls Windows; `native` writes down what stands in a `Wall`, takes
+//! it away again, and decides nothing.
 //!
 //! **Every rule allows.** Others have measured that Windows passes over a rule that refuses something to a container, and no page of
 //! Microsoft says the opposite. So a file that stays closed gets no rule, and no folder around it gets one that it hands down: what lies
@@ -125,6 +126,7 @@ pub struct Wall {
 /// `.netrc` there.
 const SETTINGS: [&str; 2] = ["AppData", "_netrc"];
 const OWN_PROGRAMS: &str = "AppData/Local/Programs";
+
 /// Whether this program may run commands at all. One that an administrator has started has rights that go past every rule of a file, and
 /// nobody knows here whether a container loses them. One that is locked in itself cannot make a container.
 pub fn may_run(ours: &Who) -> Result<()> {

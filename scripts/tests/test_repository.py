@@ -55,6 +55,8 @@ def test_ci_is_read_only_pinned_and_without_secrets() -> None:
     for path in sorted((REPO / ".github/workflows").glob("*.yml")):
         workflow = path.read_text(encoding="utf-8")
         assert "permissions:\n  contents: read" in workflow
+        # A job could give itself more than the file does.
+        assert workflow.count("permissions:") == 1
         assert "secrets." not in workflow and "pull_request_target" not in workflow
         uses = re.findall(r"uses: (\S+)", workflow)
         assert uses and all(re.fullmatch(r"[\w./-]+@[0-9a-f]{40}", name) for name in uses)
