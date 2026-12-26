@@ -34,13 +34,48 @@ worker that takes the run over goes on in the same trace.
 A number that nobody measured is `null`, never `0`. For example, a provider that reports no cached tokens gives
 `cached_tokens: null`, and a turn with one piece of text has `decode_tps: null`.
 
-The numbers of `/metrics` come from these spans (`metricsOf` in `packages/runtime/src/trace/metrics.ts`):
+## The numbers of `/metrics`
 
-- `harness_turns_total` counts each turn number once, so a turn that a second worker begins again counts once.
-- `harness_tokenizer_mape_ratio` is the mean of the error of each counted request against the prompt tokens the
-  provider reported for the same turn. Null: nothing measured yet, when no turn has both.
-- `harness_compaction_recall_ratio` is the share of compactions whose pinned fields matched. Null: nothing measured
-  yet, when no compaction has been checked.
+`web` answers `GET /metrics` in the text form of Prometheus, on this computer only and without a sign-in. The lines that
+begin with `harness_web_` are counts of the server itself. The others are read from the record of the kernel:
+
+| Name | Type | What it is |
+|---|---|---|
+| `harness_turns_total` | counter | Turns. Each turn number of a run counts once, also when a second worker begins it again |
+| `harness_llm_ttft_seconds` | summary | `_sum` and `_count` of the time to the first piece, of the model calls that measured it |
+| `harness_llm_decode_tps` | summary | `_sum` and `_count` of the tokens per second, of the model calls that measured them |
+| `harness_tokenizer_mape_ratio` | gauge | Mean error of the counted prompt against the count of the provider for the same turn |
+| `harness_compaction_recall_ratio` | gauge | Share of the compactions after which the pinned fields were still there |
+| `harness_evolution_candidates_total` | gauge | Changes of the harness by `ring` and `verdict`, where they stand now. A change that moves on leaves its old place |
+| `harness_host_ram_pressure_ratio` | gauge | Part of the memory of this computer that is in use |
+| `harness_web_record_runs_total` | counter | Runs that these numbers were read from |
+| `harness_web_record_read_timestamp_seconds` | gauge | When they were read |
+
+- What only grows is counted from one week before the first question to this `web`, and the `HELP` line says that time. A
+  run stays in it when it gets older, so the number does not fall. It begins again when `web` starts again.
+- The two means are over the runs of the last 7 days that measured them.
+- Of the week before the first question only the newest 200 runs are read. When there were more, the `HELP` line says so.
+- One reading serves everybody for 30 seconds. A question never starts a kernel: while none works, the last reading
+  stands, and `harness_web_record_read_timestamp_seconds` says how old it is.
+- What nobody measured has no line. It is never written as `0`.
+- No label holds an ID, a name, a path or a word.
+
+The queue depth of the plan has no line: no part of the program keeps such a number.
+
+## What the requests of a run were for
+
+`costs --run RUN` and the page of a run in the History say what the requests of one task were for: of the run itself and of
+every run that worked for it. Each request counts in one row, so the rows and the repeated context together are the tokens
+of the receipt.
+
+- Useful work: every request that is in no other row.
+- Planning: the requests of a run in `plan` mode, and of an agent that plans or splits the task.
+- Retries: a request that failed, one whose answer was refused, and what comes after a failed check.
+- Checks: the requests of an agent that reviews. The commands that check a task run without a model. They are counted
+  beside the rows, with their time.
+- Learning: a run that the harness makes for its own learning.
+- Repeated context: the input tokens that the server of the model says it read again from its cache. A server that does not
+  say it leaves this "not measured", and those tokens are in the other rows.
 
 ## What is never recorded
 
@@ -88,8 +123,7 @@ span is not removed before then. The count of spans that were not stored is kept
 
 ## What is not there yet
 
-- Traces are not sent anywhere outside this computer. An export to an OTLP collector is not built, and it is off.
-- The waterfall page and the `/metrics` route are built by the local API and the Studio, not here.
+- Traces are not sent anywhere outside this computer. An export to an OTLP collector is not built.
 - A memory search is not in a span: no memory search runs on the turn of this build.
 - A compaction that a person asks for is not in this build.
 - A cron run is recorded as `user` (see above).
