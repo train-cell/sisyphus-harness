@@ -11,7 +11,8 @@ says how to switch them on, what they hold and what they do not hold. The editor
   The model says the name of the place, a program with its words, a folder and a time. It never says which image, which computer, which user
   or which limits.
 - **You are asked about every single command**, and you read where it runs. No `--yes`, no automatic review and no rule answers for you. The
-  yes is for this command in this place as it is now: when you change the place, the next command needs a new yes.
+  yes is for this command in this place as it is now: when you change the place, the next command needs a new yes. A phone that you let answer
+  for you may say yes to a container, and never to another computer.
 - **Only a run that you lead has a way there.** A plan, a trial, a job of the clock, a job in the background and a helper of another run have
   none.
 - **It is off twice.** The kernel refuses a place while its flag is off, and a run gets the tool only when the flag is on and a place of this
@@ -40,23 +41,40 @@ of this computer.
 **It is drawn from the same plan as the sandbox.** A file that no command may read (`.env`, keys) is empty in the container too. What a
 command may not change (the data of git, what lies outside of the scope of the task, the files of the kernel) is there for reading only.
 Without `--write` that is the whole project. Files that no command may make are looked for after the container and put aside, as after a
-command here.
+command here. An image that names a `VOLUME` has a folder more in which its command can write. It goes with the container.
+
+**On a Mac a folder with a closed place comes in one by one.** The disk of a Mac takes `.ENV` for `.env` and `.GIT` for `.git`, and Docker, which
+runs in a computer of its own there, does not know that. So such a folder, and each one above it, is an empty folder in the container, with
+every open file and folder in it by its own name. You notice three things. Nothing new can be made in it: with `--write` in a project with
+`.git`, a new file at the top of the project is refused, and one in `src` is not. A program that saves a file by putting a new one in its
+place cannot do that there. A link that lies in it is missing. More than a thousand such places refuse the command.
+
+**A container and a command that can change the project do not run at the same time.** Docker opens each place by its name, a moment after the
+kernel has looked at it, and such a command could lead that name out of the project meanwhile. The one that comes second is told to come again,
+and its yes is not used up. This holds for the commands of this kernel. A program that you start yourself is not known to it.
 
 **Docker itself stands outside of the sandbox**, because whoever reaches its socket has this computer. So the program and the socket come from
-a short list of usual places, or from the entry of the place, and never from the `PATH` or out of the project. Docker is started without your
+a short list of usual places, or from the entry of the place, and never from the `PATH` or out of the project. Both have to belong to you or to
+the system, and a program that others can change is not started. The folders on the way to it count too, up to the top, and so do those of a link
+that leads to it: nobody else may own one of them, and not everybody may write there. A folder in which a group may write is fine, as Homebrew and
+`/Applications` have it: that group is the administrators, who can do everything on this computer anyway. Docker is started without your
 settings, contexts and passwords. The usual sockets are `/var/run/docker.sock` and `/run/docker.sock`. When yours lies in your home folder,
 name it: `--socket "$HOME/.docker/run/docker.sock"`.
 
 **The container goes with its command:** at its end, when you stop it, when its time is over, when it writes too much, and when the program that
 asked for it is gone. Its name is written down before it starts. When the kernel is killed, a small program beside it removes the container. When
-that one is killed too, the next start of the kernel does it. Only containers with the label of this home are ever removed.
+that one is killed too, the next start of the kernel does it. Only containers with the label of this home are ever removed. The label is made
+from the place of the folder of the kernel, and it stands in the record too, so a folder that you move still finds its own. A copy of that
+folder that was made while a container ran would remove it.
 
 | You read | What to do |
 |---|---|
 | Docker is not installed, or not running | start Docker, or name `--program` and `--socket` in the entry |
 | Docker does not answer | the daemon has not answered within five seconds; look at Docker |
 | the image is not on this computer | the message has the `docker pull` for it |
-| nobody knows whether the container has ended | Docker did not say that it is gone. The kernel goes on trying, and `docker ps` shows it by its name |
+| nobody knows whether the container has ended | Docker did not say that it is gone. The kernel goes on trying for ten minutes and again at its next start, and `docker ps` shows it by its name |
+| a command that can change this project still runs | wait for its end or stop it, also a job in the background |
+| others can change the program of Docker | look at the rights of the program and of every folder on the way to it |
 
 ## Another computer
 
@@ -78,14 +96,25 @@ computer or in a virtual machine that you can lose. Root is refused, and so is a
 - `ssh` runs inside the sandbox. It sees no project, no folder of keys and no settings of yours, and asks no agent.
 - Its one way out is a relay of the kernel that knows one address. The kernel asks for the address once and writes it into the record of the
   command. An address of this computer or of a private network is refused, unless the entry says `--nearby`.
+- You are asked before the address is looked up, so the question has the name and the record has the address. What makes it the right computer
+  is its host key and not its address.
+- Another program of yours could take the one connection of the relay before `ssh` does. It gets a line to that computer that it could open
+  itself, and no key. Your command then does not begin.
 - Only the one host key of the entry counts. Another key ends the call before anything begins, and nothing here ever accepts a new one.
 - There is no password, no forwarding of ports, agents or screens, and no shared connection.
-- Only the variables that the entry names go along, with the values of `config/sandbox.json`.
+- Only the variables that the entry names go along, with the values of `config/sandbox.json`. The names come from a short list (`LANG`, `TZ`,
+  `CI`, colours). While the command runs, every user of both computers can read its words and these values in the list of programs. So no
+  secret belongs in either.
+- `ssh` reads the key from a copy in a private folder of this one command. Only you can read it, and it goes as soon as the other computer has
+  answered. When the kernel is killed in that moment, a small program beside it removes the copy on a Mac, and when that one is killed too, the
+  next start of the kernel does. On Linux nobody does, and the copy stays in the folder for temporary files until you or the system empty it.
 
 **The end of a command there.** A small `sh` of ours starts the command in a group of processes and ends the group when the line to this
 computer closes: at the end, at a stop, when the time is over, when the kernel is killed or when this computer is gone. First it asks, and five
 seconds later it kills. **A program that leaves its group stays there**, for example one that is started with `setsid` or by `at`. Nobody here can
-find it again. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and `setsid` when its `sh` has no job control (Linux with `dash`).
+find it again. A command cannot say that it has ended while it goes on: the word for that is a random one that stands in the words of no program.
+Whoever can read the memory of the programs of that user could still find it. That computer needs `/bin/sh`, `sleep`, `env` and `printf`, and
+`setsid` when its `sh` has no job control (Linux with `dash`).
 
 | You read | What to do |
 |---|---|
@@ -116,4 +145,5 @@ kernel.
 **What the tests show, and what they do not.** `docker` is played by a stand-in (`crates/harness-trust/tests/stand-ins/docker`) with a daemon that
 goes on when its client is killed, hangs, is away, has no image or comes late. It shows that the kernel asks for the right things and cleans
 up. It cannot show what Docker itself holds, so the run with a real Docker is still to be done. For `ssh` the tests start a real `sshd` on
-127.0.0.1 with keys of their own.
+127.0.0.1 with keys of their own. The script for the other side was read by `sh`, `bash`, `zsh`, `dash`, `ksh`, `csh` and `tcsh` of macOS as the
+shell of the user. `fish` and a Linux were not there.

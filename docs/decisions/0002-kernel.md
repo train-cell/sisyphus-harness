@@ -1310,14 +1310,20 @@ when the connection that asked for it closes.
 
 The record of a container is on the disk before it starts (`state/containers/<name>`). It goes only when Docker says that the container is
 not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
-this home.
+this home. A record with a member that this version does not know still counts. One that is whole and cannot be read stays, and the log of the kernel
+(`logs/kernel.log`) has the name of its container.
 
-For another computer the kernel starts `ssh` in the sandbox, without the project. It asks for the address of the computer once, connects itself,
-and lets `ssh` through to that connection alone: its port is the one way out of this sandbox. The address stands in the record of the command
-(`address`) before the command begins. The key lies in the private folder of the run and goes with it. The script on the other side says when it
-is ready, and only then the kernel sends the word to begin. So an answer whose `stderr` begins with "The command has not begun on the other
-computer." is sure of that, and a line that breaks later is `ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group of the
-command when the line closes, so a killed kernel needs no next start for it.
+Docker opens each place of the project by its name, a moment after the kernel has looked at it. So a container and a command that can change the same
+project, or a folder above or below it, do not run at the same time. The second one is `ERR_PAUSED`, whether it comes by `trust.run_place`,
+`trust.run_sandboxed` or `jobs.start`, and its yes is not used up. Commands that only read, and containers that only read, are not in the way.
+
+For another computer the kernel starts `ssh` in the sandbox, without the project. It asks for the address of the computer once, connects itself, and
+lets `ssh` through to that connection alone: its port is the one way out of this sandbox. The address stands in the record of the command (`address`)
+before the command begins. The key lies in the private folder of the run until the other computer has answered, and then its file goes. The script on
+the other side says when it is ready, and only then the kernel sends the word to begin. That is a random one, and with it the script says later that
+the command has ended: it stands in the words of no program there, so the command cannot say it. So an answer whose `stderr` begins with "The command
+has not begun on the other computer." is sure of that, and a line that breaks later is `ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group
+of the command when the line closes, so a killed kernel needs no next start for it.
 
 ## Jobs (M1.8)
 
