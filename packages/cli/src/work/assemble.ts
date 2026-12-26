@@ -36,6 +36,7 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  KernelTrace,
   type Line,
   type NewEvent,
   type Observer,
@@ -219,6 +220,23 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  // Where the run comes from, and through which surface, is what the record says (plan §15). Closed before the system connection
+  // above, so its last spans still reach the kernel.
+  const { surface } = await system.call("ledger.session_get", { session_id: contract.session_id });
+  // The grant does not carry the origin; the list of the session does. Null when the run is not listed (never a made-up origin).
+  const { runs: listed } = await system.call("run.list", { session_id: contract.session_id });
+  const origin_id = listed.find((one) => one.run_id === run.run_id)?.origin_id ?? null;
+  const trace = opened.add(
+    new KernelTrace({
+      client: system,
+      runId: run.run_id,
+      epoch: run.lease_epoch,
+      sessionId: contract.session_id,
+      startedMs: Date.parse(run.created_at),
+      root: { origin_id, surface, project_id: contract.project.project_id },
+    }),
+    (one) => one.close(),
+  );
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   let reviews = 0;
   const tell = async (event: NewEvent) => {
@@ -275,6 +293,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const hooks = await connectHooks({
     ...forHooks,
     guardsOnly: isTrial,
+    // A hook of a call hangs below the call's span, and a hook of a turn below its turn. Before the first request there is no turn.
+    parentOf: (turn, callId) => (turn < 1 ? null : trace.idOf(turn, callId)),
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
@@ -419,6 +439,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      trace,
       // What was read before is no longer in the conversation, and the same call has to bring everything again.
       onShortened: () => {
         cached.clear();
@@ -468,6 +489,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       sharedRetries: effort.sharedRetries,
     },
     observe,
+    trace,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),

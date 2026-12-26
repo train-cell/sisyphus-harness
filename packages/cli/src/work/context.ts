@@ -30,7 +30,14 @@ import {
 } from "@harness/context";
 import { HookError } from "@harness/hooks";
 import type { ContractTypes, KernelClient } from "@harness/protocol";
-import type { ContextDoor, ModelInfo, ShortenWishes, TaskContract } from "@harness/runtime";
+import type {
+  ContextDoor,
+  ModelInfo,
+  RunTrace,
+  ShortenWishes,
+  SpanAttributes,
+  TaskContract,
+} from "@harness/runtime";
 import { codeOf } from "../cause.ts";
 
 export interface RunContextOptions {
@@ -59,6 +66,8 @@ export interface RunContextOptions {
   readonly wishes: Pick<ShortenWishes, "waiting" | "done">;
   /** Writes the summary of a compaction beside the conversation. Without it the rules do. */
   readonly writer?: SummaryWriter;
+  /** Where the spans of the counts, of the context and of a compaction go (plan §15). Without it nothing is written. */
+  readonly trace?: RunTrace;
   /** Hears each step of a compaction in this turn: the hooks before and after it (plan H5, H6). It throws to refuse the compaction. */
   readonly stepsOf?: (turn: number, signal: AbortSignal) => (step: CompactionStep) => Promise<void>;
 }
@@ -67,6 +76,32 @@ export interface RunContext {
   readonly door: ContextDoor;
   /** The run is over: nobody needs a summary that is still being written. */
   close(): void;
+}
+
+/** A size of text in tokens. `exact` is false for a bound that a tokenizer did not count. */
+interface Sized {
+  readonly tokens: number;
+  readonly exact: boolean;
+}
+
+/** The span of a compaction, from its one result: what it did, and what it checked (plan §15). */
+function compactionAttributes(
+  result: CompactionResult,
+  triggerRatio: number,
+  trigger: "window" | "background" | "asked",
+): SpanAttributes {
+  const compacted = result.outcome === "compacted";
+  return {
+    outcome: result.outcome,
+    code: result.outcome === "rejected" ? result.code : null,
+    trigger,
+    trigger_ratio: triggerRatio,
+    before_tokens: compacted ? result.beforeTokens : null,
+    after_tokens: compacted ? result.afterTokens : null,
+    handoff_id: compacted ? result.handoff.handoffId : null,
+    recall_verified: result.diff?.all_pinned_match ?? null,
+    summary_model_asked: result.summary === undefined ? null : result.summary === "model",
+  };
 }
 
 /** After a compaction the newest messages fill at most this part of the window. */
@@ -92,19 +127,21 @@ export function runContext(options: RunContextOptions): RunContext {
     procedural_allowance_tokens: options.profile.procedural_allowance_tokens,
   };
   /** Sizes by the message itself: the loop hands the same objects over again. */
-  const sizes = new WeakMap<object, number>();
-  let prefixTokens: number | null = null;
+  const sizes = new WeakMap<object, Sized>();
+  let prefixSize: Sized | null = null;
   let isTold = false;
 
-  const count = async (text: string) => {
+  const count = async (text: string): Promise<Sized> => {
     const counted = await counter.count(text);
     // Without a count of the kernel the letters are one: more than any tokenizer makes of them.
-    return counted.available ? counted.count.upper_bound : Buffer.byteLength(text);
+    if (!counted.available) return { tokens: Buffer.byteLength(text), exact: false };
+    return { tokens: counted.count.upper_bound, exact: counted.count.method === "exact" };
   };
-  const sizeOf = async (message: ContextMessage) => {
+  const sizeOf = async (message: ContextMessage): Promise<Sized> => {
     const known = sizes.get(message);
     if (known !== undefined) return known;
-    const size = (await count(JSON.stringify(message.content))) + AROUND;
+    const counted = await count(JSON.stringify(message.content));
+    const size = { tokens: counted.tokens + AROUND, exact: counted.exact };
     sizes.set(message, size);
     return size;
   };
@@ -135,11 +172,20 @@ export function runContext(options: RunContextOptions): RunContext {
       prefix,
       messages,
     });
-    prefixTokens ??= await count(`${JSON.stringify(prefix.tools)}\n${prefix.text}`);
+    // The spans of this request: its count, and the slots that the count filled. Begun here, written once the sizes are known.
+    const endCount = options.trace?.note("harness.tokenizer.count", turn, { model_id: model.id });
+    const endContext = options.trace?.note("harness.context.append", turn, {});
+    prefixSize ??= await count(`${JSON.stringify(prefix.tools)}\n${prefix.text}`);
     let history = 0;
-    for (const message of messages) history += await sizeOf(message);
+    let exact = prefixSize.exact;
+    for (const message of messages) {
+      const size = await sizeOf(message);
+      history += size.tokens;
+      exact &&= size.exact;
+    }
+    const systemTokens = prefixSize.tokens;
     const usage = {
-      system: prefixTokens,
+      system: systemTokens,
       procedural: 0,
       working: 0,
       skills: 0,
@@ -147,7 +193,17 @@ export function runContext(options: RunContextOptions): RunContext {
       output_reserve: model.maxOutputTokens,
     };
     const profile = (await counter.profile())?.profile.profile_id ?? "estimate-without-tokenizer";
-    const used = prefixTokens + history + model.maxOutputTokens;
+    endCount?.({
+      profile_id: profile,
+      predicted_tokens: systemTokens + history,
+      method: exact ? "exact" : "estimated",
+    });
+    endContext?.({
+      system_tokens: systemTokens,
+      history_tokens: history,
+      total_tokens: systemTokens + history,
+    });
+    const used = systemTokens + history + model.maxOutputTokens;
     const window = model.contextWindow;
     const budgets = { ...usage, history: Math.max(history, window - used + history) };
     const room = new Room({
@@ -172,6 +228,7 @@ export function runContext(options: RunContextOptions): RunContext {
       ...(onStep === undefined ? {} : { onStep }),
     };
     const wishes = await options.wishes.waiting();
+    const endCompaction = options.trace?.note("harness.compaction", turn, {});
     const compacting =
       wishes.length > 0
         ? shortened(input, history, ports)
@@ -184,6 +241,15 @@ export function runContext(options: RunContextOptions): RunContext {
       return { outcome: "rejected", conversation, code: error.code, lost: [], diff: null };
     });
     await options.wishes.done(wishes);
+    // The one result of a compaction gives its span, whoever began it. No result, no span.
+    if (compacted !== null)
+      endCompaction?.(
+        compactionAttributes(
+          compacted,
+          policy.trigger_ratio,
+          wishes.length > 0 ? "asked" : beside === null ? "window" : "background",
+        ),
+      );
     if (compacted?.outcome === "compacted") {
       options.onShortened?.();
       options.onMessages?.(compacted.conversation.messages);
