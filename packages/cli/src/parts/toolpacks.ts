@@ -136,17 +136,17 @@ function toolOf(given: GrownToolsGiven, pack: GrownPack, tool: PackTool): Tool {
           };
         }
         // The answer is the text of a stranger, as the answer of an MCP tool is: its signs are made visible, and the pipeline takes out
-        // the secrets of it before the model reads it.
+        // the secrets of it before the model reads it. The program has ended, so nothing of the call is uncertain, also after a refusal.
         if (answer.refusal !== null)
           return {
             ok: false,
             code: answer.refusal.code,
             text: `${name} answers: ${visible(answer.refusal.message)}`,
-            effect: "none",
+            effect: "done",
           };
         const text = visible(JSON.stringify(answer.answer));
         await used({ artifact_id: pack.artifact_id, sha256: pack.sha256, arm: pack.arm, text });
-        return { ok: true, text, value: answer.answer, effect: "none" };
+        return { ok: true, text, value: answer.answer, effect: "done" };
       },
     }),
   });
