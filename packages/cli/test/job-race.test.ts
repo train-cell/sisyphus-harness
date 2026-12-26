@@ -3,12 +3,11 @@
  * started its worker and before that worker has its run. The next one finds no run and starts a second worker. Only one of the two gets the
  * run. The other is told so and ends, and the run of the first one goes on to its end.
  */
-import { execFileSync } from "node:child_process";
 import { existsSync, readdirSync } from "node:fs";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { jobFolders } from "../src/daemon/jobs.ts";
-import { type DaemonProcess, startDaemon, workersOf } from "./support/daemon-process.ts";
+import { type DaemonProcess, isGone, startDaemon, workersOf } from "./support/daemon-process.ts";
 import { Workshop, writes } from "./support/workshop.ts";
 
 let shop: Workshop;
@@ -105,6 +104,7 @@ describe("a lasting program that dies before its worker has the run", () => {
     expect(shop.git("worktree", "list").trim().split("\n")).toHaveLength(1);
     const folder = jobFolders(shop.at.home);
     expect(existsSync(folder) ? readdirSync(folder) : []).toEqual([]);
+    await isGone(first);
   });
 
   it("the second worker may be the faster one: then the first is refused, and nothing of its copy is taken for work", async () => {
@@ -121,9 +121,7 @@ describe("a lasting program that dies before its worker has the run", () => {
     const row = await endOf(job_id);
     expect(row).toMatchObject({ status: "succeeded", summary: { changes: { files: 1 } } });
     goOn(first);
-    await expect
-      .poll(() => execFileSync("ps", ["-axo", "pid="], { encoding: "utf8" }).split(/\s+/))
-      .not.toContain(String(first));
+    await isGone(first);
     expect((await runs()).map(({ state }) => state)).toEqual(["succeeded"]);
   });
 });

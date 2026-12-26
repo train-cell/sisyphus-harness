@@ -18,7 +18,7 @@ import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { says, text } from "../../runtime/test/support/replay.ts";
 import { jobFolders } from "../src/daemon/jobs.ts";
 import { workIn } from "../src/work/job-worker.ts";
-import { type DaemonProcess, startDaemon } from "./support/daemon-process.ts";
+import { type DaemonProcess, isGone, startDaemon, workersOf } from "./support/daemon-process.ts";
 import { bash, Workshop, writes } from "./support/workshop.ts";
 
 type Execution = ContractTypes["CronExecution"];
@@ -216,10 +216,14 @@ describe("a job that works by itself", () => {
   it("a question of it waits for the person at another place, and their yes lets it go on", async () => {
     await shop.scene([bash("curl --version"), says(text("Τη ρώτησα και την έτρεξα."))]);
     daemon = await startDaemon(shop.env);
-    const job_id = await task("every day at 5", "Δες το curl", "--mode", "worktree");
+    const more = ["--mode", "worktree", "--deadline", "10"];
+    const job_id = await task("every day at 5", "Δες το curl", ...more);
     await runNow(job_id);
 
     const code = await shop.questionCode();
+    // Nobody hears an answer that comes after the last moment of the job.
+    const [open] = (await shop.at.owner.call("trust.approval_list", {})).questions;
+    expect(Date.parse(open?.approval.expires_at_utc ?? "") - Date.now()).toBeLessThan(600_000);
     expect(await shop.cli(["approve", code, "--yes"])).toMatchObject({ exit: 0 });
     const row = await endOf(job_id);
     expect(row).toMatchObject({
@@ -254,6 +258,7 @@ describe("a job that works by itself", () => {
     const job_id = await task("every day at 5", "Πες κάτι αργά");
     await runNow(job_id);
     const row = await runningOf(job_id);
+    const [worker = 0] = workersOf(daemon);
     await daemon.kill();
     held.open();
     await expect.poll(async () => (await runOf(row)).state).toBe("succeeded");
@@ -263,6 +268,30 @@ describe("a job that works by itself", () => {
       ...{ exec_id: row.exec_id, status: "succeeded", summary: { text: answer } },
       lease_epoch: row.lease_epoch + 1,
     });
+    await isGone(worker);
+  });
+
+  it("goes on when the lasting program is stopped, which ends at once and leaves nothing of itself", async () => {
+    const held = gate();
+    const answer = "Η απάντηση ήρθε μετά τη διακοπή.";
+    await shop.scene([says(text(answer, 1_000))], { sleep: held.sleep });
+    daemon = await startDaemon(shop.env);
+    const job_id = await task("every day at 5", "Πες κάτι μετά");
+    await runNow(job_id);
+    const row = await runningOf(job_id);
+    const program = daemon.child;
+    const [worker = 0] = workersOf(daemon);
+    expect(await shop.cli(["daemon", "stop"])).toMatchObject({ exit: 0 });
+    // The lock says that it has let go of the home. Whether the program is gone is another question.
+    await expect.poll(() => program.exitCode, { timeout: 20_000 }).toBe(0);
+    expect((await runOf(row)).state).toBe("running");
+    held.open();
+    await expect.poll(async () => (await runOf(row)).state).toBe("succeeded");
+
+    daemon = await startDaemon(shop.env);
+    const ended = await endOf(job_id);
+    expect(ended).toMatchObject({ exec_id: row.exec_id, summary: { text: answer } });
+    await isGone(worker);
   });
 });
 

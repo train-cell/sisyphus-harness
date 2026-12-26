@@ -2,6 +2,7 @@
 import { type ChildProcess, execFileSync, spawn } from "node:child_process";
 import { openSync, readFileSync } from "node:fs";
 import { join } from "node:path";
+import { expect } from "vitest";
 import { PROGRAM } from "../../src/daemon/spawn.ts";
 import { readState } from "../../src/daemon/state.ts";
 
@@ -54,6 +55,15 @@ export function workersOf({ child }: DaemonProcess): number[] {
     return ppid === child.pid && commandOf(pid).includes("daemon worker") ? [pid] : [];
   });
 }
+
+/**
+ * Waits until this program has ended. Nobody else waits for a worker whose lasting program is gone, and after its last line Node.js still
+ * writes the compiled code of it into the home, which could not be removed then.
+ */
+export const isGone = (pid: number) =>
+  expect
+    .poll(() => execFileSync("ps", ["-axo", "pid="], { encoding: "utf8" }).split(/\s+/))
+    .not.toContain(String(pid));
 
 function commandOf(pid: number): string {
   try {
