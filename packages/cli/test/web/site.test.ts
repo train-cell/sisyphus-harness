@@ -21,10 +21,11 @@ beforeAll(async () => {
 });
 afterAll(() => shop.close());
 
-/** The count over a kernel that a test plays. stands in: a kernel that is gone, which a real one cannot be made to be for one call. */
+/** The count of the persona over a kernel that does not answer as it should. */
 const soulCountOf = (call: () => Promise<never>, text = "Be brief.") =>
   soulSiteOf({
     appHome: app,
+    // stands in: a kernel that is gone in the middle of one call. A real one cannot be made to go in that moment.
     withKernel: (job) => job({ system: async () => ({ call }) } as unknown as KernelDoor),
     oneAtATime: (job) => job(),
   }).soulCount(text);

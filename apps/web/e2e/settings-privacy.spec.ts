@@ -62,6 +62,7 @@ test.describe("privacy, with a provider's key set", () => {
     page.on("pageerror", (error) => seen.push(error.message));
     const answers: string[] = [];
     page.on("response", async (answer) => {
+      // intentionally ignored: the stream of events ends with the page only, so its text cannot be read here. The other answers can.
       if (answer.url().includes("/api/v1/")) answers.push(await answer.text().catch(() => ""));
     });
     await signIn(page, `${new URL(web.url).origin}/settings/privacy`, await web.anotherCode());

@@ -11,7 +11,11 @@ import { jobsViewOf, proposeJobOf, resumeJobOf, saveJobOf } from "../../src/work
 
 type Row = Record<string, unknown>;
 
-/** A kernel that keeps the jobs and the executions it is given, and answers as the contract says. */
+/**
+ * Keeps the jobs and the executions it is given, and answers as the contract says.
+ * stands in: the kernel, for jobs of March 2027 with an old history and with zones that it would never take. The same functions work with the
+ * real kernel in `apps/web/e2e/settings-jobs.spec.ts`: a job is made, asked to run, paused and resumed there.
+ */
 function kernelOf(
   jobs: Row[],
   executions: Record<string, Row[]> = {},
@@ -45,6 +49,7 @@ function kernelOf(
     }
     throw new Error(`the fake kernel has no method ${method}`);
   };
+  // stands in: the kernel, as said above.
   const call = handler as unknown as Call;
   return { call, calls };
 }
@@ -157,6 +162,7 @@ describe("the view of the jobs", () => {
 
   it("a kernel that goes away while it is asked is an error, and not a broken job", async () => {
     const { call } = kernelOf([athensJob()]);
+    // stands in: a kernel that goes away between two calls of one answer. A real one cannot be made to go in that moment.
     const gone = (async (method: string, params: unknown) => {
       if (method === "cron.history") throw new Error("the kernel is gone");
       return call(method as never, params as never);
@@ -220,6 +226,7 @@ describe("the view of the jobs", () => {
       delivery_channel: null,
       problem: "the schedule is not a schedule",
     };
+    // stands in: a kernel with a row that it cannot read. The real one refuses such a job, and only a damaged ledger holds one.
     const kernel = (async (method: string, params: unknown) =>
       method === "cron.list"
         ? { items: [], unreadable: [broken], next_cursor: null }
@@ -324,6 +331,7 @@ describe("the resume of a paused job", () => {
   const resumed = async (over: Row, now: string): Promise<Row> => {
     const asked: Row[] = [];
     const { call } = kernelOf([athensJob({ enabled: false, ...over })]);
+    // stands in: the kernel, for a pause of March 2027. What it is asked with is what this test is about.
     const kernel = (async (method: string, params: unknown) => {
       if (method !== "cron.resume") return call(method as never, params as never);
       asked.push(params as Row);

@@ -3,8 +3,10 @@
 The memory is a folder of Markdown files that you can read, edit and delete with any editor. Everything
 else is made from these files and can be made again.
 
-A run does not hand notes to a model yet, and `sisyphus` has no command for them. What is described here works through the memory program
-(see [For programs](#for-programs)); a run asks it only for the skill that fits a task (`skills.fitting`).
+You read, confirm, correct and forget notes in the browser, under `/learn/memory` ([STUDIO](STUDIO.md#memory-and-settings-μνήμη-και-ρυθμίσεις)). A run looks
+into them only when you have switched that on: `tools.recall` for the notes, `tools.past` for old conversations and `tools.note` for a note
+that the model proposes and that waits for your yes ([CLI](CLI.md)). The terminal has no command of its own for them. Everything goes through
+the memory program (see [For programs](#for-programs)).
 
 ```text
 $APP_HOME/memory/
