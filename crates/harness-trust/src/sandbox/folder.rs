@@ -370,6 +370,11 @@ impl PrivateFolder {
         &self.inside
     }
 
+    /// The list of users for a program that asks who it runs for (`Courier::lay`).
+    pub(super) fn users(&self) -> PathBuf {
+        self.top.join("users")
+    }
+
     pub(super) fn home(&self) -> PathBuf {
         self.inside.join("home")
     }

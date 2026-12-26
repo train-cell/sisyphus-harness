@@ -7,6 +7,7 @@ pub mod approvals;
 pub mod error;
 pub mod paths;
 pub mod permission;
+#[cfg(unix)]
 pub mod place;
 pub mod redact;
 pub mod rules;

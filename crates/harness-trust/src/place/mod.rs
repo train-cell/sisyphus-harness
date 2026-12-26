@@ -3,6 +3,7 @@
 
 mod command;
 pub mod key;
+pub mod remote;
 mod stored;
 
 pub use command::{check_argv, check_folder};

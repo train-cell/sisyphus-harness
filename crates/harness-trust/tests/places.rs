@@ -4,6 +4,7 @@
 
 use harness_protocol::contracts_generated::place_generated::Place;
 use harness_trust::place::key::Key;
+use harness_trust::place::remote::{self, Remote};
 use harness_trust::place::{self, Refusal};
 use harness_trust::sandbox::container::{self, Container, Mount};
 use serde_json::{Value, json};
@@ -129,41 +130,72 @@ fn a_command_starts_in_the_folder_of_its_place_or_below_it() {
     }
 }
 
-#[test]
-fn the_words_of_a_container_are_those_of_the_table() {
-    let table = table("container.json");
-    for case in table["cases"].as_array().unwrap() {
-        let mut all = table["base"].clone();
-        for (name, value) in case["change"].as_object().unwrap() {
-            match value.as_object() {
-                Some(members) => {
-                    for (member, value) in members {
-                        all[name][member] = value.clone();
-                    }
+/// The input of a case: `base` with what the case changes. Of an object only the named members change.
+fn input(table: &Value, case: &Value) -> Value {
+    let mut all = table["base"].clone();
+    for (name, value) in case["change"].as_object().unwrap() {
+        match value.as_object() {
+            Some(members) => {
+                for (member, value) in members {
+                    all[name][member] = value.clone();
                 }
-                None => all[name] = value.clone(),
             }
+            None => all[name] = value.clone(),
         }
-        let Place::Container(place) = place::parse(&all["place"]).unwrap() else {
-            panic!("{all}");
-        };
-        let argv: Vec<String> = serde_json::from_value(all["argv"].clone()).unwrap();
-        let mounts: Vec<Mount> = serde_json::from_value(all["mounts"].clone()).unwrap();
-        let answer = container::words(&Container {
-            place: &place,
-            argv: &argv,
-            folder: all["folder"].as_str().unwrap(),
-            name: all["name"].as_str().unwrap(),
-            home: all["home"].as_str().unwrap(),
-            user: all["user"].as_str().unwrap(),
-            project: Path::new(all["project"].as_str().unwrap()),
-            mounts: &mounts,
-        });
+    }
+    all
+}
+
+fn same_as_the_table(name: &str, answer: impl Fn(&Value) -> Result<Vec<String>, Refusal>) {
+    let table = table(name);
+    for case in table["cases"].as_array().unwrap() {
+        let answer = answer(&input(&table, case));
         match case["refused"].as_str() {
             Some(code) => assert_eq!(answer.unwrap_err().code(), code, "{}", case["name"]),
             None => assert_eq!(json!(answer.unwrap()), case["words"], "{}", case["name"]),
         }
     }
+}
+
+fn read<T: serde::de::DeserializeOwned>(value: &Value) -> T {
+    serde_json::from_value(value.clone()).unwrap()
+}
+
+#[test]
+fn the_words_of_a_container_are_those_of_the_table() {
+    same_as_the_table("container.json", |all| {
+        let Place::Container(place) = place::parse(&all["place"]).unwrap() else {
+            panic!("{all}");
+        };
+        container::words(&Container {
+            place: &place,
+            argv: &read::<Vec<String>>(&all["argv"]),
+            folder: all["folder"].as_str().unwrap(),
+            name: all["name"].as_str().unwrap(),
+            home: all["home"].as_str().unwrap(),
+            user: all["user"].as_str().unwrap(),
+            project: Path::new(all["project"].as_str().unwrap()),
+            mounts: &read::<Vec<Mount>>(&all["mounts"]),
+        })
+    });
+}
+
+#[test]
+fn the_words_of_ssh_are_those_of_the_table() {
+    same_as_the_table("remote.json", |all| {
+        let Place::Remote(place) = place::parse(&all["place"]).unwrap() else {
+            panic!("{all}");
+        };
+        remote::words(&Remote {
+            place: &place,
+            argv: &read::<Vec<String>>(&all["argv"]),
+            folder: all["folder"].as_str().unwrap(),
+            seconds: all["seconds"].as_u64().unwrap(),
+            sign: all["sign"].as_str().unwrap(),
+            values: &read(&all["values"]),
+            way: &read::<Vec<String>>(&all["way"]),
+        })
+    });
 }
 
 /// The program of the system that reads such keys has the last word. It gets files of this test only, and never asks anything.

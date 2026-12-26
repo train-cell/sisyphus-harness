@@ -49,6 +49,10 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     for path in SYSTEM {
         found.extend(["--ro-bind-try", path, path].map(str::to_owned));
     }
+    if plan.courier.is_some() {
+        let users = text(&folder.users())?;
+        found.extend(["--ro-bind", &users, "/etc/passwd"].map(str::to_owned));
+    }
     found.extend(["--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp"].map(str::to_owned));
     let own = Layer {
         way: Way::Write,
@@ -81,7 +85,7 @@ fn drawn(layer: &Layer) -> Result<Vec<String>> {
 #[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
-    use crate::sandbox::SandboxSpec;
+    use crate::sandbox::{Courier, SandboxSpec};
     use std::fs;
     use std::path::PathBuf;
 
@@ -285,6 +289,23 @@ mod tests {
         let trust = trust.to_str().unwrap();
         assert!(at(&found, &["--bind", whole, whole]) < at(&found, &["--ro-bind", trust, trust]));
         assert!(!found.contains(&project.join("crates/other").to_str().unwrap().to_owned()));
+    }
+
+    /// `ssh` hears that there is one user, and nothing of the others.
+    #[test]
+    fn a_courier_finds_a_list_with_one_user() {
+        let (found, ..) = case(|spec| {
+            spec.writable.clear();
+            spec.courier = Some(Courier {
+                files: Vec::new(),
+                sign: String::new(),
+            });
+        });
+        let list = found.iter().position(|word| word == "/etc/passwd").unwrap();
+        assert_eq!(found[list - 2], "--ro-bind");
+        assert!(found[list - 1].ends_with("/users"), "{found:?}");
+        let (found, ..) = case(|_| {});
+        assert!(!found.contains(&"/etc/passwd".to_owned()));
     }
 
     /// A scope can name one file, or a file that is not there yet.

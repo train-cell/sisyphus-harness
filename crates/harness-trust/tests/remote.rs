@@ -1,0 +1,340 @@
+//! A command on another computer: `ssh` behind the wall, its one way out, and the end of the command there. The other computer is a real
+//! `sshd` on this one (`common::other`), so these tests need one that a user can start.
+//!
+//! These tests send signals only to programs that they started themselves.
+#![cfg(target_os = "macos")]
+#![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
+
+mod common;
+
+use common::daemon::wait_for;
+use common::other::{Other, is_there};
+use common::warden;
+use harness_protocol::contracts_generated::place_generated::Place;
+use harness_trust::place::key::Key;
+use harness_trust::sandbox::{AskedRemote, End, Limits, Outcome, PreparedRemote, Sandbox, Stop};
+use harness_trust::{Code, Result, TrustError, place};
+use serde_json::{Value, json};
+use std::collections::BTreeMap;
+use std::fs;
+use std::net::TcpListener;
+use std::time::{Duration, Instant};
+
+struct Scene {
+    other: Other,
+    entry: Value,
+    key: Key,
+    limits: Limits,
+}
+
+fn scene() -> Scene {
+    let other = Other::new();
+    let key = Key::new().unwrap();
+    other.lets_in(key.public());
+    Scene {
+        entry: other.entry("build-box"),
+        other,
+        key,
+        limits: Limits {
+            wall: Duration::from_secs(60),
+            output_bytes: 1 << 20,
+            ..Limits::default()
+        },
+    }
+}
+
+fn sh(text: &str) -> [&str; 3] {
+    ["/bin/sh", "-c", text]
+}
+
+impl Scene {
+    fn prepare(&self, argv: &[&str], stop: &Stop) -> Result<PreparedRemote> {
+        let Place::Remote(place) = place::parse(&self.entry).unwrap() else {
+            panic!("{}", self.entry);
+        };
+        let argv: Vec<String> = argv.iter().map(|word| (*word).to_owned()).collect();
+        let values = [("LANG", "el_GR.UTF-8"), ("LC_ALL", "C")];
+        let values: BTreeMap<_, _> = values
+            .map(|(name, value)| (name.to_owned(), value.to_owned()))
+            .into();
+        let asked = AskedRemote {
+            place: &place,
+            argv: &argv,
+            folder: "μονάδες",
+            key: self.key.text(),
+            values: &values,
+            limits: &self.limits,
+        };
+        Sandbox::of_this_machine(warden())?.prepare_remote(&asked, stop)
+    }
+
+    fn run(&self, argv: &[&str]) -> Result<Outcome> {
+        let stop = Stop::default();
+        self.prepare(argv, &stop)?.run(|| stop.is_set())
+    }
+
+    /// The command has not begun there, and the answer says why.
+    fn does_not_begin(&self, why: &str) {
+        let outcome = self.run(&sh("echo ran > ../ran")).unwrap();
+        let said = String::from_utf8(outcome.stderr).unwrap();
+        assert!(matches!(outcome.end, End::Exited(1..)), "{:?}", outcome.end);
+        assert!(
+            said.starts_with("The command has not begun on the other computer. "),
+            "{said}"
+        );
+        assert!(said.contains(why), "{said}");
+        assert!(!self.other.folder().join("ran").exists());
+    }
+
+    /// Starts a command that writes down its own number and the one of a child, and ends it in this way.
+    fn end_it(&self, end: impl FnOnce(&Stop)) -> (Result<Outcome>, [String; 2]) {
+        let stop = Stop::default();
+        let argv = sh("trap '' HUP; sleep 600 & echo $! > ../child; echo $$ > ../own; wait");
+        std::thread::scope(|scope| {
+            let running = scope.spawn(|| self.prepare(&argv, &stop)?.run(|| stop.is_set()));
+            let programs = ["child", "own"].map(|name| self.other.said(name));
+            assert!(programs.iter().all(|pid| is_there(pid)));
+            end(&stop);
+            (running.join().unwrap(), programs)
+        })
+    }
+}
+
+fn are_gone(programs: &[String]) {
+    wait_for(|| (!programs.iter().any(|pid| is_there(pid))).then_some(()));
+}
+
+fn refusal(result: Result<PreparedRemote>) -> TrustError {
+    result.map(drop).unwrap_err()
+}
+
+#[test]
+fn a_command_runs_there_and_its_words_come_back() {
+    let scene = scene();
+    let text = r#"basename "$PWD"; printf '%s|' "$@"; echo "$LANG,$LC_ALL"; echo oops >&2; exit 3"#;
+    let argv = [
+        "/bin/sh",
+        "-c",
+        text,
+        "sh",
+        "a'b\"c\\",
+        "$HOME `id` !x",
+        "δύο\nγραμμές",
+        "",
+    ];
+    let outcome = scene.run(&argv).unwrap();
+    assert_eq!(outcome.end, End::Exited(3));
+    assert_eq!(
+        String::from_utf8(outcome.stdout).unwrap(),
+        "μονάδες\na'b\"c\\|$HOME `id` !x|δύο\nγραμμές||el_GR.UTF-8,\n"
+    );
+    // The signs between the kernel and the script there are no words of the command.
+    assert_eq!(String::from_utf8(outcome.stderr).unwrap(), "oops\n");
+    assert_eq!(outcome.left_behind, 0);
+    scene.other.nobody_is_connected();
+}
+
+/// Its input is closed, so nothing waits for words that nobody sends.
+#[test]
+fn a_command_that_reads_finds_nothing() {
+    assert_eq!(scene().run(&["/bin/cat"]).unwrap().end, End::Exited(0));
+}
+
+#[test]
+fn a_computer_with_another_key_is_another_computer() {
+    let mut scene = scene();
+    let words: Vec<String> = Key::new()
+        .unwrap()
+        .public()
+        .split(' ')
+        .map(str::to_owned)
+        .collect();
+    scene.entry["host_key"] = json!(words[..2].join(" "));
+    scene.does_not_begin("Host key verification failed");
+    assert!(!scene.other.log().contains("Accepted publickey"));
+}
+
+#[test]
+fn a_key_that_is_not_let_in_says_so() {
+    let scene = scene();
+    scene.other.lets_in(Key::new().unwrap().public());
+    scene.does_not_begin("Permission denied");
+}
+
+#[test]
+fn a_folder_that_is_not_there_says_so() {
+    let mut scene = scene();
+    scene.entry["folder"] = json!("/srv/not-there");
+    scene.does_not_begin("/srv/not-there");
+}
+
+/// A name can lead into the network at home. Then the owner has to have said so.
+#[test]
+fn a_computer_nearby_is_one_only_when_the_owner_says_so() {
+    let mut scene = scene();
+    let nobody_comes = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    nobody_comes.set_nonblocking(true).unwrap();
+    scene.entry["port"] = json!(nobody_comes.local_addr().unwrap().port());
+    for (is_nearby, host) in [
+        (json!(null), "127.0.0.1"),
+        (json!(false), "127.0.0.1"),
+        (json!(false), "localhost"),
+    ] {
+        scene.entry["host"] = json!(host);
+        scene.entry["is_nearby"] = is_nearby.clone();
+        if is_nearby.is_null() {
+            scene.entry.as_object_mut().unwrap().remove("is_nearby");
+        }
+        let error = refusal(scene.prepare(&["true"], &Stop::default()));
+        assert_eq!(error.code(), Code::SandboxUnavailable, "{host}");
+        assert!(error.message().contains("is_nearby"), "{}", error.message());
+    }
+    assert!(nobody_comes.accept().is_err());
+}
+
+#[test]
+fn a_computer_that_is_away_gives_a_clear_message() {
+    let mut scene = scene();
+    scene.other.stop();
+    let error = refusal(scene.prepare(&["true"], &Stop::default()));
+    assert_eq!(error.code(), Code::SandboxUnavailable);
+    assert!(
+        error.message().contains("does not answer"),
+        "{}",
+        error.message()
+    );
+}
+
+/// Whoever only looks whether a command is allowed does not call another computer for it.
+#[test]
+fn a_look_calls_nobody() {
+    let mut scene = scene();
+    scene.other.stop();
+    let stop = Stop::default();
+    stop.now();
+    let prepared = scene.prepare(&["true"], &stop).unwrap();
+    assert_eq!(prepared.address(), None);
+    assert_eq!(prepared.run(|| false).unwrap().end, End::Stopped);
+}
+
+#[test]
+fn the_address_is_the_one_that_was_asked_for_once() {
+    let scene = scene();
+    let prepared = scene.prepare(&["true"], &Stop::default()).unwrap();
+    let port = u16::try_from(scene.entry["port"].as_u64().unwrap()).unwrap();
+    assert_eq!(prepared.address(), Some(([127, 0, 0, 1], port).into()));
+}
+
+#[test]
+fn a_stop_ends_the_command_there_with_its_children() {
+    let scene = scene();
+    let (outcome, programs) = scene.end_it(Stop::now);
+    assert_eq!(outcome.unwrap().end, End::Stopped);
+    are_gone(&programs);
+}
+
+/// The other computer has taken the call and says nothing yet.
+#[test]
+fn a_stop_before_there_is_an_answer_begins_nothing() {
+    let scene = scene();
+    let argv = sh("echo ran > ../ran");
+    scene.other.sleeps(true);
+    let prepared = scene.prepare(&argv, &Stop::default()).unwrap();
+    let mut asked = 0;
+    let outcome = prepared.run(|| {
+        asked += 1;
+        asked > 50
+    });
+    scene.other.sleeps(false);
+    let outcome = outcome.unwrap();
+    assert_eq!(outcome.end, End::Stopped);
+    assert!(outcome.stderr.starts_with(b"The command has not begun"));
+    scene.other.nobody_is_connected();
+    assert!(!scene.other.folder().join("ran").exists());
+}
+
+#[test]
+fn the_end_of_its_time_ends_the_command_there() {
+    let mut scene = scene();
+    scene.limits.wall = Duration::from_secs(5);
+    let (outcome, programs) = scene.end_it(|_| {});
+    assert_eq!(outcome.unwrap().end, End::Deadline);
+    are_gone(&programs);
+}
+
+/// A hundred megabytes, and then it stays.
+#[test]
+fn too_much_output_ends_the_command_there() {
+    let scene = scene();
+    let text = "echo $$ > ../own; head -c 100000000 /dev/zero; sleep 600";
+    let outcome = scene.run(&sh(text)).unwrap();
+    assert_eq!(outcome.end, End::OutputLimit);
+    assert!(outcome.stdout.len() + outcome.stderr.len() <= 1 << 20);
+    are_gone(&[scene.other.said("own")]);
+}
+
+/// It does not end when it is asked, so it is killed.
+#[test]
+fn a_command_that_does_not_want_to_end_is_killed_there() {
+    let scene = scene();
+    let stop = Stop::default();
+    let text = "trap '' TERM HUP; echo $$ > ../own; while :; do sleep 1; done";
+    std::thread::scope(|scope| {
+        let running = scope.spawn(|| scene.prepare(&sh(text), &stop)?.run(|| stop.is_set()));
+        let own = scene.other.said("own");
+        stop.now();
+        assert_eq!(running.join().unwrap().unwrap().end, End::Stopped);
+        are_gone(&[own]);
+    });
+}
+
+/// The line breaks: this side does not know how far the command came, and says so. The other side ends it.
+#[test]
+fn a_broken_line_ends_the_command_there_and_nobody_says_that_it_has_ended() {
+    let scene = scene();
+    let (outcome, programs) = scene.end_it(|_| scene.other.cut());
+    assert_eq!(outcome.unwrap_err().code(), Code::SandboxTeardown);
+    are_gone(&programs);
+}
+
+/// `ssh` gives 255 for its own failures too. The script there has said that this one is of the command.
+#[test]
+fn the_code_of_ssh_itself_can_be_the_one_of_a_command() {
+    assert_eq!(scene().run(&sh("exit 255")).unwrap().end, End::Exited(255));
+}
+
+/// The command has ended, and something that it has started holds its output open. Nobody waits for that.
+#[test]
+fn a_program_that_leaves_its_group_keeps_nobody_waiting() {
+    let scene = scene();
+    // `set -m` gives it a group of its own, and it holds the output.
+    let text = "set -m; sleep 600 & echo $! > ../child; exit 4";
+    let begin = Instant::now();
+    let outcome = scene.run(&sh(text)).unwrap();
+    assert_eq!((outcome.end, outcome.left_behind), (End::Exited(4), 1));
+    assert!(begin.elapsed() < Duration::from_secs(30));
+    // It is still there, as the guide says. The test ends what it has started.
+    let child = scene.other.said("child");
+    assert!(is_there(&child));
+    let child = nix::unistd::Pid::from_raw(child.trim().parse().unwrap());
+    nix::sys::signal::kill(child, nix::sys::signal::Signal::SIGKILL).unwrap();
+}
+
+/// The key lies in the private folder of the command for as long as it runs, and only this user can read it.
+#[test]
+fn nothing_of_the_key_is_left() {
+    let scene = scene();
+    // The first lines of all keys are the same.
+    let own = scene.key.text().lines().nth(3).unwrap().to_owned();
+    let folder = std::env::temp_dir();
+    // The other computer is this one, so the command there can look.
+    let look = r#"grep -rls -- "$1" "$2"/harness-box-*/in | while read -r file; do stat -f %Lp "$file"; done"#;
+    let argv = ["/bin/sh", "-c", look, "sh", &own, folder.to_str().unwrap()];
+    assert_eq!(scene.run(&argv).unwrap().stdout, b"600\n");
+    let left = fs::read_dir(folder).unwrap().flatten().filter(|entry| {
+        let home = entry.path().join("in").join("home");
+        let key = fs::read_to_string(home.join("key"));
+        key.is_ok_and(|text| text.contains(&own))
+    });
+    assert_eq!(left.count(), 0);
+}

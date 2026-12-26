@@ -8,6 +8,7 @@ pub mod bridge;
 pub mod bwrap;
 mod client;
 pub mod container;
+mod courier;
 mod folder;
 mod git;
 pub mod holder;
@@ -18,14 +19,17 @@ mod names;
 mod overlay;
 mod pattern;
 mod plan;
+pub mod relay;
 mod run;
 pub mod seatbelt;
 pub mod seccomp;
+mod ssh;
 mod streams;
 mod talk;
 mod wall;
 pub mod warden;
 
+pub use courier::Courier;
 pub use folder::remove_tree;
 pub use git::git_folders;
 pub(crate) use git::read as read_file;
@@ -33,6 +37,7 @@ pub use holder::{Asked, PreparedContainer};
 pub use overlay::Overlay;
 pub use plan::Plan;
 pub use run::{End, Live, Outcome, Prepared, Stop};
+pub use ssh::{AskedRemote, PreparedRemote};
 pub use streams::only_streams;
 pub use talk::Talk;
 pub use wall::RESULTS;
@@ -112,9 +117,11 @@ pub struct SandboxSpec {
     pub frozen: Vec<(&'static str, &'static [&'static str])>,
     /// Only names from the list in `plan.rs` are accepted.
     pub environment: BTreeMap<String, String>,
-    /// The port of the recording proxy on the loopback address. Without it there is no network at all.
+    /// The port of the recording proxy, or of the relay to a place, on the loopback address. Without it there is no network at all.
     pub proxy_port: Option<NonZeroU16>,
     pub input: Vec<u8>,
+    /// It speaks for a command on another computer (`prepare_remote`).
+    pub courier: Option<Courier>,
     pub limits: Limits,
 }
 
@@ -139,6 +146,7 @@ impl SandboxSpec {
             environment: BTreeMap::new(),
             proxy_port: None,
             input: Vec::new(),
+            courier: None,
             limits: Limits::default(),
         }
     }
@@ -204,6 +212,9 @@ impl Sandbox {
     pub fn prepare(&self, spec: &SandboxSpec, stop: &Stop) -> Result<Prepared> {
         let plan = Plan::new(spec, &self.closed)?;
         let folder = Arc::new(folder::PrivateFolder::new()?);
+        if let Some(courier) = plan.courier.as_ref().filter(|_| !stop.is_set()) {
+            courier.lay(&folder)?;
+        }
         let wall = wall::Wall::new(&self.program, &plan, &folder)?;
         let warden = cfg!(target_os = "macos").then_some(&self.warden);
         Prepared::new(plan, wall, folder, stop, warden)

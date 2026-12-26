@@ -34,6 +34,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::cell::Cell;
 use std::io::Cursor;
+use std::net::SocketAddr;
 use std::time::Duration;
 
 const METHOD: &str = "trust.run_sandboxed";
@@ -60,6 +61,8 @@ pub(super) struct Ready {
     pub redactor: Redactor,
     /// The approval, and the action as it is now.
     pub approval: Option<(Id, Action)>,
+    /// The one address that a command on another computer can reach.
+    pub address: Option<SocketAddr>,
 }
 
 /// A command that is allowed, as far as anybody can say before it is used, and what it may reach.
@@ -179,6 +182,7 @@ pub(super) fn judged(
         can_write: !spec.writable.is_empty(),
         redactor: app.trust.redactor_of(root)?,
         approval,
+        address: None,
     };
     Ok(Judged {
         ready,
@@ -275,11 +279,14 @@ pub(super) fn through<P>(
     let changes = ready.approval.is_some() || ready.can_write;
     // The start reads this after a crash. With as many effects as before the command has not begun.
     let before = effects::list_for_run(&app.ledger, &ask.command.run_id)?.len();
-    let decision = json!({
+    let mut decision = json!({
         "run_id": ask.command.run_id,
         "effects": before,
         "changes": changes,
     });
+    if let Some(address) = ready.address {
+        decision["address"] = json!(address.to_string());
+    }
     if let Begun::Replayed(answer) =
         app.ledger
             .command_begin(Space::Normal, &key, params, &decision)?

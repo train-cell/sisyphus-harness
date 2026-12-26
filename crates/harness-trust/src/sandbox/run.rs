@@ -2,6 +2,7 @@
 
 mod captured;
 
+use super::courier::Line;
 use super::folder::{PrivateFolder, SIGN};
 use super::members::{self, Look, Looks};
 use super::plan::Plan;
@@ -291,26 +292,31 @@ impl Prepared {
 
     /// Runs the command. After an error the warden looks for what may be left: only an outcome says that nothing is.
     pub fn run(self, stop: &Stop) -> Result<Outcome> {
-        self.run_with(stop, None, None)
+        self.run_with(&mut || stop.is_set(), None, None)
     }
 
     /// The same, and `live` shows what the command writes while it runs (a job).
     pub fn run_live(self, stop: &Stop, live: &Live) -> Result<Outcome> {
-        self.run_with(stop, None, Some(live))
+        self.run_with(&mut || stop.is_set(), None, Some(live))
     }
 
     /// The same for a program that somebody talks with (`Sandbox::talk`).
     pub(super) fn talk(self, stop: &Stop, talk: &Talk) -> Result<Outcome> {
-        self.run_with(stop, Some(talk), None)
+        self.run_with(&mut || stop.is_set(), Some(talk), None)
+    }
+
+    /// The same, and whoever asks for it has more than one reason to end it.
+    pub(super) fn run_until(self, is_stopped: &mut dyn FnMut() -> bool) -> Result<Outcome> {
+        self.run_with(is_stopped, None, None)
     }
 
     fn run_with(
         mut self,
-        stop: &Stop,
+        is_stopped: &mut dyn FnMut() -> bool,
         talk: Option<&Talk>,
         live: Option<&Live>,
     ) -> Result<Outcome> {
-        if stop.is_set() {
+        if is_stopped() {
             self.leave();
         }
         let Some(mut ready) = self.ready.take() else {
@@ -326,7 +332,7 @@ impl Prepared {
             &ready.wall,
             &ready.plan,
             &ready.folder,
-            stop,
+            is_stopped,
             talk,
             live,
             ready.warden.as_mut(),
@@ -377,7 +383,7 @@ fn run_watched(
     wall: &Wall,
     plan: &Plan,
     folder: &PrivateFolder,
-    stop: &Stop,
+    is_stopped: &mut dyn FnMut() -> bool,
     talk: Option<&Talk>,
     live: Option<&Live>,
     mut warden: Option<&mut Watched>,
@@ -413,6 +419,8 @@ fn run_watched(
         // intentionally ignored: a `Live` is given to one run only, and the first one keeps it.
         let _ = live.0.set(Arc::clone(&captured));
     }
+    let courier = plan.courier.as_ref();
+    let mut line = courier.map(|courier| Line::new(courier, child.stdin.take()));
     match (child.stdin.take(), talk) {
         (Some(to), Some(talk)) => talk.feed(to),
         (Some(mut to), None) => {
@@ -427,8 +435,11 @@ fn run_watched(
     let mut has_warden = true;
     let (status, why) = watch(&mut child, &captured, plan.limits.wall, || {
         has_warden = warden.as_mut().is_none_or(|warden| warden.is_there());
-        stop.is_set() || !has_warden
+        let has_ended = line.as_mut().is_some_and(|line| line.look(&captured));
+        is_stopped() || !has_warden || has_ended
     });
+    // Without the word of the other side its command goes on. So that comes before anything is ended here.
+    let status = status.or_else(|| line.as_mut()?.hang_up(&mut child));
     let mut left_behind = 0;
     if status.is_none() {
         ask_to_end(&mut child, folder, plan.limits.grace);
@@ -450,13 +461,17 @@ fn run_watched(
         .or(over)
         .or(status.map(of_status))
         .unwrap_or(End::Deadline);
-    Ok(Outcome {
+    let outcome = Outcome {
         end,
         stdout,
         stderr,
         left_behind,
         duration: begin.elapsed(),
-    })
+    };
+    match line {
+        Some(line) => line.judge(status, outcome),
+        None => Ok(outcome),
+    }
 }
 
 fn of_status(status: ExitStatus) -> End {

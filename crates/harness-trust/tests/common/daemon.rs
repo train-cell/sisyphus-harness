@@ -24,13 +24,15 @@ pub fn image() -> String {
     format!("registry.example.com/python@sha256:{}", "0a".repeat(32))
 }
 
+#[track_caller]
 pub fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
     let start = Instant::now();
     loop {
         if let Some(found) = look() {
             return found;
         }
-        let is_late = start.elapsed() > Duration::from_secs(120);
+        // Less than the two minutes that a command has: one that ends only because its time is over comes too late here.
+        let is_late = start.elapsed() > Duration::from_secs(90);
         assert!(!is_late, "it does not come");
         thread::sleep(Duration::from_millis(5));
     }

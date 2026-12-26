@@ -4,7 +4,7 @@
 
 use super::Context;
 use super::decode;
-use super::place_list::named;
+use super::place_list::{key_of, named};
 use super::trust::{Command, SHOWN, WALL_MS, as_it_fits, value_of, visible, wrong};
 use super::trust_run::{Judged, Ready, RunAsk, judged, through};
 use crate::containers;
@@ -13,14 +13,18 @@ use crate::fault;
 use crate::guards::Entry;
 use harness_ledger::{flags, runs};
 use harness_protocol::contracts_generated::eval_generated::{ApprovalKind, ApprovalScope};
-use harness_protocol::contracts_generated::place_generated::{Place, PlaceAccess, PlaceContainer};
+use harness_protocol::contracts_generated::place_generated::{
+    Place, PlaceAccess, PlaceContainer, PlaceRemote,
+};
 use harness_protocol::contracts_generated::run_generated::ToolClass;
 use harness_protocol::error::Code;
 use harness_trust::TrustError;
 use harness_trust::approvals::Action;
 use harness_trust::permission::{CommandLine, Request};
 use harness_trust::place::{check_argv, check_folder, name_of};
-use harness_trust::sandbox::{Asked, End, Outcome, PreparedContainer, SandboxSpec, Stop};
+use harness_trust::sandbox::{
+    Asked, AskedRemote, End, Outcome, PreparedContainer, PreparedRemote, SandboxSpec, Stop,
+};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -187,6 +191,7 @@ fn summary(place: &Place, request: &Value) -> String {
 /// A command that is ready for its place. Nothing of it has begun.
 enum Work {
     Container(Box<PreparedContainer>),
+    Remote(Box<PreparedRemote>),
 }
 
 /// `trust.run_place`: once for its command, like `trust.run_sandboxed`.
@@ -225,7 +230,7 @@ fn prepare(
     stop: &Stop,
 ) -> Result<(Ready, Work), KernelError> {
     let Judged {
-        ready,
+        mut ready,
         spec,
         has_yes,
     } = judged(context, ask, entry, stop)?;
@@ -237,15 +242,19 @@ fn prepare(
     }
     let stop = if has_yes { stop } else { &only_a_look };
     let request = Request::parse(&ask.command.request)?;
+    let folder = request.folder.as_deref().unwrap_or(".");
     let work = match (&ask.place, &request.command) {
         (Some(Place::Container(place)), Some(CommandLine::Argv(argv))) => {
-            let folder = request.folder.as_deref().unwrap_or(".");
-            container(context, place, argv, folder, spec, stop)
-                .map(Box::new)
-                .map(Work::Container)
+            let prepared = container(context, place, argv, folder, spec, stop)?;
+            Work::Container(Box::new(prepared))
         }
-        _ => Err(KernelError::internal()),
-    }?;
+        (Some(Place::Remote(place)), Some(CommandLine::Argv(argv))) => {
+            let prepared = remote(context, place, argv, folder, &spec, stop)?;
+            ready.address = prepared.address();
+            Work::Remote(Box::new(prepared))
+        }
+        _ => return Err(KernelError::internal()),
+    };
     Ok((ready, work))
 }
 
@@ -278,6 +287,27 @@ fn container(
     Ok(super::trust::sandbox(context)?.prepare_container(&spec, &asked, stop)?)
 }
 
+/// `ssh` gets nothing of the project: of what the rules open here only the limits and the variables of the owner count.
+fn remote(
+    context: &Context<'_>,
+    place: &PlaceRemote,
+    argv: &[String],
+    folder: &str,
+    spec: &SandboxSpec,
+    stop: &Stop,
+) -> Result<PreparedRemote, KernelError> {
+    let key = key_of(context.app.home.root(), &place.name)?;
+    let asked = AskedRemote {
+        place,
+        argv,
+        folder,
+        key: key.text(),
+        values: &spec.environment,
+        limits: &spec.limits,
+    };
+    Ok(super::trust::sandbox(context)?.prepare_remote(&asked, stop)?)
+}
+
 fn run(context: &Context<'_>, work: Work, stop: &Stop) -> Result<Outcome, KernelError> {
     // Nobody would hear the answer of a command whose worker is gone, and it is not in the sandbox, where it could do no harm.
     let is_stopped = || stop.is_set() || (context.is_gone)();
@@ -298,5 +328,6 @@ fn run(context: &Context<'_>, work: Work, stop: &Stop) -> Result<Outcome, Kernel
             fault::point("kernel.container.after_start");
             Ok(running.wait(is_stopped)?)
         }
+        Work::Remote(prepared) => Ok(prepared.run(is_stopped)?),
     }
 }

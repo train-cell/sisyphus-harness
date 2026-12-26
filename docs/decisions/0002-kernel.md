@@ -1312,6 +1312,13 @@ The record of a container is on the disk before it starts (`state/containers/<na
 not there any more. The start of a kernel looks for what earlier ones have left, by the name in the record and by the label with the ID of
 this home.
 
+For another computer the kernel starts `ssh` in the sandbox, without the project. It asks for the address of the computer once, connects itself,
+and lets `ssh` through to that connection alone: its port is the one way out of this sandbox. The address stands in the record of the command
+(`address`) before the command begins. The key lies in the private folder of the run and goes with it. The script on the other side says when it
+is ready, and only then the kernel sends the word to begin. So an answer whose `stderr` begins with "The command has not begun on the other
+computer." is sure of that, and a line that breaks later is `ERR_SANDBOX_TEARDOWN`: nobody knows. The script ends the group of the
+command when the line closes, so a killed kernel needs no next start for it.
+
 ## Jobs (M1.8)
 
 A job is a command that goes on after its turn (plan §7.6). `jobs.start` (M1.8) takes what `trust.run_sandboxed` takes and goes through the

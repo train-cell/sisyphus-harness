@@ -3,6 +3,7 @@
 #![allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 
 pub mod daemon;
+pub mod other;
 pub mod scene;
 
 use harness_trust::sandbox::Warden;

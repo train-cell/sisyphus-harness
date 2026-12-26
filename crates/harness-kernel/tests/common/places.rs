@@ -2,11 +2,14 @@
 
 #[path = "../../../harness-trust/tests/common/daemon.rs"]
 pub mod daemon;
+#[path = "../../../harness-trust/tests/common/other.rs"]
+pub mod other;
 
 use super::kills::{armed, assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{decision, ok, project, run_in, start_with_vault};
 use super::{Client, Home, Kernel};
 use daemon::Daemon;
+use other::Other;
 use serde_json::{Value, json};
 use std::path::PathBuf;
 
@@ -19,6 +22,8 @@ pub struct Scene {
     pub daemon: Daemon,
     pub root: PathBuf,
     pub lease: i64,
+    /// The place that a yes and a run mean.
+    pub place: &'static str,
 }
 
 /// The switch for one kind of place, as the owner turns it.
@@ -51,16 +56,35 @@ pub fn scene_with(change: impl FnOnce(&mut Value)) -> Scene {
         daemon,
         root,
         lease,
+        place: "tests",
     }
+}
+
+/// The same run with the other computer `build-box`, whose key the kernel has made.
+pub fn remote_scene() -> (Scene, Other) {
+    let (mut scene, other) = (scene(), Other::new());
+    let mut owner = scene.home.owner();
+    ok(&mut owner, "flags.set", switch("ssh", true));
+    let entry = json!({"place": other.entry("build-box")});
+    let added = ok(&mut owner, "trust.place_add", entry);
+    other.lets_in(added["public_key"].as_str().unwrap());
+    scene.place = "build-box";
+    (scene, other)
 }
 
 pub fn sh(text: &str) -> Value {
     json!(["/bin/sh", "-c", text])
 }
 
-/// A wish for a container, as a tool asks about it.
+/// A wish for a place, as a tool asks about it.
 pub fn request(place: &str, argv: &Value) -> Value {
-    json!({"permission": "container_run", "tool_class": "shell", "target": place, "command": {"argv": argv}})
+    let is_remote = place == "build-box";
+    let permission = if is_remote {
+        "remote_shell"
+    } else {
+        "container_run"
+    };
+    json!({"permission": permission, "tool_class": "shell", "target": place, "command": {"argv": argv}})
 }
 
 impl Scene {
@@ -68,9 +92,9 @@ impl Scene {
         json!({"command_id": id, "run_id": RUN, "lease_epoch": self.lease, "request": request})
     }
 
-    /// A yes of the owner to these words in `tests`.
+    /// A yes of the owner to these words in the place.
     pub fn yes(&self, id: &str, argv: &Value) -> Value {
-        let question = self.question(id, &request("tests", argv));
+        let question = self.question(id, &request(self.place, argv));
         let asked = ok(&mut self.home.system(), "trust.approval_create", question);
         let approval_id = asked["approval"]["approval_id"].clone();
         ok(
@@ -82,7 +106,7 @@ impl Scene {
     }
 
     pub fn run(&self, id: &str, argv: &Value, approval_id: &Value) -> Value {
-        json!({"command_id": id, "run_id": RUN, "lease_epoch": self.lease, "place": "tests", "argv": argv,
+        json!({"command_id": id, "run_id": RUN, "lease_epoch": self.lease, "place": self.place, "argv": argv,
                "approval_id": approval_id})
     }
 

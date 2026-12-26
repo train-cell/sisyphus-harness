@@ -49,6 +49,13 @@ impl Captured {
         streams[stream].get(skip..).unwrap_or_default().to_vec()
     }
 
+    /// The last `count` bytes of one stream, or fewer.
+    pub(in super::super) fn last(&self, stream: usize, count: usize) -> Vec<u8> {
+        let streams = self.streams.lock().unwrap_or_else(PoisonError::into_inner);
+        let whole = &streams[stream];
+        whole[whole.len().saturating_sub(count)..].to_vec()
+    }
+
     pub(in super::super) fn copy(&self) -> [Vec<u8>; 2] {
         self.streams
             .lock()

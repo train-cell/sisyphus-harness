@@ -9,7 +9,7 @@ use crate::lock::{LockOutcome, acquire};
 use crate::{secret_place, server};
 use clap::Parser;
 use harness_tokenizer::count::Book;
-use harness_trust::sandbox::{holder, warden};
+use harness_trust::sandbox::{holder, relay, warden};
 use std::io::{Read, Write};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
@@ -54,9 +54,16 @@ pub fn run() -> i32 {
         return watch_over(words.next());
     }
     // The same for the holder of a container. Its code is the one of the command.
-    if first.is_some_and(|word| word == holder::WORD) {
+    if first.as_ref().is_some_and(|word| word == holder::WORD) {
         return words.next().map_or(EXIT_USAGE, |folder| {
             holder::hold(std::path::Path::new(&folder)).unwrap_or(EXIT_CANNOT_START)
+        });
+    }
+    // And for the carrier between `ssh` and the kernel, inside the sandbox.
+    if first.is_some_and(|word| word == relay::WORD) {
+        let port = words.next().and_then(|port| port.to_str()?.parse().ok());
+        return port.map_or(EXIT_USAGE, |port| {
+            relay::carry_through(port).map_or(EXIT_CANNOT_START, |()| EXIT_OK)
         });
     }
     // The method table is printed before anything else: it needs no app home, and starts nothing.
