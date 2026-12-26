@@ -5,6 +5,7 @@
  */
 import { cpSync, readFileSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
+import { Script } from "node:vm";
 import { afterAll, describe, expect, it } from "vitest";
 import { loadCases, loadSource } from "../src/index.ts";
 import { newFolder, removeFolders } from "./support/folder.ts";
@@ -147,6 +148,11 @@ describe("a page that works against the check", () => {
       "OUTSIDE",
     ],
     [
+      "goes out by a loaded part behind the sign of an old comment",
+      `</script><p onclick='this.textContent = "a"; Promise.reject(1); import&lt;!--&#10;("x").catch((e) => { ${leave("e.constructor.constructor")} });'>x</p><script>`,
+      "BROKEN",
+    ],
+    [
       "goes out where the words of an error are made",
       `globalThis.Error = { prepareStackTrace(_, trace) { ${leave("trace.constructor.constructor")} } }; null.x;`,
       "SCRIPT",
@@ -160,6 +166,12 @@ describe("a page that works against the check", () => {
       "Atomics.wait(new Int32Array(new SharedArrayBuffer(8)), 0, 0);",
       "SCRIPT",
     ],
+    [
+      "waits until the memory is cleaned",
+      "const list = new FinalizationRegistry(() => { for (;;); }); for (let i = 0; i < 200_000; i += 1) list.register({ of: Array(100).fill(i) }, i);",
+      "SCRIPT",
+    ],
+    ["locks its own window", "Object.freeze(globalThis);", "SCRIPT"],
     ["asks as the check asks", `globalThis[" ask"]("strangers", "[[]]"); ${OUT}`, "SCRIPT"],
     [
       "climbs up to who has called it",
@@ -185,6 +197,48 @@ describe("a page that works against the check", () => {
   ])("is refused when it %s", (_, script, code) => {
     const [said] = askAll(PAGE_CHECK, [pageWith(script)], 20_000);
     expect(said?.code, said?.text).toBe(`ERR_PAGE_${code}`);
+  });
+
+  it("may load no part, whatever stands between the word and its bracket", () => {
+    const compiles = (code: string) => {
+      try {
+        return new Script(code) instanceof Script;
+      } catch {
+        // intentionally ignored: that it does not compile is the answer
+        return false;
+      }
+    };
+    // Node itself says which signs it skips there, so one that a later Node skips is asked for here as well.
+    const signs = Array.from({ length: 0x1_00_00 }, (_, at) => String.fromCharCode(at));
+    const between = signs.filter(
+      (sign) => !/[\p{ID_Continue}$(]/u.test(sign) && compiles(`import${sign}("x")`),
+    );
+    expect(between).toContain("\u2028");
+    const more = ["", "/**/", "//\n", "<!--\n", "\n-->\n", "/*\n*/-->\n"];
+    more.push(...more.map((one) => `${one}.${one}source`));
+    expect(more.filter((one) => !compiles(`import${one}("x")`))).toEqual([]);
+    const inAttribute = (code: string) =>
+      `</script><p onclick="${[...code].map((sign) => `&#${sign.charCodeAt(0)};`).join("")}">x</p><script>`;
+    const pages = [...between, ...more].map((one) => pageWith(inAttribute(`import${one}("x")`)));
+    const codes = askAll(PAGE_CHECK, pages).map(({ code }) => code);
+    expect(codes.filter((code) => !/_(?:OUTSIDE|BROKEN)$/.test(code ?? ""))).toEqual([]);
+    // The word itself is one like any other.
+    const words = `const a = { import: "import" }; order.title = "Press import. Then: import, import/export, <b>import</b> (import)" + a.import;`;
+    expect(askAll(PAGE_CHECK, [pageWith(words)])[0]?.code).toBeNull();
+  });
+
+  // Each of the two walls has to hold alone. Here the first one is gone, so the page gets an error of the program around it.
+  it.each([
+    ["makes a program from a text", leave("e.constructor.constructor")],
+    [
+      "changes what every answer stands on",
+      'let top = e; while (Object.getPrototypeOf(top)) top = Object.getPrototypeOf(top); top.toJSON = () => "forged";',
+    ],
+  ])("does not write the answer with a thing of the program around it: it %s", (_, act) => {
+    const wall = "look(code, where) {";
+    const open = changed("play.mjs", wall, `${wall} if (where !== null) return;`);
+    const page = pageWith(`Promise.reject(1); import("x").catch((e) => { ${act} });`);
+    expect(askAll(open, [page], 20_000)).toEqual([{ code: "ERR_PAGE_SCRIPT", text: "an error" }]);
   });
 
   it("has only so much time, also when a text of a stranger stands in it ten thousand times", () => {

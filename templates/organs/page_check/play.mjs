@@ -11,7 +11,7 @@ import vm from "node:vm";
 const STEP = 1_000;
 const WHOLE = 8_000;
 const MANY = { controls: 100, timers: 2_000, rounds: 3 };
-const NAMES = "first read rules tree events looks element window hands last".split(" ");
+const NAMES = "first read rules tree events looks element window hands close last".split(" ");
 // The page may put other things under these names, so every part keeps the first ones for itself.
 const OWN =
   "Object, Array, String, Number, Boolean, Symbol, Map, Set, WeakMap, RegExp, Proxy, Reflect, Promise, Error, Date, JSON, Math";
@@ -21,6 +21,12 @@ const PARTS = NAMES.map((name) => {
     filename: `${name}.js`,
   });
 });
+
+// The second wall. A thing of this program is not given to the page, and the only one that it could make is refused before it starts. Should a
+// page come to one after all, no word above it makes a program from a text, so none leads to `process`, and nothing under the answer changes.
+for (const one of [() => {}, async () => {}, function* () {}, async function* () {}])
+  Object.defineProperty(Object.getPrototypeOf(one), "constructor", { value: undefined });
+PARTS[NAMES.indexOf("close")].runInThisContext();
 
 export const refuse = (code, text) => Object.assign(new Error(text), { code });
 
@@ -69,8 +75,14 @@ function isCode(code, text, ends) {
 }
 
 const tooLong = () => refuse("ERR_PAGE_SCRIPT", "a page that takes too long");
-/** `vm` answers an `import(` with a thing of this program, so none may start. The word cannot be written in another way. */
-const IMPORTS = /\bimport\s*(?:\(|\/[/*]|-->|\.\s*[a-z/])/;
+/** They hide the rest of a line from whoever reads the code as a program of today, as this check does. A browser still knows them. */
+const OLD_NOTES = /<!--|-->/;
+/**
+ * `vm` answers an `import(` with an error of this program, so none may start. The word cannot be written in another way, and much may stand
+ * between it and its bracket. So what is said here is what may follow it: what no `import(` begins with.
+ */
+const IMPORTS =
+  /\bimport\b(?!\s*(?:$|[\p{L}\p{N}_$"'`\\,:;)}\]!?=|&*{]|<[a-z/]|-\p{L}|\/[^/*]|\.\s*(?:["'`]|\p{Lu}|<\/)))/u;
 
 class Page {
   constructor({ html, strangers }, ends) {
@@ -111,6 +123,8 @@ class Page {
   }
 
   ask(name, given = [], act = null) {
+    if (!Object.isExtensible(this.world))
+      throw refuse("ERR_PAGE_SCRIPT", "a page that locks its own window");
     // The way to the parts is there for one call and under a name that nobody can know before, so the page never finds it.
     const key = `ask_${randomBytes(16).toString("hex")}`;
     this.port.act = act;
@@ -125,10 +139,18 @@ class Page {
 
   /** Refuses what may not even stand in a program. */
   look(code, where) {
+    const lineOf = ({ index }) => code.slice(0, index).split("\n").length;
+    const note = OLD_NOTES.exec(code);
+    if (note !== null) {
+      const place = `a ${note[0]} in line ${lineOf(note)} of ${where}`;
+      throw refuse(
+        "ERR_PAGE_BROKEN",
+        `${place}: it can begin a comment, so write it in another way`,
+      );
+    }
     const found = IMPORTS.exec(code);
     if (found === null) return;
-    const line = code.slice(0, found.index).split("\n").length;
-    const what = `${found[0].replace(/[^\w. ]/g, "").trim()} in line ${line} of ${where}`;
+    const what = `${found[0].replace(/[^\w. ]/g, "").trim()} in line ${lineOf(found)} of ${where}`;
     throw refuse("ERR_PAGE_OUTSIDE", `${what}: the page may load and send nothing`);
   }
 
