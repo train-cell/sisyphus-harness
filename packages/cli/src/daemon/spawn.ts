@@ -63,11 +63,17 @@ export function startOutcome(exitCode: number | null): "refused" | "failed" | nu
 /** The `gateway` program, as the owner starts it, as a child of the lasting program: its output goes to the log, and it has the kept environment. */
 export function spawnGateway(appHome: string, project: string): ChildProcess {
   const output = openSync(join(appHome, "daemon", "log.txt"), "a", 0o600);
-  const child = spawn(process.execPath, [PROGRAM, "gateway", "--project", project], {
-    stdio: ["ignore", output, output],
-    env: keptEnvironment(process.env),
-    cwd: appHome,
-  });
+  // Its input is a pipe that this program holds: when this program is killed the pipe closes, and the gateway ends by itself.
+  const child = spawn(
+    process.execPath,
+    [PROGRAM, "gateway", "--project", project, "--stop-when-stdin-closes"],
+    {
+      stdio: ["pipe", output, output],
+      env: keptEnvironment(process.env),
+      cwd: appHome,
+    },
+  );
+  child.stdin?.on("error", () => undefined);
   closeSync(output);
   return child;
 }
