@@ -8,7 +8,7 @@ use proptest::test_runner::TestRunner;
 use std::cell::Cell;
 use std::fs;
 use std::io::{Read, Write};
-use std::os::unix::fs::symlink;
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -432,6 +432,13 @@ fn a_folder_of_an_app_that_holds_ring0_is_not_changed_as_a_whole() {
         let free = guard.check(Path::new(path), Access::Write);
         assert!(free.is_ok(), "{path}: {free:?}");
     }
+    // Nobody can say what lies in a folder that is shut.
+    let shut = place.root.join("apps/web/src/pages/shut");
+    fs::create_dir(&shut).unwrap();
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o000)).unwrap();
+    let error = refused(&guard, "apps/web/src/pages", Access::Write);
+    fs::set_permissions(&shut, fs::Permissions::from_mode(0o700)).unwrap();
+    assert_eq!(error, Code::Ring0);
 }
 
 #[test]

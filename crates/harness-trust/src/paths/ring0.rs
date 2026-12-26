@@ -468,6 +468,29 @@ mod tests {
         assert_eq!(below(6, 20).unwrap().len(), 6);
     }
 
+    /// Each checkout above a folder counts, with the list of this program and with its own.
+    #[test]
+    fn every_list_above_a_folder_says_what_is_protected_below_it() {
+        let folder = tempfile::tempdir().unwrap();
+        let inner = folder.path().join("apps/shell/copy");
+        let place = inner.join("docs/a");
+        std::fs::create_dir_all(&place).unwrap();
+        for (checkout, list) in [
+            (folder.path(), "paths = []"),
+            (&inner, "paths = [\"docs/**/kept.md\"]"),
+        ] {
+            std::fs::create_dir_all(checkout.join("policy")).unwrap();
+            std::fs::write(checkout.join(LIST), list).unwrap();
+        }
+        let below = ring0_patterns(&place).unwrap().below;
+        for pattern in ["**/build.rs", "**/kept.md"] {
+            assert!(
+                below.iter().any(|one| one == pattern),
+                "{pattern}: {below:?}"
+            );
+        }
+    }
+
     #[test]
     fn a_list_that_cannot_be_read_is_refused() {
         let error = Ring0List::parse("paths = 3").unwrap_err();
