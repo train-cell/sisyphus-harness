@@ -4,6 +4,7 @@
 //! No node is ever asked for its parent or its neighbours: the library looks for them from the top each time, so a long list would take
 //! as many steps as the square of its length. The walk knows them already (`Level`).
 
+pub(crate) mod go;
 pub(crate) mod python;
 pub(crate) mod rust;
 pub(crate) mod typescript;
@@ -48,6 +49,8 @@ pub(crate) struct Reader<'a> {
     /// The part that the present node plays in its parent.
     part: &'a str,
     scopes: Vec<Scope>,
+    /// Go: the name by which the present method calls the value to which it belongs.
+    own: &'a str,
     seen: HashSet<Use>,
     facts: Facts,
 }
@@ -86,6 +89,7 @@ fn walk<'a>(tree: &'a Tree, path: &'a str, language: Language, source: &'a str) 
         levels: vec![Level::below(None)],
         part: "",
         scopes: Vec::new(),
+        own: "",
         seen: HashSet::new(),
         facts: Facts::default(),
     };

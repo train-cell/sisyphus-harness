@@ -44,6 +44,8 @@ pub(crate) struct Resolver<'a> {
     python: HashMap<&'a str, Vec<usize>>,
     /// The folder and the entries of each package of the project, by the name of its manifest and its own name.
     packages: HashMap<(&'static str, &'a str), Place<'a>>,
+    /// The files of each folder, in a language in which a folder is one module.
+    folders: HashMap<&'a str, Vec<usize>>,
     /// Scripts by the last part of their path without its ending.
     scripts: HashMap<&'a str, Vec<usize>>,
     /// What the packages of the project need: the whole name by the one in the code.
@@ -87,7 +89,14 @@ const OF_NODE: [&str; 30] = [
 ];
 const NPM: &str = "package.json";
 const CARGO: &str = "Cargo.toml";
+const GO: &str = "go.mod";
 const OF_RUST: [&str; 5] = ["std", "core", "alloc", "proc_macro", "test"];
+
+/// What is left of a path below this one.
+fn below<'p>(path: &'p str, name: &str) -> Option<&'p str> {
+    let rest = path.strip_prefix(name)?;
+    (rest.is_empty() || rest.starts_with('/')).then(|| rest.trim_start_matches('/'))
+}
 
 fn folder_of(path: &str) -> &str {
     path.rsplit_once('/').map_or("", |(folder, _)| folder)
@@ -152,7 +161,11 @@ impl<'a> Resolver<'a> {
         }
         let mut scripts: HashMap<&str, Vec<usize>> = HashMap::new();
         let mut placed = HashMap::new();
+        let mut folders: HashMap<&str, Vec<usize>> = HashMap::new();
         for (at, (path, language, facts)) in index.code().enumerate() {
+            if language.rules().is_folder_whole {
+                folders.entry(folder_of(path)).or_default().push(at);
+            }
             if language == Language::TypeScript {
                 scripts.entry(last_name(stem(path))).or_default().push(at);
             }
@@ -179,6 +192,7 @@ impl<'a> Resolver<'a> {
             by_path,
             python,
             packages,
+            folders,
             scripts,
             needs,
             placed,
@@ -198,6 +212,12 @@ impl<'a> Resolver<'a> {
     /// The folder and the entries of a package of the project.
     pub(crate) fn package(&self, manifest: &'static str, name: &'_ str) -> Option<Place<'a>> {
         self.packages.get(&(manifest, name)).copied()
+    }
+
+    /// True when a package of the project needs one that is not in it.
+    pub(crate) fn needs_others(&self, manifest: &str) -> bool {
+        let mut needs = self.needs.iter().filter(|((kind, _), _)| *kind == manifest);
+        needs.any(|((kind, _), whole)| self.package(kind, whole).is_none())
     }
 
     /// `@/a/b` and `components/b`: the settings of a tool say which folder this means, and nobody reads them here.
@@ -287,6 +307,47 @@ impl<'a> Resolver<'a> {
             };
         }
         Target::sure(found.into_iter().collect())
+    }
+
+    /// The name and the folder of each module of Go.
+    fn go_modules(&self) -> impl Iterator<Item = (&str, &str)> {
+        let all = self.packages.iter().filter(|((kind, _), _)| *kind == GO);
+        all.map(|((_, name), (folder, _))| (*name, *folder))
+    }
+
+    /// All files of the package. A project can have copies of the modules that it needs, in `vendor`.
+    pub(crate) fn go(&self, path: &str) -> Target {
+        let is_guess = self.go_modules().next().is_none();
+        let own = |(name, folder)| below(path, name).map(|rest| join(folder, rest));
+        let copy = |(_, folder)| join(folder, &format!("vendor/{path}"));
+        let mut places: Vec<String> = self.go_modules().filter_map(own).collect();
+        places.extend(self.go_modules().map(copy));
+        if is_guess {
+            // Nothing says from which folder the names begin.
+            let ends = |folder: &&&str| format!("/{folder}").ends_with(&format!("/{path}"));
+            let folders = self.folders.keys().filter(ends);
+            places.extend(folders.map(ToString::to_string));
+        }
+        let files = |place: &String| self.folders.get(place.trim_end_matches('/'));
+        let mut files: Vec<usize> = places.iter().filter_map(files).flatten().copied().collect();
+        files.sort_unstable();
+        Target {
+            files,
+            is_guess,
+            ..Target::default()
+        }
+    }
+
+    pub(crate) fn is_foreign_go(&self, path: &str) -> bool {
+        let mut names = self.go_modules().map(|(name, _)| name).peekable();
+        let is_named = names.peek().is_some();
+        let is_ours = names.any(|name| below(path, name).is_some());
+        // The path of a module of the language itself begins without a dot.
+        let is_its_own = !path
+            .split('/')
+            .next()
+            .is_some_and(|first| first.contains('.'));
+        !is_ours && (is_named || is_its_own) && self.go(path).files.is_empty()
     }
 
     fn of_npm(&self, at: usize, module: &str) -> Option<usize> {

@@ -4,7 +4,7 @@
 use crate::facts::Symbol;
 use crate::index::Package;
 use crate::meaning::File;
-use crate::read::{Reader, python, rust, typescript};
+use crate::read::{Reader, go, python, rust, typescript};
 use crate::resolve::{Resolver, Target};
 use serde::Serialize;
 use tree_sitter::Node;
@@ -16,6 +16,7 @@ pub enum Language {
     Python,
     TypeScript,
     Rust,
+    Go,
 }
 
 /// The name of a file, and what reads it.
@@ -24,7 +25,7 @@ pub(crate) type Manifest = (&'static str, fn(&str) -> Package);
 /// Paths and texts.
 pub type Sample = &'static [(&'static str, &'static str)];
 
-const ALL: [&Rules; 3] = [&python::RULES, &typescript::RULES, &rust::RULES];
+const ALL: [&Rules; 4] = [&python::RULES, &typescript::RULES, &rust::RULES, &go::RULES];
 
 pub(crate) struct Rules {
     pub(crate) language: Language,

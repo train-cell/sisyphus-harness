@@ -1,0 +1,365 @@
+//! Callers and tests in Go modules. The worst answer is `is_complete` although a caller is missing: each test whose name begins with `never`
+//! has a caller, and the graph finds it, or says that it does not know everything.
+#![allow(clippy::unwrap_used)] // An integration test fails by unwrap; the lint targets library code.
+
+mod common;
+
+use common::Project;
+use harness_codeidx::{GapKind, Graph};
+use std::process::Command;
+
+const MODULE: (&str, &str) = (
+    "go.mod",
+    "module example.com/bank\n\ngo 1.26\n\nrequire (\n\tgithub.com/spf13/cobra v1.10.1 // indirect\n)\n",
+);
+const RUN: (&str, &str) = ("jobs/jobs.go", "package jobs\n\nfunc Run() {}\n");
+/// A type whose method is named as in no interface of the language.
+const JOB: (&str, &str) = (
+    "jobs/job.go",
+    "package jobs\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n",
+);
+
+/// `Project::callers` of `asked`, when `main.go` has this text and stands beside the package `jobs`.
+fn callers(asked: &str, main: &str) -> (Vec<String>, bool, Vec<GapKind>) {
+    of(&[MODULE, RUN, JOB, ("main.go", main)], asked)
+}
+
+fn of(files: &[(&str, &str)], asked: &str) -> (Vec<String>, bool, Vec<GapKind>) {
+    let project = Project::of(files);
+    let impact = project.impact(asked, 1);
+    let gaps = impact.gaps.iter().map(|gap| gap.kind).collect();
+    (project.callers(asked), impact.is_complete, gaps)
+}
+
+fn bank() -> Project {
+    Project::of(&[
+        MODULE,
+        (
+            "money/money.go",
+            "package money\n\nconst ΦΠΑ = 24\n\ntype Euro struct{ cents int64 }\n\nfunc New(cents int64) Euro { return Euro{cents: checked(cents)} }\n\nfunc (e Euro) Cents() int64 { return e.cents }\n\nfunc (e *Euro) Plus(other Euro) { e.cents += e.Cents() + other.Cents() }\n",
+        ),
+        (
+            "money/check.go",
+            "package money\n\nfunc checked(cents int64) int64 { return cents }\n",
+        ),
+        (
+            "ledger/ledger.go",
+            "package ledger\n\nimport (\n\t\"fmt\"\n\n\tgeld \"example.com/bank/money\"\n)\n\ntype Ledger struct{ rows []geld.Euro }\n\nfunc (l *Ledger) Add(much geld.Euro) {\n\tl.rows = append(l.rows, much)\n\tl.log()\n}\n\nfunc (l *Ledger) log() { fmt.Println(len(l.rows) * geld.ΦΠΑ) }\n\nfunc Write() int64 {\n\tl := &Ledger{}\n\tl.Add(geld.New(1))\n\treturn 0\n}\n",
+        ),
+        (
+            "ledger/ledger_test.go",
+            "package ledger_test\n\nimport (\n\t\"testing\"\n\n\t\"example.com/bank/ledger\"\n)\n\nfunc TestWrite(t *testing.T) {\n\tif ledger.Write() != 0 {\n\t\tt.Fatal(\"no\")\n\t}\n}\n",
+        ),
+    ])
+}
+
+#[test]
+fn callers_are_found_in_the_package_and_through_an_import_with_another_name() {
+    let bank = bank();
+    assert_eq!(bank.callers("checked"), ["money/money.go New"]);
+    assert_eq!(bank.callers("New"), ["ledger/ledger.go Write"]);
+    assert_eq!(bank.callers("ΦΠΑ"), ["ledger/ledger.go Ledger.log"]);
+    let types = bank.callers("Euro");
+    for user in [
+        "ledger/ledger.go Ledger",
+        "ledger/ledger.go Ledger.Add",
+        "money/money.go New",
+    ] {
+        assert!(types.iter().any(|one| one == user), "{user}: {types:?}");
+    }
+}
+
+#[test]
+fn a_method_knows_its_own_value_and_nobody_knows_another_one() {
+    let bank = bank();
+    assert_eq!(bank.callers("Ledger.log"), ["ledger/ledger.go Ledger.Add"]);
+    assert_eq!(bank.callers("Ledger.Add"), ["ledger/ledger.go Write?"]);
+    assert_eq!(bank.callers("Euro.Cents"), ["money/money.go Euro.Plus"]);
+}
+
+#[test]
+fn tests_are_found_over_two_steps() {
+    let bank = bank();
+    assert_eq!(bank.tests("Write", 1), ["ledger/ledger_test.go TestWrite"]);
+    assert_eq!(
+        bank.tests("money/money.go", 2),
+        ["ledger/ledger_test.go TestWrite"]
+    );
+    assert!(bank.impact("New", 2).is_complete);
+}
+
+#[test]
+fn a_value_that_hides_the_receiver_is_not_the_receiver() {
+    let text = "package main\n\ntype Many struct{ all []Job }\n\nfunc (j Many) start() {\n\tfor _, j := range j.all {\n\t\tj.start()\n\t}\n}\n\ntype Job struct{}\n\nfunc (j Job) start() {}\n";
+    let (found, _, _) = of(&[MODULE, ("main.go", text)], "Job.start");
+    assert_eq!(found, ["main.go Many.start?"]);
+}
+
+#[test]
+fn a_name_of_somebody_else_leads_nowhere() {
+    let main = "package main\n\nimport (\n\t\"net/jobs\"\n\t\"github.com/spf13/cobra\"\n)\n\nfunc main() {\n\tjobs.Run()\n\tcobra.Run()\n}\n";
+    assert_eq!(callers("Run", main), (Vec::new(), true, Vec::new()));
+}
+
+#[test]
+fn a_function_of_another_package_with_the_same_name_is_another_one() {
+    let other = (
+        "other/other.go",
+        "package other\n\nfunc Run() {}\n\nfunc Go() { Run() }\n",
+    );
+    let project = Project::of(&[MODULE, RUN, other]);
+    assert_eq!(project.callers("Run"), ["other/other.go Go"]);
+    let impact = project.impact("jobs/jobs.go", 1);
+    assert!(impact.callers.is_empty() && impact.is_complete);
+}
+
+#[test]
+fn never_silent_about_a_name_that_is_made_at_run_time() {
+    let main = "package main\n\nimport \"reflect\"\n\nfunc main() {\n\treflect.ValueOf(job).MethodByName(name()).Call(nil)\n}\n";
+    let (_, is_complete, gaps) = callers("Job.start", main);
+    assert!(!is_complete && gaps.contains(&GapKind::DynamicCall));
+    let nth = main.replace("MethodByName(name())", "Method(0)");
+    assert!(!callers("Job.start", &nth).1);
+}
+
+#[test]
+fn never_blind_for_a_name_in_a_text() {
+    let main = "package main\n\nimport \"reflect\"\n\nfunc main() {\n\treflect.ValueOf(job).MethodByName(\"start\").Call(nil)\n}\n";
+    assert_eq!(callers("Job.start", main).0, ["main.go main?"]);
+    let plugin = "package main\n\nfunc main() {\n\topened.Lookup(`Run`)\n}\n";
+    assert_eq!(callers("Run", plugin).0, ["main.go main?"]);
+}
+
+#[test]
+fn never_silent_about_a_template_that_calls_methods() {
+    let main = "package main\n\nimport \"text/template\"\n\nfunc main() {\n\ttemplate.Must(template.New(\"x\").Parse(\"{{.Start}}\")).Execute(out, job)\n}\n";
+    assert!(!callers("Job.start", main).1);
+    let page = ("page.tmpl", "{{.Start}}\n");
+    assert!(!of(&[MODULE, JOB, page], "Job.start").1);
+}
+
+#[test]
+fn never_silent_about_code_of_another_language() {
+    let linked = "package main\n\nimport _ \"unsafe\"\n\n//go:linkname run example.com/bank/jobs.Run\nfunc run()\n\nfunc main() { run() }\n";
+    assert!(!callers("Run", linked).1);
+    let given = "package main\n\nimport \"C\"\n\n//export Give\nfunc Give() {}\n\nfunc main() {}\n";
+    assert!(!of(&[MODULE, ("main.go", given)], "Give").1);
+    let assembler = ("jobs/run_arm64.s", "TEXT ·run(SB), $0\n\tCALL ·Run(SB)\n");
+    assert!(!of(&[MODULE, RUN, assembler], "Run").1);
+}
+
+#[test]
+fn never_complete_for_what_the_language_calls_itself() {
+    let text = "package main\n\ntype Euro struct{}\n\nfunc (e Euro) String() string { return \"\" }\n\nfunc init() {}\n\nfunc main() {}\n";
+    for asked in ["Euro.String", "init", "main"] {
+        let (_, is_complete, gaps) = of(&[MODULE, ("main.go", text)], asked);
+        assert!(
+            !is_complete && gaps.contains(&GapKind::ImplicitUse),
+            "{asked}: {gaps:?}"
+        );
+    }
+}
+
+#[test]
+fn never_complete_for_a_method_that_another_module_can_ask_for() {
+    let job = (
+        "jobs/job.go",
+        "package jobs\n\ntype Job struct{}\n\nfunc (j Job) Start() {}\n",
+    );
+    let alone = ("go.mod", "module example.com/bank\n\ngo 1.26\n");
+    assert!(
+        !of(&[MODULE, job], "Job.Start").1,
+        "a module from outside can have such an interface"
+    );
+    assert!(
+        of(&[alone, job], "Job.Start").1,
+        "only the language is there, and it asks for no Start"
+    );
+    assert!(
+        of(&[MODULE, JOB], "Job.start").1,
+        "a small letter: nobody outside can ask for it"
+    );
+}
+
+#[test]
+fn never_blind_for_a_call_through_an_interface() {
+    let main = "package main\n\ntype starter interface{ start() }\n\nfunc main() {\n\tvar one starter = made()\n\tone.start()\n}\n";
+    assert_eq!(callers("Job.start", main).0, ["main.go main?"]);
+}
+
+#[test]
+fn never_blind_for_a_type_inside_of_another_one() {
+    let main = "package main\n\nimport \"example.com/bank/jobs\"\n\ntype Big struct {\n\t*jobs.Job\n}\n\nfunc (b *Big) run() { b.start() }\n\nfunc main() { (*Big).start(made()) }\n";
+    let found = callers("Job.start", main).0;
+    assert!(
+        found.iter().any(|one| one.starts_with("main.go Big.run")),
+        "{found:?}"
+    );
+    assert!(
+        found.iter().any(|one| one.starts_with("main.go main")),
+        "{found:?}"
+    );
+}
+
+#[test]
+fn never_blind_for_a_function_that_is_handed_on() {
+    for body in [
+        "\tf := jobs.Run\n\tf()",
+        "\tall := map[string]func(){\"run\": jobs.Run}\n\tall[\"run\"]()",
+        "\tgo jobs.Run()",
+        "\tdefer jobs.Run()",
+        "\tother(jobs.Run)",
+        "\tdefer func() { jobs.Run() }()",
+        "\tjobs.Run[int]()",
+        "\t(jobs.Run)()",
+    ] {
+        let main = format!(
+            "package main\n\nimport \"example.com/bank/jobs\"\n\nfunc main() {{\n{body}\n}}\n"
+        );
+        assert_eq!(callers("Run", &main).0, ["main.go main"], "{body}");
+    }
+    let top =
+        "package main\n\nimport \"example.com/bank/jobs\"\n\nvar first, second = jobs.Run, 2\n";
+    assert_eq!(callers("Run", top).0, ["main.go first"]);
+}
+
+#[test]
+fn never_blind_for_a_package_whose_names_come_in_alone() {
+    let main = "package main\n\nimport . \"example.com/bank/jobs\"\n\nfunc main() { Run() }\n";
+    assert_eq!(callers("Run", main).0, ["main.go main"]);
+}
+
+#[test]
+fn never_blind_for_a_package_with_another_name_than_its_folder() {
+    let files = [
+        MODULE,
+        ("go-jobs/jobs.go", "package jobs\n\nfunc Run() {}\n"),
+        ("jobs2/v2/jobs.go", "package jobs2\n\nfunc Run2() {}\n"),
+        (
+            "main.go",
+            "package main\n\nimport (\n\t\"example.com/bank/go-jobs\"\n\t\"example.com/bank/jobs2/v2\"\n)\n\nfunc main() {\n\tjobs.Run()\n\tjobs2.Run2()\n}\n",
+        ),
+    ];
+    assert_eq!(of(&files, "Run").0, ["main.go main?"]);
+    assert_eq!(of(&files, "Run2").0, ["main.go main"]);
+}
+
+#[test]
+fn never_blind_for_a_copy_of_another_module_in_the_project() {
+    let mut project = Project::of(&[
+        MODULE,
+        (
+            "vendor/github.com/spf13/cobra/cobra.go",
+            "package cobra\n\nfunc Execute() {}\n",
+        ),
+        (
+            "main.go",
+            "package main\n\nimport \"github.com/spf13/cobra\"\n\nfunc main() { cobra.Execute() }\n",
+        ),
+    ]);
+    // Without git nobody can say whether the folder `vendor` belongs to the project.
+    let mut git = Command::new("git");
+    let git = git.args(["init", "--quiet"]).current_dir(project.root());
+    assert!(git.status().unwrap().success());
+    project.update();
+    assert_eq!(project.callers("Execute"), ["main.go main"]);
+}
+
+#[test]
+fn never_blind_for_a_value_with_the_name_of_a_package() {
+    for (head, body) in [
+        ("func main()", "\turl := made()\n\turl.start()"),
+        ("func main(url Job)", "\turl.start()"),
+        (
+            "func main()",
+            "\tfor url := range all {\n\t\turl.start()\n\t}",
+        ),
+        ("func main()", "\tvar a, url = 1, made()\n\turl.start()"),
+        ("func main()", "\tfunc(url Job) { url.start() }(made())"),
+        (
+            "func main()",
+            "\tselect {\n\tcase url := <-all:\n\t\turl.start()\n\t}",
+        ),
+        (
+            "func main()",
+            "\tswitch url := made().(type) {\n\tcase Job:\n\t\turl.start()\n\t}",
+        ),
+        ("func main() (url Job)", "\turl.start()\n\treturn"),
+    ] {
+        let main = format!("package main\n\nimport \"net/url\"\n\n{head} {{\n{body}\n}}\n");
+        assert_eq!(
+            callers("Job.start", &main).0,
+            ["main.go main?"],
+            "{head} {body}"
+        );
+    }
+}
+
+#[test]
+fn a_name_that_is_made_is_no_use_of_the_old_one() {
+    let main = "package main\n\nfunc row() {}\n\nfunc main() {\n\trow, other := 1, 2\n\tfor row = range 3 {\n\t}\n}\n\ntype T struct{}\n\nfunc list() { type row struct{} }\n";
+    let near = ("near.go", "package main\n\nfunc use() { row() }\n");
+    assert_eq!(
+        of(&[MODULE, ("main.go", main), near], "row").0,
+        ["near.go use"]
+    );
+}
+
+#[test]
+fn several_names_in_one_line_are_several_symbols() {
+    let text = "package main\n\nconst first, second = 1, 2\n\nfunc main() { print(second) }\n";
+    let project = Project::of(&[MODULE, ("main.go", text)]);
+    assert_eq!(project.callers("second"), ["main.go main"]);
+    assert_eq!(project.callers("first"), [""; 0]);
+    let names = Graph::of(&project.index).search("", 9);
+    let names: Vec<&str> = names
+        .iter()
+        .map(|(_, symbol)| symbol.name.as_str())
+        .collect();
+    assert!(!names.contains(&","), "{names:?}");
+}
+
+#[test]
+fn a_type_with_a_type_in_brackets_has_its_methods() {
+    let text = "package main\n\ntype List[T any] struct{}\n\nfunc (l *List[T]) add(one T) { l.grow() }\n\nfunc (l *List[T]) grow() {}\n";
+    let found = of(&[MODULE, ("main.go", text)], "List.grow").0;
+    assert_eq!(found, ["main.go List.add"]);
+}
+
+#[test]
+fn never_sure_in_a_project_that_does_not_name_its_module() {
+    let main = "package main\n\nimport \"bank/jobs\"\n\nfunc main() { jobs.Run() }\n";
+    let found = of(
+        &[("src/bank/jobs/jobs.go", RUN.1), ("src/main/main.go", main)],
+        "Run",
+    )
+    .0;
+    assert_eq!(found, ["src/main/main.go main?"]);
+}
+
+#[test]
+fn never_silent_about_a_package_of_the_project_that_is_not_there() {
+    let main = "package main\n\nimport \"example.com/bank/made\"\n\nfunc main() { made.Run() }\n";
+    let (found, is_complete, _) = callers("Run", main);
+    assert!(!is_complete || found == ["main.go main?"], "{found:?}");
+}
+
+#[test]
+fn never_blind_for_the_same_function_in_files_for_two_systems() {
+    let files = [
+        MODULE,
+        (
+            "jobs/run_linux.go",
+            "//go:build linux\n\npackage jobs\n\nfunc stop() {}\n",
+        ),
+        (
+            "jobs/run_darwin.go",
+            "//go:build darwin\n\npackage jobs\n\nfunc stop() {}\n",
+        ),
+        ("jobs/jobs.go", "package jobs\n\nfunc Run() { stop() }\n"),
+    ];
+    assert_eq!(of(&files, "stop").0, ["jobs/jobs.go Run"]);
+    let project = Project::of(&files);
+    let linux = project.impact("jobs/run_linux.go", 1);
+    assert_eq!(common::short(&linux.callers), ["jobs/jobs.go Run"]);
+}
