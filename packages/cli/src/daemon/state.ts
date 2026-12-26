@@ -1,0 +1,36 @@
+/**
+ * What the program writes for `status`: its process number, when it started and when it looked last. It says nothing about whether the
+ * program runs. That is the kernel's lease, and `status` asks the lease.
+ */
+import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+
+export interface DaemonState {
+  readonly pid: number;
+  readonly started_at: string;
+  readonly last_look_at: string;
+  /** The last look that was away: a sleep, a clock change, or a stopped program. Null until one came. */
+  readonly last_away: {
+    readonly kind: "sleep" | "clock";
+    readonly ms: number;
+    readonly at: string;
+  } | null;
+}
+
+const fileOf = (appHome: string): string => join(appHome, "daemon", "state.json");
+
+export function writeState(appHome: string, state: DaemonState): void {
+  mkdirSync(join(appHome, "daemon"), { recursive: true, mode: 0o700 });
+  const file = fileOf(appHome);
+  writeFileSync(`${file}.tmp`, `${JSON.stringify(state)}\n`, { mode: 0o600 });
+  renameSync(`${file}.tmp`, file);
+}
+
+/** The last state that was written, or null when there is none yet. */
+export function readState(appHome: string): DaemonState | null {
+  try {
+    return JSON.parse(readFileSync(fileOf(appHome), "utf8")) as DaemonState;
+  } catch {
+    return null;
+  }
+}
