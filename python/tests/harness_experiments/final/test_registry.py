@@ -120,6 +120,25 @@ def test_a_test_counts_only_when_the_last_full_check_saw_it_pass(tmp_path: Path)
         not_seen(path, scenarios)
 
 
+def test_a_test_with_several_cases_counts_when_every_case_has_passed(tmp_path: Path) -> None:
+    """pytest names each case, `test_x[0-ring_1]`, and the trace names the test."""
+    scenarios = load_registry(ROOT).scenarios
+    tests = [test for one in scenarios for proof in one.proofs for test in proof.tests]
+    cases = next(test for test in tests if test.endswith("change_at_each_level"))
+    path = tmp_path / "last-full.json"
+
+    def found(**ran: str) -> list[str] | None:
+        others = dict.fromkeys((test for test in tests if test != cases), "passed")
+        named = {f"{cases}[{case}]": result for case, result in ran.items()}
+        value = {"mode": "full", "tests": {**others, **named}}
+        path.write_text(json.dumps(value), encoding="utf-8")
+        return not_seen(path, scenarios)
+
+    assert found(one="passed", two="passed") == []
+    assert found(one="passed", two="failed") == [f"A7: {cases}"]
+    assert found() == [f"A7: {cases}"]
+
+
 def test_check_complete_names_everything_that_is_missing(tree: Path) -> None:
     (tree / RECORDED / "e6.json").unlink()
     command = [sys.executable, "-m", "harness_experiments.final", "check", "--complete"]

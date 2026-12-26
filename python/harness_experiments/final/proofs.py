@@ -22,6 +22,8 @@ TRACES = Path("docs/trace")
 LAST_CHECK = Path(".cache/check/last-full.json")
 CELL = re.compile(r"(?<!\\)\|")
 NAME = re.compile(r"`([^`]+)`")
+# pytest names each case of a test, `test_x[0-ring_1]`, and a trace names the test. All cases count.
+CASE = re.compile(r"(?<=\w)\[.*\]$")
 # The columns of a trace: ID, Plan, Covers, Requirement, Code, Test, Result.
 TEST, RESULT, COLUMNS = 5, 6, 7
 
@@ -73,10 +75,13 @@ def not_seen(path: Path, scenarios: Iterable[Scenario]) -> list[str] | None:
         return None
     except (OSError, UnicodeDecodeError, ValueError, TypeError, KeyError) as error:
         raise FinalError("ERR_FINAL_PROOF", f"{path.name} is no record of a check") from error
+    results: dict[str, set[str]] = {}
+    for name, found in ran.items():
+        results.setdefault(CASE.sub("", name), set()).add(found)
     return [
         f"{scenario.id}: {test}"
         for scenario in scenarios
         for proof in scenario.proofs
         for test in proof.tests
-        if ran.get(test) != "passed"
+        if results.get(CASE.sub("", test)) != {"passed"}
     ]
