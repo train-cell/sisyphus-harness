@@ -1047,6 +1047,22 @@ export const TABLE: readonly Entry[] = [
       "RestoreDone. Refused with 409 ERR_STALE_BASE when the live version is not the one the preview named. A file that a person has edited stays, and is named",
     via: ["store.last_good", "store.restore_good"],
   }),
+  row("GET", "/api/v1/evolve/candidates/:id/change", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "The lines of a change, file by file: how each file changes (new, changed or deleted), its lines with a sign, and how many lines are left out; a file of the store that is not what its manifest says is refused (409 ERR_LEARN_DRIFT)",
+    needs: ["site"],
+    via: ["promotion.rollout", "promotion.candidates", "store.get_manifest"],
+  }),
+  row("GET", "/api/v1/evolve/candidates/:id/bundle", "evolution", "session", {
+    scope: "person",
+    inPlan: false,
+    answer: "The REPORT.md of the bundle as text, and its state (current or outdated, with why)",
+    missing:
+      "no bundle is made by the engine on main yet: the bundle comes with M5.3 and M5.5. The engine of this branch writes the folder when it is asked (`bundle --candidate ID`), and its state is read only by `state_of` (python/harness_evolve/core/bundle.py:351), which no command gives alone, so this server cannot read it without a change under python/, which is not this chunk's",
+    via: ["store.get_manifest"],
+  }),
   row("GET", "/api/v1/ideas", "evolution", "session", {
     query: PAGE,
     scope: "person",

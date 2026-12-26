@@ -280,3 +280,29 @@ describe("the restore is made at this computer only", () => {
     expect([refused.status, codeOf(refused)]).toEqual([404, "ERR_NOT_FOUND"]);
   });
 });
+
+describe("the rows of the evolution lab are not served to a paired phone", () => {
+  it("each row that this chunk adds answers a paired phone not found, as the home listener does for every local row", async () => {
+    const server = await lab.serve(atHome());
+    const owner = await Browser.signIn(server);
+    const phone = await phoneOf(server, owner);
+    const rows: readonly (readonly [string, string, boolean])[] = [
+      ["GET", "/evolve/candidates/lesson-x", false],
+      ["GET", "/evolve/candidates/lesson-x/change", false],
+      ["GET", "/evolve/candidates/lesson-x/bundle", false],
+      ["GET", "/ability", false],
+      ["GET", "/brake", false],
+      ["POST", "/brake/release", true],
+      ["GET", "/restore/preview", false],
+      ["POST", "/restore", true],
+    ];
+    for (const [method, path, command] of rows) {
+      const refused = await phone.ask(
+        method,
+        path,
+        command ? { command_id: command_id() } : undefined,
+      );
+      expect([path, refused.status, codeOf(refused)]).toEqual([path, 404, "ERR_NOT_FOUND"]);
+    }
+  });
+});
