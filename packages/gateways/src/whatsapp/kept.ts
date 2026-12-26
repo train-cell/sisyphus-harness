@@ -3,7 +3,15 @@
  * owner alone. A file is replaced as a whole, so a stop leaves the old one or the new one. A file that cannot be used (a half line, another
  * shape, or a folder, a link or a pipe in its place) never stops the channel: it is kept beside under another name, and its name is told.
  */
-import { closeSync, existsSync, fsyncSync, openSync, renameSync, rmSync, writeSync } from "node:fs";
+import {
+  closeSync,
+  existsSync,
+  fsyncSync,
+  openSync,
+  renameSync,
+  rmSync,
+  writeFileSync,
+} from "node:fs";
 import { basename } from "node:path";
 import { OwnerFileError, readPlain } from "./owner-only.ts";
 
@@ -44,7 +52,8 @@ export function writeKept(file: string, value: unknown): void {
   rmSync(temporary, { force: true });
   const descriptor = openSync(temporary, "wx", 0o600);
   try {
-    writeSync(descriptor, JSON.stringify(value));
+    // It writes until all of it is there, or throws. One plain write may take only a part on a full disk and say so without an error.
+    writeFileSync(descriptor, JSON.stringify(value));
     fsyncSync(descriptor);
   } finally {
     closeSync(descriptor);
