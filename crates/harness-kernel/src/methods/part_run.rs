@@ -23,6 +23,7 @@ use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use harness_protocol::error::Code;
 use harness_protocol::reader::{DEFAULT_MAX_BYTES, parse_strict};
 use harness_store::OrganState;
+use harness_trust::redact::Redactor;
 use harness_trust::sandbox::{End, Limits, Outcome, SandboxSpec};
 use rand::random;
 use serde::{Deserialize, Serialize};
@@ -154,7 +155,12 @@ pub fn run_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     }
     still_counts(context, &ask, &ready)?;
     let outcome = outcome.map_err(|_| KernelError::internal())?;
-    answer(context, &outcome?)
+    // A part that reads the project reads the settings of its git too.
+    let redactor = context
+        .app
+        .trust
+        .redactor_of(ready.judge.engine.guard().root())?;
+    Ok(answer(&redactor, &outcome?))
 }
 
 /// A run that may ask a part, and what the part may do in it.
@@ -308,7 +314,7 @@ fn spec(
 
 /// The host prints its answer as the last line and ends with 0. A program that was stopped or has crashed has given none, whatever it had
 /// printed before.
-fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError> {
+fn answer(redactor: &Redactor, outcome: &Outcome) -> Value {
     let (end, said) = match outcome.end {
         End::Exited(0) => ("exited", last_line(&outcome.stdout)),
         End::Exited(_) => ("exited", None),
@@ -318,7 +324,7 @@ fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError
         End::Stopped => ("stopped", None),
     };
     let said = match (said, outcome.end) {
-        (Some(said), _) => context.app.trust.redactor()?.value(&said),
+        (Some(said), _) => redactor.value(&said),
         (None, End::Deadline) => {
             json!({"code": "ERR_NO_END", "message": "the program did not end in time"})
         }
@@ -327,12 +333,12 @@ fn answer(context: &Context<'_>, outcome: &Outcome) -> Result<Value, KernelError
     let word = |name: &str| said[name].as_str().unwrap_or_default();
     let refusal = json!({"code": word("code"), "message": word("message")});
     let is_answer = said["ok"] == true;
-    Ok(json!({
+    json!({
         "end": end,
         "answer": if is_answer { said["answer"].clone() } else { Value::Null },
         "refusal": if is_answer { Value::Null } else { refusal },
         "duration_ms": u64::try_from(outcome.duration.as_millis()).unwrap_or(u64::MAX),
-    }))
+    })
 }
 
 /// Read as strictly as a client reads the answer of the kernel: a line that it does not read ends its connection. In the answer the value
