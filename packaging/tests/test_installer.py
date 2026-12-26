@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 import subprocess
 import sys
 from pathlib import Path
@@ -265,3 +266,70 @@ def test_the_list_counts_the_files_and_does_not_name_each_one(tmp_path: Path) ->
     assert "3001 files" in done.stderr
     assert len(done.stderr.splitlines()) < 12
     assert (app_home / "store" / "blob-00000.bin").is_file()
+
+
+def test_a_machine_of_another_kind_is_refused_before_anything_is_written(
+    tmp_path: Path, archive_and_sums: tuple[Path, Path]
+) -> None:
+    from contents import Refused
+    from installer import install
+
+    archive, sums = archive_and_sums
+    place = tmp_path / "never written"
+    with pytest.raises(Refused) as caught:
+        install(archive, sums, place, system_path(), here=("Linux", "x86_64"))
+    assert caught.value.code == "ERR_PLATFORM"
+    assert "macos-arm64" in str(caught.value) and "linux-x86_64" in str(caught.value)
+    assert not place.exists()
+
+
+def test_the_venv_names_its_python_and_takes_no_system_packages(
+    tmp_path: Path, archive_and_sums: tuple[Path, Path]
+) -> None:
+    archive, sums = archive_and_sums
+    home = tmp_path / "home"
+    home.mkdir()
+    place = tmp_path / "place"
+    done = run_installer(
+        ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
+        home,
+        system_path(),
+    )
+    assert done.returncode == 0, done.stderr
+    config = (place / "current" / ".venv" / "pyvenv.cfg").read_text(encoding="utf-8")
+    assert "include-system-site-packages = false" in config
+    assert "version = 3.12." in config
+    assert f"home = {Path(shutil.which('python3.12', path=system_path()) or '').parent}" in config
+
+
+def test_the_python_of_the_installation_imports_the_libraries_of_the_program(
+    tmp_path: Path, archive_and_sums: tuple[Path, Path]
+) -> None:
+    archive, sums = archive_and_sums
+    home = tmp_path / "home"
+    home.mkdir()
+    place = tmp_path / "place"
+    assert (
+        run_installer(
+            ["install", "--archive", str(archive), "--sums", str(sums), "--place", str(place)],
+            home,
+            system_path(),
+        ).returncode
+        == 0
+    )
+    empty_home = tmp_path / "empty home"
+    empty_home.mkdir()
+    done = subprocess.run(
+        [
+            str(place / "current" / ".venv" / "bin" / "python"),
+            "-c",
+            "import pydantic, yaml; print(pydantic.VERSION)",
+        ],
+        capture_output=True,
+        text=True,
+        env={"HOME": str(empty_home), "PATH": system_path(), "LANG": "en_US.UTF-8"},
+        cwd=tmp_path,
+        check=False,
+    )
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.strip()

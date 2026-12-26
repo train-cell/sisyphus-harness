@@ -13,6 +13,7 @@ from __future__ import annotations
 import argparse
 import datetime
 import json
+import platform as machine_info
 import shutil
 import subprocess
 import sys
@@ -20,7 +21,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from archive import entries, extract, private_copy, release_version
+from archive import entries, extract, private_copy, read_member, release_version
 from contents import Refused, manifest
 from home import check_removable, listing
 
@@ -31,6 +32,38 @@ class Installed:
     root: Path
     current: Path
     path_line: str
+
+
+# The platforms of the releases, by what the computer says of itself.
+PLATFORMS = {("Darwin", "arm64"): "macos-arm64"}
+
+
+def here_platform(system: str, machine: str) -> str:
+    return PLATFORMS.get((system, machine), f"{system}-{machine}".lower())
+
+
+def check_platform(release_platform: str | None, here: tuple[str, str] | None = None) -> None:
+    """Compiled libraries run on one kind of machine only: another machine is refused before the
+    first write, with the reason."""
+    if not release_platform:
+        raise Refused("ERR_PLATFORM", "the release does not say for which machine it is made")
+    found = here_platform(*(here or (machine_info.system(), machine_info.machine())))
+    if found != release_platform:
+        raise Refused(
+            "ERR_PLATFORM",
+            f"this release is for {release_platform}, this computer is {found}: "
+            "nothing was written",
+        )
+
+
+def version_of(python: Path) -> str:
+    done = subprocess.run(
+        [str(python), "-c", "import sys; print('%d.%d.%d' % sys.version_info[:3])"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return done.stdout.strip() or "unknown"
 
 
 def _version_tuple(text: str) -> tuple[int, ...]:
@@ -92,25 +125,41 @@ def link_current(place: Path, version: str) -> Path:
 
 
 def unpack_version(archive: Path, folder: Path, node: Path, python: Path) -> None:
-    """Writes one version folder: the checked files and the Node and Python links."""
+    """Writes one version folder: the checked files, the Node and Python links, and the `pyvenv.cfg`
+    beside `bin/`, which makes the Python of the links see the libraries of the program and no
+    other ones."""
     staging = folder.parent / f".staging-{uuid.uuid4().hex}"
     try:
         extract(archive, staging)
-        venv = staging / ".venv" / "bin"
-        venv.mkdir(parents=True)
-        (venv / "python").symlink_to(python)
-        (venv / "node").symlink_to(node)
+        venv = staging / ".venv"
+        (venv / "bin").mkdir(parents=True)
+        (venv / "bin" / "python").symlink_to(python)
+        (venv / "bin" / "node").symlink_to(node)
+        (venv / "pyvenv.cfg").write_text(
+            f"home = {python.parent}\n"
+            "include-system-site-packages = false\n"
+            f"version = {version_of(python)}\n",
+            encoding="utf-8",
+        )
         staging.rename(folder)
     except BaseException:
         shutil.rmtree(staging, ignore_errors=True)
         raise
 
 
-def install(archive: Path, sums: Path, place: Path, path: str | None) -> Installed:
-    """Installs from a private copy of the archive: the sum and every read are of that copy."""
+def install(
+    archive: Path,
+    sums: Path,
+    place: Path,
+    path: str | None,
+    here: tuple[str, str] | None = None,
+) -> Installed:
+    """Installs from a private copy of the archive: the sum and every read are of that copy. The
+    platform is checked before anything is written."""
     with private_copy(archive, sums) as (copy, digest):
         entries(copy)
         version = release_version(copy)
+        check_platform(json.loads(read_member(copy, "release.json")).get("platform"), here)
         node = find_node(path)
         python = find_python(path)
         if (place / "current").exists() or (place / "versions" / version).exists():
