@@ -4,7 +4,9 @@
 use super::rows::load_job;
 use crate::error::{LedgerError, Result};
 use crate::ledger::Ledger;
+use crate::runs::{is_real_work, origins_in};
 use harness_protocol::contracts_generated::organ_generated::PermissionGrant;
+use harness_protocol::contracts_generated::telemetry_generated::OriginId;
 use rusqlite::{Connection, OptionalExtension};
 
 /// The name of the run of an execution is this and the ID of the execution.
@@ -33,9 +35,13 @@ pub(crate) fn check_begins(connection: &Connection, run_id: &str) -> Result<()> 
 
 /// The permissions in the row of each job for which this run works: its own, and those of the runs above it, because whoever helps a job has no
 /// more rights than the job. Empty for a run of a person. A row that cannot be read refuses the question, and with it whatever was asked for.
+///
+/// A run of the calendar whose line has no execution is held to a row without a permission: its name should have led to a job, and a wrong name
+/// takes no limit away. What tries something is no such run, whatever its session is for.
 pub fn permissions_above(ledger: &Ledger, run_id: &str) -> Result<Vec<Vec<PermissionGrant>>> {
     ledger.read(|connection| {
-        let mut found = Vec::new();
+        let mut found: Vec<Vec<PermissionGrant>> = Vec::new();
+        let asked = run_id;
         let mut next = Some(run_id.to_owned());
         while let Some(run_id) = next {
             if let Some((job_id, _)) = execution_of(connection, &run_id)? {
@@ -49,6 +55,12 @@ pub fn permissions_above(ledger: &Ledger, run_id: &str) -> Result<Vec<Vec<Permis
                 [&run_id],
                 |row| row.get(0),
             )?;
+        }
+        if found.is_empty() {
+            let origins = origins_in(connection, asked)?;
+            if origins.contains(&OriginId::CronRun) && is_real_work(&origins) {
+                found.push(Vec::new());
+            }
         }
         Ok(found)
     })

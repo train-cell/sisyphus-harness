@@ -4,8 +4,8 @@
 
 mod common;
 
-use common::machine::{contract, session, submit};
-use common::{Client, Home, start};
+use common::machine::{contract, ok, session, start_calm, submit};
+use common::{Client, Home};
 use serde_json::{Value, json};
 
 const MOMENT: &str = "2026-03-29T00:30:00.000Z";
@@ -86,7 +86,7 @@ fn refused() -> (String, String) {
 #[test]
 fn the_run_of_a_job_and_whoever_helps_it_are_held_to_the_row_of_the_job() {
     let home = Home::new();
-    let _kernel = start(&home);
+    let _kernel = start_calm(&home);
     let mut system = client(&home, "system.token");
     let root = project(&home);
     let row = json!([
@@ -126,10 +126,39 @@ fn the_run_of_a_job_and_whoever_helps_it_are_held_to_the_row_of_the_job() {
     }
 }
 
+/// A run of a job that stands below the run of another job is held to both rows, and so is whoever helps it: neither gives what the other takes.
+#[test]
+fn a_run_below_two_jobs_is_held_to_the_rows_of_both() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = client(&home, "system.token");
+    let root = project(&home);
+    let outer = json!([{"permission": "fs_read", "scopes": ["docs"]}]);
+    let inner = json!([
+        {"permission": "fs_read", "scopes": ["docs", "src"]},
+        {"permission": "process_exec", "scopes": ["ls"]},
+    ]);
+    let above = format!("run-{}", begins(&mut system, "job-a", &outer));
+    let below = format!("run-{}", begins(&mut system, "job-b", &inner));
+    for (run, parent) in [
+        (above.as_str(), json!({})),
+        (below.as_str(), json!({"parent_run_id": above})),
+        ("run-helper", json!({"parent_run_id": below})),
+    ] {
+        session(&mut system, &format!("sess-{run}"), "cron");
+        submit(&mut system, wide(run, &root), parent);
+        let shared = rule(&mut system, run, &read("docs/a.md"));
+        assert_eq!(shared.0, "allow", "{run}");
+        for taken in [read("src/a.md"), shell("ls docs")] {
+            assert_eq!(rule(&mut system, run, &taken), refused(), "{run} {taken}");
+        }
+    }
+}
+
 #[test]
 fn a_job_without_a_permission_does_nothing_and_a_row_that_cannot_be_read_neither() {
     let home = Home::new();
-    let _kernel = start(&home);
+    let _kernel = start_calm(&home);
     let mut system = client(&home, "system.token");
     let root = project(&home);
     let run = format!("run-{}", begins(&mut system, "job-a", &json!([])));
@@ -146,11 +175,49 @@ fn a_job_without_a_permission_does_nothing_and_a_row_that_cannot_be_read_neither
     assert!(answer["error"]["data"]["code"].is_string(), "{answer}");
 }
 
+/// The name of a run is what leads to the row of its job. A run of the calendar whose name leads to none is held to an empty row, and so is
+/// whoever helps it: a wrong name never frees a run. What tries something at night belongs to no job, and it is what it says it is.
+#[test]
+fn a_run_of_the_calendar_whose_name_belongs_to_no_job_may_do_nothing() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = client(&home, "system.token");
+    let root = project(&home);
+    let row = json!([{"permission": "fs_read", "scopes": ["docs"]}]);
+    let exec = begins(&mut system, "job-a", &row);
+    let mut wish = |surface: &str, run: &str, more: Value| {
+        session(&mut system, &format!("sess-{run}"), surface);
+        submit(&mut system, wide(run, &root), more);
+        let said = rule(&mut system, run, &read("docs/a.md"));
+        // A computer has room for a few runs at once. So each ends when it has its answer, but for the one that gets another below it.
+        if run != "run-said" {
+            let cancel = json!({"run_id": run, "command_id": format!("cmd-end-{run}")});
+            ok(&mut system, "run.cancel", cancel);
+        }
+        said
+    };
+    let own = format!("run-{exec}");
+    assert_eq!(wish("cron", &own, json!({})).0, "allow");
+    // By its session, by its own word, by the run above it, and by the name of the execution in another form.
+    assert_eq!(wish("cron", &exec, json!({})), refused());
+    assert_eq!(
+        wish("tui", "run-said", json!({"origin_id": "cron_run"})),
+        refused()
+    );
+    let above = json!({"parent_run_id": "run-said"});
+    assert_eq!(wish("tui", "run-below", above), refused());
+    let person = json!({"origin_id": "user"});
+    assert_eq!(wish("cron", "run-pretends", person), refused());
+    // No run of a job, and no run of a person: an exam at night.
+    let exam = json!({"origin_id": "eval_run"});
+    assert_eq!(wish("cron", "run-exam", exam).0, "allow");
+}
+
 /// The worker of a scheduler that is gone may come when the execution has ended without it. Its run would have nobody who looks after it.
 #[test]
 fn no_run_begins_for_an_execution_that_is_over() {
     let home = Home::new();
-    let _kernel = start(&home);
+    let _kernel = start_calm(&home);
     let mut system = client(&home, "system.token");
     let root = project(&home);
     let run = format!("run-{}", begins(&mut system, "job-a", &json!([])));

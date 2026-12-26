@@ -1298,6 +1298,8 @@ every act of the run to both. The scheduler names a run after its execution (`ru
   to. Empty permissions allow nothing. `.` is the whole project and a path is everything below it; `*` is every program, target or host.
 - The network needs its host in the row, for a request of a tool and for the way out of a command in the sandbox.
 - A run below the run of a job is held to the row of that job too, however deep it is. A run of a person has no such row.
+- A run of the calendar (a recorded origin `cron_run` for itself or a run above it, or a session of a schedule) that leads to no execution may do
+  nothing: a wrong name takes no limit away. The runs of a trial, a replay or a test are no such runs, whatever their session is for.
 - The row narrows and never widens: the mode, the scope, the kinds of tools and the rules of the owner stay as they are.
 - `run.submit` refuses the run of an execution that is over: the worker of a scheduler that is gone may come late, and nobody would follow it.
 
