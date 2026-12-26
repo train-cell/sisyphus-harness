@@ -135,7 +135,7 @@ aside. A comparison begins only when all of it fits, and there has to be room fo
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
 task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
-more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
+more than it saved, and none while the computer has other work. With 15 switches the first comparison alone is 17 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
 **What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it
@@ -154,6 +154,43 @@ How sure is it? Searches with six switches against a truth that was made up, 60 
 | one saves 10 % | 42 | 1 |
 | two save 35 %, but only together | 57 | 50 |
 | one saves 35 % and loses one of the tasks | 0 | 0 |
+
+## Counting tokens
+
+Before each request the program has to know how full the window of the model is. When the tokenizer file of the model is here, it counts
+with it. Without one it guesses from the letters. In our tests that guess was wrong by 30 percent for a newer kind of tokenizer and by 3 percent for
+an older one. Its limit is kept high on purpose, so a conversation is made shorter earlier than it needs to be.
+
+After each request the provider, or the server on this computer, says how many tokens it really had. From these numbers a better count is
+learned (`docs/PLAN.md` §11.5, H6):
+
+1. **What is kept:** one row for each request in the table `token_pairs`: the model with its version and quantization, the guess for five
+   kinds of text (Greek, English, code, mixed, tools), the limit of that guess, the number of the provider, the window, and the time. No text,
+   no digest of one, and no name of a run or a conversation. A model keeps its newest 500 rows. A request with a picture, one that was cut
+   off, and one whose number cannot be true leave none.
+2. **What is learned:** a factor for each kind of text, from 0.25 to 4. Three of four rows make the factors and the fourth judges them. They
+   count only with at least 40 different requests of at least 8 days (or 200 requests), when the error on the judging rows is below 2 % and
+   smaller than before, and when none of those rows is above the new limit.
+3. **When it ends:** when the newest 40 requests do not fit any more, for example because another tokenizer stands behind the same name, or
+   when the provider refuses a request that would have had room. Then the plain guess counts again at once, and learning begins anew.
+4. **What it is used for:** only for the question how full the window is. What a request may cost and what is reserved for it stay the limits
+   for the worst case, and nothing that was learned makes them smaller.
+
+It is off until you or a measurement switch it on:
+
+```bash
+sisyphus models tokens                                       # what was learned, and whether it would have helped
+sisyphus flags set tokenizer.calibrated on --model MODEL     # count with it from the next run on
+```
+
+`models tokens` also says how often in the last 30 days the plain guess was in the way: it was wrong by more than 10 % in a request that filled
+more than 80 % of the window, a request was refused as too long, or a conversation was made shorter although more than 10 % less was in the
+window than the guess said. When that is above zero and the switch is off, `doctor` says it in one line. Nothing is switched on by it.
+
+What it cannot do: a model that makes more than twice as many tokens as the guess is never corrected. A provider that always reports the same
+wrong factor is believed, because nobody else counts; it only makes the count less useful, and a refused request ends it. For letters that the
+rows have never shown, such as another alphabet or a long line of random letters, the limit goes back towards the plain one, which is a careful
+limit and no promise.
 
 ## What it costs
 
