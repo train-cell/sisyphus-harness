@@ -3,10 +3,18 @@ be built before a test can say no to one."""
 
 from __future__ import annotations
 
+import os
+import subprocess
 from pathlib import Path
 
-from tests.harness_eval.core.core_support import Checkout, text, wrong_in
+from tests.harness_eval.core.core_support import Checkout, shared_cache, text, wrong_in
 
+# Every version of the code builds all packages. So here are only the changed one, one that uses it
+# and the contracts, or this test would take half an hour.
+AWAY = tuple(
+    f"crates/harness-{name}/"
+    for name in ("guards", "kernel", "ledger", "store", "tokenizer", "trust")
+)
 LIB = "crates/harness-edit/src/lib.rs"
 CODE = "crates/harness-edit/src/named.rs"
 PROOF = "crates/harness-edit/tests/named.rs"
@@ -67,7 +75,12 @@ fn refuses_a_number_without_a_name() {
 
 
 def test_a_right_change_of_rust_passes(tmp_path: Path) -> None:
-    checkout = Checkout(tmp_path / "installation")
+    checkout = Checkout(tmp_path / "installation", without=AWAY)
+    # The list of the libraries follows the packages that are there.
+    words = ["cargo", "metadata", "--offline", "--format-version=1"]
+    env = os.environ | {"CARGO_HOME": str(shared_cache() / "cargo")}
+    subprocess.run(words, cwd=checkout.root, env=env, check=True, capture_output=True)
+    checkout.commit()
     before = checkout.file(LIB)
     after = before.data.decode().replace("mod patch;\n", "mod named;\nmod patch;\n")
     after = after.replace("pub use text::", "pub use named::Named;\npub use text::")
