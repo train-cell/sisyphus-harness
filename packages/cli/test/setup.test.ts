@@ -214,9 +214,10 @@ describe("a key", () => {
       join(at.home, "config/models.json"),
       JSON.stringify({ default: "cloud/m", providers: [provider] }),
     );
+    // The person here reads which one. What goes into a report says only how many.
+    expect((await cli(["doctor", "--no-servers"], { env })).out).toMatch(/Keys.*missing: cloud/);
     expect((await doctor({ env })).of("keys")).toMatchObject({
-      state: "limited",
-      says: expect.stringContaining("cloud"),
+      ...{ state: "limited", says: "missing: 1 key" },
     });
     await cli(["key", "set", "cloud"], { env, input: secret });
     const { of, exit } = await doctor({ env });

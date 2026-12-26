@@ -40,10 +40,18 @@ test.beforeAll(async () => {
     says(text("Έγραψα δύο αρχεία.")),
   ]);
   project = shop.root;
+  // A model of another computer is allowed too. So a run that stays on this one stays here because it was told to. Nobody asks that model.
+  const file = JSON.parse(readFileSync(join(shop.at.home, "config/models.json"), "utf8"));
+  file.providers.push({
+    ...{ id: "far", dialect: "openai", base_url: "https://models.example/v1", secret: "far.key" },
+    models: [{ id: "big" }],
+  });
+  file.routing = { models: ["replay/replay-model", "far/big"], local_only: false };
+  shop.models(file);
   written = await done("Γράψε δύο αρχεία");
   const usage = { dialect: "openai", prompt_tokens: 1_200, completion_tokens: 34 };
   await shop.modelSays([{ ...says(text("Συνέχισα.")), usage }]);
-  held = await done("Συνέχισε με το ένα", "--continue", "--scope", "β.txt");
+  held = await done("Συνέχισε με το ένα", "--continue", "--scope", "β.txt", "--local-only");
   web = await stage.web();
 });
 test.afterAll(() => stage.close());
@@ -145,8 +153,10 @@ test("run again says what the new run does not take over, holds it to this compu
   await expect(page).toHaveURL(/\/runs\/run-/);
   const run_id = /\/runs\/([^/#?]+)/.exec(page.url())?.[1] ?? "";
   const { system } = stage.shop.at;
-  const [first, second] = await Promise.all(
-    [held, run_id].map(async (one) => (await system.call("run.get", { run_id: one })).contract),
+  const [other, first, second] = await Promise.all(
+    [written, held, run_id].map(
+      async (one) => (await system.call("run.get", { run_id: one })).contract,
+    ),
   );
   expect(second).toMatchObject({
     goal: "Συνέχισε με το ένα",
@@ -156,6 +166,8 @@ test("run again says what the new run does not take over, holds it to this compu
     editable_scope: ["."],
   });
   expect(second?.session_id).not.toBe(first?.session_id);
+  // Nothing else holds a run to this computer here.
+  expect([other?.privacy.local_only, first?.privacy.local_only]).toEqual([false, true]);
 });
 
 test("the turn leads to its figures and to the steps of the run in time", async ({ page }) => {
