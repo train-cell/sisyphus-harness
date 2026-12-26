@@ -19,6 +19,7 @@ import { GatewayError } from "../../src/core/errors.ts";
 import type { LibraryModule } from "../../src/whatsapp/library-socket.ts";
 import { type PairingOutcome, pairSession } from "../../src/whatsapp/pair-program.ts";
 import { pairingNextOf } from "../../src/whatsapp/setup.ts";
+import { pairedCredentials } from "../support/standin-library.ts";
 
 type Handler = (value: unknown) => void;
 
@@ -27,10 +28,10 @@ class FakeSocket {
   readonly handlers = new Map<string, Handler[]>();
   readonly ev: { on(event: string, handler: Handler): void };
   ended = false;
-  readonly config: { readonly auth: { creds: { registered: boolean } }; readonly logger: unknown };
+  readonly config: { readonly auth: { creds: object }; readonly logger: unknown };
   readonly answer: (phone: string) => Promise<string>;
   constructor(
-    config: { readonly auth: { creds: { registered: boolean } }; readonly logger: unknown },
+    config: { readonly auth: { creds: object }; readonly logger: unknown },
     answer: (phone: string) => Promise<string>,
   ) {
     this.config = config;
@@ -52,7 +53,7 @@ class FakeSocket {
   }
 }
 
-/** The stand-in library: a new device has `registered: false`, and the phone's taking of the code sets it to true. */
+/** The stand-in library: a new device has no account, and the phone's taking of the code gives it one. */
 function standIn(answer: (phone: string) => Promise<string> = async () => "ABCD-1234") {
   const made: FakeSocket[] = [];
   const library = {
@@ -60,7 +61,7 @@ function standIn(answer: (phone: string) => Promise<string> = async () => "ABCD-
     useMultiFileAuthState: async (folder: string) => {
       const file = join(folder, "creds.json");
       const creds = existsSync(file)
-        ? (JSON.parse(readFileSync(file, "utf8")) as { registered: boolean })
+        ? (JSON.parse(readFileSync(file, "utf8")) as object)
         : { registered: false };
       return {
         state: { creds },
@@ -69,7 +70,7 @@ function standIn(answer: (phone: string) => Promise<string> = async () => "ABCD-
         },
       };
     },
-    default: (config: { auth: { creds: { registered: boolean } }; logger: unknown }) => {
+    default: (config: { auth: { creds: object }; logger: unknown }) => {
       const socket = new FakeSocket(config, answer);
       made.push(socket);
       return socket;
@@ -117,9 +118,17 @@ describe("the pairing of the phone, over a stand-in library", () => {
     expect(lines.some((line) => line.includes("ABCD-1234") && line.includes("Γράψε αυτόν"))).toBe(
       true,
     );
-    // The phone has taken the code: the credentials say so, and the library tells the program.
-    (socket.config.auth.creds as { registered: boolean }).registered = true;
+    // The phone has taken the code. First only the number is known, then the account comes, and then the server closes the connection.
+    Object.assign(socket.config.auth.creds, { registered: true });
     socket.emit("creds.update", {});
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(socket.ended).toBe(false);
+    Object.assign(socket.config.auth.creds, pairedCredentials("15555550101"));
+    socket.emit("creds.update", {});
+    socket.emit("connection.update", { isNewLogin: true });
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(socket.ended).toBe(false);
+    socket.emit("connection.update", { connection: "close" });
     expect(await pairing).toBe<PairingOutcome>("paired");
     expect(statSync(join(folder, "creds.json")).mode & 0o777).toBe(0o600);
     expect(statSync(folder).mode & 0o777).toBe(0o700);
@@ -172,7 +181,7 @@ describe("the pairing of the phone, over a stand-in library", () => {
 
   it("a session that is there already is never paired again, and the library makes no device", async () => {
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    writeFileSync(join(folder, "creds.json"), JSON.stringify({ registered: true }));
+    writeFileSync(join(folder, "creds.json"), JSON.stringify(pairedCredentials("15555550199")));
     const { library, made } = standIn();
     expect(
       await pairSession(library, { folder, phone: "15555550101", out, timeoutMs: 50 }).catch(

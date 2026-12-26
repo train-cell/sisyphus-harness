@@ -108,6 +108,7 @@ The shapes the adapter uses, in 7.3.0 (file and line in the package):
 | our own copy of a sent message | `lib/Socket/messages-send.js:1882` | `'messages.upsert'` with `type: 'append'` and `fromMe`: it comes from the library and not from the server, so it proves nothing |
 | the files of the session | `lib/Utils/use-multi-file-auth-state.js:127` | written beside and renamed, the old one kept as `.bak`, with ordinary rights. So the folder has to be closed (0700), which is checked at each start, and the plugin sets each file to 0600 at the start, at the end and when the credentials change |
 | pairing by code | `lib/Socket/socket.d.ts:52` | `requestPairingCode(phoneNumber, customPairingCode?)` |
+| a device that is paired | `lib/Types/Auth.d.ts:58`, `lib/Utils/validate-connection.js:189`, `lib/Socket/socket.js:1250` | `creds.account` is there, and `'connection.update'` says `isNewLogin`. The library then sends its last word, and the server closes the connection (code 515). `creds.registered` is not used: the library sets it for a phone number only, before the server has answered (`lib/Socket/messages-recv.js:1607`) |
 
 ## Where the library goes, and how it is checked
 

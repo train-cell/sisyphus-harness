@@ -88,6 +88,7 @@ export { removePluginFolder } from "./whatsapp/folder.ts";
 export { canonicalId } from "./whatsapp/identity.ts";
 export {
   connectionKeptAt,
+  hasSessionAt,
   type LibraryModule,
   librarySocket,
   pairedNumberAt,

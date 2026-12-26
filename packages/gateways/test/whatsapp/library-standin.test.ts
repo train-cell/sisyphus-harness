@@ -10,7 +10,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
 import { libraryDirOf } from "../../src/whatsapp/loader.ts";
 import type { RawMessage, WhatsAppSocket } from "../../src/whatsapp/socket.ts";
-import { installStandIn } from "../support/standin-library.ts";
+import { installStandIn, pairedCredentials } from "../support/standin-library.ts";
 import { StandInServer } from "../support/whatsapp-server.ts";
 
 const JID = "15555550100@s.whatsapp.net";
@@ -25,11 +25,7 @@ beforeEach(() => {
   folder = join(home, "gateways", "whatsapp", "session");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const file = join(folder, "creds.json");
-  writeFileSync(
-    file,
-    JSON.stringify({ registered: true, me: { id: "15555550199:1@s.whatsapp.net" } }),
-    { mode: 0o600 },
-  );
+  writeFileSync(file, JSON.stringify(pairedCredentials("15555550199")), { mode: 0o600 });
   chmodSync(file, 0o600);
   servers = [];
 });

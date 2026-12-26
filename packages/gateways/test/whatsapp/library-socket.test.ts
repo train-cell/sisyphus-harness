@@ -18,6 +18,7 @@ import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { GatewayError } from "../../src/core/errors.ts";
 import { type LibraryModule, librarySocket } from "../../src/whatsapp/library-socket.ts";
 import type { RawMessage } from "../../src/whatsapp/socket.ts";
+import { pairedCredentials } from "../support/standin-library.ts";
 
 type Handler = (value: unknown) => void;
 /** The frame with the word of the server about one of our messages (lib/Socket/messages-recv.js:2610). */
@@ -111,8 +112,11 @@ afterEach(() => {
 });
 
 /** A paired session file with the given rights. */
-function session(registered: boolean, mode = 0o600, text?: string): void {
-  writeFileSync(join(folder, "creds.json"), text ?? JSON.stringify({ registered }));
+function session(paired: boolean, mode = 0o600, text?: string): void {
+  writeFileSync(
+    join(folder, "creds.json"),
+    text ?? JSON.stringify(paired ? pairedCredentials("15555550199") : { registered: false }),
+  );
   // The mode of `writeFileSync` applies only to a new file, so the rights are set after the write.
   chmodSync(join(folder, "creds.json"), mode);
 }
@@ -250,7 +254,9 @@ describe("the socket over the library, with a stand-in that has the library's na
     made[2]?.emit("connection.update", closed(401));
     await new Promise((resolve) => setTimeout(resolve, 2_500));
     expect(made).toHaveLength(3);
-    expect(readFileSync(join(folder, "creds.json"), "utf8")).toContain('"registered":true');
+    expect(readFileSync(join(folder, "creds.json"), "utf8")).toBe(
+      JSON.stringify(pairedCredentials("15555550199")),
+    );
     expect(notes.some((line) => line.includes("logged out") && line.includes("pair again"))).toBe(
       true,
     );

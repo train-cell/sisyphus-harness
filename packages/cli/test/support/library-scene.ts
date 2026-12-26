@@ -7,7 +7,10 @@ import { join } from "node:path";
 import { SystemClock } from "@harness/cron";
 import { onTestFinished } from "vitest";
 import { answerQuestion, openQuestions } from "../../../gateways/src/core/questions.ts";
-import { installStandIn } from "../../../gateways/test/support/standin-library.ts";
+import {
+  installStandIn,
+  pairedCredentials,
+} from "../../../gateways/test/support/standin-library.ts";
 import { StandInServer } from "../../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../../runtime/test/support/replay.ts";
@@ -29,8 +32,8 @@ export async function libraryScene() {
   await setWhatsApp(shop.at.owner, true);
   const session = join(shop.at.home, "gateways", "whatsapp", "session");
   mkdirSync(session, { recursive: true, mode: 0o700 });
-  const creds = { registered: true, me: { id: `${ASSISTANT}:1@s.whatsapp.net` } };
-  writeFileSync(join(session, "creds.json"), JSON.stringify(creds), { mode: 0o600 });
+  const creds = JSON.stringify(pairedCredentials(ASSISTANT));
+  writeFileSync(join(session, "creds.json"), creds, { mode: 0o600 });
   chmodSync(session, 0o700);
   installStandIn(shop.at.home, server.url);
   server.goOnline();

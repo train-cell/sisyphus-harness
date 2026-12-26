@@ -20,7 +20,10 @@ import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } 
 import { PAIR_PROGRAM } from "../../../gateways/src/index.ts";
 import { matrixOf } from "../../../gateways/src/whatsapp/qr.ts";
 import { codeOf, codeRowsOf } from "../../../gateways/test/support/qr-code.ts";
-import { installStandIn } from "../../../gateways/test/support/standin-library.ts";
+import {
+  installStandIn,
+  pairedCredentials,
+} from "../../../gateways/test/support/standin-library.ts";
 import { PAIRING_CODE, StandInServer } from "../../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../../gateways/test/whatsapp/support.ts";
 import { removeHomeWithThisProgram } from "../../../protocol/test/client/support/real-kernel.ts";
@@ -121,13 +124,9 @@ function libraryThere(): void {
 function sessionThere(): string {
   mkdirSync(SESSION(), { recursive: true, mode: 0o700 });
   const file = join(SESSION(), "creds.json");
-  writeFileSync(
-    file,
-    JSON.stringify({ registered: true, me: { id: "15555550199:1@s.whatsapp.net" } }),
-    {
-      mode: 0o600,
-    },
-  );
+  writeFileSync(file, JSON.stringify(pairedCredentials("15555550199")), {
+    mode: 0o600,
+  });
   chmodSync(file, 0o600);
   return file;
 }
@@ -210,11 +209,13 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     await terminal.sees("The phone is paired.");
     expect((await terminal.ended).code).toBe(EXIT.success);
     // Files left: the session folder with the owner's rights only, and its credentials file, which holds the phone's account.
-    expect(sessionFiles()).toEqual({ "creds.json": "600" });
+    expect(server.paired).toBe(1);
+    expect(sessionFiles()).toMatchObject({ "creds.json": "600" });
+    expect(new Set(Object.values(sessionFiles()))).toEqual(new Set(["600"]));
     expect(rightsOf(SESSION())).toBe("700");
-    expect(JSON.parse(readFileSync(join(SESSION(), "creds.json"), "utf8"))).toMatchObject({
-      registered: true,
-    });
+    expect(JSON.parse(readFileSync(join(SESSION(), "creds.json"), "utf8"))).toHaveProperty(
+      "account",
+    );
   });
 
   it("yes, then the phone number: the code for the number is shown, and the phone takes it", async () => {
@@ -231,7 +232,9 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     server.acceptPairing();
     await terminal.sees("The phone is paired.");
     expect((await terminal.ended).code).toBe(EXIT.success);
-    expect(sessionFiles()).toEqual({ "creds.json": "600" });
+    expect(server.paired).toBe(1);
+    expect(sessionFiles()).toMatchObject({ "creds.json": "600" });
+    expect(new Set(Object.values(sessionFiles()))).toEqual(new Set(["600"]));
     expect(rightsOf(SESSION())).toBe("700");
     terminal.save("setup-phone-paired");
   });
@@ -351,6 +354,6 @@ describe("gateway whatsapp setup, at a pseudo terminal", () => {
     server.acceptPairing();
     await terminal.sees("The phone is paired.");
     expect((await terminal.ended).code).toBe(EXIT.success);
-    expect(sessionFiles()).toEqual({ "creds.json": "600" });
+    expect(sessionFiles()).toEqual({ "creds.json": "600", "creds.json.bak": "600" });
   });
 });

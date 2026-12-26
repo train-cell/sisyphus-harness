@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { QUESTIONS } from "../../gateways/src/core/questions.ts";
-import { installStandIn } from "../../gateways/test/support/standin-library.ts";
+import { installStandIn, pairedCredentials } from "../../gateways/test/support/standin-library.ts";
 import { StandInServer } from "../../gateways/test/support/whatsapp-server.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
@@ -36,13 +36,9 @@ function pairedSession(): string {
   const folder = join(shop.at.home, "gateways", "whatsapp", "session");
   mkdirSync(folder, { recursive: true, mode: 0o700 });
   const file = join(folder, "creds.json");
-  writeFileSync(
-    file,
-    JSON.stringify({ registered: true, me: { id: `${ASSISTANT}:1@s.whatsapp.net` } }),
-    {
-      mode: 0o600,
-    },
-  );
+  writeFileSync(file, JSON.stringify(pairedCredentials(ASSISTANT)), {
+    mode: 0o600,
+  });
   chmodSync(file, 0o600);
   // The session is taken away again when the test ends, so that the other tests of this file start without it.
   onTestFinished(() => rmSync(folder, { recursive: true, force: true }));
@@ -155,9 +151,9 @@ describe("the library mode of the gateway, through the stand-in and the server",
     server.receive("/status");
     await new Promise((resolve) => setTimeout(resolve, 1_500));
     expect(server.sent).toHaveLength(0);
-    expect(JSON.parse(readFileSync(join(folder, "creds.json"), "utf8"))).toMatchObject({
-      registered: true,
-    });
+    expect(JSON.parse(readFileSync(join(folder, "creds.json"), "utf8"))).toEqual(
+      pairedCredentials(ASSISTANT),
+    );
     expect(await gateway.stop()).toBe(0);
   });
   it("a session folder that others can open is refused in one sentence, before anything is read, and nothing in it is changed", async () => {

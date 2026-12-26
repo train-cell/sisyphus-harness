@@ -33,3 +33,13 @@ export function installStandIn(appHome: string, server: string): string {
   writeFileSync(join(dir, "standin.json"), JSON.stringify({ server }));
   return dir;
 }
+
+/**
+ * The credentials of a device that is paired, as the library leaves them after a scanned code: `account` is there, and `registered` is not set,
+ * because the library sets it for a phone number only (lib/Utils/validate-connection.js:189, lib/Socket/messages-recv.js:1607).
+ */
+export const pairedCredentials = (number: string) => ({
+  registered: false,
+  me: { id: `${number}:1@s.whatsapp.net` },
+  account: { details: "c3RhbmQtaW4=" },
+});

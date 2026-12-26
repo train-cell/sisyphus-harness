@@ -47,6 +47,8 @@ export class StandInServer {
   refuseSends = false;
   /** How many sends the server has refused: a retry of the same reply is one more. */
   refusals = 0;
+  /** How many devices the server knows: one counts when the library has said its last word about the pairing. */
+  paired = 0;
   /** Phones that the server refuses to pair. */
   readonly refusedPhones = new Set<string>();
   /** The address of the server: the stand-in reads it from `STANDIN_SERVER`. */
@@ -200,6 +202,11 @@ export class StandInServer {
       });
       if (this.refusesAfter) this.confirm(id, "463");
       else if (!this.silent) this.confirm(id);
+      return reply(response, 200, { ok: true });
+    }
+    if (request.method === "POST" && url.pathname === "/paired") {
+      this.paired += 1;
+      this.#push("connection.update", CLOSED(515));
       return reply(response, 200, { ok: true });
     }
     if (request.method === "POST" && url.pathname === "/pair") {

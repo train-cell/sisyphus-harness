@@ -28,9 +28,21 @@ export interface LibraryModule {
   readonly DisconnectReason: { readonly loggedOut: number; readonly connectionReplaced: number };
 }
 
+export interface Credentials {
+  readonly me?: { readonly id?: unknown } | undefined;
+  readonly account?: unknown;
+}
+
+/**
+ * The credentials of a paired device have the account that the server gave it (lib/Utils/validate-connection.js:189). `registered` does not
+ * say it: the library sets that one for a phone number only, and there already before the server has answered (lib/Socket/messages-recv.js:1607).
+ */
+export const isPaired = (creds: Credentials | null): boolean =>
+  typeof creds?.account === "object" && creds.account !== null;
+
 export interface LibraryAuth {
-  /** `creds.registered` (lib/Types/Auth.d.ts:69): false until a device is paired. */
-  readonly state: { readonly creds: { readonly registered: boolean }; readonly keys?: unknown };
+  /** `creds.account` is there once a device is paired. `creds.registered` says something else (see `isPaired`). */
+  readonly state: { readonly creds: Credentials; readonly keys?: unknown };
   readonly saveCreds: () => Promise<void>;
 }
 
@@ -58,8 +70,12 @@ export interface LibrarySocket {
   end(error: Error | undefined): void;
 }
 
-interface ConnectionUpdate {
+export interface ConnectionUpdate {
   readonly connection?: "open" | "close" | "connecting";
+  /** The text of the code for the phone's camera (lib/Types/State.d.ts). */
+  readonly qr?: string | undefined;
+  /** The server has given this device its account (lib/Socket/socket.js:1257). */
+  readonly isNewLogin?: boolean;
   /** A Boom error: `output.statusCode` is the code (lib/Types/Socket.d.ts:248). */
   readonly lastDisconnect?: {
     readonly error?: { readonly output?: { readonly statusCode?: number } };
@@ -147,11 +163,6 @@ export function connectionKeptAt(file: string): boolean {
   }
 }
 
-interface Credentials {
-  readonly registered?: unknown;
-  readonly me?: { readonly id?: unknown };
-}
-
 /**
  * The credentials that the library would use: `creds.json`, or `creds.json.bak` when the first is not there. The library puts the old file
  * beside before it puts the new one in its place, so a stop between the two leaves only that one (lib/Utils/use-multi-file-auth-state.js:117).
@@ -170,14 +181,19 @@ function credentialsAt(folder: string): Credentials | null {
 /** The number of the paired account, from its own credentials, or null when no device is paired. Nothing else of them is read. */
 export function pairedNumberAt(folder: string): string | null {
   const creds = credentialsAt(folder);
-  if (creds?.registered !== true || typeof creds.me?.id !== "string") return null;
+  if (!isPaired(creds) || typeof creds?.me?.id !== "string") return null;
   const digits = creds.me.id.split(":")[0]?.split("@")[0] ?? "";
   return /^\d+$/.test(digits) ? digits : null;
 }
 
 /** True when the session folder holds credentials that say the device is paired. Nothing else is read. */
-export const pairedSessionAt = (folder: string): boolean =>
-  credentialsAt(folder)?.registered === true;
+export const pairedSessionAt = (folder: string): boolean => isPaired(credentialsAt(folder));
+
+/** True when credentials are there that must not be written over: a paired device, or a file that cannot be read and may be one. */
+export const hasSessionAt = (folder: string): boolean => {
+  const creds = credentialsAt(folder);
+  return creds === null ? existsSync(join(folder, "creds.json")) : isPaired(creds);
+};
 
 function keepConnection(file: string, connected: boolean): void {
   const tmp = `${file}.tmp`;
@@ -444,7 +460,7 @@ export function librarySocket(
         "the session file could not be read; pair again at the terminal",
       );
     }
-    if (!auth.state.creds.registered)
+    if (!isPaired(auth.state.creds))
       throw new GatewayError(
         "ERR_NO_SESSION",
         "the WhatsApp session is not paired; run `gateway whatsapp setup` at the terminal",
@@ -510,7 +526,9 @@ export function librarySocket(
     retry = undefined;
     isOpen = false;
     keepConnection(connectionFile, false);
-    current?.end(undefined);
+    // A session that was refused has made no socket, and nothing of it is touched.
+    if (current === undefined) return;
+    current.end(undefined);
     current = undefined;
     // The library has written key files with every message, with ordinary rights.
     if (existsSync(folder)) setSessionRights(folder);

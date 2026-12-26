@@ -9,6 +9,7 @@ import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, onTestFinished } from "vitest";
 import { REPLY_PREFIX } from "../../gateways/src/core/echo.ts";
 import { type FakeChannel, startFakeChannel } from "../../gateways/test/support/fake-channel.ts";
+import { pairedCredentials } from "../../gateways/test/support/standin-library.ts";
 import { setWhatsApp } from "../../gateways/test/whatsapp/support.ts";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { PROGRAM, startGatewayProcess } from "./support/gateway-process.ts";
@@ -145,7 +146,7 @@ describe("the WhatsApp channel of the owner, from the command", () => {
     await setWhatsApp(shop.at.owner, true);
     const session = join(shop.at.home, "gateways", "whatsapp", "session");
     mkdirSync(session, { recursive: true, mode: 0o700 });
-    writeFileSync(join(session, "creds.json"), JSON.stringify({ registered: true }), {
+    writeFileSync(join(session, "creds.json"), JSON.stringify(pairedCredentials("15555550199")), {
       mode: 0o600,
     });
     const run = await runCli(["gateway", "whatsapp", "status", "--json"]);

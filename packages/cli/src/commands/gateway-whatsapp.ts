@@ -5,12 +5,12 @@
  * takes the device back and deletes the folder of the channel, and nothing else, after a question. The channel itself is switched on with
  * `flags set gateway.whatsapp on`.
  */
-import { existsSync } from "node:fs";
 import { join } from "node:path";
 import {
   allowApprovals,
   connectionKeptAt,
   denyApprovals,
+  hasSessionAt,
   installCommandOf,
   isOn,
   libraryEntryOf,
@@ -182,7 +182,7 @@ async function setup(invocation: Invocation): Promise<ExitCode> {
             switchOn: await isOn(system, WHATSAPP_FLAG),
             libraryThere: place.entry !== null,
             libraryCommand: installCommandOf(kernel.appHome),
-            sessionThere: existsSync(join(pluginFolder(kernel.appHome), "session", "creds.json")),
+            sessionThere: hasSessionAt(join(pluginFolder(kernel.appHome), "session")),
             switchCommand: command,
           },
           "both",

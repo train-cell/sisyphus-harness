@@ -4,12 +4,14 @@
  * Ctrl-C, a timeout, or a refused phone leaves no half session: every file of the session is removed. Nothing here runs unless the owner
  * started it at a terminal (see `runPairing`); a test gives its own library module to `pairSession`.
  */
-import { existsSync, mkdirSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, readdirSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 import { GatewayError } from "../core/errors.ts";
 import {
+  type ConnectionUpdate,
   checkSessionFolder,
+  hasSessionAt,
   type LibraryModule,
   SILENT,
   setSessionRights,
@@ -57,6 +59,12 @@ export const PAIRING_EXIT = {
   narrow: 5,
 } as const;
 
+/**
+ * So long the library may take for its last word to the server after the phone has taken the code. The server then closes the connection
+ * itself, so this time runs only when it does not.
+ */
+const LAST_WORD_MS = 10_000;
+
 /** Removes the files of the session, and keeps the folder itself, empty. */
 function removeSession(folder: string): void {
   for (const name of readdirSync(folder))
@@ -72,12 +80,15 @@ export async function pairSession(
   options: PairingOptions,
 ): Promise<PairingOutcome> {
   checkSessionFolder(options.folder);
-  if (existsSync(join(options.folder, "creds.json")))
+  if (hasSessionAt(options.folder))
     throw new GatewayError(
       "ERR_SESSION_EXISTS",
       "a session is there already, so nothing is paired again",
     );
   mkdirSync(options.folder, { recursive: true, mode: 0o700 });
+  // What a pairing left that was killed in the middle is no session, and a new one must not begin with it.
+  removeSession(options.folder);
+  setSessionRights(options.folder);
   const auth = await library.useMultiFileAuthState(options.folder);
   const socket = library.default({
     auth: auth.state,
@@ -86,25 +97,35 @@ export async function pairSession(
     syncFullHistory: false,
   });
 
-  let finish: ((outcome: PairingOutcome) => void) | undefined;
+  let finish: (outcome: PairingOutcome) => void = () => undefined;
   const ended = new Promise<PairingOutcome>((resolve) => {
     finish = resolve;
   });
-  const onAbort = (): void => finish?.("interrupted");
+  // Once the server has given the account, the phone shows this device: from then on nothing but `paired` is true.
+  let isLinked = false;
+  const end = (outcome: PairingOutcome): void => finish(isLinked ? "paired" : outcome);
+  const onAbort = (): void => end("interrupted");
   options.signal?.addEventListener("abort", onAbort, { once: true });
-  const limit = setTimeout(() => finish?.("timeout"), options.timeoutMs);
+  const limit = setTimeout(() => end("timeout"), options.timeoutMs);
+  let lastWord: ReturnType<typeof setTimeout> | undefined;
 
-  // A code for the phone's camera comes as `connection.update` with the text in `qr`; the code for a phone number is asked for instead.
-  socket.ev.on("connection.update", (update: { qr?: string }) => {
-    if (update.qr === undefined || options.phone !== null) return;
-    if (options.show?.(update.qr) !== true) finish?.("narrow");
+  socket.ev.on("connection.update", (update: ConnectionUpdate) => {
+    if (update.isNewLogin === true) {
+      isLinked = true;
+      lastWord = setTimeout(() => finish("paired"), LAST_WORD_MS);
+    }
+    // The server closes after the last word of the library (code 515), and also when nobody has taken the codes that it gave.
+    if (update.connection === "close") end("timeout");
+    // A code for the phone's camera comes here; the code for a phone number is asked for instead.
+    if (update.qr !== undefined && options.phone === null && options.show?.(update.qr) !== true)
+      end("narrow");
   });
+  // One write after the other: the last one has the account.
+  let saving = Promise.resolve();
   socket.ev.on("creds.update", () => {
-    void auth.saveCreds().then(() => {
-      setSessionRights(options.folder);
-      // The phone has taken the code when the credentials say so: then the pairing is done.
-      if (auth.state.creds.registered) finish?.("paired");
-    });
+    saving = saving.then(() => auth.saveCreds());
+    // intentionally ignored here: the wait for `saving` below meets the same error.
+    saving.catch(() => undefined);
   });
 
   let outcome: PairingOutcome;
@@ -114,13 +135,17 @@ export async function pairSession(
       options.out(say("pair_code", "both", { code }));
     }
     outcome = await ended;
+    await saving;
   } catch {
     // intentionally ignored: the library says why in its own error, and the owner is told only that the phone was not paired.
     outcome = "refused";
   } finally {
     clearTimeout(limit);
+    clearTimeout(lastWord);
     options.signal?.removeEventListener("abort", onAbort);
     socket.end(undefined);
+    // intentionally ignored: a write that fails has ended a pairing above, and a write that is late must not bring a file back.
+    await saving.catch(() => undefined);
   }
   if (outcome === "paired") {
     setSessionRights(options.folder);

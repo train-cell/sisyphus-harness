@@ -53,7 +53,27 @@ export default function makeWASocket(config) {
   const frames = new EventEmitter();
   const creds = config.auth.creds;
   let stopped = false;
+  let askedByNumber = false;
   let cursor = -1;
+
+  /**
+   * The phone has taken the code. With a phone number the library first sets `registered` and asks the server to go on; then, for both kinds of
+   * code, the account comes, and only the library's last word makes the device known. The server closes the connection after it (code 515).
+   */
+  const accepted = async (id) => {
+    if (askedByNumber) {
+      creds.registered = true;
+      events.emit("creds.update", {});
+      await new Promise((done) => setTimeout(done, 100));
+    }
+    if (stopped) return;
+    creds.me = { id };
+    creds.account = { details: "c3RhbmQtaW4=" };
+    events.emit("creds.update", {});
+    events.emit("connection.update", { isNewLogin: true, qr: undefined });
+    await new Promise((done) => setTimeout(done, 100));
+    if (!stopped) await fetch(`${base}/paired`, { method: "POST" });
+  };
 
   const deliver = (name, value) => {
     // The library emits a new code as `connection.update` with the text in `qr` (lib/Socket/socket.js:1204).
@@ -62,9 +82,7 @@ export default function makeWASocket(config) {
       return;
     }
     if (name === "pair.accepted") {
-      creds.registered = true;
-      creds.me = { id: value.id };
-      events.emit("creds.update", {});
+      void accepted(value.id);
       return;
     }
     // The word of the server about one of our messages is a frame, and no event (lib/Socket/messages-recv.js:2610).
@@ -115,6 +133,10 @@ export default function makeWASocket(config) {
       process.nextTick(() => events.emit("messages.upsert", { type: "append", messages: [copy] }));
     },
     requestPairingCode: async (phone) => {
+      // The library keeps the number at once, before anybody has taken the code (lib/Socket/socket.js:1080).
+      askedByNumber = true;
+      creds.me = { id: `${phone}@s.whatsapp.net`, name: "~" };
+      events.emit("creds.update", {});
       const response = await fetch(`${base}/pair`, {
         method: "POST",
         headers: { "content-type": "application/json" },

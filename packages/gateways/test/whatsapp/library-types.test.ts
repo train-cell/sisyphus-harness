@@ -34,7 +34,11 @@ interface ReadModule {
   }) => ReadSocket;
   // lib/Utils/use-multi-file-auth-state.d.ts:39: export declare const useMultiFileAuthState: (folder: string) => Promise<{ state; saveCreds }>
   readonly useMultiFileAuthState: (folder: string) => Promise<{
-    readonly state: { readonly creds: { readonly registered: boolean }; readonly keys?: unknown };
+    // lib/Types/Auth.d.ts:43: AuthenticationCreds, with `me?: Contact` and `account?: proto.IADVSignedDeviceIdentity`
+    readonly state: {
+      readonly creds: { readonly me?: { readonly id: string }; readonly account?: object };
+      readonly keys?: unknown;
+    };
     readonly saveCreds: () => Promise<void>;
   }>;
   // lib/Types/index.d.ts:39: export declare enum DisconnectReason (connectionReplaced = 440 at :48, loggedOut = 401 at :56)

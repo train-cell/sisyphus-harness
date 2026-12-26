@@ -16,10 +16,10 @@ import {
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { afterEach, beforeEach, describe, expect, it, onTestFinished } from "vitest";
-import { PAIR_PROGRAM, PAIRING_EXIT } from "../../src/index.ts";
+import { PAIR_PROGRAM, PAIRING_EXIT, pairedSessionAt } from "../../src/index.ts";
 import { matrixOf } from "../../src/whatsapp/qr.ts";
 import { codeRowsOf } from "../support/qr-code.ts";
-import { installStandIn } from "../support/standin-library.ts";
+import { installStandIn, pairedCredentials } from "../support/standin-library.ts";
 import { PAIRING_CODE, StandInServer } from "../support/whatsapp-server.ts";
 
 const PHONE = "15555550101";
@@ -80,7 +80,9 @@ describe("the pairing program, as a process, with the stand-in and a server", ()
     server.acceptPairing();
     expect(await run.exited).toBe(PAIRING_EXIT.paired);
     const creds = join(folder, "creds.json");
-    expect(JSON.parse(readFileSync(creds, "utf8"))).toMatchObject({ registered: true });
+    // The server knows the device, and the credentials have its account: without the two the phone shows a device that never connects.
+    expect(server.paired).toBe(1);
+    expect(JSON.parse(readFileSync(creds, "utf8"))).toHaveProperty("account");
     expect(statSync(creds).mode & 0o777).toBe(0o600);
     expect(statSync(folder).mode & 0o777).toBe(0o700);
   });
@@ -131,16 +133,29 @@ describe("the pairing program, as a process, with the stand-in and a server", ()
     onTestFinished(() => server.close());
     mkdirSync(folder, { recursive: true, mode: 0o700 });
     const creds = join(folder, "creds.json");
-    writeFileSync(
-      creds,
-      JSON.stringify({ registered: true, me: { id: "15555550199:1@s.whatsapp.net" } }),
-      { mode: 0o600 },
-    );
+    writeFileSync(creds, JSON.stringify(pairedCredentials("15555550199")), { mode: 0o600 });
     standIn(server);
     const run = startPairing();
     expect(await run.exited).toBe(1);
     expect(run.out()).not.toContain(PAIRING_CODE);
-    expect(JSON.parse(readFileSync(creds, "utf8"))).toMatchObject({ registered: true });
+    expect(JSON.parse(readFileSync(creds, "utf8"))).toEqual(pairedCredentials("15555550199"));
+  });
+
+  it("a pairing that was killed in the middle leaves a half session that nobody takes for a paired one, and the next pairing goes through", async () => {
+    const server = await StandInServer.start();
+    onTestFinished(() => server.close());
+    standIn(server);
+    const killed = startPairing();
+    await expect.poll(() => killed.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
+    killed.child.kill("SIGKILL");
+    await killed.exited;
+    expect(existsSync(join(folder, "creds.json"))).toBe(true);
+    expect(pairedSessionAt(folder)).toBe(false);
+    const run = startPairing();
+    await expect.poll(() => run.out(), { timeout: 30_000 }).toContain(PAIRING_CODE);
+    server.acceptPairing();
+    expect(await run.exited).toBe(PAIRING_EXIT.paired);
+    expect(pairedSessionAt(folder)).toBe(true);
   });
 
   it("without the library the program says so and exits 2, and starts nothing", async () => {
@@ -178,9 +193,8 @@ describe("the pairing program draws the code for the phone to scan (--qr)", () =
     expect(drawnRowsOf(run.out())).toEqual(codeRowsOf(FIRST));
     server.acceptPairing();
     expect(await run.exited).toBe(PAIRING_EXIT.paired);
-    expect(JSON.parse(readFileSync(join(folder, "creds.json"), "utf8"))).toMatchObject({
-      registered: true,
-    });
+    expect(server.paired).toBe(1);
+    expect(pairedSessionAt(folder)).toBe(true);
   });
 
   it("a code that the device shows again is drawn again, and the newer one is what reads back last", async () => {
