@@ -160,7 +160,7 @@ pub struct SandboxSpec {
     pub unsaved: Vec<PathBuf>,
     /// Names of files and folders that nobody makes, changes or moves, at any depth. Behind each are the folders in it that stay open.
     pub frozen: Vec<(&'static str, &'static [&'static str])>,
-    /// Only names from the list in `plan.rs` are accepted.
+    /// Only names from the list above are accepted.
     pub environment: BTreeMap<String, String>,
     /// The port of the recording proxy on the loopback address. Without it there is no network at all.
     pub proxy_port: Option<NonZeroU16>,

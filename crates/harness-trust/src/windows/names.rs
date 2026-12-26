@@ -2,7 +2,7 @@
 //! stream, a short name from the time of DOS. And some names are no files at all. A path is taken apart here before anything opens it,
 //! and what could mean something else than it says is refused.
 //!
-//! Only text is looked at, so the tests run on every system. Where a link leads is asked when the file is open (`native::files`).
+//! Only text is looked at, so the tests run on every system. Where a link leads is asked at the disk (`native::disk`).
 
 use crate::error::{Code, Result, TrustError};
 use crate::text::{fold, is_deceptive};
