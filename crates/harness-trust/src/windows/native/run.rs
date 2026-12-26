@@ -188,7 +188,7 @@ fn watch(wall: &Wall, container: &Container, stop: &Stop) -> Result<Outcome> {
     ];
     let words = wall.input.clone();
     thread::spawn(move || {
-        // A command need not read what it was given.
+        // intentionally ignored: a command need not read what it was given.
         let _ = to_input.write_all(&words);
     });
 

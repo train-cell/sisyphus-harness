@@ -62,7 +62,7 @@ def test_ci_is_read_only_pinned_and_without_secrets() -> None:
 
 
 def test_the_check_on_windows_begins_by_hand_and_needs_nothing_new() -> None:
-    """A private repository pays for these computers, and every action was read once, for `ci.yml`."""
+    """A private repository pays for these computers, and `ci.yml` has every action already."""
     windows, main = (text_of(f".github/workflows/{name}.yml") for name in ("windows", "ci"))
     began = windows[windows.index("\non:\n") : windows.index("\npermissions:")]
     assert began.split() == ["on:", "workflow_dispatch:"]
@@ -70,7 +70,7 @@ def test_the_check_on_windows_begins_by_hand_and_needs_nothing_new() -> None:
     assert actions and actions <= set(re.findall(r"uses: (\S+)", main))
     toolchain = r"toolchain: (\S+)"
     assert re.findall(toolchain, windows) == re.findall(toolchain, main)
-    # Without the tests of the crate it would say nothing, and `--locked` keeps the versions that were read.
+    # Without the tests it would say nothing, and `--locked` keeps the versions that were read.
     assert re.findall(r"run: (.+)", windows) == [
         "cargo clippy --locked -p harness-trust --lib --profile test -- -D warnings",
         "cargo test --locked -p harness-trust --lib",

@@ -81,7 +81,7 @@ impl Container {
             .open(&path)
             .map_err(unwritten)?;
         let sid = create(&name).inspect_err(|_| {
-            // Nothing was opened, so the note has nothing to say. When it stays, the next start reads it.
+            // intentionally ignored: nothing was opened, so the note has nothing to say. When it stays, the next start reads it.
             let _ = fs::remove_file(&path);
         })?;
         Ok(Self {
@@ -161,7 +161,7 @@ impl Container {
 
 impl Drop for Container {
     fn drop(&mut self) {
-        // What cannot be taken away now stands in the note, and the next start does it.
+        // intentionally ignored: what cannot be taken away now stands in the note, and the next start does it.
         let _ = self.close();
     }
 }
