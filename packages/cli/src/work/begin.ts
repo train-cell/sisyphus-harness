@@ -95,7 +95,10 @@ export async function begin(system: KernelClient, given: NewRun): Promise<RunGra
       })
     ).session_id;
   // Only a run that a person asks for: the kernel refuses the proposal of any other one too.
-  const isOfPerson = !WITHOUT_PERSON.has(surface) && origin === undefined;
+  const isOfPerson =
+    !WITHOUT_PERSON.has(surface) &&
+    origin === undefined &&
+    originIn(process.env).origin_id === undefined;
   const mayPropose = isOfPerson && (await maySchedule(system, chosen.model.info.id));
   const contract = contractOf({ ...given, sessionId, mayPropose, privacy: chosen.privacy });
   return submit(system, contract, recordOfChoice(chosen, contract.run_id, 0), undefined, origin);

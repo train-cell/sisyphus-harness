@@ -2,7 +2,7 @@
  * `schedule`: a run proposes a job, and only a person makes it one (plan §7.2 deferred tools, H9). The command line, the kernel, the lasting
  * program and its worker are the real ones. stands in: the replay server, for a real model, which would cost money.
  */
-import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from "vitest";
 import { ALERT_TARGET } from "../../gateways/src/whatsapp/alerts.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { ALERTS } from "../src/work/job-wish.ts";
@@ -172,6 +172,26 @@ describe("a run that may not propose one", () => {
     const tools = server.player.requests[0]?.request.tools.map(({ name }) => name);
     expect(tools).toContain("read");
     expect(tools).not.toContain("schedule");
+  });
+
+  // A script of the calendar or of the harness's own work starts the command as a person does. Only the variable says who it was.
+  it("has no such tool in a run that the clock or the harness itself has started", async () => {
+    for (const origin of ["cron_run", "evolve_trial"]) {
+      vi.stubEnv("HARNESS_ORIGIN", origin);
+      try {
+        const { run_id, tools } = await answersTo([]);
+        expect({ origin, tools }).toEqual({
+          origin,
+          tools: expect.not.arrayContaining(["schedule"]),
+        });
+        expect(tools).toContain("read");
+        const { contract } = await shop.at.system.call("run.get", { run_id });
+        expect(contract.tool_classes).not.toContain("cron");
+      } finally {
+        vi.unstubAllEnvs();
+      }
+    }
+    expect((await answersTo([])).tools).toContain("schedule");
   });
 });
 
