@@ -1,56 +1,92 @@
 # The desktop app (`apps/desktop`)
 
-The desktop app is a small native window around the Studio of `sisyphus web`. The window has no power of its own: it starts the command
-`web` as its child and shows the page that the child serves, and everything that its tray does goes through the same routes as the page.
-The window never opens the socket of the kernel, never reads the ledger and holds no key. Plan H13 (Mobile and desktop) and §14 (Desktop
-and terminal character) say what it must do. This guide says what is built now and what is not.
+A small window for macOS around the Studio of `sisyphus web`, with a sign in the menu bar (plan §14, H13, H15; built in M7.7). It has no
+power of its own: it starts the command `web` as its child, shows the page that the child serves, and everything that the menu bar does goes
+through the same routes as the page. It never opens the socket of the kernel, never reads the ledger and holds no key. The terminal and the
+page in the browser work without it.
 
-## What is built (M7.7, steps 1, 2 and 4)
+## Build and open it
 
-- **The command `web` answers for the desktop.** With `--json --print-code` the first line is `{"url": …, "code": …}`, one code for the
-  page. Each line on stdin gives one more line `{"code": …}`, so the tray can have its own code, asked after the page has signed in: a new
-  code replaces the earlier one. `--stop-when-stdin-closes` ends `web` when its stdin closes, so a shell that crashes leaves no child behind.
-  Without `--print-code` the code stays in the terminal, as before.
-- **The page signs in by the address.** The window opens `URL#code=…`. The page takes the code out of the address before it asks the
-  server anything (`history.replaceState`), signs in once, and offers the code to no form again. A wrong or old code shows the normal
-  field. A sign-out shows an empty field.
-- **`apps/desktop/core` (`desktop-core`).** The parts that need no window, each with its tests:
-  - `address`: the window shows only `http://127.0.0.1:PORT/` of its own child. A link on that origin stays. A link to an outside web address
-    is asked about, and the question shows the whole address with look-alike letters as escapes. Every other address is refused.
-  - `bridge`: the table of native commands that the page may call. It is empty, because the page needs none.
-  - `child`: the lines of the child are read strictly; an error line says what was refused.
-  - `program`: which program starts. `SISYPHUS_PROGRAM` for tests and developers, then `Contents/Resources/program.json`, then
-    `$APP_HOME/program/current/bin/sisyphus`. If none of them exists, nothing starts.
-  - `lock`: one window per home, a lock on `$APP_HOME/run/desktop.lock`. A second start is refused while the first holds it.
-  - `refusal` and `tray`: the words of a person for a refusal, and the tray's words. The tray says "unknown" when nobody knows the state and
-    never "on". Turning learning on asks first; turning it off goes at once.
-- **The first guide** is a page of the Studio at `/learn/first`, in Greek and English: three steps, each skippable. The first asks the doctor
-  what is missing, the second shows the models that the site has, the third says that pairing a phone needs HTTPS with a certificate that
-  the phone trusts, and that this page makes none.
+```bash
+apps/desktop/build.sh             # the app and a disk image in .cache/desktop/
+apps/desktop/build.sh --measure   # the same, and the numbers in docs/desktop.measured.json
+```
 
-## Run the tests
+Nothing is signed or installed. The app holds no Node and no kernel, so it is small, and it needs a harness that is there. It looks for the
+program in this order, and a place that names a program that cannot be used is an error, never a reason to take the next one:
+
+1. `SISYPHUS_PROGRAM` in its environment, for tests and developers,
+2. `Contents/Resources/program.json` in the app, `{"program": "/an/absolute/path"}`, for a package that knows its place,
+3. `$APP_HOME/program/current/bin/sisyphus`, the place of an installed harness.
+
+From a checkout, with a small file that starts it:
+
+```bash
+printf '#!/bin/sh\nexec node "%s/packages/cli/src/bin.ts" "$@"\n' "$PWD" > .cache/desktop/program && chmod +x .cache/desktop/program
+SISYPHUS_PROGRAM="$PWD/.cache/desktop/program" .cache/desktop/Sisyphus.app/Contents/MacOS/desktop
+```
+
+## What it does
+
+**The window** signs itself in. The child gives a code, the window opens the page with the code behind a `#`, and the page takes it out of the
+address before it asks the server anything. After twelve hours, or when you have signed out, `⌘R` (View, Sign In Again) signs in anew. One
+window works for one home: a second start brings the first one to the front and ends.
+
+**The menu bar** says how many questions wait, and has switches for learning (growth, evolution), away mode and notifications. It asks the
+server every few seconds and after each change. When nobody knows a state it says "unknown" and never "on". Turning something on asks
+first, turning it off goes at once. A question of a run is answered in the window, never here. "Folder for new work…" chooses where the page
+begins it.
+
+**Notifications** are off until you turn them on. They come for a new question and for the end of a planned job, and they say only that
+something waits: no command, no path, no name of a run. They need the built app, not the bare program.
+
+**The end.** Closing the window ends the view, and the sign in the menu bar stays, if you have not switched that off. Quit ends the page and
+its server, and says how many tasks go on in the background; the kernel and those tasks do go on. When the app crashes or is killed, its
+child sees that and ends by itself, also when it was killed with `SIGKILL`.
+
+**When something is missing** the window says it in a sentence and offers to try again: no program, no kernel, a kernel of another version, a
+home that somebody else can write to. When the server has ended, the menu bar knows nothing, and nothing is started again behind you. When
+the kernel has ended, the server starts exactly one again, as it does for a page in the browser.
+
+What you choose is kept in `$APP_HOME/config/desktop.json` (notifications, the menu bar, the folder). A file that cannot be read turns
+nothing on.
+
+## The first guide
+
+The start page of the Studio shows "New here?" until you have seen it or put it away, in the browser too. It leads to `/learn/first`: what
+the doctor finds missing, which models already answer on this computer, and what a phone needs. Each step can be left out, nothing is asked
+before you press, and no setting is changed. The models step asks only the ports that `sisyphus models find` asks. That it was seen stands in
+`$APP_HOME/config/first-guide.json`.
+
+## How it is closed
+
+- The window shows one address: `http://127.0.0.1:PORT/` of the child that it has started itself. Another address is refused. A link to an
+  outside web page is shown whole in a question, with letters that look alike written out, and only a yes gives it to your browser. There are
+  no new windows, no downloads, no files, and no address scheme that another program could call.
+- The page can call nothing of the system. The table of native commands (`core/src/bridge.rs`) is empty, no part of the window library is
+  opened for the page, and the developer tools are not in the released program.
+- The lines of the child are read strictly and with a limit. An answer of another shape ends the start.
+- The app asks nobody outside of this computer: no updates, no numbers.
+
+The code is in two parts. `core` holds everything that needs no window, and its tests start the real `web` with a real kernel. `src-tauri`
+draws: the window, the menus, the questions of the system.
+
+## Tests
 
 ```bash
 pnpm --filter @harness/web build                                  # the page that the command serves
-HARNESS_KERNEL_BIN=/path/to/harness-kernel \
-  cargo test --manifest-path apps/desktop/Cargo.toml               # desktop-core, with the real web and kernel
-pnpm exec playwright test -c apps/web/playwright.config.ts apps/web/e2e/first.spec.ts apps/web/e2e/fragment.spec.ts
+HARNESS_KERNEL_BIN=/path/to/harness-kernel cargo test --manifest-path apps/desktop/Cargo.toml
+pnpm exec playwright test -c apps/web/playwright.config.ts first.spec.ts fragment.spec.ts
 ```
 
-The real-process tests in `apps/desktop/core/tests/real_web.rs` start the real `web` of this checkout with the kernel named by
-`HARNESS_KERNEL_BIN`. They open no window and send no notification.
+No test shows a window, sends a notification or puts something into the menu bar. The app has `--check FILE` for that: a window that is
+never shown loads the real page and signs in, the page tries sixteen calls that it must not make and links that lead outside, and the program
+writes what it has found and measured into the file and ends, after sixty seconds at the latest.
 
-## What is not built
+## What nobody has seen yet
 
-- **The Tauri shell, the tray and the menu bar (step 3).** The packages are not on this computer yet: `tauri`, `tauri-build` and
-  `@tauri-apps/cli` are needed in exact versions older than one day, with as few features as possible.
-- **Two sessions against the real kernel, the kernel that dies, the quit, the notifier, and the shell that is killed** (trace rows R15 to R19).
-  The child-that-dies and the killed-web cases are tested; the shell itself is not yet.
-- **Shown once.** The first guide is reachable from the Studio, but it is not shown by itself once. That needs a route for a first-run flag
-  under `$APP_HOME/config`, which the server does not have (trace row R21).
-- **Models that answer on this computer.** The models step lists the provider models that the site has. It does not scan the local ports
-  that `models find` asks; no route does that yet.
-- **The refusal of another home.** When a home belongs to somebody else or is writable by others, the kernel does not start and the
-  window gets `ERR_KERNEL_START` (exit 6), which it names as "the engine does not start". It cannot yet say that the home is the reason.
-- **Another version of the kernel.** The refusal words for `ERR_PROTOCOL_VERSION` are tested, but no test starts a kernel of another version.
-- **Measurements.** Size, start time and memory are not measured, so `docs/desktop.measured.json` does not exist yet.
+- The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once.
+- The app on another Mac. It is not signed, so another computer refuses to open it until you allow it there.
+- Linux and Windows. The program is built on macOS only.
+- An installed harness (`$APP_HOME/program/current`) comes with the installer (M8.1). Until then the app needs `SISYPHUS_PROGRAM`.
+- A phone. The guide says what it needs and pairs nothing.

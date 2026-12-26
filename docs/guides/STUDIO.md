@@ -113,8 +113,9 @@ The page is served on `127.0.0.1` and at no other address. With `--home-lan` the
 host, the origin and the port letter by letter. `localhost`, a name that points here, a page of another port and a proxy are refused.
 Then comes the session with its token, then the project of the run, and at the end the kernel, which decides.
 
-- The code stands in the terminal only: not in the address, in no log and not in the JSON of the command. Without a terminal it is shown
-  only with `--print-code`.
+- The code stands in the terminal only: in no log, and in the JSON of the command only with `--print-code`, for a program that opens the page
+  itself, such as the desktop app. Such a program puts it behind the `#` of the address, which no server gets, and the page takes it out
+  before its first request.
 - The key of the session is a cookie that no script can read. Cookies know no ports, so the browser also shows it to another program that
   listens on `127.0.0.1` and that you open there. For that reason every request also needs a token. It is given once, when you sign in, and
   is kept only for this port. The cookie alone can read nothing, change nothing and approve nothing.
