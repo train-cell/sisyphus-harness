@@ -18,16 +18,22 @@ interface Reading {
   /** Reads again after this many milliseconds, while the window is seen. A window that nobody sees asks for nothing. */
   readonly every?: number;
   readonly within?: number;
+  /**
+   * For an address that costs something to answer (the engine of the terminal is started for it): it is not asked again by the focus of
+   * the window, and an answer is kept for a minute. A page that needs it fresh reads it again with its own refetch.
+   */
+  readonly still?: boolean;
 }
 
 /** One answer. Without a path nothing is asked, for a question that needs something first. */
-export function useRead<T>(path: string | null, { every, within }: Reading = {}) {
+export function useRead<T>(path: string | null, { every, within, still }: Reading = {}) {
   const found = useQuery({
     queryKey: [READ, path],
     queryFn: ({ signal }) =>
       get<T>(path ?? "", { signal, ...(within === undefined ? {} : { within }) }),
     enabled: path !== null,
     refetchInterval: every ?? false,
+    ...(still ? { refetchOnWindowFocus: false, staleTime: 60_000 } : {}),
   });
   useOver(found.error);
   return found;

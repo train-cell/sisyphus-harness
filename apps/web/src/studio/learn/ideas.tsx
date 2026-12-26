@@ -6,7 +6,7 @@ import type { ContractTypes } from "@harness/protocol";
 import { useList } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
-import { Empty } from "../../ui/loaded.tsx";
+import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Button } from "../../ui/parts.tsx";
 import { exposed } from "../../ui/text.ts";
 import { LearnPage } from "./head.tsx";
@@ -19,31 +19,30 @@ type IdeaCard = ContractTypes["IdeaCard"];
 export default function Ideas(_: PageProps) {
   const words = useLearnWords();
   const found = useList<IdeaCard>(`/ideas?limit=${PAGE}`);
-  const { data } = found;
   return (
     <LearnPage path="/learn/ideas" about={words.ideas.about}>
-      {data === undefined ? (
-        found.error === null ? null : (
-          <p className="text-sm text-secondary">{words.ideas.unreadable}</p>
-        )
-      ) : data.length === 0 ? (
-        <Empty sign="skip" title={words.ideas.none}>
-          <p>{words.ideas.noneAbout}</p>
-        </Empty>
-      ) : (
-        <>
-          <ul>
-            {data.map((card) => (
-              <Card key={card.idea_id} card={card} />
-            ))}
-          </ul>
-          {found.isMore ? (
-            <Button isBusy={found.isReadingMore} onClick={found.more}>
-              {words.ideas.more}
-            </Button>
-          ) : null}
-        </>
-      )}
+      <Loaded found={found}>
+        {(list) =>
+          list.length === 0 ? (
+            <Empty sign="skip" title={words.ideas.none}>
+              <p>{words.ideas.noneAbout}</p>
+            </Empty>
+          ) : (
+            <>
+              <ul>
+                {list.map((card) => (
+                  <Card key={card.idea_id} card={card} />
+                ))}
+              </ul>
+              {found.isMore ? (
+                <Button isBusy={found.isReadingMore} onClick={found.more}>
+                  {words.ideas.more}
+                </Button>
+              ) : null}
+            </>
+          )
+        }
+      </Loaded>
     </LearnPage>
   );
 }

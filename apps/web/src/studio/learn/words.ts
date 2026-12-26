@@ -51,6 +51,7 @@ export const useLearnWords = wordsOf(
       none: "Nothing was refused.",
       noneAbout: "A change that is refused stays here, with its reason.",
       noReason: "The reason is not written down.",
+      reading: "Reading the reason…",
     },
 
     /** /learn/gaps (`gaps.tsx`); the growth row is named here, and its address /grow stays later in the plan. */
@@ -60,6 +61,7 @@ export const useLearnWords = wordsOf(
       noneAbout:
         "When the harness tries to work and something is missing, the missing thing stands here.",
       unreadable: "What was missing could not be read now.",
+      noKindWords: "No words for this kind yet.",
       column: { what: "What was missing", times: "How often" },
       times: (n: number) => (n === 1 ? "once" : `${n} times`),
       grow: {
@@ -88,10 +90,52 @@ export const useLearnWords = wordsOf(
     },
 
     /** /learn/money */
-    money: {},
+    money: {
+      about:
+        "The month so far, what is held back, and why automatic experiments wait. The page changes nothing.",
+      month: "The limits",
+      monthNote: "The owner's limits from config/limits.json, with what is used and held of each.",
+      scopes: {
+        turn: "One turn",
+        day: "Today",
+        month: "This month",
+        provider: "This provider",
+        every_other_provider: "Every other provider",
+      },
+      limit: "Limit",
+      used: "Used",
+      held: "Held",
+      left: "Left",
+      tokens: "tokens",
+      notSet: "no limit set",
+      notMeasured: "not measured",
+      unreadable:
+        "The limits file cannot be read. Nothing may cost money until it is written again.",
+      heldBack: "Held back",
+      heldNone: "Nothing is held back.",
+      stopped: (who: string, failed: number) => `Stopped after ${failed} bad changes: ${who}`,
+      everybody: "everybody",
+      waits: "Automatic experiments wait",
+      waitsNone: "No automatic experiment waits.",
+      waitsBecause:
+        "They wait until the stopped changes are released, and the limits file can be read again.",
+      wrongDays: (days: string) =>
+        `The clock of this computer once said ${days}. The limits count all use since then.`,
+      goOn: "Go on",
+      goOnNote: "Only you can say go on. Nothing starts before you do.",
+    },
 
     /** /learn/parts */
-    parts: {},
+    parts: {
+      about:
+        "The plugins in use, not in use and archived, with the reason of each in words. The page changes nothing.",
+      unavailable: "The plugins cannot be read on this page now.",
+      none: "No plugin yet.",
+      used: "In use",
+      unused: "Not in use",
+      archived: "Archived",
+      uses: (n: number) => (n === 1 ? "Used once" : `Used ${n} times`),
+    },
 
     /** /learn/safety */
     safety: {},
@@ -136,6 +180,7 @@ export const useLearnWords = wordsOf(
       none: "Δεν απορρίφθηκε τίποτα.",
       noneAbout: "Μια αλλαγή που απορρίπτεται μένει εδώ, με τον λόγο της.",
       noReason: "Ο λόγος δεν έχει γραφτεί.",
+      reading: "Διαβάζεται ο λόγος…",
     },
 
     gaps: {
@@ -143,6 +188,7 @@ export const useLearnWords = wordsOf(
       none: "Δεν λείπει τίποτα.",
       noneAbout: "Όταν το harness προσπαθεί να δουλέψει και λείπει κάτι, το κενό στέκει εδώ.",
       unreadable: "Τα κενά δεν διαβάστηκαν τώρα.",
+      noKindWords: "Δεν υπάρχουν ακόμη λόγια για αυτό το είδος.",
       column: { what: "Τι έλειψε", times: "Πόσες φορές" },
       times: (n: number) => (n === 1 ? "μία φορά" : `${n} φορές`),
       grow: {
@@ -174,9 +220,53 @@ export const useLearnWords = wordsOf(
       more: "Δείξε παλιότερες",
     },
 
-    money: {},
+    money: {
+      about:
+        "Ο μήνας μέχρι τώρα, τι κρατιέται πίσω, και γιατί περιμένουν τα αυτόματα πειράματα. Η σελίδα δεν αλλάζει τίποτα.",
+      month: "Τα όρια",
+      monthNote:
+        "Τα όρια του ιδιοκτήτη, από το config/limits.json, με όσα χρησιμοποιούνται και κρατιούνται στο καθένα.",
+      scopes: {
+        turn: "Μία σειρά",
+        day: "Σήμερα",
+        month: "Αυτός ο μήνας",
+        provider: "Αυτός ο πάροχος",
+        every_other_provider: "Όλοι οι άλλοι πάροχοι",
+      },
+      limit: "Όριο",
+      used: "Χρησιμοποιήθηκε",
+      held: "Κρατιέται",
+      left: "Απομένει",
+      tokens: "διακριτικά",
+      notSet: "χωρίς όριο",
+      notMeasured: "δεν έχει μετρηθεί",
+      unreadable:
+        "Το αρχείο των ορίων δεν διαβάζεται. Τίποτα δεν επιτρέπεται να κοστίσει, ώσπου να ξαναγραφτεί.",
+      heldBack: "Κρατιέται πίσω",
+      heldNone: "Τίποτα δεν κρατιέται πίσω.",
+      stopped: (who: string, failed: number) =>
+        `Σταμάτησε μετά από ${failed} κακές αλλαγές: ${who}`,
+      everybody: "όλοι",
+      waits: "Τα αυτόματα πειράματα περιμένουν",
+      waitsNone: "Κανένα αυτόματο πείραμα δεν περιμένει.",
+      waitsBecause:
+        "Περιμένουν ώσπου να ελευθερωθούν οι σταματημένες αλλαγές, και να διαβάζεται ξανά το αρχείο των ορίων.",
+      wrongDays: (days: string) =>
+        `Το ρολόι αυτού του υπολογιστή είπε κάποτε ${days}. Τα όρια μετρούν όλη τη χρήση από τότε.`,
+      goOn: "Συνέχισε",
+      goOnNote: "Μόνο εσύ λες συνέχισε. Τίποτα δεν ξεκινά πριν από εσένα.",
+    },
 
-    parts: {},
+    parts: {
+      about:
+        "Τα πρόσθετα σε χρήση, εκτός χρήσης και στο αρχείο, με τον λόγο του καθενός σε λόγια. Η σελίδα δεν αλλάζει τίποτα.",
+      unavailable: "Τα πρόσθετα δεν διαβάζονται σε αυτή τη σελίδα τώρα.",
+      none: "Κανένα πρόσθετο ακόμη.",
+      used: "Σε χρήση",
+      unused: "Εκτός χρήσης",
+      archived: "Στο αρχείο",
+      uses: (n: number) => (n === 1 ? "Χρησιμοποιήθηκε μία φορά" : `Χρησιμοποιήθηκε ${n} φορές`),
+    },
 
     safety: {},
   },

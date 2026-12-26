@@ -53,3 +53,26 @@ test("the page fits and is accessible at every size, theme and language", async 
     await context.close();
   }
 });
+
+const unavailable = () => ({
+  status: 503,
+  contentType: "application/json",
+  body: JSON.stringify({
+    v: 1,
+    ok: false,
+    error: {
+      code: "ERR_UNAVAILABLE",
+      message: "This is not available here.",
+      retry: "after_reconcile",
+    },
+  }),
+});
+
+test("a read that fails says so, and offers to try again", async ({ page }) => {
+  await page.route(/\/api\/v1\/ideas/, (route) => route.fulfill(unavailable()));
+  await signIn(page, pageUrl(), await web.anotherCode());
+  await expect(page.getByRole("alert")).toContainText(
+    /This does not work now|Αυτό δεν γίνεται τώρα/,
+  );
+  await expect(page.getByRole("button", { name: /^(?:Try again|Δοκίμασε ξανά)$/ })).toBeVisible();
+});

@@ -5,7 +5,7 @@
 import { useState } from "react";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { Empty } from "../../ui/loaded.tsx";
+import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { exposed } from "../../ui/text.ts";
 import { LearnPage } from "./head.tsx";
 import { useLearnWords } from "./words.ts";
@@ -23,43 +23,44 @@ export default function Gaps(_: PageProps) {
   const words = useLearnWords();
   // Read once: a new time on every render would ask again on every render.
   const [since] = useState(() => new Date(Date.now() - DAYS * DAY_MS).toISOString());
-  const { data, error } = useRead<{ items: GapCount[] }>(
-    `/evolve/gaps?since=${encodeURIComponent(since)}`,
-  );
+  const found = useRead<{ items: GapCount[] }>(`/evolve/gaps?since=${encodeURIComponent(since)}`);
   return (
     <LearnPage path="/learn/gaps" about={words.gaps.about}>
-      {data === undefined ? (
-        error === null ? null : (
-          <p className="text-sm text-secondary">{words.gaps.unreadable}</p>
-        )
-      ) : data.items.length === 0 ? (
-        <Empty sign="skip" title={words.gaps.none}>
-          <p>{words.gaps.noneAbout}</p>
-        </Empty>
-      ) : (
-        <table className="w-full text-sm">
-          <thead>
-            <tr className="text-left text-secondary">
-              <th scope="col" className="py-1 pr-4 font-medium">
-                {words.gaps.column.what}
-              </th>
-              <th scope="col" className="py-1 text-right font-medium">
-                {words.gaps.column.times}
-              </th>
-            </tr>
-          </thead>
-          <tbody>
-            {data.items.map((gap) => (
-              <tr key={gap.gap_signature} className="border-t border-subtle">
-                <th scope="row" className="py-1 pr-4 text-left font-normal">
-                  {exposed(gap.gap_signature)}
-                </th>
-                <td className="py-1 text-right tabular-nums">{words.gaps.times(gap.count)}</td>
-              </tr>
-            ))}
-          </tbody>
-        </table>
-      )}
+      <Loaded found={found}>
+        {(data) =>
+          data.items.length === 0 ? (
+            <Empty sign="skip" title={words.gaps.none}>
+              <p>{words.gaps.noneAbout}</p>
+            </Empty>
+          ) : (
+            <table className="w-full text-sm">
+              <thead>
+                <tr className="text-left text-secondary">
+                  <th scope="col" className="py-1 pr-4 font-medium">
+                    {words.gaps.column.what}
+                  </th>
+                  <th scope="col" className="py-1 text-right font-medium">
+                    {words.gaps.column.times}
+                  </th>
+                </tr>
+              </thead>
+              <tbody>
+                {data.items.map((gap) => (
+                  <tr key={gap.gap_signature} className="border-t border-subtle">
+                    <th scope="row" className="py-1 pr-4 text-left font-normal">
+                      <span className="block">{words.gaps.noKindWords}</span>
+                      <code className="block break-all text-xs text-secondary">
+                        {exposed(gap.gap_signature)}
+                      </code>
+                    </th>
+                    <td className="py-1 text-right tabular-nums">{words.gaps.times(gap.count)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          )
+        }
+      </Loaded>
       <section className="mt-6 space-y-1" aria-labelledby="grow-title">
         <h2 id="grow-title" className="text-lg font-semibold">
           {words.gaps.grow.title}

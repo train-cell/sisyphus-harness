@@ -9,7 +9,7 @@ import { reasonText } from "@harness/cli/history/reasons";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useLayout } from "../../ui/layout.ts";
-import { Empty } from "../../ui/loaded.tsx";
+import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { ChangeLine, OlderChanges, useChanges } from "./change-line.tsx";
 import { useChangeWords } from "./change-words.ts";
 import { LearnPage } from "./head.tsx";
@@ -18,25 +18,28 @@ import { useLearnWords } from "./words.ts";
 export default function Refused(_: PageProps) {
   const words = useLearnWords();
   const found = useChanges("rejected");
-  const { data } = found;
   return (
     <LearnPage path="/learn/refused" about={words.refused.about}>
-      {data === undefined ? null : data.length === 0 ? (
-        <Empty sign="skip" title={words.refused.none}>
-          <p>{words.refused.noneAbout}</p>
-        </Empty>
-      ) : (
-        <>
-          <ul>
-            {data.map((one) => (
-              <ChangeLine key={idOf(one)} one={one}>
-                {isDamaged(one) ? null : <Reason id={idOf(one)} />}
-              </ChangeLine>
-            ))}
-          </ul>
-          <OlderChanges found={found} />
-        </>
-      )}
+      <Loaded found={found}>
+        {(list) =>
+          list.length === 0 ? (
+            <Empty sign="skip" title={words.refused.none}>
+              <p>{words.refused.noneAbout}</p>
+            </Empty>
+          ) : (
+            <>
+              <ul>
+                {list.map((one) => (
+                  <ChangeLine key={idOf(one)} one={one}>
+                    {isDamaged(one) ? null : <Reason id={idOf(one)} />}
+                  </ChangeLine>
+                ))}
+              </ul>
+              <OlderChanges found={found} />
+            </>
+          )
+        }
+      </Loaded>
     </LearnPage>
   );
 }
@@ -48,7 +51,11 @@ function Reason({ id }: { id: string }) {
   const language = useLayout((layout) => layout.language);
   const { data, error } = useRead<CandidateView>(`/evolve/candidates/${encodeURIComponent(id)}`);
   if (data === undefined)
-    return error === null ? null : (
+    return error === null ? (
+      <p className="text-sm text-secondary" role="status">
+        {words.refused.reading}
+      </p>
+    ) : (
       <p className="text-sm text-secondary">{words.refused.noReason}</p>
     );
   const { reason } = data.story;
