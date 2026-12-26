@@ -305,6 +305,29 @@ def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
         process_table()
 
 
+@pytest.mark.parametrize(
+    "files",
+    [
+        {},
+        {"stat": "cpu 1 2 3\nbtime x\n"},
+        {"stat": "btime 100\n", "7/stat": "7 (a) S 1 7"},
+        {"stat": "btime 100\n", "7/stat": ""},
+    ],
+    ids=["an empty folder", "no time of the start", "a short row", "an empty row"],
+)
+def test_a_folder_of_linux_in_another_form_is_an_error_of_the_machine(
+    monkeypatch: pytest.MonkeyPatch, tmp_path: Path, files: dict[str, str]
+) -> None:
+    for name, text in files.items():
+        (tmp_path / name).parent.mkdir(exist_ok=True)
+        (tmp_path / name).write_text(text, encoding="ascii")
+    # stands in: /proc of a Linux that is not mounted, or that has another form than the one we know
+    monkeypatch.setattr(processes, "PROC", tmp_path)
+
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
+        process_table()
+
+
 @pytest.mark.parametrize("hidden", [True, False])
 def test_a_list_of_programs_that_hide_what_they_use_is_no_list(
     monkeypatch: pytest.MonkeyPatch, tmp_path: Path, hidden: bool

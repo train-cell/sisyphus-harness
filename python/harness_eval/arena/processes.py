@@ -53,7 +53,10 @@ Table = dict[int, Process]
 def process_table() -> Table:
     """Every live process. One that has ended and waits for its parent does not count."""
     for _ in range(_LOOKS):
-        table = {row[0]: Process(*row) for row in rows(PROC)}
+        try:
+            table = {row[0]: Process(*row) for row in rows(PROC)}
+        except (OSError, ValueError, IndexError) as error:
+            raise _blind(f"the list of processes cannot be read: {error}") from error
         # We are alive, so a list without us is none. Nobody may read it as "there is nothing".
         if os.getpid() not in table:
             raise _blind("the system gives no list of processes")
