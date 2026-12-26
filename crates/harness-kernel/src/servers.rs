@@ -8,6 +8,7 @@ use harness_ledger::LedgerError;
 use harness_trust::sandbox::{End, Outcome, Sandbox, SandboxSpec, Stop, Talk, Warden};
 use rand::random;
 use std::collections::BTreeMap;
+use std::path::Path;
 use std::sync::mpsc::{self, Sender};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::thread;
@@ -209,7 +210,7 @@ fn stopped_with_its_run() -> KernelError {
 }
 
 /// The end of a program in words. What it complained about comes from the program, so stored secrets are taken out.
-fn why(app: &App, outcome: Result<Outcome, KernelError>) -> KernelError {
+fn why(app: &App, root: &Path, outcome: Result<Outcome, KernelError>) -> KernelError {
     let outcome = match outcome {
         Ok(outcome) => outcome,
         Err(error) => return error,
@@ -222,7 +223,7 @@ fn why(app: &App, outcome: Result<Outcome, KernelError>) -> KernelError {
         End::Stopped => "was stopped".to_owned(),
     };
     let complaint = String::from_utf8_lossy(&outcome.stderr).into_owned();
-    let complaint = match app.trust.redactor() {
+    let complaint = match app.trust.redactor_of(root) {
         Ok(redactor) => redactor.text(complaint.trim()),
         Err(_) => "its complaint is not shown: the secrets cannot be read".to_owned(),
     };
@@ -257,7 +258,11 @@ fn live(
     // What the code program says becomes JSON first, and one of its answers has bytes for a file (`methods::code`).
     let talk_of_kind = match wish.kind {
         Kind::Code => Ok(Talk::default()),
-        Kind::Language(_) => app.trust.redactor().map(|own| Talk::without_secrets(&own)),
+        Kind::Language(_) => {
+            // It reads the project, and with it the settings of its git.
+            let redactor = app.trust.redactor_of(&wish.spec.folder);
+            redactor.map(|own| Talk::without_secrets(&own))
+        }
     };
     let own_talk = match talk_of_kind {
         Ok(talk) => talk,
@@ -280,7 +285,7 @@ fn live(
     });
     // intentionally ignored: whoever asked waits for this, or has ended.
     let _ = tell.send(Ok(Arc::clone(&server)));
-    let why = why(app, talk(app, &server));
+    let why = why(app, &server.wish.spec.folder, talk(app, &server));
     // intentionally ignored: nobody else sets the end.
     let _ = server.end.set((Instant::now(), why));
 }

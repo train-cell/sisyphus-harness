@@ -245,6 +245,56 @@ fn a_token_in_the_settings_of_git_never_leaves_a_command_or_a_job() {
     }
 }
 
+/// The other places where people and tools write a token down: before the `:` of an address, on the line of a section, in a command of the
+/// settings, behind quotes and a comment, and in the settings of a submodule, whose name may have a slash.
+#[test]
+fn a_token_in_a_less_usual_place_of_the_settings_never_leaves_a_command() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let main = repository(
+        &home,
+        "κύριο",
+        &[(
+            "look.sh",
+            "git config --list; find .git -name config | xargs cat\n",
+        )],
+    );
+    let address = |who: &str| format!("https://{who}@example.com/a.git");
+    let own = [
+        format!("[remote \"a\"]\n\turl = {}", address("one-tok-of-many-letters:x-oauth-basic")),
+        format!("[remote \"b\"]\n\turl = {}", address("two-tok-of-many-letters:")),
+        "[http] extraHeader = Authorization: Bearer three-tok-in-one-line".to_owned(),
+        "[credential]\n\thelper = \"!f() { echo username=me; echo password=four-tok-of-a-helper; }; f\"".to_owned(),
+        "[alias]\n\tup = !git -c http.extraheader='Authorization: Bearer five-tok-of-an-alias' push".to_owned(),
+        "[tool]\n\tapiKey = \"six-\\\"tok\\\"-in-quotes\" # of the tool".to_owned(),
+    ];
+    let settings = main.join(".git/config");
+    let before = std::fs::read_to_string(&settings).unwrap();
+    std::fs::write(&settings, before + &own.join("\n") + "\n").unwrap();
+    for (name, word) in [
+        ("libs/part", "me:seven-tok-of-a-part"),
+        ("libs/part/modules/deep", "me:eight-tok-of-its-part"),
+    ] {
+        let data = main.join(".git/modules").join(name);
+        std::fs::create_dir_all(&data).unwrap();
+        std::fs::write(data.join("HEAD"), "ref: refs/heads/main\n").unwrap();
+        std::fs::write(
+            data.join("config"),
+            format!("[remote \"a\"]\n\turl = {}\n", address(word)),
+        )
+        .unwrap();
+    }
+    let lease = run_in(&mut system, RUN, &main, "accept_edits");
+    let said = says(&home, &mut system, "cmd-1", lease, "sh look.sh");
+    assert_eq!(said.matches("example.com/a.git").count(), 6, "{said}");
+    assert!(
+        said.contains("alias.up=") && said.contains("tool.apikey="),
+        "{said}"
+    );
+    assert!(!said.contains("tok"), "{said}");
+}
+
 /// The library of a person holds keys, so the sandbox opens nothing there. A worktree elsewhere works all the same, only without git.
 #[test]
 fn a_worktree_whose_shared_data_cannot_be_opened_still_runs_commands() {
