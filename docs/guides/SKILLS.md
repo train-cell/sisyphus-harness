@@ -80,6 +80,7 @@ active ── 14 days without use ──> stale ── 30 days without use ─�
 ```
 
 - **Nothing is deleted.** `restore_skill` brings a skill back with the same bytes, also your changes by hand.
+- **What you turn off stays off.** Only you turn it on again. The review shows it as `disabled`.
 - **Pinned skills, and skills that a scheduled job needs, are left alone:** what a job that is switched on names, what its goal calls
   for by a phrase, and what jobs used in the last 400 days. When a job cannot be read, nothing at all is put away.
 - A skill that you missed in the last 30 days is left alone too.
@@ -114,4 +115,5 @@ person trusts; without it there are no project skills.
 `model_id` names the model that reads the text. `tokens` is the most that the text can cost it, and `counted_with` in the list is the
 profile that counted: `estimate-without-tokenizer` when no tokenizer of this model was found.
 
-A run tells what it used in the event that ends it (`metadata.organs`): `{"used": {"<id>": <tokens>}, "wrong": [], "missed": []}`.
+A run says with its end which parts it used (`run.finish`), and the observer keeps it in the event of the task (`metadata.organs`):
+`{"used": [{"part_id": "<id>", "tokens": <tokens>}], "offered": ["<id>"], "wrong": [], "missed": []}`.

@@ -49,14 +49,17 @@ describe("before anything has changed", () => {
       /ψάχνει τι πάει στραβά στη δουλειά του +ναι\n.* ναι\n.* ναι\n/,
     );
     // It is one switch for the person, and each of the ones below it is on.
-    const { flags } = (await shop.cli(["flags", "--json"])).json() as {
+    const before = (await shop.cli(["flags", "--json"])).json() as {
       flags: { flag_id: string; value: unknown }[];
     };
-    const engine = flags.filter(({ flag_id }) => flag_id.startsWith("evolve."));
+    const engine = before.flags.filter(({ flag_id }) => flag_id.startsWith("evolve."));
     expect(engine.map(({ flag_id, value }) => [flag_id, value])).toEqual([
       ["evolve.observe", true],
       ["evolve.propose", true],
+      // It reads the network, so nobody gets it without its name.
+      ["evolve.radar", false],
     ]);
+    await shop.cli(["flags", "set", "evolve.radar", "on"]);
     // A feature that is off alone is told.
     await shop.cli(["flags", "set", "evolve.propose", "off"]);
     expect((await shop.cli(["evolve"])).out).toMatch(/its work +on\n.*yes +off\n.*yes +off\n/);
@@ -65,6 +68,8 @@ describe("before anything has changed", () => {
       features: { observe: false, propose: false },
       switches: { evolution_enabled: false, growth_enabled: false },
     });
+    const after = (await shop.cli(["flags", "--json"])).json() as typeof before;
+    expect(after.flags.find(({ flag_id }) => flag_id === "evolve.radar")?.value).toBe(false);
     const auto = await shop.cli(["evolve", "auto", "on"]);
     expect([auto.exit, auto.err]).toEqual([4, expect.stringContaining("Ring 0 is not sealed")]);
     expect((await shop.cli(["evolve", "auto", "off"])).out).toMatch(/without your yes +off\n/);

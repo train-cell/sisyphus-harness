@@ -72,7 +72,7 @@ def make_home(long: bool = False) -> Path:
     return home
 
 
-def _quiet_computer(home: Path) -> Path:
+def quiet_computer(home: Path) -> Path:
     """This computer while nothing else works on it, in the files that Linux has, beside a home. It
     stands in for the load of the moment, which is outside of us: with other checks beside this one
     the kernel rightly lets background work wait, and no test could ask for any. The kernel reads it
@@ -137,7 +137,7 @@ def start_kernel(home: Path, fault: str | None = None) -> subprocess.Popen[bytes
     program holds (the returned process owns it). The kernel stops when the pipe closes, which
     happens when this program exits however it dies, so no kernel outlives the test program.
     """
-    env = {"HARNESS_SENSORS": str(_quiet_computer(home))} | os.environ
+    env = {"HARNESS_SENSORS": str(quiet_computer(home))} | os.environ
     env.pop("HARNESS_FAULT", None)
     if fault is not None:
         env["HARNESS_FAULT"] = fault

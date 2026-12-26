@@ -1014,6 +1014,186 @@
         }
       }
     },
+    "arena.get_run": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "ArenaRunRef",
+        "result": "ArenaRunReport"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "arena_run_id": {
+            "t": "str"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "run": {
+            "t": "object",
+            "fields": {
+              "arena_run_id": {
+                "t": "str"
+              },
+              "experiment_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "candidate_id": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "verdict": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "purpose": {
+                "t": "str"
+              },
+              "arm": {
+                "t": "str"
+              },
+              "model_id": {
+                "t": "str"
+              },
+              "suite_id": {
+                "t": "str"
+              },
+              "started_utc": {
+                "t": "str"
+              },
+              "finished_utc": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              },
+              "attempts": {
+                "t": "int"
+              },
+              "solved": {
+                "t": "int"
+              }
+            }
+          },
+          "report": {
+            "t": "json"
+          }
+        }
+      }
+    },
+    "arena.list_runs": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "Listing",
+        "result": "ArenaRunPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "arena_run_id": {
+                  "t": "str"
+                },
+                "experiment_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "verdict": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "purpose": {
+                  "t": "str"
+                },
+                "arm": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "suite_id": {
+                  "t": "str"
+                },
+                "started_utc": {
+                  "t": "str"
+                },
+                "finished_utc": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "attempts": {
+                  "t": "int"
+                },
+                "solved": {
+                  "t": "int"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "arena.look": {
       "principals": [
         "system"
@@ -3381,6 +3561,15 @@
               "of": {
                 "t": "num"
               }
+            },
+            "reason": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
             }
           }
         },
@@ -3424,6 +3613,12 @@
             "t": "nullable",
             "of": {
               "t": "num"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
             }
           },
           "keeps_awake": {
@@ -3496,6 +3691,12 @@
             "t": "nullable",
             "of": {
               "t": "num"
+            }
+          },
+          "reason": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
             }
           },
           "keeps_awake": {
@@ -3758,6 +3959,12 @@
                     "t": "nullable",
                     "of": {
                       "t": "num"
+                    }
+                  },
+                  "reason": {
+                    "t": "nullable",
+                    "of": {
+                      "t": "str"
                     }
                   },
                   "keeps_awake": {
@@ -4500,6 +4707,101 @@
         }
       }
     },
+    "ledger.list_traces": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TraceList",
+        "result": "TracePage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "trace_id": {
+                  "t": "str"
+                },
+                "session_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "project_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "turn_index": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "int"
+                  }
+                },
+                "name": {
+                  "t": "str"
+                },
+                "spans": {
+                  "t": "int"
+                },
+                "errors": {
+                  "t": "int"
+                },
+                "wall_ms": {
+                  "t": "int"
+                },
+                "ended_utc": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "ledger.observe": {
       "principals": [
         "system"
@@ -4725,6 +5027,54 @@
                       },
                       "longest_ms": {
                         "t": "int"
+                      }
+                    }
+                  }
+                },
+                "used": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "flags": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "flag_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "times": {
+                              "t": "int"
+                            }
+                          }
+                        }
+                      },
+                      "parts": {
+                        "t": "list",
+                        "of": {
+                          "t": "object",
+                          "fields": {
+                            "part_id": {
+                              "t": "contract",
+                              "name": "Id"
+                            },
+                            "tokens": {
+                              "t": "nullable",
+                              "of": {
+                                "t": "int"
+                              }
+                            }
+                          }
+                        }
+                      },
+                      "offered": {
+                        "t": "list",
+                        "of": {
+                          "t": "contract",
+                          "name": "Id"
+                        }
                       }
                     }
                   }
@@ -6468,6 +6818,98 @@
         }
       }
     },
+    "ledger.session_turns": {
+      "principals": [
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "TurnList",
+        "result": "TurnPage"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "session_id": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          },
+          "cursor": {
+            "t": "optional",
+            "of": {
+              "t": "nullable",
+              "of": {
+                "t": "str"
+              }
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "items": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "snapshot_id": {
+                  "t": "str"
+                },
+                "turn_index": {
+                  "t": "int"
+                },
+                "parent_snapshot_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "created_utc": {
+                  "t": "str"
+                },
+                "model_id": {
+                  "t": "str"
+                },
+                "git_branch": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "git_head_sha": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "context_budget": {
+                  "t": "json"
+                },
+                "hooks": {
+                  "t": "int"
+                },
+                "is_compacted": {
+                  "t": "bool"
+                }
+              }
+            }
+          },
+          "next_cursor": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "ledger.session_update": {
       "principals": [
         "system"
@@ -6792,6 +7234,116 @@
       "result": {
         "t": "contract",
         "name": "NoteHeader"
+      }
+    },
+    "memory.graph": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "GraphRequest",
+        "result": "NoteGraph"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "project_id": {
+            "t": "str"
+          },
+          "limit": {
+            "t": "optional",
+            "of": {
+              "t": "int"
+            }
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "nodes": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "note_id": {
+                  "t": "str"
+                },
+                "rel_path": {
+                  "t": "str"
+                },
+                "title": {
+                  "t": "str"
+                },
+                "layer": {
+                  "t": "contract",
+                  "name": "MemoryLayer"
+                },
+                "about": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "tags": {
+                  "t": "list",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "pinned": {
+                  "t": "bool"
+                },
+                "ai_visible": {
+                  "t": "bool"
+                },
+                "probation": {
+                  "t": "bool"
+                },
+                "valid_to": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "updated_at": {
+                  "t": "str"
+                }
+              }
+            }
+          },
+          "edges": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "from": {
+                  "t": "str"
+                },
+                "to": {
+                  "t": "str"
+                },
+                "kind": {
+                  "t": "enum",
+                  "v": [
+                    "made_from",
+                    "corrects",
+                    "same_question"
+                  ]
+                }
+              }
+            }
+          },
+          "left_out": {
+            "t": "int"
+          },
+          "edges_left_out": {
+            "t": "int"
+          }
+        }
       }
     },
     "memory.index_sync": {
@@ -7231,6 +7783,308 @@
       "result": {
         "t": "contract",
         "name": "ModelProfile"
+      }
+    },
+    "promotion.accounts": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": false,
+      "repeat": "none",
+      "types": {
+        "params": "AccountsRequest",
+        "result": "EvolutionAccounts"
+      },
+      "params": {
+        "t": "object",
+        "fields": {
+          "limit": {
+            "t": "int"
+          }
+        }
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "accounts": {
+            "t": "list",
+            "of": {
+              "t": "object",
+              "fields": {
+                "trial_id": {
+                  "t": "str"
+                },
+                "cluster_id": {
+                  "t": "str"
+                },
+                "artifact_id": {
+                  "t": "str"
+                },
+                "begun_at": {
+                  "t": "str"
+                },
+                "candidate_id": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "status": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "contract",
+                    "name": "CandidateStatus"
+                  }
+                },
+                "exempt_reason": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "cost": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "set_aside_tokens": {
+                  "t": "int"
+                },
+                "reading_minutes": {
+                  "t": "num"
+                },
+                "saving": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "each": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "num"
+                          },
+                          "cost_usd": {
+                            "t": "nullable",
+                            "of": {
+                              "t": "num"
+                            }
+                          },
+                          "sessions_old": {
+                            "t": "int"
+                          },
+                          "sessions_new": {
+                            "t": "int"
+                          }
+                        }
+                      },
+                      "tasks": {
+                        "t": "int"
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "last_30_days": {
+            "t": "object",
+            "fields": {
+              "from_utc": {
+                "t": "str"
+              },
+              "to_utc": {
+                "t": "str"
+              },
+              "spent": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "saved": {
+                "t": "object",
+                "fields": {
+                  "tokens": {
+                    "t": "int"
+                  },
+                  "cost_usd": {
+                    "t": "num"
+                  },
+                  "is_cost_known": {
+                    "t": "bool"
+                  }
+                }
+              },
+              "measure": {
+                "t": "enum",
+                "v": [
+                  "usd",
+                  "tokens"
+                ]
+              },
+              "result": {
+                "t": "num"
+              }
+            }
+          },
+          "since_last_costs": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "from_utc": {
+                  "t": "str"
+                },
+                "to_utc": {
+                  "t": "str"
+                },
+                "spent": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "saved": {
+                  "t": "object",
+                  "fields": {
+                    "tokens": {
+                      "t": "int"
+                    },
+                    "cost_usd": {
+                      "t": "num"
+                    },
+                    "is_cost_known": {
+                      "t": "bool"
+                    }
+                  }
+                },
+                "measure": {
+                  "t": "enum",
+                  "v": [
+                    "usd",
+                    "tokens"
+                  ]
+                },
+                "result": {
+                  "t": "num"
+                }
+              }
+            }
+          },
+          "judged_from": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
+          },
+          "pause": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "began_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "month": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
       }
     },
     "promotion.approve": {
@@ -7679,6 +8533,35 @@
         }
       }
     },
+    "promotion.check_part": {
+      "principals": [
+        "owner",
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "deadline_ms": 840000,
+      "types": {
+        "params": "CandidateRef",
+        "result": "ConformanceReceipt"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "contract",
+        "name": "ConformanceReceipt"
+      }
+    },
     "promotion.decision": {
       "principals": [
         "owner",
@@ -7922,6 +8805,106 @@
               },
               "is_untried": {
                 "t": "bool"
+              }
+            }
+          }
+        }
+      }
+    },
+    "promotion.go_on": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "GoOnRequest",
+        "result": "WentOn"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "cluster_id": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
+              }
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "ended": {
+            "t": "nullable",
+            "of": {
+              "t": "object",
+              "fields": {
+                "began_at": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "str"
+                  }
+                },
+                "month": {
+                  "t": "nullable",
+                  "of": {
+                    "t": "object",
+                    "fields": {
+                      "from_utc": {
+                        "t": "str"
+                      },
+                      "to_utc": {
+                        "t": "str"
+                      },
+                      "spent": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      },
+                      "saved": {
+                        "t": "object",
+                        "fields": {
+                          "tokens": {
+                            "t": "int"
+                          },
+                          "cost_usd": {
+                            "t": "num"
+                          },
+                          "is_cost_known": {
+                            "t": "bool"
+                          }
+                        }
+                      },
+                      "measure": {
+                        "t": "enum",
+                        "v": [
+                          "usd",
+                          "tokens"
+                        ]
+                      },
+                      "result": {
+                        "t": "num"
+                      }
+                    }
+                  }
+                }
               }
             }
           }
@@ -8249,7 +9232,7 @@
       "repeat": "command_id",
       "types": {
         "params": "ProposeRequest",
-        "result": "Proposal"
+        "result": "Proposed"
       },
       "params": {
         "t": "command",
@@ -8367,6 +9350,12 @@
           },
           "is_untried": {
             "t": "bool"
+          },
+          "no_exemption": {
+            "t": "nullable",
+            "of": {
+              "t": "str"
+            }
           }
         }
       }
@@ -8445,6 +9434,15 @@
               "t": "optional",
               "of": {
                 "t": "bool"
+              }
+            },
+            "edited_sha256": {
+              "t": "optional",
+              "of": {
+                "t": "nullable",
+                "of": {
+                  "t": "str"
+                }
               }
             }
           }
@@ -10483,6 +11481,57 @@
             "receipt": {
               "t": "contract",
               "name": "ResultReceipt"
+            },
+            "used": {
+              "t": "optional",
+              "of": {
+                "t": "object",
+                "fields": {
+                  "model_id": {
+                    "t": "str"
+                  },
+                  "flags": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "flag_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "times": {
+                          "t": "int"
+                        }
+                      }
+                    }
+                  },
+                  "parts": {
+                    "t": "list",
+                    "of": {
+                      "t": "object",
+                      "fields": {
+                        "part_id": {
+                          "t": "contract",
+                          "name": "Id"
+                        },
+                        "tokens": {
+                          "t": "nullable",
+                          "of": {
+                            "t": "int"
+                          }
+                        }
+                      }
+                    }
+                  },
+                  "offered": {
+                    "t": "list",
+                    "of": {
+                      "t": "contract",
+                      "name": "Id"
+                    }
+                  }
+                }
+              }
             }
           }
         },
@@ -11479,6 +12528,80 @@
         }
       }
     },
+    "store.disable_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganArchived"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "archived_sha256": {
+            "t": "contract",
+            "name": "Sha256"
+          }
+        }
+      }
+    },
+    "store.enable_organ": {
+      "principals": [
+        "owner"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "ArtifactId",
+        "result": "OrganRestored"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "artifact_id": {
+              "t": "contract",
+              "name": "Id"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "artifact_id": {
+            "t": "contract",
+            "name": "Id"
+          },
+          "restored": {
+            "t": "lit",
+            "v": true
+          }
+        }
+      }
+    },
     "store.get_blob": {
       "principals": [
         "owner",
@@ -11888,6 +13011,13 @@
         "t": "object",
         "fields": {
           "items": {
+            "t": "list",
+            "of": {
+              "t": "contract",
+              "name": "Id"
+            }
+          },
+          "disabled": {
             "t": "list",
             "of": {
               "t": "contract",

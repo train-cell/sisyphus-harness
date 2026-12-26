@@ -368,6 +368,74 @@ fn what_a_person_has_edited_is_never_overwritten() {
 }
 
 #[test]
+fn the_owner_can_let_edited_files_go_and_a_copy_of_them_stays() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", PART, "Κράτα το έργο.");
+    lab.in_use("cand-2", PART, "Κράτα και τον κλάδο.");
+    std::fs::write(lab.live_file(PART), "Δικά μου λόγια.\n").unwrap();
+    let seen = lab.edited(PART);
+    let before = lab.live_files();
+    // The system never may, also when it names them.
+    let ask = json!({"command_id": "by-itself", "candidate_id": "cand-2", "reason": "x", "edited_sha256": seen});
+    assert_eq!(
+        code_of(&lab.system.call("promotion.roll_back", ask)),
+        "ERR_DENIED"
+    );
+    // The files were edited once more after the owner had looked at them.
+    std::fs::write(lab.live_file(PART), "Και κάτι ακόμη.\n").unwrap();
+    let refused = lab.undo("cand-2", json!({"edited_sha256": seen}));
+    assert_eq!(code_of(&refused), "ERR_HUMAN_DRIFT_DETECTED");
+    let refused = lab.undo("cand-2", json!({"edited_sha256": null}));
+    assert_eq!(code_of(&refused), "ERR_HUMAN_DRIFT_DETECTED");
+    std::fs::write(lab.live_file(PART), "Δικά μου λόγια.\n").unwrap();
+    assert_eq!(lab.live_files(), before, "nobody has written over them");
+    assert_eq!(lab.edits_kept(PART, &seen), None);
+    // Another refusal comes first, and then nothing is overwritten either.
+    lab.undo("cand-2", json!({"edited_sha256": seen, "reason": " "}));
+    let told = lab.undo("cand-1", json!({"edited_sha256": seen}));
+    assert_eq!(code_of(&told), "ERR_LATER_CHANGES");
+    assert_eq!(lab.live_files(), before);
+
+    let done = lab.undo("cand-2", json!({"edited_sha256": seen}));
+    assert_eq!(done["result"]["status"], "rolled_back", "{done}");
+    assert_eq!(
+        lab.live_files().into_values().collect::<Vec<_>>(),
+        [text("Κράτα το έργο.")]
+    );
+    assert_eq!(
+        lab.edits_kept(PART, &seen).as_deref(),
+        Some("Δικά μου λόγια.\n")
+    );
+    // Without edits the same words change nothing about an ordinary undo.
+    let done = lab.undo("cand-1", json!({"edited_sha256": seen}));
+    assert_eq!(done["result"]["status"], "rolled_back", "{done}");
+    assert_eq!(lab.live_files().len(), 0);
+}
+
+#[test]
+fn a_part_that_a_person_has_deleted_comes_back_only_when_they_say_so() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", PART, "Κράτα το έργο.");
+    lab.in_use("cand-2", PART, "Κράτα και τον κλάδο.");
+    std::fs::remove_dir_all(lab.live_file(PART).parent().unwrap()).unwrap();
+    let refused = lab.undo("cand-2", json!({}));
+    assert_eq!(code_of(&refused), "ERR_HUMAN_DRIFT_DETECTED");
+    let live = ok(
+        &mut lab.owner,
+        "store.check_drift",
+        json!({"artifact_id": PART}),
+    )["live"]
+        .clone();
+    assert_eq!(live, Value::Null);
+    let done = lab.undo("cand-2", json!({"edited_sha256": live}));
+    assert_eq!(done["result"]["status"], "rolled_back", "{done}");
+    assert_eq!(
+        lab.live_files().into_values().collect::<Vec<_>>(),
+        [text("Κράτα το έργο.")]
+    );
+}
+
+#[test]
 fn a_shadow_that_cannot_choose_ends_the_change() {
     let mut lab = Lab::new();
     let words = "---\nname: branch\n---\n\nΔες τον κλάδο.";

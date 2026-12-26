@@ -85,8 +85,9 @@ function sourcesIn(folders: readonly string[]): string[] {
 const GIVEN = /\bflag_id["']?\s*[:=]\s*["'`]([a-z][a-z0-9_.]*)["'`]/g;
 /** What the functions of Rust and Python that read a flag are asked for: the name itself, or the constant that holds it. */
 const ASKED = /\b(?:enabled|flags::get|is_on)\(\s*[^,()]+,\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))/g;
-/** A constant with a name that has a dot in it. */
-const CONSTANT = /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
+/** A constant with a name that has a dot in it, and is not the name of a file. */
+const CONSTANT =
+  /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"((?![^"]*\.json")[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
 /** A file that reads the rows of the kernel itself. The constants in it are the names that it looks for. */
 const READS_ROWS = /\bcall\(\s*"flags\.(?:get|list)"/;
 

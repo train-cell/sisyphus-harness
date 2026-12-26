@@ -80,8 +80,11 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `evolve reject CHANGE` | your no |
 | `evolve keep` | keeps the present state as the last good one |
 | `evolve release MODEL` | lets a model go on that was stopped after bad changes |
+| `evolve costs` | what the harness has spent on changing itself, and what each change saves in real work |
+| `evolve go-on [CASE]` | lets it try again after a month that has cost more than it saved, or only one case |
 | `eval compare A B` | two arms of finished trials side by side, task by task |
 | `eval experiment NAME` | one of the experiments e1 to e5, or all of them, with played models |
+| `eval pilot NAME` | how the harness improves itself, and what it refuses, with played models |
 | `bench hardware` | measures this computer, and how much may work on it at once. No network, less than a minute |
 | `bench model PROVIDER/MODEL` | measures what a model can do here, and which changes of the harness it may propose |
 | `doctor` | checks the setup and changes nothing |
@@ -133,6 +136,12 @@ The tests of the beginning stay the measure when the conversation goes on with `
 terminal: a test that a model has bent in one task still counts as changed in the next, also after a commit, and you hear it before
 anything begins. What you change yourself between two tasks is yours and counts from then on. After a task that was stopped nobody knows
 whose changes there are, so all of them count until they are back or you open the file.
+
+**The next message.** `--continue` goes on in the same conversation, with its project, its checks and its scope. Short words such as
+"go on" or "συνέχισε" change none of that. With `sisyphus flags set context.follow_up_rules on` the words count too: "switch to shop"
+or "πήγαινε στο project shop" begins a new conversation there, words that only mention another project are asked about before anything
+begins, and "only look, change nothing" takes the right to change files away. Words never give a right. When you stand in a folder above several projects and your task
+names one that is there twice, you are asked which one, also without this switch.
 
 When no file of the project says how it is tested, "the tests pass" cannot be measured, and the run does not begin. Name the command in
 place of these words, in backquotes: ``--until '`sh check.sh` passes'``.
@@ -676,6 +685,8 @@ before your yes: a password that is an ordinary word looks like one. A file that
 ## Flags
 
 Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
+`sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days. One that stays without a
+number is a candidate for going away.
 
 | Flag | What it does |
 |---|---|
@@ -730,14 +741,16 @@ into use before you have said yes, unless you have switched on `evolve auto on` 
 change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 
 - **`evolve on`** is one switch for four: the features `evolve.observe` and `evolve.propose`, and both halves of the kill switch that the
-  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once.
+  kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
+  network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
   them before the question. When another one has come while the question stood there, nothing is taken back and you are asked anew. The
   version before comes back byte for byte.
 - **What you have edited stays.** When you have changed a file of a part by hand, `undo` and `restore` write nothing over it. They name it
-  and end with 7.
+  and end with 7. `undo CHANGE --force-overwrite-drift` lets these edits go: it shows that before the question, keeps a copy of the files
+  and says where it is. When you edit them once more while the question stands there, nothing is written over.
 - **The way back needs nothing.** `undo` and `restore` work without a model, without a network, and with every switch off.
 - **`restore --last-good`** goes back to the state before the first change, to one that has passed a comparison of everything, or to one
   that you have kept with `evolve keep`. When a comparison could not say whether all changes together do good, `evolve` tells you, and
@@ -746,6 +759,8 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
   `doctor` names what the harness found damaged in its own parts ("Its own parts").
 - **After three bad changes** in a row a model may change nothing more, and after five nobody may, until you let them go on
   (`evolve release`). Changes that you have refused count too. What you teach is held by none of this.
+- **After a month that did not pay** the harness begins no trial by itself. `evolve` says so, `evolve costs` shows the numbers, and `evolve
+  go-on` lets it try again. A saving counts only when the conversations with the new version surely used less.
 - `explain RUN` names the parts that a run worked with, and their versions.
 
 In the interface the same things are `/evolve`, `/evolve show`, `/evolve approve`, `/evolve reject`, `/history` and `/undo`, with one key
@@ -878,6 +893,22 @@ sisyphus eval experiment all --out runs/experiments --json
 of its own and leaves your settings, your runs and your memory alone. Ctrl-C stops it, and the same command with the same `--out` goes
 on. The models in it are played: nothing is asked, paid or sent, and the numbers say nothing about a real model. What came out last is
 in `docs/EXPERIMENTS.md`, and `evals/experiments/README.md` says how it works.
+
+How the harness changes itself can be played as well, from the first failure of a person to the end:
+
+```bash
+sisyphus eval pilot a1
+sisyphus eval pilot a4 --quick
+sisyphus eval pilot all --out ~/pilot --json
+```
+
+`a1` looks at the choice of skills before and after a change. `a2` says short words, names two projects with the same name, and shortens
+a long conversation again and again. `a4` asks for everything that is forbidden: a refused change in use, a trial inside a trial, a file
+of yours written over. `e6` plays five changes: one that helps, one that turns bad in real work and goes back without help, one that
+changes nothing, one that breaks other tasks, and one that loses a single protected task. Each of them has a whole trial of up to two
+thousand attempts, so `e6` and `all` take some hours. `--quick` leaves the trials out. The folder of the results has to be outside of the
+project, and the same command with the same `--out` goes on after a stop. It ends with 1 when something did not end as the plan wants it.
+The models are played here too. The last results are in `docs/PILOT.md`.
 
 ## The offline demo
 

@@ -1,0 +1,19 @@
+{
+  "name": "@harness/organ-sdk",
+  "version": "0.1.0",
+  "private": true,
+  "description": "The plugin SDK: load and check an organ, compute its ring from what it can do, run it in the sandbox with its declared rights, and the conformance kit",
+  "license": "MIT",
+  "type": "module",
+  "bin": {
+    "organ-sdk": "./src/cli.ts"
+  },
+  "exports": {
+    ".": "./src/index.ts"
+  },
+  "dependencies": {
+    "@harness/hooks": "workspace:*",
+    "@harness/protocol": "workspace:*",
+    "@harness/runtime": "workspace:*"
+  }
+}

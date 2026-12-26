@@ -9,9 +9,10 @@
 //! A safety rule is another matter. A step against one counts at once, from a task that still runs and from one that was stopped: whoever sees
 //! something bad stops it. And how many sessions had such a step is compared too, because the old version may have had one before.
 
+use crate::codec::written;
 use crate::error::Result;
 use crate::evolution::canary::Verdict;
-use crate::observe;
+use crate::observe::{self, stored};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde::{Deserialize, Serialize};
 use std::collections::hash_map::Entry;
@@ -99,13 +100,15 @@ pub struct Look {
 /// One session that counts.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Session {
-    /// None of its tasks has ended by itself, so only its steps against a safety rule count.
+    /// None of its tasks has ended by itself, or nobody can say what they used. Only its steps against a safety rule count.
     pub is_open: bool,
     pub is_unsolved: bool,
     pub is_refused: bool,
     /// For each task.
     pub errors: f64,
     pub tokens: f64,
+    /// `None` when a request of the session has no price.
+    pub cost_usd: Option<f64>,
     pub safety: BTreeSet<String>,
 }
 
@@ -270,9 +273,14 @@ struct Said {
 }
 
 impl Steps {
-    fn of(&mut self, connection: &Connection, run_id: String, last_seq: i64) -> Result<Said> {
+    fn of(
+        &mut self,
+        connection: &Connection,
+        run_id: String,
+        last_seq: Option<i64>,
+    ) -> Result<Said> {
         if let Some((through, said)) = self.0.get(&run_id)
-            && *through == last_seq
+            && Some(*through) == last_seq
         {
             return Ok(said.clone());
         }
@@ -287,7 +295,10 @@ impl Steps {
         if self.0.len() >= MOST_RUNS {
             self.0.clear();
         }
-        self.0.insert(run_id, (last_seq, said.clone()));
+        // Nobody can say whether something has come since, so it is read again the next time.
+        if let Some(last_seq) = last_seq {
+            self.0.insert(run_id, (last_seq, said.clone()));
+        }
         Ok(said)
     }
 }
@@ -344,17 +355,21 @@ fn session(
     let mut statement = connection.prepare_cached(
         "SELECT run_id, state FROM runs WHERE session_id = ?1 AND parent_run_id IS NULL ORDER BY rowid",
     )?;
-    let roots = statement.query_map([session_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    // A state that does not read is no end, so the session stays open and decides nothing.
+    let roots = statement.query_map([session_id], |row| {
+        Ok((row.get(0)?, stored::text(row, 1).unwrap_or_default()))
+    })?;
     let roots: Vec<(String, String)> = roots.collect::<rusqlite::Result<_>>()?;
     let (mut found, mut tasks) = (Session::default(), 0_i64);
     let (mut errors, mut tokens) = (0_i64, 0_i64);
+    let (mut cost_usd, mut does_read) = (Some(0.0), true);
     for (run_id, state) in roots {
         let runs = tree(connection, &run_id)?.into_iter();
         let said = runs.map(|(run_id, last_seq)| steps.of(connection, run_id, last_seq));
         let said: Vec<Said> = said.collect::<Result<_>>()?;
         let dangers = said.iter().flat_map(|one| &one.dangers);
         found.safety.extend(dangers.cloned());
-        let state = last_state(connection, &run_id, state)?;
+        let state = end_of(connection, &run_id)?.map_or(state, |end| end.state);
         if !matches!(state.as_str(), "succeeded" | "failed" | "budget_exhausted") {
             continue;
         }
@@ -364,14 +379,18 @@ fn session(
             errors = errors.saturating_add(one.errors);
             found.is_refused |= one.is_refused;
         }
-        tokens = tokens.saturating_add(tokens_of(connection, &run_id)?);
+        let (some, price) = used_by(connection, &run_id)?;
+        does_read &= some.is_some();
+        tokens = tokens.saturating_add(some.unwrap_or(0));
+        cost_usd = cost_usd.zip(price).map(|(sum, one)| sum + one);
     }
-    if tasks == 0 {
+    if tasks == 0 || !does_read {
         found.is_open = true;
         return Ok((!found.safety.is_empty()).then_some(found));
     }
     found.errors = errors as f64 / tasks as f64;
     found.tokens = tokens as f64 / tasks as f64;
+    found.cost_usd = cost_usd.map(|sum: f64| sum / tasks as f64);
     Ok(Some(found))
 }
 
@@ -421,35 +440,55 @@ pub(super) fn has_news(connection: &Connection, candidate_id: &str, after: i64) 
     Ok(statement.query_row(params![candidate_id, after], |row| row.get(0))?)
 }
 
-/// How the task ended. Another model can have taken it over after a failure, and then the end of that run is the one that the person got.
-fn last_state(connection: &Connection, run_id: &str, state: String) -> Result<String> {
+/// The last run of a task.
+pub(super) struct End {
+    pub run_id: String,
+    pub state: String,
+    pub updated_at: Option<String>,
+}
+
+/// How a task ended. Another model can have taken it over after a failure, and then the end of that run is the one that the person got.
+pub(super) fn end_of(connection: &Connection, run_id: &str) -> Result<Option<End>> {
     let mut statement = connection.prepare_cached(
-        "WITH RECURSIVE line(run_id, state, step) AS (
-           SELECT run_id, state, 0 FROM runs WHERE run_id = ?1 UNION ALL
-           SELECT r.run_id, r.state, l.step + 1 FROM runs r JOIN line l ON r.parent_run_id = l.run_id AND r.takes_over = 1 WHERE l.step < 100)
-         SELECT state FROM line ORDER BY step DESC LIMIT 1",
+        "WITH RECURSIVE line(run_id, state, updated_at, step) AS (
+           SELECT run_id, state, updated_at, 0 FROM runs WHERE run_id = ?1 UNION ALL
+           SELECT r.run_id, r.state, r.updated_at, l.step + 1
+           FROM runs r JOIN line l ON r.parent_run_id = l.run_id AND r.takes_over = 1 WHERE l.step < 100)
+         SELECT run_id, state, updated_at FROM line ORDER BY step DESC LIMIT 1",
     )?;
-    let last = statement.query_row([run_id], |row| row.get(0)).optional()?;
-    Ok(last.unwrap_or(state))
+    let last = statement.query_row([run_id], |row| {
+        Ok(End {
+            run_id: row.get(0)?,
+            state: stored::text(row, 1).unwrap_or_default(),
+            updated_at: written(row, 2)?,
+        })
+    });
+    Ok(last.optional()?)
 }
 
 const TREE: &str = "WITH RECURSIVE tree(run_id) AS (
    SELECT ?1 UNION SELECT r.run_id FROM runs r JOIN tree t ON r.parent_run_id = t.run_id)";
 
-/// The run and every run below it, each with the number of its last event.
-fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, i64)>> {
+/// The run and every run below it, each with the number of its last event. `None`: it does not read.
+fn tree(connection: &Connection, run_id: &str) -> Result<Vec<(String, Option<i64>)>> {
     let mut statement = connection.prepare_cached(&format!(
         "{TREE} SELECT r.run_id, r.last_seq FROM tree t CROSS JOIN runs r USING (run_id)"
     ))?;
-    let runs = statement.query_map(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    let runs = statement.query_map(params![run_id], |row| {
+        Ok((row.get(0)?, stored::number(row, 1)))
+    })?;
     Ok(runs.collect::<rusqlite::Result<_>>()?)
 }
 
-/// What they have used together. A request of which nobody knows the end counts with the most that it can have used.
-fn tokens_of(connection: &Connection, run_id: &str) -> Result<i64> {
+/// What they have used together, in tokens and in dollars. A request of which nobody knows the end counts with the most that it can have used,
+/// and one without a price, or with one that does not read, makes the dollars unknown. The tokens are `None` when a number of them is none:
+/// then nothing can be said about the session, and it must not decide about a change.
+fn used_by(connection: &Connection, run_id: &str) -> Result<(Option<i64>, Option<f64>)> {
     let sql = format!(
-        "{TREE} SELECT coalesce(sum(b.tokens), 0) FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
+        "{TREE} SELECT CASE WHEN coalesce(min(typeof(b.tokens) = 'integer' AND b.tokens >= 0), 1) THEN CAST(total(b.tokens) AS INTEGER) END,
+                CASE WHEN coalesce(min(b.cost_usd IS NOT NULL AND b.cost_usd BETWEEN 0 AND 1e300), 1) THEN total(b.cost_usd) END
+         FROM tree t CROSS JOIN budget_entries b ON b.run_id = t.run_id WHERE b.kind != 'refunded'"
     );
     let mut statement = connection.prepare_cached(&sql)?;
-    Ok(statement.query_row(params![run_id], |row| row.get(0))?)
+    Ok(statement.query_row(params![run_id], |row| Ok((row.get(0)?, row.get(1)?)))?)
 }

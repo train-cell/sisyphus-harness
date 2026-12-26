@@ -13,6 +13,7 @@ use crate::left;
 use crate::word;
 use harness_guards::away::Work;
 use harness_guards::killswitch::Part;
+use harness_ledger::evolution::accounts;
 use harness_ledger::evolution::brake;
 use harness_ledger::evolution::canary::Verdict;
 use harness_ledger::evolution::candidates::{
@@ -49,7 +50,7 @@ enum Checked {
     TooLate(&'static str),
 }
 
-fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
+pub fn refused(rpc: i32, code: &'static str, message: impl Into<String>) -> LedgerError {
     LedgerError::Refused {
         code,
         rpc,
@@ -357,6 +358,8 @@ impl<'a> Way<'a> {
             if !self.is_lesson() {
                 self.check_day(tx, level)?;
             }
+            // Its canary has shown what it saves.
+            accounts::record_in(ledger, tx)?;
             // Before the first change of all: whatever comes, there is a way back to here.
             if goods::newest_on(tx)?.is_none() {
                 goods::keep_in(ledger, tx, goods::Why::First, &items, None)?;
@@ -514,10 +517,23 @@ impl<'a> Way<'a> {
     }
 }
 
+/// How somebody takes a change back.
+#[derive(Clone, Copy)]
+pub struct Undo<'a> {
+    pub reason: &'a str,
+    /// The later changes of the same part go too.
+    pub with_later: bool,
+    /// The owner lets the files go that somebody has edited since. It is their digest, or `None` inside when they were deleted.
+    pub edited: Option<Option<&'a str>>,
+}
+
 /// Takes a change back. No switch is asked: going back makes the harness older and never newer. The later changes of the same part stand on
 /// this one, so they go with it, and only when the caller has said so. It works from what the ledger knows in plain columns, because a record
 /// that does not read any more is one more reason to take a change back. It works on a full disk. The caller holds `App::store_acts`.
-pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<(), KernelError> {
+pub fn roll_back(app: &App, id: &str, undo: Undo<'_>) -> Result<(), KernelError> {
+    let Undo {
+        reason, with_later, ..
+    } = undo;
     let ledger = &app.ledger;
     let story = rollout::story(ledger, id)?;
     match story.status {
@@ -542,10 +558,10 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
     let (part, before) = (&story.artifact_id, story.before_sha256.as_deref());
     // A switch that was cut off leads nowhere any more. It can have been the way back of this very change.
     if left::give_up(app, part)? {
-        return roll_back(app, id, reason, with_later);
+        return roll_back(app, id, undo);
     }
-    // A file that a person has edited stays, and nothing is written down.
-    let live = app.store.artifacts.check_change(part, before)?;
+    proposals::check_reason(reason)?;
+    let live = live_before(app, part, before, undo.edited)?;
     ledger.write_with(Space::Reserve, |tx| {
         for later in &story.later {
             let why = format!("taken back together with {id}");
@@ -562,6 +578,34 @@ pub fn roll_back(app: &App, id: &str, reason: &str, with_later: bool) -> Result<
         None => app.store.artifacts.withdraw(part).map(drop)?,
     }
     Ok(())
+}
+
+/// The live version, when nothing speaks against a switch to `before`. A file that a person has edited stays, and nothing is written down.
+/// Only when the owner has seen these very files and lets them go, the store puts a copy of them aside and writes the live version anew.
+fn live_before(
+    app: &App,
+    part: &str,
+    before: Option<&str>,
+    edited: Option<Option<&str>>,
+) -> Result<Option<String>, KernelError> {
+    let store = &app.store.artifacts;
+    let drifted = match store.check_change(part, before) {
+        Err(error) if error.code() == ErrorCode::HumanDriftDetected => error,
+        done => return Ok(done?),
+    };
+    let Some(seen) = edited else {
+        return Err(drifted.into());
+    };
+    if store.check_drift(part)?.live.as_deref() != seen {
+        return Err(KernelError::new(
+            -32002,
+            "ERR_HUMAN_DRIFT_DETECTED",
+            "the files were edited once more, so look at them again",
+        ));
+    }
+    store.force_overwrite_drift(part)?;
+    crate::fault::point("kernel.roll_back.after_overwrite");
+    Ok(store.check_change(part, before)?)
 }
 
 fn wrong_step(from: Status, to: &str) -> KernelError {

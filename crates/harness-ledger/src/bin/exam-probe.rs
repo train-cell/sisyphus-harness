@@ -2,7 +2,8 @@
 //! kernel makes it (decision 0002, "What a model may do"). No package has this program: whoever can start it can write the file anyway.
 //!
 //! Usage: `exam-probe <ledger file>`, with one JSON object on stdin: `model` (an `AbilityModel`), `suite` (version, sha256, seed) and
-//! `attempts` (`run_id`, `family`, `exercise`, `why`), and if the test needs one a `speed` (an `AbilitySpeed`). The runs are there already. Exit status: 0 done, 2 bad words, 3 refused.
+//! `attempts` (`run_id`, `family`, `exercise`, `why`), and if the test needs one a `speed` (an `AbilitySpeed`). The runs are there already.
+//! Exit status: 0 done, 2 bad words, 3 refused.
 
 use harness_ledger::ability::{self, Attempt, NewExam, Outcome};
 use harness_ledger::{Ledger, LedgerError, RandomIds, SystemClock};

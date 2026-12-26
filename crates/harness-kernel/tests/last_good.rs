@@ -241,6 +241,31 @@ fn a_part_that_was_put_away_comes_back_as_it_was_in_the_good_state() {
     assert_eq!(lab.open_rows(), 0);
 }
 
+/// The last word of the owner about this part is that it is off. The way back moves the others and names it.
+#[test]
+fn a_part_that_the_owner_turned_off_stays_off_on_the_way_back() {
+    let mut lab = Lab::new();
+    lab.in_use("cand-1", "rule.one", "Κράτα το έργο.");
+    lab.in_use("cand-2", "rule.two", "Μίλα ελληνικά.");
+    let state = keep(&mut lab);
+    lab.in_use("cand-3", "rule.one", "Ξέχνα το έργο.");
+    let off = json!({"artifact_id": "rule.two"});
+    ok(&mut lab.owner, "store.disable_organ", off);
+    let shown = last_good(&mut lab)["back"].clone();
+    let done = restore(&mut lab, &state);
+    assert_eq!(
+        (&done["parts"], &done["left"]),
+        (&shown["parts"], &shown["left"])
+    );
+    assert_eq!(names(&done["parts"]), ["rule.one"]);
+    assert_eq!(names(&done["left"]), ["rule.two"]);
+    assert_eq!(done["left"][0]["code"], "ERR_INVALID_TRANSITION");
+    assert_eq!(lab.live_files().len(), 1);
+    let organs = ok(&mut lab.owner, "store.list_organs", json!({}));
+    assert_eq!(organs["disabled"], json!(["rule.two"]));
+    assert_eq!(lab.open_rows(), 0);
+}
+
 /// The gate can need minutes to read the runs. Nobody waits for it who wants to take something back.
 #[test]
 fn an_undo_does_not_wait_for_a_comparison() {

@@ -13,6 +13,7 @@ use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
+const LONGEST_REASON: usize = 200;
 /// Whoever is away for longer says it again.
 const LONGEST_MS: i64 = 7 * 24 * 3600 * 1000;
 
@@ -41,6 +42,8 @@ pub struct Plan {
     pub may_run: Vec<Work>,
     /// The most that all runs together use until the end.
     pub limit: Cap,
+    /// The owner's own words, for whoever looks at the machine meanwhile.
+    pub reason: Option<String>,
 }
 
 /// Why it is over.
@@ -59,6 +62,7 @@ pub struct Status {
     pub until_ms: Option<i64>,
     pub may_run: Vec<Work>,
     pub limit: Cap,
+    pub reason: Option<String>,
     /// True while the program that stops the machine from sleeping runs.
     pub keeps_awake: bool,
     /// How the last away mode of this kernel ended.
@@ -168,6 +172,7 @@ impl State {
             until_ms: mode.map(|mode| mode.plan.until_ms),
             may_run: mode.map_or_else(Vec::new, |mode| mode.plan.may_run.clone()),
             limit: mode.map(|mode| mode.plan.limit).unwrap_or_default(),
+            reason: mode.and_then(|mode| mode.plan.reason.clone()),
             keeps_awake: mode.is_some_and(|mode| mode.child.is_some()),
             ended: self.ended,
         }
@@ -219,6 +224,16 @@ impl Away {
                     "away mode ends between now and seven days from now",
                 )
             })?;
+        let is_plain = |text: &String| {
+            (1..=LONGEST_REASON).contains(&text.chars().count())
+                && !text.chars().any(char::is_control)
+        };
+        if !plan.reason.as_ref().is_none_or(is_plain) {
+            return Err(GuardError::new(
+                Code::InvalidInput,
+                "a reason is one line with one to 200 characters",
+            ));
+        }
         if battery.is_low() {
             return Err(GuardError::new(
                 Code::AwayRefused,

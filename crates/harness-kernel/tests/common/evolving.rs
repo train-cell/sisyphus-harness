@@ -8,6 +8,7 @@
 use super::candidates::{wish, written};
 use super::kills::{assert_proof, killed_at_a_fault_point, wait_death};
 use super::machine::{contract, ok, refused, submit};
+use super::seen::taught;
 use super::work::{moves, receipt, token_of, worker};
 use super::{Client, Home, Kernel, kernel_binary, spawn_program, wait_for_socket};
 use harness_ledger::evolution::{candidates, gate, rollout};
@@ -38,6 +39,9 @@ pub enum Task {
     Bad,
 }
 
+/// How many tokens a task needs with the versions that it has.
+pub type Uses = fn(&BTreeMap<String, String>) -> i64;
+
 pub struct Lab {
     pub home: Home,
     pub checkout: Checkout,
@@ -45,6 +49,10 @@ pub struct Lab {
     pub kernel: Kernel,
     pub system: Client,
     pub owner: Client,
+    /// How many tokens a session uses with the versions that it has. Without it no session asks a model.
+    pub uses: Option<Uses>,
+    /// The part that every session says it worked with.
+    pub works_with: Option<&'static str>,
     moved_ms: i64,
     number: u32,
 }
@@ -88,6 +96,8 @@ impl Lab {
             kernel,
             system,
             owner,
+            uses: None,
+            works_with: None,
             moved_ms: 0,
             number: 0,
         };
@@ -249,10 +259,12 @@ impl Lab {
         wish
     }
 
-    /// What a person has taught, as the engine writes it down for them.
+    /// What a person has taught, as the learning and then the engine write it down for them.
     pub fn lesson(&mut self, id: &str, artifact: &str, words: &str) {
         let kind = ("prompt_module", "ring_2a");
-        let wish = self.wish_for(id, id, artifact, kind, words);
+        let (case, said) = taught(id, artifact);
+        ok(&mut self.system, "ledger.record_telemetry", said);
+        let wish = self.wish_for(&case, id, artifact, kind, words);
         ok(&mut self.system, "promotion.propose", wish);
     }
 
@@ -441,7 +453,18 @@ impl Lab {
         let arms = self.arms(&run);
         let mut worker = worker(&self.home, &token);
         ok(&mut worker, "run.append_event", moves(&run, "running"));
-        Begun { run, arms, worker }
+        if let Some(uses) = self.uses {
+            self.asks_a_model(&run, uses(&arms));
+        }
+        let used = self.works_with.map(|part| {
+            json!({"model_id": "small", "flags": [], "parts": [{"part_id": part, "tokens": 9}], "offered": []})
+        });
+        Begun {
+            run,
+            arms,
+            used,
+            worker,
+        }
     }
 
     /// A new session of a project with one task. `task` says how it goes with the versions that it has.
@@ -454,6 +477,45 @@ impl Lab {
         let begun = self.begun(name, project);
         let how = task(&begun.arms);
         begun.ends(how)
+    }
+
+    /// A request to a model of this computer, which has no price.
+    pub fn asks_a_model(&mut self, run: &str, tokens: i64) {
+        let wish = json!({"run_id": run, "lease_epoch": 0, "attempt": 1, "provider_id": "local", "tokens_high": tokens, "cost_usd_high": 0.0});
+        let entry = ok(&mut self.system, "guards.reserve", wish);
+        let used = json!({"run_id": run, "lease_epoch": 0, "entry_id": entry["entry_id"], "outcome": "used", "tokens": tokens, "cost_usd": 0.0});
+        ok(&mut self.system, "guards.settle", used);
+    }
+
+    /// Asks for a trial of this part for this case, as the engine does.
+    pub fn trial(&mut self, case: &str, artifact: &str) -> Value {
+        let number = self.next();
+        let lock = json!({"kind": "artifact", "name": artifact});
+        let trial =
+            json!({"cluster_id": case, "artifact_id": artifact, "part": "growth", "run_id": NIGHT});
+        let owner = format!("engine-{number}");
+        let ask = json!({"command_id": format!("wants-{number}"), "locks": [lock], "owner": owner, "wait_ms": 0, "trial": trial});
+        let answer = self.system.call("guards.acquire_lock", ask);
+        self.system.call(
+            "guards.release_lock",
+            json!({"locks": [lock], "owner": owner}),
+        );
+        answer
+    }
+
+    /// A run of the engine below the one that asked for the trial, and what it uses.
+    pub fn compares(&mut self, run: &str, tokens: i64) {
+        let caps = json!({"max_tokens": 1_000});
+        let wish = contract(run, "sess-night", "/Users/example/project", caps);
+        let submitted = submit(
+            &mut self.system,
+            wish,
+            json!({"origin_id": "evolve_trial", "parent_run_id": NIGHT}),
+        );
+        let token = token_of(&json!({"result": submitted}));
+        let mut worker = worker(&self.home, &token);
+        ok(&mut worker, "run.append_event", moves(run, "running"));
+        self.asks_a_model(run, tokens);
     }
 
     /// Which version a run has of each part that is watched or tried now, by the change.
@@ -481,6 +543,7 @@ impl Lab {
 pub struct Begun {
     pub run: String,
     pub arms: BTreeMap<String, String>,
+    used: Option<Value>,
     worker: Client,
 }
 
@@ -507,11 +570,11 @@ impl Begun {
             Task::Good => receipt(&run, "succeeded", None, "passed"),
             Task::Bad => receipt(&run, "failed", Some("checks_failed"), "failed"),
         };
-        ok(
-            &mut self.worker,
-            "run.finish",
-            json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end}),
-        );
+        let mut ask = json!({"command_id": format!("end-{run}"), "run_id": run, "receipt": end});
+        if let Some(used) = self.used {
+            ask["used"] = used;
+        }
+        ok(&mut self.worker, "run.finish", ask);
         Went {
             run,
             arms: self.arms,
@@ -563,6 +626,21 @@ impl Lab {
     pub fn live_file(&self, artifact: &str) -> PathBuf {
         let part = self.home.path().join("store/artifacts").join(artifact);
         part.join("live/RULE.md")
+    }
+
+    /// The digest of the live files as somebody has left them.
+    pub fn edited(&mut self, artifact: &str) -> Value {
+        let ask = json!({"artifact_id": artifact});
+        let report = ok(&mut self.owner, "store.check_drift", ask);
+        assert_eq!(report["drifted"], true, "{report}");
+        report["live"].clone()
+    }
+
+    /// The copy of the edited file that the store has put aside.
+    pub fn edits_kept(&self, artifact: &str, edited: &Value) -> Option<String> {
+        let part = self.home.path().join("store/artifacts").join(artifact);
+        let copy = part.join("drift").join(edited.as_str().unwrap());
+        std::fs::read_to_string(copy.join("RULE.md")).ok()
     }
 
     pub fn raw(&self, sql: &str) {

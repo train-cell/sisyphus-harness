@@ -1,0 +1,38 @@
+/** An error of the plugin SDK. `code` is stable and names the rule that refused; `message` is safe to show. */
+export type OrganErrorCode =
+  | "ERR_MANIFEST"
+  | "ERR_KIND"
+  | "ERR_RING_TOO_LOW"
+  | "ERR_RING_NOT_ALLOWED"
+  | "ERR_RIGHT_UNKNOWN"
+  | "ERR_RIGHT_NOT_DECLARED"
+  | "ERR_SCOPE_UNSUPPORTED"
+  | "ERR_LINK"
+  | "ERR_NOT_A_FILE"
+  | "ERR_NOT_A_FOLDER"
+  | "ERR_EMPTY_FOLDER"
+  | "ERR_FILE_NAME"
+  | "ERR_FILE_UNREADABLE"
+  | "ERR_ENCODING"
+  | "ERR_HIDDEN_CHARACTER"
+  | "ERR_SECRET"
+  | "ERR_PERSONAL_DATA"
+  | "ERR_DIGEST"
+  | "ERR_PACKAGE_EXISTS"
+  | "ERR_PACKAGE_DRIFT"
+  | "ERR_TEST_COMMAND"
+  | "ERR_PROMPT_BUDGET"
+  | "ERR_CASES"
+  | "ERR_TOO_FEW_NEGATIVE"
+  | "ERR_LICENSE"
+  | "ERR_RIGHT_CHANGED";
+
+export class OrganError extends Error {
+  readonly code: OrganErrorCode;
+
+  constructor(code: OrganErrorCode, message: string) {
+    super(message);
+    this.name = "OrganError";
+    this.code = code;
+  }
+}

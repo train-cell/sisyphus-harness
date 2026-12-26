@@ -17,12 +17,14 @@ import {
 import { probeWord } from "../../../protocol/test/client/support/real-kernel.ts";
 import { contractOf } from "../../../runtime/test/support/contract.ts";
 import { policyId, ruleId } from "../../src/parts/rules.ts";
+import { switchesId } from "../../src/parts/switches.ts";
 import type { Workshop } from "./workshop.ts";
 
 const RULES = readFileSync(new URL("../../../../policy/promotion.json", import.meta.url));
 export const MODEL = "replay-model";
 export const SETTING = policyId(MODEL);
 export const RULE = ruleId(MODEL);
+export const SWITCHES = switchesId(MODEL);
 const NIGHT = "run-night";
 
 export type Texts = Readonly<Record<string, string>>;
@@ -33,6 +35,13 @@ export const settingOf = (trigger_ratio: number, procedural_allowance_tokens: nu
     trigger_ratio,
     template_id: "handoff-1",
     procedural_allowance_tokens,
+  }),
+});
+/** What a measurement has found for a model, as the flag lab writes it. */
+export const switchesOf = (isOn: Readonly<Record<string, boolean>>, model = MODEL): Texts => ({
+  "flags.json": JSON.stringify({
+    model_id: model,
+    switches: Object.entries(isOn).map(([flag_id, is_on]) => ({ flag_id, is_on })),
   }),
 });
 export const ruleOf = (...lines: readonly string[]): Texts => ({
@@ -60,6 +69,7 @@ type Manifest = MethodParams["store.stage_candidate"]["manifest"];
 const KINDS: Readonly<Record<string, Manifest["kind"]>> = {
   skill: "skill",
   context: "context_policy",
+  flags: "context_policy",
 };
 
 export class Changes {

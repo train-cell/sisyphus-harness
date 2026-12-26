@@ -87,10 +87,10 @@ def test_a_new_setting_differs_from_the_built_in_text_in_its_value_only() -> Non
     assert room.files["compaction.json"] == old.replace(b":600,", b":700,") != old
 
 
-def test_a_skill_gets_one_more_phrase_in_both_languages_and_reads_as_before(tmp_path) -> None:  # type: ignore[no-untyped-def]
+def test_a_skill_gets_more_phrases_in_both_languages_and_reads_as_before(tmp_path) -> None:  # type: ignore[no-untyped-def]
     case = a_case(FAILED_VERIFICATION)
     part = built_in("skill.fix-failing-test", SKILL)
-    first, second = drafts_for(case, part)
+    [first] = drafts_for(case, part)
     assert the_one_change(part.files, first.files) == "SKILL.md: when it is used"
     folder = tmp_path / "one"
     folder.mkdir()
@@ -98,20 +98,28 @@ def test_a_skill_gets_one_more_phrase_in_both_languages_and_reads_as_before(tmp_
     before = skill.read(tmp_path, "one", skill_id="s", source="x")
     (folder / "SKILL.md").write_bytes(first.files["SKILL.md"])
     after = skill.read(tmp_path, "one", skill_id="s", source="x")
-    assert set(after.triggers) - set(before.triggers) == {
-        "a check fails",
-        "ένας έλεγχος αποτυγχάνει",
-    }
-    assert (after.body, after.name, after.description, after.asks_for, after.not_for) == (
+    [ready] = SKILLS[FAILED_VERIFICATION][1]
+    assert set(after.triggers) == {*before.triggers, *ready.english, *ready.greek}
+    # What was there stays in front, and the new ones come behind it.
+    assert after.not_for == (*before.not_for, *ready.against)
+    assert (after.body, after.name, after.description, after.asks_for) == (
         before.body,
         before.name,
         before.description,
         before.asks_for,
-        before.not_for,
     )
-    # What is there is not written a second time.
+    # What is there is not written a second time, and the rest still comes.
     has_it = dataclasses.replace(part, files=first.files)
-    assert [draft.what for draft in drafts_for(case, has_it)] == [second.what]
+    assert list(drafts_for(case, has_it)) == []
+    has_one = part.text.replace("red CI;", "red CI; Check Fails;")
+    [rest] = drafts_for(case, dataclasses.replace(part, files={"SKILL.md": has_one.encode()}))
+    assert rest.files["SKILL.md"].decode().casefold().count("; check fails;") == 1
+    # A skill with several ready changes gets them one at a time.
+    other_case = a_case(MODEL_LIMIT)
+    cause = built_in("skill.find-cause", SKILL)
+    tried, still = drafts_for(other_case, cause)
+    has_it = dataclasses.replace(cause, files=tried.files)
+    assert [draft.what for draft in drafts_for(other_case, has_it)] == [still.what]
     # A header in another form is left alone.
     other = dataclasses.replace(part, files={"SKILL.md": b"---\nname: x\ndescription: y\n---\nz\n"})
     assert list(drafts_for(case, other)) == []

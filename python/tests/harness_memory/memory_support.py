@@ -113,6 +113,16 @@ class Lab:
             assert time.monotonic() < until, "the kernel never saw the battery"
             time.sleep(0.05)
 
+    def is_busy(self, busy: bool) -> None:
+        """Other programs keep the whole computer busy from now on, or not any more. Waits until
+        the kernel has seen it."""
+        text = "900.00 900.00 900.00 9/500 12345\n" if busy else CALM["proc/loadavg"]
+        (self.home.with_name("machine") / "proc/loadavg").write_text(text)
+        until = time.monotonic() + PATIENCE_S
+        while ("load" in self._status()["machine"]["background_waits_for"]) != busy:
+            assert time.monotonic() < until, "the kernel never saw the load"
+            time.sleep(0.05)
+
     def _status(self) -> Any:
         return self.system.call("kernel.resource_status", {})
 

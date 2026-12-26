@@ -48,6 +48,7 @@ pub mod spans;
 pub mod stream;
 pub mod telemetry;
 pub mod trials;
+pub mod used;
 
 pub use clock::{Clock, FixedClock, SystemClock};
 pub use error::{LedgerError, Result, is_unreadable};

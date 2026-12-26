@@ -39,3 +39,15 @@ pub fn acquire(run_dir: &Path) -> io::Result<LockOutcome> {
         Err((_, errno)) => Err(io::Error::from_raw_os_error(errno as i32)),
     }
 }
+
+/// Whether a kernel works in the home with this run folder. It takes nothing and makes nothing.
+#[must_use]
+pub fn is_held(run_dir: &Path) -> bool {
+    let Ok(file) = File::open(run_dir.join(LOCK_FILE)) else {
+        return false;
+    };
+    matches!(
+        Flock::lock(file, FlockArg::LockSharedNonblock),
+        Err((_, Errno::EWOULDBLOCK))
+    )
+}

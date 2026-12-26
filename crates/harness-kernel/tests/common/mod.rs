@@ -26,6 +26,7 @@ pub mod models;
 pub mod provider;
 pub mod review;
 pub mod sandbox;
+pub mod seen;
 pub mod work;
 
 use serde_json::Value;

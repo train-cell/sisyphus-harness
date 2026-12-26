@@ -34,6 +34,10 @@ class Switched:
         return answer
 
 
+def _use(skill: str, tokens: int) -> Json:
+    return {"part_id": skill, "tokens": tokens}
+
+
 class Bench:
     """A curator over the skills of one folder and of the store."""
 
@@ -53,7 +57,7 @@ class Bench:
         return Catalog(self.sources.read(), self.curator.accounts(), self.curator.put_away())
 
     def used(self, *skills: str, origin: str = "user", **more: Any) -> None:
-        organs: Json = {"used": {skill: 100 for skill in skills}, **more}
+        organs: Json = {"used": [_use(skill, 100) for skill in skills], **more}
         self.happened("task_done", organs, origin)
 
     def happened(self, kind: str, organs: Json, origin: str = "user") -> None:
@@ -87,7 +91,7 @@ def test_the_account_has_use_errors_and_cost_of_real_work_only(lab: Lab, tmp_pat
     made_skill(tmp_path, "two", "Writes invoices.", "Read the numbers.")
     bench = Bench(lab, tmp_path)
     bench.used("skill.one", "skill.two")
-    bench.happened("task_fail", {"used": {"skill.one": 301}})
+    bench.happened("task_fail", {"used": [_use("skill.one", 301)]})
     bench.happened("user_correction", {"wrong": ["skill.one"], "missed": ["skill.two"]})
     for origin in ("eval_run", "evolve_trial", "growth_trial", "curator_job", "replay", "test"):
         bench.used("skill.one", origin=origin)
@@ -336,7 +340,7 @@ def test_a_skill_of_the_store_comes_back_with_every_byte(lab: Lab, tmp_path: Pat
     before = everything_in(live.parent)
     bench.curator.archive("skill.one", START + 15 * DAY)
     assert not live.exists()
-    assert bench.curator.put_away() == ["skill.one"]
+    assert bench.curator.put_away() == {"skill.one": "archived"}
     with pytest.raises(MemoryFailure) as caught:
         bench.catalog().find("skill.one")
     assert caught.value.code == "ERR_SKILL_AWAY"
@@ -430,6 +434,25 @@ def test_the_store_is_believed_when_the_account_is_behind(lab: Lab, tmp_path: Pa
     assert bench.catalog().find("one").id == "skill.one"
     assert bench.after(40).accounts[0].state == "active"
     assert bench.state("skill.one") == "active"
+
+
+def test_what_the_owner_turned_off_is_off_until_the_owner_turns_it_on(
+    lab: Lab, tmp_path: Path
+) -> None:
+    promoted(lab, "skill.one", name="one")
+    bench = Bench(lab, tmp_path)
+    bench.after(0)
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    assert steps(bench.after(1)) == [("skill.one", "active", "disabled")]
+    assert steps(bench.after(1)) == []
+    assert bench.catalog().skills == []
+    assert bench.curator.restore("skill.one", START + DAY)["state"] == "active"
+    assert bench.catalog().find("one").id == "skill.one"
+    # The same at the store itself.
+    lab.owner.call("store.disable_organ", {"artifact_id": "skill.one"})
+    bench.after(2)
+    lab.owner.call("store.enable_organ", {"artifact_id": "skill.one"})
+    assert bench.after(3).accounts[0].state == "active"
 
 
 # Nearly the same

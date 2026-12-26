@@ -7,7 +7,7 @@ use common::hash_of;
 use common::rollouts::{BAD, DAY, Day, GOOD, PILOT, RULES, World, code};
 use harness_ledger::evolution::canary::{self, Verdict};
 use harness_ledger::evolution::candidates::{self, CandidateStatus as S, Evidence, TrustRing};
-use harness_ledger::evolution::proposals;
+use harness_ledger::evolution::proposals::{self, NewProposal};
 use harness_ledger::evolution::rollout::{self, Choice, DecidedBy, NO_CHOICE, Yes};
 use harness_ledger::journal::{self, JournalState as State};
 use harness_protocol::contracts_generated::run_generated::Surface;
@@ -241,22 +241,21 @@ fn the_short_ways_are_only_for_lessons() {
     assert_eq!(code(jump), "ERR_INVALID_TRANSITION");
 }
 
+fn saves_less(new: &mut NewProposal) {
+    new.economics.expected_saving_30d_tokens = Some(119_000);
+}
+
 #[test]
 fn a_change_that_does_not_pay_goes_on_only_with_the_owner() {
     let world = World::new();
-    let dear = |id: &str, exempt: Option<&str>| {
-        world.propose(id, &format!("rule.{id}"), id, |new| {
-            new.economics.expected_saving_30d_tokens = Some(119_000);
-            new.economics.exempt_reason = exempt.map(str::to_owned);
-        });
-    };
-    dear("cand-1", None);
+    let dear = |id: &str| world.propose(id, &format!("rule.{id}"), id, saves_less);
+    dear("cand-1");
     world.decide("cand-1", "accept", "automatic");
     assert_eq!(code(world.shadow("cand-1")), "ERR_CONTRACT_RULE");
-    dear("cand-2", Some("correctness"));
+    world.repair("cand-2", "rule.cand-2", saves_less);
     world.decide("cand-2", "accept", "automatic");
     world.shadow("cand-2").unwrap();
-    dear("cand-3", None);
+    dear("cand-3");
     world.decide("cand-3", "accept", "owner");
     world
         .write(|tx| rollout::ask_owner_in(&world.ledger, tx, "cand-3", 2))

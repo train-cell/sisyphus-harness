@@ -1,13 +1,13 @@
-//! `promotion.evaluate`, `promotion.decision` and `promotion.ask_critic`, `arena.look` and `profiles.verify`: whether a change may go on
+//! `promotion.check_part`, `promotion.evaluate`, `promotion.decision`, `promotion.ask_critic`, `arena.look` and `profiles.verify`: whether a change may go on
 //! (plan §8.1, §10.3, §11.4, H11). Each names what it is about. None of them takes a verdict.
 
 use super::{Context, command_key, decode, write};
 use crate::errors::KernelError;
-use crate::gate;
-use crate::word;
+use crate::{gate, kit, word};
 use harness_guards::killswitch::Part;
 use harness_ledger::arena::Split;
 use harness_ledger::evolution::candidates::{CandidateRecord, Mode};
+use harness_ledger::evolution::conformance;
 use harness_ledger::evolution::gate as kept;
 use harness_ledger::{LedgerError, profiles};
 use serde::{Deserialize, Serialize};
@@ -61,6 +61,28 @@ pub fn evaluate(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
 #[derive(Deserialize, Serialize)]
 struct CandidateRef {
     candidate_id: String,
+}
+
+/// `promotion.check_part`: the kernel starts the kit for plugins on the version of a candidate and writes the receipt that the gate reads.
+pub fn check_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    const NAME: &str = "promotion.check_part";
+    let ask: CandidateRef = decode(params)?;
+    let ledger = &context.app.ledger;
+    // The kit works for a while, and a repeat does not need that.
+    if let Some(command_id) = context.command_id.as_deref()
+        && let Some(answer) =
+            ledger.command_replay(&command_key(context, NAME, params, command_id), params)?
+    {
+        return Ok(answer);
+    }
+    let candidate = conformance::waiting(ledger, &ask.candidate_id)?.candidate;
+    check_switch(context, &candidate)?;
+    let receipt = kit::check(context.app, &candidate, context.is_gone)?;
+    write(context, NAME, params, |ledger, tx, _: CandidateRef| {
+        // It looks again whether the gate still waits for this version.
+        conformance::note_in(ledger, tx, &receipt)?;
+        Ok(receipt)
+    })
 }
 
 /// `promotion.decision`: the newest word of the gate about a candidate, with every check, or null.

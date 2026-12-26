@@ -4,7 +4,7 @@
 use crate::ability::Policy;
 use crate::app::App;
 use crate::errors::{KernelError, short};
-use crate::own_program::Program;
+use crate::own_program::{Program, Starts};
 use crate::places::real_or_new;
 use harness_ledger::runs;
 use harness_trust::paths::holds_a_home;
@@ -14,7 +14,7 @@ use std::time::Duration;
 
 const EXAMINER: Program = Program {
     file: "python/harness_eval/ability/__main__.py",
-    module: "harness_eval.ability",
+    starts: Starts::Python("harness_eval.ability"),
     who: "the examiner",
     code: "ERR_ABILITY_UNMEASURED",
 };

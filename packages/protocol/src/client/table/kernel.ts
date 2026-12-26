@@ -39,6 +39,8 @@ export interface AwayMode {
   readonly may_run: Work[];
   readonly max_tokens: number | null;
   readonly max_cost_usd: number | null;
+  /** The words of the owner. */
+  readonly reason: string | null;
   readonly keeps_awake: boolean;
   readonly ended: "time" | "battery" | "person" | null;
 }
@@ -97,6 +99,7 @@ export interface KernelMethods {
       may_run?: Work[];
       max_tokens?: number;
       max_cost_usd?: number;
+      reason?: string | null;
     };
     result: AwayMode;
   };
@@ -116,6 +119,7 @@ const awayMode = object<AwayMode>({
   may_run: list(oneOf(...WORK)),
   max_tokens: nullable(int),
   max_cost_usd: nullable(num),
+  reason: nullable(str),
   keeps_awake: bool,
   ended: nullable(oneOf("time", "battery", "person")),
 });
@@ -207,6 +211,7 @@ export const kernelSpecs: Specs<KernelMethods> = {
       may_run: optional(list(oneOf(...WORK))),
       max_tokens: optional(int),
       max_cost_usd: optional(num),
+      reason: optional(nullable(str)),
     }),
     result: awayMode,
   },

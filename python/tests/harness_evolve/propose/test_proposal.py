@@ -12,6 +12,7 @@ from pathlib import Path
 
 import pytest
 from harness_eval.gate.trial import FIX
+from harness_evolve.economics.amounts import Tokens
 from harness_evolve.errors import EvolveFailure
 from harness_evolve.observe.cases import CHECK_INPUT, EXPLAIN, GROW, LEARN
 from harness_evolve.observe.diagnose import (
@@ -25,14 +26,17 @@ from harness_evolve.observe.diagnose import (
 )
 from harness_evolve.propose import NoProposal, Proposal
 from harness_evolve.propose.part import of_model
+from harness_evolve.switches import FITTING
 from harness_protocol.client import KernelClient
 from tests.harness_evolve.observe.evolve_support import PROPOSE, Json, Task
 from tests.harness_evolve.propose.propose_support import (
     Desk,
     a_case,
+    dollars_of_the_day,
     held_tokens,
     runs_of,
     shown,
+    taught,
     using,
     whole_comparison,
     whole_trial,
@@ -49,7 +53,8 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     assert isinstance(made, Proposal), made
     assert made.artifact_id == f"context.for-{SMALL}"
     [kept] = desk.candidates()
-    assert kept == made.kept
+    # The kernel knows the tasks that went wrong, so the change need not pay for itself.
+    assert made.kept == kept | {"no_exemption": None}
     candidate, contract, economics = kept["candidate"], kept["contract"], kept["economics"]
     assert (candidate["status"], candidate["mode"], candidate["trust_ring"]) == (
         "staged",
@@ -57,7 +62,7 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
         "ring_2a",
     )
     assert contract["weakness"].startswith("Σε 3 ανεξάρτητες δουλειές")
-    assert contract["change"].startswith("Άφησε χώρο για 700 αντί για 600 tokens")
+    assert contract["change"].startswith("Συντόμευε μια συζήτηση όταν γεμίσει το 90%")
     assert [fix["task_id"] for fix in contract["expected_fixes"]] == ["case-one"]
     assert contract["expected_risks"][0]["task_id"] == "case-two"
     assert len(contract["expected_risks"]) == 3
@@ -82,6 +87,14 @@ def test_a_case_becomes_one_change_with_its_whole_contract(desk: Desk) -> None:
     # What is in use has not changed.
     assert desk.system.call("store.check_drift", {"artifact_id": made.artifact_id})["live"] is None
     assert not list((desk.home / "candidates").iterdir())
+
+
+def test_a_case_that_the_kernel_has_not_seen_has_to_pay(desk: Desk) -> None:
+    case = a_case(CONTEXT_LOSS)
+    made = desk.proposer().propose(case, shown(case))
+    assert isinstance(made, Proposal), made
+    assert "no task that went wrong" in made.kept["no_exemption"]
+    assert "exempt_reason" not in made.kept["economics"]
 
 
 def test_in_english_for_an_english_case(desk: Desk) -> None:
@@ -207,14 +220,19 @@ def test_what_does_not_pay_waits_and_nothing_is_begun(desk: Desk) -> None:
 
 
 def test_what_saves_more_than_it_costs_goes_and_says_no_exception(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(MODEL_LIMIT, 2_300))
     assert isinstance(made, Proposal), made
     economics = made.kept["economics"]
     assert "exempt_reason" not in economics
     assert economics["expected_saving_30d_tokens"] == 2_300_000
-    # What it will probably cost decides whether it goes. The kernel hears the most it may cost.
-    assert made.worth.costs.trial.tokens == whole_trial("tokens") * 1_000 < 2_300_000
-    assert economics["trial_cost_tokens"] >= whole_trial("tokens") * 30_000
+    # What it will probably cost decides whether it goes, and the kernel hears the same number. The
+    # budget holds the most that it may cost.
+    probable = whole_trial("tokens") * 1_000
+    assert probable < 2_300_000
+    assert made.worth.costs.trial.tokens == Tokens(probable)
+    assert economics["trial_cost_tokens"] == probable
+    assert held_tokens(desk) == (whole_trial("tokens") * 30_000, 0)
     assert economics["expected_saving_30d_usd"] == 0
 
 
@@ -226,18 +244,19 @@ def test_small_tasks_of_a_person_leave_room_for_an_ordinary_one(desk: Desk) -> N
     made = desk.propose(replace(case, occasions=dear))
     assert isinstance(made, Proposal), made
     assert held_tokens(desk) == (whole_comparison(30_000), 0)
-    assert made.worth.costs.trial.tokens == whole_comparison(3_239)
-    # The money grows with the tokens, and what is probable stays what was seen.
-    assert made.worth.costs.trial.dollars == pytest.approx(whole_trial(FIX) * 0.01)
-    told = made.kept["economics"]["trial_cost_usd"]
-    assert told == pytest.approx(whole_trial(FIX) * 0.01 * 30_000 / 3_239)
+    # What is probable stays what was seen, and the kernel hears that. The money that is set aside
+    # grows with the tokens.
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(3_239))
+    seen = whole_trial(FIX) * 0.01
+    assert made.kept["economics"]["trial_cost_usd"] == pytest.approx(seen)
+    assert dollars_of_the_day(desk) == pytest.approx(seen * 30_000 / 3_239)
 
 
 def test_a_large_task_is_set_aside_as_it_was_seen(desk: Desk) -> None:
     made = desk.propose(using(a_case(CONTEXT_LOSS), 40_000))
     assert isinstance(made, Proposal), made
     assert held_tokens(desk) == (whole_comparison(40_000), 0)
-    assert made.worth.costs.trial.tokens == whole_comparison(40_000)
+    assert made.worth.costs.trial.tokens == Tokens(whole_comparison(40_000))
 
 
 def test_the_switches_of_the_owner_hold(desk: Desk) -> None:
@@ -338,6 +357,7 @@ def test_a_part_that_somebody_holds_is_left_alone(desk: Desk) -> None:
 
 
 def test_checks_that_fail_ask_first_for_the_skill(desk: Desk) -> None:
+    desk.work.switch(FITTING)
     made = desk.propose(a_case(FAILED_VERIFICATION))
     assert isinstance(made, Proposal)
     assert (made.artifact_id, made.kept["candidate"]["organ_kind"]) == (
@@ -360,6 +380,8 @@ def test_a_task_that_nobody_has_counted_is_not_free(desk: Desk) -> None:
 def test_a_proposal_that_nobody_can_read_holds_its_own_part_only(desk: Desk) -> None:
     desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
     case = a_case(CONTEXT_LOSS)
+    # So much was taught that not all of it has room: then the rules know two changes of a setting.
+    taught(desk, "long", ["Γράψε πρώτα το τεστ. " * 10] * 8)
     broken = desk.propose(case)
     assert isinstance(broken, Proposal), broken
     with desk.work.lab.stopped(), sqlite3.connect(desk.home / "state" / "ledger.sqlite") as ledger:

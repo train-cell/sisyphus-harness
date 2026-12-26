@@ -16,7 +16,7 @@ import {
   str,
 } from "../checks.ts";
 import { type RolloutStory, rolloutStory } from "./rollout.ts";
-import { OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
+import { OWNER, OWNER_SYSTEM, type Specs, SYSTEM } from "./shape.ts";
 
 type ArtifactManifest = ContractTypes["ArtifactManifest"];
 type RollbackReceipt = ContractTypes["RollbackReceipt"];
@@ -51,7 +51,11 @@ export interface StoreMethods {
       next_cursor: string | null;
     };
   };
-  "store.list_organs": { params: Listing; result: { items: string[]; next_cursor: string | null } };
+  /** The parts in the archive, and which of them the owner turned off. */
+  "store.list_organs": {
+    params: Listing;
+    result: { items: string[]; disabled: string[]; next_cursor: string | null };
+  };
   "store.get_manifest": {
     params: { artifact_id: string; sha256: string };
     result: ArtifactManifest;
@@ -84,6 +88,9 @@ export interface StoreMethods {
     params: { artifact_id: string };
     result: { artifact_id: string; restored: true };
   };
+  /** The part goes to the archive, and only `store.enable_organ` brings it back. */
+  "store.disable_organ": StoreMethods["store.archive_organ"];
+  "store.enable_organ": StoreMethods["store.restore_organ"];
 }
 
 const RETENTION = ["temporary", "session", "evidence", "permanent"] as const;
@@ -157,6 +164,7 @@ export const storeSpecs: Specs<StoreMethods> = {
     params: listing,
     result: object<StoreMethods["store.list_organs"]["result"]>({
       items: list(contract("Id")),
+      disabled: list(contract("Id")),
       next_cursor: nullable(str),
     }),
   },
@@ -230,6 +238,28 @@ export const storeSpecs: Specs<StoreMethods> = {
     types: { params: "ArtifactId", result: "OrganRestored" },
     params: artifactOnly,
     result: object<StoreMethods["store.restore_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      restored: literal(true),
+    }),
+  },
+  "store.disable_organ": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganArchived" },
+    params: artifactOnly,
+    result: object<StoreMethods["store.disable_organ"]["result"]>({
+      artifact_id: contract("Id"),
+      archived_sha256: contract("Sha256"),
+    }),
+  },
+  "store.enable_organ": {
+    principals: OWNER,
+    writes: true,
+    repeat: "command_id",
+    types: { params: "ArtifactId", result: "OrganRestored" },
+    params: artifactOnly,
+    result: object<StoreMethods["store.enable_organ"]["result"]>({
       artifact_id: contract("Id"),
       restored: literal(true),
     }),

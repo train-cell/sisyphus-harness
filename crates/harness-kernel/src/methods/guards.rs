@@ -1,5 +1,6 @@
 //! `guards.*`: locks, the admission of trials, budget and the kill switch (plan §10.6, H8, H9).
 
+use super::accounts::{check_month, judge_month};
 use super::guarded::{at_once, once};
 use super::{Context, command_key, decode, only_keys, write_with};
 use crate::errors::KernelError;
@@ -15,6 +16,7 @@ use harness_guards::loops::{self, Ask};
 use harness_guards::pressure::Battery;
 use harness_ledger::budget::AtMost;
 use harness_ledger::evolution::brake::can_be_lesson;
+use harness_ledger::evolution::cases;
 use harness_ledger::{LedgerError, Space, Transaction};
 use harness_protocol::contracts_generated::rpc_generated::PrincipalKind;
 use harness_protocol::error::{Code, ContractError};
@@ -127,10 +129,24 @@ fn begin_trial(
         part: trial.part,
         run_id: trial.run_id.clone(),
     };
+    // What a person teaches is held by neither the brake nor the month. There is no version yet, only its names, and `promotion.propose` asks
+    // again when the files are there. A trial costs whether anything is proposed or not, so for the month the name is not enough: the ledger
+    // has to know that a person has taught it.
+    let (case, part) = (&trial.cluster_id, &trial.artifact_id);
+    let is_like_a_lesson = can_be_lesson(case, part);
+    let is_taught = is_like_a_lesson
+        && app
+            .ledger
+            .read(|connection| cases::is_taught_on(connection, case, part))?;
+    if !is_taught {
+        judge_month(&app.ledger)?;
+    }
     let begun = app.ledger.command_with(Space::Normal, &key, params, |tx| {
-        // There is no version yet, only its names. `promotion.propose` asks again when the files are there.
-        if !can_be_lesson(&trial.cluster_id, &trial.artifact_id) {
+        if !is_like_a_lesson {
             check_brake(tx)?;
+        }
+        if !is_taught {
+            check_month(tx, case)?;
         }
         let begun = loops::begin_in(&app.ledger, tx, &app.guards.kill_switch, &limits, &ask)?;
         to_value(&begun)

@@ -44,6 +44,8 @@ pub struct App {
     pub servers: Servers,
     /// The measurements of models that go on now.
     pub exams: Exams,
+    /// Held while a part is checked by the kit for plugins.
+    pub checking: Mutex<()>,
     pub flights: Flights,
     pub instance_id: String,
     /// What this kernel could not do as it should.
@@ -149,6 +151,7 @@ impl App {
             guards,
             servers: Servers::default(),
             exams: Exams::default(),
+            checking: Mutex::default(),
             flights: Flights::default(),
             instance_id,
             troubles,

@@ -9,10 +9,12 @@ import {
   cpSync,
   existsSync,
   mkdirSync,
+  realpathSync,
   symlinkSync,
   unlinkSync,
   writeFileSync,
 } from "node:fs";
+import { tmpdir } from "node:os";
 import { join, relative, resolve } from "node:path";
 import { setTimeout as sleep } from "node:timers/promises";
 import { kernelBinary } from "../../../packages/cli/src/kernel.ts";
@@ -32,8 +34,19 @@ export interface Home {
   close(): Promise<void>;
 }
 
-/** Of a home that the Arena made for an attempt: `<base>/run-…/attempt-…/app_home`. */
-const baseOf = (long: string): string => resolve(long, "../../..");
+/** The longest address that a computer takes, and what stands in it after the base: the short name and the socket of the kernel. */
+const MOST_BYTES = 103;
+const ROOM = "/h-01234567/run/kernel.sock".length;
+
+/** Of a home that the Arena made for an attempt: `<base>/run-…/attempt-…/app_home`. The base itself can have a long name, because nobody
+ * should guess it. Then the short name stands in the folder for temporary files. */
+function baseOf(long: string): string {
+  const bases = [resolve(long, "../../.."), realpathSync(tmpdir()), "/tmp"];
+  const base = bases.find((one) => Buffer.byteLength(one) + ROOM <= MOST_BYTES);
+  if (base === undefined)
+    throw new ExperimentError("ERR_KERNEL_START", "every folder has too long a name");
+  return base;
+}
 
 /** The short name of the home `long` stands in `base`. */
 export async function openHome(

@@ -23,6 +23,9 @@ from harness_evolve.observe.record import Json
 
 # The folder of a trial that has no declaration yet.
 OPEN: Final = "open-"
+# The folder of a search that comes before a trial (`harness_evolve.flaglab`), with the name of the
+# run that has its money.
+SEARCH: Final = "search-"
 # How many tokens one attempt may use. It is written down before the first one.
 ROOM: Final = "room.json"
 
@@ -34,6 +37,7 @@ class Used:
 
     tokens: int | None
     cost_usd: float | None
+    attempts: int = 0
 
 
 def folder_for(app_home: Path, candidate_id: str) -> Path | None:
@@ -66,6 +70,7 @@ def used_in(folder: Path) -> Used:
     return Used(
         None if None in tokens else sum(one for one in tokens if one is not None),
         None if None in costs else math.fsum(one for one in costs if one is not None),
+        len(attempts),
     )
 
 

@@ -140,11 +140,15 @@ def test_a_damaged_word_of_the_gate_stops_only_its_own_change(road: Road) -> Non
 
 
 def test_a_rejected_or_undecided_change_goes_nowhere(road: Road) -> None:
-    for word in ("reject", "defer"):
-        made = road.proposed()
-        road.decided(made, word)
+    # What the gate has refused is not proposed again, so the second one is another change.
+    ways: list[tuple[str, str, str]] = [
+        ("reject", SETTING, CONTEXT_LOSS),
+        ("defer", RULE, "wrong_tool"),
+    ]
+    for word, artifact_id, cause in ways:
+        road.decided(road.proposed(artifact_id, a_case(cause)), word)
         assert road.way() == []
-        assert road.live(SETTING) is None
+        assert road.live(artifact_id) is None
         road.desk.limits(cooldown_hours=0, max_per_cluster=20, max_per_day=20)
 
 

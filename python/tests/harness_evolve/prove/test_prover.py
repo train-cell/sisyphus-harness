@@ -14,12 +14,14 @@ from datetime import timedelta
 import pytest
 from harness_eval.arena.record import Attempt
 from harness_eval.gate.evidence import tokens_of
-from harness_eval.gate.trial import CANDIDATE
+from harness_eval.gate.trial import CANDIDATE, FIX
+from harness_evolve.economics import Amount, Tokens, each_attempt
+from harness_evolve.economics.amounts import number_of
+from harness_evolve.economics.used import ROOM
 from harness_evolve.errors import EvolveFailure
-from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.observe.diagnose import CONTEXT_LOSS, WRONG_PROJECT
 from harness_evolve.propose import Proposal
 from harness_evolve.propose.runs import NOT_TRIED
-from harness_evolve.propose.used import ROOM
 from harness_evolve.prove import CommandCritic
 from harness_evolve.switches import PROPOSE
 from harness_protocol.client import KernelClient, KernelError
@@ -29,6 +31,7 @@ from tests.harness_evolve.propose.propose_support import (
     held_tokens,
     runs_of,
     used_tokens,
+    whole_trial,
 )
 from tests.harness_evolve.prove.prove_support import (
     LONG_S,
@@ -52,7 +55,7 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     bench: Bench,
 ) -> None:
     """The cheapest question comes first, and its no is the last thing that is paid for."""
-    bench.does(cured_from=900)
+    bench.does(cured_from=0.99)
     killed(bench, "arena.register_experiment", "before")
     killed(bench, "arena.register_experiment", "after")
     killed(bench, "arena.record_run", "after", 2)
@@ -86,12 +89,30 @@ def test_a_change_that_cures_nothing_ends_with_its_examples_also_after_kills(
     # Asked again, it says the same and does nothing.
     assert bench.prover().prove(bench.candidate_id) == said
     assert len(attempts_in(folder)) == len(ended)
+    _the_next_one_is_expected_to_cost_as_much(bench, used_tokens(bench.desk) / len(ended))
+
     # The kernel has put its mark beside this word. Whoever stands on a word looks for the mark
     # first, and only then at what the word says.
     assert _stands_on_the_word(bench) == "ERR_PROFILE_UNPROVEN"
     with sqlite3.connect(bench.desk.home / "state" / "ledger.sqlite", timeout=30) as ledger:
         ledger.execute("UPDATE gate_decisions SET decision_mark = NULL")
     assert _stands_on_the_word(bench) == "ERR_APPROVAL_TAMPERED"
+
+
+def _the_next_one_is_expected_to_cost_as_much(bench: Bench, seen: float) -> None:
+    """The whole trial of the rules, with what an attempt has really used. As much as it may use at
+    most is set aside all the same."""
+    desk = bench.desk
+    each = each_attempt(desk.home, "small")
+    assert each == Amount.of(0.0, round(seen), None)
+    assert each_attempt(desk.home, "large") is None
+    assert each_attempt(desk.home, "mall") is None
+    made = desk.propose(a_case(WRONG_PROJECT))
+    assert isinstance(made, Proposal), made
+    expected = made.worth.costs.trial
+    assert expected.tokens == Tokens(round(seen) * whole_trial(FIX))
+    assert made.kept["economics"]["trial_cost_tokens"] == number_of(made.worth.costs.all.tokens)
+    assert held_tokens(desk)[0] == 30_000 * whole_trial(FIX)
 
 
 def _stands_on_the_word(bench: Bench) -> str:
@@ -192,7 +213,7 @@ def allowed(bench: Bench) -> int:
 def test_an_open_task_may_be_larger_than_those_of_the_weakness(bench: Bench) -> None:
     """The weakness was seen in two tasks of about 3,000 tokens, and the tasks of the arena take
     5,000. The old version solves them, so that is what has to stand there."""
-    bench.does(cured_from=900, work=12.5, work_of_old=12.5)
+    bench.does(cured_from=0.99, work=12.5, work_of_old=12.5)
     said = bench.prover().prove(bench.candidate_id)
     ended = [Attempt.from_json(line["result"]) for line in attempts_in(bench.trial_folder())]
     assert min(tokens_of(one) or 0 for one in ended) >= 5_000 > SEEN

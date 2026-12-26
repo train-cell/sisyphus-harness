@@ -1,0 +1,5 @@
+{
+  "files": ["README.md"],
+  "must_contain": ["Πρότυπο"],
+  "must_not_contain": ["TODO"]
+}

@@ -112,12 +112,24 @@ const DRIVEN: &[(&str, &str)] = &[
         "harness-kernel/tests/switch_recovery.rs::a_rollback_killed_at_each_step_of_the_switch_is_decided_by_the_next_start",
     ),
     (
+        "store.disable.after_archive",
+        "harness-kernel/tests/kill.rs::a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat",
+    ),
+    (
+        "store.enable.after_restore",
+        "harness-kernel/tests/kill.rs::a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat",
+    ),
+    (
         "kernel.promote.before_switch",
         "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
     ),
     (
         "kernel.promote.after_switch",
         "harness-kernel/tests/rollout_kill.rs::a_promotion_that_is_cut_off_is_done_or_not_and_the_same_call_ends_it",
+    ),
+    (
+        "kernel.roll_back.after_overwrite",
+        "harness-kernel/tests/rollout_kill.rs::an_undo_over_edited_files_that_is_cut_off_is_ended_by_the_same_call",
     ),
     (
         "kernel.roll_back.before_switch",
@@ -589,19 +601,28 @@ fn a_kill_after_a_store_act_keeps_one_effect_and_the_retry_answers_the_first_res
     );
 }
 
-// ---- Store intents of the four artifact methods (decision 0002, "Store intents and start recovery") ----
+// ---- Store intents of the artifact methods (decision 0002, "Store intents and start recovery") ----
 
-/// The four store methods that act under a command. Each one needs its own setup on the home.
+/// The store methods that act under a command. Each one needs its own setup on the home.
 #[derive(Clone, Copy, Debug)]
 enum Act {
     Stage,
     Archive,
     Restore,
     Rollback,
+    Disable,
+    Enable,
 }
 
 impl Act {
-    const ALL: [Act; 4] = [Act::Stage, Act::Archive, Act::Restore, Act::Rollback];
+    const ALL: [Act; 6] = [
+        Act::Stage,
+        Act::Archive,
+        Act::Restore,
+        Act::Rollback,
+        Act::Disable,
+        Act::Enable,
+    ];
 
     fn method(self) -> &'static str {
         match self {
@@ -609,6 +630,16 @@ impl Act {
             Act::Archive => "store.archive_organ",
             Act::Restore => "store.restore_organ",
             Act::Rollback => "store.rollback",
+            Act::Disable => "store.disable_organ",
+            Act::Enable => "store.enable_organ",
+        }
+    }
+
+    /// Who may call it.
+    fn caller(self, home: &Home) -> Client {
+        match self {
+            Act::Disable | Act::Enable => owner(home),
+            _ => system(home),
         }
     }
 
@@ -619,6 +650,8 @@ impl Act {
             Act::Archive => "kill-archive",
             Act::Restore => "kill-restore",
             Act::Rollback => "kill-roll",
+            Act::Disable => "kill-disable",
+            Act::Enable => "kill-enable",
         }
     }
 }
@@ -667,6 +700,28 @@ fn prepared(home: &Home, act: Act, command: &str) -> Prepared {
                 stage_versions(client, home, artifact, &[(artifact, b"restore body")]);
                 let archived = client.call("store.archive_organ", json!({"artifact_id": artifact}));
                 assert!(archived.get("error").is_none(), "archived: {archived}");
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact, "restored": true}),
+                digests: vec![],
+            }
+        }
+        Act::Disable => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"disable body")]);
+            });
+            Prepared {
+                params: json!({"artifact_id": artifact, "command_id": command}),
+                expected: json!({"artifact_id": artifact}),
+                digests: vec![],
+            }
+        }
+        Act::Enable => {
+            with_kernel(home, |client| {
+                stage_versions(client, home, artifact, &[(artifact, b"enable body")]);
+                let off = owner(home).call("store.disable_organ", json!({"artifact_id": artifact}));
+                assert!(off.get("error").is_none(), "off: {off}");
             });
             Prepared {
                 params: json!({"artifact_id": artifact, "command_id": command}),
@@ -743,7 +798,7 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
     let context = format!("{} at {point}", act.method());
     let (mut doomed, marker) = doomed_at(&home, point);
     wait_for_socket(&home.socket());
-    let mut client = system(&home);
+    let mut client = act.caller(&home);
     client.send_raw(
         &json!({"jsonrpc": "2.0", "id": "armed", "method": act.method(), "params": prepared.params.clone()})
             .to_string(),
@@ -759,7 +814,7 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
     assert_proof(&marker, point, doomed.child.id());
 
     let _restarted = start(&home);
-    let mut after = system(&home);
+    let mut after = act.caller(&home);
     let first = after.call(act.method(), prepared.params.clone());
     assert!(
         first.get("error").is_none(),
@@ -832,6 +887,16 @@ fn killed_store_intent_is_finished_or_reverted(act: Act, point: &str) {
                 "{context}: no archive is left"
             );
         }
+        Act::Disable | Act::Enable => {
+            let organs = after.call("store.list_organs", json!({}));
+            let is_off = matches!(act, Act::Disable);
+            let named = if is_off { vec![act.artifact()] } else { vec![] };
+            for list in ["items", "disabled"] {
+                assert_eq!(organs["result"][list], json!(named), "{context}: {list}");
+            }
+            let live = store_dir(&home).join("artifacts").join(act.artifact());
+            assert_eq!(live.is_dir(), !is_off, "{context}: one folder");
+        }
         Act::Rollback => {
             assert_eq!(
                 live_of(&mut after, act.artifact()),
@@ -852,6 +917,12 @@ fn each_store_act_killed_at_an_intent_point_is_finished_or_reverted_and_its_repe
             killed_store_intent_is_finished_or_reverted(act, point);
         }
     }
+}
+
+#[test]
+fn a_part_that_was_being_turned_off_or_on_is_so_after_the_repeat() {
+    killed_store_intent_is_finished_or_reverted(Act::Disable, "store.disable.after_archive");
+    killed_store_intent_is_finished_or_reverted(Act::Enable, "store.enable.after_restore");
 }
 
 #[test]

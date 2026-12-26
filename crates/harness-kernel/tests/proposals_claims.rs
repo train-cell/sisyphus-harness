@@ -9,6 +9,7 @@ use common::desk::{Desk, answer};
 use common::in_process::{RUN, call, code};
 use common::machine::{contract, ok, session, start_calm, submit};
 use common::models::{EACH, measured, measured_as, suite};
+use common::seen::{WRONG_TOOL, failed};
 use common::{Client, Home};
 use harness_ledger::ability::{self, NewExam};
 use harness_ledger::budget::{self, Reservation};
@@ -44,7 +45,16 @@ fn nobody_states_a_result_or_a_cost_below_what_was_spent() {
         turn: None,
         model_id: None,
     };
-    budget::reserve(&desk.world.app.ledger, &spent).unwrap();
+    // What was used counts. What is only set aside is the most that the trial can cost.
+    let ledger = &desk.world.app.ledger;
+    let entry = budget::reserve(ledger, &spent).unwrap();
+    budget::settle(ledger, &entry.entry_id, 0, Some(500), Some(0.01)).unwrap();
+    let more = Reservation {
+        attempt: 2,
+        tokens_high: 9_000,
+        ..spent
+    };
+    budget::reserve(ledger, &more).unwrap();
     for (name, value) in [
         ("measured_saving_30d_tokens", json!(1_000_000_000)),
         ("measured_saving_30d_usd", json!(5.0)),
@@ -64,8 +74,31 @@ fn nobody_states_a_result_or_a_cost_below_what_was_spent() {
     let mut right = wish;
     right["economics"]["trial_cost_tokens"] = json!(500);
     right["economics"]["trial_cost_usd"] = json!(0.01);
-    right["economics"]["exempt_reason"] = json!("correctness");
     call(&mut desk.system, "promotion.propose", right);
+}
+
+/// What repairs something wrong need not pay for itself. The engine can say so, and only what has happened makes it true.
+#[test]
+fn a_change_need_not_pay_only_when_the_kernel_knows_what_went_wrong() {
+    let mut desk = Desk::new();
+    let (kind, ring) = KIND;
+    for (id, part, is_known) in [("cand-1", "rule.a", false), ("cand-2", "rule.b", true)] {
+        if is_known {
+            for seq in [1, 2] {
+                call(&mut desk.system, "ledger.record_telemetry", failed(seq));
+            }
+        }
+        let old = desk.live(part, kind, ring, &[("RULE.md", "a\n")]);
+        let new = desk.stage(part, kind, ring, &[("RULE.md", "b\n")]);
+        let trial = desk.trial_for(WRONG_TOOL, part, "evolution");
+        let mut ask = wish(id, part, Some(&old), &new, &trial);
+        ask["cluster_id"] = json!(WRONG_TOOL);
+        ask["economics"]["exempt_reason"] = json!("safety");
+        let made = call(&mut desk.system, "promotion.propose", ask);
+        let known = made["economics"].get("exempt_reason");
+        assert_eq!(known, is_known.then_some(&json!("correctness")), "{made}");
+        assert_eq!(made["no_exemption"].is_null(), is_known, "{made}");
+    }
 }
 
 /// A person decides after these words, and goes back after these steps.
