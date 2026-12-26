@@ -218,6 +218,8 @@ def test_no_crate_beside_ring0_changes_the_build_of_the_kernel() -> None:
                 kernels.append(one["name"])
     assert len(ours) > len(crates_of_the_kernel())
     assert free(needed) == []
+    # The list holds a name. Behind a link the file itself would lie in another place, and be free.
+    assert [name for name in sorted(needed) if (REPO / name).resolve() != REPO / name] == []
     # Of these every file is Ring 0, and so is all that they need themselves.
     assert run <= set(crates_of_the_kernel().values())
     assert kernels == ["harness-kernel"]
