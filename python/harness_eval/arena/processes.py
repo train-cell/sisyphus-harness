@@ -86,7 +86,11 @@ def process_table() -> Table:
     except ArenaError as error:
         if not isinstance(error.__cause__, PermissionError):
             raise
-        listing = ""  # A sandbox does not let it start: the advice below.
+        raise ArenaError(
+            NO_PROCESS_TABLE,
+            "the list of processes cannot be read. On macOS `ps` does not start inside a sandbox "
+            "whose profile does not let it out: start the runner outside of it",
+        ) from error
     for line in listing.split("\n"):
         parts = line.split()
         if len(parts) != 11 or parts[5].startswith("Z"):
@@ -99,11 +103,7 @@ def process_table() -> Table:
             continue
         table[pid] = Process(pid, parent, group, user, memory, calendar.timegm(moment))
     if not table:
-        raise ArenaError(
-            NO_PROCESS_TABLE,
-            "the list of processes cannot be read. On macOS `ps` does not start inside a sandbox "
-            "whose profile does not let it out: start the runner outside of it",
-        )
+        raise ArenaError(NO_PROCESS_TABLE, "`ps` has started, but it gave no list of processes")
     return table
 
 

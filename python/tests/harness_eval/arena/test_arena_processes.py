@@ -260,8 +260,11 @@ def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
 ) -> None:
     Tools(monkeypatch, tmp_path).does("ps", does)
 
-    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE") as refused:
         process_table()
+
+    # It has started, so no sandbox was in its way.
+    assert "sandbox" not in str(refused.value)
 
 
 def test_the_list_without_a_new_process_says_the_same_as_ps() -> None:
