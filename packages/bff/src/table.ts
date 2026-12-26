@@ -235,8 +235,10 @@ export const TABLE: readonly Entry[] = [
     answer: "DeviceDropped",
     via: ["trust.device_revoke"],
   }),
+  // The phone shows whether away mode is on. Changing it stays at this computer: the POST is not mobile.
   row("GET", "/api/v1/away", "system", "session", {
     scope: "person",
+    mobile: true,
     answer: "AwayMode",
     via: ["kernel.away_mode_status"],
   }),
@@ -254,8 +256,10 @@ export const TABLE: readonly Entry[] = [
     answer: "BudgetView",
     via: ["guards.owner_budget"],
   }),
+  // The phone reads the kill switch and cannot flip it: the PUT is not mobile.
   row("GET", "/api/v1/killswitch", "system", "session", {
     scope: "open",
+    mobile: true,
     why: "the state of the kill switch, which the page reads at every start; it names nothing",
     answer: "Switches",
     via: ["guards.killswitch_status"],
@@ -367,8 +371,10 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["ledger.session_get"],
   }),
+  // The chat sends a message from the phone. The kernel checks the right of the device for it, as for every action.
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
+    mobile: true,
     body: ["command_id", "text"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
@@ -794,9 +800,11 @@ export const TABLE: readonly Entry[] = [
   }),
 
   // Cron, gateways and voice
+  // The next jobs, for the status tab of the phone. Adding, pausing or resuming a job stays at this computer.
   row("GET", "/api/v1/cron", "cron", "session", {
     query: PAGE,
     scope: "person",
+    mobile: true,
     answer: "CronPage",
     via: ["cron.list"],
   }),
@@ -864,8 +872,10 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: ["store.put_blob", "cron.register"],
   }),
+  // The channel's state for the status tab. It answers unavailable, with its reason, until the gateway comes with M6.4.
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     scope: "person",
+    mobile: true,
     answer: "none",
     missing: "the WhatsApp gateway is built with M6.4",
   }),
@@ -884,8 +894,10 @@ export const TABLE: readonly Entry[] = [
     inPlan: false,
     via: [],
   }),
+  // The recorder of the phone sends its recording here. It answers unavailable, with its reason, until M6.4.
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
+    mobile: true,
     command: true,
     answer: "none",
     missing: "speech to text (M6.3) joins the page with M6.4",
@@ -917,8 +929,10 @@ export const TABLE: readonly Entry[] = [
     why: "counts of requests and refusals; it names no route, run, device or text",
     answer: "text of Prometheus",
   }),
+  // Memory, GPU load and the loaded model, for the status tab of the phone.
   row("GET", "/api/v1/hardware/status", "telemetry", "session", {
     scope: "person",
+    mobile: true,
     answer: "HardwareStatus",
     via: ["ability.hardware", "kernel.resource_status"],
   }),
@@ -1021,9 +1035,11 @@ export const TABLE: readonly Entry[] = [
     answer: "FileText",
     via: ["run.get"],
   }),
+  // A diff of a run, full screen on the phone when the person asks for it. Reading only.
   row("GET", "/api/v1/files/diff", "files", "session", {
     query: ["run"],
     scope: "project",
+    mobile: true,
     answer: "DiffView",
     via: ["run.review"],
   }),

@@ -18,10 +18,10 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/health` | nobody (no session) | yes | none | none | no | no | Health | `kernel.ping` | built |
 | `GET /api/v1/doctor` | a signed-in session | no | none | none | no | no | SiteDoctor: is_ready and the checks, as the doctor command prints them | `kernel.version` | built |
-| `GET /api/v1/away` | a signed-in session | no | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
+| `GET /api/v1/away` | a signed-in session | yes | none | none | no | no | AwayMode | `kernel.away_mode_status` | built |
 | `POST /api/v1/away` | a session started at this computer | no | none | `command_id`, `enabled`, `reason`, `until_utc`, `may_run`, `max_tokens`, `max_cost_usd` | yes | no | AwayMode | `kernel.away_mode_set` | built |
 | `GET /api/v1/budget` | a signed-in session | no | none | none | no | no | BudgetView | `guards.owner_budget` | built |
-| `GET /api/v1/killswitch` | a signed-in session | no | none | none | no | no | Switches | `guards.killswitch_status` | built |
+| `GET /api/v1/killswitch` | a signed-in session | yes | none | none | no | no | Switches | `guards.killswitch_status` | built |
 | `PUT /api/v1/killswitch` | a session started at this computer | no | none | `command_id`, `evolution_enabled`, `growth_enabled` | yes | no | Switches | `guards.set_killswitch` | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |
 
@@ -65,7 +65,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/sessions` | a signed-in session | yes | `project_id`, `limit` | none | no | no | SessionList: the last changed first; has_more says that there are others | `ledger.session_list` | built |
 | `POST /api/v1/sessions` | a signed-in session | no | none | `command_id`, `project_id`, `mode`, `model_profile`, `worktree` | yes | no | Session | `ledger.session_create` | built |
 | `GET /api/v1/sessions/:id` | a signed-in session | yes | none | none | no | no | Session | `ledger.session_get` | built |
-| `POST /api/v1/sessions/:id/messages` | a signed-in session | no | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
+| `POST /api/v1/sessions/:id/messages` | a signed-in session | yes | none | `command_id`, `text` | yes | no | Begun; the run starts through the port that the command gives | `ledger.session_get` | built |
 | `POST /api/v1/sessions/:id/compact` | a signed-in session | no | none | `command_id` | yes | no | { run_id }: the run that works now, or null. It is done before the next request to the model: of this run, or of the next one when this one asks no more | `ledger.session_get`, `run.list`, `ledger.outbox_enqueue` | built |
 | `POST /api/v1/sessions/:id/cancel` | a signed-in session | no | none | `command_id`, `expected_revision`, `reason` | yes | yes | Run | `ledger.session_get`, `run.list`, `run.cancel` | built |
 | `GET /api/v1/sessions/:id/events` | a signed-in session | yes | none | none | no | no | stream of RunEvent | `ledger.session_get`, `run.list`, `run.events` | built |
@@ -173,7 +173,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/cron` | a signed-in session | no | `limit`, `cursor` | none | no | no | CronPage | `cron.list` | built |
+| `GET /api/v1/cron` | a signed-in session | yes | `limit`, `cursor` | none | no | no | CronPage | `cron.list` | built |
 | `POST /api/v1/cron` | a session started at this computer | no | none | `command_id`, `name`, `trigger`, `timezone`, `origin_kind`, `blueprint_sha256`, `delivery_channel`, `quiet_hours`, `missed_run_policy`, `permissions`, `next_run_utc` | yes | no | CronJob | `cron.register` | built |
 | `POST /api/v1/cron/:id/trigger` | a session started at this computer | no | none | `command_id`, `event` | yes | no | CronJob | `cron.trigger_now` | built |
 | `POST /api/v1/cron/:id/pause` | a session started at this computer | no | none | `command_id`, `expected` | yes | no | CronJob | `cron.pause` | built |
@@ -186,7 +186,7 @@ other one is refused, so a slip of the pen never changes an answer.
 
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
-| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | no | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
+| `GET /api/v1/gateways/whatsapp/status` | a signed-in session | yes | none | none | no | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
 | `POST /api/v1/gateways/whatsapp/pair` | a session started at this computer | no | none | none | yes | no | none | none | unavailable: the WhatsApp gateway is built with M6.4 |
 
 ## Voice
@@ -194,7 +194,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | Route | Who may call | Mobile | Query | Body | Command ID | Revision | Answer | Kernel methods | Status |
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/voice` | a signed-in session | no | none | none | no | no | what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox | none | built |
-| `POST /api/v1/voice/transcribe` | a signed-in session | no | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
+| `POST /api/v1/voice/transcribe` | a signed-in session | yes | none | none | yes | no | none | none | unavailable: speech to text (M6.3) joins the page with M6.4 |
 | `POST /api/v1/voice/speak` | a signed-in session | no | none | none | yes | no | none | none | unavailable: text to speech (M6.3) joins the page with M6.4 |
 
 ## Telemetry and hardware
@@ -204,7 +204,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/traces` | a signed-in session | no | `project_id`, `limit`, `cursor` | none | no | no | Page of TraceSummary | `ledger.list_traces` | built |
 | `GET /api/v1/traces/:traceId` | a signed-in session | no | none | none | no | no | { items: SpanRecord[] } | `ledger.query_trace` | built |
 | `GET /metrics` | nobody (no session) | no | none | none | no | no | text of Prometheus | none | built |
-| `GET /api/v1/hardware/status` | a signed-in session | no | none | none | no | no | HardwareStatus | `ability.hardware`, `kernel.resource_status` | built |
+| `GET /api/v1/hardware/status` | a signed-in session | yes | none | none | no | no | HardwareStatus | `ability.hardware`, `kernel.resource_status` | built |
 
 ## Arena, flags and profiles
 
@@ -223,7 +223,7 @@ other one is refused, so a slip of the pen never changes an answer.
 | `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger | none | built |
 | `GET /api/v1/files/tree` | a signed-in session | no | `path`, `run` | none | no | no | FileTree | `run.get` | built |
 | `GET /api/v1/files/content` | a signed-in session | no | `path`, `run` | none | no | no | FileText | `run.get` | built |
-| `GET /api/v1/files/diff` | a signed-in session | no | `run` | none | no | no | DiffView | `run.review` | built |
+| `GET /api/v1/files/diff` | a signed-in session | yes | `run` | none | no | no | DiffView | `run.review` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 
