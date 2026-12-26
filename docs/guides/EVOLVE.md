@@ -17,6 +17,10 @@ All are off in a new profile. While one is off, nothing of it is asked and nothi
 
 The kill switch has two more, one for changes of what is there and one for new parts. When its file is damaged, both are off.
 
+**No switch takes a change back.** `sisyphus evolve auto off` only means that nothing more comes into use without your yes. A change that is on
+trial already goes on in one of five new conversations of its project, and `sisyphus evolve` names it with the command that takes it
+back (`sisyphus undo CHANGE`). After `sisyphus evolve off` no new conversation gets it, and those that have it keep it.
+
 ## Commands
 
 ```bash

@@ -1162,8 +1162,9 @@ when it stays the same (plan §4 rule 1). So a change that comes into use counts
 (`promotion.versions` says `kept`). Only what is taken back goes at once, everywhere.
 
 **A session has one version.** The draw is made from the names of the session and of the change alone, before anybody knows how the task goes. A run that nobody of the
-project has asked for (a trial, a test, a replay) takes no part. A change that is taken back in the middle of a session is gone at its next turn. A switch that is off, or a brake
-that holds, gives new sessions the live version.
+project has asked for (a trial, a test, a replay) takes no part. A change that is taken back in the middle of a session is gone at its next turn. A kill switch that is off, or a
+brake that holds, gives new sessions the live version. The owner's switch for changes without a yes is another one: it is asked before each step
+of a change and ends no canary, so `evolve` tells the person of each one and how to take it back.
 
 **What the sessions decide** stands in `policy/promotion.json`. A refusal, an error or a task that ends without its result counts for the version that the session
 had. After 20 sessions with the new version the comparison is over when nothing speaks against it, and before that it ends as soon as the numbers do. A loss that is too

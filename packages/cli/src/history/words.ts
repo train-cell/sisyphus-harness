@@ -145,6 +145,12 @@ const EN = {
   notHeld: (who: string) => `was not stopped: ${who}`,
   waiting: (count: number) => (count === 1 ? "1 waits for you" : `${count} wait for you`),
   noneOpen: "No change is on its way.",
+  onTrial: (what: string) => `On trial now: ${what}`,
+  /** The share stands in `policy/promotion.json`. */
+  someGetIt: (ended: number) =>
+    `One in five new conversations of one project gets it. Ended so far: ${ended}.`,
+  nobodyGetsIt: "No new conversation gets it now. The ones that have it keep it.",
+  onlyUndo: (id: string) => `No switch takes it back, but this does: ${run} undo ${id}`,
   lastDays: "The last 30 days",
   sinceMonth: (day: string) => `Since ${day}, the last month with trials that is over`,
   spent: "spent",
@@ -312,6 +318,11 @@ const EL: Words = {
   notHeld: (who) => `δεν είχε σταματήσει: ${who}`,
   waiting: (count) => (count === 1 ? "1 περιμένει εσένα" : `${count} περιμένουν εσένα`),
   noneOpen: "Καμία αλλαγή δεν είναι στον δρόμο.",
+  onTrial: (what) => `Δοκιμάζεται τώρα: ${what}`,
+  someGetIt: (ended) =>
+    `Την παίρνει μία στις πέντε νέες συνομιλίες ενός έργου. Τελείωσαν ως τώρα: ${ended}.`,
+  nobodyGetsIt: "Καμία νέα συνομιλία δεν την παίρνει τώρα. Όσες την έχουν την κρατούν.",
+  onlyUndo: (id) => `Κανένας διακόπτης δεν την αναιρεί, μόνο αυτό: ${run} undo ${id}`,
   lastDays: "Οι τελευταίες 30 μέρες",
   sinceMonth: (day) => `Από ${day}, τον τελευταίο μήνα με δοκιμές που έκλεισε`,
   spent: "ξόδεψε",

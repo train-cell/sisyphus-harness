@@ -341,7 +341,7 @@ speaks of it only while automatic promotion is switched on.
 | Who looks | What it says | What happens |
 |---|---|---|
 | `--verify`, and step `ring0-seal` of the full check | every `changed:`, `missing:` and `new:` file | the check fails, so `scripts/land.sh` does not move main |
-| the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way stands still |
+| the kernel, before each automatic step and at `evolve auto on` | `ERR_RING0_UNSEALED` and the first difference. A link, a damaged seal or a file that cannot be read counts too | the step does not happen, the switch does not go on. What the gate judges now waits for your yes. What was already on the automatic way takes no further step, and one that is on trial goes on until you take it back (`sisyphus evolve` names it) |
 | the hook | nothing. It asks only whether there is a seal | |
 
 Nothing is repaired, taken back or switched off, and all other work goes on. When you did not make the difference, look first:

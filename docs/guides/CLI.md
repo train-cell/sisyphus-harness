@@ -832,6 +832,8 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
   network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
+- **No switch takes a change back.** One that is on trial in real conversations goes on after `evolve auto off`. `evolve` and each of its
+  switches name it, with how many conversations get it and the `undo` that ends it.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see
