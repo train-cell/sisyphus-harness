@@ -51,7 +51,8 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "talk" | "device" | "home" | "project" | "site";
+export type Need =
+  "system" | "continue" | "talk" | "device" | "home" | "project" | "site" | "forks" | "costs";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -112,6 +113,9 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   project:
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
+  costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  forks:
+    "this server cannot look at the files of a conversation; the command that starts it gives a way",
 };
 
 /**
@@ -129,6 +133,8 @@ export function missingOf(
     readonly project?: unknown;
     readonly root?: unknown;
     readonly site?: unknown;
+    readonly forks?: unknown;
+    readonly costsOf?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -140,6 +146,8 @@ export function missingOf(
     if (need === "home" && ports.hasHome !== true) return NEEDS.home;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
+    if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
+    if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
   }
   return null;
 }
@@ -270,16 +278,27 @@ export const TABLE: readonly Entry[] = [
 
   // Runs
   row("GET", "/api/v1/runs", "runs", "session", {
-    query: ["project_id", "session_id", "origin_id", "open", "limit"],
+    query: [
+      "project_id",
+      "session_id",
+      "origin_id",
+      "open",
+      "outcome",
+      "branch",
+      "since",
+      "until",
+      "cursor",
+      "limit",
+    ],
     scope: "project",
     answer:
-      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others",
+      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
     via: ["run.list"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode"],
+    body: ["command_id", "goal", "mode", "local_only"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
@@ -325,6 +344,14 @@ export const TABLE: readonly Entry[] = [
     answer: "EffectRecord",
     via: ["run.reconcile"],
   }),
+  row("GET", "/api/v1/runs/:id/costs", "runs", "session", {
+    scope: "project",
+    answer:
+      "RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null",
+    inPlan: false,
+    needs: ["system", "costs"],
+    via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
+  }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
     answer:
@@ -369,7 +396,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
-    body: ["command_id", "text"],
+    body: ["command_id", "text", "mode"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
     needs: ["system", "continue"],
@@ -439,11 +466,21 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["ledger.get_turn_snapshots"],
   }),
+  row("GET", "/api/v1/sessions/:id/fork", "snapshots", "session", {
+    scope: "project",
+    query: ["turn"],
+    answer:
+      "Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts)",
+    inPlan: false,
+    needs: ["system", "forks"],
+    via: ["ledger.session_get", "ledger.get_turn_snapshots", "run.events"],
+  }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
     scope: "project",
-    body: ["command_id", "turn"],
+    body: ["command_id", "turn", "files"],
     command: true,
-    answer: "Session",
+    answer:
+      "Session with what it lacks (Way). With files: true it is ForkedFiles, and the files of the turn stand in a copy of the project",
     needs: ["system"],
     via: ["ledger.fork_session"],
   }),
@@ -927,7 +964,7 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.list_traces"],
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
-    scope: "person",
+    scope: "project",
     answer: "{ items: SpanRecord[] }",
     needs: ["system"],
     via: ["ledger.query_trace"],

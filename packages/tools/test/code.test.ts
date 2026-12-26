@@ -22,6 +22,9 @@ async function isGone(root: string): Promise<void> {
   expect(() => process.kill(pid, 0)).toThrow("ESRCH");
 }
 
+/** What the trace of a script says: it has worked in the sandbox. */
+const BOXED = { sandboxed: true };
+
 describe("a script", () => {
   it("calls tools, filters, and only what it returns comes back", async () => {
     const files = { "a.md": "ένα\nδύο ΣΗΜΑΔΙ\n", "b.md": "ΣΗΜΑΔΙ τρία\n", "c.md": "τίποτα\n" };
@@ -35,7 +38,7 @@ describe("a script", () => {
         return names.filter((_, i) => all[i].text.includes("ΣΗΜΑΔΙ"));
       `),
     );
-    expect(done).toEqual({ ok: true, text: '["a.md","b.md"]', effect: "done" });
+    expect(done).toEqual({ ok: true, text: '["a.md","b.md"]', effect: "done", facts: BOXED });
     expect((await events("inside_result")).map(({ tool, ok }) => [tool, ok])).toEqual([
       ["read", true],
       ["read", true],
@@ -234,7 +237,9 @@ describe("the answer of a script", () => {
     ["data", "return { a: [1, null] }", '{"a":[1,null]}'],
   ])("%s", async (_what, text, answer) => {
     const { call } = await world();
-    expect(await call("code", script(text))).toEqual({ ok: true, text: answer, effect: "done" });
+    expect(await call("code", script(text))).toEqual({
+      ...{ ok: true, text: answer, effect: "done", facts: BOXED },
+    });
   });
 
   it("names the line of an error, and a wrong word as such", async () => {

@@ -146,6 +146,8 @@ export interface RunList {
   /** The names of the projects of these runs, by their IDs. */
   readonly projects: Readonly<Record<string, string>>;
   readonly has_more: boolean;
+  /** The place where the next page begins, when the page was one question of the kernel; null when none can go on from here. */
+  readonly next_cursor: string | null;
 }
 
 /** Sessions, the last changed first. */
@@ -158,9 +160,14 @@ export interface NewRun {
   readonly command_id: string;
   readonly goal: string;
   readonly mode: RunMode;
+  /** Only models on this computer may work on it. */
+  readonly local_only?: boolean;
 }
 export const RUN_MODES = ["ask", "plan", "worktree", "accept_edits"] as const;
 export type RunMode = (typeof RUN_MODES)[number];
+/** What a message to a conversation may ask for. Neither changes the project itself. */
+export const MESSAGE_MODES = ["plan", "worktree"] as const;
+export type MessageMode = (typeof MESSAGE_MODES)[number];
 
 export interface Begun {
   readonly run_id: string;
@@ -377,6 +384,8 @@ export const standingOf = (one: AnyChange): ChangeStatus => {
   return isWaiting ? "awaiting_approval" : status;
 };
 
+export type { RunCosts, Share, Tokens } from "./costs.ts";
+export type { ForkedFiles, Gap, LeftFile, Look, Pins, Way } from "./fork.ts";
 /** What the program says of a note that a person forgot: the note, and where its words may still be. */
 export interface Forgotten {
   readonly note_id: string;

@@ -89,7 +89,9 @@ export function setupSiteOf(given: {
     doctor: () =>
       withKernel(async (kernel) => {
         const signal = AbortSignal.timeout(DOCTOR_MS);
-        const checks = await findingsOf({ env, kernel, signal, asksServers: true });
+        // The page is for the person at this computer, like the terminal.
+        const around = { env, kernel, signal, asksServers: true, isReport: false };
+        const checks = await findingsOf(around);
         return { is_ready: checks.every(({ state }) => state !== "missing"), checks };
       }),
     voiceStatus: async () => {

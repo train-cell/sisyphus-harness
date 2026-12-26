@@ -36,6 +36,7 @@ import {
   FlagSet,
   type History,
   KernelRunStore,
+  KernelTrace,
   type Line,
   type NewEvent,
   type Observer,
@@ -65,6 +66,7 @@ import {
   RunTools,
   type Schema,
   type SkillLine,
+  skillList,
   systemPrompt,
   type Tool,
   ToolRegistry,
@@ -238,6 +240,26 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const rows = parts.flags;
   const contextFlags = new ContextFlags(model.info.id, rows);
   const store = opened.add(await KernelRunStore.connect({ appHome, grant }), close);
+  // Where the run comes from, and through which surface, is what the record says (plan §15). Closed before the system connection
+  // above, so its last spans still reach the kernel.
+  const { surface } = await system.call("ledger.session_get", { session_id: contract.session_id });
+  // The grant does not carry the origin, and the list of the session does. This run has not ended, so the ones that have cannot push it
+  // out of the list, however many they are.
+  const { runs: listed } = await system.call("run.list", {
+    ...{ session_id: contract.session_id, open: true },
+  });
+  const origin_id = listed.find((one) => one.run_id === run.run_id)?.origin_id ?? null;
+  const trace = opened.add(
+    new KernelTrace({
+      client: system,
+      runId: run.run_id,
+      epoch: run.lease_epoch,
+      sessionId: contract.session_id,
+      startedMs: Date.parse(run.created_at),
+      root: { origin_id, surface, project_id: contract.project.project_id },
+    }),
+    (one) => one.close(),
+  );
   const kernel = opened.add(await KernelTools.connect({ appHome, run }), close);
   let reviews = 0;
   const tell = async (event: NewEvent) => {
@@ -261,7 +283,11 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   registry.replace(CODE_SOURCE, code.tools);
   const ofModel = { modelId: model.info.id, providerId: model.provider.id };
   const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
-  const forHooks = { appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel };
+  const forHooks = {
+    ...{ appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel },
+    // The failure of a hook in a trial is none of the person's, so nobody learns from it as if it were.
+    ...(origin_id === null ? {} : { originId: origin_id }),
+  };
   // A trial keeps no note, reads nothing of the past and starts no helper, and a hook that only watches does not hear of it (D47).
   const isTrial = options.asking.trial === true;
   const helpers =
@@ -278,6 +304,19 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     new OwnTools({
       ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
       ...{ flags: isTrial ? [] : rows, system, helpers },
+      watchSearch: () => {
+        const end = trace.note("harness.memory.retrieve", trace.now, {});
+        return (found) =>
+          end(
+            {
+              mode: found?.mode ?? null,
+              hits: found?.hits ?? null,
+              top_score: found?.topScore ?? null,
+              latency_ms: found?.latencyMs ?? null,
+            },
+            found === null ? "ERROR" : "OK",
+          );
+      },
     }),
     close,
   );
@@ -307,6 +346,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const hooks = await connectHooks({
     ...forHooks,
     guardsOnly: isTrial,
+    parentOf: (turn, callId, startedMs) => trace.parentOf(turn, callId, startedMs),
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
@@ -452,6 +492,8 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      trace,
+      skillCatalog: skillList(skills).text,
       // What was read before is no longer in the conversation, and the same call has to bring everything again.
       onShortened: () => {
         cached.clear();
@@ -501,6 +543,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       sharedRetries: effort.sharedRetries,
     },
     observe,
+    trace,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
     ...(asked === null ? {} : { goalOfPerson: asked }),

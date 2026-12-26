@@ -39,7 +39,7 @@ export { HELPER_MS, type Helped, type HelperDesk, helperTool } from "./own/helpe
 export type { MemoryDesk } from "./own/memory.ts";
 export { type NoteDesk, noteTool } from "./own/note.ts";
 export { pastTool } from "./own/past.ts";
-export { recallTool } from "./own/recall.ts";
+export { recallTool, type SearchFacts, type WatchSearch } from "./own/recall.ts";
 export { type BudgetReport, CORE_TOKENS, measure } from "./prompt/budget.ts";
 export { type Counter, estimate, type TokenCount } from "./prompt/estimate.ts";
 export { deferredList, type List, type SkillLine, skillList } from "./prompt/lists.ts";

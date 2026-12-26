@@ -25,7 +25,7 @@ pub use events::{
 };
 pub use finish::{CancelRun, FinishRun, TransitionRun, cancel, finish, finish_with, transition};
 pub use folder::{Folder, folder_of, folders_of_projects, open_folders};
-pub use list::{MAX_RUNS, RunQuery, RunSummary, list};
+pub use list::{MAX_RUNS, RunPage, RunQuery, RunSummary, list, page, plan as list_plan};
 pub use lost::{
     CLOSED_BY_RECONCILE, CRASHED, WORKER_LOST, Worker, abandon_ended, close, take_over,
 };

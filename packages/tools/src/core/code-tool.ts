@@ -92,7 +92,7 @@ async function runScript(
     return { ok: false, code: "ERR_SCRIPT_SANDBOX", text: messageOf(error), effect: "done" };
   }
   // The changes of the calls inside are in the record one by one. The script itself changes nothing and has ended.
-  return { ...answerOf(result, names, codes), effect: "done" };
+  return { ...answerOf(result, names, codes), effect: "done", facts: { sandboxed: true } };
 }
 
 function answerOf(

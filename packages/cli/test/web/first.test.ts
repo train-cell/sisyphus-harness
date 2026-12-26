@@ -93,4 +93,17 @@ describe("the model servers that answer", () => {
     expect(heard.every(({ authorization }) => authorization === undefined)).toBe(true);
     expect(readFileSync(settings, "utf8")).toBe(before);
   }, 120_000);
+
+  it("give no name to the page that holds a stored secret", async () => {
+    const word = ["korydallos", "7741", "amvrosia"].join("_");
+    const port = await modelServer(200, JSON.stringify({ data: [{ id: `model-${word}` }] }));
+    const settings = join(shop.at.home, "config", "models.json");
+    writeFileSync(settings, JSON.stringify({ ask_ports: [port] }), { mode: 0o600 });
+    const named = async () => JSON.stringify((await said("/providers/answering")).data);
+    expect(await named()).toContain(`model-${word}`);
+    const body = { command_id: "cmd-first-secret", name: "first_word", value: word };
+    expect((await said("/secrets", { method: "POST", body })).status).toBe(200);
+    expect(await named()).toContain("model-***");
+    expect(await named()).not.toContain(word);
+  }, 120_000);
 });

@@ -448,6 +448,8 @@ export const en = {
       ERR_PATH_OUTSIDE: "This lies outside of the project, so the page does not show it.",
       ERR_PROJECT_MISSING: "The folder of the project is not there.",
       ERR_FOLDER_GONE: "The folder in which this run has worked is gone.",
+      ERR_IN_USE:
+        "A run of this project is still open and may change its files. Try again when it has ended.",
     } as Readonly<Record<string, string>>,
     page: "The page has made a mistake. Load it again. The run is not touched by this.",
   },

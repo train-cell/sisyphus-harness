@@ -44,7 +44,11 @@ const never = (_because: string, ...at: string[]): Read => ({ at, shows: false }
 
 const READS: Readonly<Record<string, () => Read | string>> = {
   "/health": () => never("what this program is", "/health"),
-  "/doctor": () => ({ ...never("states of this computer", "/doctor"), moves: ["detail"] }),
+  // The free room of the disk is one of them, and other programs change it between the two questions.
+  "/doctor": () => ({
+    ...never("states of this computer", "/doctor"),
+    moves: ["detail", "says"],
+  }),
   "/auth/session": () => never("the session and the name of the folder", "/auth/session"),
   "/devices": () => shows("/devices"),
   "/voice": () =>
@@ -58,10 +62,14 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/runs/:id": () => ({ ...shows(`/runs/${placed.run_id}`), moves: ["now"] }),
   "/runs/:id/events": () => "a stream: secret-streams.test.ts",
   "/runs/:id/receipt": () => never("digests, numbers", `/runs/${placed.run_id}/receipt`),
+  "/runs/:id/costs": () =>
+    never("numbers, and why each model was chosen", `/runs/${placed.run_id}/costs`),
   "/runs/:id/unread": () => shows(`/runs/${placed.run_id}/unread`),
   "/sessions": () => shows("/sessions", "/sessions?limit=1"),
   "/sessions/:id": () => shows(`/sessions/${placed.other}`),
   "/sessions/:id/events": () => "a stream: secret-streams.test.ts",
+  // Files that a person has changed are named, because they would not come along.
+  "/sessions/:id/fork": () => shows(`/sessions/${placed.session_id}/fork?turn=1`),
   "/approvals": () => "a question has a life of minutes: the test of the questions below",
   "/sessions/:id/snapshots": () =>
     never("IDs, digests and times", `/sessions/${placed.session_id}/snapshots`),
@@ -79,6 +87,9 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/tokenizer/status": () => never("numbers for a model", "/tokenizer/status"),
   "/providers": () => shows("/providers"),
   "/providers/models": () => shows("/providers/models"),
+  "/providers/answering": () =>
+    "it asks ports of other programs: first.test.ts asks some of its own",
+  "/first-guide": () => never("whether it was seen", "/first-guide"),
   "/mcp": () => shows("/mcp"),
   "/webhooks": () => shows("/webhooks"),
   "/memory/search": () =>
@@ -321,8 +332,10 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
   "POST /sessions/:id/steer": () => ({
     ...{ at: `/sessions/${WORD}/steer`, body: { text: WORD }, status: 404, repeats: true },
   }),
+  // The run that waits for an answer holds the project, so no files are taken out of it. The look at the fork names them (above).
   "POST /sessions/:id/fork": () => ({
-    ...{ at: `/sessions/${placed.session_id}/fork`, body: { turn: TURN }, status: 201 },
+    at: `/sessions/${placed.session_id}/fork`,
+    ...{ body: { turn: 1, files: true }, status: 409 },
   }),
   "POST /approvals/:id/approve": () => ({
     at: `/approvals/${WORD}/approve`,
@@ -382,6 +395,7 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
       ...{ status: 200, repeats: true },
     };
   },
+  "POST /first-guide": () => ({ at: "/first-guide", body: {}, status: 200 }),
   "POST /secrets": () => ({
     ...{ at: "/secrets", body: { name: "second", value: `${WORD}_second` }, status: 200 },
   }),

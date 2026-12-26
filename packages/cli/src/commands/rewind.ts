@@ -245,7 +245,7 @@ export async function busyOthers(
 export function inUse(run_id: string): Refused {
   return new Refused(
     "ERR_IN_USE",
-    `a run of this project is open (${shortId({ run_id })}): rewind it after that run has ended`,
+    `a run of this project is open (${shortId({ run_id })}): try again after that run has ended`,
   );
 }
 
