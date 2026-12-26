@@ -46,7 +46,12 @@ export const useLearnWords = wordsOf(
     },
 
     /** /learn/refused */
-    refused: {},
+    refused: {
+      about: "The changes that were refused, and why, in words for a person.",
+      none: "Nothing was refused.",
+      noneAbout: "A change that is refused stays here, with its reason.",
+      noReason: "The reason is not written down.",
+    },
 
     /** /learn/gaps */
     gaps: {},
@@ -98,7 +103,12 @@ export const useLearnWords = wordsOf(
         "Το harness ψάχνει βελτιώσεις για τον εαυτό του μόνο όταν το ανοίξεις. Ό,τι βρει στέκει εδώ.",
     },
 
-    refused: {},
+    refused: {
+      about: "Οι αλλαγές που απορρίφθηκαν, και γιατί, με λόγια για έναν άνθρωπο.",
+      none: "Δεν απορρίφθηκε τίποτα.",
+      noneAbout: "Μια αλλαγή που απορρίπτεται μένει εδώ, με τον λόγο της.",
+      noReason: "Ο λόγος δεν έχει γραφτεί.",
+    },
 
     gaps: {},
 

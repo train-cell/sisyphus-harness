@@ -1,6 +1,62 @@
+/**
+ * /learn/refused: the changes that were refused, each with its reason in the words of the terminal (plan §10.6; M7.4 R7). The reason is
+ * the kernel's sentence, or the terminal's Greek for it; a sentence that nobody has put into Greek stands as it was written.
+ */
+import type { CandidateView } from "@harness/bff/wire";
+import { isDamaged } from "@harness/bff/wire";
+import { idOf } from "@harness/cli/history/about";
+import { reasonText } from "@harness/cli/history/reasons";
+import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
-import { NotBuilt } from "./not-built.tsx";
+import { useLayout } from "../../ui/layout.ts";
+import { Empty } from "../../ui/loaded.tsx";
+import { ChangeLine, OlderChanges, useChanges } from "./change-line.tsx";
+import { useChangeWords } from "./change-words.ts";
+import { LearnPage } from "./head.tsx";
+import { useLearnWords } from "./words.ts";
 
 export default function Refused(_: PageProps) {
-  return <NotBuilt path="/learn/refused" inTerminal="history --changes" />;
+  const words = useLearnWords();
+  const found = useChanges("rejected");
+  const { data } = found;
+  return (
+    <LearnPage path="/learn/refused" about={words.refused.about}>
+      {data === undefined ? null : data.length === 0 ? (
+        <Empty sign="skip" title={words.refused.none}>
+          <p>{words.refused.noneAbout}</p>
+        </Empty>
+      ) : (
+        <>
+          <ul>
+            {data.map((one) => (
+              <ChangeLine key={idOf(one)} one={one}>
+                {isDamaged(one) ? null : <Reason id={idOf(one)} />}
+              </ChangeLine>
+            ))}
+          </ul>
+          <OlderChanges found={found} />
+        </>
+      )}
+    </LearnPage>
+  );
+}
+
+/** The reason of one refused change, from its story: the same words that the terminal gives under "Because". */
+function Reason({ id }: { id: string }) {
+  const words = useLearnWords();
+  const changeWords = useChangeWords();
+  const language = useLayout((layout) => layout.language);
+  const { data, error } = useRead<CandidateView>(`/evolve/candidates/${encodeURIComponent(id)}`);
+  if (data === undefined)
+    return error === null ? null : (
+      <p className="text-sm text-secondary">{words.refused.noReason}</p>
+    );
+  const { reason } = data.story;
+  return (
+    <p className="text-sm">
+      {reason === null
+        ? words.refused.noReason
+        : `${changeWords.reason}: ${reasonText(reason, language)}`}
+    </p>
+  );
 }
