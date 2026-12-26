@@ -141,6 +141,14 @@ export const useSettingsWords = wordsOf(
       runs: "Runs",
       from: "Where it is kept",
       own: "Your own file, for every project",
+      projectNote:
+        "The project keeps this server in its own file. This page reads it and does not change it.",
+      without: "Without a credential",
+      withoutNone: "No variable or header is left out.",
+      hidden: "Another server with this name is used instead, so this one starts nothing.",
+      replace: "Replace the server with this name",
+      replaceAbout:
+        "Without it a name that is taken is refused. With it, the server with this name in your own file is replaced.",
       project: "This project's file",
       variables: "Variables",
       none: "No tool server yet",
@@ -308,6 +316,14 @@ export const useSettingsWords = wordsOf(
       runs: "Τρέχει",
       from: "Πού φυλάσσεται",
       own: "Το δικό σου αρχείο, για κάθε έργο",
+      projectNote:
+        "Το έργο κρατά αυτόν τον διακομιστή στο δικό του αρχείο. Αυτή η σελίδα το διαβάζει και δεν το αλλάζει.",
+      without: "Χωρίς διαπιστευτήριο",
+      withoutNone: "Δεν λείπει καμία μεταβλητή ή κεφαλίδα.",
+      hidden: "Χρησιμοποιείται άλλος διακομιστής με αυτό το όνομα, άρα αυτός δεν ξεκινά τίποτα.",
+      replace: "Αντικατάστησε τον διακομιστή με αυτό το όνομα",
+      replaceAbout:
+        "Χωρίς αυτό, ένα όνομα που υπάρχει ήδη απορρίπτεται. Με αυτό, αντικαθίσταται ο διακομιστής με αυτό το όνομα στο δικό σου αρχείο.",
       project: "Το αρχείο αυτού του έργου",
       variables: "Μεταβλητές",
       none: "Δεν υπάρχει ακόμη διακομιστής εργαλείων",

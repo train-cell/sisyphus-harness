@@ -3,11 +3,13 @@
  * and never shown again: the page only says that one exists. Each level comes from the profile that a measure wrote, with its evidence and
  * its age; a model without a profile says "not measured yet" and names the command that measures it.
  */
+
+import type { ModelsView, ProviderView } from "@harness/bff/wire";
 import type { ContractTypes } from "@harness/protocol";
 import { useState } from "react";
 import { type Sent, useChange } from "../../api/change.ts";
 import { ApiFailed } from "../../api/client.ts";
-import { useList, useRead } from "../../api/read.ts";
+import { useRead } from "../../api/read.ts";
 import { useSigned } from "../../api/session.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton, Outcome } from "../../ui/consequence.tsx";
@@ -18,30 +20,9 @@ import { Page, Part } from "../../ui/page.tsx";
 import { Button, CommandLine, Notice } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposedName } from "../../ui/text.ts";
+import { useEveryPage } from "./every-page.ts";
 import { useSettingsWords } from "./words.ts";
 
-/**
- * The models file as the server gives it (`SiteModels` in packages/bff/src/ports.ts). The wire module does not export it yet, so this
- * page names it here; the report of M7.5 says so.
- */
-interface ModelView {
-  readonly id: string;
-  readonly context_window: number | null;
-  readonly max_output_tokens: number | null;
-  readonly priced: boolean;
-}
-interface ProviderView {
-  readonly id: string;
-  readonly dialect: "openai" | "anthropic";
-  readonly base_url: string;
-  readonly key: { readonly name: string; readonly is_set: boolean } | null;
-  readonly models: readonly ModelView[];
-}
-interface ModelsView {
-  readonly revision: string | null;
-  readonly default: string | null;
-  readonly providers: readonly ProviderView[];
-}
 interface Written {
   readonly expected_revision: string | null;
   readonly default: string;
@@ -98,7 +79,8 @@ function Models({ view }: { view: ModelsView }) {
   const words = useSettingsWords();
   const format = useFormat();
   const { command } = useSigned();
-  const profiles = useList<Profile>("/profiles");
+  // The level of a model is in its profile, and a profile may be on any page of the list: every page is read.
+  const profiles = useEveryPage<Profile>("/profiles");
   const byModel = new Map<string, Profile>();
   for (const profile of profiles.data ?? []) byModel.set(profile.model_id, profile);
   const rows = view.providers.flatMap((provider) =>
@@ -128,7 +110,7 @@ function Models({ view }: { view: ModelsView }) {
             show: (row) =>
               row.model.context_window === null
                 ? words.common.notSet
-                : String(row.model.context_window),
+                : format.number(row.model.context_window),
           },
           {
             name: words.models.maxOut,
@@ -136,7 +118,7 @@ function Models({ view }: { view: ModelsView }) {
             show: (row) =>
               row.model.max_output_tokens === null
                 ? words.common.notSet
-                : String(row.model.max_output_tokens),
+                : format.number(row.model.max_output_tokens),
           },
           {
             name: words.models.priced,

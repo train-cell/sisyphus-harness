@@ -3,40 +3,26 @@
  * file, for every project, and starts nothing: a run asks before it starts one. A server kept by a project is read in place and is not
  * changed here.
  */
+import type { SiteToolServer, SiteToolServers } from "@harness/bff/wire";
 import { useId, useState } from "react";
 import { useChange } from "../../api/change.ts";
 import { useRead } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
-import { Choice, TextField } from "../../ui/fields.tsx";
+import { Choice, Switch, TextField } from "../../ui/fields.tsx";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
 import { Page, Part } from "../../ui/page.tsx";
-import { Fact, Facts } from "../../ui/parts.tsx";
+import { Fact, Facts, Notice } from "../../ui/parts.tsx";
 import { exposed, exposedName } from "../../ui/text.ts";
 import { useSettingsWords } from "./words.ts";
 
-/** The tool servers as the server gives them (`SiteToolServers` in packages/bff/src/ports.ts). The wire module does not export it yet. */
-interface ToolServer {
-  readonly name: string;
-  readonly kind: "stdio" | "http";
-  readonly runs: string;
-  readonly variables: readonly string[];
-  readonly from: "own" | "project";
-  readonly path: string;
-  readonly is_hidden: boolean;
-  readonly without: readonly string[];
-}
-interface ToolServers {
-  readonly servers: readonly ToolServer[];
-  readonly notes: readonly { readonly path: string; readonly text: string }[];
-}
 type Settings =
   | { readonly kind: "stdio"; readonly command: string; readonly args: readonly string[] }
   | { readonly kind: "http"; readonly url: string };
 
 export default function ToolServersPage(_: PageProps) {
   const words = useSettingsWords();
-  const found = useRead<ToolServers>("/mcp");
+  const found = useRead<SiteToolServers>("/mcp");
   // What was removed is said here, because the row of the server goes away with the removal.
   const [told, setTold] = useState("");
   return (
@@ -86,7 +72,7 @@ export default function ToolServersPage(_: PageProps) {
   );
 }
 
-function ServerOf({ server, tell }: { server: ToolServer; tell: (text: string) => void }) {
+function ServerOf({ server, tell }: { server: SiteToolServer; tell: (text: string) => void }) {
   const words = useSettingsWords();
   const own = server.from === "own";
   return (
@@ -106,6 +92,15 @@ function ServerOf({ server, tell }: { server: ToolServer; tell: (text: string) =
             : server.variables.map(exposedName).join(", ")}
         </Fact>
       </Facts>
+      {!own && <p className="text-secondary">{words.tools.projectNote}</p>}
+      <Facts>
+        <Fact name={words.tools.without}>
+          {server.without.length === 0
+            ? words.tools.withoutNone
+            : server.without.map(exposedName).join(", ")}
+        </Fact>
+      </Facts>
+      {server.is_hidden && <Notice tone="warn" sign="skip" title={words.tools.hidden} />}
       {own && <RemoveServer name={server.name} tell={tell} />}
     </li>
   );
@@ -142,6 +137,7 @@ function AddServer() {
   const [command, setCommand] = useState("");
   const [args, setArgs] = useState("");
   const [url, setUrl] = useState("");
+  const [replaces, setReplaces] = useState(false);
   const add = useChange<{ name: string; settings: Settings; replaces: boolean }, unknown>({
     method: "POST",
     path: "/mcp",
@@ -201,9 +197,15 @@ function AddServer() {
       ) : (
         <TextField label={words.tools.addUrl} value={url} onChange={setUrl} isCode most={300} />
       )}
+      <Switch
+        label={words.tools.replace}
+        about={words.tools.replaceAbout}
+        isOn={replaces}
+        onChange={setReplaces}
+      />
       <ConsequenceButton
         change={add}
-        body={{ name: name.trim(), settings, replaces: false }}
+        body={{ name: name.trim(), settings, replaces }}
         title={words.tools.addWrite}
         about={words.tools.addAbout}
         yes={words.tools.addWrite}

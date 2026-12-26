@@ -3,7 +3,6 @@
  * only when a run has measured it, and its age is shown beside it. The page only reads: a profile is written by a measure, not here.
  */
 import type { ContractTypes } from "@harness/protocol";
-import { useList } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { useFormat } from "../../ui/format.ts";
 import { Empty, Loaded } from "../../ui/loaded.tsx";
@@ -11,6 +10,7 @@ import { Page } from "../../ui/page.tsx";
 import { Button } from "../../ui/parts.tsx";
 import { Table } from "../../ui/table.tsx";
 import { exposedName } from "../../ui/text.ts";
+import { useEveryPage } from "./every-page.ts";
 import { useSettingsWords } from "./words.ts";
 
 type Profile = ContractTypes["ModelProfile"];
@@ -18,7 +18,7 @@ type Profile = ContractTypes["ModelProfile"];
 export default function Profiles(_: PageProps) {
   const words = useSettingsWords();
   const format = useFormat();
-  const found = useList<Profile>("/profiles");
+  const found = useEveryPage<Profile>("/profiles");
   const stateOf = (status: Profile["status"]) =>
     status === "verified"
       ? words.profiles.verified

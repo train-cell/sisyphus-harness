@@ -49,6 +49,20 @@ test.describe("models and keys", () => {
     await expect(page.locator("code", { hasText: "sisyphus bench model" })).toBeVisible();
   });
 
+  // The numbers of the table are grouped as the other numbers of the app are (R25): 128,000 and not 128000.
+  test("the context window and the output limit are grouped, not plain digits", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await open(page);
+    const models = page.getByRole("table", { name: "Every model and its level" });
+    const row = models.getByRole("row", { name: /replay-model/ });
+    await expect(row).toContainText("128,000");
+    await expect(row).toContainText("4,096");
+    await expect(row).not.toContainText("128000");
+  });
+
   test("a key is written, is never shown, and the page then says that one is set; it can be removed", async ({
     page,
     context,

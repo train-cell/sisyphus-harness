@@ -3,7 +3,7 @@
  * the state the server has given back; "saved" is said only after the server has said so.
  */
 
-import type { Capabilities } from "@harness/bff/wire";
+import type { Capabilities, SiteDoctor } from "@harness/bff/wire";
 import type { MethodResults } from "@harness/protocol";
 import { useChange } from "../../api/change.ts";
 import { useList, useRead } from "../../api/read.ts";
@@ -22,21 +22,6 @@ type Switches = MethodResults["guards.killswitch_status"];
 type AutoPromote = Switches["autopromote"];
 type Away = MethodResults["kernel.away_mode_status"];
 type NoteWaiting = { readonly note_id: string };
-
-/**
- * The shape of the doctor's report as the server gives it (`SiteDoctor` in packages/bff/src/ports.ts). The wire module does not export
- * it yet, so this page names it here; the report of M7.5 says so.
- */
-interface Doctor {
-  readonly is_ready: boolean;
-  readonly checks: readonly {
-    readonly id: string;
-    readonly name: string;
-    readonly state: "ok" | "limited" | "missing";
-    readonly says: string;
-    readonly next?: string;
-  }[];
-}
 
 export default function SettingsOverview(_: PageProps) {
   const words = useSettingsWords();
@@ -231,7 +216,7 @@ function Waits({ projectId }: { projectId: string | null }) {
 
 function Missing() {
   const words = useSettingsWords();
-  const doctor = useRead<Doctor>("/doctor");
+  const doctor = useRead<SiteDoctor>("/doctor");
   const capabilities = useRead<Capabilities>("/capabilities");
   return (
     <div className="space-y-6">
