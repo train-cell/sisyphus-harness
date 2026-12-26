@@ -340,6 +340,8 @@ fn ring0_of_a_checkout_is_never_written() {
     let guard = guard(&place);
     for path in [
         "crates/harness-trust/src/lib.rs",
+        // A Mac disk opens this one as `bin/harness-kernel`.
+        "bin/harneẞ-kernel",
         "crates/harness-trust/src/new.rs",
         "policy/ring0.toml",
         "Cargo.toml",
