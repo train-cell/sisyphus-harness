@@ -1,0 +1,97 @@
+/** The history of this computer: the list of runs, its filters, and the search of words (plan H13 "History"). The runs are real; only the model is played. */
+import type { Page } from "@playwright/test";
+import { says, text } from "../../../packages/runtime/test/support/replay.ts";
+import { expect, fitsIn, isAccessible, picture, prefers, signIn, test } from "./support/pages.ts";
+import { Stage, type Web } from "./support/stage.ts";
+
+let stage: Stage;
+let web: Web;
+test.beforeAll(async () => {
+  stage = await Stage.open();
+  await stage.shop.scene([says(text("Γεια."))]);
+  web = await stage.web();
+});
+test.afterAll(() => stage.close());
+
+const origin = () => new URL(web.url).origin;
+const historyUrl = (hash = "") => `${origin()}/history${hash}`;
+const endsField = (page: Page) => page.getByRole("combobox", { name: /Πώς τελείωσε|How it ended/ });
+const wordsField = (page: Page) => page.getByRole("textbox", { name: /^(?:Λέξεις|Words)$/ });
+const fromField = (page: Page) => page.getByRole("textbox", { name: /^(?:Από|From)$/ });
+const showButton = (page: Page) =>
+  page.getByRole("button", { name: /Δείξε αυτές τις εκτελέσεις|Show these runs/ });
+
+test.describe("the list of runs", () => {
+  test("keeps its filters in the address after a reload", async ({ page }) => {
+    await stage.begins("Διόρθωσε το README του δοκιμαστικού έργου");
+    await signIn(page, historyUrl(), await web.anotherCode());
+    await endsField(page).selectOption("succeeded");
+    await showButton(page).click();
+    await expect(page).toHaveURL(/#ends=succeeded$/);
+    await page.reload();
+    await expect(endsField(page)).toHaveValue("succeeded");
+    await expect(
+      page.getByRole("main").getByRole("link", { name: /Διόρθωσε το README/ }),
+    ).toBeVisible();
+
+    // Another way of ending leaves this run out, and the page says that nothing matches.
+    await endsField(page).selectOption("cancelled");
+    await showButton(page).click();
+    await expect(page).toHaveURL(/#ends=cancelled$/);
+    await expect(
+      page.getByRole("main").getByText(/Καμία εκτέλεση δεν ταιριάζει|No run matches these filters/),
+    ).toBeVisible();
+  });
+
+  test("sends Greek words without their accents, keeps them, and says when no conversation has them", async ({
+    page,
+  }) => {
+    // The conversations that are searched are the ones the kernel holds as entries; a run's own words are not among them.
+    await signIn(page, historyUrl(), await web.anotherCode());
+    await wordsField(page).fill("ξαναγραψα την περιγραφη");
+    await showButton(page).click();
+    await expect(page).toHaveURL(/#words=/);
+    await expect(wordsField(page)).toHaveValue("ξαναγραψα την περιγραφη");
+    await expect(
+      page.getByRole("main").getByText(/Καμία συνομιλία|No conversation has these words/),
+    ).toBeVisible();
+  });
+
+  test("says when a day is wrong and when nothing matches the words", async ({ page }) => {
+    await signIn(page, historyUrl(), await web.anotherCode());
+    await fromField(page).fill("2026-02-31");
+    await showButton(page).click();
+    await expect(page).not.toHaveURL(/from=/);
+    await expect(
+      page.getByRole("alert").filter({ hasText: /Γράψε τη μέρα|Write the day/ }),
+    ).toBeVisible();
+    await fromField(page).fill("");
+    await wordsField(page).fill("λέξη που δεν υπάρχει πουθενά");
+    await showButton(page).click();
+    await expect(
+      page.getByRole("main").getByText(/Καμία συνομιλία|No conversation has these words/),
+    ).toBeVisible();
+  });
+});
+
+const SIZES = [
+  { width: 320, theme: "dark", language: "en" },
+  { width: 390, theme: "light", language: "el" },
+  { width: 768, theme: "light", language: "en" },
+  { width: 1440, theme: "dark", language: "el" },
+] as const;
+
+test("every page of history fits and is accessible at every size", async ({ browser }) => {
+  for (const { width, theme, language } of SIZES) {
+    const context = await browser.newContext();
+    await prefers(context, { theme, language });
+    const page = await context.newPage();
+    await page.setViewportSize({ width, height: 900 });
+    await signIn(page, historyUrl(), await web.anotherCode());
+    await expect(endsField(page)).toBeVisible();
+    await fitsIn(page);
+    await isAccessible(page);
+    await picture(page, `history-${width}-${theme}-${language}`, true);
+    await context.close();
+  }
+});
