@@ -1,0 +1,255 @@
+/* The phone's own look: the colours and type of plan Appendix D, in one file that needs nothing of the Studio. */
+:root {
+  color-scheme: dark light;
+  --bg-canvas: #0c0d10;
+  --bg-surface: #14161b;
+  --bg-elevated: #1c1f26;
+  --border-subtle: #262a34;
+  --border-strong: #373c4a;
+  --text-primary: #eceef2;
+  --border-control: #7b8292;
+  --text-secondary: #b4b9c3;
+  --text-muted: #9a9fab;
+  --text-on-amber: #0c0d10;
+  --accent-amber: #e5a03b;
+  --accent-amber-hover: #f2b452;
+  --accent-amber-soft: rgba(229, 160, 59, 0.14);
+  --status-pass: #3fb97c;
+  --status-warn: #e5a03b;
+  --status-fail: #f57b7b;
+  --font-sans: "Inter", -apple-system, BlinkMacSystemFont, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+}
+
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg-canvas: #f7f5f0;
+    --bg-surface: #ffffff;
+    --bg-elevated: #f0ece3;
+    --border-subtle: #e2ddd2;
+    --border-strong: #cbc3b4;
+    --text-primary: #17191f;
+    --text-secondary: #4e5463;
+    --border-control: #827765;
+    --text-muted: #5c6270;
+    --text-on-amber: #ffffff;
+    --accent-amber: #875009;
+    --accent-amber-hover: #713f07;
+    --accent-amber-soft: rgba(135, 80, 9, 0.12);
+    --status-pass: #11673c;
+    --status-warn: #875009;
+    --status-fail: #ab3030;
+  }
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+  font-family: var(--font-sans);
+  /* Text grows with the system setting, and the layout grows with the text: nothing here has a fixed height for words. */
+  font-size: 1rem;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+body {
+  min-height: 100dvh;
+}
+
+/* Every control is at least 44 by 44 CSS pixels, so a thumb can reach it. */
+button,
+input,
+textarea,
+select,
+a {
+  min-height: 44px;
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  cursor: pointer;
+  border: 1px solid var(--border-control);
+  border-radius: 10px;
+  background: var(--bg-elevated);
+  padding: 0.5rem 1rem;
+  touch-action: manipulation;
+}
+
+button:disabled {
+  opacity: 0.6;
+  cursor: progress;
+}
+
+button.primary {
+  background: var(--accent-amber);
+  color: var(--text-on-amber);
+  border-color: var(--accent-amber);
+  font-weight: 600;
+}
+
+input,
+textarea {
+  width: 100%;
+  border: 1px solid var(--border-control);
+  border-radius: 10px;
+  background: var(--bg-surface);
+  padding: 0.6rem 0.75rem;
+}
+
+textarea {
+  min-height: 6rem;
+}
+
+:focus-visible {
+  outline: 3px solid var(--accent-amber);
+  outline-offset: 2px;
+}
+
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100dvh;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom)
+    env(safe-area-inset-left);
+}
+
+.top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  padding: 0.75rem 1rem;
+  border-bottom: 1px solid var(--border-subtle);
+}
+
+.top h1 {
+  font-size: 1.125rem;
+  margin: 0;
+}
+
+.body {
+  flex: 1;
+  padding: 1rem;
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  max-width: 40rem;
+  width: 100%;
+  margin: 0 auto;
+}
+
+.tabs {
+  position: sticky;
+  bottom: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  padding: 0.25rem;
+  background: var(--bg-surface);
+  border-top: 1px solid var(--border-subtle);
+  padding-bottom: calc(0.25rem + env(safe-area-inset-bottom));
+}
+
+.tabs button {
+  flex: 1 1 4.5rem;
+  border: none;
+  background: transparent;
+  font-size: 0.9rem;
+}
+
+.tabs button[aria-current="page"] {
+  background: var(--accent-amber-soft);
+  color: var(--accent-amber);
+  font-weight: 600;
+}
+
+fieldset.card {
+  margin: 0;
+  min-width: 0;
+}
+
+.card {
+  border: 1px solid var(--border-subtle);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  padding: 0.9rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+.note {
+  margin: 0;
+  color: var(--text-secondary);
+}
+
+.warn {
+  color: var(--status-warn);
+  margin: 0;
+}
+
+.fail {
+  color: var(--status-fail);
+  margin: 0;
+}
+
+.ok {
+  color: var(--status-pass);
+  margin: 0;
+}
+
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  align-items: center;
+}
+
+.row > * {
+  flex: 1 1 8rem;
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.help {
+  color: var(--text-muted);
+  font-size: 0.9rem;
+  margin: 0;
+}
+
+pre.details {
+  margin: 0;
+  font-family: var(--font-mono);
+  font-size: 0.85rem;
+  background: var(--bg-canvas);
+  border: 1px solid var(--border-subtle);
+  border-radius: 8px;
+  padding: 0.6rem;
+  white-space: pre-wrap;
+}
+
+.scroll-x {
+  overflow-x: auto;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms;
+    animation-iteration-count: 1;
+    transition-duration: 0.01ms;
+  }
+}

@@ -1,0 +1,107 @@
+/**
+ * The sessions of the computer, and a message for the one that is open. A message is sent once for each press: while it is on its way no
+ * button works, and when nobody knows whether it arrived the text stays, so nothing is sent again by a repeat without a new press.
+ */
+import type { SessionList } from "@harness/bff/wire";
+import { useRef, useState } from "react";
+import { call, isWithdrawn, newCommand, PhoneFailed } from "./api.ts";
+import { useLive } from "./context.ts";
+import { usePolled } from "./poll.ts";
+
+const LOOK_EVERY_MS = 10_000;
+
+export function Chat() {
+  const { words, language, withdrawn } = useLive();
+  const listed = usePolled<SessionList>("/sessions?limit=20", LOOK_EVERY_MS);
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [text, setText] = useState("");
+  const [sending, setSending] = useState(false);
+  // Counts a press at once, so a second press before the screen is drawn again sends nothing more.
+  const inFlight = useRef(false);
+  const [notice, setNotice] = useState<string | null>(null);
+
+  const sessions = listed.data?.sessions ?? [];
+  const session = sessions.find((one) => one.session_id === chosen) ?? sessions[0];
+
+  async function send() {
+    if (inFlight.current || session === undefined) return;
+    const body = text.trim();
+    if (body === "") return;
+    inFlight.current = true;
+    setSending(true);
+    setNotice(null);
+    try {
+      await call("POST", `/sessions/${encodeURIComponent(session.session_id)}/messages`, {
+        command_id: newCommand(),
+        text: body,
+      });
+      setText("");
+      setNotice(words.chatSent);
+    } catch (failure) {
+      if (isWithdrawn(failure)) withdrawn("signedOut");
+      else if (failure instanceof PhoneFailed && failure.retry !== "after_reconcile")
+        // The server answered and said no: nothing was done.
+        setNotice(words.chatRefused);
+      else setNotice(words.chatUnknown);
+    } finally {
+      inFlight.current = false;
+      setSending(false);
+    }
+  }
+
+  return (
+    <section aria-labelledby="chat-title" className="body" style={{ padding: 0 }}>
+      <h2 id="chat-title">{words.chatTitle}</h2>
+      {notice !== null ? (
+        <p className="note" role="status">
+          {notice}
+        </p>
+      ) : null}
+      {listed.data !== undefined && sessions.length === 0 ? (
+        <p className="note">{words.chatEmpty}</p>
+      ) : null}
+      <ul className="body" style={{ padding: 0, listStyle: "none" }}>
+        {sessions.map((one) => (
+          <li key={one.session_id}>
+            <button
+              type="button"
+              aria-pressed={session?.session_id === one.session_id}
+              onClick={() => setChosen(one.session_id)}
+              style={{ width: "100%", textAlign: "start" }}
+            >
+              <time dateTime={one.created_at}>
+                {new Date(one.created_at).toLocaleString(language === "el" ? "el-GR" : "en-GB")}
+              </time>{" "}
+              <span className="help">{one.session_id.slice(0, 8)}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+      {session !== undefined ? (
+        <form
+          className="card"
+          onSubmit={(event) => {
+            event.preventDefault();
+            void send();
+          }}
+        >
+          <div className="field">
+            <label htmlFor="chat-text">{words.chatMessage}</label>
+            <textarea
+              id="chat-text"
+              value={text}
+              placeholder={words.chatPlaceholder}
+              onChange={(event) => setText(event.target.value)}
+              maxLength={8000}
+            />
+          </div>
+          <div>
+            <button type="submit" className="primary" disabled={sending || text.trim() === ""}>
+              {sending ? words.sending : words.chatSend}
+            </button>
+          </div>
+        </form>
+      ) : null}
+    </section>
+  );
+}

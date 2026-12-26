@@ -38,7 +38,33 @@ const frame = (): Plugin => ({
   },
 });
 
-export default defineConfig({
+/**
+ * The phone's page (`/m`, plan Appendix C and H15): a bundle of its own, with its own HTML, its own words and no file of the Studio. It is
+ * built with `vite build --mode phone` after the Studio, into the folder `dist/m`, which the Studio's build does not empty.
+ */
+const phone = defineConfig({
+  root: here("src/mobile"),
+  base: "/m/",
+  plugins: [title()],
+  envPrefix: "PAGE_",
+  define: { __NAME__: JSON.stringify(BRAND.name) },
+  build: {
+    target,
+    outDir: here("dist/m"),
+    emptyOutDir: false,
+    assetsInlineLimit: 0,
+    modulePreload: { polyfill: false },
+    reportCompressedSize: false,
+    rolldownOptions: {
+      // Packages for React say in each file where it may run. That means nothing in a page that runs only in the browser.
+      onLog: (level, log, handle) => {
+        if (log.code !== "MODULE_LEVEL_DIRECTIVE") handle(level, log);
+      },
+    },
+  },
+});
+
+const studio = defineConfig({
   root: here("."),
   plugins: [tailwindcss(), title(), frame()],
   // Nothing of the environment gets into the page.
@@ -58,3 +84,5 @@ export default defineConfig({
     },
   },
 });
+
+export default defineConfig(({ mode }) => (mode === "phone" ? phone : studio));

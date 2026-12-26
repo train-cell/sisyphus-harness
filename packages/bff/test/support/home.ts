@@ -30,10 +30,9 @@ export function testCertificate(address = "127.0.0.1"): TestCertificate {
       [
         "req",
         "-x509",
+        // RSA, not P-256: the Chromium of the browser tests refuses a self-signed P-256 certificate with ERR_SSL_PROTOCOL_ERROR.
         "-newkey",
-        "ec",
-        "-pkeyopt",
-        "ec_paramgen_curve:P-256",
+        "rsa:2048",
         "-nodes",
         "-keyout",
         key,

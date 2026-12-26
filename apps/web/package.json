@@ -6,7 +6,7 @@
   "license": "MIT",
   "type": "module",
   "scripts": {
-    "build": "vite build"
+    "build": "vite build && vite build --mode phone"
   },
   "dependencies": {
     "@harness/bff": "workspace:*",

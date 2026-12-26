@@ -1,0 +1,285 @@
+/**
+ * The phone's page under /m, and the Devices page of the Studio that pairs it (plan Appendix C, H13, H15). The kernel is real, the home-network
+ * listener is real and listens on 127.0.0.1 with a certificate that the test makes, and the browser is a real Chromium. The browser accepts
+ * that certificate because the test says so (`ignoreHTTPSErrors`): a certificate that a phone trusts is not built yet.
+ */
+import type { Page } from "@playwright/test";
+import { PAGE_FOLDER, readPage } from "../../../packages/bff/src/page.ts";
+import type { WebServer } from "../../../packages/bff/src/server.ts";
+import type { OpenApprovals } from "../../../packages/bff/src/wire.ts";
+import { type TestCertificate, testCertificate } from "../../../packages/bff/test/support/home.ts";
+import { Lab } from "../../../packages/bff/test/support/lab.ts";
+import {
+  ALL,
+  closeServers,
+  dataOf,
+  Browser as Signed,
+} from "../../../packages/bff/test/support/web.ts";
+import { expect, fitsIn, isAccessible, prefers, signIn, test } from "./support/pages.ts";
+
+const project = { id: "demo", name: "demo", branch: async () => "main" };
+// stands in: the terminal that continues a session. It answers that the run began, as the terminal would.
+const continueRun = async (wish: { readonly session_id: string; readonly goal: string }) => ({
+  run_id: `run-continued-${wish.session_id}`,
+  session_id: wish.session_id,
+});
+
+/** The home-network address of the server, which the tests need in order to open the phone's page. */
+function homeOf(server: WebServer): string {
+  if (server.homeOrigin === null) throw new Error("this server has no home-network listener");
+  return server.homeOrigin;
+}
+
+/** The four words of a phone, made the way the Devices page makes them. */
+async function wordsFor(server: WebServer, acting: boolean): Promise<string> {
+  const studio = await Signed.signIn(server);
+  const made = dataOf<{ words: string }>(
+    await studio.change("POST", "/devices/pair", { acts_for_owner: acting }),
+  );
+  return made.words;
+}
+
+/** The phone types the words and a name. It is paired once the tabs of the page stand there. */
+async function pairPhone(page: Page, server: WebServer, words: string, name: string) {
+  await page.goto(`${homeOf(server)}/m/`);
+  await page.getByLabel("The four words").fill(words);
+  await page.getByLabel("Name of this phone").fill(name);
+  await page.getByRole("button", { name: "Pair phone" }).click();
+  await expect(page.getByRole("navigation", { name: "Sections" })).toBeVisible();
+}
+
+test.describe("the phone, and the Devices page that pairs it", () => {
+  // The steps build on each other: the words are made, typed, and the device is listed and withdrawn.
+  test.describe.configure({ mode: "serial" });
+  test.use({ ignoreHTTPSErrors: true });
+
+  let lab: Lab;
+  let server: WebServer;
+  let certificate: TestCertificate;
+  let words = "";
+
+  test.beforeAll(async () => {
+    lab = await Lab.open();
+    certificate = testCertificate();
+    server = await lab.serve({
+      page: await readPage(PAGE_FOLDER),
+      // stands in: the project that the sessions belong to, and the terminal that continues a session, which lives outside this server.
+      ports: { ...lab.ports, project, continueRun },
+      home: { address: "127.0.0.1", port: 0, cert: certificate.cert, key: certificate.key },
+    });
+  });
+  test.afterAll(async () => {
+    await closeServers();
+    await lab.close();
+  });
+
+  test("the Devices page makes four words that a phone types", async ({ page, context }) => {
+    await prefers(context, { language: "en" });
+    await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
+    await expect(page.getByRole("heading", { level: 1, name: "Devices" })).toBeVisible();
+    await expect(page.getByText("No device is paired with this computer.")).toBeVisible();
+    await page.getByRole("button", { name: "Make the words" }).click();
+    const shown = page.locator("code");
+    await expect(shown).toBeVisible();
+    words = (await shown.innerText()).trim();
+    expect(words.split(/\s+/)).toHaveLength(4);
+    await expect(
+      page.getByText("Type these words in the phone. They are shown once."),
+    ).toBeVisible();
+    await isAccessible(page);
+  });
+
+  test("a phone types the words, and loads nothing of the Studio", async ({ page }) => {
+    const asked: string[] = [];
+    page.on("request", (request) => asked.push(new URL(request.url()).pathname));
+    await page.goto(`${homeOf(server)}/m/`);
+    await expect(page.getByRole("heading", { name: "Pair this phone" })).toBeVisible();
+    await page.getByLabel("The four words").fill(words);
+    await page.getByLabel("Name of this phone").fill("Kitchen tablet");
+    await page.getByRole("button", { name: "Pair phone" }).click();
+    await expect(page.getByText("Nothing waits for you.")).toBeVisible();
+    // Only the phone's own page and the API of the server: no file or address of the Studio.
+    const others = asked.filter((path) => !path.startsWith("/m/") && !path.startsWith("/api/v1/"));
+    expect(others).toEqual([]);
+    expect(asked.filter((path) => path.startsWith("/api/v1/")).length).toBeGreaterThan(0);
+    await isAccessible(page);
+  });
+
+  test("a withdrawn phone sees nothing more within seconds", async ({ page, context }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, false), "Hall tablet");
+
+    await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
+    const row = page.getByRole("listitem").filter({ hasText: "Hall tablet" });
+    await expect(row).toContainText("It only reads");
+    await row.getByRole("button", { name: "Withdraw" }).click();
+    await page.getByRole("button", { name: "Yes, withdraw it" }).click();
+    await expect(
+      page.getByRole("status").filter({ hasText: "Hall tablet is withdrawn." }),
+    ).toBeVisible();
+
+    const started = Date.now();
+    await expect(
+      phone.getByText("This phone is no longer paired. Pair it again to go on."),
+    ).toBeVisible({ timeout: 15_000 });
+    // The time that the phone needed is written down so the report can say it.
+    console.log(`withdrawn phone saw the end after ${Date.now() - started} ms`);
+    await expect(phone.getByRole("navigation", { name: "Sections" })).toHaveCount(0);
+    await phone.close();
+  });
+
+  test("an approval is answered once, after the question is read again", async ({ context }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Desk phone");
+
+    // A push is the owner's alone: the kernel names no phone on it, so the phone never shows it.
+    await lab.run("run-phone-push");
+    await lab.question("run-phone-push", "git push origin main");
+    await lab.run("run-phone-yes");
+    const question = await lab.question("run-phone-yes", "touch phone-note.txt");
+    await expect(phone.getByText(question.summary)).toBeVisible({ timeout: 15_000 });
+    await expect(phone.getByText(/git push origin main/)).toHaveCount(0);
+
+    const posted: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST") posted.push(new URL(request.url()).pathname);
+    });
+    await phone.getByRole("button", { name: "Open details" }).click();
+    await phone.getByRole("button", { name: "Approve", exact: true }).click();
+    // Two presses at once: only the first one may send the answer.
+    await phone.getByRole("button", { name: "Yes, approve" }).dblclick();
+    await expect(phone.getByText("Your answer was sent.")).toBeVisible();
+    expect(posted.filter((path) => path.includes("/approvals/"))).toHaveLength(1);
+
+    const after = dataOf<OpenApprovals>(await (await Signed.signIn(server)).get("/approvals"));
+    expect(after.questions.map((one) => one.approval_id)).not.toContain(question.approval_id);
+    await phone.close();
+  });
+
+  test("the phone fits 320 and 390 pixels, upright and across, with text at 200 percent", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, false), "Shelf phone");
+    for (const [width, height] of [
+      [320, 640],
+      [640, 320],
+      [390, 844],
+      [844, 390],
+    ] as const) {
+      await phone.setViewportSize({ width, height });
+      await fitsIn(phone);
+    }
+    await phone.setViewportSize({ width: 320, height: 640 });
+    // The root size is set by script, not by a style element: the page's policy allows no inline style, and that stays so.
+    await phone.evaluate(() => {
+      document.documentElement.style.fontSize = "200%";
+    });
+    await fitsIn(phone);
+    await isAccessible(phone);
+    const small = await phone.$$eval(
+      "button, input, textarea",
+      (controls) =>
+        controls
+          .map((one) => one.getBoundingClientRect())
+          .filter((box) => box.width > 0 && box.height > 0 && box.height < 44).length,
+    );
+    expect(small).toBe(0);
+    await phone.close();
+  });
+
+  test("a slow line shows that the page is waiting, and a broken line says so", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await phone.route("**/api/v1/approvals", async (route) => {
+      await new Promise((done) => setTimeout(done, 3_000));
+      await route.continue();
+    });
+    await pairPhone(phone, server, await wordsFor(server, false), "Slow phone");
+    await expect(phone.getByText("Checking this phone")).toBeVisible();
+    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+
+    await phone.unroute("**/api/v1/approvals");
+    await phone.route("**/api/v1/approvals", (route) => route.abort("failed"));
+    await expect(
+      phone.getByRole("alert").filter({ hasText: "The server does not answer." }),
+    ).toBeVisible({
+      timeout: 15_000,
+    });
+    await phone.unroute("**/api/v1/approvals");
+    await expect(phone.getByText("Nothing waits for you.")).toBeVisible({ timeout: 15_000 });
+    await phone.close();
+  });
+
+  test("a message to a session is sent once", async ({ context }) => {
+    await prefers(context, { language: "en" });
+    await lab.run("run-chat-phone");
+    // A phone that only reads is refused: a message starts a run, and the phone may not start one.
+    const reader = await context.newPage();
+    await pairPhone(reader, server, await wordsFor(server, false), "Reading phone");
+    await reader.getByRole("button", { name: "Chat" }).click();
+    await reader.getByLabel("Message").fill("Please read the notes.");
+    await reader.getByRole("button", { name: "Send", exact: true }).click();
+    await expect(
+      reader.getByText("The server did not send the message. Nothing was sent."),
+    ).toBeVisible();
+    await reader.close();
+
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, true), "Chat phone");
+    await phone.getByRole("button", { name: "Chat" }).click();
+    await expect(phone.getByRole("heading", { name: "Sessions" })).toBeVisible();
+    await phone.getByLabel("Message").fill("Please read the notes.");
+    const posted: string[] = [];
+    phone.on("request", (request) => {
+      if (request.method() === "POST") posted.push(new URL(request.url()).pathname);
+    });
+    await phone.getByRole("button", { name: "Send", exact: true }).dblclick();
+    await expect(
+      phone.getByText("Your message was sent. The run starts on the computer."),
+    ).toBeVisible();
+    expect(posted.filter((path) => path.endsWith("/messages"))).toHaveLength(1);
+    await phone.close();
+  });
+
+  test("the status and voice sections say what the computer says, and change nothing", async ({
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const phone = await context.newPage();
+    await pairPhone(phone, server, await wordsFor(server, false), "Status phone");
+    await phone.getByRole("button", { name: "Status" }).click();
+    await expect(phone.getByRole("heading", { name: "Status" })).toBeVisible();
+    await expect(phone.getByText("Running")).toBeVisible();
+    await expect(
+      phone.getByText("You can read the switch here. Change it on the computer."),
+    ).toBeVisible();
+    // Apart from the sections, the language and sign out, the page offers no control.
+    const controls = await phone.getByRole("button").allInnerTexts();
+    const known = ["Approvals", "Chat", "Voice", "Status", "Sign out", "Ελληνικά"];
+    expect(controls.map((text) => text.trim()).filter((text) => !known.includes(text))).toEqual([]);
+    await phone.getByRole("button", { name: "Voice" }).click();
+    await expect(
+      phone.getByText("Voice is not ready on this computer yet. Use the text chat for now."),
+    ).toBeVisible();
+    await phone.close();
+  });
+
+  test.describe("in Greek", () => {
+    test.use({ locale: "el-GR" });
+
+    test("the phone speaks Greek when the phone is set to Greek", async ({ page }) => {
+      await page.goto(`${homeOf(server)}/m/`);
+      await expect(
+        page.getByRole("heading", { name: "Σύνδεση αυτού του τηλεφώνου" }),
+      ).toBeVisible();
+      await expect(page.locator("html")).toHaveAttribute("lang", "el");
+      await isAccessible(page);
+    });
+  });
+});
