@@ -76,3 +76,30 @@ test("a read that fails says so, and offers to try again", async ({ page }) => {
   );
   await expect(page.getByRole("button", { name: /^(?:Try again|Δοκίμασε ξανά)$/ })).toBeVisible();
 });
+
+test("a state with no words shows its code", async ({ page }) => {
+  await page.route(/\/api\/v1\/ideas/, (route) =>
+    route.fulfill({
+      json: {
+        ok: true,
+        data: {
+          items: [
+            {
+              idea_id: "idea-1",
+              source_url: "https://example.invalid/radar/one",
+              source_version: null,
+              license: null,
+              summary: "A card whose state has no words yet.",
+              state: "shelved_by_nobody",
+              reason: null,
+              created_at: "2026-12-20T10:00:00Z",
+            },
+          ],
+          next_cursor: null,
+        },
+      },
+    }),
+  );
+  await signIn(page, pageUrl(), await web.anotherCode());
+  await expect(page.locator("code").filter({ hasText: /^shelved_by_nobody$/ })).toBeVisible();
+});
