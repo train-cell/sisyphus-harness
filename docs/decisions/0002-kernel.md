@@ -29,6 +29,7 @@ store/artifacts/<id>/current               a small file with the active digest, 
 store/prs/                   local review bundles
 run/kernel.lock · run/kernel.sock · run/owner.token · run/system.token     folder 0700, files 0600
 config/ · secrets/ · logs/
+cache/                       only what can be made again: the vectors of the notes, and the compiled code of the program (`cache/code`)
 instructions/ · skills/ · commands/ · hooks/ · profiles/     what the owner keeps for every project
 ```
 
@@ -136,7 +137,7 @@ holds the blob's digest and size, and `store.get_blob` reads it in ranges. So a 
 of a submit or a resume is a secret and is never stored, so `run.submit` refuses a contract over 4 MiB less 8 KiB
 (`ERR_SCHEMA_LENGTH`): its answer would leave no room for the token. The first message must be
 `kernel.handshake` with `Handshake`. The token decides the principal: `owner.token` → owner, `system.token` → system (the runtime of
-the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. A device that
+the same user), a run token → worker for one run, a device token → that paired device, which may only answer approvals (`trust.approval_resolve`): its own, and with the mark of the owner also those that name it. With that mark it may also refuse a change of the harness that waits for the owner and take one back (D67). A device that
 was removed loses its open connection at once: the kernel says why and closes it, also when nothing was asked. The files change at every start: a client whose token of a
 file is refused reads the file again and, when it holds another token, connects with that one, at most five times. No token → only `kernel.ping`, `kernel.version`.
 The peer's user ID must be ours. Another protocol major is refused before anything else.
@@ -170,7 +171,7 @@ side effect. Wrong parameters → `-32602` with the contract error. A namespace 
 | -32002 | state conflict | `ERR_COMMAND_CONFLICT`, `ERR_STALE_LEASE`, `ERR_WORKER_ALIVE`, `ERR_INVALID_TRANSITION`, `ERR_HUMAN_DRIFT_DETECTED`, `ERR_STALE_BASE`, `ERR_STALE_ANCHOR`, `ERR_EDIT_NO_MATCH`, `ERR_MANIFEST_MISMATCH`, `ERR_PATH_CHANGED`, `ERR_APPROVAL_DRIFT`, `ERR_LOCK_ORDER`, `ERR_WRITE_TAKEN`, `ERR_CANDIDATE_OPEN`, `ERR_CHANGE_KNOWN`, `ERR_ABILITY_BUSY`, `ERR_LOOK_TOO_EARLY`, `ERR_PROFILE_UNPROVEN`, `ERR_LATER_CHANGES`, `ERR_DRIFT_CHECK_DUE` |
 | -32003 | not found | `ERR_NOT_FOUND`, `ERR_SECRET_MISSING`, `ERR_CODE_UNKNOWN`, `ERR_EDIT_IO` |
 | -32004 | limit | `ERR_BUDGET_EXHAUSTED`, `ERR_LOW_DISK`, `ERR_LOCKED`, `ERR_BLOB_TOO_LARGE`, `ERR_REPLY_TOO_LARGE`, `ERR_TOO_MANY_CLIENTS`, `ERR_TOO_MANY_TRIES`, `ERR_PRICE_UNKNOWN`, `ERR_TRIAL_LIMIT`, `ERR_COOLDOWN`, `ERR_PAUSED`, `ERR_AWAY_REFUSED`, `ERR_EDIT_TOO_LARGE`, `ERR_CHANGE_TOO_LARGE`, `ERR_DAILY_LIMIT`, `ERR_SWITCH_UNDER_WAY` |
-| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES` |
+| -32005 | needs a person or reconciliation | `ERR_APPROVAL_REQUIRED`, `ERR_APPROVAL_EXPIRED`, `ERR_RECONCILE_REQUIRED`, `ERR_LEDGER_CORRUPT`, `ERR_SCHEMA_TOO_NEW`, `ERR_BLOB_CORRUPT`, `ERR_ARTIFACT_CORRUPT`, `ERR_SETTINGS_INVALID`, `ERR_RULES_INVALID`, `ERR_RULES_EXAMPLE`, `ERR_SANDBOX_UNAVAILABLE`, `ERR_SANDBOX_TEARDOWN`, `ERR_SECRET_STORE`, `ERR_VAULT_LOCKED`, `ERR_UNAVAILABLE`, `ERR_CODE_INDEX`, `ERR_CODE_STOPPED`, `ERR_PROVIDER_CONNECTION`, `ERR_NEEDS_REVIEW` (added in M1.1c round 4: a repeat of a command whose intent no known store state explains), `ERR_ABILITY_UNMEASURED`, `ERR_GATE_CLOSED`, `ERR_CRITIC_NEEDS_OWNER`, `ERR_DRIFT_RUNS`, `ERR_CHANGE_BRAKE`, `ERR_MONTH_NEGATIVE`, `ERR_OWNER_MERGES`, `ERR_ASKS_FOR_RIGHTS` |
 
 Notifications from the kernel use `run.event` for subscribers of `run.events` (`follow: true`): subscribe and buffer first, read the
 committed high-water mark, replay to it, then drain. A slow client is told to start again from its cursor. A follower ends with the
@@ -1132,15 +1133,16 @@ as something cheaper is open (`ERR_LOOK_TOO_EARLY`): the private tasks before th
 ## The way of a change into use and back
 
 Steps 10 and 11 of the cycle (plan §10.1, §10.4, Appendix J3 and J4). Appendix B has `promotion.start_shadow`, `start_canary`, `promote` and `roll_back`, and
-`store.approve_and_promote` and `store.rollback`. M4.4 makes them and adds twelve.
+`store.approve_and_promote` and `store.rollback`. M4.4 makes them and adds twelve, and M6.4 one more (`promotion.ask_owner`).
 
 | Method | What it does |
 |---|---|
+| `promotion.ask_owner` | Makes a question to the owner out of a change that waits for them (D67), which a device that acts for the owner may answer. The caller gives the name of the change and nothing else. While the question is open and still says what is so, a repeat gives the same one; one that is old ends, and a new one takes its place. A change that asks for a right which the live version does not have is no such question (`ERR_ASKS_FOR_RIGHTS`): the kernel measures it from the files of both versions, and the owner decides it at the computer. The answer comes to `trust.approval_resolve`, which writes it together with what it does to the change |
 | `promotion.approve` | The owner says yes to a change that the gate has left to them, or to a lesson. The yes names the version that they have read, and it carries a mark that only this kernel can make |
 | `promotion.start_shadow` | The change is watched beside the live version in one project. It decides nothing |
 | `promotion.start_canary` | New sessions of that project get the new version, one in five. The others stay the comparison |
 | `promotion.promote` | Looks at the sessions of the canary. They let it into use, take it back, or it waits for more of them |
-| `promotion.roll_back` | Takes a change back wherever it is, with a reason. Later changes of the same part stand on it, so the caller is told first and says `with_later`. Files that a person has edited stay (`ERR_HUMAN_DRIFT_DETECTED`). Only the owner can let them go, by `edited_sha256`, which is the `live` of `store.check_drift`: whoever has edited them once more meanwhile is not overwritten. The store keeps a copy of the edited files under `drift/` first |
+| `promotion.roll_back` | Takes a change back wherever it is, with a reason. Later changes of the same part stand on it, so the caller is told first and says `with_later`. Files that a person has edited stay (`ERR_HUMAN_DRIFT_DETECTED`). Only the owner can let them go, by `edited_sha256`, which is the `live` of `store.check_drift`: whoever has edited them once more meanwhile is not overwritten. The store keeps a copy of the edited files under `drift/` first. A device that acts for the owner may call it too, for a change that waits for the owner, is on its way into use or is in use. Not for one of the core (`ERR_OWNER_MERGES`), and not for one that is still tested or a lesson without its yes (`ERR_INVALID_TRANSITION`) |
 | `promotion.rollout` | Where a change stands, what it waits for, what the sessions have shown, and which changes came after it |
 | `promotion.versions` | Which versions a run works with. A session is drawn once, and all its runs have the same answer until the change ends |
 | `promotion.note_shadow` | What the old and the new version would have chosen in the same place of a session |
@@ -1162,8 +1164,9 @@ when it stays the same (plan §4 rule 1). So a change that comes into use counts
 (`promotion.versions` says `kept`). Only what is taken back goes at once, everywhere.
 
 **A session has one version.** The draw is made from the names of the session and of the change alone, before anybody knows how the task goes. A run that nobody of the
-project has asked for (a trial, a test, a replay) takes no part. A change that is taken back in the middle of a session is gone at its next turn. A switch that is off, or a brake
-that holds, gives new sessions the live version.
+project has asked for (a trial, a test, a replay) takes no part. A change that is taken back in the middle of a session is gone at its next turn. A kill switch that is off, or a
+brake that holds, gives new sessions the live version. The owner's switch for changes without a yes is another one: it is asked before each step
+of a change and ends no canary, so `evolve` tells the person of each one and how to take it back.
 
 **What the sessions decide** stands in `policy/promotion.json`. A refusal, an error or a task that ends without its result counts for the version that the session
 had. After 20 sessions with the new version the comparison is over when nothing speaks against it, and before that it ends as soon as the numbers do. A loss that is too

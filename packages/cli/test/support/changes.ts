@@ -27,6 +27,7 @@ export const RULE = ruleId(MODEL);
 export const SWITCHES = switchesId(MODEL);
 /** The run of the calendar that the changes are from. It stays open. */
 export const NIGHT = "run-night";
+const PILOT = "pilot";
 
 export type Texts = Readonly<Record<string, string>>;
 
@@ -309,6 +310,18 @@ export class Changes {
     await this.step("promotion.start_shadow", id, project);
   }
 
+  /** The same, up to the moment from which some of the new conversations of the project "pilot" get it. */
+  async onTrial(id: string, artifact_id: string, texts: Texts): Promise<string> {
+    const sha256 = await this.watched(id, artifact_id, texts, PILOT);
+    await this.#toTrial(id);
+    return sha256;
+  }
+
+  async #toTrial(id: string): Promise<void> {
+    while ((await this.story(id)).waits_for === "choices") await this.conversation();
+    await this.step("promotion.start_canary", id);
+  }
+
   /** The same, and then tried in conversations that all go well, until it is in use. */
   async tried(id: string, artifact_id: string, texts: Texts, place?: Place): Promise<string> {
     const sha256 = await this.propose(id, artifact_id, texts, undefined, place);
@@ -318,20 +331,22 @@ export class Changes {
 
   /** A change that stands at the gate, whoever has proposed it, on its whole way until it is in use. */
   async wins(id: string): Promise<void> {
-    const project = "pilot";
-    await this.#watch(id, project);
-    while ((await this.story(id)).waits_for === "choices") await this.#conversation(project);
-    await this.step("promotion.start_canary", id);
+    await this.#watch(id, PILOT);
+    await this.#toTrial(id);
     while ((await this.story(id)).status === "canary") {
-      await this.#conversation(project);
+      await this.conversation();
       await this.step("promotion.promote", id);
     }
     const { status, reason } = await this.story(id);
     if (status !== "promoted") throw new Error(`${id} is ${status}: ${reason}`);
   }
 
-  /** One conversation with one task that is solved. No model has a part in it: the kernel only sees how it ends. */
-  async #conversation(project_id: string): Promise<void> {
+  /**
+   * One new conversation of the project "pilot" with one task that is solved. No model has a part in it: the kernel only sees how it ends.
+   * Gives the version that it had of each change.
+   */
+  async conversation(): Promise<Readonly<Record<string, string>>> {
+    const project_id = PILOT;
     this.#number += 1;
     const run_id = `run-talk-${this.#number}`;
     const { session_id } = await this.#system.call("ledger.session_create", {
@@ -371,6 +386,7 @@ export class Changes {
     } finally {
       worker.close();
     }
+    return Object.fromEntries(versions.map(({ candidate_id, arm }) => [candidate_id, arm]));
   }
 
   /** Somebody else writes into the ledger, for example a program that has no business there. `?` is the name of what changes. */

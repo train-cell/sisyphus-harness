@@ -12,6 +12,7 @@ import { hooks } from "../commands/hooks.ts";
 import { explain, inspect } from "../commands/inspect.ts";
 import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
+import { modelsAdd } from "../commands/models-add.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
 import { COMMANDS } from "../commands.ts";
@@ -204,6 +205,7 @@ export const SLASH: readonly Slash[] = [
   pageOfRun(cancel),
   page(models),
   page(modelsFind),
+  page(modelsAdd),
   page(modelsUse),
   page(hooks),
   page(flags),

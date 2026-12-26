@@ -30,7 +30,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `watch RUN` | follows a run live, or reads again what it did. Ctrl-C leaves the run alone |
 | `web [RUN]` | the page in the browser: follow, review and approve a run, on this computer only |
 | `devices` | the phones that are paired with this computer, and whether one may answer for you ([STUDIO.md](STUDIO.md)) |
-| `devices allow ID` | lets a paired phone answer questions for you, from the next question on |
+| `devices allow ID` | lets a paired phone answer questions for you, from the next question on. To a change of the harness it can say no at the page, and you say yes here |
 | `devices disallow ID` | it only reads from now on |
 | `devices remove ID` | withdraws a phone. It is out at once, at every page |
 | `gateway` | lets other programs on this computer give work, and takes signed webhooks, until Ctrl-C. Off until you switch it on ([GATEWAYS.md](GATEWAYS.md)) |
@@ -43,7 +43,7 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `gateway questions` | messages to you of which nobody knows whether they arrived |
 | `gateway answer ID ANSWER` | says whether such a message arrived, or what to do with it |
 | `review RUN` | what a run may do, what it has changed, and what waits for you |
-| `approve ID` | allows one action that a run has asked for |
+| `approve ID` | allows one action that a run has asked for. For a change of the harness it does what `evolve approve` does |
 | `deny ID` | refuses it |
 | `cancel RUN` | stops a run |
 | `resume RUN` | goes on with a run that was cut off. No call is made twice |
@@ -77,6 +77,8 @@ and branch, what the run may do, what it is doing, and what proves the result.
 | `sandbox close FOLDER...` | takes them away again |
 | `models` | the models that are set up |
 | `models find PORT...` | asks model servers on this computer for their list |
+| `models add PROVIDER MODEL` | sets up a model of a provider on the internet, or of any other server, with `--price IN,CACHED,OUT`. [More](PROVIDERS.md) |
+| `models check PROVIDER/MODEL` | asks a model server on this computer whether it does all that a run needs |
 | `models use PROVIDER/MODEL` | chooses the model for the next runs |
 | `key set NAME` | keeps a key in the kernel, under a name |
 | `key status NAME` | whether it is stored |
@@ -464,6 +466,9 @@ The copies of the changed files are kept in the record of their run, and stay as
 
 ### Models
 
+`sisyphus models find`, `models add` and `models use` write this file, and you can write it by hand. [Model servers and providers](PROVIDERS.md)
+says how to set up a server on this computer, OpenAI, Anthropic, Gemini, OpenRouter or any other one.
+
 ```json config/models.json
 {
   "default": "local/qwen3-coder",
@@ -837,6 +842,8 @@ change is tested, watched and tried first stands in `docs/guides/PROMOTION.md`.
 - **`evolve on`** is one switch for five: the features `evolve.observe`, `evolve.propose` and `evolve.homeostasis`, and both halves of the
   kill switch that the kernel asks before each step. `evolve` shows each of them, and `evolve off` ends all of them at once. `evolve.radar` reads pages in the
   network, so `evolve on` leaves it as it is (`flags set evolve.radar on`), and `evolve off` turns it off too.
+- **No switch takes a change back.** One that is on trial in real conversations goes on after `evolve auto off`. `evolve` and each of its
+  switches name it, with how many conversations get it and the `undo` that ends it.
 - **A conversation keeps the version with which it began.** A change counts from the next conversation on. Only what is taken back goes at
   once: from the next answer on nobody works with it.
 - **`undo` shows what goes with it.** Later changes of the same part stand on the one that you take back, so they go too, and you see

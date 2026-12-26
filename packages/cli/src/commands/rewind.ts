@@ -3,7 +3,7 @@
  * changed anything) on, as they were before the first of those changes (plan H12, §7.6). A change that a person made after the harness
  * stays, and it is named. What nobody knows is not touched. A rewind is a run of its own: `rewind RUN` undoes it.
  */
-import type { KernelClient } from "@harness/protocol";
+import type { KernelClient, RunSummary } from "@harness/protocol";
 import {
   applyRewind,
   BEGIN,
@@ -179,20 +179,35 @@ export async function applying(
   }
 }
 
-/** The open runs of the project (of the session, when the project has no id) except `own`: a rewind may not write beside one. */
+/**
+ * The open runs of the project (of the session, when the project has no id) except `own`: a rewind may not write beside one. A try of a
+ * lesson has the ID of the project too, but it works in a copy, and one that was killed stays open until the next task.
+ */
 async function openOthers(
   owner: Owner,
+  system: KernelClient,
   where: Where,
   own: string | null,
-): Promise<{ run_id: string; goal: string }[]> {
+): Promise<RunSummary[]> {
   const listed = await owner.call("run.list", {
     open: true,
-    limit: 5,
+    // The most that the kernel lists: a run in the folder may stand behind many tries.
+    limit: 500,
     ...(where.project.project_id === undefined
       ? { session_id: where.session }
       : { project_id: where.project.project_id }),
   });
-  return listed.runs.filter((run) => run.run_id !== own);
+  const others: RunSummary[] = [];
+  for (const run of listed.runs) {
+    if (run.run_id === own) continue;
+    const { run_id, origin_id } = run;
+    const folder =
+      origin_id === "replay"
+        ? (await system.call("run.get", { run_id })).contract.project.root
+        : where.root;
+    if (folder === where.root) others.push(run);
+  }
+  return others;
 }
 
 /**
@@ -207,7 +222,7 @@ export async function busyOthers(
   own: string | null,
 ): Promise<{ run_id: string; goal: string }[]> {
   const busy: { run_id: string; goal: string }[] = [];
-  for (const run of await openOthers(owner, where, own)) {
+  for (const run of await openOthers(owner, system, where, own)) {
     if (!isRewind(run)) {
       busy.push(run);
       continue;

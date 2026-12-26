@@ -1166,23 +1166,29 @@ fn ring_0_of_a_checkout_cannot_be_changed() {
     ] {
         assert_eq!(ask(&["write", &at(name)]), REFUSED, "{name}");
     }
-    for name in ["policy", "crates", "crates/harness-trust"] {
+    // A crate as a whole holds its manifest, which is Ring 0 in every crate.
+    for name in [
+        "policy",
+        "crates",
+        "crates/harness-trust",
+        "crates/harness-edit",
+    ] {
         assert_eq!(ask(&["rename", &at(name), &at("moved")]), REFUSED, "{name}");
     }
     // Beside Ring 0 people work: files there get another name and go, and so do folders.
-    fs::create_dir_all(place.project.join("crates/old/src")).unwrap();
+    fs::create_dir_all(place.project.join("crates/harness-edit/src/old/more")).unwrap();
     for (from, to) in [
         (
             "crates/harness-edit/src/lib.rs",
             "crates/harness-edit/src/new.rs",
         ),
-        ("crates/old", "crates/new"),
+        ("crates/harness-edit/src/old", "crates/harness-edit/src/new"),
     ] {
         assert_eq!(ask(&["rename", &at(from), &at(to)]), REACHED, "{from}");
     }
     let works = |command: &str| place.shell(command).end == End::Exited(0);
     assert!(works(
-        "rm crates/harness-edit/src/new.rs && rm -r crates/new"
+        "rm crates/harness-edit/src/new.rs && rm -r crates/harness-edit/src/new"
     ));
     for command in [
         "rm crates/harness-trust/Cargo.toml",
@@ -1270,6 +1276,90 @@ fn the_programs_that_judge_cannot_be_replaced_and_a_build_goes_on() {
     let put = "cp mine/debug/harness-kernel .cache/target/debug/harness-kernel";
     assert!(!works(put));
     assert!(!at(".venv").exists() && !at(".cache/target/debug/harness-kernel").exists());
+}
+
+/// The next build and the next install take what came from the network out of these folders, cargo and uv without another look at its
+/// digests, and cargo reads its settings there. So whoever writes there writes the next kernel. A build only reads.
+#[test]
+fn no_run_changes_what_the_next_build_is_made_from() {
+    let place = place();
+    let at = |name: &str| place.project.join(name);
+    for file in [
+        "policy/ring0.toml",
+        ".cache/cargo/registry/src/one/lib.rs",
+        ".cache/cargo/registry/cache/one.crate",
+        ".cache/uv/archive-v0/one/main.py",
+        ".cache/pnpm-store/v11/files/one",
+        ".cache/target/debug/deps/one.rlib",
+    ] {
+        fs::create_dir_all(at(file).parent().unwrap()).unwrap();
+        fs::write(at(file), "planted").unwrap();
+    }
+    let works = |command: &str| place.shell(command).end == End::Exited(0);
+    for command in [
+        "echo evil > .cache/cargo/registry/src/one/lib.rs",
+        "echo evil > .cache/cargo/registry/cache/one.crate",
+        "echo evil > .cache/uv/archive-v0/one/main.py",
+        "echo evil > .cache/pnpm-store/v11/files/one",
+        "echo evil > .cache/cargo/config.toml",
+        "mv .cache/cargo/registry .cache/cargo/old",
+        "mv .cache/cargo old",
+    ] {
+        assert!(!works(command), "{command}");
+    }
+    assert!(works("cat .cache/cargo/registry/src/one/lib.rs"));
+    assert!(works("echo a > .cache/target/debug/deps/one.rlib"));
+}
+
+/// Cargo builds all crates of a checkout at once. Then the program that is finished last gets its name, a build script runs with all rights,
+/// and a library has every feature that any manifest asks for. So a crate beside Ring 0 brings no other kernel, and the rest of it is free.
+#[test]
+fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
+    // What a folder or a link brings is put aside when the command has ended.
+    let refused = |command: &str| {
+        let place = place();
+        for file in [
+            "policy/ring0.toml",
+            "crates/harness-edit/Cargo.toml",
+            "crates/harness-edit/src/lib.rs",
+            "mine/harness-kernel.rs",
+            "mine/harness-kernel/main.rs",
+        ] {
+            let file = place.project.join(file);
+            fs::create_dir_all(file.parent().unwrap()).unwrap();
+            fs::write(file, "mine").unwrap();
+        }
+        let ended = place
+            .sandbox()
+            .run(&place.spec(&["/bin/sh", "-c", command]), &Stop::default());
+        let bin = place.project.join("crates/harness-edit/src/bin");
+        for name in ["harness-kernel.rs", "harness-kernel/main.rs"] {
+            assert!(!bin.join(name).exists(), "{command}: {name}");
+        }
+        match &ended {
+            Ok(done) => done.end != End::Exited(0),
+            Err(error) => error.code() == Code::PathProtected,
+        }
+    };
+    for command in [
+        "echo evil > crates/harness-edit/Cargo.toml",
+        "echo evil > crates/harness-edit/build.rs",
+        "mkdir crates/harness-edit/src/bin; cp mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; mv mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; mv mine/harness-kernel crates/harness-edit/src/bin/",
+        "mkdir crates/harness-edit/src/bin; ln -s ../../../../mine/harness-kernel.rs crates/harness-edit/src/bin/",
+        "mv mine crates/harness-edit/src/bin",
+        "ln -s ../../../mine crates/harness-edit/src/bin",
+        "mv crates/harness-edit old",
+    ] {
+        assert!(refused(command), "{command}");
+    }
+    for command in [
+        "echo a > crates/harness-edit/src/lib.rs",
+        "mkdir crates/harness-edit/tests && echo a > crates/harness-edit/tests/one.rs",
+    ] {
+        assert!(!refused(command), "{command}");
+    }
 }
 
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts

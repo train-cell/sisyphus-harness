@@ -361,8 +361,9 @@ fn nobody_waits_while_two_versions_are_compared() {
 /// While the versions are compared, another one can go live. Then the comparison says nothing about what is there now.
 #[test]
 fn the_live_version_is_looked_at_again_after_the_comparison() {
-    // A comparison of many lines takes long enough on most computers. On a faster one the next text is longer.
-    for lines in [60_000, 200_000, 600_000] {
+    // A comparison of many lines takes long enough on most computers. On a faster one, and when this thread waits for its turn on a busy one, the other
+    // version comes after the last look, and then the yes is right. The next text is longer. Whoever never looks again says yes to all of them.
+    for lines in [60_000, 200_000, 600_000, 600_000] {
         let mut desk = Desk::new();
         let old = desk.live("skill.n", "skill", "ring_2a", &[("SKILL.md", "a\n")]);
         let other = desk.stage("skill.n", "skill", "ring_2a", &[("SKILL.md", "b\n")]);
@@ -376,14 +377,12 @@ fn the_live_version_is_looked_at_again_after_the_comparison() {
         });
         thread::sleep(Duration::from_millis(5));
         app.store.artifacts.promote("skill.n", &other).unwrap();
-        let is_running = !asks.is_finished();
-        let code = asks.join().unwrap();
-        if is_running {
-            assert_eq!(code, json!("ERR_STALE_BASE"));
-            return;
+        match asks.join().unwrap() {
+            code if code == json!("ERR_STALE_BASE") => return,
+            code => assert_eq!(code, json!(null)),
         }
     }
-    panic!("every comparison ended before the other version was live");
+    panic!("the other version was live before the end of a comparison, and nobody saw it");
 }
 
 /// A secret that the owner has stored is found also where a word may be shown.
