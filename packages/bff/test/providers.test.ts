@@ -29,6 +29,7 @@ function homeStandIn(): Site {
   let revision: string | null = null;
   let soul = "";
   let soulRevision: string | null = null;
+  let soulPrevious: string | null = null;
   const viewOf = (): SiteModels => ({
     revision,
     default: state.default,
@@ -58,9 +59,12 @@ function homeStandIn(): Site {
       revision = digest(JSON.stringify(next));
       return { kind: "written", models: viewOf() };
     },
-    soul: async () => ({ text: soul, revision: soulRevision }),
+    soul: async () => ({ text: soul, revision: soulRevision, previous: soulPrevious }),
+    // A token for each four letters: enough to see the limit without a tokenizer.
+    soulCount: async (text) => ({ kind: "counted", tokens: Math.ceil(text.length / 4) }),
     writeSoul: async (expected, text) => {
       if (expected !== soulRevision) return { kind: "stale", revision: soulRevision };
+      if (soul !== "") soulPrevious = soul;
       soul = text;
       soulRevision = digest(text);
       return { kind: "written", revision: soulRevision };
@@ -169,7 +173,7 @@ describe("the setup of the person through the site port", () => {
     const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
     const browser = await Browser.signIn(server, ALL);
     const empty = await browser.read<{ text: string; revision: string | null }>("/soul");
-    expect(empty).toEqual({ text: "", revision: null, redacted: false });
+    expect(empty).toEqual({ text: "", revision: null, previous: null, redacted: false });
     const written = await browser.change("PUT", "/soul", {
       command_id: "soul-write-0001",
       expected_revision: null,
@@ -188,6 +192,42 @@ describe("the setup of the person through the site port", () => {
       text: "x".repeat(70_000),
     });
     expect(big.status).toBe(400);
+  });
+
+  it("a persona of more than 1,000 tokens is refused before anything is written, and the count is said", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
+    const browser = await Browser.signIn(server, ALL);
+    // The stand-in counts a token for each four letters: 4,004 letters are 1,001 tokens.
+    const over = await browser.change("PUT", "/soul", {
+      command_id: "soul-write-0004",
+      expected_revision: null,
+      text: "x".repeat(4_004),
+    });
+    expect([over.status, codeOf(over)]).toEqual([400, "ERR_INVALID_REQUEST"]);
+    const after = await browser.read<{ text: string }>("/soul");
+    expect(after.text).toBe("");
+    const counted = await browser.change("POST", "/soul/count", { text: "x".repeat(4_000) });
+    expect(counted.status).toBe(200);
+  });
+
+  it("the version before the last change is kept, so that the page can go back to it", async () => {
+    const server = await lab.serve({ ports: { ...lab.ports, site: homeStandIn() } });
+    const browser = await Browser.signIn(server, ALL);
+    const first = await browser.change("PUT", "/soul", {
+      command_id: "soul-write-0005",
+      expected_revision: null,
+      text: "# Ada\n",
+    });
+    expect(first.status).toBe(200);
+    const now = await browser.read<{ revision: string | null }>("/soul");
+    const second = await browser.change("PUT", "/soul", {
+      command_id: "soul-write-0006",
+      expected_revision: now.revision,
+      text: "# Bea\n",
+    });
+    expect(second.status).toBe(200);
+    const read = await browser.read<{ text: string; previous: string | null }>("/soul");
+    expect([read.text, read.previous]).toEqual(["# Bea\n", "# Ada\n"]);
   });
 
   it("without a reading of the setup, the rows answer unavailable with the reason", async () => {

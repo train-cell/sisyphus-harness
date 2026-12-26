@@ -65,7 +65,16 @@ export interface SiteSoul {
   /** The whole persona file, as it is; empty when there is none. */
   readonly text: string;
   readonly revision: string | null;
+  /** The version before the last change, which a person may go back to; null when there is none. */
+  readonly previous: string | null;
 }
+
+/** The count of the persona in tokens, as the tokenizer of the model gives it (`upper_bound`: never less than the real count). */
+export type SiteSoulCount =
+  | { readonly kind: "counted"; readonly tokens: number }
+  /** No tokenizer of the model: the count is the bytes of the text, which are never fewer than its tokens, and the page says so. */
+  | { readonly kind: "estimated"; readonly tokens: number; readonly note: string }
+  | { readonly kind: "unavailable"; readonly reason: string };
 
 export type SiteSoulChange =
   | { readonly kind: "written"; readonly revision: string }
@@ -338,6 +347,8 @@ export interface Site {
   ) => Promise<SiteModelsChange>;
   readonly soul: () => Promise<SiteSoul>;
   readonly writeSoul: (expected: string | null, text: string) => Promise<SiteSoulChange>;
+  /** Counts the text in tokens. It changes nothing. */
+  readonly soulCount?: (text: string) => Promise<SiteSoulCount>;
   /**
    * The memory search of the memory program (`harness_memory`): the hits, best first, and the step that the search ended with. The
    * program never returns a note that asks to stay away from the AI or that is in a private folder. Unavailable, with the reason, when

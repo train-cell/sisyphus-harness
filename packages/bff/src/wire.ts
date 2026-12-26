@@ -428,6 +428,8 @@ export type {
   SitePolicy,
   SiteSkill,
   SiteSkills,
+  SiteSoul,
+  SiteSoulCount,
   SiteStorage,
   SiteToolServer,
   SiteToolServers,

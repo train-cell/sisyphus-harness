@@ -122,8 +122,9 @@ other one is refused, so a slip of the pen never changes an answer.
 | `POST /api/v1/skills/:id/restore` | a session started at this computer | no | none | `command_id` | yes | no | OrganAccount, as the curator keeps it | `store.restore_organ`, `ledger.record_organ` | built |
 | `GET /api/v1/hooks` | a signed-in session | no | none | none | no | no | SiteHooks: is_on and the hooks, each with its state | `flags.list` | built |
 | `GET /api/v1/context-policies` | a signed-in session | no | none | none | no | no | SitePolicies: the default, and what each model has | `profiles.list`, `store.list_artifacts` | built |
-| `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText | none | built |
+| `GET /api/v1/soul` | a session started at this computer | no | none | none | no | no | SoulText (the text, its revision, the version before it) | none | built |
 | `PUT /api/v1/soul` | a session started at this computer | no | none | `command_id`, `expected_revision`, `text` | yes | no | SoulText | none | built |
+| `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | the count of the text in tokens and the limit | none | built |
 
 ## Tokenizer
 
@@ -239,6 +240,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/runs` | a signed-in session | no | `project_id`, `session_id`, `origin_id`, `open`, `limit` | none | no | no | RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others | `run.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `POST /api/v1/soul/count` | a signed-in session | no | none | `text` | no | no | the count of the text in tokens and the limit | none | built |
 | `GET /api/v1/storage` | a signed-in session | no | none | none | no | no | SiteStorage: the folders of the home with their sizes and whether they may go, and the newest copy of the ledger | none | built |
 | `GET /api/v1/network` | a signed-in session | no | none | none | no | no | SiteNetwork: the table of what may use the network, and whether each row may connect now | none | built |
 | `POST /api/v1/memory/notes/:id/correct` | a session started at this computer | no | none | `command_id`, `content_sha256`, `layer`, `title`, `body`, `tags` | yes | no | Remembered: the corrected note, whether it is new, and why it waits (empty when it does not) | `memory.get_note` | built |

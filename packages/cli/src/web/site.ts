@@ -15,6 +15,7 @@ import type {
   SiteModelsWrite,
   SiteSoul,
   SiteSoulChange,
+  SiteSoulCount,
 } from "@harness/bff";
 import { inTurn } from "../in-turn.ts";
 import { kernelFor } from "../kernel.ts";
@@ -26,6 +27,8 @@ import { memoryChangesOf, memoryProgramOf, memorySiteOf } from "./memory.ts";
 import { setupSiteOf } from "./setup.ts";
 
 const SOUL_FILE = "SOUL.md";
+/** The version before the last change. It is written by the same function as the persona itself. */
+const SOUL_PREVIOUS = "SOUL.previous.md";
 
 const digestOf = (text: string): string => createHash("sha256").update(text).digest("hex");
 
@@ -165,8 +168,30 @@ export function siteOf(
       }),
     soul: async (): Promise<SiteSoul> => {
       const text = await textOf(join(appHome, SOUL_FILE));
-      return { text: text ?? "", revision: text === null ? null : digestOf(text) };
+      const previous = await textOf(join(appHome, SOUL_PREVIOUS));
+      return {
+        text: text ?? "",
+        revision: text === null ? null : digestOf(text),
+        previous,
+      };
     },
+    soulCount: (text) =>
+      withKernel(async (kernel): Promise<SiteSoulCount> => {
+        try {
+          const counted = await (await kernel.owner()).call("tokenizer.count", {
+            text,
+            serialized: false,
+          });
+          return { kind: "counted", tokens: counted.upper_bound };
+        } catch {
+          // Without a tokenizer the bytes stand in: a token is never less than one byte, so this never counts too few.
+          return {
+            kind: "estimated",
+            tokens: Buffer.byteLength(text),
+            note: "no tokenizer of this model is set up: the count is the bytes of the text",
+          };
+        }
+      }),
     writeSoul: (expected, text) =>
       oneAtATime(appHome, () =>
         withKernel((kernel) =>
@@ -174,6 +199,8 @@ export function siteOf(
             const current = await textOf(join(appHome, SOUL_FILE));
             const revision = current === null ? null : digestOf(current);
             if (revision !== expected) return { kind: "stale", revision };
+            // The version before is kept beside the file, so that a person may go back to it.
+            if (current !== null) await writePrivate(join(appHome, SOUL_PREVIOUS), current);
             await writePrivate(join(appHome, SOUL_FILE), text);
             return { kind: "written", revision: digestOf(text) };
           }),

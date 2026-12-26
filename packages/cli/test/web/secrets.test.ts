@@ -288,6 +288,11 @@ const CHANGES: Readonly<Record<string, () => Wish | string | Promise<Wish>>> = {
     at: `/runs/${placed.run_id}/unread/forget`,
     ...{ body: { message_id: WORD }, status: 200 },
   }),
+  "POST /soul/count": () => ({
+    at: "/soul/count",
+    body: { text: `<p>${WORD}</p>` },
+    status: 200,
+  }),
   "POST /files/preview": () => ({
     at: "/files/preview",
     body: { kind: "html", text: `<p>${WORD}</p>`, theme: "dark", language: "el" },

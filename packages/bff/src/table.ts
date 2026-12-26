@@ -599,7 +599,7 @@ export const TABLE: readonly Entry[] = [
   // so a change here does not reach a run until the context has a slot for it.
   row("GET", "/api/v1/soul", "organs", "local", {
     scope: "person",
-    answer: "SoulText",
+    answer: "SoulText (the text, its revision, the version before it)",
     needs: ["site"],
   }),
   row("PUT", "/api/v1/soul", "organs", "local", {
@@ -608,6 +608,15 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "SoulText",
     needs: ["site"],
+  }),
+  // The count of a persona in tokens, against the limit of 1,000. It changes nothing and needs the tokenizer of the model.
+  row("POST", "/api/v1/soul/count", "organs", "session", {
+    scope: "person",
+    body: ["text"],
+    answer: "the count of the text in tokens and the limit",
+    needs: ["site"],
+    inPlan: false,
+    via: [],
   }),
   row("GET", "/api/v1/tokenizer/status", "tokenizer", "session", {
     scope: "person",

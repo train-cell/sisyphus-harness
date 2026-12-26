@@ -58,6 +58,13 @@ export const pages: readonly PageEntry[] = [
     load: () => import("./voice.tsx"),
   },
   {
+    path: "/settings/persona",
+    area: "settings",
+    title: { en: "Persona", el: "Περσόνα" },
+    sign: "settings",
+    load: () => import("./persona.tsx"),
+  },
+  {
     path: "/settings/skills",
     area: "settings",
     title: { en: "Skills", el: "Δεξιότητες" },
