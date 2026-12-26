@@ -7,6 +7,7 @@ from collections import Counter
 from statistics import median
 
 from harness_eval.report import markdown as md
+from harness_protocol.brand_generated import COMMAND
 
 from harness_experiments.final.accounting import number_text
 from harness_experiments.final.compare import main_attempts
@@ -83,7 +84,7 @@ def _rows(inputs: Inputs) -> list[tuple[str, str]]:
         _queue(replay),
         (
             NOT_RECORDED,
-            "a played model gives its answer whole. For a real one `sisyphus bench model` "
+            f"a played model gives its answer whole. For a real one `{COMMAND} bench model` "
             "measures it, and that result stays with its owner",
         ),
         _memory(replay),
