@@ -53,6 +53,7 @@ describe("the cron jobs", () => {
 
   it("a resume that names no plan goes on from now, once for one command, and one that names a plan is the kernel's own", async () => {
     const asked: string[] = [];
+    // stands in: the command line, whose part begins a paused job from now on. How often it is asked cannot be seen in the kernel.
     const resumeJob = async (job_id: string) => {
       asked.push(job_id);
       return { job_id, enabled: true };

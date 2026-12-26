@@ -111,6 +111,7 @@ describe("the home-network listener", () => {
       ...{ default: "off", reach: "home_network", on_now: false },
     });
     const network = async () => ({ rows: [row("home_network"), row("webhooks")] });
+    // stands in: the command line, which gives the table of the network. The server only puts into it whether it has a home address.
     const ports = { ...lab.ports, site: { network } as unknown as Site };
     for (const [options, isOn] of [
       [{ ports }, false],
