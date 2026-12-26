@@ -38,6 +38,8 @@ import { WORKER } from "../work/detach.ts";
 import { storedFlags } from "../work/flags.ts";
 import { type Followed, follow, mustGiveRight } from "../work/follow.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
+import { takenBack } from "../work/learn.ts";
+import { quietly } from "../work/learn-lines.ts";
 import { spelledOut } from "../work/named.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
 import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
@@ -65,6 +67,7 @@ export const run: Command = {
     continue: { type: "boolean", short: "c" },
     session: { type: "string" },
     "no-servers": { type: "boolean" },
+    "no-snapshots": { type: "boolean" },
     parts: { type: "string" },
     tools: { type: "string" },
     ...WAY_OPTIONS,
@@ -89,6 +92,7 @@ ${BUDGET_HELP}
   --session ID        go on with this one
 ${WORKING_HELP}
   --no-servers        without the MCP servers of the project
+  --no-snapshots      without the copies of the files before and after each change: rewind cannot bring them back
   --parts DIR         for a trial: what the harness has learned is read from this folder and not from its store
 ${TOOLS_HELP}
 ${WAY_HELP}`,
@@ -237,7 +241,9 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   // Two conversations never share a copy, so a fork gets its own.
   const needsCopy =
     needsParts(way.choice.way) ||
-    (mode === "worktree" && (before === null || before.isFork || modeIn(before) !== "worktree"));
+    (mode === "worktree" &&
+      before?.hasCopy !== true &&
+      (before === null || before.isFork || modeIn(before) !== "worktree"));
   const home = before?.home ?? found.ref.root;
   const copy = needsCopy ? await copyFor(kept, shortId({ run_id }), io.env, home) : null;
   const project = copy?.project ?? kept;
@@ -252,6 +258,20 @@ async function start(invocation: Invocation): Promise<ExitCode> {
     if (text !== null) output.note(look.warn(hung(text, look.width)));
     return held;
   };
+  // What the person took back since the run before this one is looked at before this run changes a file (plan §9.2).
+  const undone =
+    before === null
+      ? []
+      : await takenBack(
+          system,
+          {
+            appHome: kernel.appHome,
+            project: { project_id: kept.ref.project_id, root: kept.ref.root },
+            model: { model_id: model.info.id, provider_id: model.provider.id },
+            trial: { env: io.env, look, note: quietly(output, look) },
+          },
+          { runId: before.contract.run_id, goal: words },
+        );
   const beginning = async () => {
     const { root } = project.ref;
     const checks = await checksIn(root);
@@ -286,8 +306,10 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const job: Job = {
     ...begun,
     model: model.name,
+    ...(undone.length === 0 ? {} : { undone }),
     after: before?.tree.last?.entry.entry_id ?? null,
     hasServers,
+    snapshots: given.options["no-snapshots"] !== true,
     patienceMs,
     preference,
     route: { routed: routedOf(one), tried: [one.choice.selected.route.routeId] },

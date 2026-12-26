@@ -10,6 +10,7 @@ import { flags } from "../commands/flags.ts";
 import { history, sessions } from "../commands/history.ts";
 import { hooks } from "../commands/hooks.ts";
 import { explain, inspect } from "../commands/inspect.ts";
+import { learn, learnOff, learnOn, learnYes } from "../commands/learn.ts";
 import { models, modelsFind, modelsUse } from "../commands/models.ts";
 import { review } from "../commands/review.ts";
 import { sandbox } from "../commands/sandbox.ts";
@@ -41,6 +42,13 @@ const page = (from: Command, name = from.name): Slash => ({
   summary: from.summary,
   from,
   run: (desk, words) => acts.page(desk, from, words, name),
+});
+const pageOfLearning = (from: Command): Slash => ({
+  ...page(from),
+  run: (desk, words) => {
+    desk.stopLearning();
+    return acts.page(desk, from, words, from.name);
+  },
 });
 const pageOfRun = (from: Command): Slash => ({
   ...page(from),
@@ -198,6 +206,18 @@ export const SLASH: readonly Slash[] = [
   page(modelsUse),
   page(hooks),
   page(flags),
+  pageOfLearning(learn),
+  pageOfLearning(learnOn),
+  pageOfLearning(learnOff),
+  {
+    name: "learn yes",
+    takes: "ARTIFACT DIGEST",
+    summary: learnYes.summary,
+    run: (desk, words) => {
+      desk.stopLearning();
+      return decide.approveLesson(desk, words);
+    },
+  },
   page(sandbox),
   page(doctor),
   { name: "quit", takes: "", summary: "leave", run: (desk) => desk.front.leave() },

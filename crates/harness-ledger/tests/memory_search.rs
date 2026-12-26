@@ -94,6 +94,22 @@ fn every_required_case_of_the_plan_is_found_composed_and_decomposed() {
     }
 }
 
+/// The index of SQLite makes one letter of `ς` and `σ` by itself. What a hit shows is found by our own search text, so without that step the
+/// note is found and its passage is another one.
+#[test]
+fn a_final_sigma_typed_in_any_way_shows_the_place_where_the_word_stands() {
+    let before = "Πρώτα είπαμε πολλά άλλα πράγματα που δεν έχουν σχέση με αυτό. ".repeat(6);
+    let body = format!("{before}Ο Σίσυφος σπρώχνει τον βράχο. {before}");
+    for form in [body.nfc().collect::<String>(), body.nfd().collect()] {
+        let (_home, ledger) = with(&[("a", &form)]);
+        for query in ["ΣΙΣΥΦΟΣ", "Σισυφοσ", "ΒΡΑΧΟΣ ΣΙΣΥΦΟΣ"] {
+            let hit = find(&ledger, query, true).remove(0);
+            let shown: String = hit.passage.nfc().collect();
+            assert!(shown.contains("Ο Σίσυφος σπρώχνει"), "{query:?}: {shown}");
+        }
+    }
+}
+
 #[test]
 fn of_two_words_that_only_the_accent_tells_apart_the_typed_one_is_first() {
     let bodies = [

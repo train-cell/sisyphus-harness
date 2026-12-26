@@ -198,7 +198,7 @@ describe("what is there comes first", () => {
           line,
         },
       });
-      expect(learned.explanation).toContain("δεξιότητα για αυτό το είδος δουλειάς");
+      expect(learned.explanation).toContain("skill για αυτό το είδος δουλειάς");
       const [version] = await versionsOf(at, "skill.commit-message");
       expect(version?.texts[SKILL_FILE]).toContain(`- Στο project \`skill\`: ${line}`);
       expect(version?.texts[SKILL_FILE]).toContain("name: commit-message");

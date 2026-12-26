@@ -131,6 +131,7 @@ export const SENTENCES: Readonly<Record<string, string>> = {
     "όλες μαζί οι αλλαγές μετά την τελευταία καλή κατάσταση ήταν χειρότερες από αυτήν",
   "nobody has tried it in its time": "κανείς δεν τη δοκίμασε στον χρόνο που είχε",
   "its time is over": "τελείωσε ο χρόνος της",
+  "the person has said something else since": "είπες κάτι άλλο από τότε",
 };
 
 /** The same for sentences that name a number of days at their end. */

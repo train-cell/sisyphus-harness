@@ -9,8 +9,9 @@ import { RuntimeError } from "../errors.ts";
 import { MemoryRunStore } from "../kernel/memory-store.ts";
 import type { TaskContract } from "../loop/ports.ts";
 import { type RunDeps, runTask } from "../loop/run-task.ts";
+import { type Artifact, textFor } from "./draft.ts";
 import type { Round } from "./history.ts";
-import { type Done, holds, workIn } from "./judge.ts";
+import { counted, type Done, holds, workIn } from "./judge.ts";
 import type { Expectation } from "./lesson.ts";
 import { recordedIn, roundsOf } from "./record.ts";
 
@@ -25,7 +26,9 @@ export interface LessonTest {
 
 /** `about` is the round that went wrong. */
 export function testOf(request: string, expects: readonly Expectation[], about: Round): LessonTest {
-  const needs_work = didWork(about);
+  // What the person has refused was work too, so an answer in words alone is none.
+  const acts = about.acts.map((act) => (act.refused === true ? { ...act, ok: true } : act));
+  const needs_work = didWork({ ...about, acts });
   const test_id = `lesson-${canonicalSha256({ request, needs_work, expects }).slice(0, 16)}`;
   return { test_id, request, needs_work, expects };
 }
@@ -33,7 +36,7 @@ export function testOf(request: string, expects: readonly Expectation[], about: 
 const didWork = (done: Done): boolean =>
   done.acts.some(
     (act) =>
-      act.ok &&
+      counted(act) &&
       (act.kind === "write" || (act.kind === "command" && /\p{L}/u.test(workIn(act.target)))),
   );
 
@@ -42,9 +45,12 @@ export function passes(test: LessonTest, done: Done): boolean {
   return test.expects.every((item) => holds(item, done));
 }
 
-/** Runs a request once, in a place where nothing real can be touched. `guidance` is the text of the lesson, or null. */
+/**
+ * Runs a request once, in a place where nothing real can be touched. `artifact` is the rule or skill that the run reads in place of
+ * the store's copy, with its files. Null: the run reads what the store has. `about` is the run that went wrong: its model tries again.
+ */
 export type Replayer = (
-  order: { readonly request: string; readonly guidance: string | null },
+  order: { readonly request: string; readonly artifact: Artifact | null; readonly about: string },
   signal: AbortSignal,
 ) => Promise<Done>;
 
@@ -64,7 +70,7 @@ export interface ReplayPlace {
 
 /** Replays with the real loop. The record stays in memory, so a replay is never taken for work of the person. */
 export function replayIn(place: ReplayPlace): Replayer {
-  return async ({ request, guidance }, signal) => {
+  return async ({ request, artifact }, signal) => {
     signal.throwIfAborted();
     const room = await place.open(signal);
     try {
@@ -82,9 +88,10 @@ export function replayIn(place: ReplayPlace): Replayer {
       const now = room.deps.clock;
       const store = new MemoryRunStore(contract, now === undefined ? undefined : () => now.now());
       const { systemPrompt } = room.deps;
+      const text = artifact === null ? null : textFor(artifact, contract.project.project_id);
       await runTask(contract, {
         ...room.deps,
-        systemPrompt: guidance === null ? systemPrompt : `${systemPrompt}\n\n${guidance}`,
+        systemPrompt: text === null ? systemPrompt : `${systemPrompt}\n\n${text}`,
         store,
         signal,
       });
@@ -121,15 +128,27 @@ export type Outcome =
   | "passes_without"
   | "does_not_help";
 
+/** What came of the two tries. `not_run`: what the model chose with the lesson, and nobody could allow, so it counts as chosen only (D47). */
+export interface Tried {
+  readonly outcome: Outcome;
+  readonly not_run: readonly string[];
+}
+
 export async function tryLesson(
   test: LessonTest,
-  { before, after }: { readonly before: string | null; readonly after: string },
+  given: { readonly before: Artifact | null; readonly after: Artifact; readonly about: string },
   replay: Replayer,
   signal: AbortSignal,
-): Promise<Outcome> {
+): Promise<Tried> {
   const { request } = test;
-  if (passes(test, await replay({ request, guidance: before }, signal))) return "passes_without";
-  return passes(test, await replay({ request, guidance: after }, signal))
-    ? "helps"
-    : "does_not_help";
+  const { before, after, about } = given;
+  const order = { request, about };
+  if (passes(test, await replay({ ...order, artifact: before }, signal)))
+    return { outcome: "passes_without", not_run: [] };
+  const done = await replay({ ...order, artifact: after }, signal);
+  const unasked = done.acts.filter((act) => act.unasked === true).map((act) => act.target);
+  return {
+    outcome: passes(test, done) ? "helps" : "does_not_help",
+    not_run: [...new Set(unasked)],
+  };
 }

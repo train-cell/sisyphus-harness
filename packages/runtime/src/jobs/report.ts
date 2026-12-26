@@ -1,4 +1,5 @@
 /** The end of a job, as the kernel puts it in line for the session, and as the model reads it. */
+import { stripVTControlCharacters } from "node:util";
 import type { JsonValue } from "@harness/protocol";
 import { RuntimeError } from "../errors.ts";
 
@@ -24,7 +25,8 @@ const ENDS: readonly JobEnd["end"][] = [
   "lost",
 ];
 
-export function readJobEnd(payload: JsonValue): JobEnd {
+/** `redact` takes the credentials out that the kernel does not know. */
+export function readJobEnd(payload: JsonValue, redact = (text: string): string => text): JobEnd {
   const at = payload as { readonly [member: string]: JsonValue };
   const number = (value: JsonValue | undefined) => (typeof value === "number" ? value : null);
   const end = ENDS.find((known) => known === at.end);
@@ -36,14 +38,26 @@ export function readJobEnd(payload: JsonValue): JobEnd {
   return {
     jobId: String(job_id),
     runId: String(run_id),
-    title: String(title),
+    title: redact(String(title)),
     end,
     code: number(at.code),
     durationMs: number(at.duration_ms),
     logBytes: number(at.log_bytes) ?? 0,
-    tail: String(tail),
+    tail: redact(readable(String(tail))),
   };
 }
+
+/** Without colors and orders to a terminal, and of a line that was written over again and again only what stood there at the end. */
+function readable(text: string): string {
+  const lines = stripVTControlCharacters(text).split(/\r*\n/);
+  return lines
+    .map((line) => line.replace(/\r+$/, ""))
+    .map((line) => line.slice(line.lastIndexOf("\r") + 1).replace(CONTROL, ""))
+    .join("\n");
+}
+
+// biome-ignore lint/suspicious/noControlCharactersInRegex: these signs are what is taken out
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 
 function howItEnded({ end, code, durationMs }: JobEnd): string {
   const after = durationMs === null ? "" : ` after ${Math.round(durationMs / 100) / 10} s`;
@@ -61,6 +75,30 @@ function howItEnded({ end, code, durationMs }: JobEnd): string {
     case "lost":
       return "was ended together with the kernel. Nobody knows how far it came, so look at what it was to do";
   }
+}
+
+/**
+ * The end of a job as an event of the run (phase `job`): what a person sees of it on the terminal. Its output is already redacted, by the
+ * kernel and by whoever has read it, so only the last line with words is kept, and at most 200 letters of it. The event stands for ever.
+ */
+export function jobEventOf(job: JobEnd): Readonly<Record<string, JsonValue>> {
+  const line = lastLineOf(job.tail);
+  const exact = job.code !== null && Number.isInteger(job.code) && job.code >= 0 && job.code <= 255;
+  return {
+    phase: "job",
+    job_id: job.jobId,
+    end: job.end,
+    ...(exact ? { exit_code: job.code as number } : {}),
+    ...(line === "" ? {} : { last_line: line }),
+  };
+}
+
+export function lastLineOf(tail: string): string {
+  const line = tail
+    .split("\n")
+    .map((text) => text.trim())
+    .findLast((text) => text !== "");
+  return [...(line ?? "")].slice(0, 200).join("");
 }
 
 /** What the job printed is data of a stranger, so it stands in a frame that it cannot close. */

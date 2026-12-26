@@ -275,12 +275,19 @@ class Proposer:
             return self._keep(case, shown, draft, worth, trial, [])
 
     def keep_one(
-        self, case: Case, shown: Reproduction, draft: Draft, authors: list[Json], *, is_staged: bool
+        self,
+        case: Case,
+        shown: Reproduction,
+        draft: Draft,
+        authors: list[Json],
+        *,
+        is_staged: bool,
+        switch: str,
     ) -> Proposal | NoProposal:
         """A change that somebody else has made, on the same way. `is_staged`: the store has this
-        version already."""
-        if not is_on(self._system, PROPOSE):
-            raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is proposed")
+        version already. `switch`: the switch that must be on for this kind of lesson."""
+        if not is_on(self._system, switch):
+            raise EvolveFailure("ERR_EVOLVE_OFF", f"{switch} is off, so nothing is proposed")
         self.tidy()
         # A person reads the lines of a rule and decides, so nothing is compared. A skill goes
         # through the gate (`runs.is_taught`).

@@ -25,7 +25,8 @@ export class Interrupted extends Error {
   readonly code = "ERR_INTERRUPTED";
 }
 
-/** A program of the harness itself has refused, with a code that the exit codes know. */
+/** A request that is right and is refused all the same: a program of the harness says no, or the work is in a state that does not allow it. The code
+ * names the reason, and the exit codes know it. The message says what to do. */
 export class Refused extends Error {
   readonly code: string;
 

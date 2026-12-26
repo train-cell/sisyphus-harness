@@ -43,6 +43,10 @@ const NO_KERNEL: KernelAccess = {
   command: noKernel,
   blob: noKernel,
   status: noKernel,
+  job: noKernel,
+  jobs: noKernel,
+  jobRead: noKernel,
+  jobStop: noKernel,
 };
 
 export async function measure(

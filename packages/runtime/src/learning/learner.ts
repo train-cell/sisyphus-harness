@@ -5,8 +5,8 @@
  */
 import { type ContractTypes, canonicalJson, type KernelClient } from "@harness/protocol";
 import { codeOf, RuntimeError } from "../errors.ts";
-import { mayWrite, stage, sweep } from "./candidate.ts";
-import { type Draft, draftOf, type SkillText } from "./draft.ts";
+import { closedFor, stage, sweep } from "./candidate.ts";
+import { type Draft, draftOf, guidanceKey, type SkillText } from "./draft.ts";
 import {
   claimOfExperience,
   type Experience,
@@ -28,14 +28,14 @@ import {
   type Way,
 } from "./learned.ts";
 import type { Expectation, Language, Lesson } from "./lesson.ts";
-import { locked, STORE_LOCK } from "./lock.ts";
+import { lessonLock, locked, STORE_LOCK } from "./lock.ts";
 import { Lineage, type OriginOf } from "./origin.ts";
-import { type Decision, type OwnFile, placeFor } from "./place.ts";
+import { type Decision, placeFor } from "./place.ts";
 import { read } from "./reading.ts";
 import { type Finding, recognize } from "./recognize.ts";
-import { type IsOfPerson, recordedInKernel, roundsOf } from "./record.ts";
+import { recordedInKernel, roundsOf } from "./record.ts";
 import { type Claim, claimOf, ruleOf } from "./rule.ts";
-import { StoreShelf } from "./shelf.ts";
+import { type OwnFile, StoreShelf } from "./shelf.ts";
 import type { SkillDesk } from "./skill-desk.ts";
 import { type LessonTest, type Replayer, testOf, tryLesson } from "./trial.ts";
 import { changesOf, type DigestNow, digestsBelow, undoneIn } from "./undone.ts";
@@ -53,13 +53,26 @@ export interface LearnerDeps {
   readonly redact: Redact;
   /** Runs the example of a test in a copy of the project (trial.ts, `replayIn`). */
   readonly replay: Replayer;
-  /** Null when the memory program is not there. Then only rules are changed or made. */
+  /** Called once before the first try: two tries take minutes and tokens, and the person hears of them before they begin. */
+  readonly beforeTries?: (lesson: LessonToTry) => Promise<void>;
+  /** Null when the memory program is not there. Then no skill of the harness gets the line of a correction. */
   readonly skills: SkillDesk | null;
+  /** False when no run of this model reads a skill of the harness. Then nothing is learned into one: a try could not show anything. */
+  readonly readsSkills?: boolean;
   /** The files in which the person keeps rules for the AI, such as `AGENTS.md`. They are only read. */
   readonly ownFiles?: () => Promise<readonly OwnFile[]>;
   readonly flags?: readonly ContractTypes["FeatureFlag"][];
-  readonly isOfPerson?: IsOfPerson;
   readonly digestNow?: DigestNow;
+}
+
+export interface LessonToTry {
+  readonly line: string;
+  /** The language of the person. */
+  readonly language: Language;
+  /** The run that went wrong. */
+  readonly about: string;
+  /** From a hard task that worked in the end, and not from a word of the person. */
+  readonly isFromWork: boolean;
 }
 
 /** The runs of one conversation, oldest first. The last one has the newest message. */
@@ -93,6 +106,13 @@ type Plan =
   | { readonly decision: Stop; readonly draft: null }
   | { readonly decision: Exclude<Decision, Stop>; readonly draft: Draft };
 
+/** What was said and done in the last runs of a conversation. */
+type Heard = {
+  readonly rounds: readonly Round[];
+  /** False when the conversation is longer than anybody can look through. */
+  readonly isWhole: boolean;
+};
+
 /** What came of a lesson, before it is told and noted. */
 type Came = readonly [code: LearnedCode, more: Partial<Learned>];
 
@@ -107,13 +127,14 @@ export class Learner {
 
   /** Looks at the newest message, after its run has ended. It does nothing unless a flag is on. */
   watch(conversation: Conversation, signal: AbortSignal): Promise<Learned> {
-    const { flags = [], model } = this.#deps;
+    const { flags = [], model, readsSkills = true } = this.#deps;
     const corrections = learningIsOn("corrections", model.model_id, flags);
-    const experience = learningIsOn("experience", model.model_id, flags);
+    const experience = readsSkills && learningIsOn("experience", model.model_id, flags);
     return this.#inOrder(async () => {
       if (!corrections && !experience) return this.#told("learning_is_off", "correction", "en");
-      const rounds = await this.#rounds(conversation.runs.slice(-RECENT_RUNS));
-      if (rounds === null) return this.#told("not_of_a_person", "correction", "en");
+      const heard = await this.#heard(conversation.runs.slice(-RECENT_RUNS));
+      if (heard === null) return this.#told("not_of_a_person", "correction", "en");
+      const { rounds, isWhole } = heard;
       const last = rounds.at(-1);
       if (last === undefined) return this.#told("no_correction", "correction", "en");
       const before = rounds.slice(0, -1);
@@ -121,13 +142,14 @@ export class Learner {
         const undone = conversation.undone ?? (await this.#undone(conversation.runs, before));
         const finding = recognize({ said: last.said, before, undone });
         if (finding.verdict !== "none") {
+          if (!isWhole) return this.#tooLong(last, "correction");
           return this.#follow(finding, last, "correction", signal);
         }
       }
       const hard = experience ? experienceIn(last) : null;
-      return hard === null
-        ? this.#told("no_correction", "correction", languageOf(last.said))
-        : this.#fromExperience(hard, rounds, last, "experience", signal);
+      if (hard === null) return this.#told("no_correction", "correction", languageOf(last.said));
+      if (!isWhole) return this.#tooLong(last, "experience");
+      return this.#fromExperience(hard, rounds, last, "experience", signal);
     });
   }
 
@@ -137,8 +159,12 @@ export class Learner {
    */
   learn(conversation: Conversation, focus: string, signal: AbortSignal): Promise<Learned> {
     return this.#inOrder(async () => {
-      const rounds = await this.#rounds(conversation.runs.slice(-RUNS_FOR_LEARN));
-      if (rounds === null) return this.#told("not_of_a_person", "learn", languageOf(focus));
+      const heard = await this.#heard(conversation.runs.slice(-RUNS_FOR_LEARN));
+      if (heard === null) return this.#told("not_of_a_person", "learn", languageOf(focus));
+      const { rounds, isWhole } = heard;
+      const newest = rounds.at(-1);
+      if (newest !== undefined && !isWhole)
+        return this.#tooLong(newest, "learn", focus || newest.said);
       const found = leadOf(rounds, focus);
       if (found !== null) return this.#follow(found.finding, found.round, "learn", signal);
       for (const [at, round] of [...rounds.entries()].reverse()) {
@@ -172,21 +198,29 @@ export class Learner {
   }
 
   /** The rounds of these runs, or null when one of them is no work of a person. */
-  async #rounds(runs: readonly string[]): Promise<Round[] | null> {
-    const { system, originOf, isOfPerson, project } = this.#deps;
+  async #heard(runs: readonly string[]): Promise<Heard | null> {
+    const { system, originOf, project } = this.#deps;
     const rounds: Round[] = [];
     const lineage = new Lineage(system, originOf);
+    let isWhole = true;
     for (const runId of runs) {
       const recorded = await recordedInKernel(system, runId);
-      if (!(await lineage.isOfPerson(recorded.run))) return null;
+      const whose = await lineage.whose(recorded.run);
+      if (whose === "other") return null;
+      if (whose === "unseen") isWhole = false;
       // A lesson of one project is never made of the work in another one.
       if (recorded.run.contract.project.project_id !== project.project_id) return null;
       // What a helper did belongs to its task. Its goal is not in the words of the person.
       if (!(await lineage.hasOwnGoal(recorded.run))) continue;
       const before = await lineage.goalBefore(recorded.run);
-      rounds.push(...(await roundsOf(recorded, before, isOfPerson)));
+      rounds.push(...(await roundsOf(recorded, before)));
     }
-    return rounds;
+    return { rounds, isWhole };
+  }
+
+  #tooLong(round: Round, way: Way, words = round.said): Promise<Learned> {
+    const of = { way, language: languageOf(words), taught: round.source };
+    return this.#ended("conversation_too_long", of);
   }
 
   /** Later changes count too, so a file that the newest run has written again is not taken for one that was undone. */
@@ -246,6 +280,10 @@ export class Learner {
       expects: commands.map((term) => ({ kind: "uses", term, places: ["command"] })),
     };
     const taught = round.source;
+    if (this.#deps.readsSkills === false) {
+      const { language } = hard;
+      return this.#ended("skills_are_off", { way, reason: "hard_task", language, taught });
+    }
     const refusal = refusalOf(
       { lesson: named, said: round.said, span: "always", request: null },
       this.#deps.redact,
@@ -279,13 +317,13 @@ export class Learner {
     if (example === null) return this.#ended("no_clean_example", lead);
     let came: Came;
     try {
-      const name = `learning.${project.project_id}`;
+      const name = lessonLock(project.project_id);
       came = await locked(this.#deps.system, name, signal, () =>
         this.#propose(lead, example, signal),
       );
     } catch (error) {
       if (signal.aborted) throw error;
-      came = ["learning_failed", { error: codeOf(error) }];
+      came = [failureCode(codeOf(error)), { error: codeOf(error) }];
     }
     return this.#ended(came[0], lead, came[1]);
   }
@@ -296,29 +334,43 @@ export class Learner {
     const test = testOf(example, lead.expects, lead.about);
     const planned = await this.#plan(lead, example, test);
     if (planned.draft === null) {
-      return [planned.decision.reason, { where: planned.decision.where }];
+      const { reason, where, digest = null } = planned.decision;
+      return [reason, { where, digest }];
     }
     const { decision, draft } = planned;
     const ofWhatIsInUse = decision.kind === "update" && decision.target.live !== null;
-    const isAllowed = () => mayWrite(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
+    const closed = () => closedFor(system, { ofLiveVersion: draft.live !== null, ofWhatIsInUse });
     // Two replays cost time, so the switches are asked first, and again after them.
-    if (!(await isAllowed())) return ["switched_off", {}];
-    const outcome = await tryLesson(test, draft.guidance, replay, signal);
+    const isClosed = await closed();
+    if (isClosed !== null) return [isClosed, {}];
+    const about = lead.about.run_id;
+    const isFromWork = lead.reason === "hard_task";
+    await this.#deps.beforeTries?.({ line, language: lead.language, about, isFromWork });
+    const { outcome, not_run } = await tryLesson(
+      test,
+      { ...draft.guidance, about },
+      replay,
+      signal,
+    );
     if (outcome === "passes_without") return ["works_without_it", {}];
     if (outcome === "does_not_help") return ["does_not_help", {}];
     // Learners of other projects may have changed the same skill during the replays, so it is read again, by one at a time.
     const stored = await locked(system, STORE_LOCK, signal, async () => {
       const now = await this.#plan(lead, example, test);
-      const isTried = canonicalJson(now.draft?.guidance ?? null) === canonicalJson(draft.guidance);
+      const { project_id } = this.#deps.project;
+      const isTried =
+        canonicalJson(guidanceKey(now.draft?.guidance, project_id)) ===
+        canonicalJson(guidanceKey(draft.guidance, project_id));
       if (now.draft === null || !isTried) {
         throw new RuntimeError("ERR_LEARN_CHANGED", "the text has changed since it was tried");
       }
-      if (!(await isAllowed())) return null;
+      const isClosedNow = await closed();
+      if (isClosedNow !== null) return isClosedNow;
       await sweep(appHome);
       const sha256 = await stage(system, appHome, now.draft, linkOf(lead.taught), signal);
       return { ...now.draft, sha256 };
     });
-    if (stored === null) return ["switched_off", {}];
+    if (typeof stored === "string") return [stored, {}];
     const proposal: Proposal = {
       artifact_id: stored.artifact_id,
       version: stored.version,
@@ -329,17 +381,19 @@ export class Learner {
       line,
       instead_of: decision.kind === "update" ? decision.replaces.map((old) => old.line) : [],
       test,
+      not_run,
+      beside: decision.beside ?? null,
     };
     return ["proposed", { proposal }];
   }
 
   /** Where the lesson belongs now, and the text that it would give there. */
   async #plan(lead: Lead, example: string, test: LessonTest): Promise<Plan> {
-    const { system, appHome, project, skills } = this.#deps;
+    const { system, appHome, project, skills, readsSkills = true } = this.#deps;
     const { claim, line, language, request } = lead;
     const { project_id } = project;
     const ownFiles = (await this.#deps.ownFiles?.()) ?? [];
-    const shelf = new StoreShelf(system, appHome, project.root, skills);
+    const shelf = new StoreShelf(system, appHome, project.root, readsSkills ? skills : null);
     const decision = await placeFor({ claim, project_id, request, ownFiles }, shelf);
     if (decision.kind === "stop") return { decision, draft: null };
     const source = linkOf(lead.taught);
@@ -351,8 +405,9 @@ export class Learner {
 
   #told(code: LearnedCode, way: Way, language: Language, more: Partial<Learned> = {}): Learned {
     const explanation = explain(code, language, more.proposal?.reason ?? null);
-    const nothing = { reason: null, source: null, where: null, proposal: null, error: null };
-    return { code, way, explanation, ...nothing, ...more };
+    const nowhere = { where: null, digest: null, proposal: null };
+    const nothing = { reason: null, source: null, ...nowhere, error: null };
+    return { code, way, language, explanation, ...nothing, ...more };
   }
 
   /** Says what came of it, and notes it. */
@@ -389,6 +444,17 @@ export function linkOf({ session, turn, entry }: Source): string {
 }
 
 const languageOf = (text: string): Language => (isGreek(text) ? "el" : "en");
+
+/** The codes of a failed trial that have a sentence of their own. Any other failure is `learning_failed`. */
+const FAILED_AS: Readonly<Record<string, LearnedCode>> = {
+  ERR_LEARN_ROOM: "no_room",
+  ERR_LEARN_COPY: "no_copy",
+  ERR_LEARN_MODEL: "model_is_gone",
+  ERR_PAUSED: "computer_busy",
+  ERR_BUDGET_EXHAUSTED: "budget_is_out",
+};
+
+const failureCode = (code: string): LearnedCode => FAILED_AS[code] ?? "learning_failed";
 
 /** Rules for two kinds of requests stand side by side, so the request is a part of what the rule says. */
 function scopedClaim(lesson: Lesson, scope: string | null): Claim {
