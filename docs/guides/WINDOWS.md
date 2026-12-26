@@ -37,7 +37,7 @@ of other programs and from signing the person out. By the page of Microsoft such
 harness itself was started in a job of another program, no command starts. The tests leave this part out there.
 
 When the harness dies in the middle, its rules stay on the disk. They are for a container that nobody has any more, so they open nothing.
-A note says where they are, and the next start takes them away.
+A note says where they are, and the next start takes them away. A file that was moved in between keeps its one.
 
 ## What is refused
 
@@ -55,7 +55,10 @@ command to end and ending it.
 ## What nobody knows yet
 
 - Whether each call does what its page at Microsoft says. This is the first thing that the workflow shows.
-- Whether programs like Node, git and cargo work inside of a container.
+- Whether programs like Node, git and cargo work inside of a container. Others report that git does not start in one, because the device
+  `NUL` is closed to it.
+- Whether Windows hands a rule down through a link in the project, like the ones in `node_modules`, to the files where it leads. A test
+  asks for it.
 - How long the rules take in a large project. Windows writes them on every single file in it, before each command and after it. If that is
   too slow, the container has to live as long as the project.
 

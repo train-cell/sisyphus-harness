@@ -35,7 +35,7 @@ use windows_sys::Win32::Security::{
 };
 use windows_sys::Win32::Storage::FileSystem::{
     FILE_ATTRIBUTE_REPARSE_POINT, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT,
-    FILE_SHARE_READ, FILE_SHARE_WRITE, GetFinalPathNameByHandleW,
+    FILE_SHARE_DELETE, FILE_SHARE_READ, FILE_SHARE_WRITE, GetFinalPathNameByHandleW,
 };
 
 /// The kind of a rule that lets somebody in, with the number that Windows gives it.
@@ -78,11 +78,12 @@ impl Container {
             )
         };
         fs::create_dir_all(notes).map_err(unwritten)?;
-        // Nobody else opens it while it is held. That is how the next start knows that this run goes on.
+        // Nobody else reads it while it is held. That is how the next start knows that this run goes on. It can be deleted, so that it is
+        // held until it is gone: otherwise that start could take it up in the moment between.
         let note = OpenOptions::new()
             .write(true)
             .create_new(true)
-            .share_mode(0)
+            .share_mode(FILE_SHARE_DELETE)
             .open(&path)
             .map_err(unwritten)?;
         let sid = create(&name).inspect_err(|_| {
@@ -124,7 +125,10 @@ impl Container {
         let _turn = Turn::wait()?;
         for own in places.values() {
             let place = &own[0].place;
-            let file = hold(place)?;
+            // What has gone since the look at the disk needs no rule, and what has come instead gets none.
+            let Some(file) = hold(place)? else {
+                continue;
+            };
             let is_folder = file.metadata().is_ok_and(|meta| meta.is_dir());
             // It is in the list first: a rule that was set halfway is taken away too.
             self.held.push((place.clone(), file));
@@ -140,13 +144,13 @@ impl Container {
         self.held.clear();
     }
 
-    /// Takes every rule away again, the ones that open first. The error says that something is left; the note stays then.
+    /// Takes every rule away again. The error says that something is left; the note stays then.
     pub fn end(mut self) -> Result<()> {
         self.close()
     }
 
     fn close(&mut self) -> Result<()> {
-        let Some(note) = self.note.take() else {
+        let Some(_note) = self.note.take() else {
             return Ok(());
         };
         let turn = Turn::wait();
@@ -157,7 +161,7 @@ impl Container {
             }
             drop(file);
         }
-        drop((turn, note));
+        drop(turn);
         result.and_then(|()| forget(&self.name, &self.path))
     }
 }
@@ -169,7 +173,8 @@ impl Drop for Container {
     }
 }
 
-/// Takes away what runs have left behind whose program has died. A note of a run that goes on cannot be opened.
+/// Takes away what runs have left behind whose program has died. A note of a run that goes on cannot be opened, and neither can one that
+/// another program takes up at this moment.
 pub(super) fn clean(notes: &Path) -> Result<()> {
     let Ok(entries) = fs::read_dir(notes) else {
         return Ok(());
@@ -180,7 +185,10 @@ pub(super) fn clean(notes: &Path) -> Result<()> {
         let Some(name) = name.filter(|name| is_ours(name)) else {
             continue;
         };
-        let opened = OpenOptions::new().read(true).share_mode(0).open(&path);
+        let opened = OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_DELETE)
+            .open(&path);
         let Ok(mut note) = opened else {
             continue;
         };
@@ -188,18 +196,19 @@ pub(super) fn clean(notes: &Path) -> Result<()> {
         if note.read_to_string(&mut list).is_err() {
             continue;
         }
-        drop(note);
         let sid = derive(name)?;
         let _turn = Turn::wait()?;
         let mut cleaned = Ok(());
         for place in list.lines().rev() {
-            // What is not there any more has no rule either.
             let Ok(place) = Place::new(place) else {
                 continue;
             };
-            if Path::new(&place.verbatim()).symlink_metadata().is_ok() {
-                cleaned = cleaned.and(hold(&place).and_then(|_held| take_back(&place, sid.0)));
-            }
+            // What was moved away took its rule along. That one names a container which nobody has any more, so it opens nothing.
+            cleaned = cleaned.and(match hold(&place) {
+                Ok(Some(_held)) => take_back(&place, sid.0),
+                Ok(None) => Ok(()),
+                Err(error) => Err(error),
+            });
         }
         result = result.and(cleaned.and_then(|()| forget(name, &path)));
     }
@@ -289,7 +298,8 @@ fn forget(name: &str, note: &Path) -> Result<()> {
 }
 
 /// Opens a place so that nobody can move it or put another one there, and looks once more whether it is the one that was checked.
-fn hold(place: &Place) -> Result<File> {
+/// Nothing when it is gone or another one now.
+fn hold(place: &Place) -> Result<Option<File>> {
     let unheld = |error: std::io::Error| {
         io_error(
             Code::SandboxUnavailable,
@@ -297,24 +307,23 @@ fn hold(place: &Place) -> Result<File> {
             &error,
         )
     };
-    let file = OpenOptions::new()
+    let opened = OpenOptions::new()
         .read(true)
         .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
         .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT)
-        .open(place.verbatim())
-        .map_err(unheld)?;
+        .open(place.verbatim());
+    let file = match opened {
+        Err(error) if error.kind() == ErrorKind::NotFound => return Ok(None),
+        opened => opened.map_err(unheld)?,
+    };
     let meta = file.metadata().map_err(unheld)?;
     let is_link = meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
-    if is_link || name_on_disk(&file)? != *place {
-        return Err(TrustError::new(
-            Code::SandboxUnavailable,
-            "a place of the sandbox is another one now",
-        ));
-    }
-    Ok(file)
+    let is_same = !is_link && name_on_disk(&file)?.as_ref() == Some(place);
+    Ok(is_same.then_some(file))
 }
 
-fn name_on_disk(file: &File) -> Result<Place> {
+/// Nothing when it is no place that anything of ours could mean, like one on another computer.
+fn name_on_disk(file: &File) -> Result<Option<Place>> {
     let mut name = vec![0_u16; 32_768];
     let room = u32::try_from(name.len()).unwrap_or(u32::MAX);
     // SAFETY: the file is open, and `name` has as many places as `room` says.
@@ -323,7 +332,7 @@ fn name_on_disk(file: &File) -> Result<Place> {
     if length == 0 || length >= room {
         return Err(fault("the name of a place cannot be read"));
     }
-    Place::new(&String::from_utf16_lossy(&name[..length as usize]))
+    Ok(Place::new(&String::from_utf16_lossy(&name[..length as usize])).ok())
 }
 
 /// The rules of a file, in memory of Windows. They can be missing: then everybody may do everything, and no rule of ours holds.

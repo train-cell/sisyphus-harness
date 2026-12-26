@@ -83,6 +83,14 @@ impl Shop {
     }
 }
 
+/// A junction, which needs no right that a usual program does not have.
+fn link(from: &Path, to: &Path) {
+    let plain = |path: &Path| Place::new(path.to_str().unwrap()).unwrap().text();
+    let words = ["/d", "/c", "mklink", "/j", &plain(from), &plain(to)];
+    let made = Command::new(SHELL).args(words).output().unwrap();
+    assert!(made.status.success(), "{made:?}");
+}
+
 fn icacls(place: &Path, words: &[&str]) -> String {
     let program = r"C:\Windows\System32\icacls.exe";
     let shown = Command::new(program)
@@ -216,6 +224,45 @@ fn what_a_dead_run_has_left_goes_at_the_next_start() {
     assert_ne!(shop.rules(), before);
     alive.end().unwrap();
     assert_eq!(shop.rules(), before);
+}
+
+#[test]
+fn what_was_moved_since_a_run_has_died_keeps_nobody_from_starting() {
+    let shop = Shop::new();
+    let notes = shop.path("home/runs/notes");
+    let rules = ["app/a.txt", "app/src"].map(|name| Rule {
+        place: shop.place(name),
+        rights: rights::READ,
+        reach: Reach::Whole,
+    });
+    let mut dead = Container::new(&notes).unwrap();
+    dead.give(&rules).unwrap();
+    dead.die();
+    fs::remove_file(shop.path("app/a.txt")).unwrap();
+    fs::rename(shop.path("app/src"), shop.path("app/old")).unwrap();
+    link(&shop.path("app/src"), &shop.path("home"));
+    let before = icacls(&shop.path("home"), &[]);
+    clean(&notes).unwrap();
+    assert_eq!(fs::read_dir(&notes).unwrap().count(), 0);
+    assert_eq!(icacls(&shop.path("home"), &[]), before);
+}
+
+#[test]
+fn a_link_in_the_project_opens_nothing_where_it_leads() {
+    let shop = Shop::new();
+    fs::create_dir_all(shop.path("letters/new")).unwrap();
+    fs::write(shop.path("letters/new/b.txt"), "of the person").unwrap();
+    // One lies in a folder that is opened as a whole, and one beside a closed file.
+    for name in ["app/src/there", "app/there"] {
+        link(&shop.path(name), &shop.path("letters"));
+    }
+    let before = icacls(&shop.path("letters"), &["/t", "/c"]);
+    for name in ["src", "."] {
+        let read = shop.run(&["type", &format!(r"{name}\there\new\b.txt")]);
+        assert_ne!(read.end, End::Exited(0), "{name}: {read:?}");
+        assert!(read.stdout.is_empty(), "{name}: {read:?}");
+    }
+    assert_eq!(icacls(&shop.path("letters"), &["/t", "/c"]), before);
 }
 
 #[test]
