@@ -155,6 +155,16 @@ def test_a_browser_test_belongs_to_the_full_check_alone(milestone: Path) -> None
     assert open_points(milestone) == []
 
 
+@pytest.mark.parametrize(
+    "name", ["packages/a/test/a.test.ts::serves /e2e/ too", "packages/a/test/e2e/a.test.ts::opens"]
+)
+def test_only_the_browser_tests_are_left_out_of_the_run_without_a_network(
+    milestone: Path, name: str
+) -> None:
+    write_results(milestone, {TEST: "passed", name: "passed"})
+    assert any(name in item and "without a network" in item for item in open_points(milestone))
+
+
 def test_an_uncommitted_record_keeps_the_gate_open(milestone: Path) -> None:
     """The proof itself must be in the commit, not only the code."""
     path = milestone / "docs/trace/gate-M0.md"

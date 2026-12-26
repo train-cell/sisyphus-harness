@@ -78,6 +78,16 @@ describe("the compiled code", () => {
     }
   });
 
+  it("is not kept behind a link, because that can lead into a project, where every command writes", () => {
+    for (const name of ["cache", "cache/code"]) {
+      const home = homeOf("state", "project/code", ...(name === "cache" ? [] : ["cache"]));
+      symlinkSync(join(home, "project"), join(home, name));
+      const said = start(home);
+      expect([name, said.status, said.stderr]).toEqual([name, 0, ""]);
+      expect([name, files(join(home, "project"))]).toEqual([name, []]);
+    }
+  });
+
   it("does not grow with every update: what another Node.js has left goes after a month", () => {
     const home = homeOf("state");
     start(home);

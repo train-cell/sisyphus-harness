@@ -5,7 +5,7 @@
  * Whoever can write there can say what this program does. So it is used only in a home that has begun, that belongs to this user, and that
  * nobody else can write to. No command of a model reaches the home. `NODE_DISABLE_COMPILE_CACHE=1` switches it off.
  */
-import { mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
+import { lstatSync, mkdirSync, readdirSync, rmSync, statSync } from "node:fs";
 import { enableCompileCache } from "node:module";
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
@@ -20,7 +20,8 @@ export function keepCode(env: Readonly<Record<string, string | undefined>>): str
     if (!isAbsolute(home) || !isOurs(home) || !isOurs(join(home, "state"))) return null;
     const folder = join(home, "cache/code");
     mkdirSync(folder, { recursive: true, mode: 0o700 });
-    if (!isOurs(join(home, "cache")) || !isOurs(folder)) return null;
+    // A link leads to a place about which the home says nothing, for example into a project, where the commands of a model write.
+    if (!isOurs(join(home, "cache"), lstatSync) || !isOurs(folder, lstatSync)) return null;
     enableCompileCache(folder);
     dropOld(folder);
     return folder;
@@ -40,7 +41,7 @@ function dropOld(folder: string): void {
   }
 }
 
-function isOurs(folder: string): boolean {
-  const { uid, mode } = statSync(folder);
-  return uid === process.getuid?.() && (mode & 0o022) === 0;
+function isOurs(folder: string, look: typeof statSync | typeof lstatSync = statSync): boolean {
+  const found = look(folder);
+  return found.isDirectory() && found.uid === process.getuid?.() && (found.mode & 0o022) === 0;
 }

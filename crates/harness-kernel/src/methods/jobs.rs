@@ -6,7 +6,7 @@
 use super::guarded::at_once;
 use super::run::to_value;
 use super::trust::{command_line, value_of, wrong};
-use super::trust_run::{self, RunAsk};
+use super::trust_run::{self, Entered, RunAsk};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
@@ -40,24 +40,12 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         return Err(wrong(Code::SchemaRequired, "/command_id", text));
     };
     let key = command_key(context, METHOD, params, command_id);
-    let call = format!("{}/{}", key.principal, key.command_id);
-    // Entered first: the job is in the list of commands until its end, so a stop of the run or of the kernel finds it.
-    let entry = match app
-        .guards
-        .enter(&ask.command.run_id, ask.command.lease_epoch, &call)
-    {
-        Ok(entry) => entry,
-        // The job of the first call runs on, and its answer may be there already.
-        Err(refused) => {
-            return match app.ledger.command_replay(&key, params) {
-                Ok(Some(answer)) => Ok(answer),
-                // Nobody has to wait for the end of the job to hear this. It stays so.
-                Err(last @ (LedgerError::CommandConflict | LedgerError::NeedsReview)) => {
-                    Err(last.into())
-                }
-                Ok(None) | Err(_) => Err(refused),
-            };
-        }
+    // Entered first: the job is in the list of commands until its end, so a stop of the run or of the kernel finds it. Both this call and the
+    // thread of the job keep the entry. A short job is over before its answer is written down, and until then nobody else may take the open
+    // intent for one that was left behind.
+    let entry = match trust_run::enter(app, &ask, &key, params)? {
+        Entered::First(entry) => Arc::new(entry),
+        Entered::Again(answer) => return Ok(answer),
     };
     // No other call with this key starts a job now, so an open intent is one whose outcome could not be written down.
     if app
@@ -126,10 +114,10 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         );
         jobs::start(&app.ledger, &record)?;
         fault::point("kernel.job.after_row");
-        let running = Arc::clone(&place.job);
+        let (running, kept) = (Arc::clone(&place.job), Arc::clone(&entry));
         let spawned = thread::Builder::new()
             .name("job".to_owned())
-            .spawn(move || follow(place, entry, prepared))
+            .spawn(move || follow(place, kept, prepared))
             .map_err(|_| KernelError::internal());
         let thread = match spawned {
             Ok(thread) => thread,
