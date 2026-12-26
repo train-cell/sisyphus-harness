@@ -5,18 +5,11 @@ This guide says what runs after the computer sleeps, what the lasting program do
 
 ## What is here
 
-- `daemon start`, `daemon status`, `daemon stop` and `daemon serve` (the program itself; `start` runs it in the background). They are
-  off until you start them. `daemon serve` in a terminal ends when the terminal closes; `daemon start` keeps it running after that (its own
-  session). `nohup` does not: Node resets an ignored SIGHUP when it starts. Nothing starts them at login, and nothing does it for you: no launchd, no login item, no change of the sleep
-  settings of the computer. If you want the program after a restart, start it again by hand.
-- One program for each home. It holds the kernel lock `daemon`. The lock ends with the program's connection, so a SIGKILL of the program,
-  or an end of the kernel, leaves nothing held and the next `daemon start` works. No file with a process number decides whether it runs.
-- `daemon stop` asks through the kernel lock `daemon-stop`, which the program looks at once a second. It then waits until the program has
-  released its lease.
-- `daemon status` says whether the lease is held, the pid, the last look, what ran, the WhatsApp channel (on, running, last end, next
-  start), the nightly work (on, last end, failed steps, next night). Greek and English. `--json` gives the same fields.
-- After a sleep, the reconnect and the check of uncertain deliveries exist in `packages/gateways/src/away/` and are tested on a simulated
-  clock (`wake-recovery.test.ts`). The program does not call them yet.
+- `daemon start`, `daemon status`, `daemon stop` and `daemon serve` (the program itself; `start` runs it in the background). They are off
+  until you start them. `daemon serve` in a terminal ends when the terminal closes. `daemon start` keeps it running after that, because it
+  runs the program in its own session. `nohup` does not do that: Node resets an ignored SIGHUP when it starts, so a hangup still ends the
+  program. Nothing starts them at login, and nothing does it for you: no launchd, no login item, no change of the sleep settings of the
+  computer. If you want the program after a restart, start it again by hand.
 
 ## What is not here yet
 
