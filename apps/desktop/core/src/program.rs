@@ -6,8 +6,8 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 
-/// The environment word for tests and developers: the brand name, then `_PROGRAM`.
-pub const ENV_NAME: &str = "SISYPHUS_PROGRAM";
+/// The environment word for tests and developers.
+pub const ENV_NAME: &str = "HARNESS_PROGRAM";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ProgramError {

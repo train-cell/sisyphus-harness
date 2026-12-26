@@ -1,4 +1,5 @@
-use desktop_core::program::{ENV_NAME, ProgramError, Sources, path_for_child, resolve};
+use desktop_core::program::{ProgramError, Sources, path_for_child, resolve};
+use harness_protocol::brand::COMMAND;
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -14,16 +15,8 @@ fn home_with_program(root: &Path) -> PathBuf {
     let home = root.join("home");
     let bin = home.join("program/current/bin");
     fs::create_dir_all(&bin).expect("the install folder");
-    file(&bin, "sisyphus", 0o755);
+    file(&bin, COMMAND, 0o755);
     home
-}
-
-#[test]
-fn the_environment_word_is_named_after_the_brand() {
-    assert_eq!(
-        ENV_NAME,
-        format!("{}_PROGRAM", harness_protocol::brand::NAME.to_uppercase())
-    );
 }
 
 #[test]
@@ -46,7 +39,7 @@ fn an_environment_word_that_is_not_a_usable_program_is_refused_and_never_falls_b
     let folder = root.path().join("folder");
     fs::create_dir(&folder).expect("a folder");
     let hostile = [
-        "bin/sisyphus".to_string(),
+        "bin/program".to_string(),
         root.path().join("missing").display().to_string(),
         folder.display().to_string(),
         plain.display().to_string(),
@@ -87,7 +80,7 @@ fn a_broken_package_file_is_refused() {
     let hostile = [
         "not json".to_string(),
         r#"["x"]"#.to_string(),
-        r#"{"program":"relative/sisyphus"}"#.to_string(),
+        r#"{"program":"relative/program"}"#.to_string(),
         format!(r#"{{"program":"{}","extra":1}}"#, program.display()),
         r#"{"program":5}"#.to_string(),
         r#"{"program":"/does/not/exist"}"#.to_string(),
@@ -118,7 +111,7 @@ fn the_install_place_of_the_home_is_used_when_nothing_else_names_a_program() {
     };
     assert_eq!(
         resolve(&sources),
-        Ok(home.join("program/current/bin/sisyphus"))
+        Ok(home.join("program/current/bin").join(COMMAND))
     );
 }
 

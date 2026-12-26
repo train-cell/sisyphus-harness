@@ -15,7 +15,7 @@ apps/desktop/build.sh --measure   # the same, and the numbers in docs/desktop.me
 Nothing is signed or installed. The app holds no Node and no kernel, so it is small, and it needs a harness that is there. It looks for the
 program in this order, and a place that names a program that cannot be used is an error, never a reason to take the next one:
 
-1. `SISYPHUS_PROGRAM` in its environment, for tests and developers,
+1. `HARNESS_PROGRAM` in its environment, for tests and developers,
 2. `Contents/Resources/program.json` in the app, `{"program": "/an/absolute/path"}`, for a package that knows its place,
 3. `$APP_HOME/program/current/bin/sisyphus`, the place of an installed harness.
 
@@ -23,7 +23,7 @@ From a checkout, with a small file that starts it:
 
 ```bash
 printf '#!/bin/sh\nexec node "%s/packages/cli/src/bin.ts" "$@"\n' "$PWD" > .cache/desktop/program && chmod +x .cache/desktop/program
-SISYPHUS_PROGRAM="$PWD/.cache/desktop/program" .cache/desktop/Sisyphus.app/Contents/MacOS/desktop
+HARNESS_PROGRAM="$PWD/.cache/desktop/program" .cache/desktop/Sisyphus.app/Contents/MacOS/desktop
 ```
 
 ## What it does
@@ -88,5 +88,5 @@ writes what it has found and measured into the file and ends, after sixty second
 - The window, the menu bar, the questions and a notification on a real screen: `pending-live`, for you to look at once.
 - The app on another Mac. It is not signed, so another computer refuses to open it until you allow it there.
 - Linux and Windows. The program is built on macOS only.
-- An installed harness (`$APP_HOME/program/current`) comes with the installer (M8.1). Until then the app needs `SISYPHUS_PROGRAM`.
+- An installed harness (`$APP_HOME/program/current`) comes with the installer (M8.1). Until then the app needs `HARNESS_PROGRAM`.
 - A phone. The guide says what it needs and pairs nothing.

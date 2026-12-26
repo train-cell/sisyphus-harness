@@ -118,7 +118,7 @@ test("the models step finds the server that answers, and says what to do when no
     await expect(page.getByRole("status").filter({ hasText: /^One model server/ })).toBeVisible();
     // A name comes from another program, so it is text and never a part of the page.
     await expect(page.getByText(`Port ${port}: small-model, <b>bold</b>`)).toBeVisible();
-    await expect(page.getByText(/models find$/)).toBeVisible();
+    await expect(page.locator("code", { hasText: /models find$/ })).toBeVisible();
     await isAccessible(page);
   } finally {
     server.close();

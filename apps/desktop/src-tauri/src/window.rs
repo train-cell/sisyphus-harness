@@ -119,10 +119,12 @@ pub fn show(app: &AppHandle, shown: &Shown, address: &str, look: &Look) -> Resul
 }
 
 pub fn to_front(window: &WebviewWindow) {
-    // intentionally ignored, all three: a window that has just been closed cannot come to the front, and the next wish opens a new one
-    let _ = window.unminimize();
-    let _ = window.show();
-    let _ = window.set_focus();
+    for done in [window.unminimize(), window.show(), window.set_focus()] {
+        // A window that has just been closed cannot come to the front. The next wish opens a new one.
+        if let Err(error) = done {
+            eprintln!("the window stays where it is: {error}");
+        }
+    }
 }
 
 fn open(app: &AppHandle, shown: &Shown, url: Url, look: &Look) -> tauri::Result<WebviewWindow> {

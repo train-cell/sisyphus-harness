@@ -110,7 +110,7 @@ fn nineteen_hostile_links_are_refused() {
         "file:///etc/hosts",
         "data:text/html,<p>x</p>",
         "javascript:alert(1)",
-        "sisyphus://open",
+        "harness://open",
         "blob:http://127.0.0.1:8123/x",
         "about:blank",
         "ftp://example.com/",

@@ -91,12 +91,17 @@ impl Desk {
 
     /// The kernel behind a line of shell that writes the number of its process into `list` first.
     pub fn counted_kernel(&self, list: &Path) -> OsString {
-        let place = self.person().join("counted-kernel");
-        let words = format!(
-            "#!/bin/sh\necho $$ >> '{}'\nexec '{}' \"$@\"\n",
+        self.kernel_that(&format!(
+            "echo $$ >> '{}'\nexec '{}' \"$@\"",
             list.display(),
             kernel_program().display()
-        );
+        ))
+    }
+
+    /// A program in the place of the kernel, whose file is there, and which does this.
+    pub fn kernel_that(&self, does: &str) -> OsString {
+        let place = self.person().join("other-kernel");
+        let words = format!("#!/bin/sh\n{does}\n");
         fs::write(&place, words).expect("a program");
         fs::set_permissions(&place, fs::Permissions::from_mode(0o700))
             .expect("a program that runs");

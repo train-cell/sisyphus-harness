@@ -47,6 +47,11 @@ fn main() -> ExitCode {
     }
 }
 
+/// What `tauri.conf.json` says, with the icon. The macro puts a part of it into the program, so it may stand in one place only.
+pub(crate) fn context() -> tauri::Context {
+    tauri::generate_context!()
+}
+
 /// As every program of the harness finds it: `APP_HOME`, or the folder in the home of the person.
 fn app_home() -> Option<PathBuf> {
     match std::env::var_os("APP_HOME").filter(|value| !value.is_empty()) {

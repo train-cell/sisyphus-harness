@@ -10,7 +10,6 @@ use desktop_core::supervisor::Supervisor;
 use serde_json::{Value, json};
 use std::path::{Path, PathBuf};
 use std::process::{Command, ExitCode};
-use std::sync::atomic::{AtomicU8, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
@@ -67,8 +66,7 @@ pub fn run(app_home: PathBuf, file: &Path) -> ExitCode {
     let begun = Instant::now();
     let shown = Shown::default();
     let page = shown.clone();
-    let code = Arc::new(AtomicU8::new(1));
-    let (says, file) = (Arc::clone(&code), file.to_path_buf());
+    let file = file.to_path_buf();
     let built = tauri::Builder::default()
         .activate_ignoring_other_apps(false)
         .enable_macos_default_menu(false)
@@ -83,17 +81,19 @@ pub fn run(app_home: PathBuf, file: &Path) -> ExitCode {
                 let found = look(&handle, &shown, &app_home, &file, begun);
                 let is_good = found["is_good"] == true;
                 let is_written = std::fs::write(&file, format!("{found:#}\n")).is_ok();
-                says.store(u8::from(!(is_good && is_written)), Ordering::SeqCst);
-                handle.exit(0);
+                handle.exit(i32::from(!(is_good && is_written)));
             });
             Ok(())
         })
-        .build(tauri::generate_context!());
+        .build(crate::context());
     match built {
-        Ok(app) => app.run(|_app, _event| {}),
-        Err(error) => eprintln!("the window cannot open: {error}"),
+        // On macOS `run` ends the whole program and never comes back.
+        Ok(app) => ExitCode::from(u8::try_from(app.run_return(|_app, _event| {})).unwrap_or(1)),
+        Err(error) => {
+            eprintln!("the window cannot open: {error}");
+            ExitCode::from(1)
+        }
     }
-    ExitCode::from(code.load(Ordering::SeqCst))
 }
 
 fn look(app: &AppHandle, shown: &Shown, app_home: &Path, file: &Path, begun: Instant) -> Value {

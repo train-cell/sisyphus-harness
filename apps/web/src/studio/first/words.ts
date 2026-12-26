@@ -14,7 +14,7 @@ export const useFirstWords = wordsOf(
     doctor: {
       title: "What is missing",
       about:
-        "The doctor looks at what Sisyphus needs, and says what to do about each part that is missing. It changes nothing.",
+        "The doctor looks at what this program needs, and says what to do about each part that is missing. It changes nothing.",
       check: "Look at it",
       ready: "Nothing that is needed is missing.",
       notReady: "Something needed is missing. The list says the next step for each part.",
@@ -55,7 +55,7 @@ export const useFirstWords = wordsOf(
     doctor: {
       title: "Τι λείπει",
       about:
-        "Ο γιατρός κοιτάζει τι χρειάζεται το Sisyphus, και λέει τι να κάνεις για κάθε μέρος που λείπει. Δεν αλλάζει τίποτα.",
+        "Ο γιατρός κοιτάζει τι χρειάζεται το πρόγραμμα, και λέει τι να κάνεις για κάθε μέρος που λείπει. Δεν αλλάζει τίποτα.",
       check: "Κοίταξε",
       ready: "Τίποτα από όσα χρειάζονται δεν λείπει.",
       notReady: "Κάτι που χρειάζεται λείπει. Η λίστα λέει το επόμενο βήμα για κάθε μέρος.",

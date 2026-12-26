@@ -23,11 +23,6 @@ from typing import Any
 
 ROOT = Path(__file__).resolve().parents[2]
 RUNS = 7
-WORDS = {
-    line.split(" = ")[0]: line.split('"')[1]
-    for line in (ROOT / "brand.toml").read_text("utf-8").splitlines()
-    if ' = "' in line
-}
 
 
 def machine() -> dict[str, Any]:
@@ -61,7 +56,7 @@ def one_run(app: Path, home: Path, person: Path, program: Path, number: int) -> 
         "APP_HOME": str(home),
         "HOME": str(person),
         "CFFIXED_USER_HOME": str(person),
-        f"{WORDS['command'].upper()}_PROGRAM": str(program),
+        "HARNESS_PROGRAM": str(program),
     }
     subprocess.run(
         [str(app / "Contents/MacOS/desktop"), "--check", str(file)], env=words, timeout=90

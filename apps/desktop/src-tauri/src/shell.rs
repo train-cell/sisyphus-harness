@@ -128,7 +128,7 @@ pub fn run(app_home: PathBuf) -> ExitCode {
             thread::spawn(move || work(&handle, &for_setup, &received));
             Ok(())
         })
-        .build(tauri::generate_context!());
+        .build(crate::context());
     let app = match app {
         Ok(app) => app,
         Err(error) => {

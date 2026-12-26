@@ -1,0 +1,20 @@
+{
+  "measured_utc": "2026-12-26T03:06:20Z",
+  "machine": {
+    "chip": "Apple M5 Max",
+    "memory_gib": 128,
+    "macos": "26.6"
+  },
+  "build": "release, not signed",
+  "app_bytes": 8925504,
+  "image_bytes": 2185580,
+  "program_bytes": 8788928,
+  "runs": 6,
+  "first_signed_in_ms": 1901,
+  "median_served_ms": 720,
+  "median_signed_in_ms": 944,
+  "median_shell_kib": 149952,
+  "median_web_kib": 161584,
+  "median_web_view_kib": 74544,
+  "what": "From the start of the program to a page that is signed in, with a kernel that works already and the page served by the sources of the checkout. The memory of the web view is that of the system's own programs that began after the app; another app can have started one of them."
+}

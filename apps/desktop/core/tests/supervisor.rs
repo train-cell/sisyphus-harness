@@ -132,12 +132,11 @@ fn a_child_that_dies_leaves_nothing_known_and_nothing_starts_again() {
 #[test]
 fn without_a_kernel_nothing_is_known_and_the_window_starts_none_itself() {
     let mut desk = desk();
-    // The server finds the kernel that works, and has no program to start another one with.
+    // The server finds the kernel that works, and no other one can start.
     let mut launch = desk.launch();
-    let nowhere = desk.person().join("no-kernel");
     launch
         .env
-        .push(("HARNESS_KERNEL_BIN".into(), nowhere.into_os_string()));
+        .push(("HARNESS_KERNEL_BIN".into(), desk.kernel_that("exit 1")));
     let mut shell = Supervisor::start(&launch, WAIT).expect("the real web answers");
     assert_ne!(shell.look().state, State::UNKNOWN);
     desk.kill_kernel();
