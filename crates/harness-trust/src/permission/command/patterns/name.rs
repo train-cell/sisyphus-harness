@@ -281,7 +281,7 @@ fn telling(signs: &[Sign]) -> Vec<bool> {
 }
 
 /// Whether a path fits both patterns, and the first one speaks of a name in the second one before a star stands for one: `.vscode/*` and
-/// `**/tasks.json` with `.vscode/tasks.json`, but not `src/**`.
+/// `**/tasks.json` with `.vscode/tasks.json`, but not `src/**`. What comes behind `apps/**` can be anywhere in there, so `apps` says nothing of it.
 pub(super) fn can_mean(pattern: &[Name], kept: &[Name]) -> bool {
     // `reached[i]`: the first `i` names of the pattern can stand for the other one so far, before and after a name of it was told.
     let mut reached = vec![[false; 2]; pattern.len() + 1];
@@ -294,7 +294,7 @@ pub(super) fn can_mean(pattern: &[Name], kept: &[Name]) -> bool {
         }
     };
     over_folders(&mut reached);
-    for name in kept {
+    for (nth, name) in kept.iter().enumerate() {
         let is_named = name.telling.contains(&true);
         let mut next = vec![[false; 2]; pattern.len() + 1];
         for (at, told) in (0..=pattern.len()).flat_map(|at| [(at, 0), (at, 1)]) {
@@ -315,6 +315,9 @@ pub(super) fn can_mean(pattern: &[Name], kept: &[Name]) -> bool {
                 next[at + 1][told] |= fits && is_free;
                 next[at + 1][1] |= tells;
             }
+        }
+        if name.is_deep && nth + 1 < kept.len() {
+            next = next.iter().map(|[no, yes]| [*no || *yes, false]).collect();
         }
         over_folders(&mut next);
         reached = next;
@@ -371,6 +374,10 @@ mod tests {
             (".github/**", "**/.github/workflows/**"),
             ("**/.github/*/x", "**/.github/workflows/**"),
             ("s*.json", "**/service-account*.json"),
+            ("apps/a/b/Carg?.toml", "apps/**/Cargo.toml"),
+            ("app?/**/Cargo.toml", "apps/**/Cargo.toml"),
+            ("apps/a/tauri.*.json", "apps/**/tauri*.conf.json*"),
+            ("apps/*/src/*/*/a.ts", "apps/**/src/bin/harness-kernel/**"),
         ] {
             assert!(can_mean(&path(pattern), &path(kept)), "{pattern} {kept}");
         }
@@ -390,6 +397,9 @@ mod tests {
             ("**/tasks.json", "**/.vscode/tasks.json"),
             ("apps/*/actions/*.ts", "**/.github/actions/**"),
             (".github/*.yml", "**/.github/workflows/**"),
+            ("apps/**/*.ts", "apps/**/src/bin/harness-kernel/**"),
+            ("apps/*/a.ts", "apps/**/src/bin/harness-kernel/**"),
+            ("apps/a/*.json", "apps/**/tauri*.conf.json*"),
             ("(a", "**/.env"),
             ("[[:a", "**/.env"),
         ] {

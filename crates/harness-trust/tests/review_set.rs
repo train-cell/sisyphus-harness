@@ -625,11 +625,14 @@ fn a_pattern_that_can_mean_a_file_of_ring_0_is_for_a_person() {
         "npx prettier --write 'packages/*/src'",
         "npx prettier --write 'packag?s'",
         "uv run ruff format src/conftes?.py",
+        // The list has names at any depth of an app.
+        "npx prettier --write 'apps/a/tauri.*.json'",
+        "cp src/a.ts 'apps/a/b/c/buil?.rs'",
     ];
     assert_all(may_answer(&lines), true);
     let files = ["policy/ring0.toml", "packages/protocol/src/a.ts"];
     assert_all(may_answer_in(&files, &lines), false);
-    let others = ["npx prettier --write 'docs/*.md' 'src/*.ts'"];
+    let others = ["npx prettier --write 'docs/*.md' 'src/*.ts' 'apps/**/*.ts' 'apps/a/src/*.json'"];
     assert_all(may_answer_in(&files, &others), true);
 }
 

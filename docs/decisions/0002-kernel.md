@@ -664,7 +664,8 @@ clear and goes to the person too. `src/*.ts` stays with the review.
 because a tool looks for the files itself. Braces and groups (`@(a|b)`) are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
 Ring 2B protects, whether such a file is there or not, and without a difference between large and small letters: `AGENTS.{md,x}`, `deploy/id_rs?`
 and `.hus?y/*` are for a person. Only what the pattern spells counts, a letter, `?` or a set like `[a-z]`. A star fits every name and would bring
-`src/*.ts` to the person too. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
+`src/*.ts` to the person too. The names before a `**` in the middle of a rule say nothing either: `apps/**/Cargo.toml` is no reason to ask about
+`apps/**/*.ts`. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
 by their names, also those that a shell finds because it counts accents or bytes as letters. The work for one command has a limit: 262,144 names in
 folders, and a file that is meant counts for 17 of them, because each rule is asked about it. So `**/*.{ts,tsx,js,jsx,json,css,md}` stays with the
 review in a project of 10,000 files, and more than about 15,000 files that are meant are for a person. So are more than 256 names in braces or groups.
