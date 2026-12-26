@@ -112,6 +112,8 @@ def _top_allowed(name: str) -> bool:
     parts = name.split("/")
     if len(parts) == 1:
         return name in contents["top_files"]
+    if "/".join(parts[:2]) in contents["top_subdirs"]:
+        return True
     return parts[0] in contents["top_dirs"]
 
 

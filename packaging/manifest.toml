@@ -27,6 +27,8 @@ preview = "not published"
 [contents]
 # Top-level folders and files that an archive may hold; anything else is refused.
 top_dirs = ["bin", "packages", "python", "schemas", "defaults", "policy", "templates", "node_modules", "web", ".venv", "evals"]
+# Below a top folder that is not a whole folder of the program: the one vendored package it runs.
+top_subdirs = ["vendor/pi-agent"]
 # The one folder of the Python libraries that ships: the libraries of the program and nothing else.
 library = ".venv/lib/python3.12/site-packages/"
 top_files = ["brand.toml", "package.json", "pyproject.toml", "uv.lock", "LICENSE", "THIRD_PARTY_NOTICES.md", "release.json"]

@@ -230,3 +230,24 @@ def test_the_checked_copy_is_what_is_read_after_the_check(tmp_path: Path) -> Non
         assert copied_digest == digest
         archive.write_bytes(b"not an archive any more")
         assert read_member(copy, "brand.toml") == b"name = 'x'\n"
+
+
+def test_only_the_vendored_package_of_the_program_is_inside_vendor(tmp_path: Path) -> None:
+    ok = tar_of(
+        tmp_path / "ok.tar.gz",
+        [
+            ("brand.toml", tarfile.REGTYPE, b"x", ""),
+            ("vendor/pi-agent/package.json", tarfile.REGTYPE, b"{}", ""),
+        ],
+    )
+    assert "vendor/pi-agent/package.json" in [entry.name for entry in entries(ok)]
+    other = tar_of(
+        tmp_path / "other.tar.gz",
+        [
+            ("brand.toml", tarfile.REGTYPE, b"x", ""),
+            ("vendor/other/x.ts", tarfile.REGTYPE, b"x", ""),
+        ],
+    )
+    with pytest.raises(Refused) as caught:
+        entries(other)
+    assert caught.value.code == "ERR_OUTSIDE"
