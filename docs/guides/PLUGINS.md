@@ -145,8 +145,8 @@ no command calls it (see "What does not work yet").
 
 ## The tools of a tool pack
 
-A `toolpack` has a `tools.json`: a list of tools, each with exactly these members: `name` (letters, digits, `_` and `-`, at most a set length),
-`description` (a text, at most a set number of signs), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
+A `toolpack` has a `tools.json`: a list of one to 32 tools ([source](../../packages/organ-sdk/src/tools-file.ts)), each with exactly these members: `name` (letters, digits, `_` and `-`, at most 64 ([source](../../packages/protocol/src/schema/admit.ts))),
+`description` (a text, at most 8000 signs ([source](../../packages/protocol/src/schema/admit.ts))), `input_schema` (a JSON Schema object, admitted by the same rules as every tool of the harness) and
 `reads_only` (`true` or `false`; a run that only plans is not given a tool that says `false`). The names are unique in the pack. A program is asked with `{tool, args}`, where `args` is an object that fits
 the schema of `tool`. Each tool needs at least one positive case in `cases.json` whose `tool` is its name (`ERR_TOOLS` otherwise). The kit does
 not know which tools the harness has, so a name that clashes with one of them is found when a part is in use, not here.

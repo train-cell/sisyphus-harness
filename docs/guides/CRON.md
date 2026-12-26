@@ -27,7 +27,7 @@ await service.save(proposal);
 was guessed. `save` is the yes to exactly that: when the next moments are not the shown ones any more, it refuses with
 `ERR_CRON_PROPOSAL_OLD`, and the proposal has to be looked at again.
 
-A name is one line of a limited length, without control characters or invisible ones, and no two jobs share one. Two ways to write the
+A name is one line of 1 to 64 characters ([source](../../packages/cron/src/service.ts)), without control characters or invisible ones, and no two jobs share one. Two ways to write the
 same accented letter are the same name. The kernel decides this for everybody who registers a job; the service only says it earlier.
 
 There are two kinds of work:
@@ -76,7 +76,7 @@ write and not the message.
 ## When clocks change
 
 - **Fixed hours follow the clock on the wall.** A time that is left out in spring runs at the first moment after the change (03:30 becomes
-  a time in a city with a change of clock). A time that comes twice in autumn runs the first time only.
+  04:00 in Athens). A time that comes twice in autumn runs the first time only ([test](../../packages/cron/test/schedule/moments.test.ts)).
 - **A job of every hour follows real time.** It runs whenever the clock shows its minute, so no hour is missed and none is crowded.
 - "In 12 hours" is real time. "In 1 day" is the same time on the clock on the wall.
 - A clock that is set forward has missed moments, as after sleep.
@@ -143,7 +143,7 @@ The history says why: the time limit, the budget, checks that did not pass, a wo
 After five failures in a row the kernel pauses the job, and one message says how to go on. `resume` plans from now on; what came during the
 pause was not missed. A run that a person cancels does not count as a failure.
 
-Tokens are written as unknown (`null`), never as zero, when nobody can say how many were used.
+Tokens are written as unknown (`null`), never as 0 ([source](../../packages/cron/src/execution.ts)), when nobody can say how many were used.
 
 ## When a job cannot be read
 

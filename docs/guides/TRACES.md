@@ -119,8 +119,8 @@ are `evolve_trial` and `growth_trial`. An origin other than `user` takes rights 
 The loop does not wait for a span. Spans are sent to the kernel one after another, in order, in the background,
 through a queue that holds a fixed number of them. A span that has no room, that the kernel refuses, or that comes
 after the end of its run is counted, and the count stands in the last turn as `lost_spans`. When a run ends it waits
-for the queue for a short time only, and then it goes on. A long run, with a tool call in most of its turns, writes
-many spans: a turn, an attempt, a count and a context span for each turn, and a tool call for each of the
+for the queue for a short time only, and then it goes on. A run of 200 turns, with a tool call in 199 of them, writes
+999 spans: a turn, an attempt, a count and a context span for each of the 200 turns, and a tool call for each of the
 199. Any span it does not store is counted in `lost_spans`, so the stored spans plus the lost ones always add up to
 what was written. On a busy computer a few of the last writes can miss the wait at the end of the run; they are
 counted, not hidden.
@@ -142,7 +142,7 @@ see the turns of a session, `ledger.list_traces` lists the newest traces first.
 
 ## How long it stays
 
-Spans keep their details for a set time. The retention pass (`ledger.prune_expired`) moves older spans into daily totals
+Spans keep their details for 30 days ([source](../../crates/harness-ledger/src/retention.rs)). The retention pass (`ledger.prune_expired`) moves older spans into daily totals
 per name and status (`otel_span_days`) and removes their details. The pass runs when the program asks for it; a
 span is not removed before then. The count of spans that were not stored is kept with each turn.
 

@@ -66,7 +66,7 @@ time, and the way back. The kernel compares the two versions itself, so the cont
   itself, stays a claim of the engine, and you see it there.
 - **The simplest thing goes first:** a setting, then a rule, then a skill. Fixed rules write the change. A model is asked only when
   they have nothing left, and only when it was measured (`bench model`) and has at least level 1. Its exact name stands in the proposal.
-  Nobody can prove which version of a model has answered, so the weakest one that was measured in the recent days counts.
+  Nobody can prove which version of a model has answered, so the weakest one that was measured in the last 30 days ([source](../../policy/ability.json)) counts.
 - **A model that writes is asked once** for a trial. Its answer is kept until the trial has an end, so a stop loses nothing that was
   paid for. When the program was stopped before the answer came, the most that it can have used is charged, and the trial is over.
 - **What you have taught stays yours.** The part of a skill with your corrections is not shown to a model that writes, and its
@@ -131,13 +131,13 @@ change, and the gate tries it on hundreds of tasks that nobody has seen, like ev
 | no room in the budget | it was not tried |
 | you have decided | there is a row of yours for exactly this model. Nobody tries another setting, and nobody tries a switch that needs one which you have switched off |
 
-**The budget** is `--tokens`, `--minutes`, and `--dollars`, which a model that costs money needs. It is set aside in the kernel before the first
+**The budget** is `--tokens` (10 million), `--minutes` (480), and `--dollars`, which a model that costs money needs ([source](../../python/harness_evolve/__main__.py)). It is set aside in the kernel before the first
 run, together with the comparison that the gate will need; with `--report-only` nothing is proposed, and only the search is set
 aside. A comparison begins only when all of it fits, and there has to be room for the ones that must come after it: for one switch that is nine times
 all tasks, three times each, after the first measurement. Before each attempt the lab asks again: none begins that could go over the tokens or the money.
 Only the time can end a little later, because an attempt that has begun is not cut off. An attempt that was killed counts as the largest that a
 task may use, also in money. When nobody knows the price of a paid model, the search ends after three attempts (`ERR_PRICE`). A trial like this one takes its turn like the others: one a day for a model, none while a month has cost
-more than it saved, and none while the computer has other work. With many switches the first comparison alone takes a lot of attempts.
+more than it saved, and none while the computer has other work. With 14 switches the first comparison alone is 16 times all tasks, three times each.
 `--only a,b` tries fewer of them.
 
 **What it finds** stands in a part of its own, `flags.for-…`, and never in your settings. Your own word for this model goes before it, and it
@@ -146,14 +146,22 @@ goes before your word for all models. `flags` in the command line shows it as "m
 **What is not tried:** switches that only you decide about (`trust.*`, `record.*`, `voice.*`, `learning.*`, `evolve.*`, `gateway.*`, hooks), those that bring other agents or models
 into a task (`orchestration.*`), the cache of the provider, which changes the price of a token and not their number, and settings that are a number.
 
-How sure is it? This guide gives no counts for searches against a made-up truth. "Noise" is how much two attempts of the same task differ:
+How sure is it? Searches with six switches against a truth that was made up, 60 of each kind, with 14 tasks. "Noise" is how much two attempts of the same task differ:
 
+| Truth | Noise 20 % | Noise 50 % |
+|---|---|---|
+| nothing helps | found something: 0 | 0 |
+| one saves 35 % | found it: 60 | 59 |
+| one saves 20 % | 60 | 27 |
+| one saves 10 % | 42 | 1 |
+| two save 35 %, but only together | 57 | 50 |
+| one saves 35 % and loses one of the tasks | 0 | 0 |
 
 ## What it costs
 
 Dollars, tokens and minutes of a person stand side by side. They are never added and never converted, and what nobody knows is
-"unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more than the
-trial, the review and the upkeep cost. A whole trial has a fixed number of attempts, and all of them are set aside before the first one. What
+"unknown" and not zero. Correctness and safety go first and need no payback. Everything else has to save more in 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) than the
+trial, the review and the upkeep cost. A whole trial has about 2,200 attempts, and all of them are set aside before the first one. What
 nobody has tried after 14 days (`max_days`, [the default](../../crates/harness-guards/src/limits.rs)) makes room for the next change, and may be proposed again. None of the cases that the engine finds
 today is one of safety, so that lane is empty for now.
 
@@ -173,17 +181,17 @@ you can refuse it, so that its part is free again.
 - **A change that repairs something wrong or unsafe** is shown with a star. It does not have to pay for itself, so the month leaves it out.
   The engine cannot just say so: the kernel has to know two tasks that went wrong in this way, or that you have taught it.
 - **The tries of a lesson** (each lesson that you teach is tried twice before you see it) stand in lines of their own, with what they have
-  used in the recent days. A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
+  used in the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)). A lesson repairs something wrong, so no month counts them. The kernel does not know which try belongs to which
   lesson, so this is one sum for all of them.
 - **Tokens and dollars are two measures of the same work.** The result is in dollars when something was paid and every price is known.
   When a price is missing, dollars that are lost for certain are still a loss. Otherwise the result is in tokens. Work of a model on this
   computer is shown in tokens. Work whose price nobody knows says so, and does not look free.
 
-When the recent days, or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
+When the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)), or the time since the last finished month with trials began, have cost more than they saved, **no new trial begins by
 itself**. One of the two is enough. What was begun goes on, and what is in use stays. It ends when you say `evolve go-on`. By itself it ends
-only when the recent days have saved more than they cost and the other month has not cost more than it saved.
+only when the last 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) have saved more than they cost and the other month has not cost more than it saved.
 What was spent up to your word does not count again. When the record of the pause is damaged, `doctor` says so, and `evolve go-on` ends it all
-the same. `evolve go-on CASE` is for the next trial of this case: it is let through, and the word is used up. The first look comes a set time after the first cost, because the savings of a change come
+the same. `evolve go-on CASE` is for the next trial of this case: it is let through, and the word is used up. The first look comes 30 days ([source](../../crates/harness-ledger/src/evolution/economics.rs)) after the first cost, because the savings of a change come
 later than its trial.
 
 Before a trial the engine asks whether it can pay. The cost that it expects is what an attempt of the last trials with the same model has

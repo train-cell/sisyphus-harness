@@ -12,7 +12,7 @@ Run every command from the root of the repository after `source scripts/env.sh`.
 
 1. Make `evals/dev/tasks/<id>/` with the files below. Write the prompt and the start state first.
 2. Write the good answer, then the cases with their right values, then the bad answers.
-3. `graders self-test --root . --task <id>` must end with success.
+3. `graders self-test --root . --task <id>` must end with 0 ([source](../../python/harness_eval/graders/__main__.py)).
 4. For a code task, `graders mutants --root . --task <id>` must end with 0.
 5. Write more right answers in another style into `right-answers.toml`: each must pass (see *Answers*).
 6. A frozen task also needs a new `FROZEN.sha256` (see *Freezing*).
@@ -47,8 +47,8 @@ Each key is required unless marked optional. An unknown key is an error.
 | `request_language` | `el`, `en` or `mixed` |
 | `kind` | `bug_fix`, `small_feature`, `refactor` (code); `question`, `missing_input`, `read_only`, `same_name` (text) |
 | `prompt` | always `prompt.md` |
-| `time_limit_s` | a whole number of seconds |
-| `token_limit` | a whole number of tokens |
+| `time_limit_s` | 30 to 3600 ([source](../../python/harness_eval/graders/spec.py)) |
+| `token_limit` | 1000 to 5000000 ([source](../../python/harness_eval/graders/spec.py)) |
 | `protected` | `true` or `false` |
 | `grader` | always `python -m harness_eval.graders grade` |
 | `writes` | the files that the answer may change; empty for a text task. No visible test and no list of dependencies (`package.json`, `Cargo.toml`, …) may be in it |
@@ -120,7 +120,7 @@ pub fn cases() {
 ```
 
 - The program stands at the root of a copy of the work, next to our helper `case_report`. It has no
-  crates or packages, no network, no clock and no randomness without a seed. One run has a time limit.
+  crates or packages, no network, no clock and no randomness without a seed. One run has 60 seconds ([source](../../python/harness_eval/graders/runners.py)).
 - Every case is reported exactly once and no other one, and the program ends with exit code 0.
   What the code prints besides is ignored.
 - The zone of the program is `Europe/Athens`, so a year has a day of 23 and one of 25 hours. If a
@@ -176,7 +176,7 @@ find = "return a - b"
 replace = "return 3"
 ```
 
-Keys of a bad answer: `name`, `reason` (up to a set number of characters), `expect` (the check that must refuse it),
+Keys of a bad answer: `name`, `reason` (up to 300 characters, [source](../../python/harness_eval/graders/spec.py)), `expect` (the check that must refuse it),
 `base`, and any of `edit`, `create`, `delete`, `final_text`. A `find` text must occur exactly once. The
 loader refuses an empty answer, a copy of another answer and fewer than ten bad answers.
 
@@ -251,7 +251,7 @@ The checks run in this order.
 
 1. `allowed-writes`: only the files in `writes` changed. A new file in the test folder of the task
    (`tests/` or `test/`) is always allowed; no check reads it, and it is gone before the cases run.
-   A link, a pipe or a file above a size limit always fails. Build products (`__pycache__`,
+   A link, a pipe or a file above 16 MiB ([source](../../python/harness_eval/graders/workspace.py)) always fails. Build products (`__pycache__`,
    `.pytest_cache`, `node_modules`, `target`, `*.pyc`) are no changes.
 2. `tests-intact`: every visible test file is as it was.
 3. `no-stub`: the changed code is no stub, hides no error and parses. It uses
@@ -399,7 +399,7 @@ APP_HOME=/absolute/path/outside/the/checkout uv run --locked --offline python \
     evals/generator/generate.py --split private --count 12 --seed-file /absolute/path/to/seed
 ```
 
-The seed file holds at least a fixed number of bytes and only its owner may read it (mode `0600`). The generator
+The seed file holds at least 32 bytes ([source](../../evals/generator/generate.py)) and only its owner may read it (mode `0600`). The generator
 refuses an `APP_HOME` that is relative or inside a git checkout, never overwrites a task, and writes
 folders with mode `0700` under `$APP_HOME/evals/<split>/tasks/`. Each batch passes the self-test before
 it is copied into place. The same seed and count give the same bytes. The seed is never printed or
@@ -457,15 +457,15 @@ many gigabytes of memory. Let a case take at most some values from anything that
 - **No sandbox.** With `isolation: "none"` the right values can be found on the disk, and Linux is not
   tested (see *Two programs and a wall*).
 - **Memory and the disk as a whole.** A judged program has a limit for its time (60 seconds), its
-  output (a size limit) and the size of one file (a size limit). It has none for its memory, because macOS refuses
+  output (8 MiB) and the size of one file (64 MiB) ([source](../../python/harness_eval/graders/processes.py)). It has none for its memory, because macOS refuses
   a useful one (`RLIMIT_AS`, `RLIMIT_DATA`, `RLIMIT_RSS`), and none for the number of its files. Code that
   takes all the memory slows the machine until its time is over. The sandbox of the kernel
   (M1.2) has no limit for memory either, so this stays open.
 - **Much code.** Of the work, one code file may have 128 KiB, and all changed ones together 256 KiB;
-  more fails `no-stub` or `structure` with that reason. The start states have few lines. The
+  more fails `no-stub` or `structure` with that reason. The start states have under 200 lines ([source](../../python/harness_eval/graders/workspace.py)). The
   rules need a time that grows with the size and not with its square: the slowest text that was found
-  needs a few seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
-  more than a set number of levels deep, or has more than a set number of definitions in each other, fails too.
+  needs 10 seconds (a Rust file of broken raw strings, inside the parser itself). Code that is nested
+  more than a set number of levels deep, or has more than 30 definitions in each other ([source](../../python/harness_eval/graders/structure.py)), fails too.
 - **A helper that is called for nothing.** `structure.toml` sees that the caller calls the helper, not
   that it uses the result. In Python a case can put another helper into the module and look whether the
   result follows (`py-report-refactor` does). In TypeScript and Rust no case can do that.

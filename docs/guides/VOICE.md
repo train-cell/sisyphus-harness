@@ -45,7 +45,7 @@ nothing for that.
   from this computer, 25 MiB ([source](../../packages/voice/src/voice.ts)). A film, a playlist or a damaged file is refused. The length is measured again in the sound itself, because a file can lie.
   WebM, and the M4A that a browser records piece by piece, are not read.
 - **Programs of others** start without a shell, with a clean environment and a deadline (5 minutes to understand, 1 minute for the rest). `ffmpeg` gets
-  one reader, a few decoders and a size limit. What they started ends with them, and all of it ends with the voice. A program that leaves its group on purpose is not followed.
+  one reader, a few decoders and 512 MiB ([source](../../python/harness_voice/convert.py)). What they started ends with them, and all of it ends with the voice. A program that leaves its group on purpose is not followed.
 - **You see what was understood** (`Άκουσα: «…»`), word for word. Only marks for noise like `[MUSIC]` are left out. Until you say yes to these words with a key or a
   button, a request that came as voice may only read and search, because a program can mishear "do not delete". A spoken yes does not count.
   A heard text is never an approval and never a command like `approve`: only the kernel decides those, from what you have typed.

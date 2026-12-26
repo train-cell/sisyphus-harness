@@ -153,7 +153,7 @@ A preview shows what a model, a tool or a file has written, so it may want anyth
 4. `Connection-Allowlist: ()` forbids every connection, also the calls between two browsers that no policy knows. A browser that does not know this
    header yet has no such calls in the document instead.
 
-The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above the limit and a file that cannot be
+The address of a preview works once, for fifteen seconds, and only for the session that asked. A text above 200,000 signs ([source](../../packages/bff/src/wire.ts)) and a file that cannot be
 drawn stand there as text. The tests send many hostile pages through it (`e2e/support/hostile.ts`), and a server beside them listens for
 anything that gets out. Every page is tried twice: without the walls it must get out, or it would prove nothing.
 

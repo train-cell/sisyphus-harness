@@ -178,8 +178,8 @@ read, the condition is not met and the task does not succeed, but nobody is sent
 
 **Budget.** A run ends when one limit is reached. The money counts only for a model with a price.
 
-| `--budget` | Tokens | Turns | Minutes | USD |
-|--- ([source](../../packages/cli/src/work/budget.ts)) |---|---|---|---|
+| `--budget` ([source](../../packages/cli/src/work/budget.ts)) | Tokens | Turns | Minutes | USD |
+|---|---|---|---|---|
 | small | 200,000 | 20 | 10 | 0.25 |
 | balanced | 1,000,000 | 60 | 45 | 1.00 |
 | large | 5,000,000 | 200 | 240 | 5.00 |
@@ -354,7 +354,7 @@ sisyphus external off claude
   program, and the page (`web`) can only say no. When it was switched off or replaced while the question waited, it does not start.
 - **What it gets:** the words of its part, a copy of the project, and the program folders that you have opened. It can write only in the
   places of its part. It has none of the variables of your terminal, so also no key. The rest of the conversation goes to no other place because of it. After its time it is ended with everything that it has started:
-  a time that you set (`--minutes`), and at most half of what the task has left.
+  20 minutes (`--minutes`), and at most half of what the task has left ([source](../../packages/cli/src/team/external-file.ts)).
 - **What counts:** the change that it leaves behind, and nothing that it says. Your checks run over it, so a task with such a part needs
   one (`--check`, or the tests of the project). After them an agent of ours reads the change, and without its verdict nothing is taken.
 - **It may not change what it is measured by:** tests that are there already, files such as `package.json`, `conftest.py` or `.gitattributes`, and
@@ -562,8 +562,8 @@ With one model there is no choice. With more of them, name in `config/models.jso
   computer does not answer, no work is sent away because of it, also with `false`.
 - A model that you name with `--model` does the task, and no other one does.
 - First every model is left out that may not or cannot do it: privacy, abilities that the exam of `bench model` has not found, a window
-  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of its range
-  of its finished ones. Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
+  that is too small, time, and money. Then a table of rules says how well a model has to do on such tasks: the lower end of the 95 % range
+  of its finished ones ([source](../../packages/router/src/ability/exam.ts)). Of the ones that reach it the fastest is taken, with `economy` the cheapest, and with `thorough` the surest. While
   too few tasks say anything, the default model does it.
 - The choice is made before a task and not in the middle of it. A conversation keeps its model.
 - When a model is overloaded or does not answer, it is asked again a few times. Then the next one of the list goes on with the same task,
@@ -613,7 +613,7 @@ the run in the History shows the same numbers. `docs/guides/TRACES.md` says what
 ```
 
 A model of which nobody knows the price is refused as long as one of these limits is about money. Write its price into
-`config/models.json`, also when it is zero.
+`config/models.json` ([source](../../packages/cli/src/models/settings.ts)), also when it is 0.
 
 Before each request the kernel holds back what it can cost at most, and gives back afterwards what was not used. Nobody can say before
 how many tokens a text is, so every letter counts as one there. That is several times the real cost, and a limit that is nearly used up
@@ -637,7 +637,7 @@ sisyphus bench model local-11434/qwen3:8b
 sisyphus bench model work/big-model --max-cost 5 --yes
 ```
 
-It gets up to a set number of new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
+It gets up to 71 new exercises as real runs in small projects that go away afterwards, and programs judge the work, never another
 model. A model on this computer begins at once, when the computer has room. For one that costs money, or that works on another
 computer, the command first shows the most that it can cost and asks. `--max-cost` ends it at that amount, and then there is no result.
 
@@ -659,10 +659,20 @@ level 2. Each of these families has twelve exercises, and at least ten have to b
 model: after an update, or for another quantization, it is measured again. `models` shows the level of each model, and `doctor` that of
 the chosen one.
 
-Twelve exercises are few, so chance has a say. This guide does not give the chances as a table.
+Twelve exercises are few, so chance has a say. This is how often a model passes that is right in so many of all cases, when it is equally
+good in every family:
+
+| Right in | Passes one family | Reaches level 1 | Reaches level 2 |
+| --- | --- | --- | --- |
+| 50 % | 1.9 % | 0.0 % | 0.0 % |
+| 60 % | 8.3 % | 0.7 % | 0.1 % |
+| 70 % | 25.3 % | 6.4 % | 1.6 % |
+| 80 % | 55.8 % | 31.2 % | 17.4 % |
+| 90 % | 88.9 % | 79.1 % | 70.3 % |
+| 95 % | 98.0 % | 96.1 % | 94.2 % |
 
 So a model that is right half of the time hardly ever gets a level, and a good one sometimes misses it. Whoever measures again gets other
-exercises, and they are added to the first ones: the level comes from all exercises of the days counted in [`policy/ability.json`](../../policy/ability.json) before the newest measurement, also from those of a
+exercises, and they are added to the first ones: the level comes from all exercises of the 30 days ([source](../../policy/ability.json)) before the newest measurement, also from those of a
 measurement that broke off. So nobody gets a level by trying until it goes well once, and a good model that had bad luck needs more exercises and
 not luck. `bench model` says how many exercises and how many measurements stand behind the level. A model whose server names its version
 keeps its level after these days, until it is measured again.
@@ -759,7 +769,7 @@ before your yes: a password that is an ordinary word looks like one. A file that
 ## Flags
 
 Everything that a run can do without is off until you switch it on. `sisyphus flags set FLAG on --model ID` does it for one model only.
-`sisyphus flags` says next to each one how often it changed something in your tasks of the recent days. One that stays without a
+`sisyphus flags` says next to each one how often it changed something in your tasks of the last 30 days ([source](../../crates/harness-ledger/src/flags.rs)). One that stays without a
 number is a candidate for going away.
 
 <!-- check: run -->
@@ -833,10 +843,10 @@ sisyphus learn off                   # nothing is looked at any more. What I sai
 A proposal prints its own command: `sisyphus learn yes ARTIFACT DIGEST`. In the interface it is `/learn yes ARTIFACT DIGEST`.
 
 - **What it hears.** After each task it looks at your newest message, also at what you wrote while the task worked, and before a task at the files that you have
-  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a conversation of 500 tasks or more nobody
+  changed back. Only your words count: what a command, a file, a page, a job or a helper says teaches nothing. In a long conversation nobody
   can tell any more whether all of them are yours, so it says that and learns again in a new conversation.
 - **How a lesson is tried.** Twice, in a copy of the last commit that is thrown away: once without the lesson and once with it. Your task has its result before
-  that. You read first what is tried, with which model, and what it takes at most: 10 minutes and 60,000 tokens. Ctrl-C ends only the try. When it works
+  that. You read first what is tried, with which model, and what it takes at most, within the limits of the try. Ctrl-C ends only the try. When it works
   without the lesson, or goes wrong with it, nothing is proposed. One try of each kind is a hint and no proof, and the proposal says so.
 - **What a try may do.** It is a run of its own with the model that went wrong. It asks nobody, so a command that would need your yes does not run. It counts
   as what the model has chosen, and the proposal lists it. A try has none of the tools that `tools.note`, `tools.past`, `tools.recall` and `tools.helper` give.
@@ -917,7 +927,7 @@ part, for example `rule.for-…/RULE.md`.
 ## Plugins that nobody needs
 
 A plugin that nobody uses still takes room in the prompts, and one more thing to keep an eye on. `plugins` shows for each one what the work
-of the recent days says about it: how it stands, and why it stays or should go.
+of the last 30 days ([source](../../crates/harness-ledger/src/evolution/organs.rs)) says about it: how it stands, and why it stays or should go.
 
 ```
 context.for-c93b4c53fa4d55f84e24fa13  setting for a model · in use · used in 5
@@ -970,7 +980,7 @@ Deploy nothing without a clear yes of the user. Say first what would change, and
 
 - `triggers` are phrases. Only whole words count, in Greek also without accents. Up to 20, each with three letters or more.
 - ` ... ` in a trigger is a gap: `git push ... --force` is also found in `git push origin main --force`. The parts have to stand in one
-  line and in one command, not far from each other. There are no other patterns.
+  line and in one command, not more than 200 letters from each other ([source](../../packages/context/src/background/triggers.ts)). There are no other patterns.
 - `where` is `text` for what the model says or `calls` for the arguments of its tools. Without it both count.
 - `tools` names the tools whose calls count. Without it all of them do.
 - What the model only quotes in text wakes no rule, unless the file has `quotes: yes`.
