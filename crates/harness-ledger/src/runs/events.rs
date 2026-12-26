@@ -146,21 +146,15 @@ pub fn replayed_event(
     ledger.read(|connection| commands::lookup(connection, key, "run.append_event", &digest))
 }
 
-/// The phases of a `status` that only tell: what the run and its model have said, and how a call inside of another one has ended.
-const TELLING: [&str; 6] = [
-    "input",
-    "context",
-    "answer",
-    "retry",
-    "request",
-    "inside_result",
-];
+/// The phases of a `status` that only tell: what the run and its model have said.
+const TELLING: [&str; 5] = ["input", "context", "answer", "retry", "request"];
 
 /// Whether this event waits for the drive. It does when it moves the run, prepares an effect, asks the person or takes a message out of the
 /// queue, and also when it announces what comes next: the files of the project change right after `files_begin`, and the question to a
-/// connected server goes out right after its `tool_start`. A tool of the class `search` can ask such a server too. So only what is
-/// known to tell what has happened goes without the wait. Whatever the run does after that, a request to the model or one of the acts above, is
-/// written with the wait before it is done, and takes the event along: a loss of power takes it only when nothing has come of it.
+/// connected server goes out right after its `tool_start`. A tool of the class `search` can ask such a server too, and so can the next
+/// call of a script after an `inside_result`: one that only reads has no event before it. So only what is known to tell what has happened
+/// goes without the wait. Whatever the run does after that, a request to the model or one of the acts above, is written with the wait
+/// before it is done, and takes the event along: a loss of power takes it only when nothing has come of it.
 fn space_of(request: &RunEventRequest, message: Option<&EventMessage>) -> Space {
     let said = |member: &str| request.draft.payload.get(member).and_then(Value::as_str);
     let tells = match request.draft.event_type {
@@ -533,17 +527,18 @@ mod tests {
             append_event_with(&ledger, &request, None).unwrap();
             ledger.has_waited()
         };
-        for phase in [
-            "input",
-            "context",
-            "answer",
-            "retry",
-            "request",
-            "inside_result",
-        ] {
+        for phase in ["input", "context", "answer", "retry", "request"] {
             assert!(!waits(json!({ "phase": phase })), "{phase}");
         }
-        for phase in ["files_begin", "board", "external", "of_later", ""] {
+        // The next call of a script can ask a connected server that only reads, and no other write stands between.
+        for phase in [
+            "files_begin",
+            "inside_result",
+            "board",
+            "external",
+            "of_later",
+            "",
+        ] {
             assert!(waits(json!({ "phase": phase })), "{phase}");
         }
         assert!(waits(json!({ "note": "without a phase" })));

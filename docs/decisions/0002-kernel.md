@@ -405,7 +405,7 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
   the run gets a reset. One that comes back only after the run has gone past its cursor gets none: the numbers were given a second time, and it
   keeps what it had seen of the lost events. No follower on this computer outlives a loss of power, so this can only be a phone or a page elsewhere.
 - An event of a run that only tells what has happened (`Space::Told`) commits without that wait too (D70). These are a `tool_result`, the
-  `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry`, `request` or `inside_result`,
+  `tool_start` of a tool of the class `read`, and a `status` whose phase is `input`, `context`, `answer`, `retry` or `request`,
   as long as it moves no state, prepares no effect and takes no waiting message out of the queue. The plan asks for the wait for authority,
   budgets and effects, and such an event is none of them. Whatever the run does next is written with the wait before it is done: the place of
   the next request in the limits, an effect, the end of the run. All commits go into one file, one after the other, so that wait takes the event
@@ -414,7 +414,7 @@ Free space below the reserve (64 MiB) is low disk. Three rules follow (plan, "St
 - Every other event waits, also one of a phase that the ledger does not know, because it can announce what comes next. After `files_begin` the
   files of the project change at once, in a rewind and in a join without any other write between, and without that event nobody could bring back
   what they were. After the `tool_start` of a tool of a connected server the question leaves the computer; `tool_search`, of the class
-  `search`, can ask such a server too.
+  `search`, can ask such a server too. So can the next call of a script after an `inside_result`: one that only reads has no event before it.
 - A debug build commits without the wait, unless `HARNESS_FULL_FLUSH=1` asks for it; a release build always waits, and no
   variable changes that. The tests kill programs, which loses nothing that was written, and never cut the power; their thousands of commits held the
   drive for every other program, so that tests of other parts ran into their time limits. A loss of power itself has not been tried. `crates/harness-ledger/tests/power_loss.rs`
