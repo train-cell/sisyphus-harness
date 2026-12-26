@@ -68,6 +68,15 @@ const limited = (key: string, says: string, next: string): Answer => ({
   next_key: `${key}.next`,
 });
 
+/** A program that is there and gave no answer in time. It may work well: this computer had too much to do, so nothing has to be installed. */
+const LATE = Symbol("no answer in time");
+const late = (key: string): Answer =>
+  limited(
+    key,
+    `it gave no answer in ${WAIT_MS / 1_000} seconds`,
+    "look again when this computer has less to do",
+  );
+
 /** What projects are built and tested with. */
 const TOOLS = ["node", "npm", "pnpm", "yarn", "python3", "uv", "cargo", "go", "make"];
 
@@ -87,6 +96,7 @@ const CHECKS: readonly Check[] = [
     name: "Git",
     look: async ({ env, signal }) => {
       const said = await answerOf("git", ["--version"], env, signal);
+      if (said === LATE) return late("git.late");
       return said === null
         ? missing(
             "git.missing",
@@ -108,6 +118,7 @@ const CHECKS: readonly Check[] = [
           "in a checkout: cargo build --release -p harness-kernel",
         );
       const said = await answerOf(binary, ["--version"], env, signal);
+      if (said === LATE) return late("kernel.late");
       if (said === null)
         return missing("kernel.not_start", `${binary} does not start`, "build or install it again");
       if (!kernel.hasHome) return ok("kernel.first_run", `${said}, starts with the first run`);
@@ -130,7 +141,9 @@ const CHECKS: readonly Check[] = [
           `there is none for ${process.platform}`,
           "commands of a run are refused here",
         );
-      return (await answerOf(program, words, env, signal)) === null
+      const said = await answerOf(program, words, env, signal);
+      if (said === LATE) return late("sandbox.late");
+      return said === null
         ? missing(
             "sandbox.not_working",
             `${program} does not work`,
@@ -344,13 +357,13 @@ function known({ providers }: ModelsFile): string {
   return `${models} known from ${providers.length} ${providers.length === 1 ? "provider" : "providers"}`;
 }
 
-/** The first line that a program answers, or null when it does not start or fails. */
+/** The first line that a program answers, `LATE` when it was stopped because it took too long, or null when it does not start or fails. */
 async function answerOf(
   program: string,
   words: readonly string[],
   env: Around["env"],
   signal: AbortSignal,
-): Promise<string | null> {
+): Promise<string | null | typeof LATE> {
   try {
     const { stdout } = await run(program, [...words], {
       timeout: WAIT_MS,
@@ -361,8 +374,8 @@ async function answerOf(
     return stdout.split("\n")[0] ?? "";
   } catch (error) {
     signal.throwIfAborted();
-    // Not there, not allowed, or ended with an error: for this question it is all the same.
-    if (error instanceof Error) return null;
-    throw error;
+    if (!(error instanceof Error)) throw error;
+    // Node stops it only when its time is over. Not there, not allowed, or ended with an error is all the same for this question.
+    return "killed" in error && error.killed === true ? LATE : null;
   }
 }

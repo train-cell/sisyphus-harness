@@ -1,5 +1,5 @@
 /** `doctor`, `models` and `key`: what is there, what is missing, and what comes next (plan §7.7, §8.1, H12). */
-import { mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { createServer, type Server } from "node:http";
 import type { AddressInfo } from "node:net";
 import { join } from "node:path";
@@ -96,6 +96,23 @@ describe("doctor", () => {
     expect(again.report.checks.map(({ key }) => key)).toEqual(keys);
     expect(first.of("node")?.key).toBe("node.ok");
   });
+
+  it("says of a program that gives no answer in time that it is late, and not that it is missing or broken", async () => {
+    const at = emptyHome();
+    // stands in: a Git and a kernel on a computer that has too much to do, which no test can ask for.
+    const slow = folderWith({ git: "#!/bin/sh\nexec /bin/sleep 60\n" });
+    chmodSync(join(slow, "git"), 0o755);
+    const env = { ...at.env, PATH: `${slow}:${PATH}`, HARNESS_KERNEL_BIN: join(slow, "git") };
+    const { exit, of } = await doctor({ ...at, env });
+    expect(exit).toBe(0);
+    for (const id of ["git", "kernel"])
+      expect(of(id)).toMatchObject({
+        state: "limited",
+        key: `${id}.late`,
+        says: "it gave no answer in 10 seconds",
+        next: "look again when this computer has less to do",
+      });
+  }, 60_000);
 
   it("tells about a broken file and an open folder, and goes on", async () => {
     const at = emptyHome();
