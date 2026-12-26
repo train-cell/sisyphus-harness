@@ -3,7 +3,7 @@
  * resolver of the test knows (stands in: the name server of the world, which a test may not ask). So a page that is reached under that name
  * proves that the door went to the address that it has judged, and asked nobody else.
  */
-import { createServer, request as ask, type Server } from "node:http";
+import { request as ask, createServer, type Server } from "node:http";
 import { type AddressInfo, connect, createServer as createTcp, type Socket } from "node:net";
 import { afterEach, describe, expect, it } from "vitest";
 import { Door, type DoorOptions, type Refusal } from "../src/door.ts";
@@ -55,7 +55,8 @@ async function doorWith(
     refused: (one) => refused.push(one),
     resolve: async (host) => {
       const answers = names[host] ?? [];
-      const found = answers[Math.min(asked.filter((one) => one === host).length, answers.length - 1)];
+      const found =
+        answers[Math.min(asked.filter((one) => one === host).length, answers.length - 1)];
       asked.push(host);
       return found ?? [];
     },
@@ -209,10 +210,13 @@ describe("the name is resolved once, and the connection goes to the address that
     const { door, refused } = await doorWith({}, { limits: { resolveMs: 50 } });
     expect((await get(door, "http://nobody.example/")).status).toBe(403);
     expect(refused.at(-1)?.reason).toContain("nobody.example does not resolve");
-    const never = await doorWith({}, {
-      resolve: () => new Promise(() => undefined),
-      limits: { resolveMs: 50 },
-    });
+    const never = await doorWith(
+      {},
+      {
+        resolve: () => new Promise(() => undefined),
+        limits: { resolveMs: 50 },
+      },
+    );
     expect((await get(never.door, "http://slow.example/")).status).toBe(403);
     expect(never.refused).toHaveLength(1);
   });
@@ -248,24 +252,28 @@ describe("what the door refuses before it asks for any name", () => {
     expect(asked).toEqual([]);
   });
 
-  it.each(["site.example", "site.example:0", "site.example:99999", "a@example.com:80", "a b:80", ":80"])(
-    "a target that is none: %s",
-    async (authority) => {
-      const { door, asked } = await doorWith({ "site.example": [["127.0.0.1"]] });
-      const socket = connect(door.port, "127.0.0.1");
-      closers.push(() => socket.destroy());
-      const answer = new Promise<string>((done) => {
-        let text = "";
-        socket.on("data", (piece: Buffer) => {
-          text += piece.toString("latin1");
-        });
-        socket.on("close", () => done(text));
+  it.each([
+    "site.example",
+    "site.example:0",
+    "site.example:99999",
+    "a@example.com:80",
+    "a b:80",
+    ":80",
+  ])("a target that is none: %s", async (authority) => {
+    const { door, asked } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const socket = connect(door.port, "127.0.0.1");
+    closers.push(() => socket.destroy());
+    const answer = new Promise<string>((done) => {
+      let text = "";
+      socket.on("data", (piece: Buffer) => {
+        text += piece.toString("latin1");
       });
-      socket.end(`CONNECT ${authority} HTTP/1.1\r\nProxy-Authorization: ${wordOf(door)}\r\n\r\n`);
-      expect((await answer).slice(0, 12)).toMatch(/^HTTP\/1\.1 40[03]$/);
-      expect(asked).toEqual([]);
-    },
-  );
+      socket.on("close", () => done(text));
+    });
+    socket.end(`CONNECT ${authority} HTTP/1.1\r\nProxy-Authorization: ${wordOf(door)}\r\n\r\n`);
+    expect((await answer).slice(0, 12)).toMatch(/^HTTP\/1\.1 40[03]$/);
+    expect(asked).toEqual([]);
+  });
 
   it("an address of another kind than http in a plain request", async () => {
     const { door, asked } = await doorWith();
@@ -286,7 +294,10 @@ describe("who may go where", () => {
   it("only a host and port that somebody has allowed, as they are written in one form", async () => {
     const here = await site();
     const heard: string[] = [];
-    const names = { "site.example": [["127.0.0.1"]], "xn--hxajbheg2az3al.example": [["127.0.0.1"]] };
+    const names = {
+      "site.example": [["127.0.0.1"]],
+      "xn--hxajbheg2az3al.example": [["127.0.0.1"]],
+    };
     const { door, refused, asked } = await doorWith(names, {
       mayReach: (target) => {
         heard.push(target);

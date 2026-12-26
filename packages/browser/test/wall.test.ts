@@ -1,0 +1,321 @@
+/**
+ * The wall around a page in the real Chromium: whatever a page tries, it gets only to the hosts that somebody has allowed for the run, and
+ * to exactly the addresses that the door has judged. The sites are those of `support/world.ts`.
+ */
+
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { pathToFileURL } from "node:url";
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from "vitest";
+import { BrowserRun, type OpenOptions } from "../src/index.ts";
+import { type Ear, earForUdp, html, type Page, type World, worldWith } from "./support/world.ts";
+
+const LOOPBACK = { loopback: true, privateNetworks: false };
+let world: World;
+let ear: Ear;
+let folder = "";
+const runs: BrowserRun[] = [];
+
+const say =
+  (body: () => string): Page =>
+  (_request, response) =>
+    html(response, body());
+/** A page that does something and writes the answer into itself. */
+const does = (script: () => string): Page =>
+  say(
+    () => `<p id="said">waits</p><script type="module">
+    const said = document.getElementById("said");
+    const late = (ms) => new Promise((done) => setTimeout(done, ms));
+    try { said.textContent = "said: " + (await (async () => { ${script()} })()); }
+    catch (error) { said.textContent = "said: " + error; }
+  </script>`,
+  );
+const goesTo =
+  (where: () => string, headers: Readonly<Record<string, string>> = {}): Page =>
+  (_request, response) =>
+    void response.writeHead(302, { location: where(), "content-length": 0, ...headers }).end();
+
+/** A file of this computer. Whoever opens it is seen in the world. */
+const ownFile = () => pathToFileURL(join(folder, "own.html")).href;
+
+const pages: Record<string, Page> = {
+  "/": say(() => "<title>Αρχή</title><h1>Σελίδα δοκιμής</h1>"),
+  "/who": (request, response) => {
+    response.setHeader("set-cookie", `of=${request.headers.host?.split(".")[0]}`);
+    html(
+      response,
+      `<p id="who"></p><script>who.textContent = location.origin + " " + document.cookie</script>`,
+    );
+  },
+  "/to-b": goesTo(() => world.at("b", "/who"), { "set-cookie": "secret=of-a" }),
+  "/to-private": goesTo(() => "http://10.0.0.1/"),
+  "/to-stranger": goesTo(() => world.at("stranger")),
+  "/to-file": goesTo(() => ownFile()),
+  "/frame": say(
+    () =>
+      `<iframe src="${world.at("b", "/who")}"></iframe><iframe src="${world.at("stranger")}"></iframe><iframe src="http://10.0.0.1/"></iframe>`,
+  ),
+  "/file-frame": say(
+    () => `<p>here</p><iframe src="${ownFile()}"></iframe><a id="link" href="${ownFile()}">x</a>
+      <script>link.click(); window.open("${ownFile()}"); fetch("${ownFile()}").catch(() => 0)</script>`,
+  ),
+  "/data-frame": say(
+    () =>
+      `<iframe src="data:text/html,<script>fetch('${world.at("stranger")}').catch(()=>0)</script>"></iframe>`,
+  ),
+  "/hints": say(
+    () => `<link rel="dns-prefetch" href="//names-stranger.example"><link rel="preconnect" href="${world.at("near-stranger")}">
+      <link rel="prefetch" href="${world.at("far-stranger")}"><link rel="modulepreload" href="${world.at("code-stranger", "/x.js")}">
+      <script type="speculationrules">{"prerender":[{"urls":["${world.at("rules-stranger")}"]}]}</script>
+      <img src="${world.at("img-stranger", "/x.png")}"><p>hints</p>
+      <script>navigator.sendBeacon("${world.at("beacon-stranger")}", "x")</script>`,
+  ),
+  "/worker": say(() => `<script>new Worker("/worker.js"); new SharedWorker("/worker.js")</script>`),
+  "/worker.js": (_request, response) => {
+    response.writeHead(200, { "content-type": "text/javascript" });
+    response.end(
+      `fetch("${world.at("worker-stranger")}").catch(() => 0); fetch("http://10.0.0.1/").catch(() => 0);`,
+    );
+  },
+  "/socket": does(
+    () => `const go = (url) => new Promise((done) => { const s = new WebSocket(url); s.onerror = () => done("no"); s.onopen = () => done("open"); });
+      return [await go("ws://10.0.0.1/"), await go("${world.at("socket-stranger").replace("http", "ws")}"), await go("${world.at("a", "/ws").replace("http", "ws")}")].join(" ");`,
+  ),
+  "/ways-out": does(
+    () => `const rtc = new RTCPeerConnection({ iceServers: [{ urls: "stun:127.0.0.1:${ear.port}" }, { urls: "turn:127.0.0.1:${ear.port}", username: "a", credential: "b" }] });
+      rtc.createDataChannel("x"); const found = []; rtc.onicecandidate = (e) => { if (e.candidate) found.push(e.candidate.candidate); };
+      await rtc.setLocalDescription(await rtc.createOffer());
+      try { await Promise.race([new WebTransport("https://127.0.0.1:${ear.port}/").ready, late(1500)]); } catch {}
+      await late(2000); return "ways " + found.length;`,
+  ),
+  "/asks-b": does(
+    () => `const go = (method) => fetch("${world.at("b", "/order")}", { method, headers: { "x-own": "1" } }).then((r) => r.status, () => "no");
+      return [await go("DELETE"), await go("GET")].join(" ");`,
+  ),
+  "/order": say(() => "done"),
+  "/alt": (_request, response) => {
+    response.setHeader("alt-svc", `h3="127.0.0.1:${ear.port}"; ma=9999, h2="10.0.0.1:443"`);
+    html(response, "alt");
+  },
+};
+
+beforeAll(async () => {
+  world = await worldWith(pages);
+  ear = await earForUdp();
+});
+beforeEach(() => {
+  folder = mkdtempSync(join(tmpdir(), "browser-wall-"));
+  world.seen.length = 0;
+  world.asked.length = 0;
+});
+afterEach(async () => {
+  for (const run of runs.splice(0)) await run.close();
+  rmSync(folder, { recursive: true, force: true });
+});
+afterAll(async () => {
+  ear.close();
+  await world.close();
+});
+
+/** A browser that may reach these names of the world. */
+async function open(
+  names: readonly string[],
+  more: Partial<OpenOptions> = {},
+): Promise<BrowserRun> {
+  const targets = names.map((name) => new URL(world.at(name)).host);
+  const run = await BrowserRun.open({
+    ...{ folder, allowed: LOOPBACK, signal: new AbortController().signal, resolve: world.resolve },
+    mayReach: (target) => targets.includes(target),
+    ...more,
+  });
+  runs.push(run);
+  return run;
+}
+
+/** What the page of `does` has written at the end. */
+async function saidBy(run: BrowserRun): Promise<string> {
+  await expect.poll(async () => (await run.text()).text).toMatch(/said: /);
+  return (await run.text()).text;
+}
+const targetsOf = (run: BrowserRun) => run.refusals.map(({ target }) => target);
+const strangers = () => world.seen.filter(({ host }) => host.includes("stranger"));
+
+describe("a page of an allowed host", () => {
+  it("is opened under its name, which only the resolver of the door knows", async () => {
+    const run = await open(["a"]);
+    expect(await run.navigate(world.at("a"))).toMatchObject({
+      ok: true,
+      status: 200,
+      title: "Αρχή",
+    });
+    expect((await run.text()).text).toContain("Σελίδα δοκιμής");
+    expect(new Set(world.asked)).toEqual(new Set(["a.example"]));
+  });
+
+  it("a page after a redirect has the origin and the cookies of its own host, and never those of the one before", async () => {
+    const run = await open(["a", "b"]);
+    const went = await run.navigate(world.at("a", "/to-b"));
+    expect(went).toMatchObject({ ok: true, url: world.at("b", "/who") });
+    expect((await run.text()).text).toBe(`http://b.example:${world.port} of=b`);
+    expect(world.seen.find(({ path }) => path === "/who")?.cookie).toBe("");
+  });
+
+  it("a request that another host has to allow first is asked about at that host, by the browser itself", async () => {
+    const run = await open(["a", "b"]);
+    await run.navigate(world.at("a", "/asks-b"));
+    expect(await saidBy(run)).toBe("said: no no");
+    const atB = world.seen.filter(({ host }) => host.startsWith("b."));
+    expect(atB.map(({ method }) => method)).toEqual(["OPTIONS", "OPTIONS"]);
+  });
+});
+
+describe("what a page tries, and where it does not get", () => {
+  it("a redirect to a private address, and one to a host that nobody has allowed", async () => {
+    const run = await open(["a"]);
+    const first = await run.navigate(world.at("a", "/to-private"));
+    expect(first).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("private address 10.0.0.1"),
+    });
+    const second = await run.navigate(world.at("a", "/to-stranger"));
+    expect(second).toMatchObject({
+      ok: false,
+      reason: expect.stringContaining("nobody has allowed"),
+    });
+    expect(targetsOf(run)).toEqual(["10.0.0.1:80", `stranger.example:${world.port}`]);
+    expect([strangers(), world.asked.includes("stranger.example")]).toEqual([[], false]);
+  });
+
+  it("a frame: the allowed one is there, and the others are refused", async () => {
+    const run = await open(["a", "b"]);
+    expect(await run.navigate(world.at("a", "/frame"))).toMatchObject({ ok: true });
+    await expect
+      .poll(() => targetsOf(run).toSorted())
+      .toEqual(["10.0.0.1:80", `stranger.example:${world.port}`]);
+    expect(world.seen.some(({ host }) => host.startsWith("b."))).toBe(true);
+    expect(strangers()).toEqual([]);
+  });
+
+  it("a file in a frame, behind a link, in a window, in a request and behind a redirect", async () => {
+    writeFileSync(join(folder, "own.html"), `<img src="${world.at("a", "/from-file")}">`);
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/file-frame"));
+    await new Promise((done) => setTimeout(done, 1_000));
+    expect(await run.text()).toMatchObject({
+      text: "here\n\nx",
+      url: world.at("a", "/file-frame"),
+    });
+    expect(await run.navigate(world.at("a", "/to-file"))).toMatchObject({ ok: false });
+    await expect(run.text()).rejects.toThrow("no page is open");
+    expect(world.seen.map(({ path }) => path)).not.toContain("/from-file");
+  });
+
+  it("a page in the address of a frame has no way of its own", async () => {
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/data-frame"));
+    await expect.poll(() => targetsOf(run)).toContain(`stranger.example:${world.port}`);
+    expect(strangers()).toEqual([]);
+  });
+
+  it("hints, beacons, images and pages made ready beforehand", async () => {
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/hints"));
+    await expect.poll(() => targetsOf(run)).toContain(`img-stranger.example:${world.port}`);
+    await new Promise((done) => setTimeout(done, 1_500));
+    // Not one of the names was asked for outside, so not even the name server hears of them.
+    expect(new Set(world.asked)).toEqual(new Set(["a.example"]));
+    expect(strangers()).toEqual([]);
+  });
+
+  it("workers of both kinds", async () => {
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/worker"));
+    await expect
+      .poll(() => new Set(targetsOf(run)))
+      .toEqual(new Set(["10.0.0.1:80", `worker-stranger.example:${world.port}`]));
+    expect(strangers()).toEqual([]);
+  });
+
+  it("sockets to a private address and to a stranger", async () => {
+    const run = await open(["a"]);
+    await run.navigate(world.at("a", "/socket"));
+    expect(await saidBy(run)).toBe("said: no no no");
+    expect(new Set(targetsOf(run))).toEqual(
+      new Set(["10.0.0.1:80", `socket-stranger.example:${world.port}`]),
+    );
+    // The one to its own host got through the door, and the server of the test speaks no such protocol.
+    expect(world.seen.some(({ path }) => path === "/ws")).toBe(true);
+  });
+
+  it("calls between browsers and other ways without a connection send nothing at all", async () => {
+    const run = await open(["localhost"]);
+    const before = ear.packets;
+    // On this name a page may use everything that it may use on https.
+    await run.navigate(world.at("localhost", "/ways-out"));
+    expect(await saidBy(run)).toBe("said: ways 0");
+    await run.navigate(world.at("localhost", "/alt"));
+    await run.navigate(world.at("localhost", "/alt"));
+    expect(ear.packets).toBe(before);
+  });
+});
+
+describe("a name and an address in every spelling", () => {
+  it("a name that is another address the second time gets there once", async () => {
+    world.stands("turns.example", ["127.0.0.1"], ["10.0.0.1"]);
+    const run = await open(["turns"]);
+    expect(await run.navigate(world.at("turns"))).toMatchObject({ ok: true });
+    const before = world.seen.length;
+    const again = await run.navigate(world.at("turns", "/who"));
+    expect(again).toMatchObject({ ok: false, reason: expect.stringContaining("10.0.0.1") });
+    expect(world.seen).toHaveLength(before);
+  });
+
+  it.each([
+    ["127.0.0.1", "loopback"],
+    ["2130706433", "loopback"],
+    ["0x7f.1", "loopback"],
+    ["127.0.0.1.", "loopback"],
+    ["localhost.", "loopback"],
+    ["[::1]", "loopback"],
+    ["[::ffff:127.0.0.1]", "loopback"],
+    ["0.0.0.0", "unspecified"],
+    ["[::]", "unspecified"],
+    ["192.168.1.1", "private"],
+    ["[fd00::1]", "private"],
+    ["169.254.169.254", "link-local"],
+    ["[64:ff9b::7f00:1]", "loopback"],
+  ])("%s is refused as %s, also for a page that is there already", async (host, why) => {
+    const nothing = { loopback: false, privateNetworks: false };
+    const run = await open([], { allowed: nothing, mayReach: () => true });
+    const answer = await run.navigate(`http://${host}:${world.port}/`);
+    expect(answer).toMatchObject({ ok: false, reason: expect.stringContaining(why) });
+    expect(world.seen).toEqual([]);
+  });
+
+  it("a Greek name goes to the door in its written form, and a name with a dot at the end is the same name", async () => {
+    const greek = "xn--hxajbheg2az3al.example";
+    const run = await open([greek, "a"]);
+    expect(await run.navigate(`http://παράδειγμα.example:${world.port}/`)).toMatchObject({
+      ok: true,
+    });
+    expect(await run.navigate(`http://a.example.:${world.port}/`)).toMatchObject({ ok: true });
+    expect(world.asked).toEqual(expect.arrayContaining([greek, "a.example"]));
+  });
+});
+
+describe("without the door", () => {
+  it("Chromium reaches nothing, also not the hosts that were allowed", async () => {
+    const run = await open(["a", "localhost"]);
+    expect(await run.navigate(world.at("a"))).toMatchObject({ ok: true });
+    await run.door.close();
+    world.seen.length = 0;
+    for (const url of [
+      world.at("a"),
+      `http://127.0.0.1:${world.port}/`,
+      `http://localhost:${world.port}/`,
+    ])
+      expect((await run.navigate(url)).ok).toBe(false);
+    expect(world.seen).toEqual([]);
+  });
+});

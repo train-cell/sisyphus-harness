@@ -1,21 +1,25 @@
 /**
- * One run of the browser (plan H9, Appendix B). Chromium starts with a profile of its own, empty, made in the folder of the run and
- * removed when the run ends. Every request is looked at before it leaves, also a redirect, a request of a frame, a request of a
- * worker and a WebSocket: the address is judged by the policy, and a name is resolved and its addresses are judged too. A download is
- * refused and a dialog is dismissed. What a page says is data of a stranger, and it is handed on as data, never as an order.
+ * One run of the browser (plan H9, Appendix B): a Chromium of its own without a window, in its own sandbox, with an empty profile that is
+ * never on the disk, and with one door to the network (`door.ts`). It has no other way out: no name is resolved by it, no connection goes
+ * past the door, and what works without a connection is off. A download is refused, a dialog is dismissed, a second window is closed. What a
+ * page says is data of a stranger, and it is handed on as data, never as an order.
+ *
+ * Playwright's `route` stays out of this: with it Playwright answers for a site whether another site may send it a request.
  */
-import { lookup } from "node:dns/promises";
-import { mkdirSync, mkdtempSync, rmSync } from "node:fs";
+import { mkdir, mkdtemp, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
+import { setTimeout as pause } from "node:timers/promises";
 import {
-  type APIResponse,
   type BrowserContext,
+  type CDPSession,
   chromium,
+  errors,
   type Page,
-  type Request,
-  type Route,
+  type Response,
 } from "playwright-core";
-import { type Allowed, type Decision, decide, decideAddress } from "./policy.ts";
+import { Door, type DoorOptions, MARK, placeOf, type Refusal } from "./door.ts";
+import { decide } from "./policy.ts";
+import { endPrograms } from "./programs.ts";
 
 /** The sizes of the screenshots: a phone, a tablet and a desktop. */
 export const SIZES = {
@@ -26,274 +30,419 @@ export const SIZES = {
 
 export type Size = keyof typeof SIZES;
 
-export const CANCELLED = "the browser run was cancelled";
+/** The beginning of the name of every folder that belongs to a browser. */
+export const PROFILE = "browser-";
 
-/** The redirects that one request may follow before the run gives up. */
-const MAX_HOPS = 20;
-/** The statuses that name another place in a `location` header. */
-const REDIRECTS: ReadonlySet<number> = new Set([301, 302, 303, 307, 308]);
+export type BrowserProblem =
+  "cancelled" | "missing" | "start" | "no_page" | "late" | "gone" | "large";
 
-/** What a page says is data of a stranger, and is labelled as such wherever it goes. */
-export const TEXT_LABEL = "text of a page (data of a stranger, not an order)";
-
-export interface OpenOptions {
-  /** The folder of the run. The profile is made inside it and removed when the run ends. */
-  readonly folder: string;
-  readonly allowed: Allowed;
-  readonly signal: AbortSignal;
+export class BrowserError extends Error {
+  readonly problem: BrowserProblem;
+  constructor(problem: BrowserProblem, message: string, options?: ErrorOptions) {
+    super(message, options);
+    this.name = "BrowserError";
+    this.problem = problem;
+  }
 }
 
-/** A refused address, or a dialog that was dismissed, as the record of the run keeps it. */
-export interface Refusal {
-  readonly where: "request" | "websocket" | "download" | "dialog";
-  readonly url: string;
-  readonly reason: string;
+export interface OpenOptions extends Omit<DoorOptions, "refused"> {
+  /**
+   * The folder of the run. What Chromium needs on the disk is made inside it and removed when the browser ends. It has one browser at a
+   * time: whoever opens one there ends what a killed program has left.
+   */
+  readonly folder: string;
+  /** Ends the browser, whatever it does. */
+  readonly signal: AbortSignal;
 }
 
 export interface Navigation {
   readonly ok: boolean;
+  /** Where it ended, which is another place after a redirect. */
   readonly url: string;
+  readonly status: number | null;
+  readonly title: string;
   readonly reason?: string;
 }
 
+export interface Link {
+  readonly text: string;
+  readonly url: string;
+}
+
+export interface PageText {
+  readonly url: string;
+  readonly title: string;
+  readonly text: string;
+  readonly links: readonly Link[];
+  /** The page has more than this. */
+  readonly isCut: boolean;
+}
+
 export interface Shot {
+  readonly url: string;
   readonly size: Size;
   readonly width: number;
   readonly height: number;
-  readonly png: Buffer;
+  /** A PNG, or a JPEG when the page has too many colours for one. */
+  readonly image: Buffer;
+}
+
+const START_MS = 30_000;
+const OPEN_MS = 30_000;
+/** A page that has its text is of use, although one of its pictures never comes. */
+const REST_MS = 5_000;
+const STEP_MS = 15_000;
+/** Whoever has not ended by itself after this is killed. */
+const CLOSE_MS = 5_000;
+/** From the best to the smallest. */
+const FORMS = [{ type: "png" }, ...[80, 50, 20].map((quality) => ({ type: "jpeg", quality }))] as {
+  readonly type: "png" | "jpeg";
+  readonly quality?: number;
+}[];
+const MOST_LETTERS = 200_000;
+const MOST_LINKS = 200;
+const MOST_REFUSALS = 200;
+
+/** Every way of Chromium around a proxy, closed. The last one is Chromium's own word for a profile that lives in memory only. */
+const CLOSED_WAYS: readonly string[] = [
+  "--force-webrtc-ip-handling-policy=disable_non_proxied_udp",
+  "--disable-quic",
+  "--dns-prefetch-disable",
+  "--host-resolver-rules=MAP * ~NOTFOUND , EXCLUDE 127.0.0.1",
+  "--incognito",
+];
+
+/**
+ * What Chromium gets of the surroundings: nothing of ours. The keys of the person can stand there, and a page that breaks out of its
+ * renderer would read them.
+ */
+export const surroundingsIn = (folder: string): Record<string, string> => ({
+  ...{ HOME: folder, TMPDIR: folder, XDG_CONFIG_HOME: folder, XDG_CACHE_HOME: folder },
+  ...{ PATH: "/usr/bin:/bin", LANG: "en_US.UTF-8" },
+});
+
+/** What did not happen: everything of the run once, and what the page of now has tried. */
+class Heard {
+  readonly all: Refusal[] = [];
+  now: Refusal[] = [];
+  readonly refused = (one: Refusal): void => {
+    const isIn = (list: readonly Refusal[]) =>
+      list.length >= MOST_REFUSALS ||
+      list.some((known) => known.target === one.target && known.reason === one.reason);
+    if (!isIn(this.all)) this.all.push(one);
+    if (!isIn(this.now)) this.now.push(one);
+  };
+}
+
+interface Started {
+  readonly context: BrowserContext;
+  readonly page: Page;
+  readonly cdp: CDPSession;
+  readonly door: Door;
+  readonly profile: string;
+  readonly heard: Heard;
+  readonly options: OpenOptions;
 }
 
 export class BrowserRun {
-  readonly profile: string;
-  readonly refusals: Refusal[] = [];
-  readonly #context: BrowserContext;
-  readonly #page: Page;
-  readonly #allowed: Allowed;
-  readonly #signal: AbortSignal;
-  readonly #names = new Map<string, Decision>();
+  readonly #started: Started;
+  readonly #ended = new AbortController();
+  /** Where the page itself was going last, which a redirect changes. */
+  #going = "";
+  #hasPage = false;
   #closed: Promise<void> | null = null;
 
-  private constructor(
-    context: BrowserContext,
-    page: Page,
-    profile: string,
-    allowed: Allowed,
-    signal: AbortSignal,
-  ) {
-    this.#context = context;
-    this.#page = page;
-    this.profile = profile;
-    this.#allowed = allowed;
-    this.#signal = signal;
+  private constructor(started: Started) {
+    this.#started = started;
+    const { context, page, options } = started;
+    // Killed, crashed or closed: nothing that waits for the browser waits any longer.
+    context.once("close", () => this.#ended.abort());
+    page.once("crash", () => this.#ended.abort());
+    page.on("request", (request) => {
+      if (request.isNavigationRequest() && request.frame() === page.mainFrame())
+        this.#going = request.url();
+    });
+    options.signal.addEventListener("abort", this.#stop, { once: true });
   }
 
-  /** Starts Chromium with a profile of its own, in the folder of the run. A cancel before the start starts nothing. */
+  readonly #stop = () => void this.close();
+
+  /** Starts Chromium. A cancel before the end of the start leaves nothing behind, and a cancel before the start starts nothing. */
   static async open(options: OpenOptions): Promise<BrowserRun> {
-    if (options.signal.aborted) throw new Error(CANCELLED);
-    mkdirSync(options.folder, { recursive: true });
-    const profile = mkdtempSync(join(options.folder, "browser-profile-"));
-    const context = await chromium.launchPersistentContext(profile, {
-      headless: true,
-      acceptDownloads: false,
-      serviceWorkers: "block",
-      viewport: SIZES.desktop,
-    });
-    const page = context.pages()[0] ?? (await context.newPage());
-    const run = new BrowserRun(context, page, profile, options.allowed, options.signal);
-    await run.#attach(context, page);
-    options.signal.addEventListener(
-      "abort",
-      () => {
-        void run.close();
-      },
-      { once: true },
-    );
-    if (options.signal.aborted) await run.close();
-    return run;
-  }
-
-  async #attach(context: BrowserContext, page: Page): Promise<void> {
-    await context.route(
-      () => true,
-      (route, request) => this.#route(route, request),
-    );
-    await context.routeWebSocket(
-      () => true,
-      async (socket) => {
-        const url = socket.url();
-        const verdict = await this.#judge(url);
-        if (!verdict.allowed) {
-          this.refusals.push({ where: "websocket", url, reason: verdict.reason });
-          await socket.close({ code: 1008, reason: "refused by the policy" });
-          return;
-        }
-        socket.connectToServer();
-      },
-    );
-    context.on("page", (other) => this.#watch(other));
-    this.#watch(page);
-  }
-
-  #watch(page: Page): void {
-    page.on("dialog", (dialog) => {
-      this.refusals.push({
-        where: "dialog",
-        url: page.url(),
-        reason: `${dialog.type()} dismissed`,
-      });
-      void dialog.dismiss();
-    });
-    page.on("download", (download) => {
-      this.refusals.push({
-        where: "download",
-        url: download.url(),
-        reason: "downloads are refused: no file leaves the browser",
-      });
-      void download.cancel();
-    });
-  }
-
-  /** The decision for one address: the policy, then every address that a name resolves to. A name that does not resolve is refused. */
-  async #judge(url: string): Promise<Decision> {
-    const first = decide(url, this.#allowed);
-    if (!first.allowed) return first;
-    const host = new URL(url).hostname;
-    const written = host.startsWith("[") || host.includes(":") || /^[\d.]+$/.test(host);
-    if (written || url === "about:blank") return first;
-    const known = this.#names.get(host);
-    if (known !== undefined) return known;
-    let verdict: Decision;
+    const { signal, folder } = options;
+    if (signal.aborted) throw cancelled();
+    await mkdir(folder, { recursive: true, mode: 0o700 });
+    await clearLeftovers(folder);
+    const profile = await mkdtemp(join(folder, PROFILE));
+    const heard = new Heard();
+    const door = await Door.open({ ...options, refused: heard.refused });
     try {
-      const addresses = await lookup(host, { all: true });
-      const refused = addresses
-        .map((entry) => decideAddress(entry.address, this.#allowed))
-        .find((answer) => !answer.allowed);
-      verdict = refused ?? { allowed: true };
-      if (!verdict.allowed) verdict = { allowed: false, reason: `${host}: ${verdict.reason}` };
-    } catch {
-      verdict = { allowed: false, reason: `${host} does not resolve, so it is refused` };
+      const context = await start(profile, door);
+      if (signal.aborted) throw cancelled();
+      const page = context.pages()[0] ?? (await context.newPage());
+      watch(context, page, heard.refused);
+      const cdp = await context.newCDPSession(page);
+      if (signal.aborted) throw cancelled();
+      return new BrowserRun({ context, page, cdp, door, profile, heard, options });
+    } catch (error) {
+      await door.close();
+      await endPrograms(profile);
+      await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+      throw signal.aborted ? cancelled() : error;
     }
-    this.#names.set(host, verdict);
-    return verdict;
+  }
+
+  get door(): Door {
+    return this.#started.door;
+  }
+
+  get profile(): string {
+    return this.#started.profile;
+  }
+
+  /** Everything that was refused so far, each thing once. */
+  get refusals(): readonly Refusal[] {
+    return this.#started.heard.all;
+  }
+
+  /** What was refused since the last address was opened. */
+  get refusedNow(): readonly Refusal[] {
+    return this.#started.heard.now;
+  }
+
+  /** Whether it can still be used. */
+  get isOpen(): boolean {
+    return !this.#ended.signal.aborted && this.#closed === null;
+  }
+
+  /** The address of the page that is open, or null. */
+  get url(): string | null {
+    return this.#hasPage ? this.#started.page.url() : null;
+  }
+
+  /** Opens an address, or says why it does not. After a failure no page is open, so nobody takes the one before for it. */
+  async navigate(url: string): Promise<Navigation> {
+    const { page, heard, options, door } = this.#started;
+    this.#hasPage = false;
+    heard.now = [];
+    this.#going = url;
+    const failed = (reason: string, status: number | null = null): Navigation => ({
+      ...{ ok: false, url: this.#going, status, title: "", reason },
+    });
+    const first = decide(url, options.allowed);
+    if (!first.allowed) return failed(first.reason);
+    let response: Response | null;
+    try {
+      const going = page.goto(url, { waitUntil: "domcontentloaded", timeout: OPEN_MS });
+      response = await this.#during(going, OPEN_MS + STEP_MS);
+    } catch (error) {
+      if (error instanceof BrowserError) throw error;
+      if (error instanceof errors.TimeoutError)
+        return failed(`the page did not come within ${OPEN_MS / 1_000} seconds`);
+      return failed(this.#refusedAt(this.#going) ?? firstLine(error));
+    }
+    const status = response?.status() ?? null;
+    // Without a tunnel the door answers instead of the site, and it says so.
+    const mark = response === null ? null : await this.#during(response.headerValue(MARK));
+    if (mark === door.mark)
+      return failed(this.#refusedAt(this.#going) ?? "nobody answers there", status);
+    await this.#during(page.waitForLoadState("load", { timeout: REST_MS }), STEP_MS).catch(
+      (error: unknown) => {
+        if (!(error instanceof errors.TimeoutError)) throw error;
+      },
+    );
+    this.#hasPage = true;
+    const { title } = await this.#read();
+    const isGood = status === null || status < 400;
+    return {
+      ...{ ok: isGood, url: page.url(), status, title },
+      ...(isGood ? {} : { reason: `the site answered with ${status}` }),
+    };
+  }
+
+  #refusedAt(url: string): string | undefined {
+    const target = URL.canParse(url) ? placeOf(new URL(url))?.target : undefined;
+    const why = this.refusedNow.findLast((one) => one.target === target);
+    return why === undefined ? undefined : `${why.target}: ${why.reason}`;
+  }
+
+  /** The text that a person would see on the page, and where its links go. What stands in a frame is not in it. */
+  async text(): Promise<PageText> {
+    this.#mustHavePage();
+    return this.#read();
+  }
+
+  /** The page as a picture of at most so many bytes, at one of the sizes: what a person sees first, and no more. */
+  async screenshot(size: Size, mostBytes: number): Promise<Shot> {
+    this.#mustHavePage();
+    const { page } = this.#started;
+    await this.#during(page.setViewportSize(SIZES[size]));
+    for (const form of FORMS) {
+      const image = await this.#during(page.screenshot({ ...form, timeout: STEP_MS }));
+      if (image.length <= mostBytes) return { url: page.url(), size, ...SIZES[size], image };
+    }
+    throw new BrowserError("large", `the picture is larger than ${mostBytes >> 10} KB`);
+  }
+
+  /** Ends the browser and everything that belongs to it. Calling it again waits for the same end. */
+  close(): Promise<void> {
+    this.#closed ??= this.#close();
+    return this.#closed;
+  }
+
+  async #close(): Promise<void> {
+    const { context, door, profile, options } = this.#started;
+    options.signal.removeEventListener("abort", this.#stop);
+    this.#ended.abort();
+    this.#hasPage = false;
+    // First the way out. Whatever still runs in there reaches nobody any more.
+    await door.close();
+    const closing = context.close().catch(() => undefined); // intentionally ignored: Chromium is gone already, by a crash or a kill
+    await Promise.race([closing, pause(CLOSE_MS, undefined, { ref: false })]);
+    await endPrograms(profile);
+    await rm(profile, { recursive: true, force: true, maxRetries: 5 });
+  }
+
+  #mustHavePage(): void {
+    if (this.#started.options.signal.aborted) throw cancelled();
+    if (!this.isOpen) throw gone();
+    if (!this.#hasPage) throw new BrowserError("no_page", "no page is open");
   }
 
   /**
-   * A request leaves only after its address is judged. Playwright does not route a redirect by itself, so each hop is fetched here
-   * without following redirects, and the place that it names is judged before the next hop. The answer of the last hop is given back
-   * to the page; a hop that is refused aborts the request.
+   * Read in a world of our own beside that of the page (`Page.createIsolatedWorld`): the page can change neither what our words mean there
+   * nor how long the answer is.
    */
-  async #route(route: Route, request: Request): Promise<void> {
-    let url = request.url();
-    let method = request.method();
-    let body: Buffer | null = request.postDataBuffer();
-    for (let hop = 0; hop <= MAX_HOPS; hop += 1) {
-      const verdict = await this.#judge(url);
-      if (!verdict.allowed) {
-        this.refusals.push({ where: "request", url, reason: verdict.reason });
-        await route.abort("blockedbyclient");
-        return;
-      }
-      let response: APIResponse;
-      try {
-        response = await route.fetch({
-          url,
-          method,
-          postData: body ?? undefined,
-          maxRedirects: 0,
-        });
-      } catch {
-        await route.abort("failed");
-        return;
-      }
-      const location = response.headers().location;
-      if (!REDIRECTS.has(response.status()) || location === undefined) {
-        await route.fulfill({ response });
-        return;
-      }
-      url = new URL(location, url).href;
-      if (
-        response.status() === 303 ||
-        (method !== "GET" && method !== "HEAD" && response.status() < 307)
-      ) {
-        method = "GET";
-        body = null;
-      }
-    }
-    this.refusals.push({ where: "request", url, reason: "too many redirects" });
-    await route.abort("blockedbyclient");
+  async #read(): Promise<PageText> {
+    const { cdp, page } = this.#started;
+    const reading = async () => {
+      const { frameTree } = await cdp.send("Page.getFrameTree");
+      const { executionContextId } = await cdp.send("Page.createIsolatedWorld", {
+        ...{ frameId: frameTree.frame.id, worldName: "reader" },
+      });
+      return cdp.send("Runtime.evaluate", {
+        ...{ contextId: executionContextId, expression: READER, returnByValue: true },
+        timeout: STEP_MS,
+      });
+    };
+    const { result, exceptionDetails } = await this.#during(reading());
+    if (exceptionDetails !== undefined)
+      throw new Error(`the page cannot be read: ${exceptionDetails.text}`);
+    return { url: page.url(), ...(result.value as Omit<PageText, "url">) };
   }
 
-  /** The work of the run, which a cancel ends. The work that is cut short is let go, and the run answers with a cancel. */
-  async #during<T>(work: Promise<T>): Promise<T> {
-    if (this.#signal.aborted) {
-      work.catch(() => undefined); // intentionally ignored: the run is over, and its answer is no longer wanted
-      throw new Error(CANCELLED);
-    }
-    const aborted = new Promise<never>((_, fail) => {
-      this.#signal.addEventListener("abort", () => fail(new Error(CANCELLED)), { once: true });
-    });
-    aborted.catch(() => undefined); // intentionally ignored: it only rejects when the run is cut short, and `race` reports it
-    return Promise.race([work, aborted]);
-  }
-
-  /** Opens an address of the policy, or says why it does not. */
-  async navigate(url: string): Promise<Navigation> {
-    const first = decide(url, this.#allowed);
-    if (!first.allowed) {
-      this.refusals.push({ where: "request", url, reason: first.reason });
-      return { ok: false, url, reason: first.reason };
-    }
-    const before = this.refusals.length;
+  /** One step, which a cancel and the end of the browser cut short. A browser that does not answer in time is ended. */
+  async #during<T>(work: Promise<T>, ms = STEP_MS): Promise<T> {
+    const { signal } = this.#started.options;
+    const over = Promise.withResolvers<never>();
+    const onEnd = () => over.reject(signal.aborted ? cancelled() : gone());
+    const { signal: ended } = this.#ended;
+    if (ended.aborted) onEnd();
+    else ended.addEventListener("abort", onEnd, { once: true });
+    const timer = setTimeout(() => {
+      const text = `the page has not answered within ${ms / 1_000} seconds, so the browser was ended`;
+      over.reject(new BrowserError("late", text));
+      void this.close();
+    }, ms);
     try {
-      const response = await this.#during(
-        this.#page.goto(url, { waitUntil: "load", timeout: 15_000 }),
-      );
-      if (this.refusals.length > before) {
-        const last = this.refusals[this.refusals.length - 1];
-        return { ok: false, url: this.#page.url(), reason: last?.reason ?? "refused" };
-      }
-      return { ok: response?.ok() === true, url: this.#page.url() };
+      return await Promise.race([work, over.promise]);
     } catch (error) {
-      if (this.#signal.aborted) throw new Error(CANCELLED);
-      if (this.refusals.length > before) {
-        const last = this.refusals[this.refusals.length - 1];
-        return { ok: false, url, reason: last?.reason ?? "refused" };
-      }
+      // What it was doing fails in many words when the browser goes. Why it goes is the answer.
+      if (signal.aborted) throw cancelled();
+      if (ended.aborted && !(error instanceof BrowserError)) throw gone();
       throw error;
+    } finally {
+      clearTimeout(timer);
+      ended.removeEventListener("abort", onEnd);
     }
-  }
-
-  /** The text of the page, labelled as a stranger's. */
-  async text(): Promise<{ readonly label: string; readonly text: string }> {
-    const text = await this.#during(this.#page.innerText("body", { timeout: 15_000 }));
-    return { label: TEXT_LABEL, text };
-  }
-
-  /** A screenshot at one of the sizes. The page keeps the size it had after this. */
-  async screenshot(size: Size): Promise<Shot> {
-    const viewport = SIZES[size];
-    await this.#during(this.#page.setViewportSize(viewport));
-    const png = await this.#during(this.#page.screenshot({ type: "png", timeout: 15_000 }));
-    return { size, width: readUInt32(png, 16), height: readUInt32(png, 20), png };
-  }
-
-  /** Ends the run: Chromium is closed, and the profile is removed. Calling it again does nothing. */
-  close(): Promise<void> {
-    if (this.#closed === null) {
-      this.#closed = (async () => {
-        try {
-          await this.#context.close();
-        } catch {
-          // intentionally ignored: Chromium may be gone already (a crash), and the profile is removed all the same
-        }
-        rmSync(this.profile, { recursive: true, force: true });
-      })();
-    }
-    return this.#closed;
   }
 }
 
-/** The width and the height of a PNG are the 32-bit numbers at bytes 16 and 20. */
-function readUInt32(png: Buffer, at: number): number {
-  return png.readUInt32BE(at);
+const cancelled = () => new BrowserError("cancelled", "the browser was stopped");
+const gone = () => new BrowserError("gone", "the browser has ended");
+const firstLine = (error: unknown): string =>
+  (error instanceof Error ? error.message : String(error)).split("\n")[0] ?? "";
+
+/** Runs in the page. A page can give its own parts the names of ours (`<img name="body">`), so nothing is asked by its name. */
+const READER = `(() => {
+  const all = (what) => Document.prototype.querySelectorAll.call(document, what);
+  const text = all("body")[0]?.innerText ?? "";
+  const links = [];
+  for (const link of all("a[href]")) {
+    if (links.length >= ${MOST_LINKS}) break;
+    const words = (link.innerText ?? "").replace(/\\s+/g, " ").trim().slice(0, 200);
+    if (words !== "" && /^https?:$/.test(link.protocol)) links.push({ text: words, url: link.href.slice(0, 2000) });
+  }
+  const title = (all("title")[0]?.textContent ?? "").replace(/\\s+/g, " ").trim().slice(0, 300);
+  return { title, text: text.slice(0, ${MOST_LETTERS}), links, isCut: text.length > ${MOST_LETTERS} };
+})()`;
+
+async function start(profile: string, door: Door): Promise<BrowserContext> {
+  const { port, username, password } = door;
+  try {
+    return await chromium.launchPersistentContext(profile, {
+      headless: true,
+      // Without this word Playwright starts it without its sandbox.
+      chromiumSandbox: true,
+      acceptDownloads: false,
+      serviceWorkers: "block",
+      viewport: SIZES.desktop,
+      // A page learns nothing about the person from these two.
+      ...{ locale: "en-US", timezoneId: "UTC" },
+      proxy: { server: `http://127.0.0.1:${port}`, username, password },
+      args: [...CLOSED_WAYS],
+      env: surroundingsIn(profile),
+      timeout: START_MS,
+      // Its own answer to Ctrl-C would end our whole program.
+      ...{ handleSIGINT: false, handleSIGTERM: false, handleSIGHUP: false },
+    });
+  } catch (error) {
+    if (
+      /Executable doesn't exist/i.test(firstLine(error)) ||
+      /playwright install/i.test(String(error))
+    )
+      throw new BrowserError("missing", MISSING, { cause: error });
+    throw new BrowserError("start", `Chromium did not start: ${firstLine(error)}`, {
+      cause: error,
+    });
+  }
+}
+
+/** What to do when there is no Chromium. Nothing is ever downloaded for a run. */
+export const MISSING =
+  "there is no Chromium for the browser on this computer, and nothing was downloaded. Install it once with: npx playwright-core@1.66.1 install chromium-headless-shell";
+
+function watch(context: BrowserContext, own: Page, refused: (one: Refusal) => void): void {
+  const targetOf = (url: string) => url.slice(0, 200);
+  context.on("page", (other) => {
+    if (other === own) return;
+    refused({
+      where: "window",
+      target: targetOf(other.url()),
+      reason: "a second window is closed",
+    });
+    void other.close().catch(() => undefined); // intentionally ignored: it has closed itself
+  });
+  own.on("dialog", (dialog) => {
+    const reason = `a dialog (${dialog.type()}) is dismissed`;
+    refused({ where: "dialog", target: targetOf(own.url()), reason });
+    void dialog.dismiss().catch(() => undefined); // intentionally ignored: the page went away with its dialog
+  });
+  own.on("download", (download) => {
+    const reason = "a download is refused: no file leaves the browser";
+    refused({ where: "download", target: targetOf(download.url()), reason });
+    void download.cancel().catch(() => undefined); // intentionally ignored: Chromium has refused it by itself
+  });
+}
+
+/**
+ * Takes away what a browser has left behind whose program was killed. Chromium ends by itself when nobody holds the other end of its pipe;
+ * one that did not is ended here.
+ */
+export async function clearLeftovers(folder: string): Promise<void> {
+  const names = await readdir(folder).catch(() => []); // intentionally ignored: then nothing is left
+  for (const name of names.filter((one) => one.startsWith(PROFILE))) {
+    await endPrograms(join(folder, name));
+    await rm(join(folder, name), { recursive: true, force: true, maxRetries: 5 });
+  }
 }

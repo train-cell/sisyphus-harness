@@ -33,7 +33,14 @@ type Family = "ipv4" | "ipv6";
 const RANGES: Readonly<Record<Exclude<Kind, "public">, readonly string[]>> = {
   unspecified: ["0.0.0.0/8", "::/128"],
   loopback: ["127.0.0.0/8", "::1/128"],
-  private: ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "100.64.0.0/10", "fc00::/7", "fec0::/10"],
+  private: [
+    "10.0.0.0/8",
+    "172.16.0.0/12",
+    "192.168.0.0/16",
+    "100.64.0.0/10",
+    "fc00::/7",
+    "fec0::/10",
+  ],
   "link-local": ["169.254.0.0/16", "fe80::/10"],
   reserved: [
     // Protocols, documents, the old way to 6to4, measurements, many receivers at once, the future and everybody.

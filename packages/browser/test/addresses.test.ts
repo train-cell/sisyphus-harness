@@ -77,10 +77,13 @@ describe("an address that a name resolved to", () => {
     expect(reasonOf(address)).toContain(why);
   });
 
-  it.each(unlessOpened)("%s is reached only when the project opens its kind (%s)", (address, why) => {
-    expect(reasonOf(address)).toContain(why);
-    expect(reasonOf(address, EVERYTHING)).toBeNull();
-  });
+  it.each(unlessOpened)(
+    "%s is reached only when the project opens its kind (%s)",
+    (address, why) => {
+      expect(reasonOf(address)).toContain(why);
+      expect(reasonOf(address, EVERYTHING)).toBeNull();
+    },
+  );
 
   it.each(["93.184.216.34", "172.32.0.1", "2606:4700::1111", "::ffff:8.8.8.8", "64:ff9b::8.8.8.8"])(
     "%s is outside, so it is reached",

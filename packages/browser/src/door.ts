@@ -72,8 +72,7 @@ interface Place {
 
 const USERNAME = "run";
 /** These are for the next one on the way, and never for the site (RFC 9110, 7.6.1). */
-const ONLY_HERE =
-  /^(?:connection|keep-alive|proxy-.*|te|trailer|transfer-encoding|upgrade|host)$/i;
+const ONLY_HERE = /^(?:connection|keep-alive|proxy-.*|te|trailer|transfer-encoding|upgrade|host)$/i;
 
 /** The place of an address, or null when it names none that a connection can go to. */
 export function placeOf(url: URL): Place | null {
@@ -100,6 +99,8 @@ export class Door {
   readonly port: number;
   readonly username = USERNAME;
   readonly password: string;
+  /** Stands on every answer of the door itself, so that nobody takes it for one of a site. */
+  readonly mark = randomBytes(16).toString("base64url");
   readonly #server: Server;
   readonly #options: DoorOptions;
   readonly #limits: DoorLimits;
@@ -159,7 +160,7 @@ export class Door {
     const answer = (status: number) => {
       request.resume();
       if (response.headersSent) return void response.destroy();
-      const head = status === 407 ? { "proxy-authenticate": ASKS } : {};
+      const head = status === 407 ? { "proxy-authenticate": ASKS } : { [MARK]: this.mark };
       response.writeHead(status, { ...head, "content-length": 0 }).end();
     };
     if (!this.#isOurs(request)) return answer(407);
@@ -310,6 +311,7 @@ export class Door {
 
 /** Nobody has said yes to this host yet. The tool tells the model, which can ask for it. */
 export const NOT_ALLOWED = "nobody has allowed this host for the run";
+export const MARK = "x-door";
 const ASKS = 'Basic realm="run"';
 const WORDS: Readonly<Record<number, string>> = {
   403: "Forbidden",
