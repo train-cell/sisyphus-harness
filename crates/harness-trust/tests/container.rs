@@ -13,8 +13,8 @@ use harness_trust::sandbox::holder::sweep;
 use harness_trust::sandbox::{Asked, End, Outcome, PreparedContainer, Sandbox, SandboxSpec, Stop};
 use harness_trust::{Code, Result, place};
 use serde_json::{Value, json};
-use std::fs;
-use std::os::unix::fs::symlink;
+use std::fs::{self, Permissions};
+use std::os::unix::fs::{PermissionsExt, symlink};
 use std::path::PathBuf;
 use std::time::Duration;
 
@@ -434,4 +434,38 @@ fn a_whole_record_that_nobody_can_read_stays() {
     wait_for(|| (!scene.left().contains(&"harness-0".to_owned())).then_some(()));
     std::thread::sleep(Duration::from_millis(500));
     assert_eq!(scene.left(), ["harness-1"]);
+}
+
+/// Whoever can change the program or put another one in its place would have this computer with it.
+#[test]
+fn a_program_that_others_can_change_is_not_started() {
+    let modes = [
+        (0o755, 0o755, true),
+        // As the folder for everybody, in which nobody can take away what is of somebody else.
+        (0o755, 0o1777, true),
+        (0o775, 0o755, false),
+        (0o757, 0o755, false),
+        (0o755, 0o777, false),
+    ];
+    for (of_file, of_folder, is_good) in modes {
+        for has_link in [false, true] {
+            let mut scene = scene();
+            let folder = scene.daemon.top().join("tools");
+            fs::create_dir(&folder).unwrap();
+            let program = folder.join("docker");
+            fs::copy(Daemon::program(), &program).unwrap();
+            fs::set_permissions(&program, Permissions::from_mode(of_file)).unwrap();
+            fs::set_permissions(&folder, Permissions::from_mode(of_folder)).unwrap();
+            let link = scene.daemon.top().join("docker");
+            symlink(&program, &link).unwrap();
+            scene.entry["program"] = json!(if has_link { &link } else { &program });
+            let answer = scene.prepare(&["true"]);
+            let what = format!("{of_file:o} {of_folder:o} {has_link}");
+            assert_eq!(answer.is_ok(), is_good, "{what}");
+            if let Err(error) = answer {
+                assert!(error.message().contains("others can change"), "{error}");
+                assert_eq!(scene.daemon.calls().len(), 0, "{what}");
+            }
+        }
+    }
 }

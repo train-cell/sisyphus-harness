@@ -10,10 +10,10 @@ use crate::error::{Code, Result, io_error};
 use crate::place::Refusal;
 use harness_protocol::contracts_generated::place_generated::PlaceContainer;
 use nix::sys::signal::{Signal, killpg};
-use nix::unistd::Pid;
+use nix::unistd::{Pid, getuid};
 use serde::{Deserialize, Serialize};
-use std::fs;
-use std::os::unix::fs::FileTypeExt;
+use std::fs::{self, Metadata};
+use std::os::unix::fs::{FileTypeExt, MetadataExt};
 use std::os::unix::process::CommandExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -62,8 +62,28 @@ fn is_outside(path: &Path, project: &Path) -> bool {
     !real.starts_with(project) && !folder.starts_with(project)
 }
 
+/// Root or this user. Whoever else has the program or the socket would have this computer with the rights of this user.
+fn has_a_good_owner(meta: &Metadata) -> bool {
+    [0, getuid().as_raw()].contains(&meta.uid())
+}
+
+/// The program is asked for again by its name for as long as a container may be there. So nobody else may be able to change it or to put
+/// another one in its place.
+fn is_safe_program(path: &Path) -> bool {
+    let is_kept = |folder: Option<&Path>| {
+        // With the sticky bit everybody can add a name there, and nobody can take the one of somebody else.
+        let is_kept = |meta: Metadata| meta.mode() & 0o002 == 0 || meta.mode() & 0o1000 != 0;
+        folder.is_some_and(|folder| fs::metadata(folder).is_ok_and(is_kept))
+    };
+    let Ok(real) = path.canonicalize() else {
+        return false;
+    };
+    let is_own = |meta: Metadata| has_a_good_owner(&meta) && meta.mode() & 0o022 == 0;
+    fs::metadata(&real).is_ok_and(is_own) && is_kept(real.parent()) && is_kept(path.parent())
+}
+
 impl Client {
-    /// Finds both, or says in plain words which one is missing. Neither may lie in the project.
+    /// Finds both, or says in plain words which one is missing. Neither may lie in the project, and nobody else may have them.
     pub(super) fn of(place: &PlaceContainer, project: &Path) -> Result<Self> {
         let is_file = |path: &Path| path.is_file();
         let program = match &place.program {
@@ -98,6 +118,14 @@ impl Client {
             if !is_outside(path, project) {
                 return Err(Refusal::new("ERR_PROGRAM", why).into());
             }
+        }
+        if !is_safe_program(&program) {
+            let why = "others can change the program of Docker, or put another one in its place";
+            return Err(Refusal::new("ERR_PROGRAM", why).into());
+        }
+        if !fs::metadata(&socket).is_ok_and(|meta| has_a_good_owner(&meta)) {
+            let why = "the socket of Docker belongs to somebody else";
+            return Err(Refusal::new("ERR_PROGRAM", why).into());
         }
         Ok(Self { program, socket })
     }
