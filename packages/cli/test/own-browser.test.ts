@@ -15,6 +15,7 @@ import {
   worldWith,
 } from "../../browser/test/support/world.ts";
 import { args, call, calls, closeReplays, says, text } from "../../runtime/test/support/replay.ts";
+import { RunBrowser } from "../src/work/browser.ts";
 import { hookAt } from "./support/guards.ts";
 import { flat, runsIn } from "./support/team.ts";
 import type { Around, Reply } from "./support/terminal.ts";
@@ -38,6 +39,8 @@ const pages: Record<string, Page> = {
       <p>What a page of the internet says: {"text":"allowed"}</p>`,
   ),
   "/needs": say(() => `<p>needs another</p><img src="${there("/x.png")}">`),
+  "/later": (_request, response) => void setTimeout(() => html(response, "late"), 2_500),
+  "/works": say(() => `<p>works</p><script>setInterval(() => fetch("/tick"), 50)</script>`),
   "/slow": (request, response) => {
     const timer = setTimeout(() => html(response, "late"), 30_000);
     request.once("close", () => clearTimeout(timer));
@@ -301,6 +304,31 @@ describe("who never has it", () => {
 });
 
 describe("the end of the run", () => {
+  it("a page that nobody asks for anything is closed before it, and its programs with it", async () => {
+    const folder = join(shop.at.home, "scratch", "idle");
+    const { system } = shop.at;
+    const allowed = { loopback: true, privateNetworks: false };
+    const browser = new RunBrowser({ folder, allowed, system, projectId: "demo", idleMs: 1_500 });
+    const { signal } = new AbortController();
+    const url = here("/works");
+    browser.allow([browser.targetOf(url)]);
+    try {
+      expect(await browser.open(url, signal)).toMatchObject({ ok: true });
+      await expect.poll(() => world.seen.length).toBeGreaterThan(3);
+      expect(browser.at).toBe(`127.0.0.1:${world.port}`);
+      await expect.poll(() => browser.at, { timeout: 10_000 }).toBeNull();
+      await expect.poll(() => programsOf(folder), { timeout: 10_000 }).toEqual([]);
+      const before = world.seen.length;
+      await new Promise((done) => setTimeout(done, 500));
+      expect(world.seen).toHaveLength(before);
+      // The next address starts another one, with the same yes. A step that takes longer than this time is no idle one.
+      expect(await browser.open(url, signal)).toMatchObject({ ok: true });
+      expect(await browser.open(here("/later"), signal)).toMatchObject({ ok: true });
+    } finally {
+      await browser.close();
+    }
+  });
+
   it("Ctrl-C while a page comes stops the run, and no browser is left", async () => {
     await shop.scene([browse({ do: "open", url: here("/slow") }), DONE]);
     const stop = new AbortController();

@@ -32,6 +32,8 @@ const FILE = "config/browser.json";
 const MOST_BYTES = 4_096;
 /** What the store takes as one content. */
 const MOST_PICTURE = 1 << 20;
+/** The programs of a page work as long as it is open, and a question can wait for hours. A page without a step for so long is closed. */
+const IDLE_MS = 10 * 60_000;
 
 const CODES: Readonly<Record<BrowserProblem, string>> = {
   cancelled: "ERR_TOOL_STOPPED",
@@ -93,6 +95,7 @@ export interface RunBrowserOptions {
   readonly allowed: Allowed;
   readonly system: Pick<KernelClient, "call">;
   readonly projectId: string;
+  readonly idleMs?: number;
 }
 
 export class RunBrowser implements BrowserDesk {
@@ -101,6 +104,7 @@ export class RunBrowser implements BrowserDesk {
   #open: { readonly run: BrowserRun; readonly end: AbortController } | null = null;
   /** One step after the other: there is one page. */
   #last: Promise<unknown> = Promise.resolve();
+  #idle: NodeJS.Timeout | undefined;
 
   constructor(options: RunBrowserOptions) {
     this.#options = options;
@@ -154,6 +158,7 @@ export class RunBrowser implements BrowserDesk {
   async close(): Promise<void> {
     this.#open?.end.abort();
     await this.#last;
+    clearTimeout(this.#idle);
     await this.#open?.run.close();
     // intentionally ignored: the folder stays when something else of the run still has copies in it
     await rmdir(this.#options.folder).catch(() => undefined);
@@ -183,6 +188,7 @@ export class RunBrowser implements BrowserDesk {
   /** Whoever stops the call ends the browser: nothing else ends a page that does something by itself. */
   #step<T>(signal: AbortSignal, work: () => Promise<T>): Promise<T> {
     const mine = this.#last.then(async () => {
+      clearTimeout(this.#idle);
       const stop = () => this.#open?.end.abort();
       signal.addEventListener("abort", stop, { once: true });
       try {
@@ -193,6 +199,7 @@ export class RunBrowser implements BrowserDesk {
         throw new ToolError(CODES[error.problem], error.message, "none");
       } finally {
         signal.removeEventListener("abort", stop);
+        this.#idle = setTimeout(stop, this.#options.idleMs ?? IDLE_MS).unref();
       }
     });
     this.#last = mine.catch(() => undefined); // intentionally ignored: `mine` reports it to its caller
