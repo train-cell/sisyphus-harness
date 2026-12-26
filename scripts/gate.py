@@ -22,7 +22,7 @@ from harness_dev.plan_trace import Evidence, Results, Row
 from harness_dev.repo import DEFAULT_ROOT, CheckError, is_record, uncommitted_files
 from harness_dev.results import NETWORK_CLOSED, NO_NETWORK, NO_NETWORK_FILE, PASSED, RESULT_FILE
 
-NETWORK_STEPS = ("test-rust", "test-typescript", "test-python")
+NETWORK_STEPS = ("build-web", "test-rust", "test-typescript", "test-python")
 RUN_WITHOUT = f"run scripts/no-network.sh scripts/check.sh --only {','.join(NETWORK_STEPS)}"
 
 

@@ -90,7 +90,8 @@ anything you had to leave out. An honest gap is useful; a hidden one costs a day
 6. Check the trace: every requirement of the sections has a row, and each named test really proves it.
 
 Before a gate, the tests also run without a network: `scripts/no-network.sh scripts/check.sh --only
-test-rust,test-typescript,test-python`. `scripts/gate.py` demands the result of that run for the same
+build-web,test-rust,test-typescript,test-python`. The page comes first, because the tests open it and
+no commit has it. `scripts/gate.py` demands the result of that run for the same
 commit, and the landing of a gate makes it by itself. The script proves first that direct connections
 and name lookups are refused. The guards in the tests see only the process that they live in. This
 wall also holds the children of the command, but not all of them:

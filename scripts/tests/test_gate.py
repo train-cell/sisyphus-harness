@@ -177,6 +177,7 @@ def test_a_change_that_git_was_told_to_hide_keeps_the_gate_open(milestone: Path,
     [
         ({"steps": {"test-rust": {"status": "passed"}}}, "network-closed did not pass"),
         ({"steps": {"test-rust": {"status": "passed"}}}, "test-python did not pass"),
+        ({"steps": {"test-rust": {"status": "passed"}}}, "build-web did not pass"),
         ({"ok": False}, "failed"),
         ({"dirty": True}, "uncommitted changes"),
         ({"mode": "partial"}, "is not a run without a network"),
@@ -189,6 +190,17 @@ def test_unusable_results_without_a_network_keep_the_gate_open(
 ) -> None:
     write_no_network(milestone, **changes)
     assert any(expected in item for item in open_points(milestone))
+
+
+def test_whoever_runs_the_tests_without_a_network_builds_their_page_first() -> None:
+    """The page is in no commit, so a fresh checkout has none, and the tests that open it fail."""
+    by_name = {step.name: step for step in steps.STEPS}
+    assert "build-web" in by_name["test-typescript"].needs
+    assert "build-web" in gate.NETWORK_STEPS
+    chosen = f"scripts/check.sh --only {','.join(gate.NETWORK_STEPS)}"
+    for place in ("scripts/land.sh", "scripts/no-network.sh", "docs/guides/BUILD-AGENTS.md"):
+        text = " ".join((REPO / place).read_text(encoding="utf-8").split())
+        assert chosen in text, f"{place} runs other steps than the gate asks for"
 
 
 def test_the_gate_says_which_checks_are_pending_live(
