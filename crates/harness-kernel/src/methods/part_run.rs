@@ -126,7 +126,8 @@ pub fn run_part(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
     let silent = |error: &std::io::Error| kit::no_place(error);
     let folder = Place::with_a_short_name(&app.home).map_err(|error| silent(&error))?;
     let part = folder.path().join("part");
-    let files = kit::lay_out(app, &ask.artifact_id, &ask.sha256, &part, LEFT_OUT)?;
+    let laid = kit::lay_out(app, &ask.artifact_id, &ask.sha256, &part, LEFT_OUT);
+    let files = laid.map_err(|error| or_put_away(context, &ask, error))?;
     let spec = spec(&ask, &ready, &part, &json!(files))?;
     let prepared = sandbox(context)?.prepare(&spec, &entry.stop)?;
     let (outcome, ended) = std::thread::scope(|scope| {
@@ -177,7 +178,28 @@ fn ready(context: &Context<'_>, ask: &PartAsk) -> Result<Ready, KernelError> {
             "the contract of this run does not let it start a program",
         ));
     }
-    let artifacts = &app.store.artifacts;
+    let declared = declared(context, ask).map_err(|error| or_put_away(context, ask, error))?;
+    if declared.has(PermissionName::FsRead, WHOLE) {
+        let engine = judge.engine.clone().for_organ(declared.permissions.clone());
+        let wish = json!({"permission": "fs_read", "tool_class": "shell", "paths": [WHOLE]});
+        engine.check_value(&wish).into_result()?;
+    }
+    Ok(Ready { judge, declared })
+}
+
+/// The owner can put a part away between two looks at it. What is missing then is missing for this reason, and not for the one that the look
+/// after it finds.
+fn or_put_away(context: &Context<'_>, ask: &PartAsk, error: KernelError) -> KernelError {
+    let state = context.app.store.artifacts.organ_state(&ask.artifact_id);
+    match state {
+        Ok(OrganState::Live) | Err(_) => error,
+        Ok(_) => withdrawn(PUT_AWAY),
+    }
+}
+
+/// What the version says about itself, when it is one that this run may ask.
+fn declared(context: &Context<'_>, ask: &PartAsk) -> Result<Declared, KernelError> {
+    let artifacts = &context.app.store.artifacts;
     if !matches!(artifacts.organ_state(&ask.artifact_id)?, OrganState::Live) {
         return Err(withdrawn(PUT_AWAY));
     }
@@ -215,12 +237,7 @@ fn ready(context: &Context<'_>, ask: &PartAsk) -> Result<Ready, KernelError> {
             "the sandbox gives a part the whole project or nothing of it",
         ));
     }
-    if declared.has(PermissionName::FsRead, WHOLE) {
-        let engine = judge.engine.clone().for_organ(declared.permissions.clone());
-        let wish = json!({"permission": "fs_read", "tool_class": "shell", "paths": [WHOLE]});
-        engine.check_value(&wish).into_result()?;
-    }
-    Ok(Ready { judge, declared })
+    Ok(declared)
 }
 
 /// Work that tries something never counts as use, and nobody has accepted what it tries.

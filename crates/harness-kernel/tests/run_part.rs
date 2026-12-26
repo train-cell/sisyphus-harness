@@ -15,7 +15,7 @@ use common::parts::{
 use serde_json::{Value, json};
 use std::fs;
 use std::path::PathBuf;
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[test]
 fn a_tool_that_the_harness_has_grown_answers_in_a_run() {
@@ -52,19 +52,16 @@ fn a_tool_that_the_harness_has_grown_answers_in_a_run() {
 #[test]
 fn the_template_goes_through_the_kit_and_answers_in_its_canary() {
     let mut lab = lab();
-    let template = |name: &str| {
-        let folder = "../../templates/organs/toolpack_template";
-        let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join(folder);
-        fs::read_to_string(path.join(name)).unwrap()
-    };
-    let names = [
-        "README.md",
-        "cases.json",
-        "entry.mjs",
-        "organ.json",
-        "text-test.json",
-    ];
-    let files = names.map(|name| (name, template(name)));
+    // The whole folder, as somebody would copy it: a file that the kit wants later is in it too.
+    let folder =
+        PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../templates/organs/toolpack_template");
+    let listed = fs::read_dir(&folder).unwrap();
+    let names: Vec<String> = listed
+        .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        .filter(|name| !name.starts_with('.'))
+        .collect();
+    let read = |name: &String| fs::read_to_string(folder.join(name)).unwrap();
+    let files: Vec<(&str, String)> = names.iter().map(|name| (&**name, read(name))).collect();
     let mut wish = lab.wish_as("grow-1", PART, "mcp_policy", "ring_2b", "grow-1");
     let sha256 = staged(&mut lab, PART, "ring_2b", &files);
     wish["sha256"] = json!(sha256);
@@ -87,7 +84,7 @@ fn the_template_goes_through_the_kit_and_answers_in_its_canary() {
                 lease,
             };
             let has = lab.arms(&id)["grow-1"] == "new";
-            let ask = run.ask(&sha256, "count_words", json!(["Γεια σου κόσμε"]));
+            let ask = run.ask(&sha256, "count_words", json!({"text": "Γεια σου κόσμε"}));
             if has {
                 let told = ok(&mut lab.system, METHOD, ask);
                 assert_eq!(told["answer"], json!({"result": 3}), "{told}");
@@ -240,6 +237,38 @@ fn a_part_that_the_owner_turns_off_ends_at_once_and_comes_back_whole() {
     ok(&mut lab.owner, "store.enable_organ", off);
     let said = run.answer(&mut lab.system, &sha256, "which", json!({}));
     assert_eq!(said, json!("ένα"));
+}
+
+/// The kernel looks at the state of a part, at its version, at its manifest and at each file, one after the other. Whatever is gone by the next
+/// look is gone for one reason, and a model that reads another one tries again.
+#[test]
+fn a_part_that_is_put_away_between_two_looks_is_said_to_be_put_away() {
+    let mut lab = lab();
+    let sha256 = in_use(&mut lab, "grow-1", &files("ένα", &[RUNS]));
+    let run = Run::new(&mut lab, "run-1");
+    let mut asking: Vec<_> = (0..4).map(|_| lab.home.system()).collect();
+    let part = json!({"artifact_id": PART});
+    for round in 0..40_u64 {
+        for one in &mut asking {
+            one.wait_up_to(LONG);
+            let ask = run.ask(&sha256, "which", json!({}));
+            let line =
+                json!({"jsonrpc": "2.0", "id": round.to_string(), "method": METHOD, "params": ask});
+            one.send_raw(&line.to_string());
+        }
+        // Each round at another moment of the call.
+        std::thread::sleep(Duration::from_micros(500 * round));
+        ok(&mut lab.owner, "store.disable_organ", part.clone());
+        for one in &mut asking {
+            let told = one.next_answer();
+            let has_answered = told["result"]["answer"] == "ένα";
+            assert!(
+                has_answered || code_of(&told) == "ERR_PART_WITHDRAWN",
+                "round {round}: {told}"
+            );
+        }
+        ok(&mut lab.owner, "store.enable_organ", part.clone());
+    }
 }
 
 #[test]
