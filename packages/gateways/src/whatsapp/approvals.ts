@@ -7,6 +7,7 @@
  * nothing. A short code alone is never enough.
  */
 import { createHash } from "node:crypto";
+import { readdirSync } from "node:fs";
 import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
 import {
@@ -87,6 +88,8 @@ function entriesOf(value: unknown): readonly CardEntry[] | undefined {
   return Array.isArray(value) && value.every(isEntry) ? (value as readonly CardEntry[]) : undefined;
 }
 
+const BOOK = "cards.json";
+
 /** The highest number in what is left of a damaged book: a number that the owner has seen may not name another question. */
 function highestIn(file: string): number {
   let text: string | null;
@@ -116,19 +119,20 @@ export class CardBook {
 
   /** The book of an app home. A missing file is an empty book, and a damaged one is put beside: each open question then gets a new card. */
   static open(appHome: string): CardBook {
-    return new CardBook(inside(appHome, "cards.json"));
+    return new CardBook(inside(appHome, BOOK));
   }
 
   #entries(): readonly CardEntry[] {
     return this.#kept.read();
   }
 
-  /** The number that the next card gets. */
+  /** The number that the next card gets. A damaged book lies beside, and its numbers were seen too, also when the program started again since. */
   next(): number {
-    const { damaged } = this.#kept;
     const most = this.#entries().reduce((highest, entry) => Math.max(highest, entry.n), 0);
-    const before = damaged === undefined ? 0 : highestIn(join(this.#folder, damaged));
-    return Math.max(most, before) + 1;
+    const beside = readdirSync(this.#folder)
+      .filter((name) => name.startsWith(`${BOOK}.damaged-`))
+      .map((name) => highestIn(join(this.#folder, name)));
+    return Math.max(most, ...beside) + 1;
   }
 
   byNumber(n: number): CardEntry | undefined {
