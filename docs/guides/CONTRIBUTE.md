@@ -55,6 +55,15 @@ each code block. It takes some minutes, and it needs no network:
 uv run --locked --offline python docs/guides/check/run.py
 ```
 
+The README has a check of its own. It makes a new clone of your last commit, with an empty home, and does what the README says, line by line. Everything comes
+out of the caches of your checkout, and the clone is removed at the end. The build of the kernel is a part of it and takes minutes and some gigabytes;
+`--kernel .cache/target/debug` leaves that line out and takes the kernel that you have:
+
+<!-- check: reason it builds everything in a new clone, or needs a kernel that is built already; it is started by hand after a change of the README -->
+```bash
+uv run --locked --offline python docs/guides/check/fresh_clone.py
+```
+
 ## Write a guide
 
 Each code block says in a comment above it how it is checked:
@@ -72,7 +81,7 @@ A number in the text needs a link to the place it comes from. A text for people 
 
 ## Try the commands of the program
 
-These two show whether your build works:
+These two show whether your build works. `sisyphus` is the `alias` of [USE.md](USE.md#1-install-the-base):
 
 <!-- check: run -->
 ```bash
