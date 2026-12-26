@@ -51,7 +51,8 @@ export interface Entry {
 }
 
 /** A port that the command gives to the server, and that a route cannot do without. */
-export type Need = "system" | "continue" | "talk" | "device" | "home" | "project" | "site";
+export type Need =
+  "system" | "continue" | "talk" | "device" | "home" | "project" | "site" | "forks" | "costs";
 
 const NONE: readonly string[] = [];
 const NOTHING: readonly Need[] = [];
@@ -112,6 +113,9 @@ export const NEEDS: Readonly<Record<Need, string>> = {
   project:
     "this server was not started in a project: the command that starts it names the folder of the project (web --project)",
   site: "this server has no reading of the setup of the person: the command that starts it gives the setup",
+  costs: "this server cannot add up what a task has used; the command that starts it gives a way",
+  forks:
+    "this server cannot look at the files of a conversation; the command that starts it gives a way",
 };
 
 /**
@@ -129,6 +133,8 @@ export function missingOf(
     readonly project?: unknown;
     readonly root?: unknown;
     readonly site?: unknown;
+    readonly forks?: unknown;
+    readonly costsOf?: unknown;
   },
 ): string | null {
   if (entry.missing !== null) return entry.missing;
@@ -140,6 +146,8 @@ export function missingOf(
     if (need === "home" && ports.hasHome !== true) return NEEDS.home;
     if (need === "project" && (!ports.project || !ports.root)) return NEEDS.project;
     if (need === "site" && ports.site === undefined) return NEEDS.site;
+    if (need === "forks" && ports.forks === undefined) return NEEDS.forks;
+    if (need === "costs" && ports.costsOf === undefined) return NEEDS.costs;
   }
   return null;
 }
@@ -247,6 +255,13 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/budget", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "the limits of the owner from config/limits.json, with what is used and held of each, and the trials; the page changes nothing",
+    answer: "BudgetView",
+    via: ["guards.owner_budget"],
+  }),
   row("GET", "/api/v1/killswitch", "system", "session", {
     scope: "open",
     why: "the state of the kill switch, which the page reads at every start; it names nothing",
@@ -263,16 +278,27 @@ export const TABLE: readonly Entry[] = [
 
   // Runs
   row("GET", "/api/v1/runs", "runs", "session", {
-    query: ["project_id", "session_id", "origin_id", "open", "limit"],
+    query: [
+      "project_id",
+      "session_id",
+      "origin_id",
+      "open",
+      "outcome",
+      "branch",
+      "since",
+      "until",
+      "cursor",
+      "limit",
+    ],
     scope: "project",
     answer:
-      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, has_more says that there are others",
+      "RunList with the names of the projects: the newest first; open=true leaves out what has ended, outcome is one way of ending, branch the git branch of the session, since and until a UTC time; has_more says that there are others, and next_cursor is the place to go on from (with project_id, or for a person who sees every project)",
     inPlan: false,
     via: ["run.list"],
   }),
   row("POST", "/api/v1/runs", "runs", "session", {
     scope: "project",
-    body: ["command_id", "goal", "mode"],
+    body: ["command_id", "goal", "mode", "local_only"],
     command: true,
     answer: "Begun",
     via: ["run.submit"],
@@ -318,6 +344,14 @@ export const TABLE: readonly Entry[] = [
     answer: "EffectRecord",
     via: ["run.reconcile"],
   }),
+  row("GET", "/api/v1/runs/:id/costs", "runs", "session", {
+    scope: "project",
+    answer:
+      "RunCosts: what the requests of the run and of every run below it were for (work, planning, retries, checks, learning), what a server read again from its cache, the time to the first word, and the routing decisions. What nobody measured is null",
+    inPlan: false,
+    needs: ["system", "costs"],
+    via: ["run.get", "run.list", "run.events", "ledger.query_trace", "route.list"],
+  }),
   row("GET", "/api/v1/runs/:id/unread", "runs", "session", {
     scope: "project",
     answer:
@@ -362,7 +396,7 @@ export const TABLE: readonly Entry[] = [
   }),
   row("POST", "/api/v1/sessions/:id/messages", "sessions", "session", {
     scope: "project",
-    body: ["command_id", "text"],
+    body: ["command_id", "text", "mode"],
     command: true,
     answer: "Begun; the run starts through the port that the command gives",
     needs: ["system", "continue"],
@@ -432,11 +466,21 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["ledger.get_turn_snapshots"],
   }),
+  row("GET", "/api/v1/sessions/:id/fork", "snapshots", "session", {
+    scope: "project",
+    query: ["turn"],
+    answer:
+      "Look: what a fork from that turn lacks, as codes with their values, once with the words only and once with the files in a copy, and what the record has of the turn (commit, changed files, model, tools, versions of the parts)",
+    inPlan: false,
+    needs: ["system", "forks"],
+    via: ["ledger.session_get", "ledger.get_turn_snapshots", "run.events"],
+  }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
     scope: "project",
-    body: ["command_id", "turn"],
+    body: ["command_id", "turn", "files"],
     command: true,
-    answer: "Session",
+    answer:
+      "Session with what it lacks (Way). With files: true it is ForkedFiles, and the files of the turn stand in a copy of the project",
     needs: ["system"],
     via: ["ledger.fork_session"],
   }),
@@ -588,11 +632,11 @@ export const TABLE: readonly Entry[] = [
     needs: ["site"],
     via: ["profiles.list", "store.list_artifacts"],
   }),
-  // The persona file: the page reads and writes it whole. The context does not read it yet (nothing in packages/context takes the persona),
-  // so a change here does not reach a run until the context has a slot for it.
+  // The persona file: the page reads and writes it whole. A run reads it once when it starts (`packages/cli/src/work/assemble.ts`), so a
+  // change counts from the next run.
   row("GET", "/api/v1/soul", "organs", "local", {
     scope: "person",
-    answer: "SoulText",
+    answer: "SoulText (the text, its revision, the version before it)",
     needs: ["site"],
   }),
   row("PUT", "/api/v1/soul", "organs", "local", {
@@ -601,6 +645,16 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "SoulText",
     needs: ["site"],
+  }),
+  // The count of a persona in tokens, against the limit of 1,000, as a run counts it. Without a tokenizer it is an estimate that is never
+  // too small. It changes nothing.
+  row("POST", "/api/v1/soul/count", "organs", "session", {
+    scope: "person",
+    body: ["text"],
+    answer: "{ kind: counted or estimated, tokens, limit }",
+    needs: ["site"],
+    inPlan: false,
+    via: [],
   }),
   row("GET", "/api/v1/tokenizer/status", "tokenizer", "session", {
     scope: "person",
@@ -649,6 +703,20 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "SecretDropped",
     via: ["trust.secret_delete"],
+  }),
+  row("GET", "/api/v1/storage", "files", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger",
+    needs: ["site"],
+  }),
+  row("GET", "/api/v1/network", "providers", "session", {
+    scope: "person",
+    inPlan: false,
+    answer:
+      "SiteNetwork: the table of what may use the network, and whether each row may connect now",
+    needs: ["site"],
   }),
   row("GET", "/api/v1/mcp", "providers", "session", {
     scope: "person",
@@ -732,6 +800,35 @@ export const TABLE: readonly Entry[] = [
     answer: "NoteHeader",
     via: ["memory.reject_probation"],
   }),
+  row("POST", "/api/v1/memory/notes/:id/correct", "memory", "local", {
+    scope: "project",
+    inPlan: false,
+    body: ["command_id", "content_sha256", "layer", "title", "body", "tags"],
+    command: true,
+    answer:
+      "Remembered: the corrected note, whether it is new, and why it waits (empty when it does not)",
+    needs: ["site"],
+    via: ["memory.get_note"],
+  }),
+  row("POST", "/api/v1/memory/notes/:id/forget", "memory", "local", {
+    scope: "project",
+    inPlan: false,
+    body: ["command_id", "content_sha256"],
+    command: true,
+    answer:
+      "Forgotten: the note, the copies of the database that may still have it, and the notes made from it",
+    needs: ["site"],
+    via: ["memory.get_note"],
+  }),
+  row("POST", "/api/v1/memory/rebuild", "memory", "local", {
+    scope: "person",
+    inPlan: false,
+    body: ["command_id"],
+    command: true,
+    answer: "{ items: MemoryProblem[] }: the files that the index could not take in, and why",
+    needs: ["site"],
+    via: [],
+  }),
 
   // Cron, gateways and voice
   row("GET", "/api/v1/cron", "cron", "session", {
@@ -780,6 +877,30 @@ export const TABLE: readonly Entry[] = [
     answer: "CronJob",
     via: ["cron.resume"],
   }),
+  row("GET", "/api/v1/cron/view", "cron", "session", {
+    inPlan: false,
+    query: [...PAGE, "language"],
+    scope: "person",
+    answer: "JobsPage",
+    needs: ["site"],
+    via: ["cron.list", "cron.history"],
+  }),
+  row("POST", "/api/v1/cron/proposals", "cron", "local", {
+    inPlan: false,
+    scope: "person",
+    body: ["name", "when", "text", "timezone"],
+    answer: "JobProposal",
+    needs: ["site"],
+  }),
+  row("POST", "/api/v1/cron/new", "cron", "local", {
+    inPlan: false,
+    scope: "person",
+    body: ["command_id", "name", "when", "text", "timezone", "shown"],
+    command: true,
+    answer: "CronJob",
+    needs: ["site"],
+    via: ["store.put_blob", "cron.register"],
+  }),
   row("GET", "/api/v1/gateways/whatsapp/status", "gateways", "session", {
     scope: "person",
     answer: "none",
@@ -790,6 +911,15 @@ export const TABLE: readonly Entry[] = [
     command: true,
     answer: "none",
     missing: "the WhatsApp gateway is built with M6.4",
+  }),
+  // The engines of the voice program that are there and those that are not. Asking starts none of them and gives no sound.
+  row("GET", "/api/v1/voice", "voice", "session", {
+    scope: "person",
+    answer:
+      "what the voice program has: the engines that are there and those that are not, what speaks each language, ffmpeg and the sandbox",
+    needs: ["site"],
+    inPlan: false,
+    via: [],
   }),
   row("POST", "/api/v1/voice/transcribe", "voice", "session", {
     scope: "person",
@@ -813,7 +943,7 @@ export const TABLE: readonly Entry[] = [
     via: ["ledger.list_traces"],
   }),
   row("GET", "/api/v1/traces/:traceId", "telemetry", "session", {
-    scope: "person",
+    scope: "project",
     answer: "{ items: SpanRecord[] }",
     needs: ["system"],
     via: ["ledger.query_trace"],

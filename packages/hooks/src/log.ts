@@ -21,6 +21,8 @@ export interface HookRecord {
   /** Why it failed, for people. Null when it did not. */
   readonly problem: string | null;
   readonly turn: number;
+  /** The call of the tool that the hook belongs to. Absent for a hook of a turn or of the run. */
+  readonly callId?: string;
 }
 
 export interface HookLog {
@@ -78,6 +80,8 @@ export interface KernelLogOptions {
   };
   readonly startedMs: number;
   readonly clock: Pick<Clock, "now">;
+  /** The span that a hook hangs below: the call of its tool, or else its turn. `startedMs` is when the hook began. */
+  readonly parentOf?: (turn: number, callId: string | undefined, startedMs: number) => string;
   /** Where the run comes from. A run that nobody marked is one of the user. */
   readonly originId?: ContractTypes["OriginId"];
 }
@@ -100,10 +104,14 @@ export class KernelHookLog implements HookLog {
     const { execution, input, turn } = record;
     const { status, duration_ms, decision } = execution;
     const ok = status === "ok";
-    const end = Math.max(clock.now() - (trace?.startedMs ?? startedMs), duration_ms);
+    const origin = trace?.startedMs ?? startedMs;
+    const end = Math.max(clock.now() - origin, duration_ms);
     const span_id = await client.call("ledger.write_span", {
       trace_id: trace?.id ?? contract.run_id,
-      parent_span_id: trace?.parentSpanId ?? null,
+      parent_span_id:
+        this.#options.parentOf === undefined
+          ? (trace?.parentSpanId ?? null)
+          : this.#options.parentOf(turn, record.callId, origin + end - duration_ms),
       session_id: contract.session_id,
       turn_index: turn,
       name: "harness.hook.exec",

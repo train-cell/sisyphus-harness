@@ -7,7 +7,7 @@ critic, where `old` and `new` have {files, asks_for}.
 last good state.
 `folder` has the declaration of the trial and its runs. The answer has "policy_sha256" and "ok", or
 "policy_sha256", "error" (a code) and "detail". The kernel compares the digest with that of its own
-rules, each time.
+rules, each time. A fault of the gate itself is an answer too, with its kind and its place alone.
 """
 
 from __future__ import annotations
@@ -16,10 +16,12 @@ import json
 import sys
 from collections.abc import Callable
 from pathlib import Path
+from traceback import extract_tb
 from typing import Any, Final
 
 from harness_eval.gate.critic import NEEDS_OWNER, question, side
 from harness_eval.gate.decide import decide
+from harness_eval.gate.decision import shown
 from harness_eval.gate.drift import settle
 from harness_eval.gate.errors import GateError
 from harness_eval.gate.evidence import gather, read_runs
@@ -30,6 +32,8 @@ from harness_eval.gate.trial import BASELINE, CANDIDATE, FILE, read
 
 # The files of two versions are far below this.
 MOST_LETTERS: Final = 4 << 20
+FAULT: Final = "ERR_GATE_FAULT"
+OWN: Final = Path(__file__).parents[1]
 Request = dict[str, Any]
 
 
@@ -94,6 +98,14 @@ def _answer(text: str, policy: Policy) -> Any:
     return what(folder, policy, request)
 
 
+def _where(error: Exception) -> str:
+    """The kind of a fault and the last line of our own that it came through. Its words stay here,
+    because they could hold a task or a solution."""
+    way = extract_tb(error.__traceback__)
+    last = [one for one in way if Path(one.filename).is_relative_to(OWN)][-1]
+    return f"{type(error).__name__}, {Path(last.filename).name}:{last.lineno}"
+
+
 def main() -> int:
     said: dict[str, Any] = {"policy_sha256": None}
     try:
@@ -101,7 +113,10 @@ def main() -> int:
         said["policy_sha256"] = policy.sha256
         said["ok"] = _answer(sys.stdin.read(MOST_LETTERS), policy)
     except GateError as error:
-        said |= {"error": error.code, "detail": error.detail}
+        # The name of something in a file can stand in it, also one that nobody can write down.
+        said |= {"error": error.code, "detail": shown(error.detail)}
+    except Exception as error:  # noqa: BLE001 - nothing passes, and the kernel hears where it was
+        said |= {"error": FAULT, "detail": _where(error)}
     print(json.dumps(said, ensure_ascii=False))
     return 0
 

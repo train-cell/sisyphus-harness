@@ -10,6 +10,7 @@ import { type WaitingApprovals, waitingApprovals } from "./trust.ts";
 type Run = ContractTypes["Run"];
 type RunEvent = ContractTypes["RunEvent"];
 type TaskContract = ContractTypes["TaskContract"];
+type TerminalState = ContractTypes["TerminalState"];
 type ResultReceipt = ContractTypes["ResultReceipt"];
 type CancelRequest = ContractTypes["CancelRequest"];
 type EffectState = ContractTypes["EffectState"];
@@ -110,9 +111,14 @@ export interface RunMethods {
       session_id?: string;
       open?: boolean;
       origin_id?: OriginId;
+      outcome?: TerminalState;
+      git_branch?: string;
+      since?: string;
+      until?: string;
+      cursor?: string;
       limit?: number;
     };
-    result: { runs: RunSummary[] };
+    result: { runs: RunSummary[]; next_cursor: string | null };
   };
   "run.receipt": {
     params: { run_id: string };
@@ -226,9 +232,17 @@ export const runSpecs: Specs<RunMethods> = {
       session_id: optional(contract("Id")),
       open: optional(bool),
       origin_id: optional(contract("OriginId")),
+      outcome: optional(contract("TerminalState")),
+      git_branch: optional(str),
+      since: optional(str),
+      until: optional(str),
+      cursor: optional(str),
       limit: optional(int),
     }),
-    result: object<RunMethods["run.list"]["result"]>({ runs: list(runSummary) }),
+    result: object<RunMethods["run.list"]["result"]>({
+      runs: list(runSummary),
+      next_cursor: nullable(str),
+    }),
   },
   "run.receipt": {
     principals: WORKER_READ,

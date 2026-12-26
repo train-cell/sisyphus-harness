@@ -154,6 +154,12 @@ class HookedRun {
       open: async () => {
         const opened = await store.open();
         this.#goalWasSent = opened.events.some(isGoal);
+        // A worker that takes the run over goes on after the last turn that it had.
+        this.#options.hooks.turn = opened.events.reduce(
+          (last, { payload: { phase, turn } }) =>
+            phase === "request" && typeof turn === "number" ? Math.max(last, turn) : last,
+          0,
+        );
         this.#limitTime(opened.run.created_at);
         return opened;
       },

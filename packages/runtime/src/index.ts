@@ -125,6 +125,7 @@ export type {
   ToolPlan,
   ToolSpec,
   WaitingMessage,
+  WorkFacts,
 } from "./loop/ports.ts";
 export { receiptOf } from "./loop/receipt.ts";
 export { MAX_IDENTICAL_FAILURES } from "./loop/repeats.ts";
@@ -180,3 +181,31 @@ export {
   type ShowOnceDeps,
 } from "./record/show-once.ts";
 export { FAILURE_CLASSES, type FailureClass, failureIn } from "./retry/policy.ts";
+export { languageMix } from "./trace/attributes.ts";
+export { toolSpanId, turnSpanId } from "./trace/ids.ts";
+export { KernelTrace, type KernelTraceOptions } from "./trace/kernel.ts";
+export {
+  type Measured,
+  metricsOf,
+  metricsOfRuns,
+  type RunsMetrics,
+  type SpanRow,
+  type TraceMetrics,
+} from "./trace/metrics.ts";
+export {
+  DUTIES,
+  type Duty,
+  type Share,
+  type Split,
+  type SplitRun,
+  type SplitSpan,
+  splitOf,
+} from "./trace/split.ts";
+export type {
+  EndSpan,
+  RunTrace,
+  SpanAttributes,
+  SpanName,
+  SpanStatus,
+  SpanValue,
+} from "./trace/trace.ts";

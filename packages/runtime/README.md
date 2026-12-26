@@ -33,3 +33,21 @@ To see a run over the replay server and a real kernel (first `cargo build -p har
     node packages/runtime/test/show-run.ts
 
 The loop itself is `vendor/pi-agent`. Our changes to it are listed in `vendor/pi-agent/CHANGES.md`.
+
+## The trace of a turn (plan §15)
+
+`RunDeps.trace` is an optional `RunTrace`. Without it a run writes no spans. `KernelTrace` (`src/trace/kernel.ts`) is the
+one that writes: it sends each span through `ledger.write_span` in the background, in order, from a queue with a fixed
+room. A span that has no room, that the kernel refuses, or that comes after the end of its run is counted, and the last
+`harness.turn` says how many (`lost_spans`). A run waits for the queue only for a short time at its end.
+
+- The span IDs (`src/trace/ids.ts`) are digests of the run, the lease epoch of the worker, the turn and the call. A
+  child can name its parent before the parent is written, and a worker that takes a run over never repeats an ID.
+- `attributes.ts` makes the attributes of an attempt (`ttft_ms`, `decode_tps`, tokens, `drift_pct`) and the share of
+  Greek and Latin letters of the goal (`language_mix`). A number that nobody measured is `null`.
+- `metrics.ts` (`metricsOf`) makes the numbers of §15 from the stored spans. It reads and does not write.
+- No span holds a word of the person: marks in the goal and the files are looked for in the raw rows by the tests.
+
+The loop writes the turn, the attempts and the tool calls. `packages/context` and `packages/cli/src/work/context.ts`
+write the count, the context and a compaction. The hooks write their own spans, below the call they belong to.
+

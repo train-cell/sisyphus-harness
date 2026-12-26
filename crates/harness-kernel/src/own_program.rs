@@ -15,7 +15,7 @@ use nix::unistd::Pid;
 use place::Place;
 use serde_json::Value;
 use std::io::{Read, Write};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::mpsc::{self, RecvTimeoutError};
@@ -215,10 +215,15 @@ impl Program {
         loop {
             match child.try_wait() {
                 Ok(Some(status)) if status.success() => return Ok(text),
-                Ok(Some(_)) => {
-                    return Err(
-                        self.silent(&format!("{} broke off in the middle of its work", self.who))
-                    );
+                Ok(Some(status)) => {
+                    let how = match status.signal() {
+                        Some(signal) => format!("signal {signal}"),
+                        None => format!("status {}", status.code().unwrap_or_default()),
+                    };
+                    return Err(self.silent(&format!(
+                        "{} broke off in the middle of its work ({how})",
+                        self.who
+                    )));
                 }
                 Ok(None) if Instant::now() < end => std::thread::sleep(TICK),
                 _ => return Err(self.end_of(&mut child, "did not come to its end")),
@@ -314,8 +319,16 @@ mod tests {
     fn an_examiner_that_breaks_off_or_says_too_much_has_no_answer() {
         let long = "λ".repeat(1 << 20);
         for (script, question, why) in [
-            ("printf '{\"ok\"'; exit 3", "", "broke off"),
-            ("printf '{\"ok\": 1}'; kill -9 $$", "", "broke off"),
+            (
+                "printf '{\"ok\"'; exit 3",
+                "",
+                "broke off in the middle of its work (status 3)",
+            ),
+            (
+                "printf '{\"ok\": 1}'; kill -9 $$",
+                "",
+                "broke off in the middle of its work (signal 9)",
+            ),
             ("exec cat /dev/zero", "", "too much"),
             // It hears nothing and says nothing, and the question is longer than the pipe.
             ("exit 1", &long, "broke off"),

@@ -114,12 +114,15 @@ export function probeWord(appHome: string, input: string): void {
   if (done.status !== 0) throw new Error(done.stderr);
 }
 
+/** A program of the test may write its last file, such as the code that Node keeps, in the moment in which its home goes. */
+const REMOVE = { recursive: true, force: true, maxRetries: 5, retryDelay: 100 } as const;
+
 /** Removes a home that this process made. Its kernel has ended: a living one still writes into it. */
 export async function removeHome(home: string): Promise<void> {
   const base = made.find((one) => home.startsWith(`${one}/`));
   if (base === undefined) return;
   made.splice(made.indexOf(base), 1);
-  await rm(base, { recursive: true, force: true });
+  await rm(base, REMOVE);
 }
 
 /**
@@ -129,7 +132,7 @@ export async function removeHome(home: string): Promise<void> {
 export async function removeHomes(): Promise<void> {
   const alive = made.filter((base) => kernelsOf(base).length > 0);
   if (alive.length > 0) throw new Error(`a kernel still writes into ${alive.join(" and ")}`);
-  for (const base of made.splice(0)) await rm(base, { recursive: true, force: true });
+  for (const base of made.splice(0)) await rm(base, REMOVE);
 }
 
 export interface RunningKernel {
