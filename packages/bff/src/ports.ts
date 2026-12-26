@@ -374,7 +374,37 @@ export interface SiteMemoryNote {
  * What the command line already knows about the person's setup, given as functions (never the text of its output). It reads and
  * writes the files of the app home with the command's own rules. A secret is named, never given: its value is not in any answer.
  */
+/** A line of a file as a change makes it: `+` comes, `-` goes away, a space stays, and `~` marks lines left out between two parts. */
+export interface SiteChangeLine {
+  readonly sign: " " | "+" | "-" | "~";
+  readonly old: number | null;
+  readonly now: number | null;
+  readonly text: string;
+}
+
+/** One file of a change. `missing` counts the lines that are left out; 0 when all of them are shown. */
+export interface SiteChangeFile {
+  readonly path: string;
+  readonly how: "new" | "changed" | "deleted";
+  readonly added: number;
+  readonly removed: number;
+  readonly lines: readonly SiteChangeLine[];
+  /** Why there are no lines, or not all of them. */
+  readonly why: string | null;
+  readonly missing: number;
+}
+
+export type SiteChangeLines =
+  | { readonly kind: "answered"; readonly files: readonly SiteChangeFile[] }
+  | { readonly kind: "damaged"; readonly reason: string };
+
 export interface Site {
+  /**
+   * What a change of one candidate does, file by file, as the terminal shows it: how each file changes, its lines with a sign, and how
+   * many lines are left out. Reading only. `null`: the kernel has no such candidate. `damaged`: a file of the store is not what its
+   * manifest says, so no line of it is shown.
+   */
+  readonly linesOfChange?: (candidate_id: string) => Promise<SiteChangeLines | null>;
   readonly models: () => Promise<SiteModels>;
   /** Writes the models file only when `expected` is still its digest, and only a file that the reader would accept. */
   readonly changeModels: (

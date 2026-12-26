@@ -25,6 +25,7 @@ import {
 } from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
+import { of } from "./setup.ts";
 import { type App, answer, type Input, route, type Server } from "./web.ts";
 
 const LONGEST_NAME = 200;
@@ -284,6 +285,16 @@ export function evolveRoutes(app: App, server: Server): void {
     const standing = proposal === undefined ? story.status : standingOf(proposal);
     const view: CandidateView = { candidate_id, decision, story, standing };
     return answer(c, view);
+  });
+
+  // The lines of a change, file by file, as the terminal shows them. The port reads the store and compares every file with its manifest;
+  // a file that is not what the manifest says is refused, and the answer says so.
+  route(app, server, "GET", "/api/v1/evolve/candidates/:id/change", async (c) => {
+    const candidate_id = idOf(idIn(c));
+    const found = await of(server, "linesOfChange")(candidate_id);
+    if (found === null) throw new ApiError(404, "ERR_NOT_FOUND", "there is no such change");
+    if (found.kind === "damaged") throw new ApiError(409, "ERR_LEARN_DRIFT", found.reason);
+    return answer(c, { candidate_id, files: found.files });
   });
 
   route(app, server, "POST", "/api/v1/evolve/candidates/:id/approve", async (c, session, input) => {
