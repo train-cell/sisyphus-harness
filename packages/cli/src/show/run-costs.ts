@@ -36,7 +36,9 @@ export function runCostsText(costs: RunCosts, look: Look): string {
         ? "The harness ran no check."
         : `The harness ran ${count(commands.count, "check")}: ${commands.ms === null ? "the time was not measured" : took(commands.ms)}.`,
     ),
-    quiet(`Time to the first word: ${first_word_ms === null ? NOT_MEASURED : took(first_word_ms)}.`),
+    quiet(
+      `Time to the first word: ${first_word_ms === null ? NOT_MEASURED : took(first_word_ms)}.`,
+    ),
     ...(is_cut
       ? [
           look.warn(
