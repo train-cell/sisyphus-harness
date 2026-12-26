@@ -482,10 +482,59 @@ fn a_pattern_without_such_letters_is_judged_by_the_files_that_are_there() {
     assert_all(may_answer_in(&others, &lines), true);
 }
 
+/// A tool or a shell reads the names in a group too, and the names in it are as good as names in braces.
+#[test]
+fn a_group_that_names_a_protected_file_is_for_a_person() {
+    let lines = [
+        "npx prettier --write '(AGENTS|x).md'",
+        "npx prettier --write 'docs/+(guide|agents).md'",
+        "npx prettier --write '*(AGENTS).md'",
+        "npx prettier --write '?(CLAUDE.)local.md' 'CLAUDE?(.local).md'",
+        "npx prettier --write 'docs/@(a|(b|SOUL)).md'",
+        "npx prettier --write 'docs/{a,(b|SOUL)}.md'",
+        "cp 'src/*(.env)' out/x",
+        "cp 'deploy/(x|id_rsa)' out/x",
+        // More names than anybody opens.
+        "npx eslint 'src/(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b)(a|b).ts'",
+    ];
+    assert_all(may_answer(&lines), false);
+    let others = [
+        "npx prettier --write 'docs/!(AGENTS).md'",
+        "npx prettier --write 'docs/(guide|rules).md'",
+        "npx eslint 'src/(auth)/(a|b)/page.tsx'",
+    ];
+    assert_all(may_answer(&others), true);
+}
+
+/// A shell takes `[[.S.]]` and `[[=S=]]` for a letter. A disk can keep the accent of a letter as a letter of its own, and a shell without a
+/// language counts bytes, so there one `?` is not always one letter.
+#[test]
+fn a_file_is_found_however_a_shell_counts_its_letters() {
+    let files = [
+        "AGENTS.md",
+        "κλειδιά/διακομιστη\u{301}ς.pem",
+        "κλειδιά/κωδικός.pem",
+    ];
+    let lines = [
+        "npx prettier --write 'AGENT[[.S.]].md'",
+        "npx prettier --write 'AGENT[[=S=]].md'",
+        "npx prettier --write AGENT[x[=S=]].md",
+        "cp κλειδιά/διακομιστη?ς.* out/x",
+        "cp κλειδιά/διακομιστ[α-ω]?ς.* out/x",
+        "cp κλειδιά/κωδικ??ς.* out/x",
+    ];
+    assert_all(may_answer_in(&files, &lines), false);
+    let others = [
+        "npx eslint 'src/[[.a.]].ts' 'src/[[=b=]]*.ts'",
+        "cp κλειδιά/οδηγ?ς.* out/x",
+    ];
+    assert_all(may_answer_in(&files, &others), true);
+}
+
 /// Who looks at too many files for one command stops and asks a person.
 #[test]
 fn a_pattern_that_means_more_files_than_anybody_looks_at_is_for_a_person() {
-    let names: Vec<String> = (0..200).map(|at| format!("src/a{at}.ts")).collect();
+    let names: Vec<String> = (0..1400).map(|at| format!("src/a{at}.ts")).collect();
     let names: Vec<&str> = names.iter().map(String::as_str).collect();
     let line = |count: usize| {
         let words = (0..count).map(|at| format!("'src/b{at}*.ts'"));
@@ -495,6 +544,55 @@ fn a_pattern_that_means_more_files_than_anybody_looks_at_is_for_a_person() {
     let same = format!("npx eslint {}", "'src/*.ts' ".repeat(200));
     assert_all(may_answer_in(&names, &[&line(10), &same]), true);
     assert_all(may_answer_in(&names, &[&line(200)]), false);
+}
+
+/// A shell can go into a folder behind a link too, but not on from there.
+#[test]
+fn a_file_behind_a_link_to_a_folder_is_looked_at() {
+    let folder = tempfile::tempdir().unwrap();
+    let root = folder.path().canonicalize().unwrap();
+    for place in ["docs/a", ".team/b"] {
+        std::fs::create_dir_all(root.join(place)).unwrap();
+    }
+    std::os::unix::fs::symlink("../.team", root.join("docs/team")).unwrap();
+    std::os::unix::fs::symlink("..", root.join("docs/a/circle")).unwrap();
+    std::fs::write(root.join(".team/x.md"), "").unwrap();
+    let engine = engine(&root, RunMode::Worktree);
+    let lines = ["npx prettier --write docs/**/*.md"];
+    let asked = || {
+        let command = json!({"permission": "process_exec", "tool_class": "shell", "command": {"shell": lines[0]}});
+        engine.check_value(&command).review_may_answer()
+    };
+    assert!(asked());
+    std::fs::write(root.join(".team/AGENTS.md"), "").unwrap();
+    assert!(!asked());
+}
+
+/// The line that most projects have for their formatter goes through the whole project once for each ending. Two thousand files are no strange
+/// project, so nobody is asked about them.
+#[test]
+fn a_formatter_for_a_whole_project_stays_for_the_review() {
+    let endings = [
+        "ts", "txt", "txt", "txt", "txt", "txt", "txt", "txt", "txt", "txt",
+    ];
+    let names: Vec<String> = (0..2000)
+        .map(|at| {
+            format!(
+                "packages/p{}/src/d{}/a{at}.{}",
+                at % 7,
+                at % 60,
+                endings[at % 10]
+            )
+        })
+        .collect();
+    let mut names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let lines = [
+        "npx prettier --write '**/*.{ts,tsx,js,jsx,json,css,md}'",
+        "npx prettier --write \"packages/**/*.{ts,tsx,js,jsx,json,css,md}\"",
+    ];
+    assert_all(may_answer_in(&names, &lines), true);
+    names.push("packages/p6/src/d59/AGENTS.md");
+    assert_all(may_answer_in(&names, &lines), false);
 }
 
 /// In a checkout of this product the files of Ring 0 are for a person too, and so is a folder that holds one.

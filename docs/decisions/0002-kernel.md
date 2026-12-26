@@ -646,12 +646,14 @@ key, `.husky/*` starts by itself. One that leads up behind its first sign, or th
 clear and goes to the person too. `src/*.ts` stays with the review.
 
 **A pattern that can mean a protected name is for a person** (`patterns.rs` in `crates/harness-trust/src/permission/command/`). Quotes change nothing,
-because a tool looks for the files itself. Braces are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
+because a tool looks for the files itself. Braces and groups (`@(a|b)`) are opened first. Then each part of the path is compared with the names that a rule, Ring 0 or
 Ring 2B protects, whether such a file is there or not, and without a difference between large and small letters: `AGENTS.{md,x}`, `deploy/id_rs?`
 and `.hus?y/*` are for a person. Only what the pattern spells counts, a letter, `?` or a set like `[a-z]`. A star fits every name and would bring
 `src/*.ts` to the person too. So where only a star stands for the name (`docs/*.md`, `deploy/**`), the files that are there are looked up and judged
-by their names: at most 32,768 entries of folders for one command, no hidden files, and nothing in `node_modules`. More than that is for a person, and
-so are more than 256 names in braces.
+by their names, also those that a shell finds because it counts accents or bytes as letters. The work for one command has a limit: 262,144 names in
+folders, and a file that is meant counts for 17 of them, because each rule is asked about it. So `**/*.{ts,tsx,js,jsx,json,css,md}` stays with the
+review in a project of 10,000 files, and more than about 15,000 files that are meant are for a person. So are more than 256 names in braces or groups.
+Hidden files and `node_modules` are not looked at. A tool that finds hidden files by itself (`prettier`) meets the sandbox, as with a whole folder.
 
 **What only the project can say, the kernel looks up** (`looks.rs` and `programs.rs` in `crates/harness-trust/src/permission/command/`). A file that
 the command starts has to be named literally and is read: at most 32 KiB, 64 KiB and 16 files for one command, no hidden signs. A shell script is
