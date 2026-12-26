@@ -5,41 +5,41 @@
     "memory_gb": 128,
     "system": "darwin arm64",
     "node": "v26.14.0",
-    "load_before": 30.5
+    "load_before": 3.8
   },
+  "starts": 15,
   "turns": 60,
   "checks": 400,
-  "starts": 15,
   "lines": [
     {
       "name": "Start of a command that asks nobody",
       "target": "at most 500 ms",
-      "p50": 521.9295000000002,
-      "p95": 565.556583,
+      "p50": 107.54654200000004,
+      "p95": 163.837584,
       "unit": "ms",
-      "held": false
+      "held": true
     },
     {
       "name": "Start of a command that asks the kernel",
       "target": "at most 500 ms",
-      "p50": 522.1575830000002,
-      "p95": 542.9887499999986,
+      "p50": 202.96745800000008,
+      "p95": 371.35941600000024,
       "unit": "ms",
-      "held": false
+      "held": true
     },
     {
       "name": "Permission check in the kernel",
       "target": "at most 5 ms",
-      "p50": 0.7935419999994338,
-      "p95": 1.3794170000001031,
+      "p50": 0.30437499999970896,
+      "p95": 0.6514999999999418,
       "unit": "ms",
       "held": true
     },
     {
       "name": "Overhead of a turn",
       "target": "at most 50 ms",
-      "p50": 92.34999999999854,
-      "p95": 121.18162499999744,
+      "p50": 58.47925000000032,
+      "p95": 90.77908399999978,
       "unit": "ms",
       "held": false
     },

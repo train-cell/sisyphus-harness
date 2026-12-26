@@ -3,6 +3,7 @@ and the gate are the real ones."""
 
 from __future__ import annotations
 
+import re
 import threading
 from pathlib import Path
 
@@ -55,6 +56,42 @@ def test_a_gate_with_other_rules_than_its_kernel_decides_nothing(
     rules.write_text(text, encoding="utf-8")
     said = bench.desk.system.call("promotion.evaluate", {**asked, "command_id": "whole"})
     assert said["decision"]["decision"] == "defer"
+
+
+def test_a_gate_that_could_not_do_its_work_says_why_and_decides_nothing(bench: Bench) -> None:
+    """One that could not read its rules cannot name them. That is no gate with other rules, and to
+    build it again would help nobody. And a fault that nobody expected, here a family whose name is
+    half a sign, is told with its kind and its place."""
+    asked = _begun(bench)
+    rules, trial = bench.folder / "tree/policy/promotion.json", bench.trial_folder() / FILE
+    odd = re.sub(r'"family":"[^"]*"', r'"family":"\\ud800"', trial.read_text("utf-8"), count=1)
+    for number, (place, text, why) in enumerate((
+        (rules, None, r"did not decide: the rules for a promotion cannot be read$"),
+        (trial, odd, r"did not decide: [A-Z]\w+, trial\.py:\d+$"),
+    )):  # fmt: skip
+        whole = place.read_text(encoding="utf-8")
+        assert text != whole
+        place.unlink() if text is None else place.write_text(text, encoding="utf-8")
+        for method in ("promotion.evaluate", "promotion.ask_critic"):
+            with pytest.raises(KernelError, match=why) as refused:
+                bench.desk.system.call(method, {**asked, "command_id": f"{number}.{method}"})
+            assert refused.value.code == "ERR_GATE_CLOSED"
+        wish: Json = {"candidate_id": bench.candidate_id}
+        assert bench.desk.system.call("promotion.decision", wish) is None
+        place.write_text(whole, encoding="utf-8")
+    said = bench.desk.system.call("promotion.evaluate", {**asked, "command_id": "whole"})
+    assert said["decision"]["decision"] == "defer"
+
+
+def test_a_gate_that_sends_a_change_to_a_person_is_heard_with_its_own_code(bench: Bench) -> None:
+    """It could do its work and has named its rules. So whoever asked can tell "a person has to read
+    this" from a gate that gave no answer."""
+    asked = _begun(bench)
+    before = bench.folder / "tree" / "defaults" / "policies" / "compaction.json"
+    before.write_bytes(b"\xff")
+    with pytest.raises(KernelError, match="a file is no text, so a person reads it") as refused:
+        bench.desk.system.call("promotion.ask_critic", {**asked, "command_id": "ask"})
+    assert refused.value.code == "ERR_CRITIC_NEEDS_OWNER"
 
 
 def test_what_changes_while_the_gate_looks_is_seen_before_it_has_a_word(bench: Bench) -> None:
