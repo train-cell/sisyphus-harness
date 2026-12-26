@@ -12,7 +12,7 @@ use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output, Stdio};
 use std::time::Instant;
-use support::{Desk, desk, node, repo_root};
+use support::{Desk, KEEPS_NO_CODE, desk, node, repo_root};
 
 /// The command as a person has it: a program that needs no words before its own. `change` is a word for `sed` that changes its answers.
 fn program(desk: &Desk, change: Option<&str>) -> PathBuf {
@@ -35,6 +35,7 @@ fn shell(home: &Path, person: &Path, program: Option<&Path>, args: &[&str]) -> O
         .env("APP_HOME", home)
         .env("HOME", person)
         .env("CFFIXED_USER_HOME", person)
+        .env(KEEPS_NO_CODE, "1")
         .env_remove(ENV_NAME)
         .stdin(Stdio::null());
     if let Some(program) = program {

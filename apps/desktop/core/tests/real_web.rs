@@ -5,7 +5,7 @@ use std::fs;
 use std::os::unix::fs::PermissionsExt;
 
 mod support;
-use support::{WAIT, desk};
+use support::{KEEPS_NO_CODE, WAIT, desk};
 
 fn agent() -> ureq::Agent {
     ureq::Agent::new_with_config(
@@ -67,10 +67,14 @@ fn each_line_on_stdin_gives_one_more_code_and_the_older_code_stops_working() {
 #[test]
 fn closing_its_stdin_ends_the_real_web_by_itself_with_status_zero() {
     let desk = desk();
-    let mut web = Web::start(&desk.launch(), WAIT).expect("the real web answers its first line");
+    let mut launch = desk.launch();
+    // As a person has it: the first end in a new home writes the compiled code.
+    launch.env.retain(|(name, _)| name != KEEPS_NO_CODE);
+    let mut web = Web::start(&launch, WAIT).expect("the real web answers its first line");
     web.close_stdin();
     let status = web.wait(WAIT).expect("the web ends after its stdin closed");
     assert_eq!(status.code(), Some(0));
+    assert!(desk.home.join("cache/code").is_dir(), "it kept its code");
 }
 
 #[test]
