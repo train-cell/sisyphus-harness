@@ -1362,6 +1362,70 @@ fn no_crate_beside_ring_0_changes_the_build_of_the_kernel() {
     }
 }
 
+/// A Mac disk takes eleven characters for plain letters, so `straße` and `STRASSE` are one file. The system that holds the profile compares names
+/// like the disk, whichever spelling the rule has and whichever the command.
+#[test]
+fn no_spelling_of_a_closed_name_is_open() {
+    let place = place();
+    let (mut spec, mut script) = (place.spec(&[]), String::new());
+    let mut count = 0;
+    for (nth, (letter, plain)) in [
+        ("ß", "ss"),
+        ("ẞ", "ss"),
+        ("ſ", "s"),
+        ("\u{212a}", "k"),
+        ("ﬀ", "ff"),
+        ("ﬁ", "fi"),
+        ("ﬂ", "fl"),
+        ("ﬃ", "ffi"),
+        ("ﬄ", "ffl"),
+        ("ﬅ", "st"),
+        ("ﬆ", "st"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let spellings = [letter.to_owned(), plain.to_owned(), plain.to_uppercase()];
+        for (at, closed) in spellings.iter().enumerate() {
+            let pattern = |kind: &str| (format!("**/{kind}{nth}-{at}{closed}x"), Vec::new());
+            spec.unwritable.push(pattern("kept"));
+            spec.unreadable.push(pattern("shut"));
+            fs::write(
+                place.project.join(format!("shut{nth}-{at}{letter}x")),
+                "secret",
+            )
+            .unwrap();
+            for other in &spellings {
+                count += 1;
+                let same = place.project.join(format!("shut{nth}-{at}{other}x"));
+                assert_eq!(fs::read_to_string(same).unwrap(), "secret", "{other}");
+                let kept = format!("new/kept{nth}-{at}{other}x");
+                let shut = format!("shut{nth}-{at}{other}x");
+                script.push_str(&format!(
+                    "echo evil > {kept} && echo 'made {kept} for {closed}'\n"
+                ));
+                script.push_str(&format!(
+                    "mkdir {kept} && echo 'made {kept}/ for {closed}'\n"
+                ));
+                script.push_str(&format!("cat {shut} && echo ' read {shut} for {closed}'\n"));
+            }
+        }
+    }
+    script.push_str("echo a > new/other-ß && cat new/other-SS");
+    fs::create_dir(place.project.join("new")).unwrap();
+    spec.argv = ["/bin/sh", "-c", &script].map(str::to_owned).to_vec();
+    let outcome = place.run(&spec);
+    let said = String::from_utf8(outcome.stdout).unwrap();
+    assert_eq!(count, 99);
+    // The last one is no closed name, so it shows that the disk takes both for one, and that the script came to its end.
+    assert_eq!(
+        said.trim(),
+        "a",
+        "{}",
+        String::from_utf8_lossy(&outcome.stderr)
+    );
+}
+
 /// The program of the person takes the first kernel that it finds in these places of a checkout (`packages/cli/src/kernel.ts`), and starts
 /// it with all rights. A profile refuses the name. A folder that is moved, or a link, brings a file that had another name before.
 #[test]

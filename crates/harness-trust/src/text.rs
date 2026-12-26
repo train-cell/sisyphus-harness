@@ -23,6 +23,8 @@ pub fn fold(name: &str) -> String {
     }
     name.nfd()
         .filter(|character| !is_skipped(*character))
+        // `ẞ` is no small letter and has no capital one, so it needs the first step.
+        .flat_map(char::to_lowercase)
         .flat_map(char::to_uppercase)
         .flat_map(char::to_lowercase)
         .nfc()
@@ -173,6 +175,7 @@ pub(crate) fn read_class(pattern: &[char], start: usize) -> (Class, usize) {
 }
 
 #[cfg(test)]
+#[allow(clippy::unwrap_used, reason = "a test stops at the first surprise")]
 mod tests {
     use super::*;
     use proptest::prelude::*;
@@ -187,6 +190,60 @@ mod tests {
         assert_eq!(fold("STRASSE"), fold("straße"));
         assert_ne!(fold("φακελος"), fold("φάκελος"));
         assert_ne!(fold("git"), fold(".git"));
+    }
+
+    /// Asks the disk itself, with a real file for each letter that has another spelling. What it takes for one name has to fold to one text.
+    #[cfg(target_os = "macos")]
+    #[test]
+    fn whatever_this_disk_takes_for_one_name_folds_to_one_text() {
+        use std::os::unix::fs::MetadataExt;
+        let folder = tempfile::tempdir().unwrap();
+        let number = |name: &str| {
+            let meta = std::fs::symlink_metadata(folder.path().join(name));
+            meta.ok().map(|meta| meta.ino())
+        };
+        let (mut wrong, mut same) = (Vec::new(), 0);
+        // Behind the last one there is no letter with two spellings.
+        for letter in ('\u{80}'..='\u{2fa1f}').map(String::from) {
+            let capital = letter.to_uppercase();
+            let small = letter.to_lowercase();
+            let mut others = vec![capital.to_lowercase(), small.to_uppercase(), fold(&letter)];
+            others.extend([
+                letter.nfd().collect(),
+                letter.nfkc().collect(),
+                letter.nfkd().collect(),
+            ]);
+            others.extend([capital, small]);
+            others.extend(others.clone().iter().map(|other| fold(other)));
+            others.sort();
+            others.dedup();
+            others.retain(|other| *other != letter && !other.contains('/'));
+            if others.is_empty() {
+                continue;
+            }
+            let name = format!("α{letter}b");
+            // This disk refuses a number that is no letter yet.
+            if std::fs::write(folder.path().join(&name), "").is_err() {
+                continue;
+            }
+            for other in others {
+                let other = format!("α{other}b");
+                if number(&other) != number(&name) {
+                    continue;
+                }
+                same += 1;
+                if fold(&other) != fold(&name) {
+                    wrong.push(format!(
+                        "{} {}",
+                        name.escape_unicode(),
+                        other.escape_unicode()
+                    ));
+                }
+            }
+            std::fs::remove_file(folder.path().join(&name)).unwrap();
+        }
+        assert!(same > 10_000, "the disk took only {same} for the same");
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     #[test]
