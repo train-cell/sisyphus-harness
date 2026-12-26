@@ -8850,6 +8850,47 @@
         }
       }
     },
+    "promotion.ask_owner": {
+      "principals": [
+        "system"
+      ],
+      "writes": true,
+      "repeat": "command_id",
+      "types": {
+        "params": "CandidateRef",
+        "result": "ApprovalQuestion"
+      },
+      "params": {
+        "t": "command",
+        "of": {
+          "t": "object",
+          "fields": {
+            "candidate_id": {
+              "t": "str"
+            }
+          }
+        },
+        "keeps": false
+      },
+      "result": {
+        "t": "object",
+        "fields": {
+          "approval": {
+            "t": "contract",
+            "name": "ApprovalRecord"
+          },
+          "short_code": {
+            "t": "str"
+          },
+          "owner_devices": {
+            "t": "list",
+            "of": {
+              "t": "str"
+            }
+          }
+        }
+      }
+    },
     "promotion.candidates": {
       "principals": [
         "owner",
@@ -9835,7 +9876,8 @@
     "promotion.reject": {
       "principals": [
         "owner",
-        "system"
+        "system",
+        "device"
       ],
       "writes": true,
       "repeat": "command_id",
@@ -9883,7 +9925,8 @@
     "promotion.roll_back": {
       "principals": [
         "owner",
-        "system"
+        "system",
+        "device"
       ],
       "writes": true,
       "repeat": "command_id",

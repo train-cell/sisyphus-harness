@@ -1,7 +1,11 @@
 #!/usr/bin/env node
 /** Starts the program with the real terminal around it. */
 import process from "node:process";
-import { main } from "./main.ts";
+import { keepCode } from "./code-cache.ts";
+
+keepCode(process.env);
+// Only what is loaded from here on comes out of the cache.
+const { main } = await import("./main.ts");
 
 const interrupt = new AbortController();
 let isAsked = false;

@@ -17,6 +17,7 @@
     "@harness/hooks": "workspace:*",
     "@harness/importers": "workspace:*",
     "@harness/mcp": "workspace:*",
+    "@harness/organ-sdk": "workspace:*",
     "@harness/orchestrator": "workspace:*",
     "@harness/protocol": "workspace:*",
     "@harness/router": "workspace:*",

@@ -4,14 +4,18 @@
 //! nothing, so a call that was cut off can be sent again.
 
 use super::artifacts::artifact_id_of;
+use super::guarded::once;
 use super::store::sha256_param;
+use super::trust_approvals::{check_speaks_for_owner, question, speaks_for_owner_now};
 use super::{Context, command_key, decode, given, only_keys, write, write_with};
+use crate::change_answers;
 use crate::errors::KernelError;
 use crate::gate;
 use crate::left;
 use crate::rollout::{self as steps, Way};
 use crate::session::Principal;
 use crate::troubles::Trouble;
+use crate::trust::call;
 use harness_ledger::Space;
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::pages::{self, Filter};
@@ -20,7 +24,6 @@ use harness_ledger::evolution::rollout::{self, Choice, Served, Story};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use std::sync::PoisonError;
 
 /// One step of one change at a time, and none while the store acts for somebody else. The first answer to a command is its only one.
 fn step<T: DeserializeOwned + Serialize>(
@@ -31,10 +34,7 @@ fn step<T: DeserializeOwned + Serialize>(
 ) -> Result<Value, KernelError> {
     let ask: T = decode(params)?;
     let app = context.app;
-    let _one_at_a_time = app
-        .store_acts
-        .lock()
-        .unwrap_or_else(PoisonError::into_inner);
+    let _one_at_a_time = app.hold_store();
     if let Some(command_id) = context.command_id.as_deref()
         && let Some(answer) = app
             .ledger
@@ -73,6 +73,26 @@ struct CandidateRef {
 pub fn rollout_of(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: CandidateRef = decode(params)?;
     told(rollout::story(&context.app.ledger, &ask.candidate_id)?)
+}
+
+/// `promotion.ask_owner`: the question to the owner about a change that waits for them, for the list of questions and for their devices (D67).
+/// The answer comes to `trust.approval_resolve`.
+pub fn ask_owner(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    let ask: CandidateRef = decode(params)?;
+    let app = context.app;
+    let _store_waits = app.hold_store();
+    let act = || {
+        let asked = change_answers::ask(app, &ask.candidate_id)?;
+        let approvals = app.trust.approvals()?;
+        question(&asked, &call(|| approvals.owner_devices())?)
+    };
+    once(
+        context,
+        "promotion.ask_owner",
+        params,
+        || Ok(json!({})),
+        act,
+    )
 }
 
 #[derive(Deserialize, Serialize)]
@@ -158,8 +178,10 @@ struct UndoRequest {
 }
 
 /// `promotion.roll_back`: takes a change back, in whatever state it is. It works with every switch off. Files that a person has edited are
-/// overwritten only when the owner names them.
+/// overwritten only when the owner names them. A device that acts for the owner takes back what was let in or waits for the owner, but nothing of
+/// the core.
 pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
+    check_speaks_for_owner(context)?;
     step(
         context,
         "promotion.roll_back",
@@ -171,6 +193,10 @@ pub fn roll_back(context: &Context<'_>, params: &Value) -> Result<Value, KernelE
                     "ERR_DENIED",
                     "only the owner lets files go that somebody has edited",
                 ));
+            }
+            let _mark_stays = speaks_for_owner_now(context)?;
+            if matches!(context.principal, Principal::Device(_)) {
+                steps::check_device_undoes(context.app, &ask.candidate_id)?;
             }
             let undo = steps::Undo {
                 reason: &ask.reason,

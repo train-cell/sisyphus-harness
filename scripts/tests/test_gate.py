@@ -155,6 +155,16 @@ def test_a_browser_test_belongs_to_the_full_check_alone(milestone: Path) -> None
     assert open_points(milestone) == []
 
 
+@pytest.mark.parametrize(
+    "name", ["packages/a/test/a.test.ts::serves /e2e/ too", "packages/a/test/e2e/a.test.ts::opens"]
+)
+def test_only_the_browser_tests_are_left_out_of_the_run_without_a_network(
+    milestone: Path, name: str
+) -> None:
+    write_results(milestone, {TEST: "passed", name: "passed"})
+    assert any(name in item and "without a network" in item for item in open_points(milestone))
+
+
 def test_an_uncommitted_record_keeps_the_gate_open(milestone: Path) -> None:
     """The proof itself must be in the commit, not only the code."""
     path = milestone / "docs/trace/gate-M0.md"
@@ -177,6 +187,8 @@ def test_a_change_that_git_was_told_to_hide_keeps_the_gate_open(milestone: Path,
     [
         ({"steps": {"test-rust": {"status": "passed"}}}, "network-closed did not pass"),
         ({"steps": {"test-rust": {"status": "passed"}}}, "test-python did not pass"),
+        ({"steps": {"test-rust": {"status": "passed"}}}, "build-web did not pass"),
+        ({"steps": {"test-rust": {"status": "passed"}}}, "build-rust did not pass"),
         ({"ok": False}, "failed"),
         ({"dirty": True}, "uncommitted changes"),
         ({"mode": "partial"}, "is not a run without a network"),
@@ -189,6 +201,27 @@ def test_unusable_results_without_a_network_keep_the_gate_open(
 ) -> None:
     write_no_network(milestone, **changes)
     assert any(expected in item for item in open_points(milestone))
+
+
+def test_whoever_runs_the_tests_without_a_network_builds_their_page_first() -> None:
+    """The page is in no commit, so a fresh checkout has none, and the tests that open it fail."""
+    by_name = {step.name: step for step in steps.STEPS}
+    assert "build-web" in by_name["test-typescript"].needs
+    assert "build-web" in gate.NETWORK_STEPS
+    chosen = f"scripts/check.sh --only {','.join(gate.NETWORK_STEPS)}"
+    for place in ("scripts/land.sh", "scripts/no-network.sh", "docs/guides/BUILD-AGENTS.md"):
+        text = " ".join((REPO / place).read_text(encoding="utf-8").split())
+        assert chosen in text, f"{place} runs other steps than the gate asks for"
+
+
+def test_the_tests_without_a_network_wait_for_all_that_they_start() -> None:
+    """A step does not wait for one that nobody chose. Without `build-rust` the kernel of a fresh
+    checkout is missing, and in every other one it is replaced while the tests start it."""
+    needs = {step.name: step.needs for step in steps.STEPS}
+    tests = [name for name in gate.NETWORK_STEPS if name.startswith("test-")]
+    assert tests == ["test-rust", "test-typescript", "test-python"]
+    left_out = {need for name in tests for need in needs[name]} - set(gate.NETWORK_STEPS)
+    assert left_out == set()
 
 
 def test_the_gate_says_which_checks_are_pending_live(

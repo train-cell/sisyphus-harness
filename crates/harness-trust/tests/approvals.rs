@@ -7,8 +7,8 @@ use harness_protocol::contracts_generated::eval_generated::{
 };
 use harness_protocol::contracts_generated::rpc_generated::{Id, Principal, SemVer, Sha256};
 use harness_trust::approvals::{
-    Action, ApprovalKey, ApprovalStore, Approvals, Decider, Effect, MemoryApprovals, MemoryDevices,
-    Review, Rows, Sealed,
+    Action, ApprovalKey, ApprovalStore, Approvals, CHANGE, Decider, Effect, MemoryApprovals,
+    MemoryDevices, Review, Rows, Sealed,
 };
 use harness_trust::permission::{Answerer, Ring};
 use harness_trust::secrets::{
@@ -1373,4 +1373,120 @@ fn the_questions_of_a_lost_worker_end_without_an_answer() {
     assert!(!approvals.is_yes(&open.approval_id).unwrap());
     let late = approvals.decide(&owner(), &decision(&open, true), NOW);
     assert_eq!(late.unwrap_err().code(), Code::ApprovalExpired);
+}
+
+// ---------- a change of the harness (D67) ----------
+
+/// The question to the owner about a change of the harness.
+fn change() -> Action {
+    Action {
+        run_id: None,
+        kind: ApprovalKind::WorktreeMerge,
+        ring: Some(Ring::Ring2b),
+        scopes: vec![ApprovalScope(CHANGE.to_owned())],
+        base_revision: Some("a".repeat(64)),
+        ..action()
+    }
+}
+
+/// An answer that is only written down would leave the change waiting, and one for something else would write a change that nobody was asked
+/// about.
+#[test]
+fn the_answer_to_a_change_is_written_together_with_the_change() {
+    let place = place();
+    let (approvals, owner) = (&place.approvals, owner());
+    let question = approvals.create(&change(), NOW, LIFE).unwrap().record;
+    assert!(question.is_about_a_change());
+    let alone = approvals.decide(&owner, &decision(&question, true), NOW);
+    assert_eq!(alone.unwrap_err().code(), Code::Internal);
+    let other = approvals.create(&action(), NOW, LIFE).unwrap().record;
+    let answered = approvals.check_answer(&owner, &decision(&other, true), NOW);
+    let mixed = approvals.decide_change(answered.unwrap(), Some(&action()), &effect(), NOW);
+    assert_eq!(mixed.unwrap_err().code(), Code::Internal);
+    assert!(place.store.effects().is_empty());
+    let check = |yes| {
+        approvals
+            .check_answer(&owner, &decision(&question, yes), NOW)
+            .unwrap()
+    };
+    // To look whether an answer may be given writes nothing.
+    assert!(check(true).is_yes() && !check(false).is_yes());
+    assert_eq!(approvals.look(&question.approval_id).unwrap(), question);
+    let without = approvals.decide_change(check(true), None, &effect(), NOW);
+    assert_eq!(without.unwrap_err().code(), Code::Internal);
+    let done = approvals
+        .decide_change(check(true), Some(&change()), &effect(), NOW)
+        .unwrap();
+    assert_eq!(done.status, ApprovalStatus::Approved);
+    assert_eq!(done.answered_by(), Some(&owner.principal));
+    // It is used up with the change.
+    assert!(done.consumed_at_utc.is_some());
+    assert_eq!(place.store.effects(), [effect()]);
+    let again = approvals.check_answer(&owner, &decision(&question, false), NOW);
+    assert_eq!(again.unwrap_err().code(), Code::CommandConflict);
+}
+
+#[test]
+fn a_yes_to_a_change_needs_the_change_of_the_question_and_a_no_needs_none() {
+    let place = place();
+    let (approvals, owner) = (&place.approvals, owner());
+    let question = approvals.create(&change(), NOW, LIFE).unwrap().record;
+    assert!(change().is_what_was_asked(&question));
+    let with = |edit: fn(&mut Action)| {
+        let mut other = change();
+        edit(&mut other);
+        other
+    };
+    for (now, code) in [
+        (
+            with(|now| now.target = "rule.other".to_owned()),
+            Code::ApprovalDrift,
+        ),
+        (
+            with(|now| {
+                now.payload.insert("gate".to_owned(), json!("another word"));
+            }),
+            Code::ApprovalDrift,
+        ),
+        (
+            with(|now| now.base_revision = Some("b".repeat(64))),
+            Code::StaleBase,
+        ),
+        (with(|now| now.base_revision = None), Code::StaleBase),
+    ] {
+        assert!(!now.is_what_was_asked(&question));
+        let yes = approvals.check_answer(&owner, &decision(&question, true), NOW);
+        let refused = approvals.decide_change(yes.unwrap(), Some(&now), &effect(), NOW);
+        assert_eq!(refused.unwrap_err().code(), code, "{now:?}");
+    }
+    assert_eq!(approvals.look(&question.approval_id).unwrap(), question);
+    let no = approvals.check_answer(&owner, &decision(&question, false), NOW);
+    let done = approvals
+        .decide_change(no.unwrap(), None, &effect(), NOW)
+        .unwrap();
+    assert_eq!(done.status, ApprovalStatus::Denied);
+    assert_eq!(done.consumed_at_utc, None);
+    // No automatic review ever has a word about it.
+    let review = approvals.by_review(&change(), review(), NOW, LIFE);
+    assert_eq!(review.unwrap_err().code(), Code::Denied);
+}
+
+#[test]
+fn a_question_that_is_closed_has_no_answer_any_more() {
+    let place = place();
+    let (approvals, owner) = (&place.approvals, owner());
+    let question = approvals.create(&change(), NOW, LIFE).unwrap().record;
+    assert!(approvals.close(&question.approval_id).unwrap());
+    let late = approvals.check_answer(&owner, &decision(&question, true), NOW);
+    assert_eq!(late.unwrap_err().code(), Code::ApprovalExpired);
+    assert!(!approvals.close(&question.approval_id).unwrap());
+    // An answer that was given stays what it is.
+    let question = approvals.create(&change(), NOW, LIFE).unwrap().record;
+    let no = approvals.check_answer(&owner, &decision(&question, false), NOW);
+    approvals
+        .decide_change(no.unwrap(), None, &effect(), NOW)
+        .unwrap();
+    assert!(!approvals.close(&question.approval_id).unwrap());
+    let kept = approvals.look(&question.approval_id).unwrap();
+    assert_eq!(kept.status, ApprovalStatus::Denied);
 }

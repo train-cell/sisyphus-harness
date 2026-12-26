@@ -11,7 +11,7 @@ import { RunTools } from "../run/run-tools.ts";
 import { ALL_OFF } from "../settings.ts";
 import { type Counter, estimated, type TokenCount } from "./estimate.ts";
 import { deferredList, SKILL_TOKENS, type SkillLine, skillList } from "./lists.ts";
-import { corePrompt } from "./system.ts";
+import { systemPrompt } from "./system.ts";
 
 export const CORE_TOKENS = 2_500;
 
@@ -71,7 +71,7 @@ export async function measure(
     return found.tokens;
   };
   const prompts: number[] = [];
-  for (const mode of MODES) prompts.push(await tokens(corePrompt({ contract: sample(mode) })));
+  for (const mode of MODES) prompts.push(await tokens(systemPrompt({ contract: sample(mode) })));
   const core: BudgetLine[] = [{ name: "system prompt", tokens: Math.max(...prompts) }];
   for (const { name, description, parameters } of tools.tools) {
     core.push({

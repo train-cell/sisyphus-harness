@@ -21,3 +21,7 @@ export const everySign = (text: string): string => written(text, pictured);
 /** The same for a text of several lines that is shown as it is, for example a program. */
 export const everySignInLines = (text: string): string =>
   written(text, (sign) => (sign === "\n" || sign === "\t" ? sign : pictured(sign)));
+
+/** For what stands in one line above a question: the end of a line is shown and ends nothing, so nobody writes a line of their own there. */
+export const everySignInALine = (text: string): string =>
+  written(text, (sign) => (sign === "\n" ? "␊" : pictured(sign)));
