@@ -1,0 +1,382 @@
+/**
+ * The door of the browser (`src/door.ts`) by itself: real sockets on 127.0.0.1, and no browser. A site of the test has a name that only the
+ * resolver of the test knows (stands in: the name server of the world, which a test may not ask). So a page that is reached under that name
+ * proves that the door went to the address that it has judged, and asked nobody else.
+ */
+import { createServer, request as ask, type Server } from "node:http";
+import { type AddressInfo, connect, createServer as createTcp, type Socket } from "node:net";
+import { afterEach, describe, expect, it } from "vitest";
+import { Door, type DoorOptions, type Refusal } from "../src/door.ts";
+
+const LOOPBACK = { loopback: true, privateNetworks: false };
+const closers: (() => unknown)[] = [];
+
+afterEach(async () => {
+  for (const close of closers.splice(0).reverse()) await close();
+});
+
+interface Site {
+  readonly port: number;
+  readonly seen: string[];
+}
+
+async function site(answer?: Parameters<typeof createServer>[1]): Promise<Site> {
+  const seen: string[] = [];
+  const server: Server = createServer((request, response) => {
+    seen.push(`${request.method} ${request.headers.host} ${request.url}`);
+    if (answer !== undefined) return answer(request, response);
+    response.setHeader("set-cookie", ["a=1", "b=2"]);
+    response.end("καλημέρα");
+  });
+  await new Promise<void>((done) => server.listen(0, "127.0.0.1", done));
+  closers.push(() => {
+    server.closeAllConnections();
+    return new Promise((done) => server.close(done));
+  });
+  return { port: (server.address() as AddressInfo).port, seen };
+}
+
+interface Opened {
+  readonly door: Door;
+  readonly refused: Refusal[];
+  readonly asked: string[];
+}
+
+/** `names`: what the resolver says, one answer after the other. The last one stays. */
+async function doorWith(
+  names: Readonly<Record<string, readonly (readonly string[])[]>> = {},
+  more: Partial<DoorOptions> = {},
+): Promise<Opened> {
+  const refused: Refusal[] = [];
+  const asked: string[] = [];
+  const door = await Door.open({
+    allowed: LOOPBACK,
+    mayReach: () => true,
+    refused: (one) => refused.push(one),
+    resolve: async (host) => {
+      const answers = names[host] ?? [];
+      const found = answers[Math.min(asked.filter((one) => one === host).length, answers.length - 1)];
+      asked.push(host);
+      return found ?? [];
+    },
+    ...more,
+  });
+  closers.push(() => door.close());
+  return { door, refused, asked };
+}
+
+const wordOf = ({ username, password }: Pick<Door, "username" | "password">): string =>
+  `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`;
+
+interface Got {
+  readonly status: number;
+  readonly text: string;
+  readonly cookies: readonly string[];
+}
+
+function get(door: Door, url: string, headers: object = {}, word = wordOf(door)): Promise<Got> {
+  return new Promise((done, fail) => {
+    const asking = ask({
+      ...{ host: "127.0.0.1", port: door.port, path: url, agent: false },
+      headers: { host: new URL(url).host, "proxy-authorization": word, ...headers },
+    });
+    asking.on("error", fail).on("response", (response) => {
+      const pieces: Buffer[] = [];
+      response.on("data", (piece: Buffer) => pieces.push(piece)).on("error", fail);
+      response.on("end", () =>
+        done({
+          status: response.statusCode ?? 0,
+          text: Buffer.concat(pieces).toString("utf8"),
+          cookies: response.headers["set-cookie"] ?? [],
+        }),
+      );
+    });
+    asking.end();
+  });
+}
+
+/** Asks for a tunnel. The socket is null when the door does not open one. */
+function tunnel(
+  door: Door,
+  authority: string,
+  word: string | null = wordOf(door),
+): Promise<{ readonly status: number; readonly socket: Socket | null }> {
+  return new Promise((done, fail) => {
+    const headers = word === null ? {} : { "proxy-authorization": word };
+    const asking = ask({
+      ...{ host: "127.0.0.1", port: door.port, method: "CONNECT", path: authority, agent: false },
+      headers,
+    });
+    asking.on("error", fail).on("connect", (response, socket) => {
+      closers.push(() => socket.destroy());
+      const status = response.statusCode ?? 0;
+      done({ status, socket: status === 200 ? socket : null });
+    });
+    asking.on("response", (response) => {
+      response.resume();
+      done({ status: response.statusCode ?? 0, socket: null });
+    });
+    asking.end();
+  });
+}
+
+describe("a request through the door", () => {
+  it("reaches a site under a name that only the resolver of the door knows, with every header of its answer", async () => {
+    const here = await site();
+    const { door, asked, refused } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const got = await get(door, `http://site.example:${here.port}/a?b=γ`.replace("γ", "%CE%B3"));
+    expect(got).toEqual({ status: 200, text: "καλημέρα", cookies: ["a=1", "b=2"] });
+    expect(here.seen).toEqual([`GET site.example:${here.port} /a?b=%CE%B3`]);
+    expect([asked, refused]).toEqual([["site.example"], []]);
+  });
+
+  it("does not show the site the secret of the door, nor a host that the address does not have", async () => {
+    const heard: object[] = [];
+    const here = await site((request, response) => {
+      heard.push(request.headers);
+      response.end();
+    });
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    await get(door, `http://site.example:${here.port}/`, { host: "127.0.0.1:631" });
+    expect(heard).toHaveLength(1);
+    expect(heard[0]).toMatchObject({ host: `site.example:${here.port}` });
+    expect(JSON.stringify(heard)).not.toContain(door.password);
+    expect(Object.keys(heard[0] ?? {})).not.toContain("proxy-authorization");
+  });
+
+  it("a tunnel carries every byte in both directions, and ends when one side does", async () => {
+    const echo = createTcp((socket) => {
+      socket.on("error", () => undefined); // intentionally ignored: the other side of the test is gone
+      socket.pipe(socket);
+    });
+    await new Promise<void>((done) => echo.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => echo.close(done)));
+    const { port } = echo.address() as AddressInfo;
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const { socket } = await tunnel(door, `site.example:${port}`);
+    const back = new Promise<string>((done) =>
+      socket?.once("data", (piece: Buffer) => done(piece.toString("utf8"))),
+    );
+    socket?.write("γεια");
+    expect(await back).toBe("γεια");
+    const over = new Promise((done) => socket?.once("close", done));
+    socket?.end();
+    await over;
+  });
+});
+
+describe("the name is resolved once, and the connection goes to the address that was judged", () => {
+  it("a name that is another address the second time does not get there", async () => {
+    const here = await site();
+    const { door, asked, refused } = await doorWith({
+      "turns.example": [["127.0.0.1"], ["10.0.0.1"], ["169.254.169.254"]],
+    });
+    const url = `http://turns.example:${here.port}/`;
+    expect((await get(door, url)).status).toBe(200);
+    // One question for one connection: nobody has asked again between the look and the connection.
+    expect(asked).toEqual(["turns.example"]);
+    expect((await get(door, url)).status).toBe(403);
+    expect((await get(door, url)).status).toBe(403);
+    expect(refused.map(({ reason }) => reason)).toEqual([
+      expect.stringContaining("private address 10.0.0.1"),
+      expect.stringContaining("link-local address 169.254.169.254"),
+    ]);
+    expect(here.seen).toHaveLength(1);
+  });
+
+  it("one refused address among several refuses the name", async () => {
+    const here = await site();
+    const { door, refused } = await doorWith({ "both.example": [["127.0.0.1", "10.0.0.1"]] });
+    expect((await get(door, `http://both.example:${here.port}/`)).status).toBe(403);
+    expect((await tunnel(door, `both.example:${here.port}`)).status).toBe(403);
+    expect(refused).toHaveLength(2);
+    expect(here.seen).toEqual([]);
+  });
+
+  it("a public name that stands for this computer is refused when the project has not opened it", async () => {
+    const here = await site();
+    const allowed = { loopback: false, privateNetworks: false };
+    const names = { "outside.example": [["127.0.0.1"]], "six.example": [["::ffff:127.0.0.1"]] };
+    const { door } = await doorWith(names, { allowed });
+    for (const name of Object.keys(names)) {
+      expect((await get(door, `http://${name}:${here.port}/`)).status).toBe(403);
+      expect((await tunnel(door, `${name}:${here.port}`)).status).toBe(403);
+    }
+    expect(here.seen).toEqual([]);
+  });
+
+  it("a name that nobody knows, and one whose answer never comes, are refused", async () => {
+    const { door, refused } = await doorWith({}, { limits: { resolveMs: 50 } });
+    expect((await get(door, "http://nobody.example/")).status).toBe(403);
+    expect(refused.at(-1)?.reason).toContain("nobody.example does not resolve");
+    const never = await doorWith({}, {
+      resolve: () => new Promise(() => undefined),
+      limits: { resolveMs: 50 },
+    });
+    expect((await get(never.door, "http://slow.example/")).status).toBe(403);
+    expect(never.refused).toHaveLength(1);
+  });
+});
+
+describe("what the door refuses before it asks for any name", () => {
+  const allowed = { loopback: false, privateNetworks: false };
+  it.each([
+    ["127.0.0.1:80", "loopback"],
+    ["2130706433:80", "loopback"],
+    ["0x7f000001:80", "loopback"],
+    ["017700000001:80", "loopback"],
+    ["127.1:443", "loopback"],
+    ["localhost:80", "loopback"],
+    ["localhost.:80", "loopback"],
+    ["app.localhost:80", "loopback"],
+    ["0.0.0.0:80", "unspecified"],
+    ["0:80", "unspecified"],
+    ["10.0.0.1:443", "private"],
+    ["169.254.169.254:80", "link-local"],
+    ["[::1]:443", "loopback"],
+    ["[::]:80", "unspecified"],
+    ["[::ffff:7f00:1]:80", "loopback"],
+    ["[64:ff9b::a00:1]:80", "private"],
+    ["[fe80::1]:80", "link-local"],
+    ["printer.local:631", "private"],
+  ])("%s (%s)", async (authority, why) => {
+    const { door, refused, asked } = await doorWith({}, { allowed });
+    expect((await tunnel(door, authority)).status).toBe(403);
+    expect(refused).toEqual([
+      expect.objectContaining({ where: "network", reason: expect.stringContaining(why) }),
+    ]);
+    expect(asked).toEqual([]);
+  });
+
+  it.each(["site.example", "site.example:0", "site.example:99999", "a@example.com:80", "a b:80", ":80"])(
+    "a target that is none: %s",
+    async (authority) => {
+      const { door, asked } = await doorWith({ "site.example": [["127.0.0.1"]] });
+      const socket = connect(door.port, "127.0.0.1");
+      closers.push(() => socket.destroy());
+      const answer = new Promise<string>((done) => {
+        let text = "";
+        socket.on("data", (piece: Buffer) => {
+          text += piece.toString("latin1");
+        });
+        socket.on("close", () => done(text));
+      });
+      socket.end(`CONNECT ${authority} HTTP/1.1\r\nProxy-Authorization: ${wordOf(door)}\r\n\r\n`);
+      expect((await answer).slice(0, 12)).toMatch(/^HTTP\/1\.1 40[03]$/);
+      expect(asked).toEqual([]);
+    },
+  );
+
+  it("an address of another kind than http in a plain request", async () => {
+    const { door, asked } = await doorWith();
+    for (const url of ["https://site.example/", "file:///etc/hosts", "ftp://site.example/"])
+      expect((await get(door, url)).status).toBe(403);
+    expect(asked).toEqual([]);
+  });
+
+  it("the door itself, also in a project that has opened this computer", async () => {
+    const { door, refused } = await doorWith({ "me.example": [["127.0.0.1"]] });
+    expect((await tunnel(door, `127.0.0.1:${door.port}`)).status).toBe(403);
+    expect((await tunnel(door, `me.example:${door.port}`)).status).toBe(403);
+    expect(refused).toHaveLength(2);
+  });
+});
+
+describe("who may go where", () => {
+  it("only a host and port that somebody has allowed, as they are written in one form", async () => {
+    const here = await site();
+    const heard: string[] = [];
+    const names = { "site.example": [["127.0.0.1"]], "xn--hxajbheg2az3al.example": [["127.0.0.1"]] };
+    const { door, refused, asked } = await doorWith(names, {
+      mayReach: (target) => {
+        heard.push(target);
+        return target === `site.example:${here.port}`;
+      },
+    });
+    expect((await get(door, `http://SITE.example.:${here.port}/`)).status).toBe(200);
+    // A browser writes a Greek name like this, and nobody can put another one in its place that looks the same.
+    const greek = new URL(`http://παράδειγμα.example:${here.port}/`).href;
+    expect((await get(door, greek)).status).toBe(403);
+    expect((await tunnel(door, "site.example:443")).status).toBe(403);
+    expect((await tunnel(door, "[2606:4700::1111]:443")).status).toBe(403);
+    expect(heard).toEqual([
+      `site.example:${here.port}`,
+      `xn--hxajbheg2az3al.example:${here.port}`,
+      "site.example:443",
+      "[2606:4700::1111]:443",
+    ]);
+    expect(refused.map(({ target }) => target)).toEqual(heard.slice(1));
+    // Not even the name server hears of a host that nobody has allowed.
+    expect(asked).toEqual(["site.example"]);
+  });
+
+  it("nobody without the secret of the run, whatever they ask for", async () => {
+    const here = await site();
+    const { door, asked } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const url = `http://site.example:${here.port}/`;
+    for (const word of ["", "Basic cnVuOg==", wordOf({ username: "run", password: "wrong" })])
+      expect((await get(door, url, {}, word)).status).toBe(407);
+    expect((await tunnel(door, `site.example:${here.port}`, null)).status).toBe(407);
+    expect([here.seen, asked]).toEqual([[], []]);
+    expect(door.password.length).toBeGreaterThanOrEqual(32);
+    expect((await doorWith()).door.password).not.toBe(door.password);
+  });
+});
+
+describe("what passes has an end", () => {
+  it("a run gets so many bytes from outside and no more", async () => {
+    const here = await site((_request, response) => {
+      const piece = Buffer.alloc(64 << 10, "a");
+      const more = () => {
+        while (response.write(piece));
+        response.once("drain", more);
+      };
+      more();
+    });
+    const { door, refused } = await doorWith(
+      { "site.example": [["127.0.0.1"]] },
+      { limits: { bytes: 1 << 20 } },
+    );
+    await expect(get(door, `http://site.example:${here.port}/`)).rejects.toThrow();
+    expect(refused.at(-1)?.reason).toContain("more than");
+    expect((await get(door, `http://site.example:${here.port}/`)).status).toBe(403);
+  });
+
+  it("so many connections at once and no more", async () => {
+    const quiet = createTcp((socket) => socket.on("error", () => undefined)); // intentionally ignored: the test ends it
+    await new Promise<void>((done) => quiet.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => quiet.close(done)));
+    const { port } = quiet.address() as AddressInfo;
+    const { door } = await doorWith(
+      { "site.example": [["127.0.0.1"]] },
+      { limits: { connections: 2 } },
+    );
+    const all = [1, 2, 3].map(() => tunnel(door, `site.example:${port}`));
+    const status = (await Promise.all(all)).map((one) => one.status);
+    expect(status.toSorted()).toEqual([200, 200, 403]);
+  });
+
+  it("when it closes, every connection through it ends and nobody gets in", async () => {
+    const quiet = createTcp((socket) => socket.on("error", () => undefined)); // intentionally ignored: the test ends it
+    await new Promise<void>((done) => quiet.listen(0, "127.0.0.1", done));
+    closers.push(() => new Promise((done) => quiet.close(done)));
+    const { port } = quiet.address() as AddressInfo;
+    const { door } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    const { socket } = await tunnel(door, `site.example:${port}`);
+    const over = new Promise((done) => socket?.once("close", done));
+    await door.close();
+    await over;
+    await expect(get(door, `http://site.example:${port}/`)).rejects.toThrow();
+  });
+
+  it("a site that is not there is an error of the site, and no refusal", async () => {
+    const gone = createTcp();
+    await new Promise<void>((done) => gone.listen(0, "127.0.0.1", done));
+    const { port } = gone.address() as AddressInfo;
+    await new Promise((done) => gone.close(done));
+    const { door, refused } = await doorWith({ "site.example": [["127.0.0.1"]] });
+    expect((await get(door, `http://site.example:${port}/`)).status).toBe(502);
+    expect((await tunnel(door, `site.example:${port}`)).status).toBe(502);
+    expect(refused).toEqual([]);
+  });
+});
