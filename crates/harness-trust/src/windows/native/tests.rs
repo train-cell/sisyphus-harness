@@ -302,6 +302,18 @@ fn a_link_in_the_project_opens_nothing_where_it_leads() {
 }
 
 #[test]
+fn a_link_that_a_command_makes_changes_no_rule_where_it_leads() {
+    let shop = Shop::new();
+    fs::create_dir_all(shop.path("letters/new")).unwrap();
+    fs::write(shop.path("letters/new/b.txt"), "of the person").unwrap();
+    let before = icacls(&shop.path("letters"), &["/t", "/c"]);
+    let [there, letters] = ["results", "letters"].map(|name| shop.place(name).text());
+    // Windows may refuse this to a container. The rules of the results are taken back afterwards in both cases.
+    shop.run(&["mklink", "/j", &format!(r"{there}\there"), &letters]);
+    assert_eq!(icacls(&shop.path("letters"), &["/t", "/c"]), before);
+}
+
+#[test]
 fn a_command_ends_with_everything_that_it_started() {
     let shop = Shop::new();
     let endless = "for /l %i in (1,0,2) do @rem";

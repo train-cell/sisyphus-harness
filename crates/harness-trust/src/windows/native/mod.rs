@@ -1,4 +1,4 @@
-//! The calls to Windows. **Nobody has run them yet**: here they are only compiled, and `windows.yml` is the first to run their tests.
+//! The calls to Windows. **Nobody has run them yet**: here only their types are checked, and `windows.yml` is the first to run their tests.
 //!
 //! Nothing here decides what is allowed. That stands in `names`, `pipe` and `wall`, whose tests run on every system. What Windows refuses
 //! ends in an error, and then nothing runs and nobody gets in.

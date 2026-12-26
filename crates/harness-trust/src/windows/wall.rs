@@ -1,7 +1,7 @@
 //! What a command may reach on Windows, worked out from the same request as on the other systems (`SandboxSpec`).
 //!
-//! The wall is an AppContainer: a program in it reaches only files that carry a rule for it, and Windows gives it no network at all. So
-//! each run gets a container of its own, and the places of the request get a rule for that container. Here stands which rules those are.
+//! The wall is an AppContainer: a program in it reaches only files that carry a rule for it, and it has no right to use a network (others
+//! have found a way past that, `docs/guides/WINDOWS.md`). So each run gets a container of its own, and the places of the request get a rule for that container. Here stands which rules those are.
 //! Nothing here calls Windows; `native` writes down what stands in a `Wall`, takes it away again, and decides nothing.
 //!
 //! **Every rule allows.** Others have measured that Windows passes over a rule that refuses something to a container, and no page of

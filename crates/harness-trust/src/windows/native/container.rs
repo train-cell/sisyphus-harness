@@ -337,7 +337,9 @@ fn name_on_disk(file: &File) -> Result<Option<Place>> {
     if length == 0 || length >= room {
         return Err(fault("the name of a place cannot be read"));
     }
-    Ok(Place::new(&String::from_utf16_lossy(&name[..length as usize])).ok())
+    // A name that is no text is another one than any that was checked.
+    let name = String::from_utf16(&name[..length as usize]).ok();
+    Ok(name.and_then(|name| Place::new(&name).ok()))
 }
 
 /// The rules of a file, in memory of Windows. They can be missing: then everybody may do everything, and no rule of ours holds.
