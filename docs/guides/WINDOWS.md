@@ -22,13 +22,16 @@ nobody has tried it.
 ## How a command is locked in
 
 Each command gets an AppContainer of its own, the wall that Windows also puts around apps of its store. A program in it reaches a file only
-when the file has a rule for this container. So the harness writes such rules before the command starts, and takes them away after it:
+when the file has a rule for this container, or one for every container, as the folder of Windows has. So the harness writes such rules
+before the command starts, and takes them away after it:
 
 - the project and the tool folders can be read,
 - the private folder of the run, and the folder for results, can be filled,
-- files that nobody may read, like `.env`, and every place with keys get a rule that refuses.
+- files that nobody may read, like `.env`, and every place with keys get no rule. The folder around them is opened piece by piece, because
+  others have measured that Windows passes over a rule that refuses something to a container.
 
-Everything else is closed without a rule. There is no network at all. All processes of a command are in one job, with a limit for their
+Everything else is closed without a rule. A file like `.env` that is made while a command runs is closed when it comes to lie beside
+another one of its kind, and open to this command everywhere else in the project. There is no network at all. All processes of a command are in one job, with a limit for their
 number and for their time, and the job ends all of them with the command.
 
 When the harness dies in the middle, its rules stay on the disk. They are for a container that nobody has any more, so they open nothing.

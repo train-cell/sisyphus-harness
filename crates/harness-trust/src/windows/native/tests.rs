@@ -144,7 +144,6 @@ fn what_a_dead_run_has_left_goes_at_the_next_start() {
     let notes = shop.path("home/runs/notes");
     let rule = Rule {
         place: shop.place("app"),
-        is_allowed: true,
         rights: rights::READ,
         reach: Reach::Whole,
     };

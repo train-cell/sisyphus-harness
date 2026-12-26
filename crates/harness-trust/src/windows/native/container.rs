@@ -3,6 +3,7 @@
 //! The rules stay on the disk when this program dies in the middle of a run. So everything that a run opens is written down before, in a
 //! note, and the next start takes away what an old note names. A note that is still held belongs to a run that goes on.
 
+use super::account::text_of;
 use super::{Local, done, fault, wide};
 use crate::error::{Code, Result, TrustError, io_error};
 use crate::windows::names::Place;
@@ -10,16 +11,17 @@ use crate::windows::wall::{Reach, Rule};
 use harness_protocol::brand::BUNDLE_ID;
 use rand::RngExt;
 use sha2::{Digest, Sha256};
+use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::fs::{self, File, OpenOptions};
-use std::io::{Read, Write};
+use std::io::{ErrorKind, Read, Write};
 use std::os::windows::fs::{MetadataExt, OpenOptionsExt};
 use std::os::windows::io::AsRawHandle;
 use std::path::{Path, PathBuf};
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Security::Authorization::{
-    DENY_ACCESS, EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT,
-    SetEntriesInAclW, SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
+    EXPLICIT_ACCESS_W, GRANT_ACCESS, GetNamedSecurityInfoW, SE_FILE_OBJECT, SetEntriesInAclW,
+    SetNamedSecurityInfoW, TRUSTEE_IS_SID, TRUSTEE_IS_UNKNOWN, TRUSTEE_W,
 };
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile, DeriveAppContainerSidFromAppContainerName,
@@ -34,9 +36,10 @@ use windows_sys::Win32::Storage::FileSystem::{
     FILE_SHARE_READ, FILE_SHARE_WRITE, GetFinalPathNameByHandleW,
 };
 
-/// The two kinds of rules that a container gets, with the numbers that Windows gives them.
+/// The kind of a rule that lets somebody in, with the number that Windows gives it.
 const ALLOWED: u8 = 0;
-const DENIED: u8 = 1;
+/// Every container, and every one with even fewer rights than a usual one.
+const ALL_CONTAINERS: [&str; 2] = ["S-1-15-2-1", "S-1-15-2-2"];
 /// `HRESULT` for a name that is taken.
 const EXISTS: i32 = 0x8007_00B7_u32.cast_signed();
 
@@ -97,15 +100,13 @@ impl Container {
         self.sid.0
     }
 
-    /// Sets the rules. What refuses stands before what opens, so nothing is open too early.
+    /// Sets the rules. No program is in the container yet.
     pub fn give(&mut self, rules: &[Rule]) -> Result<()> {
-        let mut places: Vec<&Place> = Vec::new();
+        let mut places: BTreeMap<String, Vec<&Rule>> = BTreeMap::new();
         for rule in rules {
-            if !places.contains(&&rule.place) {
-                places.push(&rule.place);
-            }
+            places.entry(rule.place.text()).or_default().push(rule);
         }
-        let list: String = places.iter().map(|place| format!("{place}\n")).collect();
+        let list: String = places.keys().map(|place| format!("{place}\n")).collect();
         let note = self.note.as_mut().ok_or_else(|| {
             TrustError::new(Code::SandboxUnavailable, "the container is closed already")
         })?;
@@ -118,17 +119,13 @@ impl Container {
                     &error,
                 )
             })?;
-        places.sort_by_key(|place| {
-            let own = rules.iter().filter(|rule| rule.place == **place);
-            own.clone().any(|rule| rule.is_allowed)
-        });
-        for place in places {
+        for own in places.values() {
+            let place = &own[0].place;
             let file = hold(place)?;
             let is_folder = file.metadata().is_ok_and(|meta| meta.is_dir());
-            let own: Vec<&Rule> = rules.iter().filter(|rule| rule.place == *place).collect();
             // It is in the list first: a rule that was set halfway is taken away too.
             self.held.push((place.clone(), file));
-            set(place, self.sid.0, &own, is_folder)?;
+            set(place, self.sid.0, own, is_folder)?;
         }
         Ok(())
     }
@@ -390,11 +387,7 @@ fn set(place: &Place, sid: PSID, rules: &[&Rule], is_folder: bool) -> Result<()>
         .filter(|rule| is_folder || rule.reach != Reach::Below)
         .map(|rule| EXPLICIT_ACCESS_W {
             grfAccessPermissions: rule.rights,
-            grfAccessMode: if rule.is_allowed {
-                GRANT_ACCESS
-            } else {
-                DENY_ACCESS
-            },
+            grfAccessMode: GRANT_ACCESS,
             grfInheritance: match rule.reach {
                 Reach::Whole if is_folder => OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE,
                 Reach::Below => OBJECT_INHERIT_ACE | CONTAINER_INHERIT_ACE | INHERIT_ONLY_ACE,
@@ -406,41 +399,78 @@ fn set(place: &Place, sid: PSID, rules: &[&Rule], is_folder: bool) -> Result<()>
     let count = u32::try_from(entries.len()).unwrap_or(u32::MAX);
     let mut after: *mut ACL = null_mut();
     // SAFETY: `entries` has `count` entries whose account the caller holds, the old list is held by `before`, and `after` is a place for
-    // one pointer. Windows puts what refuses before what allows.
+    // one pointer.
     let status = unsafe { SetEntriesInAclW(count, entries.as_ptr(), before.list, &raw mut after) };
     let _memory = Local(after.cast::<c_void>());
     done(status, "the rules of a place cannot be made")?;
     write(place, after)
 }
 
+impl Rules {
+    fn count(&self) -> u32 {
+        // SAFETY: the list is valid and held.
+        u32::from(unsafe { (*self.list).AceCount })
+    }
+
+    /// Whom an entry lets in, and whether it stands at the place itself or comes from a folder above. Nothing for another kind of entry.
+    fn lets_in(&self, at: u32) -> Result<Option<(PSID, bool)>> {
+        let mut entry = null_mut();
+        // SAFETY: the list is valid and held, and `entry` is a place for one pointer. A number that is too high is an error of the call.
+        if unsafe { GetAce(self.list, at, &raw mut entry) } == 0 {
+            return Err(fault("the rules of a place cannot be read"));
+        }
+        // SAFETY: every entry begins with this head.
+        let head = unsafe { entry.cast::<ACE_HEADER>().read() };
+        if head.AceType != ALLOWED {
+            return Ok(None);
+        }
+        // SAFETY: an entry of this kind has its account there. It points into the list.
+        let account = unsafe { &raw mut (*entry.cast::<ACCESS_ALLOWED_ACE>()).SidStart };
+        let is_own = u32::from(head.AceFlags) & INHERITED_ACE == 0;
+        Ok(Some((account.cast(), is_own)))
+    }
+}
+
+/// Looks whether what gets no rule is closed without one. A file that somebody has opened for every container is open to this one too.
+pub(super) fn check_shut(places: &[Place]) -> Result<()> {
+    for place in places {
+        // A link that leads nowhere cannot be read.
+        if fs::metadata(place.verbatim()).is_err_and(|error| error.kind() == ErrorKind::NotFound) {
+            continue;
+        }
+        let rules = rules_of(place)?;
+        for at in 0..rules.count() {
+            if let Some((account, _)) = rules.lets_in(at)?
+                && ALL_CONTAINERS.contains(&text_of(account)?.as_str())
+            {
+                return Err(TrustError::new(
+                    Code::SandboxUnavailable,
+                    "a file that has to stay closed is open for every container",
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
 /// Takes away the rules of one container, and no other one.
 fn take_back(place: &Place, sid: PSID) -> Result<()> {
     let rules = rules_of(place)?;
-    // SAFETY: the list is valid and held by `rules`. Each entry is asked for by a number below the count, from the last one on, so
-    // that taking one away moves no entry that is still to come. The account of an entry stands at the same place in both kinds that are
-    // looked at, and the kind is read first.
-    let is_changed = unsafe {
-        let mut is_changed = false;
-        for at in (0..u32::from((*rules.list).AceCount)).rev() {
-            let mut entry = null_mut();
-            if GetAce(rules.list, at, &raw mut entry) == 0 {
-                return Err(fault("the rules of a place cannot be read"));
+    let mut is_changed = false;
+    // From the last one on, so that taking one away moves no entry that is still to come.
+    for at in (0..rules.count()).rev() {
+        let Some((account, true)) = rules.lets_in(at)? else {
+            continue;
+        };
+        // SAFETY: both accounts are valid: one stands in the list that `rules` holds, the caller holds the other one.
+        if unsafe { EqualSid(account, sid) } != 0 {
+            // SAFETY: the list is valid and held, and `at` is an entry of it.
+            if unsafe { DeleteAce(rules.list, at) } == 0 {
+                return Err(fault("a rule of a run cannot be taken away"));
             }
-            let head = &*entry.cast::<ACE_HEADER>();
-            let is_own = u32::from(head.AceFlags) & INHERITED_ACE == 0;
-            if !is_own || !matches!(head.AceType, ALLOWED | DENIED) {
-                continue;
-            }
-            let account = &raw mut (*entry.cast::<ACCESS_ALLOWED_ACE>()).SidStart;
-            if EqualSid(account.cast(), sid) != 0 {
-                if DeleteAce(rules.list, at) == 0 {
-                    return Err(fault("a rule of a run cannot be taken away"));
-                }
-                is_changed = true;
-            }
+            is_changed = true;
         }
-        is_changed
-    };
+    }
     if is_changed {
         write(place, rules.list)
     } else {

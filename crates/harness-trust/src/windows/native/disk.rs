@@ -5,8 +5,11 @@ use crate::sandbox::pattern::closed_in;
 use crate::text::Pattern;
 use crate::windows::names::Place;
 use crate::windows::wall::Disk;
+use std::fs;
 use std::io::ErrorKind;
+use std::os::windows::fs::MetadataExt;
 use std::path::Path;
+use windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT;
 
 pub(super) struct ThisDisk;
 
@@ -50,5 +53,20 @@ impl Disk for ThisDisk {
             )
         })?;
         found.iter().map(|path| place_of(path)).collect()
+    }
+
+    fn inside(&self, folder: &Place) -> Result<Vec<Place>> {
+        let mut found = Vec::new();
+        for entry in fs::read_dir(folder.verbatim()).map_err(|error| unread(&error))? {
+            let entry = entry.map_err(|error| unread(&error))?;
+            // It is looked at by itself and not where it leads.
+            let meta = entry.metadata().map_err(|error| unread(&error))?;
+            let is_link = meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0;
+            if !is_link && let Ok(place) = place_of(&entry.path()) {
+                found.push(place);
+            }
+        }
+        found.sort_by_key(Place::text);
+        Ok(found)
     }
 }

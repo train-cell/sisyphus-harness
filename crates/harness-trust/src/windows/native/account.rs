@@ -93,7 +93,7 @@ fn sid_in(answer: &[u64]) -> Result<PSID> {
     Ok(unsafe { (*answer.as_ptr().cast::<SID_AND_ATTRIBUTES>()).Sid })
 }
 
-fn text_of(sid: PSID) -> Result<String> {
+pub(super) fn text_of(sid: PSID) -> Result<String> {
     let mut text = null_mut();
     // SAFETY: `sid` is a valid account in an answer that is still held, and `text` is a place for one pointer.
     if unsafe { ConvertSidToStringSidW(sid, &raw mut text) } == 0 {

@@ -49,6 +49,23 @@ impl Disk for Files {
             .cloned()
             .collect())
     }
+
+    fn inside(&self, folder: &Place) -> Result<Vec<Place>> {
+        let depth = folder.text().trim_end_matches('\\').split('\\').count();
+        let mut found: Vec<Place> = self
+            .names
+            .iter()
+            .filter(|name| folder.holds(name))
+            .filter_map(|name| {
+                let text = name.text();
+                let names: Vec<&str> = text.split('\\').take(depth + 1).collect();
+                (names.len() > depth).then(|| place(&names.join(r"\")))
+            })
+            .collect();
+        found.sort_by_key(Place::text);
+        found.dedup();
+        Ok(found)
+    }
 }
 
 const NODE: &str = r"C:\Program Files\nodejs\node.exe";
@@ -104,33 +121,19 @@ fn refused(spec: &SandboxSpec) -> Code {
     wall(spec).unwrap_err().code()
 }
 
-/// What Windows would say to the container for one file: a rule that refuses at the nearest place comes first, then one that allows
-/// there, then the ones from the folder above.
+/// What Windows would say to the container for one file: all that a rule allows there, and nothing is taken back.
 fn may(wall: &Wall, file: &str) -> u32 {
     let file = place(file);
-    let mut given = 0;
-    let mut taken = 0;
-    let mut rules: Vec<&Rule> = wall
-        .rules
-        .iter()
-        .filter(|rule| {
-            let is_itself = rule.place.holds(&file) && file.holds(&rule.place);
-            match rule.reach {
-                Reach::Whole => rule.place.holds(&file),
-                Reach::Below => rule.place.holds(&file) && !is_itself,
-                Reach::Itself => is_itself,
-            }
-        })
-        .collect();
-    rules.sort_by_key(|rule| (usize::MAX - rule.place.text().len(), rule.is_allowed));
-    for rule in rules {
-        if rule.is_allowed {
-            given |= rule.rights & !taken;
-        } else {
-            taken |= rule.rights & !given;
+    let counts = |rule: &&Rule| {
+        let is_itself = rule.place.holds(&file) && file.holds(&rule.place);
+        match rule.reach {
+            Reach::Whole => rule.place.holds(&file),
+            Reach::Below => rule.place.holds(&file) && !is_itself,
+            Reach::Itself => is_itself,
         }
-    }
-    given
+    };
+    let rules = wall.rules.iter().filter(counts);
+    rules.fold(0, |all, rule| all | rule.rights)
 }
 
 #[test]
@@ -170,11 +173,52 @@ fn a_command_reads_the_project_and_changes_only_the_results() {
         assert_eq!(may(&wall, folder) & rights::DELETE, 0, "{folder}");
         assert_ne!(may(&wall, folder) & rights::WRITE_DATA, 0, "{folder}");
     }
-    // Nobody in the container changes a rule, and no right on a folder reaches over the rule of a file in it.
+    // Nobody in the container changes a rule, and nobody takes away what has none.
     let never = rights::WRITE_DAC | rights::WRITE_OWNER | rights::DELETE_CHILD;
-    for rule in wall.rules.iter().filter(|rule| rule.is_allowed) {
+    for rule in &wall.rules {
         assert_eq!(rule.rights & never, 0, "{rule:?}");
     }
+}
+
+#[test]
+fn what_lies_beside_a_closed_file_is_opened_piece_by_piece() {
+    let inside = |name: &str| format!(r"{PROJECT}\{name}");
+    let mut files = files();
+    let more = [
+        r"packages\web\.env",
+        r"packages\web\src\b.ts",
+        r"packages\api\c.ts",
+    ];
+    files.names.extend(more.map(|name| place(&inside(name))));
+    let mut spec = request(&[NODE]);
+    spec.unreadable = vec![("**/.env".to_owned(), Vec::new())];
+    let wall = Wall::new(&spec, &machine(), &files, &private()).unwrap();
+    let closed = [inside(".env"), inside(r"packages\web\.env")];
+    assert_eq!(wall.shut, closed.clone().map(|name| place(&name)));
+    for name in closed {
+        assert_eq!(may(&wall, &name), 0, "{name}");
+    }
+    for name in [
+        "",
+        r"src\a.ts",
+        "run.cmd",
+        "packages",
+        r"packages\web",
+        r"packages\web\src\b.ts",
+        r"packages\api\c.ts",
+    ] {
+        assert_eq!(may(&wall, &inside(name)), rights::READ, "{name}");
+    }
+    // A file that comes later, beside one that is closed. It could be the next one of that kind.
+    for name in [".env.new", r"packages\web\new"] {
+        assert_eq!(may(&wall, &inside(name)), 0, "{name}");
+    }
+
+    // The same folder can be filled only when everything in it may be read.
+    let mut results = request(&[NODE]);
+    results.results = Some(PathBuf::from(RESULTS));
+    results.hidden = vec![PathBuf::from(format!(r"{RESULTS}\a"))];
+    assert_eq!(refused(&results), Code::SandboxUnavailable);
 }
 
 #[test]

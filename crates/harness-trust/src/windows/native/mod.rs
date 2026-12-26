@@ -34,7 +34,6 @@ const _: () = {
     use windows_sys::Win32::System::SystemServices as trust;
     assert!(rights::READ == file::FILE_GENERIC_READ | file::FILE_GENERIC_EXECUTE);
     assert!(rights::FILL == rights::READ | file::FILE_GENERIC_WRITE);
-    assert!(rights::ALL == file::FILE_ALL_ACCESS);
     assert!(rights::DELETE_CHILD == file::FILE_DELETE_CHILD);
     assert!(rights::DELETE == file::DELETE);
     assert!(rights::WRITE_DAC == file::WRITE_DAC && rights::WRITE_OWNER == file::WRITE_OWNER);

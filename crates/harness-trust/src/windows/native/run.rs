@@ -1,6 +1,6 @@
 //! Starts a command in its container, watches it, and ends it with everything that it started.
 
-use super::container::{Container, clean};
+use super::container::{Container, check_shut, clean};
 use super::disk::ThisDisk;
 use super::job::Job;
 use super::{account, fault, wide};
@@ -99,6 +99,7 @@ impl Sandbox {
             .map_err(unmade)?;
         let place = real(private.path())?;
         let wall = Wall::new(spec, &self.machine, &ThisDisk, &place)?;
+        check_shut(&wall.shut)?;
         let mut container = Container::new(&self.notes())?;
         container.give(&wall.rules)?;
         let outcome = watch(&wall, &container, stop);

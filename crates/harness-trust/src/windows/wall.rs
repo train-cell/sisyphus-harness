@@ -4,6 +4,11 @@
 //! each run gets a container of its own, and the places of the request get a rule for that container. Here stands which rules those are.
 //! Nothing here calls Windows; `native` writes down what stands in a `Wall`, takes it away again, and decides nothing.
 //!
+//! **Every rule allows.** Others have measured that Windows passes over a rule that refuses something to a container, and no page of
+//! Microsoft says the opposite. So a file that stays closed gets no rule, and no folder around it gets one that it hands down: what lies
+//! beside the file is opened piece by piece. What is made new in such a folder while the command runs stays closed too. In a folder that
+//! was opened as a whole it is open, also when it has the name of a file that nobody reads.
+//!
 //! What Windows cannot hold is refused with `ERR_SANDBOX_UNAVAILABLE`, and then nothing runs:
 //! - **a network through the recording proxy.** A container does not reach the loopback address, and only an administrator can open it.
 //! - **a change of the project.** A rule holds files that are there. A file that a command makes new, like `.git/config` or a task of an
@@ -43,7 +48,6 @@ pub mod rights {
         READ_DATA | READ_EA | EXECUTE | READ_ATTRIBUTES | READ_CONTROL | SYNCHRONIZE;
     /// To fill a folder. Who may do that cannot change the rules, and cannot take away the folder itself.
     pub const FILL: u32 = READ | WRITE_DATA | APPEND_DATA | WRITE_EA | WRITE_ATTRIBUTES;
-    pub const ALL: u32 = FILL | DELETE_CHILD | DELETE | WRITE_DAC | WRITE_OWNER;
 }
 
 /// For which files a rule counts.
@@ -57,12 +61,10 @@ pub enum Reach {
     Itself,
 }
 
-/// One rule for the container of this run. A rule that refuses is read before one that allows at the same place, and a rule at a place
-/// itself before one that it has from a folder above it.
+/// One rule for the container of this run: what it may do at a place. Nothing takes a right back that another rule gives.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Rule {
     pub place: Place,
-    pub is_allowed: bool,
     pub rights: u32,
     pub reach: Reach,
 }
@@ -85,6 +87,8 @@ pub trait Disk {
     fn real(&self, place: &Place) -> Result<Option<Place>>;
     /// Every file and folder in it that fits a pattern. An error when one could be missed.
     fn fitting(&self, folder: &Place, patterns: &[Pattern]) -> Result<Vec<Place>>;
+    /// What lies directly in a folder, without the links. What is left out here stays closed.
+    fn inside(&self, folder: &Place) -> Result<Vec<Place>>;
 }
 
 /// What Windows is told to hold for the whole run.
@@ -104,6 +108,8 @@ pub struct Wall {
     pub line: String,
     pub folder: Place,
     pub rules: Vec<Rule>,
+    /// What stays closed in the opened places. None of it may be open to every container already.
+    pub shut: Vec<Place>,
     /// Sorted as Windows sorts names.
     pub environment: Vec<(String, String)>,
     pub job: Job,
@@ -228,7 +234,7 @@ impl Wall {
         for root in &project {
             shut.extend(disk.fitting(root, &spec.unreadable)?);
         }
-        // A rule at a place itself comes before one of a folder above it, so a grant in a closed folder would open it again.
+        // Its own rule would open it, whatever lies around it.
         if given.iter().any(|place| is_in(place, &shut)) {
             return Err(refuse("a place that is closed cannot be opened"));
         }
@@ -239,6 +245,13 @@ impl Wall {
         shut.retain(|place| given.iter().any(|given| given.holds(place)));
         shut.sort_by_key(Place::text);
         shut.dedup();
+        if let Some(results) = &results
+            && shut.iter().any(|place| results.holds(place))
+        {
+            return Err(unavailable(
+                "a folder for results with something closed in it cannot be locked in on Windows",
+            ));
+        }
 
         let program = program_of(spec, disk)?;
         let can_start = is_in(&program, &of_system)
@@ -256,7 +269,9 @@ impl Wall {
                 &read,
                 &results.iter().chain([private]).collect::<Vec<_>>(),
                 &shut,
-            ),
+                disk,
+            )?,
+            shut,
             job: Job {
                 processes: limits.processes,
                 cpu: i64::try_from(limits.cpu_seconds.saturating_mul(10_000_000))
@@ -324,26 +339,42 @@ fn check_opened(place: &Place, machine: &Machine, of_system: &[Place], keys: &Ke
     Ok(())
 }
 
-fn rules(read: &[&Place], filled: &[&Place], shut: &[Place]) -> Vec<Rule> {
-    let rule = |place: &Place, is_allowed, rights, reach| Rule {
-        place: place.clone(),
-        is_allowed,
-        rights,
-        reach,
-    };
-    let mut rules: Vec<Rule> = shut
-        .iter()
-        .map(|place| rule(place, false, rights::ALL, Reach::Whole))
-        .collect();
-    for place in read {
-        rules.push(rule(place, true, rights::READ, Reach::Whole));
+/// The rules of a run. A folder with something closed in it is opened by itself, and then what lies in it one after the other.
+fn rules(read: &[&Place], filled: &[&Place], shut: &[Place], disk: &dyn Disk) -> Result<Vec<Rule>> {
+    let mut rules = Vec::new();
+    let mut waiting: Vec<Place> = read.iter().copied().cloned().collect();
+    waiting.reverse();
+    while let Some(place) = waiting.pop() {
+        if is_in(&place, shut) {
+            continue;
+        }
+        let is_whole = !shut.iter().any(|closed| place.holds(closed));
+        if !is_whole {
+            waiting.extend(disk.inside(&place)?);
+        }
+        rules.push(Rule {
+            place,
+            rights: rights::READ,
+            reach: if is_whole {
+                Reach::Whole
+            } else {
+                Reach::Itself
+            },
+        });
     }
     for place in filled {
-        rules.push(rule(place, true, rights::FILL, Reach::Itself));
-        let below = rights::FILL | rights::DELETE;
-        rules.push(rule(place, true, below, Reach::Below));
+        for (rights, reach) in [
+            (rights::FILL, Reach::Itself),
+            (rights::FILL | rights::DELETE, Reach::Below),
+        ] {
+            rules.push(Rule {
+                place: (*place).clone(),
+                rights,
+                reach,
+            });
+        }
     }
-    rules
+    Ok(rules)
 }
 
 /// The program itself. It is named whole, so nobody looks for it in a folder that somebody else can fill.
