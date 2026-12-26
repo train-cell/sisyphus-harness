@@ -1,9 +1,11 @@
 /** What a run has changed in the files, line by line, against what was there before it began (plan §14, H12). */
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import {
+  mkdirSync,
   mkdtempSync,
   readdirSync,
   realpathSync,
+  renameSync,
   rmSync,
   symlinkSync,
   unlinkSync,
@@ -11,11 +13,14 @@ import {
 } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, beforeEach, describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { Before, compared, type FileChange } from "../../src/tui/changes.ts";
+import { inFolder } from "../../src/tui/held-file.ts";
 
 let root = "";
 let kept = "";
+/** A folder that is not of the project. */
+let out = "";
 const git = (...words: string[]) =>
   execFileSync("git", ["-C", root, "-c", "user.name=t", "-c", "user.email=t", ...words]);
 const put = (name: string, text: string | Buffer) => writeFileSync(join(root, name), text);
@@ -25,6 +30,7 @@ const signs = (change: FileChange | undefined) =>
 beforeEach(() => {
   root = realpathSync(mkdtempSync(join(tmpdir(), "δοκιμή-")));
   kept = realpathSync(mkdtempSync(join(tmpdir(), "kept-")));
+  out = realpathSync(mkdtempSync(join(tmpdir(), "out-")));
   git("init", "--quiet", "-b", "main");
   put("a.txt", "ένα\nδύο\nτρία\n");
   put("old.txt", "x\n");
@@ -33,7 +39,8 @@ beforeEach(() => {
   git("commit", "--quiet", "-m", "first");
 });
 afterEach(() => {
-  for (const folder of [root, kept]) rmSync(folder, { recursive: true, force: true });
+  vi.unstubAllEnvs();
+  for (const folder of [root, kept, out]) rmSync(folder, { recursive: true, force: true });
 });
 
 describe("the changes of a run", () => {
@@ -103,6 +110,92 @@ describe("the changes of a run", () => {
       ["to a file", ["+old.txt"]],
       ["to the pipe", why],
     ]);
+  });
+
+  it("show nothing from outside through a folder that a command has exchanged for a link", async () => {
+    mkdirSync(join(root, "dir"));
+    put("dir/a.txt", "of the project\n");
+    git("add", ".");
+    git("commit", "--quiet", "-m", "second");
+    put("dir/mine.txt", "mine\n");
+    const before = await Before.look(root, kept);
+    put("dir/new.txt", "of the run\n");
+    renameSync(join(root, "dir"), join(root, "away"));
+    // The same names, so every look at a path finds a plain file.
+    for (const name of ["a.txt", "mine.txt", "new.txt"])
+      writeFileSync(join(out, name), "outside\n");
+    symlinkSync(out, join(root, "dir"));
+    const changes = await before.changes(["dir/new.txt", "../out.txt"]);
+    expect(JSON.stringify(changes)).not.toContain('"outside"');
+    const shown = changes.map((one) => [one.path, one.how, one.why ?? signs(one)]);
+    const why = "its folder leads to another place now, so it is not shown";
+    expect(shown).toEqual([
+      ["../out.txt", "changed", why],
+      ["away/a.txt", "new", ["+of the project"]],
+      ["away/mine.txt", "new", ["+mine"]],
+      ["away/new.txt", "new", ["+of the run"]],
+      // Where a link leads is shown, and no more of it.
+      ["dir", "new", [`+${out}`]],
+      ["dir/a.txt", "deleted", ["-of the project"]],
+      ["dir/mine.txt", "deleted", ["-mine"]],
+      ["dir/new.txt", "changed", why],
+    ]);
+  });
+
+  it("show nothing from outside either while a command exchanges the folder again and again", async () => {
+    mkdirSync(join(root, "dir"));
+    const names = Array.from({ length: 12 }, (_, at) => `n${at}.txt`);
+    for (const name of names) {
+      put(`dir/${name}`, "of the project\n");
+      writeFileSync(join(out, name), "outside\n");
+    }
+    const before = Before.clean(root, git("rev-parse", "HEAD").toString().trim());
+    const stop = join(kept, "stop");
+    const turns = 'until [ -e "$2" ]; do mv dir away; ln -s "$1" dir; rm dir; mv away dir; done';
+    const child = spawn("/bin/sh", ["-c", turns, "sh", out, stop], { cwd: root, stdio: "ignore" });
+    const ended = new Promise((done) => child.once("exit", done));
+    try {
+      const paths = names.map((name) => `dir/${name}`);
+      for (let look = 0; look < 12; look += 1) {
+        const changes = await before.changes(paths);
+        expect(JSON.stringify(changes)).not.toContain('"outside"');
+      }
+    } finally {
+      writeFileSync(stop, "");
+      await ended;
+    }
+  }, 60_000);
+
+  it("are found also for a name that is a link at one moment and a folder at the next", async () => {
+    const stop = join(kept, "stop");
+    const turns =
+      'until [ -e "$2" ]; do ln -s "$1" name; rm name; mkdir name; rmdir name; done 2>/dev/null';
+    const child = spawn("/bin/sh", ["-c", turns, "sh", out, stop], { cwd: root, stdio: "ignore" });
+    const ended = new Promise((done) => child.once("exit", done));
+    const seen = new Set<string>();
+    try {
+      // Enough looks that one of them falls between the look at the link and the look at where it leads.
+      for (let look = 0; look < 3_000; look += 1)
+        seen.add((await inFolder(root, "name", 100)).kind);
+    } finally {
+      writeFileSync(stop, "");
+      await ended;
+    }
+    for (const kind of ["nothing", "folder", "link"]) expect(seen).toContain(kind);
+  });
+
+  it("say why they cannot be shown, and leave nothing behind, when one file ends the look in the middle", async () => {
+    const own = join(kept, "tmp");
+    mkdirSync(own);
+    vi.stubEnv("TMPDIR", own);
+    const base = git("rev-parse", "HEAD").toString().trim();
+    const names = Array.from({ length: 24 }, (_, at) => `n${at}.txt`);
+    for (const name of names) put(name, "x\n");
+    const before = Before.clean(root, base);
+    // Nothing on a disk has this name. The other files are copied at the same time, each time a little further.
+    for (let look = 0; look < 30; look += 1)
+      await expect(before.changes([`n1${look % 10}\0`, ...names])).rejects.toThrow(/null bytes/);
+    expect(readdirSync(own)).toEqual([]);
   });
 
   it("are not looked at any more when nobody waits for them", async () => {

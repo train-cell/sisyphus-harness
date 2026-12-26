@@ -19,8 +19,8 @@
     },
     "SessionRole": {
       "type": "string",
-      "description": "Role of one entry in a session.",
-      "enum": ["user", "assistant", "tool", "summary", "steer"],
+      "description": "Role of one entry in a session. A person has written `user` and `steer`. `program` is what the harness itself says to the model, for example what a check has found or how a job has ended.",
+      "enum": ["user", "assistant", "tool", "summary", "steer", "program"],
       "maxLength": 9
     },
     "SessionEntry": {

@@ -13,6 +13,8 @@ import { RuntimeError } from "../errors.ts";
 import { type JobEnd, jobReport, readJobEnd } from "../jobs/report.ts";
 import type { Inbox, WaitingMessage } from "../loop/ports.ts";
 
+type Redact = (text: string) => string;
+
 export type Kernel = Pick<KernelClient, "call">;
 
 export type SessionMessage = {
@@ -47,11 +49,16 @@ export interface Sent {
 export class SessionMessages {
   readonly sessionId: string;
   readonly #kernel: Kernel;
+  readonly #redact: Redact;
 
-  /** `kernel` is a connection of the system. */
-  constructor(kernel: Kernel, sessionId: string) {
+  /**
+   * `kernel` is a connection of the system. `redact` is for what a job has printed: the kernel takes the stored secrets out of it, and nobody
+   * but the tools knows how any other credential looks. Whoever gives the messages to a model names it.
+   */
+  constructor(kernel: Kernel, sessionId: string, redact: Redact = (text) => text) {
     this.#kernel = kernel;
     this.sessionId = sessionId;
+    this.#redact = redact;
   }
 
   /**
@@ -60,14 +67,19 @@ export class SessionMessages {
    */
   async steer(runId: string, text: string, key: string = randomUUID()): Promise<Sent> {
     checked(text);
-    const run = await this.#kernel.call("run.get", { run_id: runId });
-    if (run.session_id !== this.sessionId) {
+    const stateNow = async () => {
+      const run = await this.#kernel.call("run.get", { run_id: runId });
+      if (run.session_id === this.sessionId) return run.state;
       throw new RuntimeError("ERR_NOT_FOUND", "this session has no such run");
-    }
+    };
+    await stateNow();
     // It is the same message whether the run has ended or not: the run may end between two attempts. What a run did not read before
     // its end is a queued message (`SessionQueue.waiting`).
-    const { outbox_id: id, state } = await this.#send(key, { kind: "steer", run_id: runId, text });
-    return { id, kind: hasEnded(run.state) && state === "pending" ? "queue" : "steer" };
+    const { outbox_id: id } = await this.#send(key, { kind: "steer", run_id: runId, text });
+    // Only now it is known: a run that ended while the words were written down has not read them.
+    const isLeft =
+      hasEnded(await stateNow()) && (await this.#rows()).some((row) => row.outbox_id === id);
+    return { id, kind: isLeft ? "queue" : "steer" };
   }
 
   /** Words for later: they begin the next task when this one has ended. */
@@ -78,7 +90,7 @@ export class SessionMessages {
 
   /** Everything that waits, oldest first. */
   async waiting(): Promise<readonly SessionMessage[]> {
-    return (await this.#rows()).map(messageOf);
+    return (await this.#rows()).map((row) => messageOf(row, this.#redact));
   }
 
   async #rows(): Promise<readonly OutboxRecord[]> {
@@ -104,9 +116,13 @@ export class SessionMessages {
     return async () => {
       const messages = await this.waiting();
       return messages.flatMap((message): WaitingMessage[] => {
-        const { id, text, kind } = message;
-        if (kind === "job") return [{ id, text, holds: false }];
-        return kind === "steer" && message.runId === runId ? [{ id, text, holds: true }] : [];
+        if (message.kind === "job") {
+          return [{ id: message.id, text: message.text, holds: false, job: message.job }];
+        }
+        const { id, text } = message;
+        return message.kind === "steer" && message.runId === runId
+          ? [{ id, text, holds: true }]
+          : [];
       });
     };
   }
@@ -135,10 +151,10 @@ function checked(text: string): void {
   }
 }
 
-function messageOf({ outbox_id: id, payload }: OutboxRecord): SessionMessage {
+function messageOf({ outbox_id: id, payload }: OutboxRecord, redact: Redact): SessionMessage {
   const { kind, text, run_id: runId } = payload as { readonly [member: string]: JsonValue };
   if (kind === "job") {
-    const job = readJobEnd(payload);
+    const job = readJobEnd(payload, redact);
     return { id, kind, job, text: jobReport(job) };
   }
   if (typeof text === "string" && kind === "queue") return { id, kind, text };

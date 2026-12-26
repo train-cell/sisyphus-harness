@@ -5,10 +5,12 @@
 //! together with the use of the approval, then the command, then its outcome. After a crash the command is never run again by itself.
 
 use super::guarded::at_once;
+use super::run::unix_of;
 use super::sandbox_settings::SandboxSettings;
-use super::trust::{Addressee, Command, Judge, sandbox, wrong};
+use super::trust::{Addressee, Command, Judge, sandbox, shared_git, wrong};
 use super::trust_approvals::{SWITCH, nobody_else_has_the_word, review_switch};
 use super::{Context, command_key, decode, id_param, only_keys};
+use crate::app::App;
 use crate::errors::KernelError;
 use crate::fault;
 use crate::guards::Entry;
@@ -37,31 +39,31 @@ const METHOD: &str = "trust.run_sandboxed";
 const KIND: &str = "process_exec";
 
 #[derive(Debug, Serialize, Deserialize)]
-struct RunAsk {
+pub(super) struct RunAsk {
     #[serde(flatten)]
-    command: Command,
+    pub command: Command,
     #[serde(default)]
-    approval_id: Option<String>,
+    pub approval_id: Option<String>,
 }
 
 /// A command that nothing refuses any more.
-struct Ready {
-    project: String,
-    root: String,
+pub(super) struct Ready {
+    pub project: String,
+    pub root: String,
     /// It may change something in the project.
-    can_write: bool,
-    redactor: Redactor,
+    pub can_write: bool,
+    pub redactor: Redactor,
     /// The approval, and the action as it is now.
-    approval: Option<(Id, Action)>,
+    pub approval: Option<(Id, Action)>,
 }
 
 /// Everything that can refuse the command. Nothing is written down and no approval is used here. The sandbox is checked last, and what was
 /// checked is what runs later. A stop ends the wait, and then nothing begins. One that is there already leaves only the look: no warden and
 /// no trial of the sandbox is started.
-fn prepare(
+pub(super) fn prepare(
     context: &Context<'_>,
     ask: &RunAsk,
-    entry: &Entry<'_>,
+    entry: &Entry,
     stop: &Stop,
 ) -> Result<(Ready, Prepared), KernelError> {
     let app = context.app;
@@ -116,14 +118,31 @@ fn prepare(
     };
     let mut spec = judge.engine.sandbox_spec(&request, decision)?;
     spec.limits.wall = Duration::from_millis(ask.command.wall_ms());
+    if ask.command.background {
+        // The deadline of the run is the word of its owner, and maybe nobody is there any more who ends the job at that time.
+        if let Some(deadline) = &judge.run.deadline_utc {
+            let left = unix_of(deadline)? * 1000 - app.ledger.now_ms();
+            let left = u64::try_from(left).unwrap_or(0);
+            if left == 0 {
+                let text = "the run has reached its deadline";
+                return Err(KernelError::contract_rule("/deadline_utc", text));
+            }
+            spec.limits.wall = spec.limits.wall.min(Duration::from_millis(left));
+        }
+        // A job may use the processor for as long as it runs, up to its time.
+        spec.limits.cpu_seconds = spec.limits.wall.as_secs().max(1);
+    }
     if let Some(opened) = &opened {
         opened.open(&judge.run, &mut spec)?;
     }
+    // Most work happens in a worktree, whose git data lies beside the main checkout. Git reads its own parts of it, and nobody writes there.
+    let root = judge.engine.guard().root();
+    spec.git = shared_git(root);
     let ready = Ready {
         project: judge.project().to_owned(),
         root: judge.run.contract.project.root.clone(),
         can_write: !spec.writable.is_empty(),
-        redactor: app.trust.redactor()?,
+        redactor: app.trust.redactor_of(root)?,
         approval,
     };
     Ok((ready, sandbox(context)?.prepare(&spec, stop)?))
@@ -132,6 +151,10 @@ fn prepare(
 /// `trust.run_sandboxed`: once for its command. A repeat gets the first answer; while the command runs it is told so.
 pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     let ask: RunAsk = decode(params)?;
+    if ask.command.background {
+        let text = "a command that goes on after the turn is a job (jobs.start)";
+        return Err(KernelError::contract_rule("/background", text));
+    }
     let app = context.app;
     let Some(command_id) = context.command_id.as_deref() else {
         return Err(wrong(
@@ -215,10 +238,10 @@ pub fn run_sandboxed(context: &Context<'_>, params: &Value) -> Result<Value, Ker
 
 /// A place among the commands that run at the same time. Nothing is written down while it waits, so a command that finds none has
 /// not begun and may come again. One whose client is gone while it waits never begins: nobody would hear what it did.
-fn place<'a>(
+pub(super) fn place<'a>(
     context: &Context<'a>,
     run_id: &str,
-    entry: &Entry<'_>,
+    entry: &Entry,
 ) -> Result<Place<'a>, KernelError> {
     let app = context.app;
     let is_background = runs::origins(&app.ledger, run_id)?
@@ -246,7 +269,7 @@ fn place<'a>(
 }
 
 /// Ends the intent of a command that gave no answer. One that may have changed something is for a person to look at.
-fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
+pub(super) fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
     let ledger = &context.app.ledger;
     let left = if may_have_run {
         ledger.command_review(key)
@@ -260,7 +283,7 @@ fn leave(context: &Context<'_>, key: &CommandKey, may_have_run: bool) {
 }
 
 /// Writes down that something is about to happen, and uses the approval in the same step. A command that can change nothing has no effect.
-fn begin(
+pub(super) fn begin(
     context: &Context<'_>,
     ask: &RunAsk,
     ready: &Ready,
@@ -332,17 +355,7 @@ fn act(
         (Ok(outcome), _) => outcome,
         (Err(error), None) => return Err(error),
         (Err(error), Some(effect_id)) => {
-            // Nobody knows how far it came, so the run waits until somebody has looked. The run can have changed hands meanwhile.
-            let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
-                Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
-                written => written.map(|_| ()),
-            };
-            if let Err(unwritten) = written {
-                app.guards.keep_end(effect_id);
-                let code = unwritten.code();
-                let text = format!("an effect stays open, and the kernel tries again: {code}");
-                crate::logs::line(&app.home, &text);
-            }
+            nobody_knows(app, effect_id, lease_epoch);
             return Err(error);
         }
     };
@@ -363,6 +376,20 @@ fn act(
         "duration_ms": duration_ms,
         "effect_id": effect_id,
     }))
+}
+
+/// Nobody knows how far a command came, so its run waits until somebody has looked. The run can have changed hands meanwhile.
+pub(super) fn nobody_knows(app: &App, effect_id: &str, lease_epoch: i64) {
+    let written = match effects::mark_unknown(&app.ledger, effect_id, lease_epoch) {
+        Err(LedgerError::StaleLease) => effects::give_up(&app.ledger, effect_id),
+        written => written.map(|_| ()),
+    };
+    if let Err(unwritten) = written {
+        app.guards.keep_end(effect_id);
+        let code = unwritten.code();
+        let text = format!("an effect stays open, and the kernel tries again: {code}");
+        crate::logs::line(&app.home, &text);
+    }
 }
 
 /// Puts one stream into the store, for the project of the run and as long as the run is there.
@@ -387,12 +414,21 @@ fn keep(
     Ok(json!({"sha256": digest, "bytes": length, "is_redacted": clean != bytes}))
 }
 
-/// `trust.kill_sandbox`: every command of a run ends now. Its answer still comes, and says that it was stopped.
+/// `trust.kill_sandbox`: every command of a run ends now, or with `command_id` only the one that was started with it. Its answer still
+/// comes, and says that it was stopped. A job of the run is a command too.
 pub fn kill_sandbox(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
-    only_keys(params, &["run_id"])?;
+    only_keys(params, &["run_id", "call_id"])?;
     let run_id = id_param(params, "run_id")?;
+    let call_id = params
+        .get("call_id")
+        .map(|_| id_param(params, "call_id"))
+        .transpose()?;
     harness_ledger::runs::get(&context.app.ledger, run_id)?;
     at_once(context, "trust.kill_sandbox", params, || {
-        Ok(json!({"run_id": run_id, "stopped": context.app.guards.stop_commands(run_id)}))
+        let stopped = match call_id {
+            Some(call_id) => context.app.guards.stop_command(run_id, call_id),
+            None => context.app.guards.stop_commands(run_id),
+        };
+        Ok(json!({"run_id": run_id, "stopped": stopped}))
     })
 }

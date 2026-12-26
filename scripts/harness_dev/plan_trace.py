@@ -89,6 +89,8 @@ class Results:
     dirty: bool
     ok: bool
     commit: str
+    # Tests that passed only when they ran once more, alone (docs/DECISIONS.md, D53).
+    seen_twice: list[str]
 
     @staticmethod
     def load(root: Path, name: str = RESULT_FILE) -> Results | None:
@@ -105,6 +107,7 @@ class Results:
             data["dirty"],
             data["ok"],
             data["commit"],
+            [name for look in data.get("second_look", []) for name in look["tests"]],
         )
 
     def doubts(self, root: Path, final: bool, run: str, again: str) -> list[str]:

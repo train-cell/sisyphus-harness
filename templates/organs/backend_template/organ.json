@@ -1,7 +1,7 @@
 {
   "organ_id": "backend-template",
   "owner": "owner",
-  "purpose": "Πρότυπο υπηρεσίας που δέχεται μόνο δύο μεθόδους και καθαρές διαδρομές (template: a backend route check)",
+  "purpose": "Πρότυπο εκτελεστή που φτιάχνει την εντολή για ένα container χωρίς δίκτυο και δικαιώματα (template: the checked part of a container runner)",
   "kind": "backend",
   "ring": "ring_1",
   "version": "0.1.0",
@@ -11,7 +11,7 @@
       "scopes": ["entry.mjs"]
     }
   ],
-  "prompt_cost_tokens": 286,
+  "prompt_cost_tokens": 509,
   "flags": [],
   "compatibility": {
     "protocol_min": {
@@ -32,6 +32,6 @@
       "command": ["organ-sdk", "text-test", "text-test.json"]
     }
   ],
-  "uninstall": ["Διακοπή της υπηρεσίας", "Διαγραφή του φακέλου της υπηρεσίας"],
+  "uninstall": ["Διακοπή των container που τρέχουν", "Διαγραφή του φακέλου του εκτελεστή"],
   "files": []
 }

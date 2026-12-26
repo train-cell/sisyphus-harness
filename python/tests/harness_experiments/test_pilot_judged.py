@@ -16,6 +16,7 @@ from harness_evolve.propose.part import SKILL, Part, built_in
 from harness_experiments.errors import ExperimentError
 from harness_experiments.pilot import follow
 from harness_experiments.pilot.__main__ import chains_of
+from harness_experiments.pilot.learning import is_last, why_open
 from harness_experiments.pilot.person import Json
 from harness_experiments.pilot.skills import FILE, Request, fit_of, judged, load_requests
 from harness_experiments.pilot.stories import E6, load_stories
@@ -143,6 +144,21 @@ def test_the_plan_s_own_cases_of_lost_state_are_found() -> None:
         assert set(follow.missing(held, before)) == set(dropped)
         for name in follow.FIELDS:
             assert follow.missing({**before, name: "something else"}, before) == [name]
+
+
+def test_a_handoff_says_the_same_in_its_own_fields_too() -> None:
+    """The next conversation reads some fields beside the state. One that is empty there is lost."""
+    contract = json.loads((follow.CONTRACTS / "pinned-state.json").read_text(encoding="utf-8"))
+    held: Json = contract["cases"][0]["before"]
+    own = {name: held[name] for name in follow.HANDED}
+    content = {**own, "pinned_state": held, "compaction_epoch": 2, "summary_md": "Έμεινε ένα.\n"}
+    said = "… Έμεινε ένα. …"
+    assert follow.is_handed({"content": content}, 2, held, said)
+    assert not follow.is_handed(None, 2, held, said)
+    for name in (*own, "pinned_state", "compaction_epoch", "summary_md"):
+        assert not follow.is_handed({"content": {**content, name: "x"}}, 2, held, said), name
+    for name in own:
+        assert not follow.is_handed({"content": {**content, name: None}}, 2, held, said), name
 
 
 def test_the_limits_of_a_task_hold_in_every_later_run() -> None:
@@ -273,3 +289,36 @@ def test_a_story_is_asked_for_by_its_name() -> None:
     assert load_stories().named("kept").status == "promoted"
     with pytest.raises(ExperimentError, match="There are: kept, taken-back"):
         load_stories().named("αλλαγή")
+
+
+@pytest.mark.parametrize(
+    ("decision", "status", "wanted"),
+    [
+        ("accept", "evaluating", True),
+        ("reject", "rejected", True),
+        ("defer", "undecided", True),
+        # So it was in the first whole run: the critic did not answer, and nobody had decided.
+        ("defer", "evaluating", False),
+        (None, "staged", False),
+        # Somebody has ended it before the gate said anything.
+        (None, "rejected", True),
+    ],
+)
+def test_a_word_that_only_waits_is_not_the_last_one(
+    decision: str | None, status: str, wanted: bool
+) -> None:
+    said = None if decision is None else {"decision": decision}
+    assert is_last({"decision": said, "proposal": {"candidate": {"status": status}}}) is wanted
+
+
+def test_a_word_that_waits_says_for_what() -> None:
+    checks = [
+        {"code": "PASS", "state": "passed"},
+        {"code": "DEFER_CRITIC_MISSING", "state": "open"},
+    ]
+    said: Json = {"decision": {"decision": "defer", "checks": checks}}
+    assert why_open(said) == "DEFER_CRITIC_MISSING"
+    assert why_open({**said, "critic": "no answer in 1200 s"}) == (
+        "DEFER_CRITIC_MISSING. no answer in 1200 s"
+    )
+    assert why_open({"decision": None}) == "it has said nothing"

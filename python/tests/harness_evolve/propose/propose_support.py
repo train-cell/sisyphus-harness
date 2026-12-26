@@ -16,6 +16,7 @@ from harness_eval.gate.trial import FIX
 from harness_evolve.clock import SimClock
 from harness_evolve.observe.cases import CHANGE, FAILURE, Case, Occasion
 from harness_evolve.observe.diagnose import CONTEXT_LOSS
+from harness_evolve.observe.observer import FORM
 from harness_evolve.observe.reproduce import Reproduction, Tries
 from harness_evolve.propose import NoProposal, Proposal, Proposer
 from harness_evolve.propose.operators import Draft
@@ -24,6 +25,8 @@ from harness_evolve.propose.stage import stage
 from harness_evolve.propose.writer import CommandWriter, Model
 from harness_protocol.client import KernelClient, Token
 from tests.harness_evolve.observe.evolve_support import (
+    CORRECTIONS,
+    LONG_AGO,
     OBSERVE,
     PROPOSE,
     TEMPLATE,
@@ -31,6 +34,7 @@ from tests.harness_evolve.observe.evolve_support import (
     Task,
     Work,
     a_work,
+    hashed,
     receipt_of,
 )
 from tests.harness_memory.memory_support import PATIENCE_S
@@ -42,14 +46,32 @@ SMALL = Model("local", "small", "rev-1")
 
 
 def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
-    """`times` tasks that failed for one reason. None of them is in the ledger."""
+    """`times` tasks that failed for one reason. None of them is in the ledger before `Desk.saw`."""
+    made = Case(
+        case_id="",
+        kind=FAILURE,
+        cause=cause,
+        at=None,
+        model_id="small",
+        project_type="python",
+        language="el",
+        next_step=CHANGE,
+        occasions=(),
+        independent=times,
+        of_tasks=times,
+        slowed=0,
+    )
+    made = replace(made, **more)
+    # It has the name that the engine and the kernel give to what these tasks have in common.
+    key = (made.kind, made.cause, made.at, made.model_id, made.project_type, made.language)
+    name = hashed(json.dumps(key, ensure_ascii=False))[:32]
     occasions = tuple(
         Occasion(
-            task_id=f"task-{number}",
-            run_id=f"task-run-{number}",
+            task_id=f"{name}-task-{number}",
+            run_id=f"{name}-run-{number}",
             seq=number,
-            conversation=f"talk-{number}",
-            request_of=f"task-run-{number}",
+            conversation=f"{name}-talk-{number}",
+            request_of=f"{name}-run-{number}",
             ended_utc="2026-12-24T09:00:00.000Z",
             project_id="proj",
             code=None,
@@ -59,21 +81,7 @@ def a_case(cause: str = CONTEXT_LOSS, times: int = 2, **more: Any) -> Case:
         )
         for number in range(times)
     )
-    made = Case(
-        case_id=f"case-{cause}",
-        kind=FAILURE,
-        cause=cause,
-        at=None,
-        model_id="small",
-        project_type="python",
-        language="el",
-        next_step=CHANGE,
-        occasions=occasions,
-        independent=times,
-        of_tasks=times,
-        slowed=0,
-    )
-    return replace(made, **more)
+    return replace(made, case_id=f"case-{name}", occasions=occasions)
 
 
 def using(case: Case, tokens: int) -> Case:
@@ -102,7 +110,42 @@ class Desk:
 
     def propose(self, case: Case, **more: Any) -> Proposal | NoProposal:
         artifact_id = more.pop("artifact_id", None)
+        self.saw(case)
         return self.proposer(**more).propose(case, shown(case), artifact_id=artifact_id)
+
+    def saw(self, case: Case) -> None:
+        """The kernel hears of two of these tasks, in the words of the observer. It makes the case
+        of them once more, and does not believe the engine without it. What the observer itself has
+        written down stays as it is."""
+        ask: Json = {"kind": "task_fail", "since_utc": LONG_AGO, "limit": 2_000}
+        told = self.system.call("ledger.query_telemetry", ask)
+        known = {event["metadata"].get("run_id") for event in told}
+        for one in case.occasions[:2]:
+            if one.run_id in known:
+                continue
+            facts: Json = {"form": FORM, "seq": one.seq, "run_id": one.run_id}
+            facts |= {"task_id": one.task_id, "request_of": one.request_of, "at": case.at}
+            facts |= {"ended_utc": one.ended_utc, "tokens": one.tokens}
+            facts |= {"language": case.language, "project_type": case.project_type}
+            event: Json = {
+                "origin_id": "user",
+                "session_hash": hashed(one.conversation),
+                # A change is tried first where its weakness shows, and nobody works in "proj".
+                "project_id": None,
+                "model_id": case.model_id,
+                "provider_id": "local",
+                "kind": "task_fail",
+                "failure_class": case.cause,
+                "gap_signature": None,
+                "artifact_versions": {},
+                "prompt_tokens": None,
+                "cached_tokens": None,
+                "completion_tokens": None,
+                "wall_ms": one.wall_ms,
+                "metadata": facts,
+            }
+            name = hashed(json.dumps(event))[:32]
+            self.system.call("ledger.record_telemetry", event | {"command_id": f"saw-{name}"})
 
     def candidates(self) -> list[Json]:
         found: list[Json] = self.system.call("promotion.candidates", {"limit": 100})["items"]
@@ -152,6 +195,8 @@ def desk() -> Iterator[Desk]:
     for work in a_work():
         work.switch(OBSERVE)
         work.switch(PROPOSE)
+        # Learning is on, as `learn on` leaves it: a lesson is proposed with it.
+        work.switch(CORRECTIONS)
         made = Desk(work)
         made.switches(True, True)
         yield made

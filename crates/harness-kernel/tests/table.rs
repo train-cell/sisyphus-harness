@@ -37,6 +37,8 @@ const ADDED: &[(&str, &str)] = &[
     ("trust.device_list", "M6.2"),
     ("trust.webhook_verify", "M6.2"),
     ("trust.redact", "M6.2"),
+    ("trust.redact_many", "M7.1"),
+    ("trust.run_part", "M5.1"),
     ("ledger.list_traces", "M7.1"),
     ("ledger.session_entries", "M1.8"),
     ("ledger.session_turns", "M7.1"),
@@ -86,6 +88,11 @@ const ADDED: &[(&str, &str)] = &[
     ("run.finish", "M1.3"),
     ("run.settle_effect", "M1.3"),
     ("run.take_over", "M1.3"),
+    ("run.renew_token", "M1.8"),
+    ("jobs.list", "M1.8"),
+    ("jobs.read", "M1.8"),
+    ("jobs.start", "M1.8"),
+    ("jobs.stop", "M1.8"),
 ];
 
 /// The names in the table of Appendix B, from the section "Kernel methods" up to "Sandbox" in docs/PLAN.md.

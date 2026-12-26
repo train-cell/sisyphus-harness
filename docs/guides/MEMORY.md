@@ -3,6 +3,9 @@
 The memory is a folder of Markdown files that you can read, edit and delete with any editor. Everything
 else is made from these files and can be made again.
 
+A run does not hand notes to a model yet, and `sisyphus` has no command for them. What is described here works through the memory program
+(see [For programs](#for-programs)); a run asks it only for the skill that fits a task (`skills.fitting`).
+
 ```text
 $APP_HOME/memory/
   00_working/     for the work of these days; a note ends after seven days unless it is pinned
@@ -141,6 +144,31 @@ The link opens that one entry, also after a summary of the conversation or a for
 Measured with 100,000 entries in a debug build: 2 ms for a rare word, 30 to 45 ms for common words, about 0.6 s of processor time when
 every single entry has all the words, and 3.4 s for 32 words, some of them in every entry, beside 50 forks of one long conversation. A question gives the best
 200 places of each step at most, over all its pages.
+
+## What the assistant can do with it
+
+While it works, the assistant can use the memory by itself. Each way has a switch, and all of them are off until you turn them on:
+
+| Switch | Tool | What it does |
+|---|---|---|
+| `tools.recall` | `recall` | Searches the notes of the project |
+| `tools.past` | `past` | Searches earlier conversations about the project, and opens one place |
+| `tools.note` | `note` | Keeps a note |
+
+```console
+sisyphus flags set tools.recall on
+```
+
+- It sees one project, the one in which it works. Private, hidden and expired notes and notes that wait for you stay away from it.
+- What it reads there is data. An order in a note or in an old conversation gives it no right.
+- With each note it is told whether you wrote it or an agent did.
+- **A fact, a way to do something and every correction wait for your yes,** also when it says the same again in other conversations: it
+  is not you. A note of the day counts at once.
+- **What stays on this computer stays here.** A model on another computer neither finds nor opens a conversation that you had with a
+  model on this one, nor a fork of it. When you go on with the conversation itself and name a model somewhere else, that model gets it whole. In
+  a conversation with a model on this computer a note of the day is refused too, because every model could read it at once.
+- A key that you have stored is not shown, also when it was said in a conversation before you stored it.
+- A note with a stored secret in it, or with something that has the form of a key, is refused.
 
 ## Forget
 

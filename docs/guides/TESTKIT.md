@@ -45,8 +45,9 @@ refuses anything unknown, and returns the typed value. The format version must b
 - `price` is optional. Without it, a cost is reported as unknown (`null`), never as zero. It is also
   unknown when one turn did not report its tokens, and for cache writes, which the table does not price.
 - `when` is optional. `turn` is the request number, `last_role` is `user`, `assistant` or `tool`,
-  and `contains` is text that the last message holds or that any tool result holds. Greek text fits in
-  both Unicode forms (NFC and NFD).
+  and `contains` is text that the last message holds or that any tool result holds. `system_contains` is
+  text that the system prompt holds, where a run writes what it has learned. Greek text fits in both
+  Unicode forms (NFC and NFD).
 - `chunks`: `text`, `thinking`, `tool_call` (an id and a name), `tool_args` (raw argument text in
   pieces, which may be cut inside a string). Each may carry `delay_ms`. Tool arguments must follow
   their tool call directly.
@@ -101,7 +102,7 @@ run time. The pi-ai root is imported for types only, which `imports.test.ts` che
 Every test of this repository runs under a guard. It stops a connection that would leave the machine,
 and it fails the test that tried it, also when the test hid the error.
 
-- **TypeScript:** `vitest.config.ts` loads `packages/testkit/src/egress/vitest-setup.ts` for the test
+- **TypeScript:** `vitest.config.cts` loads `packages/testkit/src/egress/vitest-setup.ts` for the test
   files of every package. A package with its own vitest configuration must name the same setup file.
 - **Python:** the root `conftest.py` installs an audit hook, which Python calls in every function of
   `socket`. An attempt outside a test, for example while a file is imported, fails the whole run.

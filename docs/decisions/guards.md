@@ -114,7 +114,7 @@ tried and its warden is ready. So a command that the sandbox refuses costs no ap
 warden, so nothing is checked twice. A stop ends each of these waits. After a crash the command is never run again by itself: without
 an effect the intent is removed; with one the effect is `unknown`, the run waits for a person, and a repeat answers `ERR_NEEDS_REVIEW`.
 
-Output goes to the store after the stored secrets were taken out of it. The answer has only digests and lengths. A command with a stored
+Output goes to the store after the stored secrets and those in the settings of git were taken out of it. The answer has only digests and lengths. A command with a stored
 secret in its text is refused, because the text is kept with its approval and shown to people.
 
 **A command does not outlive its kernel**, also when the kernel is killed with SIGKILL. On Linux `bwrap --die-with-parent` does that. macOS has no

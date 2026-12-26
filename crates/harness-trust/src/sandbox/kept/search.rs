@@ -1,7 +1,7 @@
 //! Walks through a project and finds every name that only a person may put there: what the patterns name, and git data, which names
 //! programs that git starts when somebody only looks.
 
-use super::super::pattern::{is_closed, ways, with_folder};
+use super::super::pattern::{Folded, folders_of, ways, with_folder};
 use crate::rules::Pattern;
 use crate::text::{Star, fold, glob_matches};
 use nix::unistd::getuid;
@@ -157,6 +157,17 @@ impl Search {
         }
     }
 
+    /// Looks for these files too. Every folder on the way counts, also one with a `*` in its name: a link there shows them.
+    pub(super) fn and_brought(mut self, patterns: &[Pattern]) -> Self {
+        for pattern in patterns {
+            self.files.push((Last::of(&pattern.0), pattern.clone()));
+            for folder in folders_of(&pattern.0) {
+                self.ways.push((Last::of(&folder), (folder, Vec::new())));
+            }
+        }
+        self
+    }
+
     /// True for a file or a whole folder that a pattern names.
     pub(super) fn is_kept(&self, path: &Path) -> bool {
         let name = path.file_name().unwrap_or_default();
@@ -165,11 +176,12 @@ impl Search {
 
     fn fits(&self, patterns: &[(Last, Pattern)], path: &Path, folded: &str) -> bool {
         let near = patterns.iter().filter(|(last, _)| last.may_fit(folded));
-        let near: Vec<Pattern> = near.map(|(_, pattern)| pattern.clone()).collect();
-        !near.is_empty()
-            && self
-                .names_of(path)
-                .any(|relative| is_closed(&near, &relative))
+        let mut near = near.map(|(_, pattern)| pattern).peekable();
+        if near.peek().is_none() {
+            return false;
+        }
+        let near = Folded::of(near);
+        self.names_of(path).any(|relative| near.fits(&relative))
     }
 
     /// The name of a path below each folder that has it.

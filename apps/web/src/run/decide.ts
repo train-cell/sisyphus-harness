@@ -4,7 +4,7 @@
  */
 import type { Decided, DecisionBody, GivenAnswer, Question, RunView } from "@harness/bff/wire";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "./api.ts";
+import { ApiFailed, change, isSignedOut, isUncertain, newCommand } from "../api/client.ts";
 
 type Word = "approve" | "deny";
 

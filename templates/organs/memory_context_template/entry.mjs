@@ -10,9 +10,13 @@ function fieldsOf(input, allowed) {
   return input;
 }
 
+/** The sign that joins several emoji into one, such as a family. There a reader sees what it does. */
+const JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)\u200d(?=\p{Extended_Pictographic})/gu;
+
 /** The refusal code of a text that a reader does not see, or null. Tab, line feed and carriage return are allowed. */
 function unseenIn(text) {
-  for (const char of text) {
+  for (const char of text.replaceAll(JOINER, "")) {
     const code = char.codePointAt(0);
     if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d))
       return "ERR_CONTROL";
@@ -33,11 +37,37 @@ function textOf(value, max) {
   return value;
 }
 
-const ALLOWED = ["slot", "text"];
-const SLOTS = ["profile", "project"];
+const ALLOWED = ["question", "notes", "most"];
+const MOST_NOTES = 100;
+
+/** The words of a text without accents and in small letters, so that Σημείωση and σημειωση are one word. A final ς is an σ. */
+function wordsOf(text) {
+  const plain = text
+    .toLowerCase()
+    .normalize("NFD")
+    .replaceAll(/\p{Mark}/gu, "");
+  return new Set(plain.replaceAll("ς", "σ").match(/[\p{Letter}\p{Number}]{3,}/gu) ?? []);
+}
+
+/** Finds the notes that share the most words with the question. A rare word says more than one that stands in every note. */
 export async function run(input) {
   const object = fieldsOf(input, ALLOWED);
-  if (!SLOTS.includes(object.slot)) throw refuse("ERR_SLOT");
-  textOf(object.text, 1000);
-  return { slot: object.slot, chars: object.text.length };
+  const question = wordsOf(textOf(object.question, 1000));
+  if (!Array.isArray(object.notes) || object.notes.length === 0) throw refuse("ERR_NOTES");
+  if (object.notes.length > MOST_NOTES) throw refuse("ERR_TOO_MANY");
+  if (!Number.isInteger(object.most) || object.most < 1) throw refuse("ERR_MOST");
+  const notes = object.notes.map((note, index) => ({ index, words: wordsOf(textOf(note, 1000)) }));
+  const weightOf = (word) => {
+    const holding = notes.filter((note) => note.words.has(word)).length;
+    return holding === 0 ? 0 : Math.log(1 + notes.length / holding);
+  };
+  const weights = [...question].map((word) => [word, weightOf(word)]);
+  const found = notes
+    .map(({ index, words }) => ({
+      index,
+      score: weights.reduce((sum, [word, weight]) => sum + (words.has(word) ? weight : 0), 0),
+    }))
+    .filter(({ score }) => score > 0)
+    .sort((a, b) => b.score - a.score || a.index - b.index);
+  return { found: found.slice(0, object.most).map(({ index }) => index) };
 }

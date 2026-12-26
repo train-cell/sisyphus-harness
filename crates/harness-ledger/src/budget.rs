@@ -220,16 +220,15 @@ pub fn days_of(ledger: &Ledger, provider_id: &str, wrong_days: &[String]) -> Res
 ///
 /// It is a `rowid`, and the table has no integer key, so it holds only while nobody deletes entries: SQLite gives the number of a
 /// deleted last row again, and `VACUUM` in place may number the rows anew. The trigger `budget_entries_stay` refuses every
-/// delete, and without holes `VACUUM` changes no number. A place is kept in memory only and ends with the kernel, so a
-/// backup that is put back never meets an old one.
+/// delete, and without holes `VACUUM` changes no number. A place is kept in memory only and ends with the kernel, or it stands
+/// in the ledger itself (`economy_pauses`), so a backup that is put back never meets one that is newer than its entries.
 pub fn place(ledger: &Ledger) -> Result<i64> {
-    ledger.read(|connection| {
-        Ok(connection.query_row(
-            "SELECT COALESCE(max(rowid), 0) FROM budget_entries",
-            [],
-            |row| row.get(0),
-        )?)
-    })
+    ledger.read(place_on)
+}
+
+pub(crate) fn place_on(connection: &Connection) -> Result<i64> {
+    let sql = "SELECT COALESCE(max(rowid), 0) FROM budget_entries";
+    Ok(connection.query_row(sql, [], |row| row.get(0))?)
 }
 
 /// Everything that was reserved after a place.

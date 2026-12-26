@@ -1,6 +1,7 @@
 /** Everything that the commands about the changes of the harness say, in both languages. What stands here has at most one line of 80 columns. */
 import { BRAND, type ContractTypes } from "@harness/protocol";
 import type { Language } from "./language.ts";
+import { LEARN_EL, LEARN_EN } from "./learn-words.ts";
 
 type Status = ContractTypes["CandidateStatus"];
 type Kind = ContractTypes["ArtifactManifest"]["kind"];
@@ -130,6 +131,7 @@ const EN = {
   looks: "The harness looks for what goes wrong in its work",
   engine: "It changes parts that are there, after your yes",
   growth: "It adds new parts, after your yes",
+  idle: "plugins review marks what nobody uses",
   alone: "Harmless changes come into use without your yes",
   on: "on",
   off: "off",
@@ -149,6 +151,7 @@ const EN = {
   saved: "saved",
   result: "result",
   atLeast: (usd: string) => `at least ${usd}`,
+  noPrice: "price not known",
   paidOff: (amount: string) => `${amount} more saved than spent`,
   lost: (amount: string) => `${amount} more spent than saved`,
   even: "as much saved as spent",
@@ -160,11 +163,13 @@ const EN = {
   estimated: (minutes: string) =>
     `Your time to read them: about ${minutes} minutes. It is an estimate, and no token or dollar.`,
   judgedFrom: (day: string) => `The first month ends on ${day}. Until then nothing is judged.`,
-  paused: "No new trial begins by itself: they have cost more than they saved.",
+  paused:
+    "No new trial begins by itself, because the last ones have cost more than they saved. This ends when they have paid for themselves.",
   letItTry: `let it try again: ${run} evolve go-on`,
   mayTry: "✓ The harness may try again. What it has spent until now does not count any more.",
   mayTryOne: (id: string) => `✓ One trial may begin for ${id}.`,
   notPaused: "It was not waiting: no month has cost more than it saved.",
+  learn: LEARN_EN,
 };
 
 export type Words = typeof EN;
@@ -291,6 +296,7 @@ const EL: Words = {
   looks: "Το πρόγραμμα ψάχνει τι πάει στραβά στη δουλειά του",
   engine: "Αλλάζει κομμάτια του, μετά από δικό σου ναι",
   growth: "Προσθέτει νέα κομμάτια, μετά από δικό σου ναι",
+  idle: "Το plugins review σημειώνει τα αχρησιμοποίητα",
   alone: "Οι ακίνδυνες αλλαγές μπαίνουν χωρίς το ναι σου",
   on: "ναι",
   off: "όχι",
@@ -310,8 +316,9 @@ const EL: Words = {
   saved: "γλίτωσε",
   result: "σύνολο",
   atLeast: (usd) => `τουλάχιστον ${usd}`,
-  paidOff: (amount) => `γλίτωσε ${amount} περισσότερα από όσα ξόδεψε`,
-  lost: (amount) => `ξόδεψε ${amount} περισσότερα από όσα γλίτωσε`,
+  noPrice: "άγνωστη τιμή",
+  paidOff: (amount) => `γλίτωσε ${amount} παραπάνω`,
+  lost: (amount) => `ξόδεψε ${amount} παραπάνω`,
   even: "όσα γλίτωσε τόσα ξόδεψε",
   noTrials: "Το πρόγραμμα δεν έχει δοκιμάσει ακόμη καμία αλλαγή στον εαυτό του.",
   trials: "Οι δοκιμές του",
@@ -321,11 +328,13 @@ const EL: Words = {
   estimated: (minutes) =>
     `Ο χρόνος σου για να τις διαβάσεις: περίπου ${minutes} λεπτά. Είναι εκτίμηση και δεν προστίθεται πουθενά.`,
   judgedFrom: (day) => `Ο πρώτος μήνας κλείνει στις ${day}. Μέχρι τότε δεν κρίνεται τίποτα.`,
-  paused: "Καμία νέα δοκιμή δεν ξεκινά μόνη της: κόστισαν περισσότερο από όσο γλίτωσαν.",
+  paused:
+    "Καμία νέα δοκιμή δεν ξεκινά μόνη της, γιατί οι τελευταίες κόστισαν περισσότερο από όσο γλίτωσαν. Αυτό τελειώνει όταν βγάλουν το κόστος τους.",
   letItTry: `να ξαναδοκιμάσει: ${run} evolve go-on`,
   mayTry: "✓ Μπορεί να ξαναδοκιμάσει. Όσα ξόδεψε ως τώρα δεν μετράνε πια.",
   mayTryOne: (id) => `✓ Μπορεί να ξεκινήσει μία δοκιμή για ${id}.`,
   notPaused: "Δεν περίμενε κάτι: κανένας μήνας δεν κόστισε περισσότερο από όσο γλίτωσε.",
+  learn: LEARN_EL,
 };
 
 export const wordsIn = (language: Language): Words => (language === "el" ? EL : EN);

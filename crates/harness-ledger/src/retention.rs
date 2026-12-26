@@ -72,6 +72,16 @@ pub fn prune_commands(ledger: &Ledger) -> Result<usize> {
     })
 }
 
+/// Removes the uses of flags that no figure of the last 30 days reads any more. Returns how many rows went.
+pub fn prune_uses(ledger: &Ledger) -> Result<usize> {
+    let now_ms = ledger.now_ms();
+    // A read first, as for the commands.
+    if !ledger.read(|connection| crate::used::has_old_days(connection, now_ms))? {
+        return Ok(0);
+    }
+    ledger.write_with(Space::Reserve, |tx| crate::used::forget_in(tx, now_ms))
+}
+
 /// Removes the messages of the outbox that were delivered or given up longer ago than their retention, with the content that only they held.
 /// The time of such a message is the moment when it was done, not when it was written: one can wait for weeks before that. One that waits, or
 /// of which nobody knows what became of it, stays however old it is. Returns how many went.

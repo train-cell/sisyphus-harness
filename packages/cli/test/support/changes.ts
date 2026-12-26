@@ -25,7 +25,8 @@ export const MODEL = "replay-model";
 export const SETTING = policyId(MODEL);
 export const RULE = ruleId(MODEL);
 export const SWITCHES = switchesId(MODEL);
-const NIGHT = "run-night";
+/** The run of the calendar that the changes are from. It stays open. */
+export const NIGHT = "run-night";
 
 export type Texts = Readonly<Record<string, string>>;
 

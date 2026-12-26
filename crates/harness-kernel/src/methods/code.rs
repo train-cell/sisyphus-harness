@@ -3,7 +3,7 @@
 //! The kernel reads no code. It judges the path, asks the code program of the run in the sandbox, and takes stored secrets out of the
 //! answer. Nothing here changes a file: an edit is a proposal, and the tool that makes it goes through the same rules as every write.
 
-use super::trust::{Judge, open_run, wrong};
+use super::trust::{Judge, open_run, shared_git, wrong};
 use super::{Context, decode, id_param, only_keys};
 use crate::errors::{KernelError, short};
 use crate::servers::{Kind, Server, Servers, Wish, stopped};
@@ -11,7 +11,7 @@ use harness_guards::Settings;
 use harness_protocol::error::Code;
 use harness_trust::redact::Redactor;
 use harness_trust::rules::Verdict;
-use harness_trust::sandbox::{Limits, SandboxSpec, git_folders};
+use harness_trust::sandbox::{Limits, SandboxSpec};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -89,11 +89,6 @@ fn allow(judge: &Judge, permission: &str, class: &str, path: &str) -> Result<(),
     Ok(())
 }
 
-/// The git data of a worktree that lies outside of it, when it really belongs to this worktree.
-fn shared_git(root: &Path) -> Vec<PathBuf> {
-    git_folders(root).unwrap_or_default()
-}
-
 /// The settings of a program that reads the project of a run and nothing else but its own files.
 fn reader(
     judge: &Judge,
@@ -104,7 +99,7 @@ fn reader(
     spec.tools = tools;
     // A worktree keeps its git data beside the main checkout, and the list of files comes from git. Any other `.git` file, like that of
     // a submodule, opens nothing, and then the program lists the files by itself.
-    spec.tools.extend(shared_git(&spec.folder));
+    spec.git = shared_git(&spec.folder);
     spec.limits = Limits {
         wall: LONGEST,
         cpu_seconds: LONGEST.as_secs(),

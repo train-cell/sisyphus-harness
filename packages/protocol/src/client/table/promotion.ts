@@ -41,6 +41,12 @@ export interface Proposal {
   readonly is_untried: boolean;
 }
 
+/** What the kernel has made of a proposal. */
+export interface Proposed extends Proposal {
+  /** The engine has said that the change need not pay for itself, and the kernel knows no case that says so. In English. */
+  readonly no_exemption: string | null;
+}
+
 /** A proposal whose rows cannot be read. It can only be rejected. */
 export interface UnreadableProposal {
   readonly candidate_id: string;
@@ -96,7 +102,7 @@ export interface EndedCandidate {
 }
 
 export interface PromotionMethods {
-  "promotion.propose": { params: ProposeRequest; result: Proposal };
+  "promotion.propose": { params: ProposeRequest; result: Proposed };
   "promotion.candidates": { params: CandidatesRequest; result: ProposalPage };
   "promotion.reject": { params: CandidateRejection; result: EndedCandidate };
   /** The kernel starts the kit for plugins on the version of this candidate. The answer is the receipt that the gate reads. */
@@ -125,7 +131,7 @@ const author = object<ChangeAuthor>({
   quantization: optional(nullable(str)),
 });
 
-const proposal = object<Proposal>({
+const members = {
   candidate: contract("EvolutionCandidate"),
   contract: contract("ChangeContract"),
   economics: contract("EvolutionEconomics"),
@@ -134,14 +140,15 @@ const proposal = object<Proposal>({
   authors: list(author),
   reason: nullable(str),
   is_untried: bool,
-});
+};
+const proposal = object<Proposal>(members);
 
 export const promotionSpecs: Specs<PromotionMethods> = {
   "promotion.propose": {
     principals: SYSTEM,
     writes: true,
     repeat: "command_id",
-    types: { params: "ProposeRequest", result: "Proposal" },
+    types: { params: "ProposeRequest", result: "Proposed" },
     params: object<ProposeRequest>({
       trial_id: str,
       cluster_id: str,
@@ -152,7 +159,7 @@ export const promotionSpecs: Specs<PromotionMethods> = {
       contract: contract("ChangeContract"),
       economics: contract("EvolutionEconomics"),
     }),
-    result: proposal,
+    result: object<Proposed>({ ...members, no_exemption: nullable(str) }),
   },
   "promotion.candidates": {
     principals: OWNER_SYSTEM,

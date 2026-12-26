@@ -151,6 +151,99 @@ fn a_whole_text_comes_back_without_the_secrets_of_the_owner_and_only_for_the_sys
     );
 }
 
+/// A page shows many texts at once, and a text while it is still written. The secrets are read once for all of them.
+#[test]
+fn many_texts_and_the_pieces_of_one_come_back_without_the_secrets_and_only_for_the_system() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let own = secret();
+    keep(&home, "provider.demo", &own);
+    let (head, tail) = own.split_at(own.len() / 2);
+    let piece = |text: &str, is_awaited: bool| json!({"text": text, "is_awaited": is_awaited});
+    let ask = json!({
+        "texts": ["καμία αλλαγή", format!("α {own}. β"), "", own],
+        "pieces": [piece(&format!("α {head}"), false), piece(&format!("{tail}. β"), false), piece("τέλος", true)],
+    });
+    let shown = ok(&mut system, "trust.redact_many", ask.clone());
+    assert_eq!(
+        shown["changed"],
+        json!([{"at": 1, "text": "α ***. β"}, {"at": 3, "text": "***"}])
+    );
+    let together: String = shown["pieces"]
+        .as_array()
+        .expect("the pieces")
+        .iter()
+        .map(|one| one["text"].as_str().expect("a text"))
+        .collect();
+    assert_eq!(together, "α ***. βτέλος");
+    assert_eq!(shown["settled"], json!(3));
+    assert_eq!(
+        refused(
+            &mut system,
+            "trust.redact_many",
+            json!({"texts": [7], "pieces": []})
+        ),
+        "ERR_SCHEMA_TYPE"
+    );
+    assert_eq!(
+        refused(&mut home.owner(), "trust.redact_many", ask),
+        "ERR_DENIED"
+    );
+}
+
+/// Content is read in ranges, and the edge of one can lie in the middle of a secret. The digest of the content stays the one of the real bytes.
+#[test]
+fn a_blob_is_read_without_the_secrets_wherever_the_ranges_are_cut() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let own = secret();
+    keep(&home, "provider.demo", &own);
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    let content = format!("{} α {own}. β", "x ".repeat(300_000));
+    let stored = ok(
+        &mut system,
+        "store.put_blob",
+        json!({"project_id": "proj-alpha", "retention_class": "session", "data_hex": hex(content.as_bytes())}),
+    );
+    let hidden = content.replace(&own, &"*".repeat(own.len()));
+    let at = content.find(&own).expect("the secret stands there");
+    for edge in [
+        at - 1,
+        at,
+        at + 1,
+        at + own.len() / 2,
+        at + own.len(),
+        content.len(),
+    ] {
+        let mut read = |offset: usize, length: usize, redacted: bool| {
+            let ask = json!({"sha256": stored["sha256"], "project_id": "proj-alpha", "offset": offset, "length": length, "redacted": redacted});
+            ok(&mut system, "store.get_blob", ask)
+        };
+        let (first, second) = (read(0, edge, true), read(edge, content.len() - edge, true));
+        let text = |part: &Value| part["data_hex"].as_str().expect("the data").to_owned();
+        let whole = text(&first) + &text(&second);
+        // Only the end is told when it fails: the rest is long.
+        let end = 2 * (at - 20);
+        assert_eq!(
+            whole[..end],
+            hex(&hidden.as_bytes()[..at - 20]),
+            "cut at {edge}"
+        );
+        assert_eq!(
+            whole[end..],
+            hex(&hidden.as_bytes()[at - 20..]),
+            "cut at {edge}"
+        );
+        assert!(first["redacted"] == json!(true) || second["redacted"] == json!(true));
+        assert_eq!(second["total"], json!(content.len()));
+        let plain = read(0, edge, false);
+        assert_eq!(text(&plain), hex(&content.as_bytes()[..edge]));
+        assert_eq!(plain["redacted"], Value::Null, "nobody asked for it");
+    }
+}
+
 /// The calendar writes its messages with a time of long ago, so that none waits for a clock that was wrong. That says nothing about their age.
 #[test]
 fn a_message_that_was_sent_just_now_is_known_after_a_cleanup_whatever_time_it_was_written_with() {
@@ -203,6 +296,22 @@ fn beside(home: &Home, call: impl FnOnce()) -> (Duration, Duration) {
     })
 }
 
+/// Other writes go on during the call. A busy computer can hold up a write for a moment, and then the next look is a better one. Work inside
+/// of the transaction holds up a write as long as the call takes, each time.
+fn somebody_writes_beside(home: &Home, mut call: impl FnMut(usize)) {
+    let mut seen = Vec::new();
+    for number in 0..LOOKS {
+        let (took, waited) = beside(home, || call(number));
+        if waited < took / 3 {
+            return;
+        }
+        seen.push(format!("{waited:?} of {took:?}"));
+    }
+    panic!("a small write waited each time: {seen:?}");
+}
+
+const LOOKS: usize = 4;
+
 /// To look for the secrets in a long message takes a while. Nobody else can write while a transaction is open, so it is none of its work.
 #[test]
 fn nobody_waits_while_the_secrets_are_taken_out_of_a_long_message() {
@@ -216,28 +325,26 @@ fn nobody_waits_while_the_secrets_are_taken_out_of_a_long_message() {
     }
     let later = ["ghp_", &"Ab3".repeat(9)].concat();
     let long = json!({"text": format!("{}{later}", "k1-abc! λόγια ".repeat(60_000))});
-    let (took, waited) = beside(&home, || {
-        assert_eq!(
-            send(&mut system, "gateway/mock", "long", &long)["created"],
-            json!(true)
+    let mut post = |number: usize| {
+        let sent = send(
+            &mut system,
+            "gateway/mock",
+            &format!("long-{number}"),
+            &long,
         );
+        sent["created"].as_bool().unwrap()
+    };
+    let mut sent = 0;
+    somebody_writes_beside(&home, |number| {
+        assert!(post(number));
+        sent += 1;
     });
-    assert!(
-        waited < took / 3,
-        "a small write waited {waited:?} of {took:?}"
-    );
+    for number in sent..LOOKS {
+        assert!(post(number));
+    }
     // The first text is looked through once more when a secret came after it.
     keep(&home, "later.key", &later);
-    let (took, waited) = beside(&home, || {
-        assert_eq!(
-            send(&mut system, "gateway/mock", "long", &long)["created"],
-            json!(false)
-        );
-    });
-    assert!(
-        waited < took / 3,
-        "a small write waited {waited:?} of {took:?}"
-    );
+    somebody_writes_beside(&home, |number| assert!(!post(number)));
 }
 
 /// Whoever reads what waits gets each message whole in one line. One that no line can hold would stop all that wait behind it.

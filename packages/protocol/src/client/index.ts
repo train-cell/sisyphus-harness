@@ -9,6 +9,15 @@ export {
   type Principal,
 } from "./client.ts";
 export {
+  commandLine,
+  commandText,
+  MAX_COMMAND_BYTES,
+  ProgramError,
+  type ProgramErrorCode,
+  SYSTEM_FOLDERS,
+  systemNode,
+} from "./command.ts";
+export {
   DEFAULT_IDLE_EXIT_SECONDS,
   type EnsureOptions,
   ensureKernel,
@@ -25,6 +34,13 @@ export {
 } from "./errors.ts";
 export { type EventSource, type FollowOptions, FollowResetError, type RunEvent } from "./follow.ts";
 export { METHODS, type MethodName, type MethodParams, type MethodResults } from "./methods.ts";
+export {
+  MAX_OUTPUT_BYTES,
+  type ProgramEnd,
+  ProgramRunner,
+  type ProgramRunnerOptions,
+  type ProgramStart,
+} from "./programs.ts";
 export type {
   AbilityRules,
   AtOnce,

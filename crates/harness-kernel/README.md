@@ -171,26 +171,27 @@ The `run.event` example:
 with its exact members) and the notifications with their `type`. `params` and `result` name a contract type, a shape or
 `[T]` for a list. `params` is `null` only for the sixteen methods that take nothing. `repeat` is `null` for a read, and otherwise
 `command_id`, `same_key` (with its `key`) or `not_safe` (with its `reason`). The clients compare their own tables with
-this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 82
-methods are reads, 84 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
+this output. The table in `src/table.rs` is the source, and every name is checked against Appendix B. In this build 87
+methods are reads, 86 writes take a `command_id`, `store.put_blob` is keyed by its content, and `kernel.shutdown`, `trust.secret_set`,
 `trust.device_pair`, `codeidx.open_server`, `codeidx.talk_server`, the two of `provider.*`, `ability.begin_exam`, `ability.judge` and
 `ability.end_exam` are not safe to repeat.
 
-Registered now, by namespace (177 methods):
+Registered now, by namespace (184 methods):
 
 - `ability.*`: `hardware`, `record_hardware` (system only), `level`, `lower` (owner only), and the measurement of a model (system only):
   `exam_plan`, `begin_exam`, `next_exercise`, `judge`, `end_exam`; `brake`, `release_brake` (owner only).
 - `kernel.*`: `ping`, `version`, `health`, `resource_status`, `away_mode_set`, `away_mode_status`, `shutdown`. `kernel.handshake` is the protocol's own
   method and is not in the table.
 - `trust.*`: `check_permission`, `check_ring0_path`, `approval_create` (system only), `approval_list`, `approval_resolve` (the owner or a paired device), `review_allow` (system only),
-  `run_sandboxed` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
-  `device_revoke`, `device_list`, `webhook_verify` (system only), `redact` (system only).
+  `run_sandboxed` (system only), `run_part` (system only), `kill_sandbox`, `secret_set` (owner only), `secret_status`, `secret_delete`, `device_pair`, `device_verify`,
+  `device_revoke`, `device_list`, `webhook_verify` (system only), `redact`, `redact_many` (both system only).
 - `guards.*`: `acquire_lock`, `release_lock`, `check_budget`, `owner_budget`, `reserve`, `settle` (system only), `killswitch_status`, `set_killswitch`,
   `set_autopromote` (on only for the owner).
 - `route.*`: `record` (system only), `list`, `outcomes`.
 - `codeidx.*` (system only): `build_graph`, `changes`, `impact`, `search`, `read`, `propose_patch`, `open_server`, `talk_server`.
 - `run.*`: `submit`, `get`, `list`, `cancel`, `resume`, `receipt`, `events`, `review`, `reconcile`; for the worker of the run
-  `append_event`, `dispatch_effect`, `settle_effect`, `finish`; for a run whose worker is lost `take_over`, `close`.
+  `append_event`, `dispatch_effect`, `settle_effect`, `finish`, `renew_token`; for a run whose worker is lost `take_over`, `close`.
+- `jobs.*` (M1.8): `start` (system only, a command that goes on after its turn), `list`, `read`, `stop` (owner or system).
 - `tokenizer.*` (system only): `count`, `compress_tool_output`, `discover_local`, `list_profiles`, `tokenize_search`.
 - `ledger.*` (system only, but the owner may also call `session_search`, `get_entry`, `organ_accounts` and `organ_usage`): `session_create`, `session_get`, `session_list`, `session_update`, `session_search`,
   `fork_session`, `record_telemetry`, `query_telemetry`, `query_gaps`, `observe`, `keep_findings`, `write_span`, `query_trace`, `list_traces`,

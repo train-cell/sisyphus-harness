@@ -16,7 +16,7 @@ use harness_ledger::Space;
 use harness_ledger::evolution::candidates::CandidateStatus as Status;
 use harness_ledger::evolution::pages::{self, Filter};
 use harness_ledger::evolution::proposals::Proposal;
-use harness_ledger::evolution::rollout::{self, Choice, Story};
+use harness_ledger::evolution::rollout::{self, Choice, Served, Story};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -254,13 +254,18 @@ struct RunRef {
 pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["run_id"])?;
     let ask: RunRef = decode(params)?;
+    Ok(json!({"versions": served(context, &ask.run_id)?}))
+}
+
+/// The versions that a run uses in the place of the live ones.
+pub(super) fn served(context: &Context<'_>, run_id: &str) -> Result<Vec<Served>, KernelError> {
     let app = context.app;
     if !rollout::is_any_served(&app.ledger)? {
-        return Ok(json!({"versions": []}));
+        return Ok(Vec::new());
     }
     let rules = gate::rules()?;
     let unreadable = app.ledger.write_with(Space::Reserve, |tx| {
-        let open = rollout::open_for_in(&app.ledger, tx, &ask.run_id, &rules.watch)?;
+        let open = rollout::open_for_in(&app.ledger, tx, run_id, &rules.watch)?;
         rollout::look_at_in(&app.ledger, tx, open.in_canary(), &rules.watch)?;
         Ok(open.unreadable)
     })?;
@@ -278,12 +283,10 @@ pub fn versions(context: &Context<'_>, params: &Value) -> Result<Value, KernelEr
         let artifacts = &app.store.artifacts;
         artifacts.is_whole(part, sha256).unwrap_or(false)
     };
-    let versions = app.ledger.write(|tx| {
+    Ok(app.ledger.write(|tx| {
         let may_serve = |proposal: &Proposal| steps::may_serve(app, tx, proposal);
-        let (run_id, watch) = (&ask.run_id, &rules.watch);
-        rollout::versions_in(&app.ledger, tx, run_id, watch, may_serve, is_whole)
-    })?;
-    Ok(json!({"versions": versions}))
+        rollout::versions_in(&app.ledger, tx, run_id, &rules.watch, may_serve, is_whole)
+    })?)
 }
 
 #[derive(Deserialize, Serialize)]

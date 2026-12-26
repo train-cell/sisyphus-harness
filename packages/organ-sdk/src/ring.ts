@@ -81,8 +81,7 @@ export const DATA_EXTENSIONS: readonly string[] = ["md", "json", "toml", "yaml",
 /** Files without an ending that every imported plugin has to bring along. Nobody starts them, and they are text. */
 const LEGAL_NAMES: readonly string[] = ["LICENSE", "NOTICE"];
 
-/** The manifest of a hook. It names the command that the harness starts at an event. */
-export const HOOK_FILE = "hook.json";
+const HOOK_FILE = "hook.json";
 
 const ARCHIVE_EXTENSIONS: readonly string[] = ["zip", "tar", "gz", "tgz", "7z", "rar", "xz", "bz2"];
 
@@ -98,6 +97,9 @@ const TAR_MAGIC = Uint8Array.of(0x75, 0x73, 0x74, 0x61, 0x72);
 const NO_RAISE: OrganRing = "ring_2a";
 
 const nameOf = (path: string): string => path.slice(path.lastIndexOf("/") + 1);
+
+/** The manifest of a hook names the command that the harness starts at an event. The disk of a Mac does not tell capital letters apart. */
+export const isHookFile = (path: string): boolean => nameOf(path).toLowerCase() === HOOK_FILE;
 
 const extensionOf = (path: string): string | null => {
   const name = nameOf(path);
@@ -139,7 +141,7 @@ function contentRules(file: RingFile): RingReason[] {
     LEGAL_NAMES.includes(nameOf(file.path)) ||
     (extension !== null && DATA_EXTENSIONS.includes(extension));
   if (!hasDataName || !isText(file.bytes)) add("not_data", "ring_2b");
-  if (nameOf(file.path) === HOOK_FILE) add("hook_command", "ring_2b");
+  if (isHookFile(file.path)) add("hook_command", "ring_2b");
   return found;
 }
 

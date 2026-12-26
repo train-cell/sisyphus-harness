@@ -40,6 +40,8 @@ describe.each(DIALECTS)("an answer that somebody stops, through %s", (dialect) =
     expect(answer).toBe("Έτρεξα το τεστ και περνά.");
     const [first, second] = server.player.requests.map(({ request }) => usersOf(request));
     expect(second).toEqual([...(first ?? []), RULE]);
+    // The rule speaks to the model, and not the person.
+    expect(payloads(events, "input").at(-1)).toMatchObject({ role: "program" });
     // What came before the stop is no part of the conversation.
     expect(JSON.stringify(server.player.requests[1])).not.toContain("δουλεύουν");
     expect(watch.pieces.map(({ delta }) => delta).join("")).not.toContain("δεν το έτρεξα");

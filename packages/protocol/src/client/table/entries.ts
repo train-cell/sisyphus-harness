@@ -15,6 +15,10 @@ export interface EntrySearch extends EntryScope {
   readonly query: string;
   readonly limit: number;
   readonly session_id?: string | null;
+  /** Every conversation but this one. */
+  readonly except_session_id?: string | null;
+  /** Only conversations that may go to a model on another computer: each run of them was free to leave, and none worked with a model here. */
+  readonly may_leave?: boolean;
   readonly roles?: C["SessionRole"][] | null;
   readonly git_branch?: string | null;
   /** From this moment on, in UTC. */
@@ -53,6 +57,8 @@ export interface EntryHit {
 }
 export interface EntryRequest extends EntryScope {
   readonly entry_id: string;
+  /** An entry that may not go to a model on another computer is as unknown as one that never was. */
+  readonly may_leave?: boolean;
 }
 export interface EntryPlace {
   readonly entry_id: string;
@@ -83,6 +89,7 @@ export const entrySpecs: Specs<EntryMethods> = {
       entry_id: str,
       project_id: optional(nullable(str)),
       all_projects: optional(bool),
+      may_leave: optional(bool),
     }),
     result: object<EntryPlace>({
       entry_id: str,
@@ -106,6 +113,8 @@ export const entrySpecs: Specs<EntryMethods> = {
       query: str,
       limit: int,
       session_id: optional(nullable(str)),
+      except_session_id: optional(nullable(str)),
+      may_leave: optional(bool),
       roles: optional(nullable(list(role))),
       git_branch: optional(nullable(str)),
       since: optional(nullable(str)),

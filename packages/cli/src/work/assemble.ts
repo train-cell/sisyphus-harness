@@ -19,8 +19,15 @@ import {
   withNotices,
   withReadCache,
 } from "@harness/context";
-import { connectHooks, HOOKS_FLAG, runWithHooks, toolHooks } from "@harness/hooks";
-import { type FoundSkill, instructionText, type ProjectSetup } from "@harness/importers";
+import {
+  compactionSteps,
+  connectHooks,
+  HOOKS_FLAG,
+  type HookProblem,
+  runWithHooks,
+  toolHooks,
+} from "@harness/hooks";
+import { type FoundSkill, instructionText, type ProjectSetup, Source } from "@harness/importers";
 import { McpServers } from "@harness/mcp";
 import { REVIEW_FLAG } from "@harness/orchestrator";
 import { type JsonValue, KernelClient } from "@harness/protocol";
@@ -38,17 +45,21 @@ import {
   type RunResult,
   runTask,
   SessionMessages,
+  ShortenWishes,
   type Steering,
   settingsOf,
   type TaskContract,
   type ToolHost,
   type Values,
+  withSnapshots,
 } from "@harness/runtime";
 import {
   type Approver,
+  byForm,
   CODE_SOURCE,
   CodeIntel,
   corePrompt,
+  type HelperDesk,
   KernelTools,
   problems,
   RunTools,
@@ -66,24 +77,31 @@ import { SKILLS_FLAG } from "../parts/skill.ts";
 import { reviewedBy, reviewIsOn } from "../review/desk.ts";
 import { asksForOpinion, type GoalAround, goalFor, isGoal, ROUNDS } from "../review/goal.ts";
 import { usesBelow } from "../runs.ts";
+import type { HelpersRun } from "../team/helpers.ts";
 import { type Added, addedBy } from "./adds.ts";
 import { RunApprover, type RunApproverOptions } from "./approver.ts";
+import { askedByPerson } from "./begin.ts";
 import { CommandChecks } from "./checks.ts";
 import { runContext } from "./context.ts";
 import { outputFilters } from "./filters.ts";
 import { isOn, storedFlags } from "./flags.ts";
+import { FolderRules } from "./folder-rules.ts";
 import { inputCheck } from "./input-check.ts";
 import { isCall } from "./named.ts";
+import { OwnTools } from "./own-tools.ts";
 import { fitted, type RunProfile, runProfile } from "./profile.ts";
 import { adapterOf, type KnownModel } from "./provider.ts";
 import { PROMPT_VERSION } from "./route.ts";
 import { ruleWatch } from "./rules.ts";
+import { SCRATCH, sweepScratch } from "./scratch.ts";
 import { type Setup, setupOfRun } from "./story.ts";
 import { Triage } from "./triage.ts";
 import { usedIn } from "./used.ts";
 
 export interface WorkOptions {
   readonly appHome: string;
+  /** False when the person has switched the snapshots off. */
+  readonly snapshots?: boolean;
   readonly grant: RunGrant;
   readonly model: KnownModel;
   /** What the project says to an agent. */
@@ -92,7 +110,10 @@ export interface WorkOptions {
   readonly own: ProjectSetup;
   /** Folders with hooks of the program and of the person. Only approved ones run. */
   readonly hookFolders: readonly string[];
-  readonly asking: Pick<RunApproverOptions, "owner" | "sitting" | "look" | "patienceMs" | "word">;
+  readonly asking: Pick<
+    RunApproverOptions,
+    "owner" | "sitting" | "look" | "patienceMs" | "word" | "trial"
+  >;
   readonly note: (text: string) => void;
   readonly signal: AbortSignal;
   readonly observe?: Observer;
@@ -117,8 +138,16 @@ export interface WorkOptions {
   readonly around?: (provider: ProviderAdapter) => ProviderAdapter;
   /** For a measurement: tries a form of edits that the profile of the model does not have. */
   readonly editFormat?: ProfileSettings["edit_format"];
+  /** Whoever answers a question for this run in a run of its own. Absent for a run that does so itself. */
+  readonly helpers?: (run: HelpersRun) => RunHelpers;
   /** For a trial: a folder with the parts of the harness, which count in place of the ones of the store. */
   readonly parts?: string;
+}
+
+interface RunHelpers extends HelperDesk {
+  /** How often a hook has said something about a helper. */
+  readonly fired: number;
+  close(): void;
 }
 
 export interface WorkResult extends RunResult {
@@ -211,7 +240,32 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const registry = new ToolRegistry();
   const code = opened.add(await CodeIntel.connect({ appHome, run, kernel }), close);
   registry.replace(CODE_SOURCE, code.tools);
-  for (const [source, more] of Map.groupBy(options.tools ?? [], (tool) => tool.source))
+  const ofModel = { modelId: model.info.id, providerId: model.provider.id };
+  const onProblem = ({ hook_id, text }: HookProblem) => note(`the hook ${hook_id}: ${text}`);
+  const forHooks = { appHome, folders: [...options.hookFolders], run, flags: rows, ...ofModel };
+  // A trial keeps no note, reads nothing of the past and starts no helper, and a hook that only watches does not hear of it (D47).
+  const isTrial = options.asking.trial === true;
+  const helpers =
+    options.helpers === undefined
+      ? null
+      : opened.add(
+          options.helpers({
+            ...{ system, tell, grant, providerId: model.provider.id },
+            guard: { ...forHooks, onProblem, approver },
+          }),
+          close,
+        );
+  const ownTools = opened.add(
+    new OwnTools({
+      ...{ appHome, modelId: model.info.id, isLocal: model.isLocal },
+      ...{ flags: isTrial ? [] : rows, system, helpers },
+    }),
+    close,
+  );
+  for (const [source, more] of Map.groupBy(
+    [...ownTools.tools, ...(options.tools ?? [])],
+    (tool) => tool.source,
+  ))
     registry.replace(source, more);
   const profiled = await runProfile({ system, appHome, root, facts: model.facts, note });
   const profile = fitted(parts.settle(profiled), model.info);
@@ -219,19 +273,15 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
   const usual = toolSettings(model.info.id, rows, profile.settings);
   const settings = { ...usual, outputBytes: Math.min(usual.outputBytes, effort.toolOutputBytes) };
   const hooks = await connectHooks({
-    appHome,
-    folders: [...options.hookFolders],
-    run,
-    modelId: model.info.id,
-    providerId: model.provider.id,
-    flags: rows,
+    ...forHooks,
+    guardsOnly: isTrial,
     misfit: ({ tool_name, arguments: values }) => misfitOf(registry.get(tool_name ?? ""), values),
     requestsOf: async ({ tool_name, arguments: values }) => {
       const tool = registry.get(tool_name ?? "");
       if (tool === undefined) return [];
       return tool.asks(values as Values, { contract, reader: "model", signal });
     },
-    onProblem: ({ hook_id, text }) => note(`the hook ${hook_id}: ${text}`),
+    onProblem,
   });
   if (hooks !== null) opened.add(hooks, close);
 
@@ -243,6 +293,17 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     flags: contextFlags,
     note,
   });
+  const git = gitIn(root);
+  const folderRules = new FolderRules({
+    source: new Source(root, {
+      mayRead: async ({ absolute }) => {
+        const look = { permission: "fs_read", tool_class: "read" } as const;
+        const { verdict } = await kernel.check({ ...look, paths: [absolute] }, signal);
+        return verdict === "allow";
+      },
+    }),
+    ...{ git, known: setup.instructions, note },
+  });
   const tools = new RunTools({
     contract,
     kernel,
@@ -252,6 +313,7 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     approver,
     editFormat: code.format(options.editFormat ?? profile.settings.edit_format),
     watch: code.watch,
+    onFiles: (paths) => folderRules.saw(paths),
     ...(filters === null ? {} : { shorten: (stored, room) => filters.shorten(stored, room) }),
     ...(hooks === null ? {} : { hooks: toolHooks(hooks.hooks) }),
   });
@@ -296,7 +358,6 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     type: "status",
     payload: { ...setupOf(options, tools, profile, adds, parts.used), phase: "setup" },
   });
-  const git = gitIn(root);
   const notices = new Notices();
   const look = new SharedLook(git);
   const kept = new Set<string>();
@@ -304,12 +365,22 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     if (seen.kind === "event") for (const handle of handlesOf(seen.event.payload)) kept.add(handle);
     options.observe?.(seen);
   };
-  const messages = new SessionMessages(system, contract.session_id);
+  const messages = new SessionMessages(system, contract.session_id, byForm);
   const evidence = new KernelEvidence(system);
   const maxBytes = settings.outputBytes;
+  await sweepScratch(system, appHome);
+  // The files before and after each change of the tools are kept, so that a rewind can bring them back: unless the person switched that off.
+  const recorded: ToolHost =
+    options.snapshots === false
+      ? tools
+      : opened.add(
+          withSnapshots({ host: tools, store, scratch: join(appHome, SCRATCH, run.run_id) }),
+          close,
+        );
   const cached = withReadCache({
     host: withEvidence({
-      host: filters === null ? tools : withFilters({ host: tools, filters, evidence, maxBytes }),
+      host:
+        filters === null ? recorded : withFilters({ host: recorded, filters, evidence, maxBytes }),
       evidence,
       flags: contextFlags,
       maxBytes,
@@ -348,12 +419,24 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
       firstTurn: options.history?.turn ?? 0,
       hooksIn: (turn) => hooks?.log.executions(turn) ?? [],
       onRoom: (room, policy) => parts.look(room, policy),
+      // What was read before is no longer in the conversation, and the same call has to bring everything again.
+      onShortened: () => {
+        cached.clear();
+        folderRules.forget();
+      },
+      onMessages: (messages) => folderRules.sees(messages),
+      ...(hooks === null
+        ? {}
+        : { stepsOf: (turn, stop) => compactionSteps(hooks.hooks, contract, turn, stop) }),
+      wishes: new ShortenWishes(system, contract.session_id),
     }),
     close,
   );
   const watch = await ruleWatch({ appHome, root, flags: contextFlags, note });
   const flags = new FlagSet(model.info.id, rows);
-  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract);
+  const hasHelpers = ownTools.tools.some(({ toolClass }) => toolClass === "agent");
+  const asksOthers = reviewIsOn(rows) || asksForOpinion(contract) || hasHelpers;
+  const asked = await askedByPerson(system, run);
   const deps: RunDeps = {
     provider,
     modelId: model.info.id,
@@ -365,7 +448,12 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     steering: withNotices(
       notices,
       async () => ({ date: today(), git: await look.read() }),
-      once(skill, tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal }))),
+      once(
+        skill,
+        folderRules.steering(
+          tools.steering(inputCheck({ flags, goal: contract.goal, root, kernel, signal })),
+        ),
+      ),
     ),
     inbox: messages.inboxOf(run.run_id),
     context: context.door,
@@ -382,12 +470,14 @@ async function joined(options: WorkOptions, opened: Opened): Promise<WorkResult>
     observe,
     ...(options.history === undefined ? {} : { history: options.history }),
     ...(options.goalMessage === undefined ? {} : { goalMessage: options.goalMessage }),
+    ...(asked === null ? {} : { goalOfPerson: asked }),
   };
   const fired = () => ({
     ...{ ...flags.uses(), ...contextFlags.uses(), ...triage?.uses(), ...tools.uses() },
+    ...ownTools.uses(),
     ...(reviews === 0 ? {} : { [REVIEW_FLAG.flag_id]: reviews }),
     ...(skill === null ? {} : { [SKILLS_FLAG.flag_id]: 1 }),
-    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired }),
+    ...(hooks === null ? {} : { [HOOKS_FLAG.flag_id]: hooks.hooks.fired + (helpers?.fired ?? 0) }),
   });
   store.tellsUse(() =>
     usedIn({ modelId: model.info.id, fired: fired(), parts: parts.spent, offered: parts.offered }),
@@ -435,6 +525,7 @@ function setupOf(
     model_quantization: model.facts.quantization,
     profile: { id: profile.id, source: profile.source, status: profile.status },
     is_local: model.isLocal,
+    context_window: model.info.contextWindow,
     ...(reviewer === undefined ? {} : { reviewer }),
     instructions: setup.instructions.map(({ path }) => path),
     own_instructions: own.instructions.length,

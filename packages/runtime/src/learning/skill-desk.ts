@@ -5,7 +5,6 @@
  * the reason; the next question starts a new one.
  */
 import { type ChildProcess, spawn } from "node:child_process";
-import { createInterface } from "node:readline";
 import { RuntimeError } from "../errors.ts";
 
 export interface OpenedSkill {
@@ -18,10 +17,21 @@ export interface OpenedSkill {
 /** By the ID of a skill: the digest of the version that a session has in place of the live one, or an empty text for none of the store. */
 export type SkillVersions = Readonly<Record<string, string>>;
 
+/** `parts` is the folder of a trial. Its versions are in no store, so they are read from there. */
 export interface SkillDesk {
   /** The ID of the skill, or null when none fits. */
-  choose(request: string, projectRoot: string, versions?: SkillVersions): Promise<string | null>;
-  open(skill: string, projectRoot: string, versions?: SkillVersions): Promise<OpenedSkill>;
+  choose(
+    request: string,
+    projectRoot: string,
+    versions?: SkillVersions,
+    parts?: string,
+  ): Promise<string | null>;
+  open(
+    skill: string,
+    projectRoot: string,
+    versions?: SkillVersions,
+    parts?: string,
+  ): Promise<OpenedSkill>;
 }
 
 export interface MemoryCommand {
@@ -45,6 +55,7 @@ const PATIENCE_MS = 60_000;
 const STOP_MS = 5_000;
 /** The most that one answer may hold, in bytes. */
 const MOST_ANSWER = 8 << 20;
+const NEW_LINE = 10;
 
 /** One client of the memory program: a program that stays for the questions of one owner, and is ended with `close`. */
 export class MemoryProgram implements SkillDesk {
@@ -61,8 +72,9 @@ export class MemoryProgram implements SkillDesk {
     request: string,
     projectRoot: string,
     versions: SkillVersions = {},
+    parts = "",
   ): Promise<string | null> {
-    const asked = { request, project_root: projectRoot, versions };
+    const asked = { request, project_root: projectRoot, versions, parts };
     const answer = (await this.ask("choose_skill", asked)) as { skill?: unknown };
     if (typeof answer?.skill !== "string") throw strange("choose_skill");
     return answer.skill === "" ? null : answer.skill;
@@ -72,8 +84,10 @@ export class MemoryProgram implements SkillDesk {
     skill: string,
     projectRoot: string,
     versions: SkillVersions = {},
+    parts = "",
   ): Promise<OpenedSkill> {
-    const answer = await this.ask("open_skill", { skill, project_root: projectRoot, versions });
+    const asked = { skill, project_root: projectRoot, versions, parts };
+    const answer = await this.ask("open_skill", asked);
     const { source, folder, files } = (answer ?? {}) as Partial<OpenedSkill>;
     const isKnown = source === "built-in" || source === "installed" || source === "project";
     if (!isKnown || typeof folder !== "string" || !Array.isArray(files))
@@ -136,14 +150,30 @@ export class MemoryProgram implements SkillDesk {
     child.once("error", () => lost("could not be started"));
     child.once("close", () => lost("ended"));
     child.stdin?.on("error", () => lost("does not listen"));
-    createInterface({ input: child.stdout as NodeJS.ReadableStream }).on("line", (line) => {
-      this.#take(child, line);
+    // Counted as it comes: a line without an end would otherwise fill the memory of whoever waits for it.
+    let pieces: Buffer[] = [];
+    let size = 0;
+    child.stdout?.on("data", (bytes: Buffer) => {
+      let rest = bytes;
+      for (let end = rest.indexOf(NEW_LINE); end !== -1; end = rest.indexOf(NEW_LINE)) {
+        const line = Buffer.concat([...pieces, rest.subarray(0, end)]);
+        pieces = [];
+        size = 0;
+        rest = rest.subarray(end + 1);
+        if (!this.#take(child, line)) return;
+      }
+      pieces.push(rest);
+      size += rest.length;
+      if (size > MOST_ANSWER) this.#tooMuch(child);
     });
     return child;
   }
 
   /** The program is ended, and the questions that went to it are refused with the error. */
   #fail(child: ChildProcess, error: RuntimeError): void {
+    // What it still says is read and thrown away.
+    child.stdout?.removeAllListeners("data");
+    child.stdout?.resume();
     child.kill("SIGKILL");
     this.#refuse(child, error);
   }
@@ -159,25 +189,27 @@ export class MemoryProgram implements SkillDesk {
     }
   }
 
-  #take(child: ChildProcess, line: string): void {
-    if (Buffer.byteLength(line) > MOST_ANSWER) {
-      this.#fail(
-        child,
-        new RuntimeError("ERR_MEMORY_PROGRAM", "the memory program answered with too much"),
-      );
-      return;
+  #tooMuch(child: ChildProcess): void {
+    const words = "the memory program answered with too much";
+    this.#fail(child, new RuntimeError("ERR_MEMORY_PROGRAM", words));
+  }
+
+  /** One line of the program. False when it cannot be trusted with the next one, and then it is ended. */
+  #take(child: ChildProcess, line: Buffer): boolean {
+    if (line.length > MOST_ANSWER) {
+      this.#tooMuch(child);
+      return false;
     }
     let answer: unknown;
     try {
-      answer = JSON.parse(line);
+      answer = JSON.parse(line.toString("utf8"));
     } catch {
-      // Nobody can say which question a broken line belongs to, so the program cannot be trusted with the next one.
-      this.#fail(child, strange("a question"));
-      return;
+      // intentionally ignored: it is no answer, and the next lines say so
     }
     if (typeof answer !== "object" || answer === null) {
+      // Nobody can say which question a broken line belongs to.
       this.#fail(child, strange("a question"));
-      return;
+      return false;
     }
     const { id, ok, error } = answer as {
       id?: unknown;
@@ -187,13 +219,14 @@ export class MemoryProgram implements SkillDesk {
     const waiting = this.#waiting.get(String(id));
     if (error === undefined) {
       waiting?.resolve(ok);
-      return;
+      return true;
     }
     const known =
       typeof error.code === "string" && error.code.startsWith("ERR_")
         ? error.code
         : "ERR_MEMORY_PROGRAM";
     waiting?.reject(new RuntimeError(known, String(error.message)));
+    return true;
   }
 }
 

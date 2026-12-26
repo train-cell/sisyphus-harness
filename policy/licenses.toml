@@ -25,3 +25,11 @@ never = ["GPL-2.0-only", "GPL-3.0-only", "GPL-3.0-or-later", "AGPL-3.0-only", "A
 # version = "1.2.3"
 # license = "MIT"
 # evidence = "LICENSE file in the package"
+
+# It comes with mermaid. Its package.json names no license, and the file `license` in the package is the MIT text of its two authors.
+[[clarify]]
+ecosystem = "npm"
+name = "khroma"
+version = "2.1.0"
+license = "MIT"
+evidence = "the file `license` in the package, sha256 66b333b0f66759a0b710459e03f7029abe17f4358114a128d2c972e642961b49"

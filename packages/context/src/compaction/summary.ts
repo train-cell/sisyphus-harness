@@ -4,7 +4,7 @@
  * failures must be in it.
  */
 import type { ContextMessage } from "../messages.ts";
-import { textOf } from "../messages.ts";
+import { isOfProgram, textOf } from "../messages.ts";
 import type { ContextLanguage, PinnedState } from "../state.ts";
 import { callsIn, type OpenFailure } from "./facts.ts";
 import { readStateMessage } from "./state-message.ts";
@@ -29,6 +29,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
     earlier: "Από πριν",
     failures: "Αποτυχίες που είναι ακόμη ανοιχτές",
     said: "Τι είπε ο χρήστης",
+    noted: "Τι σημείωσε το πρόγραμμα, όχι ο χρήστης",
     done: "Τι έγινε",
     answer: "Η τελευταία απάντηση",
     more: "ακόμη",
@@ -38,6 +39,7 @@ const WORDS: Readonly<Record<"el" | "en", Readonly<Record<string, string>>>> = {
     earlier: "From before",
     failures: "Failures that are still open",
     said: "What the user said",
+    noted: "What the program noted, not the user",
     done: "What was done",
     answer: "The last answer",
     more: "more",
@@ -54,7 +56,11 @@ export const extractSummary: SummaryWriter = async (input) => {
     .map((message) => readStateMessage(message))
     .findLast((state) => state !== null);
   const own = messages.filter((message) => readStateMessage(message) === null);
-  const users = own.filter(({ role }) => role === "user").map(textOf);
+  const [notes, users] = [true, false].map((isNote) =>
+    own
+      .filter((message) => message.role === "user" && isOfProgram(message) === isNote)
+      .map((message) => oneLine(textOf(message))),
+  ) as [string[], string[]];
   const answer = own.findLast((message) => message.role === "assistant" && saidIn(message) !== "");
 
   const facts = section(words.failures, [
@@ -65,7 +71,8 @@ export const extractSummary: SummaryWriter = async (input) => {
   const room = Math.max(0, Math.min(maxChars, MOST_SUMMARY_CHARS) - facts.length - 600);
   const parts = [
     facts,
-    section(words.said, listed(users.map(oneLine), room * 0.35, words.more ?? "")),
+    section(words.said, listed(users, room * 0.25, words.more ?? "")),
+    section(words.noted, listed(notes, room * 0.1, words.more ?? "")),
     section(words.done, listed(doneIn(own, words.failed ?? ""), room * 0.25, words.more ?? "")),
     section(words.answer, answer === undefined ? [] : [cut(saidIn(answer), room * 0.2)]),
     section(

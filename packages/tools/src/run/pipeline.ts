@@ -31,6 +31,8 @@ export interface PipelineOptions {
   readonly clock?: Clock;
   /** How long a tool may still need after it was told to stop. */
   readonly graceMs?: number;
+  /** Hears which files a call was about, after it has worked: also a call that a script made. */
+  readonly onFiles?: (paths: readonly string[]) => void;
 }
 
 /** The code of a call that goes on somewhere, and nobody waits for it. The runtime knows it by this name. */
@@ -118,6 +120,7 @@ export class Pipeline {
       summary: this.#redact(planned.summary),
       effects: planned.effects,
       ...(planned.wallMs === undefined ? {} : { wallMs: planned.wallMs }),
+      ...(planned.background === true ? { background: true } : {}),
       run: (acting) => planned.run(acting),
     };
     if (!tool.changes && action.effects.length > 0) {
@@ -148,8 +151,8 @@ export class Pipeline {
     if (prepared.hookAsk !== null && open.length === 0) open.push({ request: null, answer: null });
     const { hookAsk, tool, action } = prepared;
     for (const { request, answer } of open) {
-      const { summary, wallMs } = action;
-      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs };
+      const { summary, wallMs, background } = action;
+      const about = { tool: tool.name, summary, request, answer, hookAsk, wallMs, background };
       const decision = await askSomebody(this.#options, about, tool.toolClass !== "mcp", signal);
       if (!decision.allow) return decision;
       prepared.approvalId = decision.approvalId ?? prepared.approvalId;
@@ -199,6 +202,7 @@ export class Pipeline {
     }
     const clean = this.#clean(outcome, limits.maxOutputBytes, prepared.changedByHook);
     await this.#tellHooks(prepared, clean, signal);
+    if (clean.ok) this.#options.onFiles?.(prepared.asks.flatMap(({ paths }) => paths ?? []));
     return clean;
   }
 

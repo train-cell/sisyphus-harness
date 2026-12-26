@@ -13,11 +13,13 @@ pub mod goods;
 pub mod guarded;
 pub mod guards;
 pub mod guards_machine;
+pub mod jobs;
 pub mod kernel;
 pub mod ledger;
 pub mod memory;
 pub mod organs;
 pub mod outbox;
+mod part_run;
 pub mod promotion;
 mod provider;
 pub mod records;
@@ -106,19 +108,19 @@ where
     P: FnOnce() -> Result<Value, KernelError>,
     F: FnOnce() -> Result<Value, KernelError>,
 {
-    let Some(command_id) = context.command_id.as_deref() else {
-        return act();
-    };
-    let key = command_key(context, method, params, command_id);
-    let ledger = context.app.ledger.as_ref();
-    // One act at a time. A repeat that comes while the first call still acts waits for its answer, and the state that
-    // `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves
-    // nothing half-changed behind it.
+    // One act at a time, also one without a command. A repeat that comes while the first call still acts waits for its answer, and the
+    // state that `plan` records is the state in which the act runs. The lock guards no data, so a panic in an act leaves nothing
+    // half-changed behind it.
     let _one_at_a_time = context
         .app
         .store_acts
         .lock()
         .unwrap_or_else(PoisonError::into_inner);
+    let Some(command_id) = context.command_id.as_deref() else {
+        return act();
+    };
+    let key = command_key(context, method, params, command_id);
+    let ledger = context.app.ledger.as_ref();
     // No act runs now, so an open intent is one whose last write failed, on a full disk for example. It is decided as
     // a start decides it.
     if !ledger.open_intents().map_err(KernelError::from)?.is_empty() {
@@ -326,11 +328,18 @@ pub fn handler(name: &str) -> Option<Handler> {
         "trust.check_ring0_path" => Some(trust::check_ring0_path),
         "trust.run_sandboxed" => Some(trust_run::run_sandboxed),
         "trust.kill_sandbox" => Some(trust_run::kill_sandbox),
+        "run.renew_token" => Some(run::renew_token),
+        "jobs.start" => Some(jobs::start),
+        "jobs.list" => Some(jobs::list),
+        "jobs.read" => Some(jobs::read),
+        "jobs.stop" => Some(jobs::stop),
         "trust.secret_status" => Some(trust::secret_status),
         "trust.secret_set" => Some(trust::secret_set),
         "trust.secret_delete" => Some(trust::secret_delete),
         "trust.webhook_verify" => Some(trust::webhook_verify),
         "trust.redact" => Some(trust::redact),
+        "trust.redact_many" => Some(trust::redact_many),
+        "trust.run_part" => Some(part_run::run_part),
         "trust.approval_create" => Some(trust_approvals::approval_create),
         "trust.review_allow" => Some(trust_approvals::review_allow),
         "trust.approval_list" => Some(trust_approvals::approval_list),

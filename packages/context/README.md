@@ -8,14 +8,13 @@ of the project and the writer of summaries come in from outside.
 | `buildPrefix`, `Conversation` | Tools and prompt, then files of the project and notes, then messages that are only added. The prefix has a version and a SHA-256 |
 | `Conversation.propose`, `apply` | A change of model, effort or tools says what it costs before it happens |
 | `Notices`, `withNotices`, `readGit` | Date, git and changed files as messages, through the `steering` door of the runtime |
-| `StartGate` | The first agent warms the cache, the others wait for it. A local server gets one request at a time |
 | `reserve`, `Room` | Room in the order rules, task, answer, how-to rules, evidence. What is left out is named. Something essential that does not fit is `NoRoomError` with choices |
 | `KernelCounter`, `countText` | Counts that say `exact` or `estimated`, or that nobody can count |
 | `withEvidence`, `KernelEvidence` | The lines of a long output that matter, and `evidence://<id>` for the rest. Another project gets nothing |
 | `withReadCache` | A read that is still true is not made again |
 | `compact`, `compactWhenFull` | The older messages become a summary, the ten pinned fields stay word for word, one handoff for each session and epoch |
-| `followUp`, `continueContract`, `languageAfter` | A short message keeps project, limits and language. A switch is a new contract, and what is not clear is asked |
-| `maskLiterals`, `restoreLiterals`, `rewriteAround` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite. A mark that is lost, doubled, changed, moved or written onto is an error. `order: "free"` allows another order, for example in a translation |
+| `followUp`, `languageAfter` | A short message keeps project, limits and language. A switch is a new contract, and what is not clear is asked |
+| `maskLiterals`, `restoreLiterals` | Code, quotes, URLs, paths, flags, names and numbers survive a rewrite. A mark that is lost, doubled, changed, moved or written onto is an error. `order: "free"` allows another order, for example in a translation |
 
 ## A compaction
 

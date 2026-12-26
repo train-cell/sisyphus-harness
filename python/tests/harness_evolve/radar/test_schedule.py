@@ -5,17 +5,18 @@ a radar that has just been started, so nothing is known but what was kept."""
 from __future__ import annotations
 
 import json
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 
 import pytest
 from harness_evolve.clock import SimClock
 from harness_evolve.radar.schedule import KEPT, RADAR_SWITCH, PassReport
 from harness_evolve.radar.sources import Feed
+from harness_protocol.client import KernelClient
 from tests.harness_evolve.observe.evolve_support import Json, Work
 from tests.harness_evolve.radar.feed_site import FeedSite
 from tests.harness_evolve.radar.radar_support import a_kernel, all_cards, read_from, switched_on
 from tests.harness_memory.memory_support import Lab
-from tests.harness_protocol.client_support import wait_until
 
 START = datetime(2026, 12, 24, 9, 0, tzinfo=UTC)
 
@@ -133,6 +134,46 @@ def test_a_damaged_memory_of_the_last_pass_reads_once_more_and_makes_no_second_c
         assert json.loads((lab.home / KEPT).read_text())["atom"]["read_at"].startswith("2026-12-24")
 
 
+def test_a_second_pass_leaves_the_reading_to_the_first_one() -> None:
+    """A person may start one while the one of the night works."""
+    with a_kernel() as lab, FeedSite() as site, ThreadPoolExecutor(1) as beside:
+        switched_on(lab)
+        held = feed(site, "/held.xml")
+
+        def of_the_night() -> PassReport:
+            with KernelClient.connect(lab.home, "system") as system:
+                return read_from(site, lab.home, system, SimClock(START), [held])
+
+        try:
+            first = beside.submit(of_the_night)
+            assert site.event("held-asked").wait(30)
+            second = a_pass(lab, site, SimClock(START), held)
+        finally:
+            site.event("held-go").set()
+        assert (second.ran, second.why, second.feeds) == (False, "at_work", ())
+        assert said(first.result(60)) == [("read", None)]
+        assert a_pass(lab, site, SimClock(START), held).why == "already_today"
+        assert site.paths() == ["/held.xml"]
+
+
+def test_a_pass_that_can_note_nothing_asks_nobody() -> None:
+    """Otherwise each call of it would ask the public pages again."""
+    clock = SimClock(START)
+    with a_kernel() as lab, FeedSite() as site:
+        switched_on(lab)
+        a_pass(lab, site, clock)
+        clock.advance(timedelta(days=1))
+        folder = (lab.home / KEPT).parent
+        folder.chmod(0o500)
+        try:
+            with pytest.raises(OSError):
+                a_pass(lab, site, clock)
+        finally:
+            folder.chmod(0o700)
+        assert site.paths() == ["/atom.xml"]
+        assert said(a_pass(lab, site, clock)) == [("read", None)]
+
+
 def test_a_clock_that_was_set_back_stops_nothing_for_long() -> None:
     clock = SimClock(START + timedelta(days=300))
     with a_kernel() as lab, FeedSite() as site:
@@ -147,14 +188,10 @@ def test_a_clock_that_was_set_back_stops_nothing_for_long() -> None:
 def test_no_reading_while_the_computer_or_a_person_is_busy() -> None:
     with a_kernel() as lab, FeedSite() as site:
         switched_on(lab)
-        load = lab.home.with_name(f"{lab.home.name}-machine") / "proc" / "loadavg"
-        quiet = load.read_text()
-        load.write_text("900.00 900.00 900.00 9/500 12345\n")
-        wait_until(lambda: bool(waits(lab)), 30)
+        lab.is_busy(True)
         busy = a_pass(lab, site, SimClock(START))
         assert (busy.ran, busy.why, busy.waits_for) == (False, "not_idle", ("load",))
-        load.write_text(quiet)
-        wait_until(lambda: not waits(lab), 30)
+        lab.is_busy(False)
         run_id = a_person_waits(lab)
         busy = a_pass(lab, site, SimClock(START))
         assert (busy.ran, busy.why, busy.waits_for) == (False, "not_idle", ("foreground",))
@@ -162,11 +199,6 @@ def test_no_reading_while_the_computer_or_a_person_is_busy() -> None:
         # The passes that did not read have not used up the day.
         assert site.paths() == []
         assert a_pass(lab, site, SimClock(START)).ran is True
-
-
-def waits(lab: Lab) -> list[str]:
-    found: list[str] = lab.system.call("kernel.resource_status")["machine"]["background_waits_for"]
-    return found
 
 
 def a_person_waits(lab: Lab) -> str:

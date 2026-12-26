@@ -7,7 +7,7 @@ mod common;
 use common::machine::{
     contract, ok, project, refused, run_in, session, shell, start_calm, start_on_machine, submit,
 };
-use common::sandbox::{RUN, approved, wait_for, wish};
+use common::sandbox::{RUN, approved, text_of, wait_for, wish};
 use common::{Client, Home, spawn_at, wait_for_socket};
 use serde_json::{Value, json};
 use std::os::unix::fs::symlink;
@@ -95,6 +95,37 @@ fn no_run_works_in_the_app_home_or_around_it() {
         writes(&mut system, RUN, &beside.join("σημείωση.md")),
         "allow"
     );
+}
+
+/// The kernel lays the files of a plugin there while it judges them, and starts a kernel for them with a home and tokens of its own. A run
+/// that works in the whole folder could change them meanwhile.
+#[test]
+fn no_run_works_in_the_folder_for_temporary_files_or_around_it() {
+    let home = Home::new();
+    let around = folder(&home, "γύρω");
+    let temporary = folder(&home, "γύρω/πρόχειρα");
+    let _kernel = spawn_at(&home.path(), &[("TMPDIR", temporary.to_str().unwrap())]);
+    wait_for_socket(&home.socket());
+    let mut system = home.system();
+    let link = home.marker("δεσμός");
+    symlink(&temporary, &link).unwrap();
+    let as_data = PathBuf::from(format!("/System/Volumes/Data{}", temporary.display()));
+    for (at, root) in [&temporary, &around, &link, &as_data]
+        .into_iter()
+        .enumerate()
+    {
+        let request = wanted(&mut system, &format!("run-root-{at}"), root);
+        assert_eq!(
+            refused(&mut system, "run.submit", request),
+            "ERR_PATH_PROTECTED",
+            "{}",
+            root.display()
+        );
+    }
+    // A folder in it is a project like any other. Many programs make one there to try something.
+    let inside = folder(&home, "γύρω/πρόχειρα/έργο");
+    run_in(&mut system, RUN, &inside, "accept_edits");
+    assert_eq!(writes(&mut system, RUN, &inside.join("α.md")), "allow");
 }
 
 /// The folder was harmless when the run was made.
@@ -228,6 +259,73 @@ fn a_command_of_one_run_cannot_move_another_run_to_the_settings() {
             file.display()
         );
     }
+}
+
+/// Git as whoever makes the project of a test.
+fn git(folder: &Path, words: &[&str]) -> String {
+    let done = std::process::Command::new("git")
+        .args(["-c", "user.name=t", "-c", "user.email=t@localhost", "-C"])
+        .arg(folder)
+        .args(words)
+        .output()
+        .unwrap();
+    assert!(done.status.success(), "{done:?}");
+    String::from_utf8(done.stdout).unwrap()
+}
+
+/// The data of a worktree lies beside the main checkout, and most work of an agent happens in a worktree. A command reads that data and
+/// changes nothing in it, because the kernel makes the commit (plan, Appendix B).
+#[test]
+fn a_command_in_a_worktree_can_ask_git_and_changes_none_of_its_data() {
+    let home = Home::new();
+    let _kernel = start_calm(&home);
+    let mut system = home.system();
+    let main = folder(&home, "κύριο");
+    std::fs::write(main.join("a.txt"), "ένα\n").unwrap();
+    // The rules read the text of a command and not what a program of the project does. The sandbox has to hold that.
+    let look = format!(
+        "git log --format=%s && git status --short; echo δύο > b.txt; git add b.txt; echo add $?; git tag νέο; echo tag $?\n\
+         echo x >> '{0}/.git/config'; echo config $?; cat '{0}/a.txt'; echo cat $?\n",
+        main.display()
+    );
+    std::fs::write(main.join("look.sh"), look).unwrap();
+    git(&main, &["init", "-q", "-b", "main"]);
+    git(&main, &["add", "."]);
+    git(&main, &["commit", "-q", "-m", "πρώτο"]);
+    let tree = home.marker("αντίγραφο");
+    let words = [
+        "worktree",
+        "add",
+        "-q",
+        "-b",
+        "side",
+        tree.to_str().unwrap(),
+    ];
+    git(&main, &words);
+    let tree = tree.canonicalize().unwrap();
+    let lease = run_in(&mut system, RUN, &tree, "accept_edits");
+    let config = std::fs::read(main.join(".git/config")).unwrap();
+    let text = "sh look.sh";
+    let mut request = wish("cmd-1", lease, text);
+    request["approval_id"] = approved(&home, "cmd-q", lease, text);
+    let answer = ok(&mut system, "trust.run_sandboxed", request);
+    let said = text_of(&mut system, &answer["stdout"]);
+    let lines: Vec<&str> = said.lines().collect();
+    assert_eq!(lines.first(), Some(&"πρώτο"), "{said} {answer}");
+    for name in ["add", "tag", "config", "cat"] {
+        let refused = lines
+            .iter()
+            .any(|line| line.starts_with(&format!("{name} ")))
+            && !lines.contains(&format!("{name} 0").as_str());
+        assert!(refused, "{name}: {said}");
+    }
+    assert!(
+        !said.contains("ένα"),
+        "the files of the main checkout stay closed: {said}"
+    );
+    assert_eq!(std::fs::read(main.join(".git/config")).unwrap(), config);
+    assert_eq!(git(&main, &["tag", "--list"]), "");
+    assert_eq!(git(&tree, &["status", "--short"]), "?? b.txt\n");
 }
 
 /// A command reads everything below an opened folder of tools as long as it runs. A project that begins there meanwhile would be open to

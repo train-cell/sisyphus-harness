@@ -21,6 +21,7 @@ from tests.harness_evolve.observe.evolve_support import (
     Task,
     Work,
     hashed,
+    used,
 )
 
 SECRET = "Ο κωδικός μου είναι ήλιος 77"
@@ -59,15 +60,6 @@ def test_a_failed_task_leaves_its_cause_and_the_numbers(work: Work) -> None:
     assert (step["metadata"]["tool"], step["metadata"]["times"]) == ("read", 1)
 
 
-def used(parts: dict[str, int | None], *offered: str) -> Json:
-    return {
-        "model_id": "small",
-        "flags": [{"flag_id": "skills.fitting", "times": 1}] if parts else [],
-        "parts": [{"part_id": part, "tokens": tokens} for part, tokens in parts.items()],
-        "offered": list(offered),
-    }
-
-
 def test_the_accounts_of_the_plugins_know_what_real_work_has_used(work: Work) -> None:
     # A name that sounds like a credential is a name.
     rotates, dates = "skill.api-key-rotation", "skill.greek-dates"
@@ -91,9 +83,9 @@ def test_the_accounts_of_the_plugins_know_what_real_work_has_used(work: Work) ->
     since: Json = {"since_utc": LONG_AGO}
     accounts = {one["organ_id"]: one for one in work.lab.system.call("ledger.organ_usage", since)}
     assert {
-        organ: (one["uses"], one["errors"], one["avg_prompt_tokens"])
+        organ: (one["uses"], one["offered"], one["errors"], one["avg_prompt_tokens"])
         for organ, one in accounts.items()
-    } == {rotates: (2, 1, 200), dates: (2, 1, 40)}
+    } == {rotates: (2, 2, 1, 200), dates: (2, 3, 1, 40)}
 
 
 def test_a_task_that_went_well_tells_what_slowed_it(work: Work) -> None:

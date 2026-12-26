@@ -1,4 +1,5 @@
-// Refuses the inputs that the rules below name, and accepts the rest. Each refusal carries its code,
+// Refuses the inputs that the rules below name, and accepts the rest. The kit calls `run`, and the hook in hook.json calls the end of this
+// file: both ask the same rule. Each refusal carries its code,
 // which the conformance kit checks against cases.json. The rules are short so that a reader can see them all.
 const refuse = (code) => Object.assign(new Error(code), { code });
 
@@ -10,9 +11,13 @@ function fieldsOf(input, allowed) {
   return input;
 }
 
+/** The sign that joins several emoji into one, such as a family. There a reader sees what it does. */
+const JOINER =
+  /(?<=\p{Extended_Pictographic}|\p{Emoji_Modifier}|\ufe0f)\u200d(?=\p{Extended_Pictographic})/gu;
+
 /** The refusal code of a text that a reader does not see, or null. Tab, line feed and carriage return are allowed. */
 function unseenIn(text) {
-  for (const char of text) {
+  for (const char of text.replaceAll(JOINER, "")) {
     const code = char.codePointAt(0);
     if (code === 0x7f || (code < 0x20 && code !== 0x09 && code !== 0x0a && code !== 0x0d))
       return "ERR_CONTROL";
@@ -40,3 +45,19 @@ export async function run(input) {
   textOf(object.text, MAX_CHARS);
   return { accepted: true, chars: object.text.length };
 }
+
+/**
+ * The hook: one event comes in, one decision goes out. A person has asked for something long on purpose, so only what nobody sees is
+ * refused here.
+ */
+async function decide() {
+  const chunks = [];
+  for await (const chunk of process.stdin) chunks.push(chunk);
+  const { prompt = "" } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+  const unseen = unseenIn(prompt);
+  return unseen === null
+    ? { action: "allow", reason: "Κάθε σημάδι του μηνύματος φαίνεται." }
+    : { action: "deny", reason: `Το μήνυμα έχει σημάδι που δεν φαίνεται (${unseen}).` };
+}
+
+if (process.argv[1] === "hook") process.stdout.write(JSON.stringify(await decide()));

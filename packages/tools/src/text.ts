@@ -16,6 +16,34 @@ export function lastBytes(bytes: Buffer, limit: number): string {
   return bytes.subarray(start).toString("utf8");
 }
 
+/**
+ * A part of the bytes that a read gave, from `limit` bytes: from the first whole letter, and without a letter that the read cut at its
+ * end. `from` and `to` are where the part is in the bytes, so that the next read begins at `to`. A read that gave fewer bytes than
+ * `limit` is the end of the output of a job that has ended, so a letter at its end is kept as it is. A job that runs may still write
+ * the rest of that letter: then the letter at the end is left for the next read. A letter has at most four bytes.
+ */
+export function wholePiece(
+  bytes: Buffer,
+  limit: number,
+  running: boolean,
+): { from: number; to: number; text: string } {
+  let from = 0;
+  while (from < bytes.length && isInside(bytes[from])) from += 1;
+  let to = bytes.length;
+  // A job that runs may still write the rest of a letter, so its last letter is always left for the next read. A job that has
+  // ended has no more bytes to come: only a cut at the limit leaves a letter for the next read, and the last letter may be broken.
+  if (running || bytes.length >= limit) {
+    let start = to - 1;
+    while (start >= from && isInside(bytes[start])) start -= 1;
+    if (start >= from && start + sizeOfLetter(bytes[start] ?? 0) > to) to = start;
+  }
+  return { from, to, text: bytes.subarray(from, to).toString("utf8") };
+}
+
+/** How many bytes the letter that begins with this byte has. */
+const sizeOfLetter = (lead: number): number =>
+  lead >= 0xf0 ? 4 : lead >= 0xe0 ? 3 : lead >= 0xc0 ? 2 : 1;
+
 /** A byte that continues a letter of UTF-8. */
 const isInside = (byte: number | undefined): boolean =>
   byte !== undefined && (byte & 0xc0) === 0x80;

@@ -10,9 +10,10 @@ from pathlib import Path
 
 import pytest
 from harness_eval.gate.policy import load as load_policy
-from harness_experiments.kernel import alone, kernel_binary, short_base
+from harness_experiments.kernel import alone, kernel_binary, passphrase_of, short_base
 from harness_experiments.pilot.learning import Bench
 from harness_experiments.pilot.person import Json
+from harness_experiments.pilot.summary import WHOLE
 from tests.harness_protocol.client_support import quiet_computer
 
 PATIENCE_S = 600
@@ -32,8 +33,9 @@ def a_bench(folder: Path, patch: pytest.MonkeyPatch) -> Iterator[Bench]:
 
 def the_gate_says_yes(played: Path) -> None:
     """stands in: a whole trial of the Arena, about two thousand attempts in an hour or more. The
-    kernel has never judged this change here. The word is written down where the gate writes it,
-    and what comes after it is real. `eval pilot e6` plays the whole trial."""
+    kernel has never judged this change here. The word is written down by the function of the
+    kernel, with its mark, and what comes after it is real. `eval pilot e6` plays the whole
+    trial."""
     steps = played / "steps"
     made: Json = json.loads((steps / "proposed.json").read_text(encoding="utf-8"))
     shown: Json = made["kept"]["candidate"]
@@ -49,22 +51,24 @@ def the_gate_says_yes(played: Path) -> None:
         "decides": "owner",
         "checks": [
             {
-                "check": "regression",
+                "check": check,
                 "state": "passed",
                 "code": "PASS",
                 "text": "no comparison stands behind this word",
-                "value": 0.0,
-                "needed": -0.1,
+                "value": None,
+                "needed": None,
             }
+            for check in WHOLE
         ],
         "policy_sha256": load_policy().sha256,
         "evidence_sha256": "ab" * 32,
     }
+    home = played / "home"
     done = subprocess.run(
         [
-            str(kernel_binary(("debug",)).with_name("exam-probe")),
-            str(played / "home" / "state" / "ledger.sqlite"),
-            "decision",
+            str(kernel_binary(("debug",)).with_name("word-probe")),
+            str(home),
+            str(passphrase_of(home)),
         ],
         input=json.dumps(word),
         capture_output=True,

@@ -3,8 +3,9 @@
  * words.
  */
 import type { Message } from "@earendil-works/pi-ai";
-import { defaultRows, FlagSet } from "../../src/flags/registry.ts";
+import { FlagSet, RUNTIME_FLAGS } from "../../src/flags/registry.ts";
 import type { AnswerWatcher, ContextDoor, StreamPiece, StreamWatch } from "../../src/loop/ports.ts";
+import { switchRow } from "./flag-row.ts";
 import type { Place, TaskDeps } from "./task.ts";
 
 export const user = (content: string): Message => ({ role: "user", content, timestamp: 1 });
@@ -72,10 +73,8 @@ function reversed(at: Place): TaskDeps {
 
 /** The flags of a model that may repair a failed check so often. */
 export function repairsOf(value: number): FlagSet {
-  const row = defaultRows("2026-03-02T10:00:00.000Z").find(
-    ({ flag_id }) => flag_id === "runtime.check_repair",
-  );
-  if (row === undefined) throw new Error("there is no such flag");
+  const off = { kind: "number", value: 0 } as const;
+  const row = { ...switchRow(RUNTIME_FLAGS.check_repair.flag_id, false), default_value: off };
   return new FlagSet("*", [{ ...row, value: { kind: "number", value } }]);
 }
 

@@ -34,6 +34,8 @@ ON_TRIAL: Final = frozenset({"staged", "evaluating"})
 DECIDED: Final = "its candidate did not stay"
 IN_USE: Final = "its change is in use"
 TOO_LATE: Final = "its time is over"
+# The person has corrected the lesson before they said yes or no to it.
+REPLACED: Final = "the person has said something else since"
 # A change that nobody could try is no worse for that, so it may be proposed again.
 NOT_TRIED: Final = "nobody has tried it in its time"
 # So begins the case of a lesson. It has one example, and that proves nothing.

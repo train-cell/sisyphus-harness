@@ -139,10 +139,13 @@ class Prover:
         self._prices = prices
         self._told = Told(system, clock)
         self._spending: Spending | None = None
+        # Why the critic gave no answer when it was asked last.
+        self._critic_failed = ""
 
     def prove(self, candidate_id: str) -> Json:
         """The last word of the gate with every check, and the candidate as it stands then. When it
-        waits for a critic or for the owner, that is no last word, and the same call goes on."""
+        waits for a critic or for the owner, that is no last word, and the same call goes on.
+        `critic` is there only when one was asked and gave no answer, and says why."""
         if not is_on(self._system, PROPOSE):
             raise EvolveFailure("ERR_EVOLVE_OFF", f"{PROPOSE} is off, so nothing is tried")
         # The kernel opens it again when this connection ends.
@@ -167,7 +170,9 @@ class Prover:
                     code, text = problem.code, str(problem)
                     raise EvolveFailure(code, text.removeprefix(f"{code}: ")) from None
                 return last
-            return self._last_word(candidate_id) or self._so_far(candidate_id)
+            if (last := self._last_word(candidate_id)) is not None:
+                return last
+            return self._waiting(candidate_id)
         finally:
             self._system.call("guards.release_lock", {**lock, "owner": "evolve"})
 
@@ -205,6 +210,10 @@ class Prover:
     def _so_far(self, candidate_id: str) -> Json:
         decision = self._system.call("promotion.decision", {"candidate_id": candidate_id})
         return {"decision": decision, "proposal": self._candidate(candidate_id)}
+
+    def _waiting(self, candidate_id: str) -> Json:
+        said = self._so_far(candidate_id)
+        return {**said, "critic": self._critic_failed} if self._critic_failed else said
 
     def _give_up(self, candidate_id: str, why: str) -> None:
         """Nobody will try it, so it does not stand in the way of the next one."""
@@ -398,7 +407,8 @@ class Prover:
             )
             if self._critic is None or not is_open or set(still.values()) - WAIT_FOR_LATER:
                 break
-            self._critic.look(work.candidate_id, work.trial.experiment_id)
+            name, experiment_id = work.candidate_id, work.trial.experiment_id
+            self._critic_failed = self._critic.look(name, experiment_id)
             said = self._ask_gate(work)
         return said
 

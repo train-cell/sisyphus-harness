@@ -1,17 +1,10 @@
 /** The parts of the page that need no browser: the reducer of the events, the text of others, the stream and the words. */
 import type { RunEvent, StreamMessage } from "@harness/bff/wire";
 import { expect, test } from "@playwright/test";
-import {
-  exposed,
-  exposedInText,
-  exposedName,
-  firstLines,
-  partsOf,
-  plain,
-} from "../src/run/text.ts";
 import { NOTHING, reduce, type Timeline } from "../src/run/timeline.ts";
-import { el } from "../src/run/words/el.ts";
-import { en } from "../src/run/words/en.ts";
+import { exposed, exposedInText, exposedName, firstLines, partsOf, plain } from "../src/ui/text.ts";
+import { el } from "../src/words/el.ts";
+import { en } from "../src/words/en.ts";
 
 type Told = readonly [type: string, payload: object];
 /** Events in their order, the first with the number after `after`. */
@@ -183,6 +176,25 @@ test.describe("the reducer", () => {
   });
 });
 
+test.describe("what a hook has refused", () => {
+  test("is told to the person, with the reason", () => {
+    const { items } = read(
+      status("prompt_refused", { reason: "όχι κωδικοί\u001b[2K", delivers: "m-1" }),
+      // A note of the harness, which nobody has written and nobody misses.
+      status("prompt_refused", { reason: "όχι σημειώσεις" }),
+      status("run_refused", { reason: "όχι σήμερα" }),
+    );
+    expect(items).toMatchObject([
+      { kind: "remark", remark: "message_refused", detail: "όχι κωδικοί" },
+      { kind: "remark", remark: "run_refused", detail: "όχι σήμερα" },
+    ]);
+    for (const { remarks } of [el, en]) {
+      expect(remarks.message_refused).toContain("hook");
+      expect(remarks.run_refused).toContain("hook");
+    }
+  });
+});
+
 test.describe("text of others", () => {
   test("loses what a terminal would obey and what nobody would see", () => {
     const text =
@@ -267,7 +279,10 @@ test.describe("the words", () => {
       typeof value === "object" && value !== null
         ? Object.entries(value).flatMap(([name, one]) => leaves(one, `${path}.${name}`))
         : [`${path} ${typeof value} ${value === "" ? "empty" : ""}`];
-    expect(leaves(el)).toEqual(leaves(en));
+    // The sentences of the harness are English already.
+    const { sayings, ...checks } = el.checks;
+    expect(Object.values(sayings).join("")).toMatch(/^[^a-z]+$/i);
+    expect(leaves({ ...el, checks: { ...checks, sayings: {} } })).toEqual(leaves(en));
     const greek = JSON.stringify(el);
     expect(greek).toMatch(/[άέήίόύώ]/);
     for (const [name, word] of Object.entries(el.states))
@@ -276,6 +291,11 @@ test.describe("the words", () => {
       "1 new entry",
       "1 νέα καταχώριση",
       "2 νέες καταχωρίσεις",
+    ]);
+    expect([el.start.proven(1, 1), el.start.proven(1, 3), el.start.proven(2, 3)]).toEqual([
+      "Πέρασε ο έλεγχος που ζητήθηκε",
+      "Πέρασε 1 από 3 ελέγχους",
+      "Πέρασαν 2 από 3 ελέγχους",
     ]);
   });
 });

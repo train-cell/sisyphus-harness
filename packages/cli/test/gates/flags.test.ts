@@ -23,11 +23,19 @@ import {
   type RuntimeFlag,
   screenMayBeRecorded,
 } from "@harness/runtime";
-import { TOOL_FLAGS, toolSettings } from "@harness/tools";
+import { OWN_TOOL_FLAGS, TOOL_FLAGS, toolSettings } from "@harness/tools";
 import { afterAll, beforeAll, expect, it } from "vitest";
 import { VOICE_FLAGS, type VoiceFlag, VoiceFlags } from "../../../voice/src/flags.ts";
+import { SKILLS_FLAG } from "../../src/parts/skill.ts";
 import { reviewIsOn } from "../../src/review/desk.ts";
-import { EVOLVE_FLAGS, type FeatureFlag, KNOWN_FLAGS, storedFlags } from "../../src/work/flags.ts";
+import {
+  EVOLVE_FLAGS,
+  type FeatureFlag,
+  isOn,
+  KNOWN_FLAGS,
+  storedFlags,
+} from "../../src/work/flags.ts";
+import { OwnTools } from "../../src/work/own-tools.ts";
 import { Workshop } from "../support/workshop.ts";
 
 const run = promisify(execFile);
@@ -50,14 +58,6 @@ type Rows = readonly FeatureFlag[];
  */
 const WITHOUT_A_SURFACE: Readonly<Record<string, { sign: RegExp; read: (rows: Rows) => boolean }>> =
   {
-    "learning.corrections": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("corrections", MODEL, rows),
-    },
-    "learning.experience": {
-      sign: /\bnew Learner\(/,
-      read: (rows) => learningIsOn("experience", MODEL, rows),
-    },
     "record.screen": { sign: /\bRecordings\b/, read: screenMayBeRecorded },
   };
 const SURFACES = ["packages/cli/src", "packages/bff/src", "packages/gateways/src", "apps/web/src"];
@@ -76,8 +76,9 @@ function sourcesIn(folders: readonly string[]): string[] {
 const GIVEN = /\bflag_id["']?\s*[:=]\s*["'`]([a-z][a-z0-9_.]*)["'`]/g;
 /** What the functions of Rust and Python that read a flag are asked for: the name itself, or the constant that holds it. */
 const ASKED = /\b(?:enabled|flags::get|is_on)\(\s*[^,()]+,\s*(?:"([^"]+)"|([A-Z][A-Z0-9_]*))/g;
-/** A constant with a name that has a dot in it. */
-const CONSTANT = /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"([a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
+/** A constant with a name that has a dot in it, and is not the name of a file. */
+const CONSTANT =
+  /\b([A-Z][A-Z0-9_]*)\b[^=\n]*=\s*"((?![^"]*\.json")[a-z][a-z0-9_]*(?:\.[a-z0-9_]+)+)"/g;
 /** A file that reads the rows of the kernel itself. The constants in it are the names that it looks for. */
 const READS_ROWS = /\bcall\(\s*"flags\.(?:get|list)"/;
 
@@ -142,6 +143,17 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   ...readersOf(TOOL_FLAGS, (name) =>
     fromRows((rows) => toolSettings(MODEL, rows)[TOOL_FIELDS[name]]),
   ),
+  ...readersOf(OWN_TOOL_FLAGS, (name) =>
+    fromRows((flags) =>
+      new OwnTools({
+        appHome: shop.at.home,
+        ...{ modelId: MODEL, isLocal: true, flags },
+        system: shop.at.system,
+        // stands in: the agents that a run can ask. Nobody is asked here, and they need a run.
+        helpers: { ask: () => Promise.reject(new Error("nobody asks here")) },
+      }).tools.some((tool) => tool.name === name),
+    ),
+  ),
   ...readersOf(ORCHESTRATION_FLAGS, (name) =>
     fromRows((rows) => wayIsOn(ORCHESTRATION_FLAGS[name], MODEL, rows)),
   ),
@@ -160,6 +172,9 @@ const READERS: ReadonlyMap<string, Reader> = new Map<string, Reader>([
   [HOOKS_FLAG.flag_id, fromRows((rows) => hooksAreOn(MODEL, rows))],
   [RECIPES_FLAG.flag_id, fromRows((rows) => hasRecipes(MODEL, rows))],
   [REVIEW_FLAG.flag_id, fromRows(reviewIsOn)],
+  ["learning.corrections", fromRows((rows) => learningIsOn("corrections", MODEL, rows))],
+  ["learning.experience", fromRows((rows) => learningIsOn("experience", MODEL, rows))],
+  [SKILLS_FLAG.flag_id, fromRows((rows) => isOn(SKILLS_FLAG.flag_id, MODEL, rows))],
   ...EVOLVE_FLAGS.map(({ flag_id }): [string, Reader] => [flag_id, () => engineSees(flag_id)]),
 ]);
 

@@ -74,14 +74,20 @@ def test_only_a_person_decides_about_a_skill(lab: Lab, program: Program) -> None
 
 def test_a_person_pins_puts_away_and_brings_back(person: Program) -> None:
     name = "skill.slow-command"
-    assert len(person.ok("skills")["skills"]) == 8
+    fresh = person.ok("skills")
+    assert len(fresh["skills"]) == 8 and fresh["away"] == []
+    assert {(one["state"], one["is_pinned"]) for one in fresh["skills"]} == {("new", False)}
     assert person.ok("archive_skill", skill=name)["state"] == "archived"
+    assert person.ok("skills")["away"] == [name]
     # The next request knows it already.
     assert person.code("open_skill", skill=name) == "ERR_SKILL_AWAY"
     assert len(person.ok("skills")["skills"]) == 7
     assert person.ok("restore_skill", skill=name)["state"] == "active"
     assert person.ok("pin_skill", skill=name, pinned=True)["pinned"] is True
-    assert person.ok("skills")["listing"]["shown"][0] == "slow-command"
+    now = person.ok("skills")
+    assert now["listing"]["shown"][0] == "slow-command" and now["away"] == []
+    ours = next(one for one in now["skills"] if one["skill"] == name)
+    assert (ours["state"], ours["is_pinned"]) == ("active", True)
     assert person.code("archive_skill", skill=name) == "ERR_SKILL_PINNED"
 
 
@@ -132,6 +138,22 @@ def test_a_session_has_the_version_that_it_is_given(lab: Lab) -> None:
     assert program.code("open_skill", skill=name, versions={name: ""}) == "ERR_NOT_FOUND"
     assert program.ok("choose_skill", request=ask)["skill"] == name
     assert program.end() == (0, "")
+
+
+def test_a_trial_reads_its_skill_from_its_own_folder(program: Program, tmp_path: Path) -> None:
+    """What is tried is in no store yet, and the skill in use has to stay as it is beside it."""
+    name = "skill.slow-command"
+    parts = tmp_path / "δοκιμή.parts"
+    made_skill(parts, name, body="Μέτρα με `hyperfine`.", header="metadata: {triggers-el: αργεί}\n")
+    ask = {"request": "Το build αργεί πολύ.", "versions": {name: "a" * 64}, "parts": str(parts)}
+    assert program.ok("choose_skill", **ask)["skill"] == name
+    of_it = {"skill": name, "versions": {name: "a" * 64}}
+    opened = program.ok("open_skill", **of_it, parts=str(parts))
+    assert (opened["text"], opened["folder"]) == ("Μέτρα με `hyperfine`.", str(parts / name))
+    # No store has that version, and the next session reads the skill as it was.
+    assert "hyperfine" not in program.ok("open_skill", skill=name)["text"]
+    assert program.code("open_skill", **of_it, parts="δοκιμή.parts") == "ERR_SCHEMA_PATTERN"
+    assert "hyperfine" not in program.ok("open_skill", **of_it)["text"]
 
 
 @pytest.mark.parametrize(

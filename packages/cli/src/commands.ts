@@ -8,6 +8,7 @@ import { costs } from "./commands/costs.ts";
 import { evolveCritic } from "./commands/critic.ts";
 import { approve, deny } from "./commands/decide.ts";
 import { demo } from "./commands/demo.ts";
+import { devices, devicesAllow, devicesDisallow, devicesRemove } from "./commands/devices.ts";
 import { doctor } from "./commands/doctor.ts";
 import { evalExperiment } from "./commands/experiment.ts";
 import { external, externalOff, externalOn } from "./commands/external.ts";
@@ -22,17 +23,21 @@ import { history, sessions } from "./commands/history.ts";
 import { hooks, hooksApprove, hooksWithdraw } from "./commands/hooks.ts";
 import { importHome, importProject } from "./commands/import.ts";
 import { explain, inspect } from "./commands/inspect.ts";
+import { jobs, jobsRead, jobsStop } from "./commands/jobs.ts";
 import { keyDelete, keySet, keyStatus } from "./commands/key.ts";
+import { learn, learnOff, learnOn, learnYes } from "./commands/learn.ts";
 import { models, modelsFind, modelsUse } from "./commands/models.ts";
 import { evalPilot } from "./commands/pilot.ts";
 import { resume } from "./commands/resume.ts";
 import { review } from "./commands/review.ts";
+import { rewind } from "./commands/rewind.ts";
 import { rollback } from "./commands/rollback.ts";
 import { run, workOn } from "./commands/run.ts";
 import { sandbox, sandboxClose, sandboxOpen } from "./commands/sandbox.ts";
 import { watch } from "./commands/watch.ts";
 import { web } from "./commands/web.ts";
 import { EVOLVING } from "./history/commands.ts";
+import { PLUGINS } from "./plugins/commands.ts";
 import { tui } from "./tui/command.ts";
 
 export const COMMANDS: readonly Command[] = [
@@ -40,6 +45,10 @@ export const COMMANDS: readonly Command[] = [
   tui,
   watch,
   web,
+  devices,
+  devicesAllow,
+  devicesDisallow,
+  devicesRemove,
   review,
   approve,
   deny,
@@ -71,6 +80,10 @@ export const COMMANDS: readonly Command[] = [
   gatewayAnswer,
   flags,
   flagsSet,
+  learn,
+  learnYes,
+  learnOn,
+  learnOff,
   sandbox,
   sandboxOpen,
   sandboxClose,
@@ -79,11 +92,16 @@ export const COMMANDS: readonly Command[] = [
   modelsUse,
   keySet,
   keyStatus,
+  jobs,
+  jobsRead,
+  jobsStop,
   keyDelete,
   benchHardware,
   benchModel,
+  rewind,
   rollback,
   ...EVOLVING,
+  ...PLUGINS,
   evalCompare,
   evalExperiment,
   evalPilot,

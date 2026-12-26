@@ -152,6 +152,18 @@ export const recordOfChoice = (
     ...(fallback === undefined ? {} : { fallback }),
   });
 
+/** `provider/model`, or null in a run of an older program, which wrote no decision. */
+export function modelIn(decision: ContractTypes["RouteDecision"] | undefined): string | null {
+  const one = decision?.eligible.find(({ route_id }) => route_id === decision.selected);
+  return one === undefined ? null : `${one.provider_id}/${one.model_id}`;
+}
+
+/** The model that worked in a run last, by its record. */
+export async function modelOfRun(system: KernelClient, run_id: string): Promise<string | null> {
+  const { items } = await system.call("route.list", { run_id, limit: 1 });
+  return modelIn(items[0]?.decision);
+}
+
 /** What the person reads before the run begins: who does it and why, and what it may use at most, when that is not said beside it. */
 export function announced({ choice, model }: Chosen, limits: Caps | null): string {
   const { estimate } = choice.selected.option;

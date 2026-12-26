@@ -101,7 +101,7 @@ describe("whose work a run was", () => {
     const said: { [run: string]: readonly [learning: boolean, observer: boolean] } = {};
     for (const { run_id, came_from } of seen.runs) {
       const run = await at.system.call("run.get", { run_id });
-      said[run_id] = [await lineage.isOfPerson(run), came_from.join() === "user"];
+      said[run_id] = [(await lineage.whose(run)) === "person", came_from.join() === "user"];
     }
     const yes = [true, true];
     const no = [false, false];

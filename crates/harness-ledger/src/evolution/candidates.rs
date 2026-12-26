@@ -6,7 +6,7 @@ use crate::blobs;
 use crate::codec::{canonical, enum_of, fitting, parse_stored, text_of, written};
 use crate::error::{LedgerError, Result};
 use crate::evolution::rollout::{self, DecidedBy};
-use crate::evolution::{brake, canary};
+use crate::evolution::{brake, canary, look};
 use crate::journal;
 use crate::ledger::Ledger;
 use rusqlite::{Connection, OptionalExtension, Row, Transaction, params};
@@ -367,6 +367,13 @@ fn write_move(
             evidence.conformance_receipt_sha256,
             evidence.critic_verdict
         ],
+    )?;
+    // From here on nobody gets it any more, or again. The accounts count what came before this place, whatever the clock says.
+    let is_in_use = matches!(to, CandidateStatus::Canary | CandidateStatus::Promoted);
+    tx.execute(
+        "UPDATE rollouts SET ended_through = CASE WHEN ?2 THEN NULL ELSE coalesce(ended_through, ?3) END
+         WHERE candidate_id = ?1 AND canary_at IS NOT NULL",
+        params![candidate_id, is_in_use, look::newest_event(tx)?],
     )?;
     let receipts = [
         &evidence.eval_receipt_sha256,

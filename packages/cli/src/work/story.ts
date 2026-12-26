@@ -9,6 +9,7 @@ import {
 import type { ContractTypes, JsonValue, KernelClient } from "@harness/protocol";
 import { UsageError } from "../errors.ts";
 import type { UsedPart } from "../parts/in-use.ts";
+import { isRewind } from "../runs.ts";
 import type { Added } from "./adds.ts";
 
 type RunEvent = ContractTypes["RunEvent"];
@@ -26,6 +27,8 @@ export interface Setup {
   /** The profile that the run worked with, and who made it. */
   readonly profile?: { readonly id: string; readonly source: string; readonly status: string };
   readonly is_local: boolean;
+  /** So many tokens the model reads at once. Null when nobody knows it, absent in the record of an older program. */
+  readonly context_window?: number | null;
   /** `provider/model` of whoever plans and reviews, in the record of a run that leads others. */
   readonly planner?: string;
   /** `provider/model` of whoever answers for the person, when it is another one. */
@@ -176,9 +179,9 @@ export async function heldIn(
   story: Story,
 ): Promise<number> {
   if (story.way === null) return heldBy(story);
-  // Who led the task asked no model. The last one who worked in this conversation did.
-  const { runs } = await kernel.call("run.list", { session_id, limit: 1 });
-  const [last] = runs;
+  // Who led the task asked no model, and neither did a rewind. The last one who worked in this conversation did.
+  const { runs } = await kernel.call("run.list", { session_id, limit: 500 });
+  const last = runs.find((run) => !isRewind(run));
   return last === undefined || last.run_id === run_id
     ? 0
     : heldBy(await storyOf(kernel, last.run_id));

@@ -26,8 +26,11 @@ const KIT: Program = Program {
     who: "the plugin kit",
     code: "ERR_KIT_SILENT",
 };
-/// The files of the kit. All rules of a check stand in them. The packages that it uses only carry its commands to its kernel.
+/// The files of the kit. All rules of a check stand in them. The kernel client that it uses only carries its commands to its kernel. No run
+/// writes any of these files (decision D55).
 const FILES: &str = "packages/organ-sdk/src";
+/// It starts the program of a part, in a check and in a run.
+const HOST: &str = "packages/organ-sdk/src/host.mjs";
 /// The kit ends itself after this time, with everything that it has started.
 const LIMIT: Duration = Duration::from_secs(600);
 /// So much later the kernel does it.
@@ -130,7 +133,8 @@ pub fn check(
     let kit = digest()?;
     let place = Place::with_a_short_name(&app.home).map_err(|error| KIT.no_place(&error))?;
     let folder = place.path().join("part");
-    lay_out(app, candidate, &folder)?;
+    let (id, version) = (&candidate.artifact_id, &candidate.candidate_sha256);
+    lay_out(app, id, version, &folder, &[])?;
     let kernel = std::env::current_exe().map_err(|error| KIT.no_place(&error))?;
     let question = json!({
         "folder": folder, "scratch": place.path(), "kernel": kernel,
@@ -150,16 +154,47 @@ pub fn check(
     receipt(app, candidate, &kit, &said)
 }
 
-/// The files of the version as the store has them. Each is checked against its digest on the way.
-fn lay_out(app: &App, candidate: &CandidateRecord, folder: &Path) -> Result<(), KernelError> {
-    let (id, version) = (&candidate.artifact_id, &candidate.candidate_sha256);
+/// The files of a version as the store has them, each checked against its digest on the way, without those that `left_out` names. The answer
+/// names them for the host.
+pub fn lay_out(
+    app: &App,
+    artifact_id: &str,
+    version: &str,
+    folder: &Path,
+    left_out: &[&str],
+) -> Result<Vec<Value>, KernelError> {
     let artifacts = &app.store.artifacts;
-    for file in &artifacts.get_manifest(id, version)?.files {
-        let bytes = artifacts.read_file(id, version, &file.path.0)?;
+    let mut files = artifacts.get_manifest(artifact_id, version)?.files;
+    files.retain(|file| !left_out.contains(&&*file.path.0));
+    for file in &files {
+        let bytes = artifacts.read_file(artifact_id, version, &file.path.0)?;
         let mode = if file.executable { 0o700 } else { 0o600 };
-        put(&folder.join(&file.path.0), &bytes, mode).map_err(|error| KIT.no_place(&error))?;
+        put(&folder.join(&file.path.0), &bytes, mode).map_err(|error| no_place(&error))?;
     }
-    Ok(())
+    let named = files.iter();
+    Ok(named
+        .map(|file| json!({"path": file.path, "sha256": file.sha256}))
+        .collect())
+}
+
+pub fn no_place(error: &io::Error) -> KernelError {
+    KIT.no_place(error)
+}
+
+/// The Node of this installation, by the name that a sandbox can start.
+pub fn node() -> Result<PathBuf, KernelError> {
+    KIT.node()
+}
+
+/// The program that starts a part. The kit checks a part with this text, so an accepted one works with the same one.
+pub fn host() -> Result<String, KernelError> {
+    let read = fs::read_to_string(KIT.root()?.join(HOST));
+    read.map_err(|error| {
+        KIT.silent(&format!(
+            "the host of the parts cannot be read: {}",
+            error.kind()
+        ))
+    })
 }
 
 fn put(path: &Path, bytes: &[u8], mode: u32) -> io::Result<()> {

@@ -1,5 +1,5 @@
 /**
- * The guard of a whole test run (plan §13). vitest.config.ts loads this file before each test file of
+ * The guard of a whole test run (plan §13). vitest.config.cts loads this file before each test file of
  * every package. A connection that leaves the machine is stopped, and it fails the test that tried it,
  * also when the test hid the error. Loopback stays open, because tests start their own servers.
  *

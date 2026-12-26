@@ -13,16 +13,20 @@ import {
   removeHomes,
   startKernel,
 } from "../../../protocol/test/client/support/real-kernel.ts";
+import { rewindContract } from "../../src/interaction/rewind-run.ts";
 import { KernelRunStore } from "../../src/kernel/kernel-store.ts";
-import { learningFlagRows } from "../../src/learning/flags.ts";
+import { LEARNING_FLAGS } from "../../src/learning/flags.ts";
 import { type KeptLesson, LESSONS_FILE } from "../../src/learning/kept.ts";
 import type { Learned } from "../../src/learning/learned.ts";
 import { Learner, type LearnerDeps } from "../../src/learning/learner.ts";
 import type { OriginOf } from "../../src/learning/origin.ts";
 import { MemoryProgram } from "../../src/learning/skill-desk.ts";
-import { replayIn } from "../../src/learning/trial.ts";
+import { type ReplayPlace, replayIn } from "../../src/learning/trial.ts";
 import type { TaskContract } from "../../src/loop/ports.ts";
+import { receiptOf } from "../../src/loop/receipt.ts";
 import { runTask } from "../../src/loop/run-task.ts";
+import { NO_USE } from "../../src/loop/spend.ts";
+import { switchRow } from "../support/flag-row.ts";
 import type { KernelHome } from "../support/kernel-run.ts";
 import { allowAll, contractOf, passes, TestClock } from "../support/made-up.ts";
 import { replay } from "../support/replay.ts";
@@ -140,14 +144,41 @@ export class Talk {
     this.runs.push(run_id);
     return run_id;
   }
+
+  /** The person brings the files of a run back, as the command `rewind` does it: a run in the same conversation, and no words. */
+  async rewinds(of: string): Promise<string> {
+    if (this.#session === null) throw new Error("there is no conversation yet");
+    const run_id = `talk-${++numbers}`;
+    const contract = rewindContract({
+      run_id,
+      session_id: this.#session,
+      goal: `Rewind of run ${of}`,
+      project: { ...contractOf().project, project_id: this.project_id },
+    });
+    const grant = await this.#at.system.call("run.submit", { contract });
+    const store = await KernelRunStore.connect({ appHome: this.#at.home, grant });
+    try {
+      await store.append({ type: "status", payload: { phase: "rewind" }, nextState: "running" });
+      await store.append({ type: "status", payload: { phase: "verify" }, nextState: "verifying" });
+      await store.finish(
+        receiptOf(contract, {
+          ...{ stop: null, answer: [], usage: NO_USE, nowMs: Date.now() },
+          results: [{ check_id: "person", outcome: "passed", detail: "yes" }],
+          ...(await store.account()),
+          startedUtc: grant.run.created_at,
+        }),
+      );
+    } finally {
+      await store.close();
+    }
+    this.runs.push(run_id);
+    return run_id;
+  }
 }
 
 export const MODEL = { model_id: "replay-model", provider_id: "local-replay" };
 /** Both flags of this part, on for every model. */
-export const ON = learningFlagRows("2026-03-02T10:00:00.000Z").map((row) => ({
-  ...row,
-  value: { kind: "switch", value: true } as const,
-}));
+export const ON = Object.values(LEARNING_FLAGS).map(({ flag_id }) => switchRow(flag_id, true));
 
 export const memoryProgram = (home: string) =>
   new MemoryProgram({
@@ -163,6 +194,15 @@ export function learnerFor(
   more: Partial<LearnerDeps> = {},
 ): { learner: Learner; deps: LearnerDeps; prompts: readonly string[]; left: () => number } {
   const place = rooms(habit);
+  // A room is a copy of the project that the lesson is about, so its contract has that project's ID.
+  const ofProject: ReplayPlace = {
+    root: place.root,
+    open: async (signal) => {
+      const room = await place.open(signal);
+      const { project } = room.contract;
+      return { ...room, contract: { ...room.contract, project: { ...project, project_id } } };
+    },
+  };
   const deps: LearnerDeps = {
     system: at.system,
     appHome: at.home,
@@ -170,7 +210,7 @@ export function learnerFor(
     model: MODEL,
     originOf: originIn(at.home),
     redact: (text) => text.replaceAll(/sk-live-A+/g, "[secret]"),
-    replay: replayIn(place),
+    replay: replayIn(ofProject),
     skills: null,
     digestNow: async () => undefined,
     flags: ON,

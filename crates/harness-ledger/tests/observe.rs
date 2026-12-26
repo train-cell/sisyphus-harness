@@ -175,10 +175,6 @@ fn no_word_and_no_digest_of_a_word_is_in_the_answer() {
         desk.status("run-a", json!({"phase": phase, "model": secret, "reason": secret, "detail": secret, "limit": secret}));
     }
     desk.status("run-a", json!({"phase": "retry", "reason": secret}));
-    for (model, part) in [("small", secret), ("small", "ήλιος"), (secret, "skill.a")] {
-        let used = json!({"model_id": model, "flags": [], "parts": [{"part_id": part, "tokens": 7}], "offered": []});
-        desk.status("run-a", json!({"phase": "used", "used": used}));
-    }
     desk.status("run-a", json!({"phase": "answer", "refused": secret}));
     desk.status(
         "run-a",
@@ -206,19 +202,42 @@ fn no_word_and_no_digest_of_a_word_is_in_the_answer() {
         lease_epoch: 0,
         receipt: decode(&value).unwrap(),
     };
-    runs::finish(desk.ledger(), &request).unwrap();
+    let used = |model: &str, part: &str, offered: &str| json!({"model_id": model, "flags": [], "parts": [{"part_id": part, "tokens": 7}], "offered": [offered]});
+    let said = serde_json::from_value(used("small", "skill.a", "skill.b")).unwrap();
+    runs::finish_with(desk.ledger(), &request, Some(&said)).unwrap();
+    assert!(desk.only().used.is_some());
+
+    let without_words = |told: &str| {
+        for word in ["κωδικός", "ήλιος", "77", "mail"] {
+            assert!(!told.contains(word), "{word}: {told}");
+        }
+        // Neither is something from which a short word could be guessed.
+        let longest = told
+            .split(|letter: char| !letter.is_ascii_hexdigit())
+            .map(str::len)
+            .max();
+        assert!(longest < Some(32), "{told}");
+    };
+    // No event of a worker says what the run used, so here somebody has put words into the file. They still do not come out.
+    let file = rusqlite::Connection::open(desk.file()).unwrap();
+    for (model, part, offered) in [
+        ("small", secret, "skill.b"),
+        ("small", "ήλιος", "skill.b"),
+        ("small", "skill.a", secret),
+        (secret, "skill.a", "skill.b"),
+    ] {
+        let changed = file
+            .execute(
+                "UPDATE stream_events SET payload_json = json_set(payload_json, '$.payload.used', json(?1))
+                 WHERE json_extract(payload_json, '$.payload.phase') = 'used'",
+                [used(model, part, offered).to_string()],
+            )
+            .unwrap();
+        assert_eq!(changed, 1);
+        without_words(&serde_json::to_string(&desk.unread()).unwrap());
+    }
 
     let page = desk.unread();
-    let told = serde_json::to_string(&page).unwrap();
-    for word in ["κωδικός", "ήλιος", "77", "mail"] {
-        assert!(!told.contains(word), "{word}: {told}");
-    }
-    // Neither is something from which a short word could be guessed.
-    let longest = told
-        .split(|letter: char| !letter.is_ascii_hexdigit())
-        .map(str::len)
-        .max();
-    assert!(longest < Some(32), "{told}");
     let names: Vec<&str> = page.runs[0]
         .steps
         .iter()
@@ -646,6 +665,38 @@ fn a_follow_up_is_a_request_of_its_own() {
     let page = desk.unread();
     assert!(page.runs.iter().all(|run| run.same_request_as.is_none()));
     assert_eq!(page.runs.last().unwrap().task_id, "run-d");
+}
+
+/// Nobody has asked for `Rewind of run …` with words. What is said after it is still no follow-up of it, when nothing was said before.
+#[test]
+fn a_rewind_is_no_request_and_no_words_come_from_it() {
+    let desk = Desk::new();
+    for talk in ["talk-two", "talk-three", "talk-four"] {
+        desk.session(talk, Surface::Tui);
+    }
+    // A copy of a conversation with the files of an earlier turn begins with a rewind.
+    desk.rewound("back-a", "talk-two", "run-x");
+    desk.rewound("back-b", "talk-three", "run-x");
+    desk.done("run-a", "talk-two", "Φτιάξε την αναφορά");
+    desk.done("run-b", "talk-four", "Φτιάξε την αναφορά");
+    // A person can write the same words. That is a request.
+    desk.done("run-c", TALK, "Rewind of run run-x");
+    let page = desk.unread();
+    let same: Vec<_> = page
+        .runs
+        .iter()
+        .map(|run| (run.run_id.as_str(), run.same_request_as.as_deref()))
+        .collect();
+    assert_eq!(
+        same,
+        [
+            ("back-a", None),
+            ("back-b", None),
+            ("run-a", None),
+            ("run-b", Some("run-a")),
+            ("run-c", None),
+        ]
+    );
 }
 
 #[test]

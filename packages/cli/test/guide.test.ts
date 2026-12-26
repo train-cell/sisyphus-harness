@@ -46,7 +46,7 @@ const wordsOf = (line: string) =>
 
 describe("the guide of the commands", () => {
   it("names every command that a person can give, and no other", () => {
-    const rows = [...text.matchAll(/^\| `([a-z ]+?)(?: [A-Z[-][^`]*)?` \|/gm)].map(
+    const rows = [...text.matchAll(/^\| `([a-z][a-z -]*?)(?: [A-Z[-][^`]*)?` \|/gm)].map(
       ([, name]) => name,
     );
     const known = COMMANDS.filter(({ isHidden }) => isHidden !== true).map(({ name }) => name);
