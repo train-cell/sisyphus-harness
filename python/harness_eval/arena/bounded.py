@@ -14,7 +14,7 @@ import signal
 import subprocess
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from contextlib import suppress
 from dataclasses import dataclass
 from pathlib import Path
@@ -195,7 +195,12 @@ def _settled(family: Family) -> list[Process]:
 
 
 def _start(
-    argv: list[str], *, cwd: Path, env: Mapping[str, str], has_input: bool
+    argv: list[str],
+    *,
+    cwd: Path,
+    env: Mapping[str, str],
+    has_input: bool,
+    pass_fds: Sequence[int],
 ) -> subprocess.Popen[bytes]:
     try:
         return subprocess.Popen(
@@ -206,6 +211,7 @@ def _start(
             stdout=subprocess.PIPE,
             stderr=subprocess.PIPE,
             start_new_session=True,
+            pass_fds=pass_fds,
         )
     except (MemoryError, OSError, ValueError) as error:
         # ValueError: a zero byte in an argument, for example in the prompt.
@@ -245,19 +251,22 @@ def run_bounded(
     stdin_text: str | None,
     mark: str,
     on_start: Callable[[Identity], None] | None = None,
+    pass_fds: Sequence[int] = (),
 ) -> RunResult:
     """Run one command. Its output is cut to the limit, and a copy of it goes to `copy_dir` while
     it runs. `mark` is the random name that stands in the environment of the program; it finds a
     child that left the group unseen.
 
-    `on_start` gets the identity of the group at once, so that a caller can record it. Raises
+    `on_start` gets the identity of the group at once, so that a caller can record it. `pass_fds`
+    are pipes of the caller that the program gets too, and the caller closes its own copies. Raises
     NotStartedError when the program never ran and the machine is the reason."""
     if not argv or not argv[0]:
         raise ArenaError("ERR_ARM_COMMAND", "the command is empty")
     refused: list[bool] = []
     known = _known_before()
     began = time.monotonic()
-    proc = _start(argv, cwd=cwd, env=env, has_input=stdin_text is not None)
+    has_input = stdin_text is not None
+    proc = _start(argv, cwd=cwd, env=env, has_input=has_input, pass_fds=pass_fds)
     family = Family(proc.pid)
     opened: list[Stream] = []
     stopped = False
