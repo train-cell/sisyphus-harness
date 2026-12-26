@@ -214,6 +214,16 @@ fn use_is_counted_from_the_work_of_a_person_or_of_a_job_and_from_nothing_else() 
         None,
         json!({"wrong": ["skill.a"], "missed": ["skill.b"]}),
     );
+    // Runs that had it at hand and did not need it. One that has used it counts once, whatever else it says.
+    let idle = json!({"used": [{"part_id": "skill.a", "tokens": null}], "offered": ["skill.a", "skill.c", "skill.c", 7]});
+    happened(&ledger, "user", EventKind::TaskDone, None, idle);
+    happened(
+        &ledger,
+        "user",
+        EventKind::ToolError,
+        None,
+        json!({"offered": ["skill.c"]}),
+    );
     for origin in [
         "eval_run",
         "evolve_trial",
@@ -229,6 +239,13 @@ fn use_is_counted_from_the_work_of_a_person_or_of_a_job_and_from_nothing_else() 
             Some(1),
             used(&[("skill.a", 9), ("skill.trial", 9)]),
         );
+        happened(
+            &ledger,
+            origin,
+            EventKind::TaskDone,
+            Some(1),
+            json!({"used": [], "offered": ["skill.c", "skill.trial"]}),
+        );
     }
     // A tool that failed in between is no end of a run, so nothing is counted twice.
     happened(
@@ -241,16 +258,18 @@ fn use_is_counted_from_the_work_of_a_person_or_of_a_job_and_from_nothing_else() 
     clock.set(START_MS);
     let found = usage_since(&ledger, "2026-11-23T18:00:00Z");
     let expected = json!([
-        {"organ_id": "skill.a", "uses": 2, "errors": 1, "wrong": 1, "missed": 0, "avg_prompt_tokens": 151, "avg_wall_ms": 200,
+        {"organ_id": "skill.a", "uses": 3, "errors": 1, "wrong": 1, "missed": 0, "offered": 3, "avg_prompt_tokens": 151, "avg_wall_ms": 200,
          "last_used_utc": "2026-12-13T18:00:00.000Z", "last_used_by_cron_utc": "2026-12-03T18:00:00.000Z"},
-        {"organ_id": "skill.b", "uses": 1, "errors": 1, "wrong": 0, "missed": 1, "avg_prompt_tokens": 50, "avg_wall_ms": 300,
+        {"organ_id": "skill.b", "uses": 1, "errors": 1, "wrong": 0, "missed": 1, "offered": 1, "avg_prompt_tokens": 50, "avg_wall_ms": 300,
          "last_used_utc": "2026-12-13T18:00:00.000Z", "last_used_by_cron_utc": null},
+        {"organ_id": "skill.c", "uses": 0, "errors": 0, "wrong": 0, "missed": 0, "offered": 1, "avg_prompt_tokens": null,
+         "avg_wall_ms": null, "last_used_utc": null, "last_used_by_cron_utc": null},
     ]);
     assert_eq!(serde_json::to_value(&found).unwrap(), expected);
     let recent = usage_since(&ledger, "2026-12-08T18:00:00Z");
     assert_eq!(
         (recent[0].uses, recent[0].last_used_by_cron_utc.as_deref()),
-        (1, None)
+        (2, None)
     );
     assert_eq!(usage_since(&ledger, "2026-12-18T18:00:00Z"), []);
 }
@@ -276,6 +295,9 @@ fn a_report_of_use_in_another_form_counts_for_nothing_and_breaks_nothing() {
         json!({"used": {"skill.a": 100}}),
         json!({"used": [null, 7, "skill.a", {"tokens": 3}, {"part_id": 5, "tokens": 3}]}),
         json!({"used": null, "wrong": {"x": "skill.a"}, "missed": [1, null, ["skill.a"]]}),
+        json!({"offered": "skill.a"}),
+        json!({"offered": {"x": "skill.a"}}),
+        json!({"offered": [null, 7, ["skill.a"], {"part_id": "skill.a"}]}),
         json!({}),
     ] {
         happened(&ledger, "user", EventKind::TaskDone, None, wrong);
