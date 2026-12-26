@@ -17,6 +17,9 @@ import type { OverlayWords } from "./words.ts";
 
 /** So many places fill a screen. `--json` has all of them. */
 const SHOWN = 40;
+const [UNREADABLE, OWNER] = ["unreadable", "owner-data"];
+/** Before the kind itself stands where it is, and that is no part of what the person lets out. */
+const WHERE = /^in the [a-z0-9 ]+: /;
 
 export const overlayExport: Command = {
   name: "overlay export",
@@ -34,7 +37,8 @@ export const overlayExport: Command = {
   --name NAME    who has made the changes, for everybody to read. Without it you are asked at a terminal
   --mail ADDRESS the same for the mail address. The ones that git has here are never taken by themselves
 Before the folder is written, everything that would leave is searched for your names, addresses, keys, projects and notes, in Greek and Latin
-letters. When something is found there is no folder, and you read where it stands.`,
+letters. When something is found, or when a file cannot be read, there is no folder, and you read where it stands. Nobody can find everything:
+read the folder yourself before you send it.`,
   async run(invocation) {
     const { given, io, look, output } = invocation;
     const words = wordsFor(invocation);
@@ -73,7 +77,7 @@ async function signOf(
       .map(([option]) => option);
     throw new PersonNeeded(own.nobodyToAsk(missing.join(" ")));
   }
-  output.note(wrapped(own.sign, look.width));
+  output.note([own.nobodyFinds, own.sign].map((one) => wrapped(one, look.width)).join("\n\n"));
   const person = new Person(io);
   const answer = async (question: string) => {
     const typed = await person.line(question);
@@ -115,10 +119,13 @@ function folderText(done: Leaving, own: ExportWords, words: OverlayWords, look: 
     lines.push(look.warn(wrapped(own.pictures(done.pictures.join(", ")), width)));
   if (done.allowed.length > 0)
     lines.push(look.warn(own.letOut), foundText(done.allowed, own, width));
-  // Not wrapped: these are copied.
-  return [...lines, wrapped(own.howToSend, width), ...done.commands.map((one) => `  ${one}`)].join(
-    "\n",
-  );
+  // Before the commands, because with them it leaves. They are not wrapped: a person copies them.
+  return [
+    ...lines,
+    look.warn(wrapped(own.nobodyFinds, width)),
+    wrapped(own.howToSend, width),
+    ...done.commands.map((one) => `  ${one}`),
+  ].join("\n");
 }
 
 /** Before the refusal itself the person reads each place, and how it can go on. */
@@ -138,6 +145,8 @@ async function explained<T>(
     if (allowed.length > 0)
       output.note([look.warn(own.letOut), foundText(allowed, own, look.width)].join("\n"));
     output.note(wrapped(own.goOn, look.width));
+    if (found.some(({ rule }) => rule === UNREADABLE))
+      output.note(wrapped(own.unreadable, look.width));
     if (list !== undefined) output.note(allowText(first, list, own, look.width));
     throw error;
   }
@@ -161,6 +170,8 @@ const allowText = (one: Found, list: string, own: ExportWords, width: number): s
     "  version = 1",
     "  [[allow]]",
     `  rule = "${one.rule}"`,
-    `  path = ${JSON.stringify(one.path.split(" › ")[0])}`,
+    // One kind of them alone: with the name of an account the full name would leave too.
+    ...(one.rule === OWNER ? [`  kind = "${one.kind.replace(WHERE, "")}"`] : []),
+    `  path = ${JSON.stringify(one.fits)}`,
     `  reason = "${own.reason}"`,
   ].join("\n");

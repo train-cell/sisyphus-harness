@@ -125,6 +125,8 @@ export interface Found {
   readonly how: readonly string[];
   /** The reason of the person. */
   readonly allowed: string | null;
+  /** The path for the own list of the person, with `*` for what is hidden. */
+  readonly fits: string;
 }
 
 /** A folder for the public project. */
@@ -137,6 +139,7 @@ export interface Leaving {
   readonly is_one: boolean;
   readonly already_there: readonly string[];
   readonly sign: string;
+  /** Also recordings. */
   readonly pictures: readonly string[];
   readonly allowed: readonly Found[];
   /** How many names of the person stand in the public release too. */

@@ -8,11 +8,12 @@ from __future__ import annotations
 import posixpath
 import re
 from collections.abc import Callable, Collection, Iterable, Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
+from pathlib import PurePosixPath
 from typing import Final
 
 from harness_dev.owner_words import OwnerWords
-from harness_dev.repo import decode_text
+from harness_dev.private_rules import FICTIONAL_PHONE
 from scan_private import PRIVATE_FILE, Policy, findings_in, matches_glob
 
 from harness_evolve.overlay.export.forms import (
@@ -22,8 +23,9 @@ from harness_evolve.overlay.export.forms import (
     base64_in,
     forms_of,
     lines_of,
+    readable,
 )
-from harness_evolve.overlay.export.parts import Part, packed_or_picture, parts_of
+from harness_evolve.overlay.export.parts import OLD, Part, must_be_opened, parts_of, texts_of
 from harness_evolve.overlay.export.person import Allowed, Person
 
 UNREADABLE, OWNER, STORED = "unreadable", "owner-data", "stored-secret"
@@ -34,14 +36,27 @@ _NOBODY: Final = OwnerWords({})
 _ONLY_ONE_LINE: Final = frozenset({"email", "phone"})
 _GOES_ON: Final = re.compile(r"\+\d[\d\s().\-]*$|[^\s@]@\s*$")
 _READABLE: Final = re.compile(r"[^\x00-\x1f\x7f-\x9f\ufffd]{5,}")
-_ENCODINGS: Final = (
-    ("utf-8", 0),
-    ("cp1253", 0),
-    ("utf-16-le", 0),
-    ("utf-16-le", 1),
-    ("utf-16-be", 0),
+# Two bytes of a program are nearly always a letter of some writing. A name is in one of these.
+_IN_16_BITS: Final = re.compile(r"[\x20-\x7e\xa0-\u05ff\u1e00-\u206f]{5,}")
+_OTHER_LETTER: Final = re.compile(r"[^\W\d_a-zA-Z]")
+_16_BITS: Final = tuple((name, start) for name in ("utf-16-le", "utf-16-be") for start in (0, 1))
+# In a file that is no text the rules for addresses and phones would find some by chance.
+_SURE_MAIL: Final = re.compile(
+    r"(?<![\w.+-])\w[\w.+-]{2,}@[a-zA-Z][\w-]{2,}(?:\.[\w-]+)*\.[a-z]{2,}"
 )
+_SURE_PHONE: Final = re.compile(r"(?<![+/])\+[1-9](?:[ ().-]{0,2}\d){9,13}(?![\w-]|\.\d)")
+# Ways to write a Greek number that the rules of the project do not have.
+_PHONE: Final = re.compile(
+    r"(?<![\w.+/-])(?:69\d\d\.\d{3}\.\d{3}|69\d\.\d{3}\.\d{4}|2[1-8]\d[. ]\d{3}\.\d{4}"
+    r"|2[1-8]\d[ -]\d{7}|2[1-8]\d\d[ -]\d{6}|2[1-8]\d\d[ -]\d{3}[ -]\d{3})(?![\w-]|\.\d)"
+)
+_SEALED: Final = re.compile(r"-{5}BEGIN PGP MESSAGE-{5}|^\s*\$ANSIBLE_VAULT;")
+# So many bytes in base64 are looked at like a file: the certificate of a person has their name.
+_LIKE_A_FILE, _LARGE = 24, 2048
+_MOST_AT_ONCE: Final = 200_000
 _MOST_ASKED: Final = 500_000
+# The kernel keeps no longer one. So much of two pieces is the same.
+_LONGEST_SECRET: Final = 1 << 16
 
 
 @dataclass(frozen=True, slots=True, order=True)
@@ -56,6 +71,8 @@ class Found:
     how: tuple[str, ...] = ()
     # The reason, when the person lets it out.
     allowed: str | None = None
+    # The path as the person can write it into their own list: `*` for what is hidden.
+    fits: str = ""
 
 
 @dataclass(slots=True)
@@ -65,13 +82,15 @@ class Reader:
     allow: tuple[Allowed, ...]
     # The kernel takes every stored secret out of a text. Nobody else knows them.
     redact: Callable[[str], str]
+    # Also recordings.
     pictures: list[str] = field(default_factory=list)
+    _private: dict[str, bool] = field(default_factory=dict)
 
     # ---------- what is looked at ----------
 
     def name(self, path: str) -> Iterator[Found]:
         shown = self.shown(path)
-        for rule, kind, how in self._in(path, is_binary=False):
+        for rule, kind, how in self._any(path):
             yield from self._let(
                 path, Found(shown, 0, rule, f"in the name of the file: {kind}", how)
             )
@@ -80,7 +99,7 @@ class Reader:
 
     def link(self, path: str, target: str) -> Iterator[Found]:
         shown = self.shown(path)
-        for rule, kind, how in self._in(target, is_binary=False):
+        for rule, kind, how in self._any(target):
             yield from self._let(path, Found(shown, 0, rule, f"in the link: {kind}", how))
         place = posixpath.normpath(posixpath.join(posixpath.dirname(path), target))
         if place.startswith(("/", "../")) or place == "..":
@@ -88,17 +107,32 @@ class Reader:
                 path, Found(shown, 0, OUTSIDE, "the link leads out of the project")
             )
 
+    def message(self, patch: str, commit: str, head: str) -> Iterator[Found]:
+        """What stands before the files in a patch. Nobody has the patch when something is found, so
+        the person reads which commit of theirs it is. Their own list names that one too: the number
+        of the patch would be another commit the next time."""
+        about = f"in the message of the commit {commit}: "
+        for one in self.text(f"commits/{commit}", head, about=about):
+            yield replace(one, path=patch)
+
     def file(self, path: str, data: bytes, before: bytes | None = None) -> Iterator[Found]:
         """`before`: the same file in the public release. A line that stands there is public."""
-        was = decode_text(before) if before is not None else None
+        was = [] if before is None else texts_of(before)
+        public = frozenset(line for text in was for line in text.splitlines())
+        known = frozenset[str]() if before is None or was else frozenset(_all_pieces(before))
         for part in parts_of(data):
             if part.text is not None and not part.inside:
-                yield from self.text(path, part.text, frozenset((was or "").splitlines()))
+                yield from self.text(path, part.text, public)
             else:
-                yield from self._part(path, part)
+                yield from self._part(path, part, known=known)
 
     def text(
-        self, path: str, text: str, public: Collection[str] = frozenset(), inside: str = ""
+        self,
+        path: str,
+        text: str,
+        public: Collection[str] = frozenset(),
+        inside: str = "",
+        about: str = "",
     ) -> Iterator[Found]:
         shown = self.shown(path) + inside
         every = text.splitlines()
@@ -113,6 +147,8 @@ class Reader:
             if is_one:
                 asked += [(lines.first, form.text) for form in forms]
                 yield from self._files_in(path, lines.text, inside, lines.first)
+                if _SEALED.search(lines.text):
+                    found[(lines.first, UNREADABLE, "it is an encrypted file")] = ()
             for rule, kind, how in self._of(forms, is_binary=False):
                 if is_one:
                     found.setdefault((lines.first, rule, kind), how)
@@ -124,19 +160,49 @@ class Reader:
         for number in self._stored(asked):
             found.setdefault((number, STORED, "a secret that you have stored"), ())
         for (number, rule, kind), how in found.items():
-            yield from self._let(path, Found(shown, number, rule, kind, how))
+            yield from self._let(path, Found(shown, number, rule, about + kind, how))
+
+    # ---------- what may be said ----------
 
     def shown(self, path: str) -> str:
         """The name of a file can have the word in it that is looked for."""
-        names = [
-            HIDDEN if any(self._in(name, is_binary=False)) else name for name in path.split("/")
-        ]
+        names = [HIDDEN if self.is_private(name) else name for name in path.split("/")]
         whole = "/".join(names)
-        return whole if HIDDEN in whole or not any(self._in(path, is_binary=False)) else HIDDEN
+        return whole if HIDDEN in whole or not self.is_private(path) else HIDDEN
+
+    def is_private(self, text: str) -> bool:
+        if text not in self._private:
+            self._private[text] = bool(text) and any(self._any(text))
+        return self._private[text]
+
+    def said(self, title: str) -> str:
+        return HIDDEN if self.is_private(title) else title
+
+    def told(self, message: str) -> str:
+        """What another program says, without the words that nobody may read in it."""
+        words = [HIDDEN if self.is_private(word) else word for word in message.split(" ")]
+        whole = " ".join(words)
+        return HIDDEN if self.is_private(whole.replace(HIDDEN, "")) else whole
+
+    def _fits(self, path: str) -> str:
+        """The path for the own list of the person. What is hidden there is open too."""
+        names, shown = path.split("/"), self.shown(path).split("/")
+        if len(names) != len(shown):
+            names, shown = names[-1:], [HIDDEN]
+        return "/".join(
+            re.sub(r"([*?[])", r"[\1]", name) if name == said else f"*{self._ending(name)}"
+            for name, said in zip(names, shown, strict=True)
+        )
+
+    def _ending(self, name: str) -> str:
+        ending = PurePosixPath(name).suffix
+        return "" if self.is_private(ending) else ending
 
     # ---------- how ----------
 
-    def _part(self, path: str, part: Part, way: str = "") -> Iterator[Found]:
+    def _part(
+        self, path: str, part: Part, way: str = "", known: Collection[str] = frozenset()
+    ) -> Iterator[Found]:
         inside = way + "".join(f" › {self.shown(name)}" for name in part.inside)
         shown = self.shown(path) + inside
         if part.closed is not None:
@@ -148,57 +214,89 @@ class Reader:
         if part.text is not None:
             yield from self.text(path, part.text, inside=inside)
         if part.data is not None:
-            yield from self._binary(path, shown, part.data)
+            yield from self._binary(path, shown, part.data, known)
 
-    def _binary(self, path: str, shown: str, data: bytes) -> Iterator[Found]:
+    def _binary(
+        self, path: str, shown: str, data: bytes, known: Collection[str] = frozenset()
+    ) -> Iterator[Found]:
         """The readable pieces, in every encoding that a name can have in it."""
+        sure = [piece for piece in _pieces(data) if piece not in known]
         found: dict[tuple[str, str], tuple[str, ...]] = {}
-        pieces: set[str] = set()
-        for encoding, start in _ENCODINGS:
-            pieces.update(_READABLE.findall(data[start:].decode(encoding, "replace")))
-        for piece in sorted(pieces):
-            for rule, kind, how in self._in(piece, is_binary=True):
+        for piece in sure:
+            # Some rules want a value to be everything that stands on its line.
+            if ":" in piece or "=" in piece:
+                for rule, kind in findings_in(piece, self.policy, _NOBODY, binary=True):
+                    found.setdefault((rule, kind), ())
+        for text in _together(sure):
+            for rule, kind, how in self._of(forms_of(text), is_binary=True):
                 found.setdefault((rule, kind), how)
-        if any(self._stored([(0, piece) for piece in sorted(pieces)])):
+        for text in _together(piece for piece in _old_pieces(data) if piece not in known):
+            for kind in self.person.is_in(text):
+                found.setdefault((OWNER, _whose(kind)), ())
+        if any(self._stored([(0, text) for text in _together(sure)])):
             found[(STORED, "a secret that you have stored")] = ()
         for (rule, kind), how in found.items():
             yield from self._let(path, Found(shown, 0, rule, kind, how))
 
     def _files_in(self, path: str, line: str, inside: str, number: int) -> Iterator[Found]:
-        """A picture in a page or a notebook stands there as base64."""
+        """A picture in a page or a notebook stands there as base64, and so does a certificate."""
+        way = f"{inside}:{number} › (base64)"
+        found: list[Found] = []
         for data in base64_in(line):
-            if packed_or_picture(data):
+            if must_be_opened(data) or (len(data) >= _LARGE and readable(data) is None):
                 for part in parts_of(data):
-                    yield from self._part(path, part, f"{inside}:{number} › (base64)")
+                    found += self._part(path, part, way)
+            elif len(data) >= _LIKE_A_FILE and readable(data) is None:
+                found += self._binary(path, self.shown(path) + way, data)
+        yield from dict.fromkeys(found)
 
-    def _in(self, text: str, *, is_binary: bool) -> Iterator[tuple[str, str, tuple[str, ...]]]:
-        yield from self._of(forms_of(text), is_binary=is_binary)
+    def _any(self, text: str) -> Iterator[tuple[str, str, tuple[str, ...]]]:
+        yield from self._of(forms_of(text), is_binary=False)
+        if any(self._stored([(0, text)])):
+            yield STORED, "a secret that you have stored", ()
 
     def _of(
         self, forms: Iterable[Form], *, is_binary: bool
     ) -> Iterator[tuple[str, str, tuple[str, ...]]]:
         for form in forms:
+            if form.is_cut:
+                yield UNREADABLE, "it is written in too many ways", form.how
+                continue
             texts = [form.text, *(alike(form.text) if not form.text.isascii() else ())]
             for text in texts:
                 for rule, hint in findings_in(text, self.policy, _NOBODY, is_binary):
                     yield rule, hint, form.how
+                for rule, hint in self._more_in(text, is_binary=is_binary):
+                    yield rule, hint, form.how
             for kind, how in self.person.in_text(form.text):
-                yield OWNER, f"your {kind}" if kind != "word of your list" else f"a {kind}", (
-                    *form.how, *how,
-                )  # fmt: skip
+                yield OWNER, _whose(kind), (*form.how, *how)
+
+    def _more_in(self, text: str, *, is_binary: bool) -> Iterator[tuple[str, str]]:
+        """What the rules of the project leave out, because they look at every commit."""
+        if is_binary:
+            for mail in _SURE_MAIL.findall(text):
+                if not self.policy.mail_allowed(mail.partition("@")[2].lower()):
+                    yield "email", "mail address outside the example domains"
+        for phone in (_SURE_PHONE if is_binary else _PHONE).findall(text):
+            if not FICTIONAL_PHONE.fullmatch(re.sub(r"\D", "", phone)):
+                yield "phone", "phone number that could be real"
 
     def _stored(self, asked: list[tuple[int, str]]) -> Iterator[int]:
         """The lines with a stored secret. One question for many of them."""
         chunk: list[tuple[int, str]] = []
         size = 0
         for number, text in asked:
-            plain = " ".join(text.splitlines())
-            if size + len(plain) > _MOST_ASKED:
-                yield from self._stored_in(chunk)
-                chunk, size = [], 0
-            if plain.strip():
-                chunk.append((number, plain))
-                size += len(plain)
+            # Half of a letter can stand in a name that somebody has packed. Nobody can send it.
+            plain = " ".join(text.splitlines()).encode("utf-8", "replace").decode("utf-8")
+            if not plain.strip():
+                continue
+            for at in range(0, len(plain), _MOST_ASKED - _LONGEST_SECRET):
+                piece = plain[at : at + _MOST_ASKED]
+                if size + len(piece) > _MOST_ASKED:
+                    yield from self._stored_in(chunk)
+                    chunk, size = [], 0
+                chunk.append((number, piece))
+                size += len(piece)
         yield from self._stored_in(chunk)
 
     def _stored_in(self, chunk: list[tuple[int, str]]) -> Iterator[int]:
@@ -218,9 +316,53 @@ class Reader:
         if any(found.rule == rule and matches_glob(path, to) for rule, to in self.policy.allow):
             return
         for one in self.allow:
-            if one.rule == found.rule != STORED and matches_glob(path, one.path):
-                yield Found(
-                    found.path, found.line, found.rule, found.kind, found.how, one.reason.strip()
-                )
+            if (
+                one.rule == found.rule != STORED
+                and matches_glob(path, one.path)
+                and (one.kind is None or found.kind.endswith(one.kind))
+            ):
+                yield replace(found, allowed=one.reason.strip())
                 return
-        yield found
+        yield replace(found, fits=self._fits(path))
+
+
+def _whose(kind: str) -> str:
+    return f"a {kind}" if kind == "word of your list" else f"your {kind}"
+
+
+def _all_pieces(data: bytes) -> Iterator[str]:
+    yield from _pieces(data)
+    yield from _old_pieces(data)
+
+
+def _pieces(data: bytes) -> list[str]:
+    found = dict.fromkeys(_READABLE.findall(data.decode("utf-8", "replace")))
+    for name, start in _16_BITS:
+        text = data[start:].decode(name, "replace")
+        found |= dict.fromkeys(_IN_16_BITS.findall(text))
+    return list(found)
+
+
+def _old_pieces(data: bytes) -> list[str]:
+    """Only the ones with other letters than the Latin ones. The others are the same in UTF-8."""
+    return list(
+        dict.fromkeys(
+            piece
+            for name in OLD
+            for piece in _READABLE.findall(data.decode(name, "replace"))
+            if _OTHER_LETTER.search(piece)
+        )
+    )
+
+
+def _together(pieces: Iterable[str]) -> Iterator[str]:
+    """Many short ones as a few long texts: each question costs more than its letters."""
+    block, size = list[str](), 0
+    for piece in pieces:
+        if size + len(piece) > _MOST_AT_ONCE and block:
+            yield "\n".join(block)
+            block, size = [], 0
+        block.append(piece)
+        size += len(piece)
+    if block:
+        yield "\n".join(block)

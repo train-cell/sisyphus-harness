@@ -13,18 +13,43 @@ import re
 import subprocess
 import sys
 import tomllib
-from collections.abc import Collection, Iterable, Iterator
+from collections.abc import Collection, Iterable, Iterator, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Final
 
-from harness_dev.owner_words import COMMON, FULL_NAME, SHORTEST, OwnerWords, fold, skeleton
+from harness_dev.owner_words import (
+    COMMON,
+    FULL_NAME,
+    SHORTEST,
+    OwnerWords,
+    fold,
+    forms_of,
+    skeleton,
+)
 from harness_eval.core.errors import CoreError
 from harness_protocol.client import KernelClient
 from scan_private import Policy
 
+from harness_evolve.observe.record import Json
 from harness_evolve.overlay.commits import Own
-from harness_evolve.overlay.export.forms import ALIKE, SOUND, alike, sound
+from harness_evolve.overlay.export.cases import (
+    Spelled,
+    as_typed,
+    is_a_person,
+    of_a_person,
+    of_words,
+)
+from harness_evolve.overlay.export.forms import (
+    ALIKE,
+    GLUED,
+    SOUND,
+    alike,
+    parted,
+    plain_of,
+    sound,
+    sound_of,
+)
 from harness_evolve.overlay.names import IDENTITY
 from harness_evolve.overlay.refusals import Refused
 from harness_evolve.overlay.standing import quiet
@@ -42,15 +67,26 @@ _TITLE_WORDS, _TITLE_LETTERS = 3, 15
 _HEADER_BYTES: Final = 8192
 _TITLE: Final = re.compile(r"^(?:title:|#)[ \t]*[\"']?(.+?)[\"']?[ \t]*$", re.MULTILINE)
 _MOST_SESSIONS: Final = 500
+# The kind that finds more comes first.
+_FINDS_MORE: Final = (FULL_NAME, LISTED)
+_GREEK: Final = re.compile(r"[\u0370-\u03ff\u1f00-\u1fff]")
+# The name of an account can be a first name, and `MariaDB` belongs to nobody. A longer one with
+# something right beside it is looked for as well.
+_LONG_ACCOUNT: Final = 7
+
+# Patterns, each with the kind of the word.
+_Forms = Iterator[tuple[str, str]]
 
 
 @dataclass(frozen=True, slots=True)
 class Allowed:
-    """Something that the person lets out, with the reason."""
+    """Something that the person lets out, with the reason. `kind`: only this one, as it stands
+    in a finding. Without it everything that breaks the rule."""
 
     rule: str
     path: str
     reason: str
+    kind: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,43 +97,138 @@ class Listed:
     allow: tuple[Allowed, ...] = ()
 
 
+class _Patterns:
+    """One pattern for all words of a kind, so that a long text is read once for each kind."""
+
+    def __init__(self, found: Iterable[tuple[str, str]]) -> None:
+        forms: dict[str, dict[str, None]] = {}
+        for form, kind in found:
+            forms.setdefault(kind, {})[form] = None
+        self._all = tuple(
+            (re.compile(rf"(?<![^\W_])(?:{'|'.join(some)})(?![^\W_])"), kind)
+            for kind, some in forms.items()
+        )
+
+    def hits(self, text: str) -> set[str]:
+        return {kind for pattern, kind in self._all if pattern.search(text)}
+
+
+class _Words:
+    """The same words in the three ways in which a text can have them."""
+
+    def __init__(self, words: Mapping[str, str]) -> None:
+        self._written = _Patterns(_as_written(words))
+        # How it sounds is for names. A sentence is looked for as it is written.
+        names = {word: kind for word, kind in words.items() if kind != NOTE}
+        self._heard = _Patterns(_as_heard(names))
+        self._typed = _Patterns(_as_typed(names))
+
+    def written_in(self, plain: str) -> set[str]:
+        return self._written.hits(plain)
+
+    def spelled_in(self, text: str, plain: str) -> set[str]:
+        # On a Latin keyboard there are no Greek letters, so these stay in the text.
+        return self._heard.hits(sound_of(plain)) | self._typed.hits(text.casefold())
+
+
 @dataclass(slots=True)
 class Person:
-    """`words`: each with its kind. `known`: names of theirs that the public release has too."""
+    """`words`: each with its kind. `known`: names of theirs that the public release has too.
+    `read`: so many conversations, when there are older ones whose projects nobody has named."""
 
     words: dict[str, str]
     known: int = 0
-    _plain: OwnerWords = field(init=False)
-    _heard: OwnerWords = field(init=False)
-    _short: tuple[tuple[re.Pattern[str], str], ...] = field(init=False)
+    read: int | None = None
+    _all: _Words = field(init=False)
+    _whole: _Words = field(init=False)
 
     def __post_init__(self) -> None:
-        self._plain = OwnerWords(self.words)
-        # How it sounds is for names. A sentence is looked for as it is written.
-        names = {word: kind for word, kind in self.words.items() if kind != NOTE}
-        self._heard = OwnerWords({sound(word): kind for word, kind in names.items()})
-        self._short = tuple(
-            (re.compile(rf"(?<![^\W_]){re.escape(skeleton(word))}(?![^\W_])"), kind)
-            for word, kind in self.words.items()
-            if kind == LISTED and len(re.sub(r"[\W_]+", "", skeleton(word))) < SHORTEST
-        )
+        self._all = _Words(self.words)
+        whole = {word: kind for word, kind in self.words.items() if _is_whole(word, kind)}
+        self._whole = _Words(whole)
 
     def in_text(self, text: str) -> Iterator[tuple[str, tuple[str, ...]]]:
         """The kinds of their words in it, each with how it was found."""
-        found: dict[str, tuple[str, ...]] = dict.fromkeys(self._hits(text), ())
+        plain = plain_of(text)
+        found: dict[str, tuple[str, ...]] = dict.fromkeys(self._all.written_in(plain), ())
         for other in alike(text):
-            for kind in self._hits(other):
+            for kind in self._all.written_in(plain_of(other)):
                 found.setdefault(kind, (ALIKE,))
-        for kind in self._heard.hits(sound(text)):
+        for kind in self._all.spelled_in(text, plain):
             found.setdefault(kind, (SOUND,))
+        if (seams := parted(text)) is not None:
+            apart = plain_of(seams)
+            for kind in self._whole.written_in(apart) | self._whole.spelled_in(seams, apart):
+                found.setdefault(kind, (GLUED,))
         yield from found.items()
 
-    def _hits(self, text: str) -> set[str]:
-        kinds = self._plain.hits(text)
-        if self._short:
-            plain = skeleton(text)
-            kinds |= {kind for pattern, kind in self._short if pattern.search(plain)}
-        return kinds
+    def is_in(self, text: str) -> set[str]:
+        """Only as it is written: for the many wrong readings of a binary file."""
+        return self._all.written_in(plain_of(text))
+
+
+def _as_written(words: Mapping[str, str]) -> _Forms:
+    """In the letters of `skeleton`."""
+    for word, kind in words.items():
+        # What the public project finds of a person is found here too.
+        yield from ((form, kind) for form in forms_of(word, kind))
+        yield from ((form, kind) for form in _cases(word, kind, skeleton, re.escape))
+        if kind == LISTED and _letters_in(word) < SHORTEST:
+            yield re.escape(skeleton(word)), kind
+
+
+def _as_heard(words: Mapping[str, str]) -> _Forms:
+    """In the letters of `sound`."""
+    for word, kind in words.items():
+        yield from ((form, kind) for form in forms_of(sound(word), kind))
+        yield from ((form, kind) for form in _cases(word, kind, sound, re.escape))
+
+
+def _as_typed(words: Mapping[str, str]) -> _Forms:
+    """On a Latin keyboard."""
+    for word, kind in words.items():
+        if kind in _FINDS_MORE:
+            yield from ((form, kind) for form in _cases(word, kind, skeleton, as_typed))
+
+
+def _is_whole(word: str, kind: str) -> bool:
+    """It can have something right beside it, and is still no part of another word."""
+    least = SHORTEST if kind in (FULL_NAME, LISTED, MAIL, PROJECT) else _LONG_ACCOUNT
+    return kind != NOTE and _letters_in(word) >= least
+
+
+def _cases(word: str, kind: str, spelled: Spelled, letters: Spelled) -> Iterator[str]:
+    if _letters_in(word) < SHORTEST:
+        return
+    if kind == FULL_NAME or (kind == LISTED and is_a_person(word)):
+        # Somebody else in the list, a customer for example, is mostly called by the family name.
+        yield from of_a_person(word, spelled, letters, is_by_sound=spelled is sound)
+    elif kind == LISTED or (kind == PROJECT and _GREEK.search(word)):
+        yield from of_words(word, spelled, letters, is_by_sound=spelled is sound)
+
+
+def _letters_in(word: str) -> int:
+    return len(re.sub(r"[\W_]+", "", skeleton(word)))
+
+
+def with_words(found: Mapping[str, str], more: Iterable[tuple[str, str]]) -> dict[str, str]:
+    """A word that comes twice keeps the kind that finds more: whoever writes their own name into
+    their list wants to have it looked for better, and not worse."""
+    words = dict(found)
+    for word, kind in more:
+        if word not in words or _rank(kind) < _rank(words[word]):
+            words[word] = kind
+    return words
+
+
+def _rank(kind: str) -> int:
+    return _FINDS_MORE.index(kind) if kind in _FINDS_MORE else len(_FINDS_MORE)
+
+
+def at_home(place: Path) -> str:
+    """The home folder of a person is mostly called like them, and an answer is soon pasted."""
+    home = Path.home()
+    return f"~/{place.relative_to(home)}" if place.is_relative_to(home) else str(place)
 
 
 def listed(app_home: Path) -> Listed:
@@ -109,9 +240,9 @@ def listed(app_home: Path) -> Listed:
     except FileNotFoundError:
         return Listed()
     except (OSError, ValueError) as problem:
-        raise Refused("ERR_INVALID_WORDS", str(place), str(problem)) from None
+        raise Refused("ERR_INVALID_WORDS", at_home(place), str(problem)) from None
     if strange := set(said) - {"version", "words", "allow"}:
-        raise Refused("ERR_INVALID_WORDS", str(place), ", ".join(sorted(strange)))
+        raise Refused("ERR_INVALID_WORDS", at_home(place), ", ".join(sorted(strange)))
     words, allow = said.get("words", []), said.get("allow", [])
     try:
         if said["version"] != 1 or not all(isinstance(one, str) and one.strip() for one in words):
@@ -120,11 +251,11 @@ def listed(app_home: Path) -> Listed:
         if not all(
             isinstance(text, str) and text.strip()
             for one in lets
-            for text in (one.rule, one.path, one.reason)
+            for text in (one.rule, one.path, one.reason, "all" if one.kind is None else one.kind)
         ):
-            raise ValueError("[[allow]] has rule, path and reason")
+            raise ValueError("[[allow]] has rule, path and reason, and can have kind")
     except (KeyError, TypeError, ValueError) as problem:
-        raise Refused("ERR_INVALID_WORDS", str(place), str(problem)) from None
+        raise Refused("ERR_INVALID_WORDS", at_home(place), str(problem)) from None
     return Listed(tuple(words), lets)
 
 
@@ -144,7 +275,7 @@ def person(
     def add(word: str | None, kind: str) -> None:
         cleaned = " ".join((word or "").split())
         if len(cleaned) >= SHORTEST and fold(cleaned) not in nobody:
-            found.setdefault(cleaned, kind)
+            found.update(with_words(found, [(cleaned, kind)]))
 
     add(pwd.getpwuid(os.getuid()).pw_gecos.split(",")[0], FULL_NAME)
     for name in _computer_names():
@@ -154,15 +285,18 @@ def person(
         add(mail, MAIL)
         add(mail.split("@")[0], MAIL)
     public = dict[str, str]()
-    for word, kind in (*_projects(system, checkout), *_titles(app_home)):
+    sessions = system.call("ledger.session_list", {"limit": _MOST_SESSIONS})["sessions"]
+    for word, kind in (*_projects(sessions, checkout), *_titles(app_home)):
         if len(word) >= SHORTEST and fold(word) not in nobody and word not in found:
             public.setdefault(word, kind)
     # What stands in the public release already is no secret, and a project can be called like a
     # folder of it. This is not asked for a name: an example with it says nothing about the person.
     known = _in_release(checkout, base, public)
-    found |= {word: kind for word, kind in public.items() if word not in known}
-    found |= dict.fromkeys(words, LISTED)
-    return Person(found, len(known))
+    more = [(word, kind) for word, kind in public.items() if word not in known]
+    found = with_words(found, [*more, *((" ".join(word.split()), LISTED) for word in words)])
+    # The kernel has no second page, so older ones can only be named as missing.
+    is_cut = len(sessions) >= _MOST_SESSIONS
+    return Person(found, len(known), len(sessions) if is_cut else None)
 
 
 def _computer_names() -> Iterator[str]:
@@ -192,15 +326,15 @@ def _signs(checkout: Path, commits: list[str]) -> Iterator[tuple[str, str]]:
     yield setting("user.name"), setting("user.email")
     ours = (IDENTITY["GIT_AUTHOR_NAME"], IDENTITY["GIT_AUTHOR_EMAIL"])
     for commit in commits:
-        said = git.line("show", "-s", "--format=%an%x00%ae%x00%cn%x00%ce", commit).split("\0")
+        form = "--format=%an%x00%ae%x00%cn%x00%ce"
+        said = git.line("show", "-s", "--encoding=UTF-8", form, commit).split("\0")
         for sign in ((said[0], said[1]), (said[2], said[3])):
             if sign != ours:
                 yield sign
 
 
-def _projects(system: KernelClient, checkout: Path) -> Iterator[tuple[str, str]]:
+def _projects(sessions: Iterable[Json], checkout: Path) -> Iterator[tuple[str, str]]:
     """The folders in which the harness has worked: the name of each, and the way to it."""
-    sessions = system.call("ledger.session_list", {"limit": _MOST_SESSIONS})["sessions"]
     roots = {one[name] for one in sessions for name in ("repo_root", "worktree_path")}
     home = Path.home()
     for root in sorted(root for root in roots if root and Path(root) != checkout):

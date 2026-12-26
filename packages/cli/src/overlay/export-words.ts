@@ -14,8 +14,9 @@ const EN = {
     `Nobody can be asked here with which name it leaves. Add ${option}: everybody will read it.`,
   stopped: "nothing was written",
   steps: {
-    look: "1 of 2: looks at everything that would leave",
-    "look again": "2 of 2: reads the folder from the disk and looks at it once more",
+    look: "1 of 3: looks at everything that would leave",
+    write: "2 of 3: writes the folder",
+    "look again": "3 of 3: reads the folder from the disk and looks at it once more",
   } as Readonly<Record<string, string>>,
   isThere: (folder: string) => `The folder is there: ${folder}`,
   notSent: "Nothing was sent. You do that, when you want to.",
@@ -26,7 +27,11 @@ const EN = {
     "They are one change in there: something was solved by hand in a merge, and one by one they would not give what you have here.",
   alreadyThere: (titles: string) => `The release has this already: ${titles}`,
   pictures: (names: string) =>
-    `Look at these pictures yourself. What can be seen on them, nobody has read: ${names}`,
+    `Look at these pictures and listen to these recordings yourself. Nobody has done that: ${names}`,
+  nobodyFinds:
+    "No program finds these, so read everything yourself before you send it: a first name alone, a nickname, people who stand in none of your notes, projects or lists, a name written backwards, with spaces between its letters or in a secret writing (ROT13, UTF-7), and what can be seen on a picture or heard in a recording.",
+  unreadable:
+    "What cannot be read may have everything in it. Put it into your change as plain text, or without a password. If you have looked at it yourself and want it to leave, write it into your list.",
   letOut: "You let these out:",
   known: (count: number) =>
     `${count} ${count === 1 ? "name" : "names"} of your projects or notes stand in the public release too. Nobody looked for ${count === 1 ? "it" : "them"}.`,
@@ -35,7 +40,7 @@ const EN = {
   more: (count: number) => `… and ${count} more`,
   goOn: "Take it out of your changes. When a later commit has removed the line, it still leaves with the earlier one: that one has to be made anew too. Or export only the changes without it.",
   orLet: (list: string) =>
-    `If something of it may leave, write that with your reason into ${list}, for example:`,
+    `If something of it may leave, write that with your reason into ${list}. A star in the path stands for anything. For example:`,
   reason: "why it may leave",
   kind: (said: string): string => said,
   ways: {
@@ -48,6 +53,9 @@ const EN = {
     unseen: "with signs that nobody sees",
     "look-alike": "with letters that look the same",
     "other-spelling": "in another spelling",
+    glued: "with something right beside it",
+    tags: "with signs of a page or a document in it",
+    domain: "as in the address of a site",
     "two-lines": "over two lines",
   } as Readonly<Record<string, string>>,
 };
@@ -70,6 +78,8 @@ const KINDS: Readonly<Record<string, string>> = {
   "a file that stays at home": "είδος αρχείου που δεν φεύγει ποτέ",
   "the link leads out of the project": "ο σύνδεσμος οδηγεί έξω από το project",
   "where the picture was taken": "το μέρος όπου τραβήχτηκε η φωτογραφία",
+  "it is written in too many ways":
+    "δεν διαβάστηκε ολόκληρο: είναι γραμμένο με πάρα πολλούς τρόπους, τον έναν μέσα στον άλλον",
 };
 /** Why nobody can read a file. */
 const CLOSED: Readonly<Record<string, string>> = {
@@ -84,6 +94,8 @@ const CLOSED: Readonly<Record<string, string>> = {
   "a PDF": "αρχείο PDF",
   "an encrypted file": "κρυπτογραφημένο αρχείο",
   "a document of an old office program": "έγγραφο παλιού προγράμματος γραφείου",
+  "a film, a recording or a photo of a phone": "βίντεο, ηχογράφηση ή φωτογραφία κινητού",
+  "a font of the kind WOFF2": "γραμματοσειρά του τύπου WOFF2",
   "something packed or encrypted": "κάτι συμπιεσμένο ή κρυπτογραφημένο",
   "too large": "πολύ μεγάλο",
   encrypted: "κρυπτογραφημένο",
@@ -91,12 +103,16 @@ const CLOSED: Readonly<Record<string, string>> = {
 const DAMAGED = /^it (?:is damaged|cannot be opened) \((\w+)\)$/;
 const TOO_MANY = /^it holds more than (\d+) files$/;
 
+const IN_MESSAGE = /^in the message of the commit ([0-9a-f]+): (.+)$/;
+
 function kindInGreek(said: string): string {
   for (const [before, where] of [
     ["in the name of the file: ", "στο όνομα του αρχείου: "],
     ["in the link: ", "στον σύνδεσμο: "],
   ] as const)
     if (said.startsWith(before)) return where + kindInGreek(said.slice(before.length));
+  const [, commit, rest] = IN_MESSAGE.exec(said) ?? [];
+  if (rest !== undefined) return `στο μήνυμα του commit ${commit}: ${kindInGreek(rest)}`;
   const known = KINDS[said];
   if (known !== undefined) return known;
   const why = whyClosed(said);
@@ -123,8 +139,9 @@ const EL: typeof EN = {
     `Εδώ δεν μπορεί να ρωτηθεί κανείς με ποιο όνομα φεύγει. Πρόσθεσε ${option}: θα το βλέπουν όλοι.`,
   stopped: "δεν γράφτηκε τίποτα",
   steps: {
-    look: "1 από 2: κοιτάζει όλα όσα θα έφευγαν",
-    "look again": "2 από 2: διαβάζει τον φάκελο από τον δίσκο και τον κοιτάζει άλλη μία φορά",
+    look: "1 από 3: κοιτάζει όλα όσα θα έφευγαν",
+    write: "2 από 3: γράφει τον φάκελο",
+    "look again": "3 από 3: διαβάζει τον φάκελο από τον δίσκο και τον κοιτάζει άλλη μία φορά",
   },
   isThere: (folder: string) => `Ο φάκελος είναι έτοιμος: ${folder}`,
   notSent: "Τίποτα δεν στάλθηκε. Αυτό το κάνεις εσύ, όποτε θέλεις.",
@@ -135,7 +152,11 @@ const EL: typeof EN = {
     "Εκεί είναι μία αλλαγή όλες μαζί: κάτι λύθηκε με το χέρι σε μια ένωση (merge), και μία μία δεν θα έδιναν αυτό που έχεις εδώ.",
   alreadyThere: (titles: string) => `Αυτά τα έχει ήδη η έκδοση: ${titles}`,
   pictures: (names: string) =>
-    `Δες εσύ αυτές τις εικόνες. Το τι φαίνεται πάνω τους δεν το διάβασε κανείς: ${names}`,
+    `Δες και άκουσε εσύ αυτές τις εικόνες και τις ηχογραφήσεις. Δεν το έκανε κανείς: ${names}`,
+  nobodyFinds:
+    "Αυτά δεν τα βρίσκει κανένα πρόγραμμα, οπότε διάβασέ τα όλα ο ίδιος πριν τα στείλεις: ένα μικρό όνομα μόνο του, ένα παρατσούκλι, ανθρώπους που δεν υπάρχουν σε σημειώσεις, project ή λίστα σου, ένα όνομα γραμμένο ανάποδα, με κενά ανάμεσα στα γράμματα ή σε κρυφή γραφή (ROT13, UTF-7), και ό,τι φαίνεται σε μια εικόνα ή ακούγεται σε μια ηχογράφηση.",
+  unreadable:
+    "Ό,τι δεν διαβάζεται μπορεί να έχει μέσα τα πάντα. Βάλε το στην αλλαγή σου ως απλό κείμενο ή χωρίς κωδικό. Αν το κοίταξες ο ίδιος και θέλεις να φύγει, γράψε το στη λίστα σου.",
   letOut: "Αυτά τα αφήνεις εσύ να φύγουν:",
   known: (count: number) =>
     count === 1
@@ -146,7 +167,7 @@ const EL: typeof EN = {
   more: (count: number) => `… και άλλα ${count}`,
   goOn: "Βγάλε τα από τις αλλαγές σου. Αν ένα νεότερο commit έσβησε τη γραμμή, αυτή φεύγει ακόμη με το παλιότερο commit: πρέπει να ξαναγίνει και εκείνο. Ή δώσε μόνο τις αλλαγές που δεν την έχουν.",
   orLet: (list: string) =>
-    `Αν κάτι από αυτά μπορεί να φύγει, γράψε το μαζί με τον λόγο στο ${list}, για παράδειγμα:`,
+    `Αν κάτι από αυτά μπορεί να φύγει, γράψε το μαζί με τον λόγο στο ${list}. Ένα αστεράκι στο path σημαίνει οτιδήποτε. Για παράδειγμα:`,
   reason: "γιατί μπορεί να φύγει",
   kind: kindInGreek,
   ways: {
@@ -159,6 +180,9 @@ const EL: typeof EN = {
     unseen: "με σημάδια που δεν φαίνονται",
     "look-alike": "με γράμματα που μοιάζουν ίδια",
     "other-spelling": "με άλλη ορθογραφία",
+    glued: "κολλημένο με κάτι άλλο",
+    tags: "με σημάδια σελίδας ή εγγράφου μέσα του",
+    domain: "όπως στη διεύθυνση ενός site",
     "two-lines": "σε δύο γραμμές",
   },
 };

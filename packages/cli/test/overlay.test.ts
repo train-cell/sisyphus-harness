@@ -99,6 +99,7 @@ describe("the overlay in both languages", () => {
     expect(new Set(people).size).toBe(8);
     const others = [
       ...all(look, /"(a file that stays[^"]*|the link leads[^"]*|where the picture[^"]*)"/g),
+      ...all(look, /UNREADABLE, "([^"]+)"/g),
       ...all(look, /STORED, "([^"]+)"/g),
       ...all(scan, /yield (?:rule|"(?!owner)[\w-]+"), "([^"]+)"/g),
     ];
@@ -112,12 +113,15 @@ describe("the overlay in both languages", () => {
       /^στο όνομα του αρχείου: το/,
     );
     expect(EL_OUT.kind("in the link: your login name")).toMatch(/^στον σύνδεσμο: το/);
+    expect(EL_OUT.kind("in the message of the commit 1a2b3c4d5e: your full name")).toMatch(
+      /^στο μήνυμα του commit 1a2b3c4d5e: το/,
+    );
     // One that is new in the engine is still said, as the engine says it.
     expect(EL_OUT.kind("something new")).toBe("something new");
 
     const [, ways = ""] = /^PERCENT, ([\s\S]*?)\n\n/m.exec(forms) ?? [];
     const names = all(ways, /"([\w-]+)"/g);
-    expect(names.length).toBe(10);
+    expect(names.length).toBe(13);
     for (const name of names) {
       expect(EL_OUT.ways[name], name).toMatch(/^[α-ωό]{2}/);
       expect(EN_OUT.ways[name], name).toBeDefined();

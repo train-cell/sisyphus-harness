@@ -12,13 +12,14 @@ import gzip
 import io
 import lzma
 import math
+import re
 import struct
 import tarfile
 import zipfile
 import zlib
 from collections import Counter
 from collections.abc import Callable, Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from typing import Final
 
@@ -31,22 +32,49 @@ _DEEPEST: Final = 4
 _PICTURES: Final = (b"\x89PNG\r\n\x1a\n", b"\xff\xd8\xff", b"GIF87a", b"GIF89a")
 # Formats whose bytes look like chance and that keep nothing about a person except as plain text,
 # which is looked for in every binary file.
-_DENSE: Final = (b"wOFF", b"wOF2", b"OggS", b"fLaC", b"ID3", b"\xff\xfb", b"\x00asm")
+_DENSE: Final = (b"\x00asm", b"OTTO", b"ttcf", b"\x00\x01\x00\x00\x00")
+_SOUNDS: Final = (
+    b"OggS",
+    b"fLaC",
+    b"ID3",
+    b"\xff\xfb",
+    b"\xff\xf3",
+    b"\xff\xf2",
+    b"#!AMR",
+    b"caff",
+)
+# Each begins with bytes that no text has at its beginning.
 _PACKED: Final = {
     b"7z\xbc\xaf\x27\x1c": "a 7z archive",
     b"Rar!\x1a\x07": "a rar archive",
     b"\x28\xb5\x2f\xfd": "a zstd archive",
     b"\x04\x22\x4d\x18": "an lz4 archive",
-    b"xar!": "a macOS package",
-    b"MSCF": "a cab archive",
+    b"xar!\x00": "a macOS package",
+    b"MSCF\x00\x00\x00\x00": "a cab archive",
     b"\x1f\x9d": "a compressed file of an old kind",
-    b"LZIP": "an lzip archive",
-    b"%PDF": "a PDF",
-    b"age-encryption.org": "an encrypted file",
+    b"LZIP\x01": "an lzip archive",
+    b"%PDF-": "a PDF",
+    b"age-encryption.org/v": "an encrypted file",
     b"Salted__": "an encrypted file",
+    b"\x00GITCRYPT\x00": "an encrypted file",
     b"\xd0\xcf\x11\xe0": "a document of an old office program",
+    b"\x1a\x45\xdf\xa3": "a film, a recording or a photo of a phone",
+    b"wOF2": "a font of the kind WOFF2",
 }
 _CHANCE: Final = 7.3
+# Below this size bytes of chance do not have every value yet. Then it counts how few come twice.
+_ENOUGH: Final = 2048
+_SMALLEST: Final = 16
+_MOST_DIFFERENT: Final = 0.9
+# What a text was written in before there was UTF-8, here and on the computers of others.
+OLD: Final = ("cp1253", "cp1252", "iso8859-7", "cp737", "cp869", "mac-greek")
+# No program writes one of these into a text.
+_NO_WRITING: Final = re.compile(rb"[\x00-\x07\x0e-\x1a\x1c-\x1f]")
+# What stands between letters in no language. A text has few of them.
+_ODD: Final = re.compile(r"[^\x00-\x7f\w]")
+_FEW: Final = 0.15
+# In the data beside a photo, also when nobody has packed it into Exif.
+_PLACE: Final = re.compile(rb"GPSLatitude|photoshop:City|Iptc4xmpCore:Location")
 
 
 @dataclass(frozen=True, slots=True)
@@ -57,6 +85,7 @@ class Part:
     data: bytes | None = None
     # Why nobody can read it.
     closed: str | None = None
+    # Or a recording. What can be seen or heard nobody has looked at.
     is_picture: bool = False
     # The place on which a picture was taken stands in it.
     has_place: bool = False
@@ -90,13 +119,37 @@ def parts_of(data: bytes) -> Iterator[Part]:
     yield from _parts(data, (), _Room())
 
 
-def is_text(data: bytes) -> bool:
-    return decode_text(data) is not None
+def must_be_opened(data: bytes) -> bool:
+    """It is one of the kinds that this module knows, and its bytes alone say nothing."""
+    return data.startswith((*_PACKED, *_SOUNDS)) or any(fits(data) for fits, _ in _KINDS)
 
 
-def packed_or_picture(data: bytes) -> bool:
-    """Something that has to be opened to be read."""
-    return data.startswith((*_PICTURES, *_PACKED, b"PK\x03\x04", b"\x1f\x8b", b"BZh", b"\xfd7zXZ"))
+def texts_of(data: bytes) -> list[str]:
+    """The text of a file, in every encoding in which it can have been written. None of them: it is
+    no text."""
+    text = decode_text(data)
+    if text is None or "\ufffd" not in text or _is_whole(data):
+        return [] if text is None else [text]
+    if _NO_WRITING.search(data):
+        return []
+    # Also as it is: one damaged letter does not make another writing of it.
+    every = (text, *(data.decode(name, "replace") for name in OLD))
+    return [one for one in every if _is_written(one)]
+
+
+def _is_whole(data: bytes) -> bool:
+    """The sign for a letter that is lost can stand in the file itself."""
+    if data.startswith((b"\xff\xfe", b"\xfe\xff")):
+        return True
+    try:
+        data.decode("utf-8")
+    except UnicodeDecodeError:
+        return False
+    return True
+
+
+def _is_written(text: str) -> bool:
+    return len(_ODD.findall(text)) <= len(text) * _FEW
 
 
 def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
@@ -120,23 +173,33 @@ def _parts(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     except (OSError, EOFError, ValueError, NotImplementedError, RuntimeError) as why:
         yield Part(inside, closed=f"it cannot be opened ({type(why).__name__})")
         return
-    if (text := decode_text(data)) is not None:
-        yield Part(inside, text=text)
-        return
+    # By its beginning and before anything else: a small one can look like a text.
     kind = next((kind for start, kind in _PACKED.items() if data.startswith(start)), None)
-    if kind is None and not data.startswith(_DENSE) and _looks_like_chance(data):
-        kind = "something packed or encrypted"
     if kind is not None:
         yield Part(inside, closed=f"it is {kind}")
         return
-    yield Part(inside, data=data)
+    texts = texts_of(data)
+    if texts:
+        yield from (Part(inside, text=text) for text in texts)
+    elif not data.startswith((*_DENSE, *_SOUNDS)) and _is_closed(data):
+        yield Part(inside, closed="it is something packed or encrypted")
+    else:
+        yield Part(inside, data=data, is_picture=data.startswith(_SOUNDS))
+
+
+def _is_closed(data: bytes) -> bool:
+    """Also when a head stands before it that can be read."""
+    return _looks_like_chance(data) or _looks_like_chance(data[len(data) // 2 :])
 
 
 def _looks_like_chance(data: bytes) -> bool:
-    if len(data) < 2048:
+    size = len(data)
+    if size < _SMALLEST:
         return False
     counts = Counter(data).values()
-    return -sum(one / len(data) * math.log2(one / len(data)) for one in counts) > _CHANCE
+    if size < _ENOUGH:
+        return len(counts) >= _MOST_DIFFERENT * 256 * (1 - (255 / 256) ** size)
+    return -sum(one / size * math.log2(one / size) for one in counts) > _CHANCE
 
 
 # ---------- archives ----------
@@ -176,15 +239,12 @@ def _tar(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
     with tarfile.open(fileobj=io.BytesIO(data), mode="r:") as archive:
         for entry in archive:
             room.entry()
-            way = (*inside, entry.name)
-            said = (
-                entry.name,
-                entry.linkname,
-                entry.uname,
-                entry.gname,
-                *entry.pax_headers.values(),
-            )
-            yield Part(way, text="\n".join(one for one in said if one))
+            head = (entry.name, entry.linkname, entry.uname, entry.gname)
+            said = "\n".join(one for one in (*head, *entry.pax_headers.values()) if one)
+            # An old program has written the names in the letters of its computer.
+            names = texts_of(said.encode("utf-8", "surrogateescape"))
+            way = (*inside, (names or ["•"])[0].split("\n", 1)[0])
+            yield from (Part(way, text=one) for one in names)
             if entry.isreg() and (file := archive.extractfile(entry)) is not None:
                 yield from _parts(room.read(file.read), way, room)
 
@@ -197,8 +257,11 @@ def _gzip(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
 
 
 def _bz2(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
-    with bz2.BZ2File(io.BytesIO(data)) as file:
-        yield from _parts(room.read(file.read), (*inside, "(bzip2)"), room)
+    opened = bz2.BZ2Decompressor()
+    yield from _parts(room.read(partial(opened.decompress, data)), (*inside, "(bzip2)"), room)
+    if not opened.eof:
+        raise EOFError
+    yield from _behind(opened.unused_data, inside, room)
 
 
 def _xz(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
@@ -209,9 +272,25 @@ def _xz(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
 # ---------- pictures ----------
 
 
+def _picture(inside: tuple[str, ...], data: bytes, has_place: bool = False) -> Part:
+    return Part(
+        inside, data=data, is_picture=True, has_place=has_place or _PLACE.search(data) is not None
+    )
+
+
+def _behind(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
+    """After the end of a picture there can be another file: a phone puts a film there."""
+    if rest := data.strip(b"\0"):
+        yield from _parts(rest, (*inside, "(behind it)"), room)
+
+
 def _png(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
-    yield Part(inside, data=_without_pixels(data), is_picture=True)
-    for kind, body in _chunks(data):
+    chunks, end = _chunks(data)
+    # The names and the texts. The pixels are packed, and in them only chance could look like
+    # something.
+    said = [kind + b"\0" + body for kind, body in chunks if kind not in (b"IDAT", b"fdAT")]
+    yield _picture(inside, b"\n".join(said))
+    for kind, body in chunks:
         if kind == b"eXIf":
             yield Part((*inside, "Exif"), data=body, has_place=_has_place(body))
         packed = None
@@ -221,49 +300,60 @@ def _png(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
             packed = body.split(b"\0", 4)[-1]
         if packed is not None:
             text = room.read(partial(zlib.decompressobj().decompress, packed))
-            yield Part((*inside, kind.decode()), data=text)
+            yield replace(_picture((*inside, kind.decode()), text), is_picture=False)
+    yield from _behind(data[end:], inside, room)
 
 
-def _chunks(data: bytes) -> Iterator[tuple[bytes, bytes]]:
-    at = 8
+def _chunks(data: bytes) -> tuple[list[tuple[bytes, bytes]], int]:
+    """And where the picture ends."""
+    found, at = list[tuple[bytes, bytes]](), 8
     while at + 8 <= len(data):
         size, kind = struct.unpack(">I4s", data[at : at + 8])
-        yield kind, data[at + 8 : at + 8 + size]
+        found.append((kind, data[at + 8 : at + 8 + size]))
         at += size + 12
-
-
-def _without_pixels(data: bytes) -> bytes:
-    """The names and the texts. The pixels are packed, and in them only chance could look like
-    something."""
-    said = [kind + b"\0" + body for kind, body in _chunks(data) if kind not in (b"IDAT", b"fdAT")]
-    size = sum(len(body) + 12 for _, body in _chunks(data)) + 8
-    return b"\n".join([*said, data[size:]])
-
-
-def _jpeg(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
-    kept, at = [], 2
-    has_place = False
-    while at + 4 <= len(data) and data[at] == 0xFF:
-        kind, size = data[at + 1], struct.unpack(">H", data[at + 2 : at + 4])[0]
-        if kind == 0xDA:
+        if kind == b"IEND":
             break
+    return found, at
+
+
+def _jpeg(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
+    kept, has_place, at = list[bytes](), False, 2
+    while at + 2 <= len(data) and data[at] == 0xFF:
+        kind = data[at + 1]
+        if kind == 0xD9:
+            at += 2
+            # Phones put a second picture behind the first one.
+            if not (rest := data[at:].lstrip(b"\0")).startswith(b"\xff\xd8\xff"):
+                break
+            at = len(data) - len(rest) + 2
+            continue
+        if at + 4 > len(data):
+            break
+        size = struct.unpack(">H", data[at + 2 : at + 4])[0]
         body = data[at + 4 : at + 2 + size]
         kept.append(body)
         if kind == 0xE1 and body.startswith(b"Exif\0\0"):
             has_place = has_place or _has_place(body[6:])
         at += 2 + size
-    # After the end of the picture there can be another file.
-    kept.append(data[data.rfind(b"\xff\xd9") + 2 :])
-    yield Part(inside, data=b"\n".join(kept), is_picture=True, has_place=has_place)
+        if kind == 0xDA:
+            end = _AFTER_PIXELS.search(data, at)
+            at = end.start() if end else len(data)
+    yield _picture(inside, b"\n".join(kept), has_place)
+    yield from _behind(data[at:], inside, room)
+
+
+# In the pixels such a byte is followed by a zero or by the number of a part.
+_AFTER_PIXELS: Final = re.compile(rb"\xff[^\x00\xd0-\xd7\xff]")
 
 
 def _gif(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
-    yield Part(inside, data=data, is_picture=True)
+    yield _picture(inside, data)
 
 
-def _webp(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
-    at, kept, has_place = 12, [], False
-    while at + 8 <= len(data):
+def _webp(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
+    end = 8 + struct.unpack("<I", data[4:8])[0]
+    at, kept, has_place = 12, list[bytes](), False
+    while at + 8 <= min(len(data), end):
         kind, size = struct.unpack("<4sI", data[at : at + 8])
         body = data[at + 8 : at + 8 + size]
         if kind not in (b"VP8 ", b"VP8L", b"ANMF", b"ALPH"):
@@ -271,7 +361,50 @@ def _webp(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
         if kind == b"EXIF":
             has_place = _has_place(body.removeprefix(b"Exif\0\0"))
         at += 8 + size + size % 2
-    yield Part(inside, data=b"\n".join(kept), is_picture=True, has_place=has_place)
+    yield _picture(inside, b"\n".join(kept), has_place)
+    yield from _behind(data[max(at, end) :], inside, room)
+
+
+def _tiff(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
+    """Also what many cameras write as a raw picture."""
+    yield _picture(inside, data, _has_place(data))
+
+
+def _bitmap(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
+    yield _picture(inside, data)
+
+
+def _film(_: bytes, inside: tuple[str, ...], __: _Room) -> Iterator[Part]:
+    yield Part(inside, closed="it is a film, a recording or a photo of a phone")
+
+
+def _recording(data: bytes, inside: tuple[str, ...], _: _Room) -> Iterator[Part]:
+    yield _picture(inside, data)
+
+
+# ---------- fonts ----------
+
+
+def _woff(data: bytes, inside: tuple[str, ...], room: _Room) -> Iterator[Part]:
+    """Every table is packed on its own, and one of them says who has made it. So does the text
+    behind them."""
+    count = struct.unpack(">H", data[12:14])[0]
+    more, more_size, _, own, own_size = struct.unpack(">5I", data[24:44])
+    kept = [data[own : own + own_size]]
+    places = [
+        struct.unpack(">4sIII", data[44 + 20 * number : 60 + 20 * number])
+        for number in range(count)
+    ]
+    for _, at, size, whole in [*places, (b"", more, more_size, more_size + 1)]:
+        room.entry()
+        body = data[at : at + size]
+        if body and size < whole:
+            body = room.read(partial(zlib.decompressobj().decompress, body))
+        kept.append(body)
+    yield Part(inside, data=b"\n".join(kept))
+
+
+# ---------- which it is ----------
 
 
 def _has_place(exif: bytes) -> bool:
@@ -291,8 +424,16 @@ def _is_tar(data: bytes) -> bool:
     return data[257:262] == b"ustar"
 
 
-def _is_webp(data: bytes) -> bool:
-    return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+def _is_riff(*kinds: bytes) -> Callable[[bytes], bool]:
+    return lambda data: data[:4] in (b"RIFF", b"FORM") and data[8:12] in kinds
+
+
+def _is_film(data: bytes) -> bool:
+    return data[4:8] == b"ftyp"
+
+
+def _is_bitmap(data: bytes) -> bool:
+    return data[:2] == b"BM" and data[2:6] == struct.pack("<I", len(data))
 
 
 def _begins(*starts: bytes) -> Callable[[bytes], bool]:
@@ -310,5 +451,11 @@ _KINDS: Final[tuple[tuple[Callable[[bytes], bool], _Opens], ...]] = (
     (_begins(b"\x89PNG\r\n\x1a\n"), _png),
     (_begins(b"\xff\xd8\xff"), _jpeg),
     (_begins(b"GIF87a", b"GIF89a"), _gif),
-    (_is_webp, _webp),
+    (_is_riff(b"WEBP"), _webp),
+    (_begins(b"II*\0", b"MM\0*"), _tiff),
+    (_begins(b"8BPS\0"), _bitmap),
+    (_is_bitmap, _bitmap),
+    (_is_riff(b"WAVE", b"AIFF", b"AIFC"), _recording),
+    (_is_film, _film),
+    (_begins(b"wOFF"), _woff),
 )
