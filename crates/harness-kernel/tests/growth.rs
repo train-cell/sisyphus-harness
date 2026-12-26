@@ -409,11 +409,10 @@ fn a_request_that_did_not_go_through_the_kernel_leaves_the_same_row() {
     let entry = reserve(&home, RUN, json!({}));
     let told = worker.call("tokenizer.weigh_request", shown(RUN, &entry, Value::Null));
     assert_eq!(ok(told), json!({"is_weighed": true}));
-    // Another run says something about the same reservation, and it is heard for nobody.
-    ok(other.call(
-        "tokenizer.weigh_request",
-        shown("run-other", &entry, json!("context_length_exceeded")),
-    ));
+    // Another run says something else about the same reservation, and it is heard for nobody.
+    let mut false_words = shown("run-other", &entry, Value::Null);
+    false_words["body"] = json!(body(&WORDS.repeat(50)).to_string());
+    ok(other.call("tokenizer.weigh_request", false_words));
     assert_eq!(
         rows(&home).len(),
         1,
