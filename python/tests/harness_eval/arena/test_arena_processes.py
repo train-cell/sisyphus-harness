@@ -5,6 +5,7 @@ Every process here is one that the test itself started.
 
 from __future__ import annotations
 
+import errno
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from pathlib import Path
 import pytest
 from harness_eval.arena import leftovers, processes
 from harness_eval.arena.bare_table import rows
-from harness_eval.arena.errors import ArenaError
+from harness_eval.arena.errors import NO_PROCESS_TABLE, ArenaError
 from harness_eval.arena.isolate import new_mark
 from harness_eval.arena.leftovers import find_marked, stop_recorded
 from harness_eval.arena.processes import (
@@ -28,7 +29,7 @@ from harness_eval.arena.processes import (
     signal_group,
     stop,
 )
-from tests.harness_eval.arena.arena_kit import Tools
+from tests.harness_eval.arena.arena_kit import Tools, few_processes
 
 SLEEP = [sys.executable, "-c", "import time; time.sleep(60)"]
 DEAF = [
@@ -259,8 +260,11 @@ def test_an_unreadable_list_of_processes_is_an_error_and_not_an_empty_one(
 ) -> None:
     Tools(monkeypatch, tmp_path).does("ps", does)
 
-    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE"):
+    with pytest.raises(ArenaError, match="ERR_PROCESS_TABLE") as refused:
         process_table()
+
+    # It has started, so no sandbox was in its way.
+    assert "sandbox" not in str(refused.value)
 
 
 def test_the_list_without_a_new_process_says_the_same_as_ps() -> None:
@@ -295,3 +299,14 @@ def test_the_files_of_linux_give_that_list_too(tmp_path: Path) -> None:
 
     # The one that has ended and waits for its parent does not count.
     assert list(rows(tmp_path)) == [(20, 7, 9, os.getuid(), 1005)]
+
+
+@pytest.mark.skipif(os.getuid() == 0, reason="the administrator has no such limit")
+def test_a_list_that_has_no_room_to_start_says_so_and_sends_nobody_out_of_a_sandbox() -> None:
+    # No room at all, also on a computer where the person has only a few processes.
+    with few_processes(-(1 << 20)), pytest.raises(ArenaError) as refused:
+        process_table()
+
+    assert refused.value.code == NO_PROCESS_TABLE
+    assert os.strerror(errno.EAGAIN) in str(refused.value)
+    assert "sandbox" not in str(refused.value)
