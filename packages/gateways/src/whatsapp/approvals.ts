@@ -6,14 +6,16 @@
  * answer to that card. Every other check, and the decision itself, is the kernel's: this layer passes the full answer on and says yes to
  * nothing. A short code alone is never enough.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import type { Clock } from "@harness/cron";
 import { BRAND, type KernelClient, KernelError } from "@harness/protocol";
-import { REPLY_PREFIX } from "../core/echo.ts";
 import { GatewayError } from "../core/errors.ts";
-import { enqueueReply, replyKey } from "../core/outbox.ts";
-import type { InboundMessage } from "../core/types.ts";
+import { replyKey } from "../core/outbox.ts";
+import { replyOnce } from "../core/reply.ts";
+import type { ChannelTraits, InboundMessage } from "../core/types.ts";
 import { type Command, cardNumber } from "./commands.ts";
+import { isObject, KeptFile } from "./kept.ts";
+import { OwnerFileError, readPlain } from "./owner-only.ts";
 import { inside } from "./paths.ts";
 import { type Language, say } from "./words.ts";
 
@@ -25,6 +27,10 @@ export interface CardEntry {
   readonly chat_id: string;
   /** When the card was made, in milliseconds since 1970 on the clock of the program. */
   readonly sent_ms: number;
+  /** The words of a card that is not known to be in the outbox yet. */
+  readonly text?: string;
+  /** How many wrong codes have come for it. */
+  readonly tries?: number;
   /** For a card of a change that waits: the change in full, as the card showed it (ID, digest and base). */
   readonly change?: {
     readonly candidate_id: string;
@@ -33,63 +39,134 @@ export interface CardEntry {
   };
 }
 
-/** The cards that were sent, in the order of their numbers. The file has the mode 0600, and it is written as a whole. */
-export class CardBook {
-  readonly #file: string;
-  #entries: CardEntry[];
-  /** The wrong codes per question, in this program: a restart starts the count again. */
-  readonly #wrong = new Map<string, number>();
+function entriesOf(value: unknown): readonly CardEntry[] | undefined {
+  const isEntry = (one: unknown): boolean =>
+    isObject(one) &&
+    Number.isInteger(one.n) &&
+    typeof one.approval_id === "string" &&
+    typeof one.chat_id === "string" &&
+    typeof one.sent_ms === "number" &&
+    (one.change === undefined || isObject(one.change));
+  return Array.isArray(value) && value.every(isEntry) ? (value as readonly CardEntry[]) : undefined;
+}
 
-  private constructor(file: string, entries: CardEntry[]) {
-    this.#file = file;
-    this.#entries = entries;
+/** The highest number in what is left of a damaged book: a number that the owner has seen may not name another question. */
+function highestIn(file: string): number {
+  let text: string | null;
+  try {
+    text = readPlain(file, 16 * 1024 * 1024);
+  } catch (error) {
+    // intentionally ignored: a folder or a pipe in the place of the book has no numbers to read.
+    if (!(error instanceof OwnerFileError)) throw error;
+    return 0;
+  }
+  const numbers = [...(text ?? "").matchAll(/"n":(\d{1,9})/gu)].map((found) => Number(found[1]));
+  return numbers.reduce((most, n) => Math.max(most, n), 0);
+}
+
+/**
+ * The cards, in the order of their numbers. A card is written here before it goes out, with its words, so that a stop at any moment finds the
+ * same card with the same number again.
+ */
+export class CardBook {
+  readonly #kept: KeptFile<readonly CardEntry[]>;
+  readonly #folder: string;
+
+  private constructor(file: string) {
+    this.#folder = dirname(file);
+    this.#kept = new KeptFile<readonly CardEntry[]>(file, entriesOf, []);
   }
 
-  /** The book of an app home, read from its file. A missing file is an empty book. */
+  /** The book of an app home. A missing file is an empty book, and a damaged one is put beside: each open question then gets a new card. */
   static open(appHome: string): CardBook {
-    const file = inside(appHome, "cards.json");
-    if (!existsSync(file)) return new CardBook(file, []);
-    const parsed = JSON.parse(readFileSync(file, "utf8")) as unknown;
-    if (!Array.isArray(parsed)) throw new Error("ERR_CARD_BOOK: the book of cards is not a list");
-    return new CardBook(file, parsed as CardEntry[]);
+    return new CardBook(inside(appHome, "cards.json"));
+  }
+
+  #entries(): readonly CardEntry[] {
+    return this.#kept.read();
   }
 
   /** The number that the next card gets. */
   next(): number {
-    return this.#entries.reduce((most, entry) => Math.max(most, entry.n), 0) + 1;
+    const { damaged } = this.#kept;
+    const most = this.#entries().reduce((highest, entry) => Math.max(highest, entry.n), 0);
+    const before = damaged === undefined ? 0 : highestIn(join(this.#folder, damaged));
+    return Math.max(most, before) + 1;
   }
 
   byNumber(n: number): CardEntry | undefined {
-    return this.#entries.find((entry) => entry.n === n);
+    return this.#entries().find((entry) => entry.n === n);
   }
 
   byApproval(approvalId: string): CardEntry | undefined {
-    return this.#entries.find((entry) => entry.approval_id === approvalId);
+    return this.#entries().find((entry) => entry.approval_id === approvalId);
   }
 
   /** The card of a change, as it was made for this digest. */
   byChange(candidateId: string, candidateSha256: string): CardEntry | undefined {
-    return this.#entries.find(
+    return this.#entries().find(
       (entry) =>
         entry.change?.candidate_id === candidateId &&
         entry.change.candidate_sha256 === candidateSha256,
     );
   }
 
-  /** Counts a wrong code on a question, and gives the count of wrong codes so far. */
-  wrongTry(approvalId: string): number {
-    const tries = (this.#wrong.get(approvalId) ?? 0) + 1;
-    this.#wrong.set(approvalId, tries);
-    return tries;
+  /** The cards whose words may not be in the outbox yet. */
+  unsent(): readonly CardEntry[] {
+    return this.#entries().filter((entry) => entry.text !== undefined);
   }
 
-  /** Writes a card down. The file is replaced as a whole, so a stop leaves the old book or the new one. */
-  add(entry: CardEntry): void {
-    this.#entries = [...this.#entries, entry];
-    const temporary = `${this.#file}.tmp`;
-    writeFileSync(temporary, JSON.stringify(this.#entries), { mode: 0o600 });
-    renameSync(temporary, this.#file);
+  /** Counts a wrong code on a question, and gives the count of wrong codes so far. */
+  wrongTry(n: number): number {
+    this.#change(n, (entry) => ({ ...entry, tries: (entry.tries ?? 0) + 1 }));
+    return this.byNumber(n)?.tries ?? 1;
   }
+
+  add(entry: CardEntry): void {
+    this.#kept.change((entries) => [...entries, entry]);
+  }
+
+  /** The words of the card are in the outbox. */
+  sent(n: number): void {
+    this.#change(n, ({ text: _, ...entry }) => entry);
+  }
+
+  #change(n: number, step: (entry: CardEntry) => CardEntry): void {
+    this.#kept.change((entries) => entries.map((entry) => (entry.n === n ? step(entry) : entry)));
+  }
+}
+
+/** Where the cards are made, and for whom. */
+export interface CardDesk {
+  readonly kernel: KernelClient;
+  readonly book: CardBook;
+  readonly ownerChat: string;
+  readonly channel: string;
+  readonly traits: ChannelTraits;
+  readonly clock: Clock;
+}
+
+/** Puts a card into the outbox and says so in the book. The number is in the key, so that a card is sent once and a new number is a new card. */
+async function send({ kernel, book, channel, traits, clock }: CardDesk, card: CardEntry) {
+  const { n, approval_id, chat_id, change, text = "" } = card;
+  const key = replyKey(`card-${n}-${approval_id}-${change?.candidate_sha256 ?? ""}`);
+  await replyOnce(kernel, { channel, chat_id, text, key }, traits, clock);
+  book.sent(n);
+}
+
+/** Sends the cards that a stop has left between the book and the outbox. */
+export async function finishCards(desk: CardDesk): Promise<void> {
+  for (const card of desk.book.unsent()) await send(desk, card);
+}
+
+/** Makes one card: first a line in the book, then the words in the outbox. */
+export async function makeCard(
+  desk: CardDesk,
+  card: Pick<CardEntry, "n" | "approval_id" | "text" | "change">,
+): Promise<void> {
+  const entry = { ...card, chat_id: desk.ownerChat, sent_ms: desk.clock.now().getTime() };
+  desk.book.add(entry);
+  await send(desk, entry);
 }
 
 /** A question of the kernel, as `trust.approval_list` gives it. */
@@ -118,50 +195,21 @@ export async function openQuestions(kernel: KernelClient): Promise<OpenQuestion[
   return reply.questions;
 }
 
-/**
- * Sends a card for each question that has none yet, to the owner's chat. A card is a reply in the outbox under a key of its question, so
- * a card that is written twice is sent once. Returns how many cards were made.
- */
-export async function sendNewCards(
-  kernel: KernelClient,
-  book: CardBook,
-  ownerChat: string,
-  channel: string,
-  clock: Clock,
-  viaDevice: boolean,
-): Promise<number> {
-  let made = 0;
-  for (const question of await openQuestions(kernel)) {
-    const { approval_id } = question.approval;
+/** Sends a card for each question that has none yet, to the owner's chat. */
+export async function sendNewCards(desk: CardDesk, viaDevice: boolean): Promise<void> {
+  const { kernel, book } = desk;
+  for (const { approval, short_code: code } of await openQuestions(kernel)) {
+    const { approval_id, summary } = approval;
     if (book.byApproval(approval_id) !== undefined) continue;
     const n = book.next();
     // A card says how to answer it: from WhatsApp when the device is paired, else at the computer with the command.
-    const fields = {
-      id: `SIS-${n}`,
-      summary: question.approval.summary,
-      code: question.short_code,
-    };
+    const fields = { id: `SIS-${n}`, summary, code };
+    const command = `${BRAND.command} approve ${code}`;
     const text = viaDevice
       ? say("card", "both", fields)
-      : say("card_at_computer", "both", {
-          ...fields,
-          command: `${BRAND.command} approve ${question.short_code}`,
-        });
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    await enqueueReply(
-      kernel,
-      {
-        channel,
-        chat_id: ownerChat,
-        parts: [`${REPLY_PREFIX}${clean}`],
-        idempotency_key: replyKey(`card-${approval_id}`),
-      },
-      clock,
-    );
-    book.add({ n, approval_id, chat_id: ownerChat, sent_ms: clock.now().getTime() });
-    made += 1;
+      : say("card_at_computer", "both", { ...fields, command });
+    await makeCard(desk, { n, approval_id, text });
   }
-  return made;
 }
 
 const timeOf = (text: string): number => Date.parse(text);
@@ -200,7 +248,7 @@ export async function answerCard(
   if (command.kind === "approve" && command.code !== question.short_code) {
     if (command.code === "") return say("refused_code", language);
     return say("refused_code_tries", language, {
-      tries: String(book.wrongTry(question.approval.approval_id)),
+      tries: String(book.wrongTry(entry.n)),
     });
   }
   const approve = command.kind === "approve";

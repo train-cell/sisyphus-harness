@@ -35,7 +35,7 @@ import { canonicalId } from "./identity.ts";
 import { isObject, KeptFile } from "./kept.ts";
 import { MorningBook } from "./morning.ts";
 import { inside } from "./paths.ts";
-import { alertsSubscription, isSubscribedAt } from "./subscription.ts";
+import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
 import { type Language, say } from "./words.ts";
 
 /** A proposal that waits for the yes of the owner. A yes after this long is no yes to it. */
@@ -305,7 +305,13 @@ async function settle(
 
 /** Whether the alerts of this chat are on until this moment: a reminder reaches the chat only while they are (R44). */
 function reaches(options: ReminderOptions, firstUtc: string | undefined): boolean {
-  const subscription = alertsSubscription(options.appHome);
+  let subscription: Subscription | undefined;
+  try {
+    subscription = alertsSubscription(options.appHome);
+  } catch (error) {
+    // intentionally ignored: with a record that cannot be read no reminder comes, and the answer below says what to send.
+    if (!(error instanceof GatewayError)) throw error;
+  }
   const until = Math.max(options.clock.now().getTime(), Date.parse(firstUtc ?? "") || 0);
   return (
     subscription !== undefined &&

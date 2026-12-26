@@ -79,7 +79,6 @@ export {
   OPTIONAL_PORTS,
   type OptionalPort,
   startWhatsapp,
-  TRAITS,
   type WhatsAppChannel,
   type WhatsAppOptions,
 } from "./whatsapp/channel.ts";
@@ -114,6 +113,7 @@ export {
   type WaitingNote,
 } from "./whatsapp/memory.ts";
 export { assertZeroExternalEgress } from "./whatsapp/mock-mode.ts";
+export { TRAITS } from "./whatsapp/outgoing.ts";
 export { computerZone, type OwnerRules, ownerRulesOf } from "./whatsapp/owner-rules.ts";
 export {
   PAIRING_EXIT,

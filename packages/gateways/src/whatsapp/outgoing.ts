@@ -4,7 +4,10 @@
  */
 import { createHash } from "node:crypto";
 import { OWN_ID_PREFIX, REPLY_PREFIX } from "../core/echo.ts";
-import { type OutboundMessage, partKey } from "../core/types.ts";
+import { type ChannelTraits, type OutboundMessage, partKey } from "../core/types.ts";
+
+/** What WhatsApp takes in one message, as the channel counts it: characters, and at most this many. */
+export const TRAITS: ChannelTraits = { counts: "characters", most: 4_000, settle_ms: 60_000 };
 
 export type OutgoingContent =
   | { readonly text: string }

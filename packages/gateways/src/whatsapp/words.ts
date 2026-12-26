@@ -135,8 +135,9 @@ export const WORDS = {
     approval_rejected: "Refused. The run that asked for it stops.",
     refused_owner_only:
       "This is for the owner. Only the owner's own chat can answer a card or change a setting.",
-    answer_failed:
-      "Something went wrong on the computer. Nothing was changed. Send the command again.",
+    answer_failed: "Something went wrong on the computer, so this may not be done. Send it again.",
+    alerts_damaged:
+      "The record of your alerts cannot be read, so the alerts wait on the computer. Send /subscribe <number> <days> to get them again, or /unsubscribe.",
     pair_question:
       "Pair your phone now? This starts a program of yours at this terminal, and then asks for the phone number.",
     pair_declined: "Nothing was paired.",
@@ -341,7 +342,9 @@ export const WORDS = {
     approval_rejected: "Απορρίφθηκε. Η εκτέλεση που το ζήτησε σταματά.",
     refused_owner_only:
       "Αυτό είναι για τον ιδιοκτήτη. Μόνο η δική του συζήτηση μπορεί να απαντήσει σε κάρτα ή να αλλάξει ρύθμιση.",
-    answer_failed: "Κάτι πήγε στραβά στον υπολογιστή. Τίποτα δεν άλλαξε. Στείλε ξανά την εντολή.",
+    answer_failed: "Κάτι πήγε στραβά στον υπολογιστή και ίσως αυτό δεν έγινε. Στείλε το ξανά.",
+    alerts_damaged:
+      "Το αρχείο των ειδοποιήσεών σου δεν διαβάζεται, γι' αυτό οι ειδοποιήσεις περιμένουν στον υπολογιστή. Στείλε /subscribe <αριθμός> <ημέρες> για να έρχονται ξανά, ή /unsubscribe.",
     pair_question:
       "Να συζευχθεί τώρα το τηλέφωνο; Ξεκινά ένα πρόγραμμα σου σε αυτό το τερματικό, και μετά ζητά τον αριθμό του τηλεφώνου.",
     pair_declined: "Δεν συζεύχθηκε τίποτα.",

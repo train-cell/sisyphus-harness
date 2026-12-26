@@ -18,9 +18,9 @@ import { Lease } from "../core/lease.ts";
 import { ReplyLimit } from "../core/limits.ts";
 import type { MockTransport } from "../core/mock-transport.ts";
 import { gatewayModeOf } from "../core/mode.ts";
-import { enqueueReply, replyKey } from "../core/outbox.ts";
+import { replyKey } from "../core/outbox.ts";
+import { replyOnce } from "../core/reply.ts";
 import { type Binding, type ProjectEntry, routeOf } from "../core/router.ts";
-import { lengthOf, opensCode, splitAnswer } from "../core/split.ts";
 import { isOn } from "../core/switch.ts";
 import {
   type ChannelTraits,
@@ -35,7 +35,7 @@ import {
 import { OutboxWorker } from "../core/worker.ts";
 import { passAlerts } from "./alerts.ts";
 import { answerCommand } from "./answer.ts";
-import { answerCard, CardBook, sendNewCards } from "./approvals.ts";
+import { answerCard, CardBook, type CardDesk, finishCards, sendNewCards } from "./approvals.ts";
 import { briefingLines } from "./briefing.ts";
 import { type Command, cardNumber, commandOf } from "./commands.ts";
 import { canAnswerHere, resolveWithDevice } from "./device.ts";
@@ -43,7 +43,8 @@ import { canonicalId } from "./identity.ts";
 import { isForLater, Lane } from "./lane.ts";
 import { WHATSAPP_FLAG } from "./loader.ts";
 import type { MemoryPort } from "./memory.ts";
-import { MorningBook } from "./morning.ts";
+import { localDayOf, MorningBook } from "./morning.ts";
+import { TRAITS } from "./outgoing.ts";
 import { computerZone } from "./owner-rules.ts";
 import { ensurePluginFolder } from "./paths.ts";
 import { isForReminders, ReminderBook, type ReminderOptions, reminderAnswer } from "./reminders.ts";
@@ -63,8 +64,6 @@ export const CHANNEL = "whatsapp";
 const soundKeyOf = (textKey: string): string => `${textKey}/sound`;
 /** The key of the sound that comes beside a text part (`both`): another key, so that the lookup of the text never takes it for the text. */
 const bothKeyOf = (textKey: string): string => `${textKey}/both`;
-/** What WhatsApp takes in one message, as the channel counts it: characters, and at most this many. */
-export const TRAITS: ChannelTraits = { counts: "characters", most: 4_000, settle_ms: 60_000 };
 
 /**
  * The ports that the owner's program may connect (the ones that are optional in `WhatsAppOptions`). The gateway command reports which of them it
@@ -165,13 +164,6 @@ export type WhatsAppChannel = RunningChannel;
  * a restart: the core names its answer by the message alone (`messageKey`), and the owner's `again` puts the attempt behind it.
  */
 const isRunAnswer = (key: string): boolean => /^hx-[0-9a-f]{40}(-a\d+)?$/.test(key);
-
-/** Each part of a reply carries the own marker, so that its echo is known. The split keeps each part within what WhatsApp takes. */
-function partsOf(text: string): string[] {
-  const marker = lengthOf(`${REPLY_PREFIX}\n`, TRAITS.counts);
-  const parts = splitAnswer(text, TRAITS.most - marker, TRAITS.counts);
-  return parts.map((part) => `${REPLY_PREFIX}${opensCode(part) ? "\n" : ""}${part}`);
-}
 
 /** The rules as the core takes them: each ID in its one spelling, so the owner's list and the messages compare equal. */
 function canonicalRules(rules: unknown, aliases: ReadonlyMap<string, string>): unknown {
@@ -319,6 +311,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     account,
     traits: TRAITS,
     allow,
+    limit,
     lease: lease(),
     projects: options.projects ?? (async () => []),
     bindings: options.bindings ?? [],
@@ -327,16 +320,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     answer: options.answer,
     note,
   });
-  // A damaged reminders file was kept beside: the owner is told once, under a key made from the name of that file.
-  if (reminders.damaged !== undefined)
-    await enqueueReply(
+  /** A word of the program to the owner. The same name is the same word: it is sent once. */
+  const tellOwner = (text: string, name: string): Promise<boolean> =>
+    replyOnce(
       kernel,
-      {
-        channel: CHANNEL,
-        chat_id: ownerChat,
-        parts: [`${REPLY_PREFIX}${say("reminders_damaged", "both", { name: reminders.damaged })}`],
-        idempotency_key: replyKey(reminders.damaged),
-      },
+      { channel: CHANNEL, chat_id: ownerChat, text, key: replyKey(name) },
+      TRAITS,
       clock,
     );
   // Both the outbox and the inbound messages go through this transport: its parts may come with a sound (see `sendPart`).
@@ -356,52 +345,80 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   let isFull = false;
   let isClosing = false;
 
-  // The cards of the open questions. One sweep runs at a time, so that a card is made once even when two sweeps meet.
-  let sweeping: Promise<void> = Promise.resolve();
-  const sweep = (): Promise<void> => {
-    sweeping = sweeping.then(async () => {
+  const right = lease();
+  /**
+   * A piece of work that runs each second: one at a time, and only while this program has the right to work for the channel. What goes wrong
+   * is told once, until it works again.
+   */
+  const passOf = (work: () => Promise<void>) => {
+    let last: Promise<void> = Promise.resolve();
+    let fault = "";
+    const once = async (): Promise<void> => {
       try {
-        await sendNewCards(kernel, book, ownerChat, CHANNEL, clock, canAnswerHere(appHome));
-        if (options.review !== undefined)
-          await sendNewChangeCards(kernel, options.review, book, ownerChat, CHANNEL, clock);
+        if ((await right.take()) === null) return;
+        await work();
+        fault = "";
       } catch (error) {
-        note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+        const code = codeOf(error);
+        if (code !== fault) note({ what: "answer_failed", code, detail: detailOf(error) });
+        fault = code;
       }
-    });
-    return sweeping;
+    };
+    return {
+      run: (): Promise<void> => {
+        last = last.then(once);
+        return last;
+      },
+      ended: (): Promise<void> => last,
+    };
   };
 
-  // The alerts that cron wrote go to the subscribed destination. One pass runs at a time, as the sweep of the cards does.
-  let alerting: Promise<void> = Promise.resolve();
-  const alertsPass = (): Promise<void> => {
-    alerting = alerting.then(async () => {
-      try {
-        await passAlerts({
-          kernel,
-          appHome,
-          channel: CHANNEL,
-          clock,
-          note,
-          zone: zoneName,
-          ...(options.review === undefined ? {} : { review: options.review }),
-          // The lines of the kept briefing, read from the kernel and the store when its job is due (R5).
-          briefing: () =>
-            briefingLines({
-              kernel,
-              clock,
-              zone: zoneName,
-              savedReminders: reminders.saved.map((item) => item.job_id),
-              language: MorningBook.open(appHome).state.language ?? "en",
-              ...(options.memory === undefined ? {} : { memory: options.memory }),
-              projects: options.projects ?? (async () => []),
-            }),
-        });
-      } catch (error) {
-        note({ what: "answer_failed", code: codeOf(error), detail: detailOf(error) });
+  // The cards of the open questions, and of the changes that wait for the owner.
+  const desk: CardDesk = { kernel, book, ownerChat, channel: CHANNEL, traits: TRAITS, clock };
+  let told: string | undefined;
+  const cards = passOf(async () => {
+    // A damaged file of the reminders was put beside: the owner hears it once.
+    const name = reminders.damaged;
+    if (name !== undefined && name !== told)
+      await tellOwner(say("reminders_damaged", "both", { name }), name);
+    told = name;
+    await finishCards(desk);
+    await sendNewCards(desk, canAnswerHere(appHome));
+    if (options.review !== undefined) await sendNewChangeCards(desk, options.review);
+  });
+
+  // The alerts that cron wrote go to the subscribed destination.
+  const alerts = passOf(async () => {
+    try {
+      await passAlerts({
+        kernel,
+        appHome,
+        channel: CHANNEL,
+        clock,
+        note,
+        zone: zoneName,
+        ...(options.review === undefined ? {} : { review: options.review }),
+        // The lines of the kept briefing, read from the kernel and the store when its job is due (R5).
+        briefing: () =>
+          briefingLines({
+            kernel,
+            clock,
+            zone: zoneName,
+            savedReminders: reminders.saved.map((item) => item.job_id),
+            language: MorningBook.open(appHome).state.language ?? "en",
+            ...(options.memory === undefined ? {} : { memory: options.memory }),
+            projects: options.projects ?? (async () => []),
+          }),
+      });
+    } catch (error) {
+      // Without the record nobody knows where the alerts go: they wait, and the owner hears it once a day.
+      if (codeOf(error) === "ERR_SUBSCRIPTION") {
+        const day = localDayOf(clock.now().getTime(), zoneName);
+        await tellOwner(say("alerts_damaged", "both"), `alerts-damaged-${day}`);
       }
-    });
-    return alerting;
-  };
+      throw error;
+    }
+  });
 
   /** `/voice auto|text|audio`: the answer for the choice, and a note when the voice is off, since then no sound is sent. */
   const voiceModeAnswer = (
@@ -493,28 +510,12 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     text: string,
     what: "answer" | "heard" = "answer",
   ): Promise<void> => {
-    // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    const words = createHash("sha256").update(clean).digest("hex").slice(0, 12);
+    const words = createHash("sha256").update(text).digest("hex").slice(0, 12);
     const key = replyKey(
       what === "heard" ? `h${words}${messageKey(message)}` : `a${messageKey(message)}`,
     );
-    try {
-      await enqueueReply(
-        kernel,
-        {
-          channel: CHANNEL,
-          chat_id: message.chat_id,
-          reply_to: message.message_id,
-          parts: partsOf(clean),
-          idempotency_key: key,
-        },
-        clock,
-      );
-    } catch (error) {
-      // intentionally ignored: an answer to this message is in the outbox already, from before a stop. That one is sent.
-      if (!(error instanceof KernelError) || error.code !== "ERR_COMMAND_CONFLICT") throw error;
-    }
+    const { chat_id, message_id: reply_to } = message;
+    await replyOnce(kernel, { channel: CHANNEL, chat_id, reply_to, text, key }, TRAITS, clock);
   };
 
   /**
@@ -583,7 +584,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     const command = commandOf(text);
     if (command === undefined && !CODE_ALONE.test(text.toUpperCase())) return false;
     takeSlot(message);
-    await sweep();
+    await cards.run();
     const answer =
       command === undefined
         ? say("refused_short_only", language)
@@ -715,7 +716,7 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
     return transport.send(message, index);
   };
 
-  await sweep();
+  await cards.run();
   const running = await startChannel({
     transport: wrapped,
     gateway,
@@ -725,8 +726,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
   });
   lane.start();
   const timer = setInterval(() => {
-    void sweep();
-    void alertsPass();
+    void cards.run();
+    void alerts.run();
   }, 1_000);
   timer.unref();
   return {
@@ -738,8 +739,8 @@ export async function startWhatsapp(options: WhatsAppOptions): Promise<WhatsAppC
       // A note that is being heard ends with the speech program, and stays in its lane for the next start.
       await options.voice?.program.close();
       await laneEnds;
-      await sweeping;
-      await alerting;
+      await cards.ended();
+      await alerts.ended();
     },
   };
 }

@@ -20,8 +20,8 @@ import type {
   OutboundMessage,
 } from "../../src/core/types.ts";
 import { OutboxWorker } from "../../src/core/worker.ts";
-import { TRAITS } from "../../src/whatsapp/channel.ts";
 import { canonicalId } from "../../src/whatsapp/identity.ts";
+import { TRAITS } from "../../src/whatsapp/outgoing.ts";
 import { SocketTransport, type WhatsAppSocket } from "../../src/whatsapp/socket.ts";
 import { FakeSocket } from "../whatsapp/fake-socket.ts";
 

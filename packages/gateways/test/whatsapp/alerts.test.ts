@@ -7,9 +7,10 @@ import { Messages, SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { GatewayEvent } from "../../src/core/gateway.ts";
-import { waitingRows } from "../../src/core/outbox.ts";
+import { enqueueReply, replyKey, waitingRows } from "../../src/core/outbox.ts";
 import { parseOutbound } from "../../src/core/types.ts";
 import { ALERT_TARGET, passAlerts } from "../../src/whatsapp/alerts.ts";
+import { MorningBook } from "../../src/whatsapp/morning.ts";
 import {
   alertsSubscription,
   subscribeAlerts,
@@ -209,5 +210,70 @@ describe("alerts", () => {
     expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
     expect(await passAlerts(options())).toEqual({ sent: 0, dropped: 0 });
     expect(await repliesOf()).toHaveLength(1);
+  });
+
+  it("a reply that a killed pass has left is the one that counts, also when the destination has changed since", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    await digest("job-1", "χάπια", false);
+    await digest("job-2", "νερό", false);
+    const [first] = await waitingRows(home.system, ALERT_TARGET);
+    // This is what a kill leaves between the reply and the end of its alert.
+    const left = {
+      channel: "whatsapp",
+      chat_id: DESTINATION,
+      parts: [`${REPLY_PREFIX}χάπια`],
+      idempotency_key: replyKey(`alert-${first?.idempotency_key}`),
+    };
+    await enqueueReply(home.system, left, clock);
+    subscribeAlerts(home.home, "15555550101", UNTIL);
+    expect(await passAlerts(options())).toEqual({ sent: 2, dropped: 0 });
+    const replies = await repliesOf();
+    expect(replies.map(({ chat_id }) => chat_id)).toEqual([DESTINATION, "15555550101"]);
+    expect(replies[1]?.parts[0]).toContain("νερό");
+    expect(await waitingRows(home.system, ALERT_TARGET)).toEqual([]);
+  });
+
+  it("an alert that is longer than one message goes in parts that WhatsApp takes, and each has the marker", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    const text = "a word of the job ".repeat(600).trim();
+    await home.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "long",
+      payload: { text },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    expect(await passAlerts(options())).toEqual({ sent: 1, dropped: 0 });
+    const parts = (await repliesOf())[0]?.parts ?? [];
+    expect(parts.length).toBeGreaterThan(2);
+    for (const part of parts) {
+      expect(part.startsWith(REPLY_PREFIX)).toBe(true);
+      expect([...part].length).toBeLessThanOrEqual(4_000);
+    }
+    const said = parts.map((part) => part.slice(REPLY_PREFIX.length).trim()).join(" ");
+    expect(said.split(/\s+/u)).toHaveLength(3_000);
+  });
+
+  it("what the owner changes while the morning message is made stays changed", async () => {
+    subscribeAlerts(home.home, DESTINATION, UNTIL);
+    MorningBook.open(home.home).setBriefing({ job_id: "job-1", time: "12:00" });
+    await home.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "due",
+      payload: { text: "assistant briefing", job_id: "job-1" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    // The lines come from the kernel and the store, and that takes its time: meanwhile the owner writes "/briefing off".
+    const briefing = async () => {
+      const morning = MorningBook.open(home.home);
+      morning.setBriefing(undefined);
+      morning.noteLanguage("el");
+      return ["one line"];
+    };
+    expect(await passAlerts({ ...options(), briefing })).toEqual({ sent: 0, dropped: 0 });
+    expect((await repliesOf())[0]?.parts[0]).toContain("one line");
+    const { state } = MorningBook.open(home.home);
+    expect(state.briefing).toBeUndefined();
+    expect(state).toMatchObject({ language: "el", done_day: "2026-12-25" });
+    expect(state.sending).toBeUndefined();
   });
 });

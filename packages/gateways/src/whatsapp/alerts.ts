@@ -11,6 +11,7 @@ import type { KernelClient } from "@harness/protocol";
 import { REPLY_PREFIX } from "../core/echo.ts";
 import type { GatewayEvent } from "../core/gateway.ts";
 import { closeRow, dueRows, enqueueReply, type Row, replyKey } from "../core/outbox.ts";
+import { replyOnce } from "../core/reply.ts";
 import { splitAnswer } from "../core/split.ts";
 import {
   dayBefore,
@@ -20,13 +21,14 @@ import {
   morningAt,
   type Sending,
 } from "./morning.ts";
+import { TRAITS } from "./outgoing.ts";
 import { computerZone } from "./owner-rules.ts";
 import { digestLines, type ReviewPort } from "./review.ts";
 import { alertsSubscription, isSubscribedAt, type Subscription } from "./subscription.ts";
 import { type Language, languageOf, say } from "./words.ts";
 
 /** What WhatsApp takes in one message, in characters, less the marker of our own reply. */
-const MOST_CHARS = 4_000 - REPLY_PREFIX.length;
+const MOST_CHARS = TRAITS.most - REPLY_PREFIX.length;
 
 /** The outbox target of cron messages that go to the owner's WhatsApp, when the job names it as its delivery channel. */
 export const ALERT_TARGET = "alert-whatsapp";
@@ -121,17 +123,16 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
       held.push({ row, text });
       continue;
     }
-    // The kernel takes the stored secrets out of the text before it is written down, as for any reply.
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    // `created` is false when an earlier pass wrote this reply and then stopped before closing the alert: the reply is not written twice.
-    await enqueueReply(
+    // An earlier pass may have written this reply and stopped before it closed the alert: the reply is not written twice.
+    await replyOnce(
       kernel,
       {
         channel,
         chat_id: subscription.destination,
-        parts: [`${REPLY_PREFIX}${clean}`],
-        idempotency_key: replyKey(`alert-${row.idempotency_key}`),
+        text,
+        key: replyKey(`alert-${row.idempotency_key}`),
       },
+      TRAITS,
       clock,
     );
     await closeRow(kernel, row.outbox_id);
@@ -154,7 +155,7 @@ export async function passAlerts(options: AlertsOptions): Promise<AlertsCount> {
     if (held.length === 0 && digest.length === 0 && briefing.length === 0) {
       // Nothing changed and no briefing: no line and no message. The morning is still done for the day.
       for (const row of briefingRows) await closeRow(kernel, row.outbox_id);
-      morning.write({ ...morning.state, done_day: day, window_from_ms: now });
+      morning.change({ done_day: day, window_from_ms: now });
     } else {
       await writeMorning(kernel, channel, subscription, morning, clock, {
         held,
@@ -243,7 +244,7 @@ async function writeMorning(
     digest: digestDue || briefing.length > 0,
     window_until_ms: now,
   };
-  morning.write({ ...morning.state, sending });
+  morning.change({ sending });
   await finishSending(kernel, morning, channel, clock);
 }
 
@@ -270,9 +271,7 @@ async function finishSending(
     clock,
   );
   for (const id of sending.rows) await closeRow(kernel, id);
-  const state = morning.state;
-  morning.write({
-    ...state,
+  morning.change({
     ...(sending.digest ? { done_day: sending.day, window_from_ms: sending.window_until_ms } : {}),
     sending: undefined,
   });

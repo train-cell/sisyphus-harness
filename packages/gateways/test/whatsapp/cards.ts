@@ -33,7 +33,7 @@ export function commitAll(root: string, message: string): void {
  * `git`, the project is a git repository with one commit, so that the question is bound to a base revision.
  */
 export async function makeCard(
-  home: TestHome,
+  home: Pick<TestHome, "home" | "system">,
   command = "cp a b",
   lifeMs?: number,
   options: { readonly git?: boolean } = {},

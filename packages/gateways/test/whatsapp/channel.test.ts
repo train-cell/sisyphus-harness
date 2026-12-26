@@ -8,12 +8,16 @@ import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { REPLY_PREFIX } from "../../src/core/echo.ts";
 import type { GatewayEvent } from "../../src/core/gateway.ts";
+import { Lease } from "../../src/core/lease.ts";
 import { waitingRows } from "../../src/core/outbox.ts";
+import { ALERT_TARGET } from "../../src/whatsapp/alerts.ts";
 import { startWhatsapp, type WhatsAppChannel } from "../../src/whatsapp/channel.ts";
+import { subscribeAlerts } from "../../src/whatsapp/subscription.ts";
 import { say } from "../../src/whatsapp/words.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
 import { playedTransport } from "../support/played-transport.ts";
+import { makeCard } from "./cards.ts";
 import { pluginFolder, setWhatsApp } from "./support.ts";
 
 const OWNER = "+1 555 555 0100";
@@ -252,5 +256,42 @@ describe("channel", () => {
     clock.advance(60_000);
     await arrivals(2);
     expect(channel.arrived()).toHaveLength(2);
+  });
+
+  it("the limit of the minute counts the replies of the channel and of the core together", async () => {
+    await setWhatsApp(home.owner, true);
+    await start({
+      rules: { ...RULES, max_replies_per_minute: 3 },
+      answer: async () => "from a run",
+      projects: async () => [{ project_id: "demo", name: "demo" }],
+    });
+    for (const text of [MARKER, "one", "/status", "two", MARKER, "three"])
+      channel.push(owner(text));
+    await arrivals(3);
+    await new Promise((done) => setTimeout(done, 1_500));
+    expect(channel.arrived()).toHaveLength(3);
+    clock.advance(60_000);
+    await arrivals(6);
+    expect(arrivedTexts().filter((text) => text.includes("from a run"))).toHaveLength(3);
+  });
+
+  it("while another program works for the channel, this one makes no card and sends no alert", async () => {
+    await setWhatsApp(home.owner, true);
+    subscribeAlerts(home.home, "15555550100", "2027-01-31T00:00:00Z");
+    const other = new Lease({ kernel: home.system, channel: "whatsapp", owner: "another program" });
+    expect(await other.take()).not.toBeNull();
+    await start();
+    await makeCard(home);
+    await home.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "alert-1",
+      payload: { text: "an alert" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    await new Promise((done) => setTimeout(done, 2_500));
+    expect(await pending()).toEqual([]);
+    await other.release();
+    await arrivals(2);
+    expect(arrivedTexts().join("\n")).toMatch(/SIS-1[\s\S]*an alert|an alert[\s\S]*SIS-1/u);
   });
 });

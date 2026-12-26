@@ -398,6 +398,30 @@ describe("a reminder asked in the owner's chat", () => {
     expect(mentions("reminders.json.damaged-")).toBe(once);
   });
 
+  it("alerts wait while the record of the subscription is damaged, and the owner is told once and gets them again", async () => {
+    await start();
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    writeFileSync(join(dirname(remindersFile()), "alerts.json"), '{"destination":"1555');
+    await shop.at.system.call("ledger.outbox_enqueue", {
+      target: ALERT_TARGET,
+      key: "waits",
+      payload: { text: "an alert that waits" },
+      next_retry_utc: clock.now().toISOString(),
+    });
+    await expect.poll(() => mentions("cannot be read"), { timeout: 8_000 }).toBe(1);
+    // A yes in that time is kept, and says that no reminder comes for now.
+    await say("remind me tomorrow at 9 to call mum", "I understood");
+    await say("yes", "Reminders reach this chat only while it is subscribed");
+    await new Promise((done) => setTimeout(done, 2_500));
+    expect(mentions("cannot be read")).toBe(1);
+    expect(mentions("an alert that waits")).toBe(0);
+    expect(notes).toEqual([
+      expect.objectContaining({ what: "answer_failed", code: "ERR_SUBSCRIPTION" }),
+    ]);
+    await say("/subscribe 15555550100 7", "Alerts go to");
+    await expect.poll(() => mentions("an alert that waits"), { timeout: 8_000 }).toBe(1);
+  });
+
   it("a list in the place of the reminders object is kept beside, and the channel starts empty", async () => {
     await start();
     await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");

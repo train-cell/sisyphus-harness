@@ -6,8 +6,7 @@
  * `sending` is written before a message goes into the outbox, and it is cleared only after the rows that the message replaces are closed. A kill
  * in between finds the same message with the same key and the same rows, so the owner gets it once.
  */
-import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
-import { basename } from "node:path";
+import { isObject, KeptFile } from "./kept.ts";
 import { inside } from "./paths.ts";
 import type { Language } from "./words.ts";
 
@@ -84,63 +83,61 @@ export function dayBefore(day: string, zone: string): string {
   return localDayOf(morningAt(day, zone) - 12 * 3_600_000, zone);
 }
 
-/** The state file of the morning. A file that does not read is kept beside under another name, and the state starts empty. */
+/** The state of a file. One with something else in it is damaged as a whole. */
+function stateOf(value: unknown): MorningState | undefined {
+  if (!isObject(value)) return undefined;
+  const { done_day, window_from_ms, language, sending, briefing } = value;
+  const isState =
+    (done_day === undefined || typeof done_day === "string") &&
+    (window_from_ms === undefined || typeof window_from_ms === "number") &&
+    (language === undefined || language === "en" || language === "el") &&
+    (sending === undefined || isSending(sending)) &&
+    (briefing === undefined ||
+      (isObject(briefing) &&
+        typeof briefing.job_id === "string" &&
+        typeof briefing.time === "string"));
+  return isState ? (value as MorningState) : undefined;
+}
+
+const isSending = (value: unknown): boolean =>
+  isObject(value) &&
+  [value.day, value.key, value.chat_id].every((text) => typeof text === "string") &&
+  [value.parts, value.rows].every(
+    (list) => Array.isArray(list) && list.every((one) => typeof one === "string"),
+  ) &&
+  typeof value.window_until_ms === "number";
+
+/**
+ * The state of the morning. It is read from the file for each look and each change: the pass of the alerts, a word of the owner and a briefing
+ * that is kept or switched off meet here, and none of them may write back what it read before the other one. A damaged file is put beside.
+ */
 export class MorningBook {
-  readonly #file: string;
-  #state: MorningState;
+  readonly #kept: KeptFile<MorningState>;
 
-  /** The name of the damaged file that was kept beside, when there was one. */
-  readonly damaged: string | undefined;
-
-  private constructor(file: string, state: MorningState, damaged: string | undefined) {
-    this.#file = file;
-    this.#state = state;
-    this.damaged = damaged;
+  private constructor(kept: KeptFile<MorningState>) {
+    this.#kept = kept;
   }
 
   static open(appHome: string): MorningBook {
-    const file = inside(appHome, "morning.json");
-    if (!existsSync(file)) return new MorningBook(file, {}, undefined);
-    const state = stateOf(readFileSync(file, "utf8"));
-    if (state !== undefined) return new MorningBook(file, state, undefined);
-    const aside = `${file}.damaged-${Date.now()}`;
-    renameSync(file, aside);
-    return new MorningBook(file, {}, basename(aside));
+    return new MorningBook(new KeptFile(inside(appHome, "morning.json"), stateOf, {}));
   }
 
   get state(): MorningState {
-    return this.#state;
+    return this.#kept.read();
   }
 
-  /** Writes the state as a whole. The file is replaced in one step, so a kill leaves the old one or the new one. */
-  write(next: MorningState): void {
-    this.#state = next;
-    const temporary = `${this.#file}.tmp`;
-    writeFileSync(temporary, JSON.stringify(next), { mode: 0o600 });
-    renameSync(temporary, this.#file);
+  /** Changes these fields and leaves the others as the file has them now. */
+  change(fields: Partial<MorningState>): void {
+    this.#kept.change((state) => ({ ...state, ...fields }));
   }
 
   /** Sets the kept briefing, or clears it when the owner switched it off. */
   setBriefing(briefing: MorningState["briefing"]): void {
-    this.write({ ...this.#state, briefing });
+    this.change({ briefing });
   }
 
   /** The owner's last words are in this language: the digest is said in it. Nothing is written when it is the same. */
   noteLanguage(language: Exclude<Language, "both">): void {
-    if (this.#state.language === language) return;
-    this.write({ ...this.#state, language });
+    if (this.state.language !== language) this.change({ language });
   }
-}
-
-/** The state of a file's text, or undefined when the text is not one: a half line, or a list in place of the object. */
-function stateOf(text: string): MorningState | undefined {
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(text);
-  } catch {
-    // intentionally fixed: a text that is no JSON has no state; the caller keeps that file beside and starts again.
-    return undefined;
-  }
-  if (typeof parsed !== "object" || parsed === null || Array.isArray(parsed)) return undefined;
-  return parsed as MorningState;
 }

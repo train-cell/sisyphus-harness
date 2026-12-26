@@ -8,12 +8,9 @@
  * of Ring 1 is merged by the owner at the computer (ERR_OWNER_MERGES). Nothing here says yes to a change.
  */
 import { createHash } from "node:crypto";
-import type { Clock } from "@harness/cron";
-import { BRAND, type KernelClient } from "@harness/protocol";
-import { REPLY_PREFIX } from "../core/echo.ts";
-import { enqueueReply, replyKey } from "../core/outbox.ts";
+import { BRAND } from "@harness/protocol";
 import type { InboundMessage } from "../core/types.ts";
-import type { CardBook, CardEntry } from "./approvals.ts";
+import { type CardDesk, type CardEntry, makeCard } from "./approvals.ts";
 import type { Command } from "./commands.ts";
 import { type Language, say } from "./words.ts";
 
@@ -129,50 +126,17 @@ export function cardOf(id: string, facts: ChangeFacts, command: string): string 
   return [oneCard(id, facts, "en", command), oneCard(id, facts, "el", command)].join("\n");
 }
 
-/**
- * Sends a card for each change that waits and has none yet, to the owner's chat. A card is a reply under the key of its change and its digest,
- * so a card that is written twice is sent once. Returns how many cards were made.
- */
-export async function sendNewChangeCards(
-  kernel: KernelClient,
-  port: ReviewPort,
-  book: CardBook,
-  ownerChat: string,
-  channel: string,
-  clock: Clock,
-): Promise<number> {
-  let made = 0;
+/** Sends a card for each change that waits and has none yet for its digest, to the owner's chat. */
+export async function sendNewChangeCards(desk: CardDesk, port: ReviewPort): Promise<void> {
+  const { book } = desk;
   for (const facts of await port.waiting()) {
-    if (!isCard(facts)) continue;
-    if (book.byChange(facts.candidate_id, facts.candidate_sha256) !== undefined) continue;
+    const { candidate_id, candidate_sha256, baseline_sha256 } = facts;
+    if (!isCard(facts) || book.byChange(candidate_id, candidate_sha256) !== undefined) continue;
     const n = book.next();
-    const id = `SIS-${n}`;
-    const text = cardOf(id, facts, `${BRAND.command} evolve approve ${facts.candidate_id}`);
-    const { text: clean } = await kernel.call("trust.redact", { text });
-    await enqueueReply(
-      kernel,
-      {
-        channel,
-        chat_id: ownerChat,
-        parts: [`${REPLY_PREFIX}${clean}`],
-        idempotency_key: replyKey(`change-${facts.candidate_id}-${facts.candidate_sha256}`),
-      },
-      clock,
-    );
-    book.add({
-      n,
-      approval_id: `change:${facts.candidate_id}`,
-      chat_id: ownerChat,
-      sent_ms: clock.now().getTime(),
-      change: {
-        candidate_id: facts.candidate_id,
-        candidate_sha256: facts.candidate_sha256,
-        baseline_sha256: facts.baseline_sha256,
-      },
-    });
-    made += 1;
+    const text = cardOf(`SIS-${n}`, facts, `${BRAND.command} evolve approve ${candidate_id}`);
+    const change = { candidate_id, candidate_sha256, baseline_sha256 };
+    await makeCard(desk, { n, approval_id: `change:${candidate_id}`, text, change });
   }
-  return made;
 }
 
 const timeOf = (text: string): number => Date.parse(text);
