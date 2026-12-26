@@ -1,0 +1,82 @@
+/**
+ * Where each command stands. Only the file of the command that was asked for is loaded: all of them together take longer than most commands do
+ * (plan §7.8). A command that is missing here is found too, only later, and `find.test.ts` says so.
+ */
+import { commandIn } from "./arguments.ts";
+import type { Command } from "./command.ts";
+
+type File = () => Promise<object>;
+
+const FILES: readonly (readonly [names: string, file: File])[] = [
+  ["run, work-on", () => import("./commands/run.ts")],
+  ["tui", () => import("./tui/command.ts")],
+  ["watch", () => import("./commands/watch.ts")],
+  ["web", () => import("./commands/web.ts")],
+  [
+    "devices, devices allow, devices disallow, devices remove",
+    () => import("./commands/devices.ts"),
+  ],
+  ["review", () => import("./commands/review.ts")],
+  ["approve, deny", () => import("./commands/decide.ts")],
+  ["cancel", () => import("./commands/cancel.ts")],
+  ["resume", () => import("./commands/resume.ts")],
+  ["explain, inspect", () => import("./commands/inspect.ts")],
+  ["costs", () => import("./commands/costs.ts")],
+  ["fork", () => import("./commands/fork.ts")],
+  ["history, sessions", () => import("./commands/history.ts")],
+  ["import, import home", () => import("./commands/import.ts")],
+  ["hooks, hooks approve, hooks withdraw", () => import("./commands/hooks.ts")],
+  ["external, external on, external off", () => import("./commands/external.ts")],
+  ["gateway", () => import("./commands/gateway.ts")],
+  ["gateway token, gateway tokens, gateway revoke", () => import("./commands/gateway-tokens.ts")],
+  ["gateway hook, gateway hooks, gateway unhook", () => import("./commands/gateway-hooks.ts")],
+  ["gateway questions, gateway answer", () => import("./commands/gateway-questions.ts")],
+  ["flags, flags set", () => import("./commands/flags.ts")],
+  ["learn, learn yes, learn on, learn off", () => import("./commands/learn.ts")],
+  ["sandbox, sandbox open, sandbox close", () => import("./commands/sandbox.ts")],
+  ["models, models find, models use", () => import("./commands/models.ts")],
+  ["key set, key status, key delete", () => import("./commands/key.ts")],
+  ["jobs, jobs read, jobs stop", () => import("./commands/jobs.ts")],
+  ["bench hardware", () => import("./commands/bench.ts")],
+  ["bench model", () => import("./commands/bench-model.ts")],
+  ["rewind", () => import("./commands/rewind.ts")],
+  ["rollback", () => import("./commands/rollback.ts")],
+  [
+    "undo, restore, evolve, evolve on, evolve off, evolve auto, evolve show, evolve approve, evolve reject, evolve keep, evolve release, evolve costs, evolve go-on",
+    () => import("./history/commands.ts"),
+  ],
+  [
+    "plugins, plugins review, plugins archive, plugins restore",
+    () => import("./plugins/commands.ts"),
+  ],
+  ["eval compare", () => import("./commands/compare.ts")],
+  ["eval experiment", () => import("./commands/experiment.ts")],
+  ["eval pilot", () => import("./commands/pilot.ts")],
+  ["doctor", () => import("./commands/doctor.ts")],
+  ["demo", () => import("./commands/demo.ts")],
+  ["evolve critic", () => import("./commands/critic.ts")],
+];
+
+const PLACES = FILES.flatMap(([names, file]) => names.split(", ").map((name) => ({ name, file })));
+
+export const NAMES: readonly string[] = PLACES.map(({ name }) => name);
+
+export interface Asked {
+  readonly command: Command;
+  readonly rest: readonly string[];
+}
+
+const isCommand = (value: unknown): value is Command =>
+  typeof value === "object" && value !== null && "run" in value && "summary" in value;
+
+export async function find(words: readonly string[]): Promise<Asked | null> {
+  const place = commandIn(words, PLACES);
+  if (place !== null) {
+    const { name, file } = place.command;
+    const command = Object.values(await file())
+      .filter(isCommand)
+      .find((one) => one.name === name);
+    if (command !== undefined) return { command, rest: place.rest };
+  }
+  return commandIn(words, (await import("./commands.ts")).COMMANDS);
+}
