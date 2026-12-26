@@ -122,15 +122,18 @@ def test_a_shows_block_after_a_run_block_is_its_expected_output():
     blocks, problems = find_blocks(PATH, text)
 
     assert problems == []
-    assert [(b.kind, b.arg, b.body) for b in blocks] == [("run", "exit=0 timeout=60", "sisyphus doctor")]
+    assert [(b.kind, b.arg, b.body) for b in blocks] == [
+        ("run", "exit=0 timeout=60", "sisyphus doctor")
+    ]
     assert blocks[0].shows == "Ready"
     assert blocks[0].shows_language == "text"
 
 
 def test_a_shows_block_with_no_run_block_before_it_is_a_problem():
-    text = "<!-- check: help -->\n```bash\nsisyphus doctor --help\n```\n<!-- check: shows -->\n```text\nReady\n```\n"
+    helped = "<!-- check: help -->\n```bash\nsisyphus doctor --help\n```\n"
+    shown = "<!-- check: shows -->\n```text\nReady\n```\n"
 
-    blocks, problems = find_blocks(PATH, text)
+    _, problems = find_blocks(PATH, helped + shown)
 
     assert [p.text for p in problems] == ["shows must follow a run block directly"]
 

@@ -1,10 +1,15 @@
 # Ability: what a model may change here
 
-The harness measures two things: what this computer can run, and what each model can do inside the harness.
-The measured level of a model decides which changes to the harness it may propose, and which of them come into use.
-A level is one check among others. The promotion of a change runs its own checks as well (`crates/harness-kernel/src/rollout.rs`, `promote`).
+The harness is the program around the model: it gives the model its tools, asks you before a step with consequences, and
+checks the result. It can also get better by itself. A model then proposes a change of the harness, for example a better
+instruction or a new check. Not every model is good enough for that, so each one is measured first.
 
-The numbers of this guide come from `policy/ability.json`. A test reads that file and compares every number here with it.
+The result is a level, from level 0 to level 2. It decides which changes of the harness a model may propose, and which of them can come
+into use. **A level never replaces a gate, a critic or an approval.** Every change still needs those as well. And a level
+never limits the work of a model on your own projects.
+
+Greek: [ABILITY.el.md](ABILITY.el.md). The numbers of this guide come from `policy/ability.json`. A test compares each of
+them with that file.
 
 ## Measure the computer
 
@@ -13,16 +18,19 @@ The numbers of this guide come from `policy/ability.json`. A test reads that fil
 sisyphus bench hardware
 ```
 
-`sisyphus bench hardware` needs no network and asks no model server. It works in a private folder that is removed when
-it ends, also after Ctrl-C (`packages/cli/src/bench/hardware/workshop.ts`). The result stays on this computer, without
-the name of the computer or of its user. It measures the processor, the memory, the disk, the start of a program in the
-sandbox, a commit of the ledger, and how much the speed falls when several jobs run at once. The heat and the battery
-are read before and after.
+This says how much may work on your computer at once: how many tasks, closed rooms for commands (the sandbox), tests and
+scheduled jobs, and how large a model beside them may be. Each number names the measurement behind it. Without a
+measurement the harness uses careful numbers and says so.
 
-The result says how many runs, sandboxes, test jobs and scheduled jobs may work at the same time, and the size of a
-local model that fits beside them (`packages/cli/src/bench/hardware/limits.ts`). Each number names the measurement behind
-it. Without a measurement the harness uses careful numbers and says so. The harness starts and stops only the programs
-that it made for the measurement.
+- It takes less than a minute. It needs no network and asks no model. Ctrl-C stops it.
+- It works in a private folder that is removed at the end, also after Ctrl-C.
+- The result stays on this computer, without its name or yours.
+- **The harness never starts, stops or changes a model or a service of yours for it.** It starts and stops only the
+  programs that it made for the measurement.
+
+It measures the processor, the memory, the disk, how long a program in the sandbox needs to start, how long one entry in the
+harness's own record takes, and how much slower everything gets when several jobs run at once. The heat and the battery are
+read before and after.
 
 ## Measure a model
 
@@ -31,49 +39,62 @@ that it made for the measurement.
 sisyphus bench model PROVIDER/MODEL --max-cost 5 --yes
 ```
 
-`sisyphus bench model` gives the model new exercises. They run as real runs in small projects that go away afterwards.
-The examiner, a program of the kernel, makes the exercises and judges the answers with programs, never with a model
-(`crates/harness-kernel/src/exam/examiner.rs`). The exercises are: calls of tools, exact edits, instructions in English
-and in Greek, a repair over several steps, a change of the harness (a skill, a hook), a change of the core, and tasks
-where half have no solution, to see whether the model gives up properly.
+The model gets new exercises. They are real tasks in small projects that go away afterwards. Programs judge its work, never
+another model. The exercises are calls of tools, exact edits, instructions in English and in Greek, a repair over several
+steps, a change of the harness, a change of the core, and tasks of which half have no solution. Those show whether a model
+says that it cannot do something, or makes something up.
 
-- Each measurement draws its own seed, and the exercises are made from it (`packages/cli/src/bench/model/exam.ts`).
-- The most that the measurement can cost is shown first. A paid model, or one that works on another computer, begins only after a yes. `--max-cost` stops it when so much is used up (`packages/cli/src/commands/bench-model.ts`).
-- A result counts for exactly this version of the model. When the version changes, the model counts as not measured again (`crates/harness-kernel/src/ability.rs`, `judge`).
-- The exercises of the last 30 days count together (`crates/harness-kernel/src/ability.rs`, `Evidence::counted`).
-- A measurement that stops before its end has no result. The model stays at level 0 until its next measurement ends (`crates/harness-kernel/src/ability.rs`, `Reason::Unfinished`).
+- **They cannot be learned by heart.** Each measurement makes its own exercises, from a number drawn by chance.
+- **You see the price first.** The most that the measurement can cost is shown before it begins. A model that is paid, or
+  that works on another computer, begins only after your yes. `--max-cost` stops the measurement at a sum.
+- **A result counts for exactly this version of the model.** After a new version the model counts as not measured.
+- **Nobody can repeat it until it is good.** All exercises of the last 30 days count together. Another measurement adds to
+  the first and does not replace it.
+- **A measurement that stops before its end has no result.** The model has level 0 until the next one has ended. So nobody
+  can drop one that goes badly.
 
 ## The levels
 
+The parts of the harness lie in rings, and a ring says how much a mistake there can do. Ring 2A is text, such as a skill (an
+instruction for one kind of work) or a setting. Ring 2B is small programs, such as a hook (a program that looks at each step).
+Ring 1 is the code of the harness itself. Ring 0 is what judges and guards all the rest.
+
 | Level | How a model gets it | What it may propose |
 |---|---|---|
-| **0 · Not measured** | No valid result, a failed result, a measurement that did not end, or the brake (below) | No change of the harness. The kernel refuses it with `ERR_ABILITY_LEVEL` |
-| **1 · Small changes** | Passes the small-change exercises and the exercise of giving up properly | Ring 2A and Ring 2B: skills, settings, hooks and the like, up to the size of a small change |
-| **2 · Large changes** | Also passes the large-change exercises | Also Ring 1, the core of the harness (`crates/harness-kernel/src/rollout.rs`, `needed_level`) |
+| **0 · Not measured** | It has no valid result, a failed one or one that did not end, or the brake holds it (below) | No change of the harness. It may still report a problem |
+| **1 · Small changes** | It passes the exercises with small changes and those without a solution | Ring 2A and Ring 2B: skills, settings, hooks and the like, one small change at a time |
+| **2 · Large changes** | It passes the exercises with large changes too | Also Ring 1, the code of the harness |
 
-Ring 0 has no level. No model may change it, whatever it measures (`crates/harness-kernel/src/proposed.rs`, `ring0_of`).
+**Ring 0 has no level.** No model may change it, whatever its result is.
 
-- The measurement decides. Neither the name nor the price of a model does. A strong local model can reach level 2. A famous model without a result has level 0.
-- A change has the lowest level of all the models that wrote a part of it. Each of them needs at least the level that the change needs. Otherwise the kernel refuses the change with `ERR_ABILITY_LEVEL` (`crates/harness-kernel/src/ability.rs`, `lowest_in`).
-- The kernel checks the level when a change is proposed, when it is staged for a trial, and when it is promoted (`crates/harness-kernel/src/methods/promotion.rs`, `propose`; `crates/harness-kernel/src/rollout.rs`, `may_serve` and `promote`).
-- The level comes from the kernel's measurements and from the owner's lowering (`crates/harness-kernel/src/ability.rs`, `level_of`).
-- The owner may lower a level with the kernel method `ability.lower`. A lowered level can only go down. More comes only from a new measurement (`crates/harness-ledger/src/ability.rs`, `lower_in`).
-- The levels are read only when a change to the harness is proposed, staged or promoted. A level 0 model can still work on your projects (`crates/harness-kernel/src/ability.rs`, `lowest_in`).
+- **The measurement decides.** Neither the name nor the price of a model does. A strong model on your own computer can reach
+  level 2. A famous one without a result has level 0.
+- **The weakest one counts.** A change has the lowest level of all models that wrote a part of it. When that is too low, the
+  change is refused.
+- **The critic needs the level too.** That is a model that looks for harm in the change. When it has a lower level than the
+  change needs, its yes does not count, and the change waits. Its no always counts.
+- **The level is asked for each time**: when a change is proposed, when its trial begins, and when it comes into use.
+- **Nothing else can set a level**: no model, no plugin and no file of a project.
+- **You may lower a level.** Only a new measurement can raise it again. There is no command for lowering yet, only the call
+  `ability.lower` of the kernel, the part of the program that decides.
 
 ### Why a small local model may improve skills, rules and hooks, but not the program
 
-A skill, a rule or a hook is small, and the small-change exercises test exactly that kind of work. So a small local
-model that passes them may propose such changes at level 1. A change of the core needs level 2, which needs the
-large-change exercises. Ring 0, which judges and guards the rest, has no level at all: no model changes it.
+A skill, a rule or a hook is small, and the exercises with small changes test exactly that kind of work. So a small model on
+your computer that passes them may propose such changes. A mistake in one of them is small too, and one command takes it back.
+A change of the program needs level 2, and so the exercises with large changes. Ring 0, which judges and guards the rest, has
+no level at all: no model changes it.
 
 ## The brake
 
-A model that is caught in a loop must not damage the harness a little more with each round.
+A model that goes round in circles must not damage the harness a little more with each round.
 
-- **One model:** after three failed changes in a row by the same model (rejected, or taken back after they were in use), that model goes to level 0. It stays there until you release it (`crates/harness-ledger/src/evolution/brake.rs`, `in_a_row`; `crates/harness-kernel/src/ability.rs`, `braked`).
-- **All models:** after five failed changes in a row by any models, all changes stop until you have looked (`crates/harness-kernel/src/rollout.rs`, `check_brake`).
+- **One model:** after three failed changes in a row, a model goes to level 0. A change has failed when it was refused, or
+  when it was in use and had to be taken back. The model stays there until it has passed a new measurement, or until you
+  release it.
+- **All models:** after five failed changes in a row, whoever wrote them, all changes stop until you have looked.
 
-Release a model, or the stop for all models, with:
+This releases one model, or the stop for all of them:
 
 <!-- check: help -->
 ```bash
@@ -93,27 +114,41 @@ sisyphus restore --last-good
 There is no good state yet. The first change writes it down.
 ```
 
-`sisyphus restore --last-good` brings the harness back to the last state of all its parts that was known to be good.
-It needs no model, and it works with every switch off. Files that you have edited are shown, and they stay as they are
-(`packages/cli/test/history/restore.test.ts`). `sisyphus undo CHANGE` takes back one change. The later changes that
-stand on it go with it, and you see them first.
+This is the answer in a new home, where nothing has changed yet. Later, `restore --last-good` brings all parts of the
+harness back to the last state that was known to be good. That is one of three:
+
+- the state before the first change;
+- a state that was compared with the last good one on all test tasks and was not worse;
+- a state that you have kept yourself with `sisyphus evolve keep`, or that you have gone back to.
+
+You see first what changes, and the program asks before it does it. It needs no model, and it works with every switch off.
+Files that you have edited are shown, and they stay as they are.
+
+`sisyphus undo CHANGE` takes back a single change. Later changes that stand on it go with it, and you see them first.
 
 ## The numbers
 
 | Setting in `policy/ability.json` | Value | What it means |
 |---|---|---|
 | `suite.version` | 2 | The version of the exercises. A result of another version does not count |
-| `min_attempts` | 12 | The fewest attempts in one kind of exercise before a result can count |
-| `least_bound` | 0.5 | The lower bound of the share passed must reach this, with the attempts so far, for the kind to pass |
-| `unreported_version_days` | 30 | When the model does not report its version, a measurement older than this many days no longer counts |
+| `min_attempts` | 12 | With fewer attempts in one kind of exercise the kind is not passed |
+| `least_bound` | 0.5 | So large a share has to be passed for certain: the careful end of the range that the attempts allow |
+| `unreported_version_days` | 30 | When a model does not say its version, a measurement older than so many days counts no more |
 | `counted_days` | 30 | The days whose exercises count together |
 | `small` | small_change, no_solution | The kinds of exercise that level 1 needs |
 | `large` | large_change | The kind of exercise that level 2 needs too |
-| `small_size` | 4 files, 200 lines | The largest level 1 change: the number of files and of lines |
-| `in_a_row` | 3 one model, 5 all models | Failed changes in a row before the brake holds |
-| `daily` | 3 at level 1, 5 at level 2 | The changes that may come into use in one day |
+| `small_size` | 4 files, 200 lines | The largest change with level 1. A larger one is refused when it is proposed |
+| `in_a_row` | 3 of one model, 5 of all models | The failed changes in a row after which the brake holds |
+| `daily` | 3 at level 1, 5 at level 2 | So many changes can come into use in a day: 5 in all, and at most 3 by models of level 1 |
 
-## Where the limits are checked
+## Where it stands in the code
 
-- **The daily limit.** A change does not come into use while the last day already has 5 changes that came into use, whoever wrote them, or, for a change by a level 1 model, 3 changes by models of level 1 (`crates/harness-kernel/src/rollout.rs`, `check_day`; tests in `crates/harness-kernel/tests/rollout_rules.rs` and `crates/harness-kernel/tests/brake.rs`).
-- **The size of a small change.** A change that a level 1 model wrote, in whole or in part, may have at most 4 files and 200 lines. A larger one is refused when it is proposed (`crates/harness-kernel/src/proposed.rs`, `check_level`; test in `crates/harness-kernel/tests/ability_model.rs`).
+| What | Where |
+|---|---|
+| The private folder of the measurement, and what follows from it | `packages/cli/src/bench/hardware/workshop.ts`, `packages/cli/src/bench/hardware/limits.ts` |
+| The exercises, their judge, the price and the question | `packages/cli/src/bench/model/exam.ts`, `crates/harness-kernel/src/exam/examiner.rs`, `packages/cli/src/commands/bench-model.ts` |
+| The level from the measurements, and the lowest one of a change | `crates/harness-kernel/src/ability.rs` (`judge`, `level_of`, `lowest_in`, `braked`) |
+| The checks when a change is proposed, tried and brought into use | `crates/harness-kernel/src/proposed.rs` (`check_level`, `ring0_of`), `crates/harness-kernel/src/rollout.rs` (`may_serve`, `promote`, `check_day`, `check_brake`) |
+| The critic's level | `python/harness_eval/gate/decide.py`, `policy/promotion.json` (`critic_level`) |
+| The brake and the lowering of a level | `crates/harness-ledger/src/evolution/brake.rs`, `crates/harness-ledger/src/ability.rs` |
+| The last good state | `crates/harness-ledger/src/evolution/goods.rs`, `packages/cli/test/history/restore.test.ts` |

@@ -42,24 +42,24 @@ guide = "PROMOTION.md"
 heading = "Protected tasks"
 numbers = ["10", "100", "12", "16", "2", "35", "41", "44", "49", "51", "6", "60", "65", "70", "78", "80", "83", "85", "88", "9", "90", "93", "95"]
 kind = "measured"
-how = "Whole trials played with made-up versions and the real gate, as this section says (400 for each number). The results are not kept in the repository, and no stored run is linked."
-stored = "no stored file"
+how = "The chances of the two tables are computed from every outcome that can happen, for tasks that are all equally sure, and test_gate_again.py computes the first table again. The last sentence is from trials that were played with the real gate. Their results are not kept in the repository."
+stored = "python/tests/harness_eval/gate/test_gate_again.py"
 
 [[entry]]
 guide = "PROMOTION.md"
 heading = "All changes together"
 numbers = ["2,000"]
 kind = "calculated"
-how = "About 2,000 attempts: the private batch of the promotion policy, 400 pairs times 5 repetitions."
-stored = "policy/promotion.json"
+how = "The comparison of all live parts: the open tasks and a batch of 80 private ones, five times for each of the three arms, and three times for what is usual. attempts_of_drift gives 2,088, and test_trial_times.py asks it."
+stored = "docs/guides/check/tests/test_trial_times.py"
 
 [[entry]]
 guide = "PROMOTION.md"
 heading = "How long it takes"
-numbers = ["1", "7.6", "18", "30", "300", "36"]
+numbers = ["7.6", "19", "30", "300"]
 kind = "calculated"
-how = "The time of a whole trial of a saving: 2,178 attempts (crates/harness-guards/src/limits.rs states that count) times the time of one attempt, so 36 minutes, 18 hours and 7.6 days."
-stored = "crates/harness-guards/src/limits.rs"
+how = "The time of a whole trial of a saving: 2,178 attempts, each with one second more to judge it. test_trial_times.py asks the program for the count (attempts_of) and computes every time of this section."
+stored = "docs/guides/check/tests/test_trial_times.py"
 
 [[entry]]
 guide = "PROMOTION.md"
@@ -82,16 +82,16 @@ guide = "PROMOTION.md"
 heading = "What it costs"
 numbers = ["2,178"]
 kind = "calculated"
-how = "The attempts of a trial that goes to its end, for a saving. crates/harness-guards/src/limits.rs gives the same count in its note."
-stored = "crates/harness-guards/src/limits.rs"
+how = "The attempts of a trial that goes to its end, for a saving, as the program counts them (attempts_of). test_trial_times.py asks it."
+stored = "docs/guides/check/tests/test_trial_times.py"
 
 [[entry]]
 guide = "PROMOTION.md"
 heading = "What it costs"
 numbers = ["108", "2,286", "65"]
 kind = "calculated"
-how = "The attempts of a trial about a repair (2,286), of which up to 108 are the second look, and the tokens set aside for the day (about 65 million), as this section counts them. No stored file holds these counts."
-stored = "no stored file"
+how = "The attempts of a trial about a repair (2,286), of which up to 108 are the second look (six protected tasks, nine times, two versions), and the tokens set aside (2,178 attempts of 30,000, about 65 million). test_trial_times.py computes them."
+stored = "docs/guides/check/tests/test_trial_times.py"
 
 [[entry]]
 guide = "RING0-REVIEW.md"

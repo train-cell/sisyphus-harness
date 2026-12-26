@@ -109,7 +109,7 @@ def _with_file(name: str, body: str, argv: list[str]) -> Callable[[Path], list[s
 def _limits(arg: str) -> tuple[int | None, float | None]:
     """The exit code that the marker expects (0 unless it says exit=N) and the time it may take.
 
-    The marker may hold exit=N and timeout=S, separated by spaces. A word that is neither gives None.
+    The marker may hold exit=N and timeout=S, separated by spaces. Any other word gives None.
     """
     expected: int | None = 0
     timeout: float | None = None
@@ -126,7 +126,7 @@ def _limits(arg: str) -> tuple[int | None, float | None]:
 
 
 def _contains(actual: object, expected: object) -> bool:
-    """Whether the expected JSON value is a part of the actual one: every key shown is there, equal."""
+    """Whether the expected JSON value is a part of the actual one: every key shown is there."""
     if isinstance(expected, dict):
         return isinstance(actual, dict) and all(
             key in actual and _contains(actual[key], value) for key, value in expected.items()
@@ -141,7 +141,7 @@ def _contains(actual: object, expected: object) -> bool:
 
 
 def _shows_problems(output: str, shown: str, language: str) -> list[str]:
-    """The lines of a shows block must come in the output, in order. A JSON one must be a part of it."""
+    """The lines of a shows block must come in the output, in order. JSON must be a part of it."""
     if language == "json":
         try:
             wanted = json.loads(shown)

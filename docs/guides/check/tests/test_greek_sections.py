@@ -1,7 +1,8 @@
-"""The Greek guide has the same sections as USE.md, in the same order, and the sections it must add (R47, R52, R53).
+"""The Greek guide has the sections of USE.md in their order, and those it must add (R47, R52, R53).
 
-The table below is the section list: the English heading of USE.md on the left, its Greek heading on the right.
-A Greek text for people does not name a chunk of the plan, and does not use the words that people do not understand.
+The table below is the section list: the English heading of USE.md on the left, its Greek heading on
+the right. A Greek text for people names no chunk of the plan, and has no word that people do not
+understand.
 """
 
 from __future__ import annotations

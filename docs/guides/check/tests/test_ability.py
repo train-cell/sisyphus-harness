@@ -14,7 +14,7 @@ from pathlib import Path
 
 from doc_check.blocks import find_blocks
 from doc_check.commands import check_help
-from doc_check.home import new_home, remove_home
+from doc_check.home import execute, new_home, remove_home
 
 ROOT = Path(__file__).resolve().parents[4]
 POLICY = ROOT / "policy" / "ability.json"
@@ -86,3 +86,108 @@ def test_every_command_line_of_the_ability_guides_is_in_the_real_help():
     finally:
         remove_home(home)
     assert problems == []
+
+
+# ---------- what a reader must not miss (R55 to R57) ----------
+
+LEVEL_ROW = re.compile(r"^\| \*\*(\d) · [^|]+\| [^|]+ \| ([^|]+) \|$", re.MULTILINE)
+IN_WORDS = {3: ("three", "τρεις"), 5: ("five", "πέντε")}
+
+
+def words_of(path: Path) -> str:
+    """The text without line ends and without the marks for bold letters."""
+    return " ".join(path.read_text(encoding="utf-8").replace("**", "").split())
+
+
+def help_of(*command: str) -> str:
+    program = ["node", str(ROOT / "packages" / "cli" / "src" / "bin.ts"), *command, "--help"]
+    home = new_home(ROOT / ".cache" / "check")
+    try:
+        done = execute(program, home, timeout=60)
+    finally:
+        remove_home(home)
+    assert done.exit_code == 0, done.output
+    return " ".join(done.output.split())
+
+
+def test_the_levels_say_what_each_one_may_change_and_what_no_level_replaces():
+    """A ring stands in the row of the level that the policy asks of its authors."""
+    policy = json.loads((ROOT / "policy" / "promotion.json").read_text(encoding="utf-8"))
+    needed = {ring: str(rules["author_level"]) for ring, rules in policy["rings"].items()}
+    names = {"ring_2a": ("2A", "2Α"), "ring_2b": ("2B", "2Β"), "ring_1": ("Ring 1", "Δακτύλιο 1")}
+    assert set(needed) == set(names)
+
+    for column, path in enumerate((ENGLISH, GREEK)):
+        rows = dict(LEVEL_ROW.findall(path.read_text(encoding="utf-8")))
+        assert sorted(rows) == ["0", "1", "2"], path.name
+        for ring, level in needed.items():
+            found = [one for one, row in sorted(rows.items()) if names[ring][column] in row]
+            assert found == [level], (path.name, ring)
+
+    assert "A level never replaces a gate, a critic or an approval." in words_of(ENGLISH)
+    greek = "Το επίπεδο δεν παίρνει ποτέ τη θέση μιας πύλης, ενός κριτή ή μιας έγκρισης."
+    assert greek in words_of(GREEK)
+
+
+def test_the_guides_say_why_a_small_model_may_not_change_the_program():
+    for path, heading, ends in (
+        (
+            ENGLISH,
+            "### Why a small local model may improve skills",
+            "has no level at all: no model changes it.",
+        ),
+        (
+            GREEK,
+            "### Γιατί ένα μικρό τοπικό μοντέλο μπορεί",
+            "δεν έχει καθόλου επίπεδο: κανένα μοντέλο δεν τον αλλάζει.",
+        ),
+    ):
+        text = path.read_text(encoding="utf-8")
+        section = " ".join(text.split(heading, 1)[1].split("\n## ", 1)[0].split())
+        assert ends in section, path.name
+
+
+def test_the_brake_and_the_way_back_are_told_whole():
+    """Two ways lead out of the brake: a new measurement, and the word of the owner."""
+    row = json.loads(POLICY.read_text(encoding="utf-8"))["in_a_row"]
+    one, everybody = IN_WORDS[row["model"]], IN_WORDS[row["all"]]
+    english, greek = words_of(ENGLISH), words_of(GREEK)
+
+    assert f"after {one[0]} failed changes in a row, a model goes to level 0" in english
+    assert (
+        f"after {everybody[0]} failed changes in a row, whoever wrote them, all changes stop"
+        in english
+    )
+    assert "until it has passed a new measurement, or until you release it" in english
+    assert "You see first what changes, and the program asks before it does it" in english
+
+    assert (
+        f"μετά από {one[1]} αποτυχημένες αλλαγές στη σειρά, ένα μοντέλο πέφτει στο επίπεδο 0"
+        in greek
+    )
+    assert (
+        f"μετά από {everybody[1]} αποτυχημένες αλλαγές στη σειρά, όποιος κι αν τις έγραψε" in greek
+    )
+    assert "ώσπου να περάσει μια νέα μέτρηση, ή ώσπου να το ελευθερώσεις εσύ" in greek
+    assert "Βλέπεις πρώτα τι θα αλλάξει, και το πρόγραμμα ρωτά πριν το κάνει" in greek
+
+
+def test_the_promises_about_a_measurement_are_those_of_the_program():
+    """The words stand in the help of the program too, so a guide cannot promise more than it."""
+    english = words_of(ENGLISH)
+    promised = {
+        ("bench", "hardware"): ["less than a minute", "Ctrl-C stops it", "private folder"],
+        ("bench", "model"): ["never another model", "adds to the first and does not replace it"],
+    }
+    for command, phrases in promised.items():
+        told = help_of(*command)
+        for phrase in phrases:
+            assert phrase in told, f"{' '.join(command)} --help: {phrase}"
+            assert phrase in english, f"ABILITY.md: {phrase}"
+    greek = words_of(GREEK)
+    for phrase in (
+        "λιγότερο από ένα λεπτό",
+        "ποτέ άλλο μοντέλο",
+        "προστίθεται στην πρώτη, δεν την αντικαθιστά",
+    ):
+        assert phrase in greek

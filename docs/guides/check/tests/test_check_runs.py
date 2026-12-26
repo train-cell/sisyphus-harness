@@ -156,7 +156,7 @@ def test_a_shown_line_that_the_output_lacks_is_a_problem(tmp_path):
 
 def test_a_json_block_shown_must_be_a_part_of_the_json_output(tmp_path):
     right = run_with(
-        "printf '{\"a\": 1, \"b\": {\"c\": 2, \"d\": 3}}'",
+        'printf \'{"a": 1, "b": {"c": 2, "d": 3}}\'',
         '{"a": 1, "b": {"c": 2}}',
         shown_language="json",
     )

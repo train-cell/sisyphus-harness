@@ -118,7 +118,12 @@ export async function run(input) {
 ```
 
 It ends with its answer: a timer that it leaves behind ends too. A program that crashes, is stopped or prints something else has given no
-answer, whatever it had printed before. The input and the list of the files can have a set size together, and an answer 64 KiB ([source](../../packages/protocol/src/client/programs.ts)).
+answer, whatever it had printed before.
+
+In the check, the input, the list of the files and the line that starts the program may have 64 KiB together
+([source](../../packages/protocol/src/client/command.ts)). That leaves about 60 KiB for the input when the plugin has a few files, and an apostrophe (`'`)
+counts as four bytes. With more than that the program is not started (`ERR_TOO_LARGE`). An answer may have 64 KiB
+([source](../../packages/protocol/src/client/programs.ts)), and a longer one counts as none.
 
 A skill can bring a hook. `hook.json` names the event and the command, as in [CLI.md](CLI.md#hooks). In the template the same `entry.mjs` is
 the hook, when its first argument is `hook`. A grown hook's command is `["node", "<file of the hook ending in .mjs or .js>"]` or a program of the

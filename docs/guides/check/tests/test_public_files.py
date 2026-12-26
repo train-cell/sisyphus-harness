@@ -1,7 +1,8 @@
-"""The public files and guides hold the rows of point 7 of M8.3 (R26 to R41, R44, R70, R74, R80 to R87).
+"""The public files and guides hold the rows of point 7 of M8.3 (R26 to R41, R44, R70, R74, R80 to
+R87).
 
-Each test reads a file and checks the sentence the row asks for. A row that is not met by its file stays open in
-docs/trace/M8.3.md, with the reason, and has no test here.
+Each test reads a file and checks the sentence the row asks for. A row that is not met by its file
+stays open in docs/trace/M8.3.md, with the reason, and has no test here.
 """
 
 from __future__ import annotations
@@ -23,7 +24,14 @@ def test_r26_security_names_a_placeholder_for_the_owner_address():
 
 
 def test_r27_the_public_files_exist():
-    for name in ["CONTRIBUTING.md", "GOVERNANCE.md", "SECURITY.md", "CHANGELOG.md", "ARCHITECTURE.md", "CODE_OF_CONDUCT.md"]:
+    for name in [
+        "CONTRIBUTING.md",
+        "GOVERNANCE.md",
+        "SECURITY.md",
+        "CHANGELOG.md",
+        "ARCHITECTURE.md",
+        "CODE_OF_CONDUCT.md",
+    ]:
         assert (ROOT / name).exists(), name
 
 
@@ -52,7 +60,12 @@ def test_r30_fine_tuning_boundary_is_in_evolve_with_the_plan_link():
 def test_r31_the_guides_list_the_requirements_apart():
     body = text("docs/guides/CONTRIBUTE.md")
     table = body.split("## Who needs what", 1)[1].split("## ", 1)[0]
-    for who in ["Users of the binary", "Core contributors", "Web developers", "Optional ML contributors"]:
+    for who in [
+        "Users of the binary",
+        "Core contributors",
+        "Web developers",
+        "Optional ML contributors",
+    ]:
         assert who in table, who
 
 
@@ -75,7 +88,9 @@ def test_r35_the_data_place_and_the_overlay_are_named():
 
 
 def test_r36_the_first_contribution_has_its_five_steps():
-    section = text("docs/guides/CONTRIBUTE.md").split("## First contribution", 1)[1].split("## ", 1)[0]
+    section = (
+        text("docs/guides/CONTRIBUTE.md").split("## First contribution", 1)[1].split("## ", 1)[0]
+    )
     steps = re.findall(r"^\d\. ", section, re.MULTILINE)
     assert len(steps) == 5
     assert "demo --offline" in section and "doctor" in section
@@ -128,7 +143,9 @@ def test_r81_web_names_no_tunnel_the_phone_limit_and_whatsapp_not_built():
 
 
 def test_r84_contribute_has_its_build_test_and_checks_sections():
-    headings = " ".join(re.findall(r"^## .*$", text("docs/guides/CONTRIBUTE.md"), re.MULTILINE)).lower()
+    headings = " ".join(
+        re.findall(r"^## .*$", text("docs/guides/CONTRIBUTE.md"), re.MULTILINE)
+    ).lower()
     for word in ["prerequisites", "build", "checks", "commands"]:
         assert word in headings, word
 

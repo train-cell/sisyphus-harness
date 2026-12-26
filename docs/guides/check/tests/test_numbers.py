@@ -1,14 +1,17 @@
-"""Every number in a guide has a source, or a line in numbers.toml says how it was made (R65, plan §16.4).
+"""Every number in a guide has a source, or a line in numbers.toml says how it was made (R65, plan
+§16.4).
 
-A number in prose is sourced when its paragraph links to a file of the repository, names a backticked path of one,
-or refers to the plan (`plan §`, docs/PLAN.md). A number in a list item or a table row is sourced by its reason:
-at least four words in the same line. Numbers in code, in inline code, in URLs, in headings and in HTML comments
-are not judged, and neither are ISO dates, labels such as "Ring 1" or "level 2" (also in Greek).
+A number in prose is sourced when its paragraph links to a file of the repository, names a
+backticked path of one, or refers to the plan (`plan §`, docs/PLAN.md). A number in a list item or
+a table row is sourced by its reason: at least four words in the same line. Numbers in code, in
+inline code, in URLs, in headings and in HTML comments are not judged, and neither are ISO dates,
+labels such as "Ring 1" or "level 2" (also in Greek).
 
-A number that has none of these must be listed in docs/guides/check/numbers.toml: an entry names its guide, its
-heading, the numbers it covers, whether each was measured or calculated, how, and the stored file (or "no stored file").
-A number decided by the code or the policy is not listed: it links to that file in the same paragraph. An entry
-whose heading does not exist, whose number is not in the heading, or that no number uses, is an error too.
+A number that has none of these must be listed in docs/guides/check/numbers.toml: an entry names
+its guide, its heading, the numbers it covers, whether each was measured or calculated, how, and
+the stored file (or "no stored file"). A number decided by the code or the policy is not listed:
+it links to that file in the same paragraph. An entry whose heading does not exist, whose number
+is not in the heading, or that no number uses, is an error too.
 """
 
 from __future__ import annotations
@@ -22,7 +25,9 @@ GUIDES = ROOT / "docs" / "guides"
 LIST = GUIDES / "check" / "numbers.toml"
 NUMBER = re.compile(r"(?<![\w.`/-])\d+(?:[.,]\d+)?(?![\w`/])")
 DATE = re.compile(r"\d{4}-\d{2}-\d{2}")
-NAME = re.compile(r"(?:\b(?:Ring|ring|level|Level|step|Step|part|Part)\s\d+\b|(?:επίπεδο|Δακτύλιος)\s\d+)")
+NAME = re.compile(
+    r"(?:\b(?:Ring|ring|level|Level|step|Step|part|Part)\s\d+\b|(?:επίπεδο|Δακτύλιος)\s\d+)"
+)
 FENCE = re.compile(r"^ {0,3}```.*?^ {0,3}```\s*$", re.DOTALL | re.MULTILINE)
 COMMENT = re.compile(r"<!--.*?-->", re.DOTALL)
 INLINE_CODE = re.compile(r"`[^`\n]*`")
@@ -69,7 +74,7 @@ LIST_START = re.compile(r"^\s*(?:[-*+]|\d+[.)])\s")
 
 
 def paragraphs(lines: list[str]) -> list[tuple[int, list[str]]]:
-    """Blocks of lines: a paragraph, a table, or one list item (a link in one item does not source another)."""
+    """Blocks of lines: a paragraph, a table, or one list item. An item is no source of another."""
     groups: list[tuple[int, list[str]]] = []
     current: list[str] = []
     start = 0
@@ -153,18 +158,22 @@ def test_each_entry_names_a_real_heading_and_says_how_the_number_was_made():
         if not path.exists():
             problems.append(f"no guide {e['guide']}")
             continue
-        headings = {h.group(2) for h in map(HEADING.match, path.read_text(encoding="utf-8").split("\n")) if h}
+        headings = {
+            h.group(2)
+            for h in map(HEADING.match, path.read_text(encoding="utf-8").split("\n"))
+            if h
+        }
         if e["heading"] not in headings:
             problems.append(f"{e['guide']}: no heading {e['heading']!r}")
         if e.get("kind") not in {"measured", "calculated"}:
-            problems.append(f"{e['guide']} {e['heading']!r}: kind must be measured or calculated (a decided number links to its file)")
+            problems.append(f"{e['guide']} {e['heading']!r}: kind must be measured or calculated")
         if not e.get("numbers"):
             problems.append(f"{e['guide']} {e['heading']!r}: numbers is empty")
         if not e.get("how", "").strip():
             problems.append(f"{e['guide']} {e['heading']!r}: how is empty")
         stored = e.get("stored", "")
         if stored != "no stored file" and not (ROOT / stored).exists():
-            problems.append(f"{e['guide']} {e['heading']!r}: stored must be 'no stored file' or an existing path")
+            problems.append(f"{e['guide']} {e['heading']!r}: stored is a path or 'no stored file'")
     assert problems == [], "\n".join(problems)
 
 
@@ -174,7 +183,9 @@ def test_an_entry_is_used_by_a_number():
         for _, number, heading, _ in numbers_without_source(path):
             used.add((path.name, heading, number))
     unused = sorted(k for k in covered() if k not in used)
-    assert unused == [], "entries that no number uses: " + "; ".join(f"{g} {h!r} {n}" for g, h, n in unused)
+    assert unused == [], "entries that no number uses: " + "; ".join(
+        f"{g} {h!r} {n}" for g, h, n in unused
+    )
 
 
 def test_a_link_to_a_file_of_the_repository_is_a_source():
@@ -186,11 +197,16 @@ def test_a_link_to_a_file_of_the_repository_is_a_source():
 
 def test_a_number_in_a_long_list_item_has_its_reason(tmp_path):
     probe = tmp_path / "probe.md"
-    probe.write_text("# Head\n\n- **Port 7420.** The page listens on this port for the local browser.\n", encoding="utf-8")
+    probe.write_text(
+        "# Head\n\n- **Port 7420.** The page listens on this port for the local browser.\n",
+        encoding="utf-8",
+    )
     assert numbers_without_source(probe) == []
 
 
 def test_a_bare_number_in_prose_needs_its_entry(tmp_path):
     probe = tmp_path / "probe.md"
     probe.write_text("# Head\n\nThe page keeps 30 days of runs.\n", encoding="utf-8")
-    assert [(number, heading) for _, number, heading, _ in numbers_without_source(probe)] == [("30", "Head")]
+    assert [(number, heading) for _, number, heading, _ in numbers_without_source(probe)] == [
+        ("30", "Head")
+    ]

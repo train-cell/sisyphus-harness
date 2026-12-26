@@ -270,13 +270,13 @@ The attempts come one after the other, because two at once would slow each other
 
 | One attempt takes | A whole trial of a saving takes |
 |---|---|
-| 1 second | 36 minutes |
-| 30 seconds | 18 hours |
+| 1 second | a little more than an hour |
+| 30 seconds | 19 hours |
 | 300 seconds | 7.6 days |
 
 A trial has 14 days ([the default](../../crates/harness-guards/src/limits.rs)). The computer does not have to be on all the time, because the same command goes on where it was. You can change that in
 `config/limits.json` with `{"trials": {"max_days": 21}}`, from 1 to 60 days ([source](../../crates/harness-guards/src/limits.rs)), and it holds for trials that begin afterwards. With 14 days an
-attempt may take nine minutes, and with 60 days 39 minutes. After that the change makes room for the next one.
+attempt may take almost nine minutes, and with 60 days 37 minutes, also in the larger trial of a repair. After that the change makes room for the next one.
 
 ## How sure a decision is
 

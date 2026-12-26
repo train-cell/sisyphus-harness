@@ -75,7 +75,7 @@ def find_blocks(path: str, text: str) -> tuple[list[Block], list[Problem]]:
 def _attach_shows(
     path: str, blocks: list[Block], problems: list[Problem]
 ) -> tuple[list[Block], list[Problem]]:
-    """Each `shows` block goes to the run block before it; the shows block is then no block of its own."""
+    """Each `shows` block goes to the run block before it, and is then no block of its own."""
     kept: list[Block] = []
     for block in blocks:
         if block.kind != "shows":

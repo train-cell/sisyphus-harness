@@ -1,8 +1,9 @@
 """The command table and the exit codes of plan H12 against the real program and the command guide.
 
-Every command that the H12 table names must be a command of the program (a command that is not there yet
-would have to be marked later in the guide). Every command of the program must be named in CLI.md. The exit
-codes that H12 publishes must be the codes of the program, of its help and of CLI.md.
+Every command that the H12 table names must be a command of the program (a command that is not
+there yet would have to be marked later in the guide). Every command of the program must be named
+in CLI.md. The exit codes that H12 publishes must be the codes of the program, of its help and of
+CLI.md.
 """
 
 from __future__ import annotations
@@ -80,7 +81,11 @@ def program_exit_codes(help_text: str) -> set[int]:
 
 
 def exit_ts_codes() -> set[int]:
-    block = EXIT_TS.read_text(encoding="utf-8").split("export const EXIT = {", 1)[1].split("} as const", 1)[0]
+    block = (
+        EXIT_TS.read_text(encoding="utf-8")
+        .split("export const EXIT = {", 1)[1]
+        .split("} as const", 1)[0]
+    )
     return {int(code) for code in re.findall(r"^\s+\w+: (\d+),", block, re.MULTILINE)}
 
 
