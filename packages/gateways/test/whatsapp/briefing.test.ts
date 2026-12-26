@@ -58,7 +58,7 @@ function kernelWith(questions: number): KernelClient {
   return { call } as unknown as KernelClient;
 }
 
-const clockAt = (iso: string) => ({ now: () => new Date(iso) });
+const clockAt = (iso: string) => ({ now: () => new Date(iso), monotonicMs: () => 0 });
 
 describe("what the briefing says", () => {
   it("is at most twenty lines, and says how many more there are", async () => {

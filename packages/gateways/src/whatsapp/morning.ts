@@ -37,9 +37,9 @@ export interface MorningState {
   readonly window_from_ms?: number;
   /** The language of the owner's last words. The digest is said in it. */
   readonly language?: Exclude<Language, "both">;
-  readonly sending?: Sending;
+  readonly sending?: Sending | undefined;
   /** The daily briefing that the owner kept: its cron job and its time (HH:MM). Its job is the clock of the morning message. */
-  readonly briefing?: { readonly job_id: string; readonly time: string };
+  readonly briefing?: { readonly job_id: string; readonly time: string } | undefined;
 }
 
 /** The parts of a date and time in a zone, as the zone counts them. */
@@ -120,12 +120,12 @@ export class MorningBook {
     renameSync(temporary, this.#file);
   }
 
-  /** The owner's last words are in this language: the digest is said in it. Nothing is written when it is the same. */
   /** Sets the kept briefing, or clears it when the owner switched it off. */
   setBriefing(briefing: MorningState["briefing"]): void {
     this.write({ ...this.#state, briefing });
   }
 
+  /** The owner's last words are in this language: the digest is said in it. Nothing is written when it is the same. */
   noteLanguage(language: Exclude<Language, "both">): void {
     if (this.#state.language === language) return;
     this.write({ ...this.#state, language });
