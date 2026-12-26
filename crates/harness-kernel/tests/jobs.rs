@@ -160,6 +160,41 @@ fn a_stop_right_after_the_end_of_a_job_says_that_it_stopped_nothing() {
     std::fs::write(&gate, "").unwrap();
 }
 
+/// A job can end while somebody stops it, after the stop has found its place in the list. The end is written down then, and it is seen.
+#[test]
+fn a_stop_that_is_under_way_when_a_job_ends_says_that_it_stopped_nothing() {
+    let home = Home::new();
+    let (ended, asked) = (home.marker("ended"), home.marker("asked"));
+    let hold = format!(
+        "kernel.job.after_end:{};kernel.stop_job.after_place:{}",
+        ended.display(),
+        asked.display()
+    );
+    let _kernel = start_on_machine(&home, &[("HARNESS_HOLD", &hold)]);
+    let root = project(&home);
+    let (mut system, lease, _session) = a_run(&home, &root);
+    let text = "touch began; until [ -e go ]; do sleep 0.05; done";
+    let approval = approved_job(&home, "job-q", lease, text, None);
+    let request = job_request("job-1", lease, text, &approval, None);
+    let job_id = ok(&mut system, "jobs.start", request)["job_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let stop = json!({"command_id": "stop-1", "job_id": job_id});
+    let answer = std::thread::scope(|scope| {
+        let stopped = scope.spawn(|| ok(&mut home.owner(), "jobs.stop", stop));
+        wait_for(&home.marker("asked.here"));
+        std::fs::write(root.join("go"), "").unwrap();
+        wait_for(&home.marker("ended.here"));
+        std::fs::write(&asked, "").unwrap();
+        stopped.join().unwrap()
+    });
+    assert_eq!(answer["stopped"], json!(false), "{answer}");
+    let job = wait_for_state(&mut home.owner(), &job_id, "ended");
+    assert_eq!(job["end"]["end"], json!("exited"), "{job}");
+    std::fs::write(&ended, "").unwrap();
+}
+
 #[test]
 fn a_job_of_a_killed_kernel_is_lost_and_told_once_at_the_next_start() {
     let home = Home::new();
