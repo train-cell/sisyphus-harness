@@ -5,10 +5,10 @@
 //! `estimated`, with an error and an upper bound. Admission uses the bound. Without a tokenizer the count is a guess from
 //! the letters (`guess.rs`), and a tokenizer that cannot be used is an error with a reason, never a silent guess.
 
-mod class;
+pub(crate) mod class;
 mod encoder;
 mod files;
-mod guess;
+pub(crate) mod guess;
 mod parity;
 mod reader;
 

@@ -13,7 +13,20 @@ pub struct Guess {
 }
 
 /// The marks that a tokenizer may put around a text.
-const AROUND: u64 = 2;
+pub(crate) const AROUND: u64 = 2;
+
+/// Letters and digits without a space or sign between them. From this length on they are no word but a digest, a key or a picture.
+const NO_WORD: u64 = 20;
+
+/// The same guess in tenths of a token, so that many short pieces do not add up their rounding.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub(crate) struct Tenths {
+    pub likely: u64,
+    pub most: u64,
+    /// How much of the way from `likely` to `most` lies in letters that are like no other text: long rows of letters and digits, and
+    /// alphabets that are neither Latin nor Greek.
+    pub odd: u64,
+}
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Kind {
@@ -44,8 +57,21 @@ fn kind(letter: char) -> Kind {
 
 #[must_use]
 pub fn guess(text: &str) -> Guess {
-    // Tenths of a token, so that many short pieces do not add up their rounding.
-    let (mut tokens, mut upper) = (0_u64, 0_u64);
+    if text.is_empty() {
+        return Guess::default();
+    }
+    let Tenths { likely, most, .. } = tenths(text);
+    let upper = most.div_ceil(10) + AROUND;
+    Guess {
+        tokens: likely.div_ceil(10).max(upper.div_ceil(2)).min(upper),
+        upper,
+    }
+}
+
+pub(crate) fn tenths(text: &str) -> Tenths {
+    let mut found = Tenths::default();
+    // The row of letters and digits that is not over yet: its length, and what its pieces lie apart.
+    let (mut row, mut apart) = (0_u64, 0_u64);
     let mut letters = text.chars().peekable();
     while let Some(first) = letters.next() {
         let run = kind(first);
@@ -82,17 +108,25 @@ pub fn guess(text: &str) -> Guess {
             }
             Kind::Space => (10, length * 10),
         };
-        tokens += likely;
-        upper += most;
+        found.likely += likely;
+        found.most += most;
+        if matches!(run, Kind::Latin | Kind::Digit) {
+            row += length;
+            apart += most.saturating_sub(likely);
+            continue;
+        }
+        if row >= NO_WORD {
+            found.odd += apart;
+        }
+        (row, apart) = (0, 0);
+        if run == Kind::Wide {
+            found.odd += most.saturating_sub(likely);
+        }
     }
-    if upper == 0 && text.is_empty() {
-        return Guess::default();
+    if row >= NO_WORD {
+        found.odd += apart;
     }
-    let upper = upper.div_ceil(10) + AROUND;
-    Guess {
-        tokens: tokens.div_ceil(10).max(upper.div_ceil(2)).min(upper),
-        upper,
-    }
+    found
 }
 
 fn has_accent(letter: char) -> bool {
