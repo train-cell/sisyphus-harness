@@ -1,4 +1,5 @@
 //! What the person has chosen for the window, in `config/desktop.json` of the home. A file that cannot be read turns nothing on.
+use crate::lock::own_folder;
 use serde_json::{Value, json};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
@@ -63,11 +64,20 @@ fn parse(value: &Value) -> Option<Settings> {
     Some(found)
 }
 
+/// Where the page begins new work: the chosen folder as long as it is there, or the home of the person, which is no project.
+pub fn work_folder(chosen: Option<&Path>, person: Option<PathBuf>) -> PathBuf {
+    chosen
+        .filter(|folder| folder.is_dir())
+        .map(Path::to_path_buf)
+        .or(person)
+        .unwrap_or_else(|| PathBuf::from("/"))
+}
+
 /// Written beside the old file and put in its place, so that a crash leaves one of the two whole.
 pub fn write(app_home: &Path, settings: &Settings) -> io::Result<()> {
     let file = file_of(app_home);
     let folder = app_home.join("config");
-    fs::create_dir_all(&folder)?;
+    own_folder(&folder)?;
     let text = json!({
         "notifications": settings.notifications,
         "stays_in_menu_bar": settings.stays_in_menu_bar,

@@ -114,14 +114,18 @@ pub fn navigation(origin: &Origin, target: &str) -> Navigation {
     Navigation::Ask(exposed(target))
 }
 
-/// Not this machine: no loopback name, no other program of this computer. Letters that are not ASCII are allowed, and the
+/// Not this machine: no loopback name, no other program of this computer. `localhost` with a dot at its end and every name below it are
+/// this machine too. Letters that are not ASCII are allowed, and the
 /// question shows them as escapes so that a look-alike name cannot pass as another.
 fn host_names_an_outside_place(host: &str) -> bool {
     if !host.is_ascii() {
         return true;
     }
-    let loopback =
-        host.eq_ignore_ascii_case("localhost") || host.starts_with("127.") || host == "0.0.0.0";
+    let name = host.strip_suffix('.').unwrap_or(host).to_ascii_lowercase();
+    let loopback = name == "localhost"
+        || name.ends_with(".localhost")
+        || name.starts_with("127.")
+        || name == "0.0.0.0";
     let plain = host
         .bytes()
         .all(|byte| byte.is_ascii_alphanumeric() || byte == b'-' || byte == b'.');

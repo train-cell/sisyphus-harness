@@ -78,9 +78,16 @@ impl Session {
     }
 
     pub fn get(&self, path: &str) -> Result<Value, CallError> {
+        self.get_within(path, ANSWER)
+    }
+
+    pub fn get_within(&self, path: &str, limit: Duration) -> Result<Value, CallError> {
         let answer = self
             .agent
             .get(self.url(path))
+            .config()
+            .timeout_global(Some(limit))
+            .build()
             .header("cookie", &self.cookie)
             .header("x-csrf-token", &self.token)
             .call()
@@ -134,6 +141,10 @@ fn read(mut answer: ureq::http::Response<ureq::Body>) -> Result<Value, CallError
     };
     if status == 401 {
         return Err(CallError::SignedOut);
+    }
+    // The server says itself that it does not know whether the kernel has done it.
+    if envelope["error"]["retry"] == "after_reconcile" {
+        return Err(CallError::Unreachable);
     }
     if !(200..300).contains(&status) {
         let code = envelope["error"]["code"].as_str().unwrap_or("ERR_UNKNOWN");

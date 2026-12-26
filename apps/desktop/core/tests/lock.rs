@@ -29,6 +29,21 @@ fn the_lock_file_is_private_to_its_user() {
     assert_eq!(mode & 0o777, 0o600);
 }
 
+/// The first start of the window can be the first start of anything here. Nobody else may look into the folder that it makes.
+#[test]
+fn a_home_that_the_window_makes_belongs_to_its_user_alone() {
+    let root = tempfile::tempdir().expect("a folder");
+    let home = root.path().join("new/home");
+    let _held = take(&home).expect("the lock");
+    for folder in [&home, &home.join("run")] {
+        let mode = fs::metadata(folder)
+            .expect("the folder")
+            .permissions()
+            .mode();
+        assert_eq!(mode & 0o777, 0o700, "{}", folder.display());
+    }
+}
+
 #[test]
 fn a_home_that_is_a_file_is_refused_without_a_lock() {
     let root = tempfile::tempdir().expect("a folder");

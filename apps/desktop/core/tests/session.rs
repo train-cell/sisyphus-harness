@@ -237,3 +237,15 @@ fn a_sign_in_without_a_cookie_or_a_token_is_none() {
         assert!(Session::sign_in(&origin, "ABCD-2345").is_err());
     }
 }
+
+/// The server itself did not hear its kernel in time. Then a change may have been done, and nobody may say that it was not.
+#[test]
+fn a_refusal_that_does_not_know_is_no_refusal() {
+    let unsure = r#"{"v":1,"ok":false,"error":{"code":"ERR_UNAVAILABLE","message":"m","retry":"after_reconcile"}}"#;
+    let (session, _asked) = session(vec![http("503 Service Unavailable", "", unsure)]);
+    let session = session.expect("signed in");
+    assert_eq!(
+        session.change("PUT", "/killswitch", &serde_json::json!({})),
+        Err(CallError::Unreachable)
+    );
+}

@@ -2,8 +2,8 @@
 //! asks the first one to show itself, with a file beside the lock, because it is told nothing about whose process that is.
 use nix::errno::Errno;
 use nix::fcntl::{Flock, FlockArg};
-use std::fs::{self, File, OpenOptions};
-use std::os::unix::fs::OpenOptionsExt;
+use std::fs::{self, DirBuilder, File, OpenOptions};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::Path;
 
 pub struct Lock {
@@ -16,10 +16,15 @@ pub enum LockError {
     Io(String),
 }
 
+/// Makes a folder of the home that is not there yet, and the home itself, so that nobody else can look into it.
+pub fn own_folder(folder: &Path) -> std::io::Result<()> {
+    DirBuilder::new().recursive(true).mode(0o700).create(folder)
+}
+
 /// Takes the lock of the home without waiting. A second window gets `AlreadyRunning` and must end.
 pub fn take(app_home: &Path) -> Result<Lock, LockError> {
     let run = app_home.join("run");
-    fs::create_dir_all(&run).map_err(|error| LockError::Io(error.to_string()))?;
+    own_folder(&run).map_err(|error| LockError::Io(error.to_string()))?;
     let file = OpenOptions::new()
         .create(true)
         // The lock file is never cut short: it only holds the lock, and its contents are none of anybody's business.

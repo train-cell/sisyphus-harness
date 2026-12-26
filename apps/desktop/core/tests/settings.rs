@@ -1,4 +1,4 @@
-use desktop_core::settings::{Settings, read, write};
+use desktop_core::settings::{Settings, read, work_folder, write};
 use std::fs;
 use std::os::unix::fs::PermissionsExt;
 use std::path::{Path, PathBuf};
@@ -34,6 +34,8 @@ fn what_is_written_is_read_again_and_belongs_to_the_person_alone() {
         .permissions()
         .mode();
     assert_eq!(mode & 0o777, 0o600);
+    let folder = fs::metadata(home.path().join("config")).expect("the folder");
+    assert_eq!(folder.permissions().mode() & 0o777, 0o700);
     let left: Vec<_> = fs::read_dir(home.path().join("config"))
         .expect("the folder")
         .collect();
@@ -64,4 +66,18 @@ fn hostile_files_give_the_first_settings() {
             assert_eq!(found, Settings::default(), "{text}");
         }
     }
+}
+
+/// The folder can go while the window is open. A child cannot start in a place that is not there.
+#[test]
+fn the_work_begins_in_the_chosen_folder_as_long_as_it_is_there() {
+    let home = home();
+    let chosen = home.path().join("έργο");
+    fs::create_dir(&chosen).expect("the project");
+    let person = Some(home.path().to_path_buf());
+    assert_eq!(work_folder(Some(&chosen), person.clone()), chosen);
+    fs::remove_dir(&chosen).expect("it goes");
+    assert_eq!(work_folder(Some(&chosen), person.clone()), home.path());
+    assert_eq!(work_folder(None, person), home.path());
+    assert_eq!(work_folder(None, None), Path::new("/"));
 }

@@ -145,3 +145,23 @@ fn exposed_shows_what_the_eye_cannot_tell_apart() {
     assert_eq!(exposed("a\nb"), "a\\u{a}b");
     assert_eq!(exposed("ex\u{430}mple"), "ex\\u{430}mple");
 }
+
+/// Names that a browser takes for this computer, although they are not spelled `localhost`. Another program could listen there.
+#[test]
+fn the_other_names_of_this_computer_are_refused_too() {
+    for target in [
+        "http://localhost./",
+        "http://LOCALHOST.:9000/",
+        "http://studio.localhost:9000/",
+        "https://a.b.localhost./x",
+    ] {
+        assert_eq!(
+            navigation(&origin(), target),
+            Navigation::Refuse(Refused::Host),
+            "{target}"
+        );
+    }
+    for target in ["https://localhost.example/", "https://notlocalhost/"] {
+        assert!(matches!(navigation(&origin(), target), Navigation::Ask(_)));
+    }
+}
