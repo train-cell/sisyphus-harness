@@ -26,9 +26,9 @@ const ONLY_AT_COMPUTER: Readonly<Record<string, AtComputer>> = {
   ERR_ARTIFACT_PATH: "refused",
   ERR_LEDGER_CORRUPT: "refused",
   ERR_MANIFEST_MISMATCH: "refused",
+  // The change was found a moment before. What is not there are its files.
+  ERR_NOT_FOUND: "refused",
 };
-/** Somebody has decided the change since it was read. */
-const DECIDED: ReadonlySet<string> = new Set(["ERR_INVALID_TRANSITION", "ERR_NOT_FOUND"]);
 
 const versionOf = ({
   candidate_id,
@@ -100,7 +100,8 @@ async function cardWithDevice(
     question = await kernel.call("promotion.ask_owner", { candidate_id });
   } catch (error) {
     if (!(error instanceof KernelError) || error.outcome !== "answered") throw error;
-    if (DECIDED.has(error.code)) return;
+    // Somebody has decided the change since it was read.
+    if (error.code === "ERR_INVALID_TRANSITION") return;
     const why = ONLY_AT_COMPUTER[error.code];
     if (why === undefined) throw error;
     return computerCard(desk, facts, why, true);

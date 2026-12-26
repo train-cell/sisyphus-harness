@@ -24,7 +24,6 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   ERR_COMMAND_CONFLICT: { rollback: "change_not_taken", else: "change_question_over" },
   // Somebody has decided meanwhile.
   ERR_INVALID_TRANSITION: { rollback: "undo_over", else: "change_closed" },
-  ERR_NOT_FOUND: { rollback: "undo_over", else: "change_gone" },
   // Only the computer decides these.
   ERR_OWNER_MERGES: { rollback: "undo_at_computer", else: "change_owner_merges_reply" },
   ERR_ASKS_FOR_RIGHTS: "change_rights",
@@ -41,6 +40,8 @@ const SENTENCES: Readonly<Record<string, Sentence>> = {
   ERR_ARTIFACT_PATH: DAMAGED,
   ERR_LEDGER_CORRUPT: DAMAGED,
   ERR_MANIFEST_MISMATCH: DAMAGED,
+  // The change itself was found a moment before, so what is not there is something that belongs to it, such as its files.
+  ERR_NOT_FOUND: DAMAGED,
   ERR_LOW_DISK: "change_no_room",
   ERR_LOCKED: { rollback: "undo_busy", else: "change_busy" },
   ERR_RECONCILE_REQUIRED: { rollback: "undo_busy", else: "change_busy" },

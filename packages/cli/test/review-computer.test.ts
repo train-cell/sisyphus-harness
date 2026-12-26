@@ -3,17 +3,32 @@
  * new right, one whose lines cannot all be shown in a chat, and one with a damaged record. The owner hears what to type at the computer. The channel
  * runs here, on a real kernel with real changes.
  */
+import { chmodSync, rmSync } from "node:fs";
+import { join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { describe, expect, it, vi } from "vitest";
 import { say } from "../../gateways/src/whatsapp/words.ts";
-import { HOOK_PLACE, placeOf, RULE, ruleOf, SETTING, settingOf } from "./support/changes.ts";
+import {
+  HOOK_PLACE,
+  placeOf,
+  RULE,
+  ruleOf,
+  SETTING,
+  SWITCHES,
+  settingOf,
+  switchesOf,
+} from "./support/changes.ts";
 import { OwnerPhone } from "./support/owner-phone.ts";
 
 vi.setConfig({ testTimeout: 180_000, hookTimeout: 60_000 });
 
 const ONE = "cand-one";
 const TWO = "cand-two";
+const THREE = "cand-three";
 const SMALL = settingOf(0.6, 900);
+/** Where the kernel keeps what each version of a part has in it. */
+const manifestsOf = ({ shop }: OwnerPhone, part: string): string =>
+  join(shop.at.home, "store", "artifacts", part, "manifests");
 
 describe("a change that only the computer decides", () => {
   it("one of the core is merged there: its card has no code, and the phone can only say no", async () => {
@@ -114,9 +129,15 @@ describe("a change with a damaged record", () => {
     await phone.pairs();
     await phone.waits(ONE, SETTING, SMALL);
     await phone.waits(TWO, RULE, ruleOf("Γράψε σύντομα."));
+    await phone.waits(THREE, SWITCHES, switchesOf({ "tools.deferral": true }));
     phone.changes.damage(
       ONE,
       "UPDATE gate_decisions SET decision_json = '{' WHERE candidate_id = ?",
+    );
+    // Of this one nothing can be read, so nobody can say on a card what it is.
+    phone.changes.damage(
+      THREE,
+      "UPDATE evolution_candidates SET summary_json = '{' WHERE candidate_id = ?",
     );
     await phone.starts();
     await phone.card(2);
@@ -125,6 +146,51 @@ describe("a change with a damaged record", () => {
     expect(codeOf("setting for a model")).toBeUndefined();
     const command = `${BRAND.command} evolve approve ${ONE}`;
     expect(phone.cards().some(({ text }) => text.includes(command))).toBe(true);
+    await phone.asks("/status");
+    expect(phone.cards()).toHaveLength(2);
+  });
+
+  it("is not taken for one that is over when its files are gone from the disk, before its card or after it", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.waits(ONE, SETTING, SMALL);
+    await phone.waits(TWO, RULE, ruleOf("Γράψε σύντομα."));
+    rmSync(manifestsOf(phone, SETTING), { recursive: true });
+    await phone.starts();
+    await phone.card(2);
+    const cardOf = (kind: string) => phone.cards().find(({ text }) => text.includes(kind));
+    const gone = cardOf("setting for a model");
+    expect(gone?.code).toBeUndefined();
+    expect(gone?.text).toContain(`${BRAND.command} evolve approve ${ONE}`);
+    const { id = "", code } = cardOf("lines for the model") ?? {};
+    await phone.asks(`diff ${id}`);
+    rmSync(manifestsOf(phone, RULE), { recursive: true });
+    const command = `${BRAND.command} evolve approve ${TWO}`;
+    expect(await phone.asks(`approve ${id} ${code}`)).toContain(
+      say("change_damaged", "en", { id, command }),
+    );
+    expect(await phone.status(TWO)).toBe("awaiting_approval");
+  });
+
+  it("holds nothing back when the kernel cannot be asked about it for a while, and gets its card then", async () => {
+    const phone = await OwnerPhone.open();
+    await phone.pairs();
+    await phone.waits(ONE, SETTING, SMALL);
+    await phone.waits(TWO, RULE, ruleOf("Γράψε σύντομα."));
+    await phone.waits(THREE, SWITCHES, switchesOf({ "tools.deferral": true }));
+    chmodSync(manifestsOf(phone, RULE), 0o000);
+    await phone.starts();
+    await phone.card(2);
+    expect(phone.cards().map(({ text }) => text.includes("lines for the model"))).toEqual([
+      false,
+      false,
+    ]);
+    expect(phone.noted.join()).toContain("answer_failed ERR_");
+    chmodSync(manifestsOf(phone, RULE), 0o700);
+    expect(await phone.card(3)).toMatchObject({
+      text: expect.stringContaining("lines for the model"),
+      code: expect.any(String),
+    });
   });
 
   it("is not taken for one that is over when its record is damaged after the card", async () => {
