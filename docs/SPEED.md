@@ -24,6 +24,10 @@ average of 10 to 11 on 18 cores: other work went on, but not much. Under heavy l
 | Overhead of a turn | 50 ms | 63, 83 ms | **missed** |
 | Python programs in a plain session | none | none | kept |
 
+The kernel of that measurement was built two hours earlier, from an older commit. So everything was measured once more at 06:17, at 11a60424, with a
+kernel of that very commit, at a load of 14: 123 and 183 ms, 249 and 454 ms, 0.5 and 1.0 ms, and 74 and 104 ms for a turn. The terminal was ready
+after 298 and 451 ms, and its first screen stood after 384 and 548 ms. The same two budgets are missed.
+
 Both starts are measured while the kernel runs already and its files are in the memory of the computer. Not measured yet: the first command
 after a restart, which starts the kernel too.
 
