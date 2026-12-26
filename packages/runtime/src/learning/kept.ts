@@ -55,3 +55,14 @@ function isLesson(value: unknown): value is KeptLesson {
   ];
   return lists.every(Array.isArray) && Array.isArray(lesson?.test?.expects);
 }
+
+/** A skill serves every project, and what a person said in one of them counts only there. */
+export const inProject = ({ project_id, line }: KeptLesson, greek: boolean): string =>
+  greek ? `Στο project \`${project_id}\`: ${line}` : `In the project \`${project_id}\`: ${line}`;
+
+/** A line that `inProject` has written, with its project. */
+const IN_PROJECT = /^\s*- (?:Στο project|In the project) `([^`]+)`:/u;
+
+/** Whether a project reads this line: it stands for every project, or for this one. */
+export const isLineOf = (line: string, project_id: string): boolean =>
+  (IN_PROJECT.exec(line)?.[1] ?? project_id) === project_id;

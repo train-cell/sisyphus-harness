@@ -13,6 +13,7 @@ export {
 } from "./board/state.ts";
 export { MOST_WORKERS } from "./crew/crew.ts";
 export type { Ended, Errand, Hands, Listening, Role } from "./crew/hands.ts";
+export { helperStep } from "./crew/helper.ts";
 export { type Leave, Room } from "./crew/room.ts";
 export { titleOf } from "./crew/words.ts";
 export { criticStep } from "./critic/critic.ts";
@@ -66,6 +67,7 @@ export {
 } from "./review/tests-kept.ts";
 export { REVIEW_PROMPT, type ReadFile, reviewText } from "./review/words.ts";
 export { type Changes, changesIn } from "./stage/changes.ts";
+export type { JoinJournal, JoinMark } from "./stage/journal.ts";
 export { type Copy, Stage } from "./stage/stage.ts";
 export {
   chooseWay,

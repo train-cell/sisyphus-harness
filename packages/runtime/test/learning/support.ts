@@ -2,7 +2,7 @@
 import { createHash } from "node:crypto";
 import { getCurrentSystemPrompt } from "@earendil-works/pi-ai/utils/transcript";
 import type { Round } from "../../src/learning/history.ts";
-import { type IsOfPerson, recordedIn, roundsOf } from "../../src/learning/record.ts";
+import { recordedIn, roundsOf } from "../../src/learning/record.ts";
 import type { ReplayPlace, Room } from "../../src/learning/trial.ts";
 import type {
   TaskContract,
@@ -101,8 +101,8 @@ export async function roundOfWork(
   return (await roundsOf(recordedIn(ran.store)))[0] as Round;
 }
 
-export const roundsOfRun = (ran: Ran, earlier: string | null = null, isOfPerson?: IsOfPerson) =>
-  roundsOf(recordedIn(ran.store), earlier, isOfPerson);
+export const roundsOfRun = (ran: Ran, earlier: string | null = null) =>
+  roundsOf(recordedIn(ran.store), earlier);
 
 /** What the scripted model does: with every one of these words in its system prompt, and otherwise. */
 export interface Habit {

@@ -14,14 +14,15 @@ import { EXIT, type ExitCode } from "../exit.ts";
 import type { Io } from "../io.ts";
 import type { KernelDoor } from "../kernel.ts";
 import { type Form, withoutHome } from "../output.ts";
-import { findRun, shortId } from "../runs.ts";
+import { findRun, hasEnded, shortId } from "../runs.ts";
 import type { Look } from "../show/look.ts";
-import type { Stage } from "../work/attend.ts";
+import type { Afterwards, Stage } from "../work/attend.ts";
 import type { Caps } from "../work/budget.ts";
 import { goOn, patienceOf } from "../work/go-on.ts";
 import { type FoundProject, projectAt } from "../work/project.ts";
+import { Aftermath } from "./aftermath.ts";
 import { Choices } from "./choices.ts";
-import { findConversation, hasEnded } from "./conversation.ts";
+import { findConversation } from "./conversation.ts";
 import type { Facts } from "./facts.ts";
 import { startNext } from "./next.ts";
 import { whyOf } from "./once-more.ts";
@@ -72,6 +73,7 @@ export class Desk {
   readonly front: Front;
   readonly #io: Io;
   readonly #outlook: Outlook;
+  readonly #aftermath = new Aftermath((error) => this.tell(error));
   #sessionId: string | null = null;
   #task: Task | null = null;
   /** A command that takes its time, for example one that asks a server. */
@@ -295,6 +297,8 @@ export class Desk {
     if (failure !== null && task.known === null) onNothing();
     if (isDone) await this.safely(() => this.next());
     else if (this.view.waiting.length > 0) this.say(STILL_WAITS);
+    // What the person has asked for goes first, so this begins when no task has followed.
+    if (this.#task === null && !this.#isClosed) this.#aftermath.begin();
   }
 
   /** Follows a run that somebody else works on. */
@@ -320,12 +324,14 @@ export class Desk {
 
   #newTask(how: How, goal: string | null): Task {
     const { view, kernel, front } = this;
+    this.#aftermath.stop();
     const onBegin = (begun: Begun) => {
       this.#hasBegun(begun);
       // It can be another place: a copy with a branch of its own.
       void this.safely(() => this.look());
     };
-    const task = new Task({ how, goal, view, kernel, ask: this.ask, onBegin });
+    const onAfterwards = (work: Afterwards) => this.#aftermath.add(work);
+    const task = new Task({ how, goal, view, kernel, ask: this.ask, onBegin, onAfterwards });
     this.#task = task;
     front.changed();
     return task;
@@ -372,6 +378,10 @@ export class Desk {
       return "stops";
     }
     const task = this.#task;
+    if (task === null && this.#aftermath.isAtWork) {
+      this.#aftermath.stop();
+      return "stops";
+    }
     if (task === null) return "nothing";
     if (task.isStopping) return "leave";
     task.askToStop((error) => this.tell(error));
@@ -385,23 +395,36 @@ export class Desk {
     this.#command?.abort();
     this.#outlook.close();
     const task = this.#task;
-    if (task === null) return true;
-    const isHere = task.how === "here";
-    if (isHere) task.askToStop(() => undefined);
     let timer: NodeJS.Timeout | undefined;
     const late = new Promise<boolean>((done) => {
       timer = setTimeout(done, patienceMs, false);
     });
+    // The copy of a try goes with it. No task is at stake there, so nobody is told when that takes too long.
+    const cleaned = this.#aftermath.close();
+    if (task === null) {
+      await Promise.race([cleaned, late]);
+      clearTimeout(timer);
+      return true;
+    }
+    const isHere = task.how === "here";
+    if (isHere) task.askToStop(() => undefined);
     // One that goes on elsewhere has to be there first, so that somebody can say which one it is.
     const over: Promise<unknown> = isHere ? task.ended : task.begun;
     const isOver = await Promise.race([over.then(() => true), late]);
+    await Promise.race([cleaned, late]);
     clearTimeout(timer);
     task.stopLooking();
     return isOver;
   }
 
+  /** Whatever the person says about learning is newer than the lesson that is tried now, and both need the same place. */
+  stopLearning(): void {
+    this.#aftermath.stop();
+  }
+
   /** Another conversation begins with the next task. */
   async leaveConversation(): Promise<void> {
+    this.#aftermath.stop();
     this.#sessionId = null;
     this.choices.last = null;
     this.view.wait([]);
@@ -425,6 +448,7 @@ export class Desk {
   async goTo(typed: string): Promise<void> {
     const system = await this.kernel.system();
     const { sessionId, runs, before, waiting } = await findConversation(system, typed);
+    this.#aftermath.stop();
     this.view.clear();
     this.#sessionId = sessionId;
     this.choices.last = before;

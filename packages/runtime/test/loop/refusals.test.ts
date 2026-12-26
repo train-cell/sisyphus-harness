@@ -75,7 +75,7 @@ describe.each(DIALECTS)("through %s", (dialect) => {
     expect(payloads(events, "input").map((input) => input.role)).toEqual([
       "system",
       "user",
-      "steer",
+      "program",
     ]);
   });
 

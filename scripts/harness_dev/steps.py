@@ -328,6 +328,13 @@ def step_build_kernel(context: Context) -> Outcome:
     return outcome
 
 
+def step_build_web(context: Context) -> Outcome:
+    """The page that the command `web` serves. It is in no commit, so a fresh checkout has none, and
+    the tests that open it would find one of yesterday, or nothing."""
+    vite = [node_bin(context, "vite"), "build", str(context.root / "apps" / "web")]
+    return command(context, "build-web", [*vite, "--logLevel", "warn"])
+
+
 def step_test_typescript(context: Context) -> Outcome:
     report = context.log_dir / "vitest.json"
     report.unlink(missing_ok=True)
@@ -506,13 +513,24 @@ STEPS = (
         step_prompt_budget,
         applies=arrives_with("M1.5", "packages/tools/src/prompt-budget-cli.ts", "direct tool"),
     ),
-    Step("test-typescript", step_test_typescript, needs=("build-rust",), language=SCRIPT),
+    Step(
+        "build-web",
+        step_build_web,
+        language=SCRIPT,
+        applies=arrives_with("M2.7", "apps/web/vite.config.ts", "web page"),
+    ),
+    Step(
+        "test-typescript",
+        step_test_typescript,
+        needs=("build-rust", "build-web"),
+        language=SCRIPT,
+    ),
     Step("test-python", step_test_python, needs=("build-rust",), language=PYTHON),
     Step("test-rust-docs", step_test_docs_rust, needs=("test-rust",), full_only=True),
     Step(
         "test-browser",
         step_test_browser,
-        needs=("build-rust", "test-typescript"),
+        needs=("build-rust", "build-web", "test-typescript"),
         full_only=True,
         applies=arrives_with("M2.7", "apps/web/playwright.config.ts", "web page"),
     ),

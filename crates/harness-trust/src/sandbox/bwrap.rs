@@ -62,6 +62,10 @@ pub fn arguments(plan: &Plan, folder: &PrivateFolder) -> Result<Vec<String>> {
     for path in plan.tools.iter().chain(&plan.project) {
         bind("--ro-bind", path)?;
     }
+    // What git makes later, like `packed-refs`, a command that runs already does not see here.
+    for path in &plan.git {
+        bind("--ro-bind-try", path)?;
+    }
     // Nothing can be bound over a name that is not there yet, so a new file of the scope stays closed for commands here.
     for path in plan.writable.iter().filter(|path| path.exists()) {
         bind("--bind", path)?;

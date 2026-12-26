@@ -95,7 +95,7 @@ class TraceSpan(_pd.BaseModel):
     def check_optional_nulls(cls, data: object) -> object:
         return _reject_nulls(data, ["parent_span_id", "session_id", "turn_index"])
 
-SessionRole = _t.Literal["user", "assistant", "tool", "summary", "steer"]
+SessionRole = _t.Literal["user", "assistant", "tool", "summary", "steer", "program"]
 
 class MessageRef(_pd.BaseModel):
     model_config = _pd.ConfigDict(extra="forbid", strict=True, frozen=True)

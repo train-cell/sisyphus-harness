@@ -45,6 +45,23 @@ export class WatchedKernel implements KernelAccess {
     return this.#kernel.status();
   }
 
+  job(ask: CommandAsk, signal: AbortSignal) {
+    this.commands.push(ask);
+    return this.#kernel.job(ask, signal);
+  }
+
+  jobs() {
+    return this.#kernel.jobs();
+  }
+
+  jobRead(jobId: string, offset: number, limit: number) {
+    return this.#kernel.jobRead(jobId, offset, limit);
+  }
+
+  jobStop(jobId: string) {
+    return this.#kernel.jobStop(jobId);
+  }
+
   close(): void {
     this.#kernel.close();
   }

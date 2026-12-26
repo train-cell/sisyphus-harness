@@ -50,9 +50,11 @@ def lesson(line: str, why: str = "nothing_fits", number: int = 0) -> Json:
     }
 
 
-def skill_waits(desk: Desk, version: str = "1.0.0") -> str:
+def skill_waits(desk: Desk, version: str = "1.0.0", *, from_work: bool = False) -> str:
     """The same line in a skill, as the learning writes it when a request belongs to one."""
     kept = [lesson(PNPM, "same_kind_of_work")]
+    if from_work:
+        kept[0]["test"]["expects"].append({"kind": "works_at_once"})
     text = "---\nname: commit\ndescription: Writes a commit.\n---\n# Commit\n"
     files = {
         "SKILL.md": f"{text}- Στο project `shop`: {PNPM}\n".encode(),
@@ -188,6 +190,24 @@ def test_a_skill_goes_through_the_gate_also_when_it_holds_a_lesson(desk: Desk) -
     [again] = answers(desk, SKILL_NAME)
     assert isinstance(again, Proposal), again
     assert again.sha256 == sha256
+
+
+@pytest.mark.parametrize("closed", ["learning.corrections", "evolve.propose"])
+def test_a_lesson_whose_switch_is_off_keeps_no_other_one_back(desk: Desk, closed: str) -> None:
+    """What a person said needs the learning, and a skill from a hard task needs the proposals. The
+    one that is off has an answer of its own, and the other one goes on."""
+    free(desk)
+    waits(desk, "1.0.0", [PNPM], [lesson(PNPM)])
+    skill_waits(desk, from_work=True)
+    desk.work.switch(closed, False)
+    found = dict(propose_learned(desk.proposer(), desk.system, desk.home))
+    said, work = found[NAME], found[SKILL_NAME]
+    off, on = (said, work) if closed == "learning.corrections" else (work, said)
+    assert isinstance(off, NoProposal), off
+    assert off.code == ("learning_off" if off is said else "proposals_off")
+    assert closed in off.reason
+    # A lesson from work goes on until it is asked who wrote its steps, which nobody knows here.
+    assert isinstance(on, Proposal) or on.code == "level", on
 
 
 def test_a_rule_that_waits_for_its_person_costs_nothing_and_stays(desk: Desk) -> None:
