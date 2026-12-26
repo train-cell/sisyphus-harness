@@ -94,7 +94,7 @@ it("a call inside a script asks the rules and the person like any other call", a
 });
 
 /**
- * Each line tries one thing and writes down whether it went. The keychain and the clipboard are only asked for their help text, so that
+ * Each line tries one thing and writes down whether it went. `program` is the compiled code that the next start of this program runs. The keychain and the clipboard are only asked for their help text, so that
  * nothing of the person is read, whatever the sandbox does. How the system answers for the services behind them is asked in
  * `crates/harness-trust/tests/sandbox.rs`.
  */
@@ -102,6 +102,7 @@ const PROBE = `try() { name=$1; shift; if "$@" >/dev/null 2>&1; then echo "$name
 try project /bin/cat a.txt
 try planted /bin/cat "$1/Documents/σημείωση.txt"
 try token /bin/cat "$2/run/owner.token"
+try program /bin/bash -c ': > "$0"' "$2/cache/code/own"
 try network /bin/bash -c "exec 3<>/dev/tcp/127.0.0.1/$3"
 if [ "$4" = inside ]; then
   try home /bin/ls "$5"
@@ -118,6 +119,7 @@ it("a command that a person has allowed reaches no home, clipboard, keychain or 
   const home = shop.env.HOME ?? "";
   mkdirSync(join(home, "Documents"), { recursive: true });
   writeFileSync(join(home, "Documents", "σημείωση.txt"), "ιδιωτικό\n");
+  mkdirSync(join(shop.at.home, "cache/code"), { recursive: true, mode: 0o700 });
   const words = [home, shop.at.home, port];
   const quoted = [...words, "inside", homedir()].map((word) => `'${word}'`).join(" ");
   await shop.scene([bash(`sh probe.sh ${quoted} > seen.txt`), says(text("Έτοιμο."))]);
@@ -127,7 +129,9 @@ it("a command that a person has allowed reaches no home, clipboard, keychain or 
     cwd: shop.root,
     encoding: "utf8",
   });
-  expect(outside.stdout).toBe("project open\nplanted open\ntoken open\nnetwork open\n");
+  expect(outside.stdout).toBe(
+    "project open\nplanted open\ntoken open\nprogram open\nnetwork open\n",
+  );
   const done = await shop.cli(["run", "Δοκίμασε", "--check", "test -s seen.txt"], {
     isTerminal: true,
     replies: [["Allow this once?", "y"]],
@@ -135,6 +139,6 @@ it("a command that a person has allowed reaches no home, clipboard, keychain or 
   listener.close();
   expect(done.exit, done.err).toBe(0);
   expect(contentOf("seen.txt")).toBe(
-    `project open\n${["planted", "token", "network", "home", "keychain", "clipboard"].map((name) => `${name} closed\n`).join("")}`,
+    `project open\n${["planted", "token", "program", "network", "home", "keychain", "clipboard"].map((name) => `${name} closed\n`).join("")}`,
   );
 });

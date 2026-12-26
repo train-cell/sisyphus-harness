@@ -9,6 +9,7 @@ import {
   rmSync,
   statSync,
   symlinkSync,
+  utimesSync,
   writeFileSync,
 } from "node:fs";
 import { tmpdir } from "node:os";
@@ -75,6 +76,29 @@ describe("the compiled code", () => {
       expect([open, said.status, said.stderr]).toEqual([open, 0, ""]);
       expect([open, files(join(home, "cache/code"))]).toEqual([open, []]);
     }
+  });
+
+  it("does not grow with every update: what another Node.js has left goes after a month", () => {
+    const home = homeOf("state");
+    start(home);
+    const folder = join(home, "cache/code");
+    const [own = ""] = readdirSync(folder);
+    const DAY_S = 86_400;
+    const now = Date.now() / 1_000;
+    for (const [name, days] of [
+      ["v1.0.0-old", 40],
+      ["v2.0.0-new", 3],
+    ] as const) {
+      mkdirSync(join(folder, name));
+      writeFileSync(join(folder, name, "code"), "x");
+      utimesSync(join(folder, name), now - days * DAY_S, now - days * DAY_S);
+    }
+    // This one is in use, however long ago something new was put into it.
+    utimesSync(join(folder, own), now - 90 * DAY_S, now - 90 * DAY_S);
+    const kept = files(join(folder, own)).length;
+    expect(start(home).status).toBe(0);
+    expect(readdirSync(folder).sort()).toEqual(["v2.0.0-new", own].sort());
+    expect(files(join(folder, own))).toHaveLength(kept);
   });
 
   it("does not hinder the program when it is broken, a file, a dead link or switched off", () => {
