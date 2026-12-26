@@ -1009,11 +1009,12 @@
       "description": "The payload of a status event with phase job: the report of a background job of the session went into the conversation of this run. The last line is the one the kernel has already passed through its redaction.",
       "required": ["phase", "job_id", "end"],
       "properties": {
-        "phase": { "type": "string", "enum": ["job"] },
+        "phase": { "type": "string", "enum": ["job"], "maxLength": 3 },
         "job_id": { "type": "string", "minLength": 1, "maxLength": 80 },
         "end": {
           "type": "string",
-          "enum": ["exited", "signal", "deadline", "output_limit", "stopped", "lost"]
+          "enum": ["exited", "signal", "deadline", "output_limit", "stopped", "lost"],
+          "maxLength": 12
         },
         "exit_code": { "type": "integer", "minimum": 0, "maximum": 255 },
         "last_line": { "type": "string", "maxLength": 200 }

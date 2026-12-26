@@ -88,7 +88,11 @@ fn each_of_two_sessions_is_told_of_its_own_job_and_of_no_other() {
     let mut system = home.system();
     let begin = |system: &mut Client, run: &str| {
         let submitted = submitted_in(system, run, &root, "ask");
-        let mut request = wish(&format!("{run}-job"), 0, ENDLESS);
+        // Each job has files of its own. A yes holds the content of the files that its command names, so with the same names the first job took
+        // the yes of the second one away whenever the owner was slow.
+        let endless =
+            format!("touch began-{run}; while :; do echo x >> steps-{run}; sleep 0.05; done");
+        let mut request = wish(&format!("{run}-job"), 0, &endless);
         request["lease_epoch"] = submitted["run"]["lease_epoch"].clone();
         request["run_id"] = json!(run);
         let mut question = request.clone();

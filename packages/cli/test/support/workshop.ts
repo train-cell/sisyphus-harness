@@ -1,6 +1,6 @@
 /** A kernel of its own, a project with one commit and a model that says exactly what a test wants. */
-import { execFileSync } from "node:child_process";
-import { mkdirSync, realpathSync, writeFileSync } from "node:fs";
+import { execFileSync, spawnSync } from "node:child_process";
+import { existsSync, mkdirSync, readdirSync, realpathSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import type { ReplayServer, ReplayServerOptions } from "@harness/testkit";
 import {
@@ -31,6 +31,26 @@ function writeSensors(folder: string, busy: boolean): string {
   writeFileSync(join(folder, "proc/loadavg"), `${load} 1/500 12345\n`);
   mkdirSync(join(folder, "sys/class/power_supply"), { recursive: true });
   return folder;
+}
+
+/** Only a net: a program that has said its last line ends by itself. */
+const LAST_MS = 60_000;
+
+/**
+ * Waits for the programs that worked on a run in the background. The command line starts them, so they are not the kernel's, and nobody waits
+ * for them: after their last line Node.js still writes their compiled code into the home. Each has its log open until it is gone.
+ */
+async function backgroundEnds(appHome: string): Promise<void> {
+  const folder = join(appHome, "logs");
+  const logs = existsSync(folder) ? readdirSync(folder).map((name) => join(folder, name)) : [];
+  for (const until = Date.now() + LAST_MS; logs.length > 0; ) {
+    const { stdout, error } = spawnSync("lsof", ["-t", "--", ...logs], { encoding: "utf8" });
+    if (error !== undefined) throw error;
+    const alive = stdout.trim().split("\n").join(" and ");
+    if (alive === "") return;
+    if (Date.now() > until) throw new Error(`a run in the background still works: ${alive}`);
+    await new Promise((done) => setTimeout(done, 25));
+  }
 }
 
 export class Workshop {
@@ -66,6 +86,7 @@ export class Workshop {
     this.at.owner.close();
     await stopKernelAt(this.at.home);
     await this.at.kernel.exited;
+    await backgroundEnds(this.at.home);
     // Only its own home: a test can have another workshop open beside this one.
     await removeHome(this.at.home);
   }

@@ -6,14 +6,14 @@
 use super::guarded::at_once;
 use super::run::to_value;
 use super::trust::{command_line, value_of, wrong};
-use super::trust_run::{self, RunAsk};
+use super::trust_run::{self, Entered, RunAsk};
 use super::{Context, command_key, decode, id_param, only_keys};
 use crate::errors::KernelError;
 use crate::fault;
 use crate::jobs::{Jobs, follow, new_job};
 use harness_ledger::commands::Begun;
 use harness_ledger::effects;
-use harness_ledger::jobs::{self, JobRecord};
+use harness_ledger::jobs::{self, JobRecord, JobState};
 use harness_ledger::{LedgerError, Space};
 use harness_protocol::error::Code;
 use harness_trust::sandbox::Stop;
@@ -40,11 +40,13 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         return Err(wrong(Code::SchemaRequired, "/command_id", text));
     };
     let key = command_key(context, METHOD, params, command_id);
-    let call = format!("{}/{}", key.principal, key.command_id);
-    // Entered first: the job is in the list of commands until its end, so a stop of the run or of the kernel finds it.
-    let entry = app
-        .guards
-        .enter(&ask.command.run_id, ask.command.lease_epoch, &call)?;
+    // Entered first: the job is in the list of commands until its end, so a stop of the run or of the kernel finds it. Both this call and the
+    // thread of the job keep the entry. A short job is over before its answer is written down, and until then nobody else may take the open
+    // intent for one that was left behind.
+    let entry = match trust_run::enter(app, &ask, &key, params)? {
+        Entered::First(entry) => Arc::new(entry),
+        Entered::Again(answer) => return Ok(answer),
+    };
     // No other call with this key starts a job now, so an open intent is one whose outcome could not be written down.
     if app
         .ledger
@@ -112,10 +114,10 @@ pub fn start(context: &Context<'_>, params: &Value) -> Result<Value, KernelError
         );
         jobs::start(&app.ledger, &record)?;
         fault::point("kernel.job.after_row");
-        let running = Arc::clone(&place.job);
+        let (running, kept) = (Arc::clone(&place.job), Arc::clone(&entry));
         let spawned = thread::Builder::new()
             .name("job".to_owned())
-            .spawn(move || follow(place, entry, prepared))
+            .spawn(move || follow(place, kept, prepared))
             .map_err(|_| KernelError::internal());
         let thread = match spawned {
             Ok(thread) => thread,
@@ -266,9 +268,10 @@ fn stored(
 pub fn stop(context: &Context<'_>, params: &Value) -> Result<Value, KernelError> {
     only_keys(params, &["job_id"])?;
     let job_id = id_param(params, "job_id")?;
-    find(context, job_id)?;
+    // A job whose end is written down keeps its place in the list for a moment more, and nothing can be stopped there.
+    let is_over = find(context, job_id)?.state != JobState::Running;
     at_once(context, "jobs.stop", params, || {
-        let running = context.app.jobs.get(job_id);
+        let running = context.app.jobs.get(job_id).filter(|_| !is_over);
         if let Some(job) = &running {
             job.stop();
         }
