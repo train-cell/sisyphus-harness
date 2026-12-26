@@ -24,6 +24,8 @@ import { projectAt } from "../work/project.ts";
 import { preferenceIn } from "./run.ts";
 
 const MINUTE = 60_000;
+/** So long an editor has for the last words. Its runs have ended before. */
+const LAST_MS = 5_000;
 const NAMED = ["model", "prefer", ...Object.keys(BUDGET_OPTIONS)];
 const SWITCHES = ["local-only", "no-servers"];
 /** From the one that the person has given, the ones that may do less. An editor chooses among them and has no other. */
@@ -119,8 +121,11 @@ async function serve(invocation: Invocation): Promise<ExitCode> {
     await conversations.close();
     await keeper.stop();
   }
-  if (io.interrupted.aborted) return EXIT.interrupted;
-  return broken === null ? EXIT.success : EXIT.invalidRequest;
+  const wrong = broken === null ? EXIT.success : EXIT.invalidRequest;
+  const code = io.interrupted.aborted ? EXIT.interrupted : wrong;
+  // What an editor does not read stays unwritten, and would keep the program for ever. The timer itself does not.
+  if (io.stdout.writableLength > 0) setTimeout(() => process.exit(code), LAST_MS).unref();
+  return code;
 }
 
 /** What the person has chosen for every prompt, as options of `run`. */
