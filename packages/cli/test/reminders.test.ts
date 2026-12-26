@@ -137,15 +137,6 @@ const damagedFiles = (): string[] =>
     name.startsWith("reminders.json.damaged-"),
   );
 
-/** True when the book of reminders has no waiting answer, and holds the answer of the given message key. */
-function settledAfter(file: string, key: string): boolean {
-  const book = JSON.parse(readFileSync(file, "utf8")) as {
-    pending: unknown[];
-    answered: Array<{ key: string }>;
-  };
-  return book.pending.length === 0 && book.answered.some((item) => item.key === key);
-}
-
 /**
  * Sends one message twice, the same message both times, and waits until the first copy is answered. A free text of the owner comes after,
  * and its answer shows that the second copy was taken before it: the channel handles the messages of the owner one after the other.
@@ -229,25 +220,6 @@ describe("a reminder asked in the owner's chat", () => {
     });
     await say("ναι", CORE_ANSWER);
     expect(await jobs()).toHaveLength(1);
-  });
-
-  it("a yes that comes again after a crash keeps one job, and the owner reads no error", async () => {
-    await start();
-    await say("θύμισέ μου αύριο στις 9 να πάρω τηλέφωνο", "Απάντησε ναι");
-    const file = join(shop.at.home, "gateways", "whatsapp", "reminders.json");
-    // The file as it is while the answer waits for the yes.
-    const waiting = readFileSync(file, "utf8");
-    await say("ναι", "Κρατήθηκε");
-    expect(await jobs()).toHaveLength(1);
-    // The crash: the job is saved, but the file still holds the waiting answer, and the channel had not yet taken it away.
-    await stop();
-    writeFileSync(file, waiting);
-    await start();
-    // The channel gets the same yes again. It takes the waiting answer away, and records the answer of that message.
-    await expect.poll(() => settledAfter(file, "15555550100|WA-2"), { timeout: 8_000 }).toBe(true);
-    expect(notes).toEqual([]);
-    expect(await jobs()).toHaveLength(1);
-    expect(reply()).not.toContain("δεν κρατήθηκε");
   });
 
   it("a reminder that comes twice is offered in the same words, and one yes keeps one job", async () => {

@@ -22,6 +22,7 @@ import {
   Zone,
 } from "@harness/cron";
 import type { KernelClient } from "@harness/protocol";
+import { GatewayError } from "../core/errors.ts";
 import { ALERT_TARGET } from "./alerts.ts";
 import {
   BRIEFING_TEXT,
@@ -110,7 +111,7 @@ export class ReminderBook {
   readonly #file: string;
   #book: Book;
   /** The answers that are being made now, by message key: a message that comes again while its answer is made waits for it. */
-  readonly #running = new Map<string, Promise<string | undefined>>();
+  readonly #running = new Map<string, Promise<string>>();
 
   /** The name of the damaged file that was kept beside when the book was opened; undefined when the file was sound or missing. */
   readonly damaged: string | undefined;
@@ -160,28 +161,29 @@ export class ReminderBook {
 
   /**
    * The answer to one message of the owner, given once. A message that comes again gets the same words, and a message that comes while its
-   * answer is still being made waits for that answer. Nothing is kept when the answer is undefined: the core takes that text then.
+   * answer is still being made waits for that answer.
    */
-  async answerOnce(
-    key: string,
-    make: () => Promise<string | undefined>,
-  ): Promise<string | undefined> {
+  async answerOnce(key: string, make: () => Promise<string>): Promise<string> {
     const earlier = (this.#book.answered ?? []).find((item) => item.key === key);
     if (earlier !== undefined) return earlier.text;
     const running = this.#running.get(key);
     if (running !== undefined) return running;
     const started = make()
       .then((text) => {
-        if (text !== undefined)
-          this.#write({
-            ...this.#book,
-            answered: [...(this.#book.answered ?? []), { key, text }].slice(-KEPT_ANSWERS),
-          });
+        this.#write({
+          ...this.#book,
+          answered: [...(this.#book.answered ?? []), { key, text }].slice(-KEPT_ANSWERS),
+        });
         return text;
       })
       .finally(() => this.#running.delete(key));
     this.#running.set(key, started);
     return started;
+  }
+
+  /** Whether the message with this key has its answer in this book. */
+  hasAnswered(key: string): boolean {
+    return (this.#book.answered ?? []).some((item) => item.key === key);
   }
 
   /** Takes the answer of a chat out of the waiting ones, and gives it. Once only. */
@@ -257,12 +259,28 @@ export interface ReminderOptions {
   readonly messageKey: string;
 }
 
-/** The answer to one of the owner's reminder requests. Undefined when the text is none of them, so that the core takes it. */
+/**
+ * Whether a message of the owner is one for the reminders. A yes is one only when something waits for it, or when this very message was
+ * answered here before: any other yes is a word of the owner for the core.
+ */
+export function isForReminders(options: ReminderOptions, text: string): boolean {
+  if (briefingAskOf(text) !== undefined) return true;
+  const ask = askOf(text);
+  if (ask === undefined) return false;
+  if (ask.kind !== "yes") return true;
+  const { book, chatId, messageKey } = options;
+  return (
+    book.pending.some((item) => item.chat_id === chatId) ||
+    book.hasAnswered(`${chatId}|${messageKey}`)
+  );
+}
+
+/** The answer to one of the owner's reminder requests, as `isForReminders` knows them. */
 export async function reminderAnswer(
   options: ReminderOptions,
   text: string,
   language: Language,
-): Promise<string | undefined> {
+): Promise<string> {
   const service = new CronService({
     call: options.kernel.call.bind(options.kernel),
     clock: options.clock,
@@ -270,13 +288,14 @@ export async function reminderAnswer(
   const briefing = briefingAskOf(text);
   if (briefing !== undefined) return briefingAnswer(options, service, briefing, language);
   const ask = askOf(text);
-  if (ask === undefined) return undefined;
+  if (ask === undefined)
+    throw new GatewayError("ERR_REMINDER_COMMAND", "the text asks for no reminder");
   const { book, chatId } = options;
   if (ask.kind === "yes") {
     // The answer is given once per message: a yes that comes again gets the same words, and it never becomes a task.
     return book.answerOnce(`${chatId}|${options.messageKey}`, async () => {
       const waiting = book.pending.find((item) => item.chat_id === chatId);
-      if (waiting === undefined) return undefined;
+      if (waiting === undefined) return say("reminder_expired", language);
       if (options.clock.now().getTime() - waiting.offered_ms > YES_WINDOW_MS) {
         book.takePending(chatId);
         return say("reminder_expired", language);

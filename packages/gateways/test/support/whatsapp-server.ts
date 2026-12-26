@@ -35,6 +35,8 @@ export class StandInServer {
   #online = false;
   /** How many connections have been made to the server: a connection starts from now, and its messages are the ones after its start. */
   connections = 0;
+  /** The last event that a connection has really got. What came after it, before the next connection, came while the device was away. */
+  #got = 0;
   /** What the account has sent, in order: the test reads it. */
   readonly sent: SentMessage[] = [];
   /** When true, a send is accepted but the server does not confirm it: the outbox must then say `unknown`. */
@@ -83,7 +85,10 @@ export class StandInServer {
     this.#push("connection.update", CLOSED(401));
   }
 
-  /** A message of the owner's chat arrives. Its history (`append`) is not answered by the channel. */
+  /**
+   * A message of the owner's chat arrives. Without a connection it waits, and the next connection gets it as `append`, as the library brings
+   * what came while the device was away (Baileys 7.3.0, lib/Socket/messages-recv.js: a node with `offline`).
+   */
   receive(
     text: string,
     options: { readonly id?: string; readonly type?: "notify" | "append" } = {},
@@ -150,7 +155,12 @@ export class StandInServer {
       const first = this.#online
         ? { id: 0, name: "connection.update", value: { connection: "open" } }
         : { id: 0, name: "connection.update", value: CLOSED(428) };
-      return { events: [first], next: this.#head };
+      const away = this.#online
+        ? this.#events
+            .filter((event) => event.id > this.#got && event.name === "messages.upsert")
+            .map((event) => ({ ...event, value: { ...(event.value as object), type: "append" } }))
+        : [];
+      return { events: [first, ...away], next: this.#online ? this.#head : this.#got };
     }
     return { events: this.#events.filter((event) => event.id > since), next: this.#head };
   }
@@ -166,6 +176,9 @@ export class StandInServer {
         await new Promise((resolve) => setTimeout(resolve, 10));
         answer = this.#eventsAfter(since);
       }
+      // A program that was killed while it waited gets nothing: its events are for the next connection.
+      if (request.socket.destroyed) return;
+      this.#got = Math.max(this.#got, answer.next);
       return reply(response, 200, answer);
     }
     if (request.method === "POST" && url.pathname === "/send") {
