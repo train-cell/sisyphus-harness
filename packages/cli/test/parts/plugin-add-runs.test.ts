@@ -97,6 +97,24 @@ describe("the run of plugin add", () => {
       shop.limits({ trials: { max_per_cluster: 100, cooldown_hours: 0, max_per_day: 100 } });
     }
   }, 400_000);
+
+  it("is over when this computer is busy: that is no fault of the plugin, and the same command works later", async () => {
+    const folder = guest("run-busy");
+    shop.sensors("busy");
+    try {
+      const done = await add(folder);
+      expect(done.exit, done.out + done.err).toBe(4);
+      expect(done.out + done.err).toContain("busy or low on battery");
+      expect(done.out + done.err).not.toContain("does not pass the gate");
+      expect(await isInStore(shop, "run-busy")).toBe(false);
+      await leavesNothing();
+    } finally {
+      shop.sensors("idle");
+    }
+    const again = await add(folder);
+    expect(again.exit, again.out + again.err).toBe(0);
+    await leavesNothing();
+  }, 400_000);
 });
 
 /** The program in its own process, up to the yes of the person. */

@@ -107,6 +107,8 @@ const EN = {
       `  take it back: ${run} undo ${change}`,
     ].join("\n"),
   rejected: (id: string) => `✗ ${id} does not pass the gate. Its reasons:`,
+  later:
+    "it cannot be checked now, because this computer is busy or low on battery. Nothing is wrong with the plugin, and nothing is stored. Type the same command again later",
 };
 
 const EL: typeof EN = {
@@ -172,6 +174,8 @@ const EL: typeof EN = {
       `  αναίρεση:  ${run} undo ${change}`,
     ].join("\n"),
   rejected: (id) => `✗ Το ${id} δεν περνά την πύλη. Οι λόγοι:`,
+  later:
+    "τώρα δεν μπορεί να ελεγχθεί, γιατί ο υπολογιστής έχει άλλη δουλειά ή λίγη μπαταρία. Το πρόσθετο δεν φταίει, και δεν αποθηκεύτηκε τίποτα. Γράψε ξανά την ίδια εντολή αργότερα",
 };
 
 export type AddWords = typeof EN;

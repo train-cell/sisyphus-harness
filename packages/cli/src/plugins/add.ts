@@ -117,6 +117,8 @@ export async function addFolder(invocation: Invocation): Promise<ExitCode> {
     });
     if (!proposed.passed) {
       const { code, reasons } = proposed;
+      // The kernel begins no trial while the computer is busy. The gate has not looked at the plugin, so nothing is wrong with it.
+      if (code === "ERR_PAUSED") throw new Refused(code, words.later);
       output.result({ refused: code ?? "ERR_GATE", organ_id, reasons }, () =>
         [
           look.warn(words.rejected(organ_id)),
