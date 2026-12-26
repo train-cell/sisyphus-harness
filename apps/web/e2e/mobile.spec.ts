@@ -75,6 +75,22 @@ test.describe("the phone, and the Devices page that pairs it", () => {
     await lab.close();
   });
 
+  test("without the home-network address, the Devices page says how to start it, with the real options", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    const local = await lab.serve({ page: await readPage(PAGE_FOLDER) });
+    await signIn(page, `${local.origin}/settings/devices`, local.code(ALL));
+    await expect(
+      page.getByText("To pair a phone, this server needs an address on your home network."),
+    ).toBeVisible();
+    await expect(page.getByText(/web --home-lan ADDR --cert FILE --key FILE/)).toBeVisible();
+    // The server's own English reason is for the API, not for this page.
+    await expect(page.getByText("has no address there")).toHaveCount(0);
+    await isAccessible(page);
+  });
+
   test("the Devices page makes four words that a phone types", async ({ page, context }) => {
     await prefers(context, { language: "en" });
     await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
@@ -97,6 +113,21 @@ test.describe("the phone, and the Devices page that pairs it", () => {
       ),
     ).toBeVisible();
     await isAccessible(page);
+  });
+
+  test("when a phone has paired, the words go away and the list shows it, without a reload", async ({
+    page,
+    context,
+  }) => {
+    await prefers(context, { language: "en" });
+    await signIn(page, `${server.origin}/settings/devices`, server.code(ALL));
+    await page.getByRole("button", { name: "Make the words" }).click();
+    const shown = (await page.locator("code").innerText()).trim();
+    const phone = await context.newPage();
+    await pairPhone(phone, server, shown, "Watched phone");
+    await expect(page.locator("code")).toHaveCount(0, { timeout: 15_000 });
+    await expect(page.getByText("Watched phone")).toBeVisible({ timeout: 15_000 });
+    await phone.close();
   });
 
   test("a phone types the words, and loads nothing of the Studio", async ({ page }) => {

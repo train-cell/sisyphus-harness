@@ -771,8 +771,9 @@ export const useSettingsWords = wordsOf(
       wordsOnce: "Type these words in the phone. They are shown once.",
       wordsOver: "The time of these words is over. Make new ones.",
       until: (time: string) => `They count until ${time}.`,
+      pairedNow: "A phone has paired. Its words are gone, and the list shows it.",
       noHome:
-        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan --cert FILE --key FILE.",
+        "To pair a phone, this server needs an address on your home network. Start it with the home-network option: web --home-lan ADDR --cert FILE --key FILE. ADDR is one private address of this computer.",
       refresh: "Look again",
     },
     channels: {
@@ -1826,8 +1827,9 @@ export const useSettingsWords = wordsOf(
       wordsOnce: "Γράψε αυτές τις λέξεις στο τηλέφωνο. Εμφανίζονται μία φορά.",
       wordsOver: "Ο χρόνος αυτών των λέξεων τελείωσε. Φτιάξε νέες.",
       until: (time: string) => `Ισχύουν μέχρι ${time}.`,
+      pairedNow: "Ένα τηλέφωνο συνδέθηκε. Οι λέξεις του έφυγαν, και η λίστα το δείχνει.",
       noHome:
-        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan --cert ΑΡΧΕΙΟ --key ΑΡΧΕΙΟ.",
+        "Για να συνδέσεις τηλέφωνο, ο διακομιστής χρειάζεται διεύθυνση στο σπιτικό σου δίκτυο. Ξεκίνα τον με την επιλογή του σπιτικού δικτύου: web --home-lan ADDR --cert FILE --key FILE. Το ADDR είναι μία ιδιωτική διεύθυνση αυτού του υπολογιστή.",
       refresh: "Κοίταξε ξανά",
     },
     channels: {

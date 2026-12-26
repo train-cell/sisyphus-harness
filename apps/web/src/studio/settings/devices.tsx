@@ -7,7 +7,7 @@
 import type { Capabilities } from "@harness/bff/wire";
 import { useEffect, useState } from "react";
 import { useChange } from "../../api/change.ts";
-import { change, isSignedOut } from "../../api/client.ts";
+import { change, get, isSignedOut } from "../../api/client.ts";
 import { useRead, useReadAgain } from "../../api/read.ts";
 import type { PageProps } from "../../app/page-entry.ts";
 import { ConsequenceButton } from "../../ui/consequence.tsx";
@@ -30,7 +30,12 @@ interface Device {
 interface Offer {
   readonly words: string;
   readonly expires_at: string;
+  /** The devices that were paired when the words were made. A device that is not among them has paired with the words. */
+  readonly known: readonly string[];
 }
+
+/** While words count, the list is read this often, so that a phone which pairs is seen without a reload. */
+const PAIR_LOOK_MS = 3_000;
 
 export default function DevicesPage(_: PageProps) {
   const words = useSettingsWords();
@@ -119,11 +124,42 @@ function PairWords() {
 function Words({ reason }: { reason: string | null }) {
   const words = useSettingsWords();
   const format = useFormat();
+  const reread = useReadAgain();
   const [acting, setActing] = useState(false);
   const [offer, setOffer] = useState<Offer | null>(null);
   const [isAsking, setAsking] = useState(false);
   const [refusal, setRefusal] = useState<unknown>(null);
   const [isOver, setOver] = useState(false);
+  const [isPaired, setPaired] = useState(false);
+
+  // While the words count, the list is read again. A device that was not there when the words were made has paired with them: the words
+  // go away, and the list is read again so that the phone is shown without a reload.
+  useEffect(() => {
+    if (offer === null) return;
+    let alive = true;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    const look = (): void => {
+      get<{ devices: readonly Device[] }>("/devices")
+        .then((view) => {
+          if (!alive) return;
+          if (view.devices.some((device) => !offer.known.includes(device.device_id))) {
+            setOffer(null);
+            setPaired(true);
+            void reread(["/devices"]);
+            return;
+          }
+          timer = setTimeout(look, PAIR_LOOK_MS);
+        })
+        .catch(() => {
+          if (alive) timer = setTimeout(look, PAIR_LOOK_MS);
+        });
+    };
+    look();
+    return () => {
+      alive = false;
+      if (timer !== undefined) clearTimeout(timer);
+    };
+  }, [offer, reread]);
 
   // The words go away when their time is over, so nobody types words that no longer count.
   useEffect(() => {
@@ -139,12 +175,8 @@ function Words({ reason }: { reason: string | null }) {
     return () => clearTimeout(timer);
   }, [offer]);
 
-  if (reason !== null)
-    return (
-      <Notice tone="warn" sign="skip" title={words.devices.noHome}>
-        <span lang="en">{exposed(reason)}</span>
-      </Notice>
-    );
+  // The server's own reason is in English and for the API. The page says the same thing in the language of the page.
+  if (reason !== null) return <Notice tone="warn" sign="skip" title={words.devices.noHome} />;
 
   return (
     <div className="space-y-3">
@@ -166,8 +198,15 @@ function Words({ reason }: { reason: string | null }) {
           setRefusal(null);
           setOver(false);
           // A pairing is an invitation, which the kernel does not keep as a change: it carries no command id.
-          change<Offer>("POST", "/devices/pair", { acts_for_owner: acting })
-            .then((made) => setOffer(made))
+          setPaired(false);
+          change<{ words: string; expires_at: string }>("POST", "/devices/pair", {
+            acts_for_owner: acting,
+          })
+            .then(async (made) => {
+              // The phone cannot pair before the words exist, so the devices listed now are the ones that were there before it.
+              const listed = await get<{ devices: readonly Device[] }>("/devices");
+              setOffer({ ...made, known: listed.devices.map((device) => device.device_id) });
+            })
             .catch((error: unknown) => setRefusal(error))
             .finally(() => setAsking(false));
         }}
@@ -179,6 +218,9 @@ function Words({ reason }: { reason: string | null }) {
       )}
       <p role="status" className="empty:hidden">
         {isOver ? words.devices.wordsOver : ""}
+      </p>
+      <p role="status" className="empty:hidden">
+        {isPaired ? words.devices.pairedNow : ""}
       </p>
       {offer !== null && (
         <div className="space-y-2 rounded-md border border-subtle p-3">
