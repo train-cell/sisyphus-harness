@@ -259,6 +259,9 @@ const SUM = "$".concat("{1 + 1} x");
 const SENDERS =
   "XMLHttpRequest WebSocket EventSource Worker SharedWorker Image Audio FontFace BroadcastChannel RTCPeerConnection WebTransport Notification";
 
+const named = fault("BROKEN", "the title is empty", "");
+const NAMELESS = { ...named, html: named.html.replace("<title>Small<", "<title> <") };
+
 export const FAULTS: readonly Fault[] = [
   fault("BROKEN", "div cannot stand in p", "<p><div>x</div></p>"),
   fault("BROKEN", "li cannot stand in body, only in ul", "<li>x</li>"),
@@ -347,6 +350,8 @@ export const FAULTS: readonly Fault[] = [
   ),
   fault("BROKEN", "exactly one title", "<title>x</title>"),
   untitled(fault("BROKEN", "nothing can be seen", "<p hidden>x</p>")),
+  NAMELESS,
+  fault("UNSAFE", "srcdoc", '<p srcdoc="x">x</p>'),
   fault("BROKEN", "a button without a name", "<button></button>"),
   fault("BROKEN", "there twice", '<p id="out"></p>'),
   fault("SCRIPT", "does not know a selector", "", 'document.querySelector("p:hover");'),
