@@ -222,6 +222,18 @@ describe("a page that the model wants to read", () => {
 });
 
 describe("who never has it", () => {
+  it("a run of which nothing may leave this computer, and it says so", async () => {
+    const server = await shop.scene([DONE]);
+    const ran = await run(seated([]), "--local-only");
+    expect(ran.exit, flat(ran)).toBe(0);
+    expect(flat(ran)).toContain("the browser is not there, because nothing of this task may leave");
+    expect(JSON.stringify(requestsOf(server))).not.toContain("browser");
+    const { contract } = await shop.at.system.call("run.get", {
+      run_id: (await runsIn(shop)).at(-1)?.run_id ?? "",
+    });
+    expect(contract.tool_classes).not.toContain("browser");
+  });
+
   it("a plan, and an agent that another one asks", async () => {
     const plan = await shop.scene([says(text("Σχέδιο."))]);
     await shop.cli(["run", "Σχεδίασε", "-m", "plan"], seated([]));

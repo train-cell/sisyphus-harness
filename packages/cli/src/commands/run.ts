@@ -251,6 +251,14 @@ async function start(invocation: Invocation): Promise<ExitCode> {
   const left = copy === null ? null : leftOut(kept);
   if (left !== null) output.note(look.warn(left));
   const hasServers = given.options["no-servers"] !== true && kinds === undefined;
+  // Nobody sits at a trial, and what a test does is no work of a person.
+  const wantsBrowser =
+    origin === undefined &&
+    mode !== "plan" &&
+    isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows);
+  const staysHome = given.options["local-only"] === true;
+  if (wantsBrowser && staysHome)
+    note("the browser is not there, because nothing of this task may leave this computer");
   const testsIn = async (at: Parameters<typeof heldTests>[2]): Promise<Held["before"]> => {
     if (before === null) return lookAtTests(at.root, at.base, at);
     const { session_id } = before.contract;
@@ -288,8 +296,7 @@ async function start(invocation: Invocation): Promise<ExitCode> {
       mode,
       chosen,
       hasServers,
-      // Nobody sits at a trial, and what a test does is no work of a person.
-      hasBrowser: origin === undefined && isOn(OWN_TOOL_FLAGS.browser.flag_id, model.info.id, rows),
+      hasBrowser: wantsBrowser && !staysHome,
       kinds,
       caps,
       checks,
