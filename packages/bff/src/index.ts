@@ -1,32 +1,51 @@
 /** Public surface of @harness/bff. */
 
+export type { RunCosts } from "./costs.ts";
+export type { ForkPlace, Forks } from "./fork.ts";
 export {
   chooseHomeAddress,
   type HomeAddress,
   HomeAddressError,
   type HomeRefusal,
 } from "./home-address.ts";
+export type { ChangeCount, RecordedNumbers } from "./metrics.ts";
 export { PAGE_FOLDER, type Page, PageMissing, readPage } from "./page.ts";
 export type {
   Ports,
   Project,
   Site,
+  SiteClaim,
   SiteDoctor,
+  SiteForgotten,
   SiteHooks,
+  SiteJob,
+  SiteJobMoment,
+  SiteJobProposal,
+  SiteJobRun,
+  SiteJobs,
+  SiteJobWish,
   SiteMemory,
+  SiteMemoryChange,
   SiteMemoryNote,
+  SiteMemoryProblem,
   SiteModelPolicies,
   SiteModels,
   SiteModelsChange,
   SiteModelsWrite,
   SiteModelView,
+  SiteNetwork,
+  SiteNetworkRow,
   SitePolicies,
   SitePolicy,
   SiteProviderView,
   SiteProviderWrite,
+  SiteRemembered,
   SiteSender,
   SiteSoul,
   SiteSoulChange,
+  SiteStorage,
+  SiteStoragePlace,
+  SiteStorageRow,
   SiteToolServer,
   SiteToolServers,
   SkillChange,

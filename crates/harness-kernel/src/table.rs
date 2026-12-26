@@ -147,6 +147,8 @@ const OWNER: &[Who] = &[Who::Owner];
 /// Whoever speaks for a person. A program can ask a question and cannot answer it.
 const PERSON: &[Who] = &[Who::Owner, Who::Device];
 const OWNER_SYSTEM: &[Who] = &[Who::Owner, Who::System];
+/// The same, and a device that acts for the owner. The method looks whether it does.
+const OWNER_SYSTEM_DEVICE: &[Who] = &[Who::Owner, Who::System, Who::Device];
 const SYSTEM: &[Who] = &[Who::System];
 const WORKER: &[Who] = &[Who::Worker];
 const WORKER_READ: &[Who] = &[Who::Owner, Who::System, Who::Worker];
@@ -981,10 +983,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("GoOnRequest"))
         .answers(Answer::Shape("WentOn"))
         .repeats(Repeat::CommandId),
-    row("promotion.reject", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("CandidateRejection"))
-        .answers(Answer::Shape("EndedCandidate"))
-        .repeats(Repeat::CommandId),
+    row(
+        "promotion.reject",
+        OWNER_SYSTEM_DEVICE,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("CandidateRejection"))
+    .answers(Answer::Shape("EndedCandidate"))
+    .repeats(Repeat::CommandId),
     row(
         "promotion.check_part",
         OWNER_SYSTEM,
@@ -1012,6 +1020,11 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("TrialRef"))
         .answers(Answer::Shape("CriticQuestion"))
         .repeats(Repeat::CommandId),
+    // Added to Appendix B by D67: the question that a device of the owner may answer.
+    row("promotion.ask_owner", SYSTEM, Global, true, Registered)
+        .takes(Params::Shape("CandidateRef"))
+        .answers(Answer::Shape("ApprovalQuestion"))
+        .repeats(Repeat::CommandId),
     row("promotion.approve", OWNER, Global, true, Registered)
         .takes(Params::Shape("ChangeApproval"))
         .answers(Answer::Shape("RolloutStory"))
@@ -1028,10 +1041,16 @@ pub const METHODS: &[Spec] = &[
         .takes(Params::Shape("CandidateRef"))
         .answers(Answer::Shape("RolloutStory"))
         .repeats(Repeat::CommandId),
-    row("promotion.roll_back", OWNER_SYSTEM, Global, true, Registered)
-        .takes(Params::Shape("UndoRequest"))
-        .answers(Answer::Shape("RolloutStory"))
-        .repeats(Repeat::CommandId),
+    row(
+        "promotion.roll_back",
+        OWNER_SYSTEM_DEVICE,
+        Global,
+        true,
+        Registered,
+    )
+    .takes(Params::Shape("UndoRequest"))
+    .answers(Answer::Shape("RolloutStory"))
+    .repeats(Repeat::CommandId),
     row("promotion.rollout", OWNER_SYSTEM, Global, false, Registered)
         .takes(Params::Shape("CandidateRef"))
         .answers(Answer::Shape("RolloutStory")),
@@ -1529,7 +1548,12 @@ pub const SHAPES: &[Shape] = &[
             ("since_last_costs", "MonthResult|null"),
             ("judged_from", "string|null"),
             ("pause", "EconomyPause|null"),
+            ("lessons", "LessonCosts"),
         ],
+    },
+    Shape {
+        name: "LessonCosts",
+        fields: &[("last_30_days", "Spent"), ("set_aside_tokens", "integer")],
     },
     Shape {
         name: "GoOnRequest",
@@ -3479,7 +3503,7 @@ pub const SHAPES: &[Shape] = &[
     },
     Shape {
         name: "RunPage",
-        fields: &[("runs", "[RunSummary]")],
+        fields: &[("runs", "[RunSummary]"), ("next_cursor", "string|null")],
     },
     Shape {
         name: "RunQuery",
@@ -3488,6 +3512,11 @@ pub const SHAPES: &[Shape] = &[
             ("session_id", "?string"),
             ("open", "?boolean"),
             ("origin_id", "?string"),
+            ("outcome", "?string"),
+            ("git_branch", "?string"),
+            ("since", "?string"),
+            ("until", "?string"),
+            ("cursor", "?string"),
             ("limit", "?integer"),
         ],
     },

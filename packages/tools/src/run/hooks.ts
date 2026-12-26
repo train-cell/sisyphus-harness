@@ -11,10 +11,13 @@ export type HookInput = ContractTypes["HookInput"];
 export type HookDecision = ContractTypes["HookDecision"];
 
 export interface ToolHooks {
-  /** All `PreToolUse` hooks, joined into one answer. An error counts as a refusal. */
-  before(input: HookInput, signal: AbortSignal): Promise<HookDecision>;
+  /**
+   * All `PreToolUse` hooks, joined into one answer. An error counts as a refusal. The call id names the call that the hooks
+   * belong to, so that their spans hang below it (plan §15).
+   */
+  before(input: HookInput, signal: AbortSignal, callId?: string): Promise<HookDecision>;
   /** The `PostToolUse` hooks. They only look: an error is written down and changes nothing. */
-  after?(input: HookInput, outcome: Outcome, signal: AbortSignal): Promise<void>;
+  after?(input: HookInput, outcome: Outcome, signal: AbortSignal, callId?: string): Promise<void>;
 }
 
 export interface Hooked {
@@ -47,12 +50,13 @@ export async function askHooks(
   input: HookInput,
   values: Values,
   signal: AbortSignal,
+  callId?: string,
 ): Promise<Hooked> {
   if (hooks === undefined) return { values, changed: false, ask: null };
   let decision: HookDecision;
   try {
     // The arguments go out as a copy, so a hook that keeps them cannot change them later.
-    decision = decode("HookDecision", await hooks.before(structuredClone(input), signal));
+    decision = decode("HookDecision", await hooks.before(structuredClone(input), signal, callId));
   } catch {
     // intentionally ignored: whatever went wrong, a security hook that gives no answer refuses (plan H5)
     throw new ToolError(

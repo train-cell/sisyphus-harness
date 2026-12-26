@@ -1,0 +1,111 @@
+/**
+ * The two answers of `doctor` (plan §15, H12). The person at the terminal reads the real names, with a command that can be copied. What a
+ * program reads (`--json`) is pasted into reports, so nothing in it names the person, a folder of this computer, a model, a provider or a
+ * key. No kernel is started here: a home without a state has none.
+ */
+import { execFileSync } from "node:child_process";
+import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
+import { join } from "node:path";
+import { afterEach, expect, it } from "vitest";
+import { folderWith, removeFolders } from "../../importers/test/support/folder.ts";
+import { kernelBinary } from "../../protocol/test/client/support/real-kernel.ts";
+import { cleaned } from "../src/doctor/clean.ts";
+import { cli } from "./support/terminal.ts";
+
+const { PATH = "" } = process.env;
+const NAME = "Γιάννης Παπαδόπουλος";
+const MAIL = "giannis.papadopoulos@example.com";
+
+afterEach(removeFolders);
+
+/** The home folder of a person whose name stands in it, and the app folder in it, with a space and the signs that a shell reads. */
+function person() {
+  const home = join(folderWith({}), "giannis.p");
+  const appHome = join(home, "Τα $(δικά) `μου` it's");
+  mkdirSync(appHome, { recursive: true, mode: 0o700 });
+  const env = { PATH, HOME: home, APP_HOME: appHome, HARNESS_KERNEL_BIN: kernelBinary() };
+  const models = (settings: unknown) => {
+    mkdirSync(join(appHome, "config"), { recursive: true });
+    writeFileSync(join(appHome, "config/models.json"), JSON.stringify(settings));
+  };
+  return { home, appHome, env, models };
+}
+
+const PROVIDER = {
+  id: "giannis-server",
+  dialect: "openai",
+  base_url: "http://127.0.0.1:9",
+  secret: "giannis-key",
+  models: [{ id: `μοντέλο-${MAIL}`, context_window: null, max_output_tokens: null, price: null }],
+};
+
+it("says the real folder at the terminal, and the command that closes it stays in one line and does it", async () => {
+  const { appHome, env } = person();
+  const closed = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  expect(closed.out).toContain(`${appHome}, only for you`);
+
+  chmodSync(appHome, 0o755);
+  const open = await cli(["doctor", "--no-servers"], { env, columns: 40 });
+  expect(open.exit).toBe(6);
+  const command = open.out.split("\n").find((line) => line.includes("chmod"));
+  expect(command?.replace(/^ *→ /, "")).toMatch(/^chmod 700 '/);
+  // As a person would do it: the line goes into a shell as it stands.
+  execFileSync("/bin/sh", ["-c", command?.replace(/^ *→ /, "") ?? "false"]);
+  expect(statSync(appHome).mode & 0o777).toBe(0o700);
+});
+
+it("names in --json no folder, no person, no model, no provider and no key, also for an open folder", async () => {
+  const { appHome, home, env, models } = person();
+  models({
+    default: `giannis-server/μοντέλο-${MAIL}`,
+    providers: [PROVIDER],
+    ask_ports: [],
+  });
+  chmodSync(appHome, 0o755);
+  const at = await cli(["doctor", "--no-servers"], { env, columns: 400 });
+  // The person reads them, so they are there to be left out.
+  for (const word of [appHome, MAIL]) expect(at.out).toContain(word);
+
+  const said = await cli(["doctor", "--no-servers", "--json"], { env });
+  const { checks } = said.json() as { checks: { id: string; state: string; says: string }[] };
+  expect(checks.find(({ id }) => id === "home")).toMatchObject({
+    state: "missing",
+    says: "others may look into ~/Τα $(δικά) `μου` it's",
+  });
+  expect(checks.find(({ id }) => id === "models")?.says).toMatch(/^a model is used/);
+  for (const word of [appHome, home, "giannis", MAIL, "μοντέλο"])
+    expect(said.out, word).not.toContain(word);
+});
+
+it("gives in --json the code of a check that broke, and at the terminal its words, which quote the file", async () => {
+  const { env, models } = person();
+  models({ default: `${NAME}/${MAIL}`, providers: [PROVIDER], ask_ports: [] });
+  expect((await cli(["doctor", "--no-servers"], { env, columns: 400 })).out).toContain(MAIL);
+  const said = await cli(["doctor", "--no-servers", "--json"], { env });
+  const { checks } = said.json() as { checks: { id: string; says: string; next: string }[] };
+  expect(checks.find(({ id }) => id === "models")).toMatchObject({
+    says: "it broke: ERR_USAGE",
+    next: expect.stringContaining("doctor"),
+  });
+  for (const word of [NAME, MAIL, "giannis"]) expect(said.out, word).not.toContain(word);
+});
+
+it("takes a name out of any text in both ways to write its accents, and leaves the folder of somebody else", () => {
+  const personal = { home: "/Χρήστες/Γιάννης", names: ["Γιάννης", "ann"] };
+  const { value, tally } = cleaned(
+    {
+      composed: "/Χρήστες/Γιάννης/έργο",
+      apart: "/Χρήστες/Γιάννης/έργο".normalize("NFD"),
+      alone: ["του Γιάννης".normalize("NFD"), 3, null],
+      other: "/Χρήστες/Γιάννης-2 and planning",
+    },
+    personal,
+  );
+  expect(value).toEqual({
+    composed: "~/έργο",
+    apart: "~/έργο",
+    alone: ["του [name]", 3, null],
+    other: "/Χρήστες/[name]-2 and planning",
+  });
+  expect(tally).toEqual({ credentials: 0, home: 2, names: 2 });
+});

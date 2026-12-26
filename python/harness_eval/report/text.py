@@ -110,6 +110,10 @@ def _head(record: Record) -> str:
             f"**In {judged[NONE]:,} attempts no wall stood there (`{NONE}`).** That code could "
             "read the right values, so these results prove nothing about code that nobody has read."
         )
+    lines.append(
+        "[The final report](FINAL-REPORT.md) puts these results beside those of the experiments, "
+        "the pilot and the speed."
+    )
     return "\n\n".join(lines)
 
 

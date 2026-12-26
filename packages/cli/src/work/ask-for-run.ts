@@ -4,6 +4,7 @@
  */
 import { PassThrough, Readable } from "node:stream";
 import { readArguments } from "../arguments.ts";
+import type { Command } from "../command.ts";
 import { run } from "../commands/run.ts";
 import { type Io, readAll } from "../io.ts";
 import { KernelDoor } from "../kernel.ts";
@@ -24,25 +25,37 @@ export async function askForRun(
   words: readonly string[],
   goal: string,
 ): Promise<BegunRun> {
-  const given = readArguments(run, ["--detach", "--json", "--project", root, ...words, "-"]);
+  const all = ["--detach", "--json", "--project", root, ...words, "-"];
+  const { run_id, session_id } = await askCommand<BegunRun>(io, root, run, all, goal);
+  return { run_id, session_id };
+}
+
+/** One command with `--json` among its words, as if somebody had typed it in the folder. What it fails with is thrown. */
+export async function askCommand<Answer>(
+  io: Pick<Io, "env" | "interrupted">,
+  folder: string,
+  command: Command,
+  words: readonly string[],
+  input = "",
+): Promise<Answer> {
+  const given = readArguments(command, [...words]);
   const [stdout, stderr] = [new PassThrough(), new PassThrough()];
   const own: Io = {
-    stdin: Readable.from([Buffer.from(goal)]),
+    stdin: Readable.from([Buffer.from(input)]),
     stdout,
     stderr: stderr.resume(),
     env: io.env,
-    cwd: root,
+    cwd: folder,
     interrupted: io.interrupted,
   };
   const output = new Output("json", stdout, stderr, io.env.HOME);
   const kernel = new KernelDoor(io.env);
   try {
-    await run.run({ given, io: own, output, kernel, look: lookOf(own, true) });
+    await command.run({ given, io: own, output, kernel, look: lookOf(own, true) });
   } finally {
     await kernel.close();
     stdout.end();
   }
   const answer = await readAll({ ...own, stdin: stdout }, ANSWER_BYTES);
-  const { run_id, session_id } = JSON.parse(answer?.toString("utf8") ?? "") as BegunRun;
-  return { run_id, session_id };
+  return JSON.parse(answer?.toString("utf8") ?? "") as Answer;
 }

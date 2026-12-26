@@ -1,0 +1,8 @@
+{
+  "type": "JobEvent",
+  "value": {
+    "phase": "job",
+    "job_id": "job-3f9b",
+    "end": "output_limit"
+  }
+}

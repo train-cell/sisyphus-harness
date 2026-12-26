@@ -6,6 +6,8 @@
 
 The wall around the judged code (`isolation`): `macos-sandbox-exec` in 663 of 828 attempts. In 165 attempts no judged code ran, because the task asks for none or a rule was broken before.
 
+[The final report](FINAL-REPORT.md) puts these results beside those of the experiments, the pilot and the speed.
+
 ## What was found
 
 The truth is known here, because the scripts say what they do: the share of task families that an arm never solves, the share where chance decides, and its tokens as a multiple of the usual ones. A script does the same in every repetition, so the repetitions of a task are no independent looks at it. The bounds count families for this reason.

@@ -9,7 +9,7 @@ import type { JsonValue } from "@harness/protocol";
 import type { Fields } from "../body.ts";
 import { ApiError, badRequest } from "../errors.ts";
 import { read } from "../kernel.ts";
-import type { Site, SiteModelsWrite, SiteProviderWrite } from "../ports.ts";
+import type { Site, SiteModelsWrite, SiteProviderWrite, SiteSoulCount } from "../ports.ts";
 import { type App, answer, route, type Server } from "./web.ts";
 
 const DIGEST = /^[0-9a-f]{64}$/;
@@ -18,9 +18,23 @@ const LONGEST_URL = 2_048;
 const MOST_PROVIDERS = 64;
 const MOST_MODELS = 256;
 const LONGEST_SOUL = 65_536;
+/** The most tokens of a persona that a run reads (plan H15, the persona). */
+export const SOUL_LIMIT = 1_000;
 
 const digestOf = (value: unknown): string =>
   createHash("sha256").update(JSON.stringify(value)).digest("hex");
+
+/** The count in tokens. When nobody can count, a persona is not saved: the limit cannot be kept without the count. */
+async function countedSoul(
+  server: Server,
+  text: string,
+): Promise<Extract<SiteSoulCount, { readonly tokens: number }>> {
+  const counted = await siteOf(server).soulCount?.(text);
+  if (counted === undefined)
+    throw new ApiError(503, "ERR_UNAVAILABLE", "the tokens cannot be counted here");
+  if (counted.kind === "unavailable") throw new ApiError(503, "ERR_UNAVAILABLE", counted.reason);
+  return counted;
+}
 
 function siteOf(server: Server): Site {
   const { site } = server.ports;
@@ -183,11 +197,25 @@ export function providerRoutes(app: App, server: Server): void {
     answer(c, await siteOf(server).soul(), 200, null, { tells: true }),
   );
 
+  route(app, server, "POST", "/api/v1/soul/count", async (c, _session, input) => {
+    const text = input.fields.text;
+    if (typeof text !== "string" || Buffer.byteLength(text) > LONGEST_SOUL)
+      throw badRequest(`text has to be a text of at most ${LONGEST_SOUL} bytes`);
+    const counted = await countedSoul(server, text);
+    return answer(c, { ...counted, limit: SOUL_LIMIT });
+  });
+
   route(app, server, "PUT", "/api/v1/soul", async (c, session, input) => {
     const expected = expectedIn(input.fields);
     const text = input.fields.text;
     if (typeof text !== "string" || Buffer.byteLength(text) > LONGEST_SOUL)
       throw badRequest(`text has to be a text of at most ${LONGEST_SOUL} bytes`);
+    // The limit is for what a run reads: a persona over it is refused before anything is written.
+    const counted = await countedSoul(server, text);
+    if (counted.tokens > SOUL_LIMIT)
+      throw badRequest(
+        `the persona has ${counted.tokens} tokens; at most ${SOUL_LIMIT} are read, so shorten it`,
+      );
     return answer(
       c,
       await server.commands.once(
@@ -198,7 +226,11 @@ export function providerRoutes(app: App, server: Server): void {
         async () => {
           const site = siteOf(server);
           const now = await site.soul();
-          if (now.revision === expected) await server.cleaner.mayReplace(now.text, text);
+          // The page can send either of the two texts back, and a secret can be hidden in the one before too.
+          if (now.revision === expected) {
+            await server.cleaner.mayReplace(now.text, text);
+            await server.cleaner.mayBringBack(now.previous ?? "", text);
+          }
           const change = await site.writeSoul(expected, text);
           if (change.kind === "stale")
             throw new ApiError(

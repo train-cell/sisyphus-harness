@@ -251,6 +251,33 @@ describe("background jobs: reading, time and the words of the tools", () => {
     ).toContain("is being stopped");
   });
 
+  it("a job of another conversation in the project is not listed, not read and not stopped", async () => {
+    const given = await world({ files: { "wait.pl": WAITS } });
+    const { call: direct, rules, system, grant, contract, home } = given;
+    rules.command("allow", ["perl", "wait.pl"]);
+    const started = await direct("bash", { command: "perl wait.pl", background: true });
+    const id = /\[job (\S+) started/.exec(started.text)?.[1] ?? "";
+    const project_id = contract.project.project_id ?? null;
+    const { session_id } = await system.call("ledger.session_create", {
+      ...{ surface: "tui", mode: "ask", model_profile: "here/small", project_id },
+    });
+    const other = await system.call("run.submit", {
+      contract: { ...contract, run_id: "run-beside", session_id },
+    });
+    const kernel = await KernelTools.connect({ appHome: home, run: other.run });
+    try {
+      expect(await kernel.jobs()).toEqual([]);
+      const refused = { code: "ERR_NOT_FOUND" };
+      await expect(kernel.jobRead(id, 0, 10)).rejects.toMatchObject(refused);
+      await expect(kernel.jobStop(id)).rejects.toMatchObject(refused);
+    } finally {
+      kernel.close();
+    }
+    const of = { session_id: grant.run.session_id, limit: 5 };
+    expect(await system.call("jobs.list", of)).toMatchObject([{ job_id: id, state: "running" }]);
+    await system.call("jobs.stop", { job_id: id });
+  });
+
   it("what the model reads has no control sign of a terminal, in the output", async () => {
     const { call: direct, rules } = await world({ files: { "esc.pl": ESCAPES } });
     rules.command("allow", ["perl", "esc.pl"]);

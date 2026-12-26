@@ -116,7 +116,7 @@ describe("fork --files", () => {
       expect(made.exit, made.err).toBe(0);
       const { copy, gaps, is_partial, parent } = made.json() as {
         copy: { folder: string };
-        gaps: string[];
+        gaps: { code: string; paths?: string[] }[];
         is_partial: boolean;
         parent: { run_id: string };
       };
@@ -126,8 +126,8 @@ describe("fork --files", () => {
       expect(existsSync(join(copy.folder, "τρίτο.txt"))).toBe(false);
       expect(existsSync(join(copy.folder, "δικό μου.txt"))).toBe(false);
       expect(is_partial).toBe(true);
-      expect(gaps.join("\n")).toContain("δικό μου.txt");
-      expect(gaps.join("\n")).not.toContain("πρώτο.txt");
+      // A gap is a code with its values: the one about the files in no commit names the file, and the copy is not told about the others.
+      expect(gaps).toEqual([{ code: "others_changed", paths: ["δικό μου.txt"] }]);
     }
   });
 

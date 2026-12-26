@@ -1,7 +1,7 @@
 /** What the owner can set about the choice of a model, and what is said when a file or a limit is in the way (plan §8.2, §8.5, H8). */
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { closeReplays, says, text } from "../../runtime/test/support/replay.ts";
 import { modelsIn } from "../src/models/settings.ts";
 import { chooseForRun } from "../src/work/route.ts";
@@ -229,7 +229,7 @@ describe("a task that costs far more than such tasks do", () => {
 
   it("is written down to be looked into, and the person hears of it", async () => {
     const usual = Array.from({ length: 10 }, () => read(6_000));
-    await shop.scene([...usual, read(6_000), read(60_000)]);
+    await shop.scene([...usual, read(6_000), read(60_000), read(60_000)]);
     const done = async () => shop.cli(["run", "Εξήγησε τι κάνει το a.txt;", "--kind", "research"]);
     for (const _ of [...usual, null]) expect((await done()).err).not.toContain("as much");
     const large = await done();
@@ -237,5 +237,13 @@ describe("a task that costs far more than such tasks do", () => {
       0,
       expect.stringMatching(/used 10\.0 times as much tokens as such tasks usually do/),
     ]);
+    // A job of the clock that costs as much is written down as one of that job.
+    vi.stubEnv("HARNESS_ORIGIN", "cron_run");
+    expect((await done()).err).toContain("10.0 times as much");
+    vi.unstubAllEnvs();
+    const all = await shop.at.system.call("ledger.query_telemetry", {
+      ...{ kind: "cost_spike", since_utc: new Date(0).toISOString(), limit: 10 },
+    });
+    expect(all.map(({ origin_id }) => origin_id).toSorted()).toEqual(["cron_run", "user"]);
   });
 });

@@ -67,7 +67,7 @@ these by hand:
 
 ## When a test fails only sometimes
 
-`scripts/check.sh` runs all tests at once: 13,175 in the last full check (M4.4 in
+`scripts/check.sh` runs all tests at once: 16,619 in the last full check (M8.4 in
 `docs/EVIDENCE-LEDGER.md`). A test that asks how long something takes can be too
 slow on a busy computer, and that says nothing about the code. So a test file that fails there runs
 once more, alone, when everything else has ended (D53). It counts as passed only when every test of the
@@ -152,3 +152,6 @@ that nothing needs any more makes the step red, so the list can only get shorter
   (`ReplayPlace` has no implementation), so M3.3-R8 and M3.3-R9 are shown only with the stand-in.
 - The switch for automatic changes (M3.4-R10). It needs a sealed Ring 0, and only a person can seal
   it. One answer of the real kernel is changed there.
+- Every provider on the internet, and every model server of a person (M8.3-R7). Seven kinds of servers are played as their own pages and
+  sources describe them (`packages/runtime/test/support/played-servers.ts`). A real request costs money, or needs a server that is not ours.
+  `models check` asks a real server on this computer, and [PROVIDERS.md](PROVIDERS.md) says how to try one on the internet.

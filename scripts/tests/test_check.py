@@ -1,6 +1,7 @@
 """`scripts/check.sh` fails on every planted problem and names the step that found it."""
 
 import json
+import re
 import shutil
 import subprocess
 from collections.abc import Callable
@@ -323,6 +324,33 @@ def test_no_folder_hides_a_python_test(
 
 
 @pytest.mark.usefixtures("local_tools")
+def test_the_python_test_file_that_took_longest_last_time_begins_first(
+    python_tests: Callable[..., steps.Outcome], sandbox_repo: Path
+) -> None:
+    def order(**files: str) -> list[str]:
+        assert python_tests(**files).status == steps.PASSED
+        # Each report is named after the place of its file in the row.
+        reports = sandbox_repo / ".cache" / "check" / "pytest"
+        count = len(list(reports.glob("*.json")))
+        texts = [(reports / f"{place}.json").read_text(encoding="utf-8") for place in range(count)]
+        found = [re.search(r"python/tests/test_(\w+)\.py", text) for text in texts]
+        return [match[1] for match in found if match]
+
+    slow = "import time\n\n\ndef test_slow():\n    time.sleep(2)\n"
+    large = f"# {'long ' * 100}\n{GOOD}"
+    # Nobody knows yet how long they take, so the size has to do.
+    assert order(slow=slow, large=large) == ["large", "slow"]
+    assert order() == ["slow", "large"]
+    # A new file may need the longest of all.
+    assert order(new=GOOD) == ["new", "slow", "large"]
+    # Only the order hangs on this file, never what runs.
+    times = sandbox_repo / ".cache" / "check" / steps.PYTHON_TIMES
+    for broken in ("", "[1]", '{"python/tests/test_slow.py": "long"}'):
+        times.write_text(broken, encoding="utf-8")
+        assert order() == ["large", "slow", "new"], broken
+
+
+@pytest.mark.usefixtures("local_tools")
 def test_a_python_test_file_that_hangs_is_stopped_and_named(
     python_tests: Callable[..., steps.Outcome],
     sandbox_repo: Path,
@@ -344,7 +372,9 @@ def test_a_python_test_file_speaks_only_for_itself(
     forge = """
 import atexit
 import json
+import re
 import os
+import re
 
 
 def forge():
@@ -509,6 +539,28 @@ def test_no_step_replaces_a_built_program_while_tests_run(rust_project: steps.Co
     )
     assert steps.step_test_docs_rust(rust_project).status == steps.PASSED
     assert program.stat().st_ino == before
+
+
+def test_a_program_that_does_not_build_fails_the_step(rust_project: steps.Context) -> None:
+    """`cargo check` looks at the product alone, so here only the build itself can say it."""
+    test = rust_project.root / "crates" / "prog" / "tests" / "runs.rs"
+    test.write_text("#[test]\nfn runs() {\n    gone();\n}\n", encoding="utf-8")
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "do not build" in outcome.note
+
+
+def test_programs_that_are_built_somewhere_else_are_no_new_programs(
+    rust_project: steps.Context, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The tests start the kernel in one fixed place. A setting of the shell or of cargo can send
+    the new one to another, and then all of them would pass with the one of yesterday."""
+    host = subprocess.run(["rustc", "-vV"], capture_output=True, text=True, check=True).stdout
+    assert steps.step_build_kernel(rust_project).status == steps.PASSED
+    monkeypatch.setenv("CARGO_BUILD_TARGET", host.split("host: ")[1].split()[0])
+    finished = check.run_steps([steps.Step("build", steps.step_build_kernel)], rust_project)
+    outcome = finished["build"][0]
+    assert outcome.status == steps.FAILED and "another place" in outcome.note
 
 
 def test_the_rust_tests_run_without_the_step_that_builds(rust_project: steps.Context) -> None:

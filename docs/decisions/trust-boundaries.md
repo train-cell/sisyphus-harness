@@ -142,9 +142,13 @@ without it.
 - In a worktree a command reads the shared git data beside the main checkout, and only what git reads for an answer: `HEAD`, `config`,
   `config.worktree`, `packed-refs`, `refs`, `reftable`, `objects`, `info`, `logs`, `shallow` and `worktrees`. The rest of that folder stays closed: a `.env`, a file
   with keys, the hooks, the data of submodules, and in a bare repository the other worktrees with their files. A link there opens nothing.
-- Git does not work without its `config`, and people keep tokens in it. In the output of a command and of a job the password of an address,
-  a long word before its `@`, the words of an `extraheader` and the value of a setting named like a token or a password are taken out like
-  a stored secret. A word that a program changes first is not found.
+- Git does not work without its `config`, and people keep tokens in it. In the output of a command and of a job, in the answer of a grown
+  part and in what a language server says, the password of an address, a long word before its `:` or `@`, the words of an `extraheader` or
+  of an `Authorization:` in an alias, and the value of a setting or of a `name=value` named like a token or a password are taken out like a
+  stored secret, also from the settings of a submodule. A word of fewer than eight letters, and one that a program changes first, is not
+  found, and neither is one in a file that `include.path` names.
+- An `include.path` in the shared settings that leads to a file which the sandbox keeps closed ends every git command of a worktree with
+  `unable to access`. The sandbox opens no file because a setting names it.
 - What git has in its history can be read by a command that prints it (`git log -p`), also a key that was committed once. The judge refuses such a
   file only when the command names it (`git show HEAD:id_rsa`).
 - macOS lets every sandboxed program make shared memory, semaphores and message queues of System V, also when the profile refuses `ipc-sysv*`

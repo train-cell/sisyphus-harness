@@ -38,8 +38,11 @@ function plus(left: number | null, right: number | null): number | null {
 export function openaiCounts(raw: unknown): Counts | null {
   const usage = fields(raw);
   const inputTotal = count(usage.prompt_tokens);
-  const output = count(usage.completion_tokens);
-  if (inputTotal === null && output === null) return null;
+  const said = count(usage.completion_tokens);
+  if (inputTotal === null && said === null) return null;
+  // What a server has counted into the whole and into no part of it was thinking that it does not show. It is paid as output.
+  const rest = (count(usage.total_tokens) ?? 0) - (inputTotal ?? 0) - (said ?? 0);
+  const output = said === null || inputTotal === null ? said : said + Math.max(0, rest);
   const details = fields(usage.prompt_tokens_details);
   const inputCached = count(details.cached_tokens);
   const inputFresh =

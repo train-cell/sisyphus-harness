@@ -1,0 +1,210 @@
+/**
+ * `plugin add FOLDER --license TEXT [--rights a,b]` (plan §12, addition): a plugin written by somebody else comes into the store as a candidate.
+ * Its rights are what the owner allows, and no more: the version in the store holds only those (its organ.json is the runnable one), so its
+ * digest is the yes to these rights. What the gate would refuse anyway is said before anybody is asked, the kit checks the version that would be
+ * stored, and a person at a terminal says yes, with the pin the look saw. Then it is proposed to the gate (add-gate.ts). The command says that it
+ * is NOT in use: the gate and the owner decide that.
+ */
+import { lstatSync } from "node:fs";
+import { isAbsolute, relative, resolve } from "node:path";
+import {
+  admitStranger,
+  approveRights,
+  loadSource,
+  OrganError,
+  type OrganManifest,
+  type PermissionName,
+  runnable,
+} from "@harness/organ-sdk";
+import type { KernelClient } from "@harness/protocol";
+import { askYes } from "../ask.ts";
+import type { Invocation } from "../command.ts";
+import { PersonNeeded, Refused } from "../errors.ts";
+import { EXIT, type ExitCode } from "../exit.ts";
+import { shortChange } from "../history/changes.ts";
+import { languageOf } from "../history/language.ts";
+import { hasPerson } from "../io.ts";
+import { realAt } from "../look-at.ts";
+import { everySignInALine } from "../show/signs.ts";
+import { candidateOf, openChange, proposeAddition } from "./add-gate.ts";
+import { type AddWords, addWords, grantText, shownText } from "./add-words.ts";
+import { type Differs, differs, type Standing, standingOf } from "./standing.ts";
+import {
+  checkWithKit,
+  isFolder,
+  isKeptName,
+  rightsAsked,
+  type StoredVersion,
+  storedVersion,
+} from "./version.ts";
+
+/** As the manifest of the store takes it: an SPDX expression (`ArtifactOrigin`). */
+const LICENSE = /^[A-Za-z0-9.+() -]{1,128}$/;
+
+export async function addFolder(invocation: Invocation): Promise<ExitCode> {
+  const { given, io, output, kernel, look } = invocation;
+  const words = addWords(languageOf(io.env));
+  const folder = resolve(io.cwd, given.places[0] ?? "");
+  const refuse = (code: string, text: string): ExitCode => {
+    output.result({ refused: code, folder }, () => look.warn(text));
+    return EXIT.invalidRequest;
+  };
+  const named = everySignInALine(folder);
+  if (!isFolder(folder)) return refuse("ERR_NO_FOLDER", words.noFolder(named));
+  if (lstatSync(folder).isSymbolicLink()) return refuse("ERR_LINK", words.link(named));
+  if (await isInside(folder, kernel.appHome)) return refuse("ERR_IN_HOME", words.inHome(named));
+  const license = typeof given.options.license === "string" ? given.options.license.trim() : "";
+  if (!LICENSE.test(license)) return refuse("ERR_LICENSE", words.licence);
+
+  /** The version as the store would take it. The pin is what the look sees: a folder that is another one by then is refused. */
+  const admit = (pin: string, rights: readonly PermissionName[]) => {
+    const said = approveRights(admitStranger(folder, { pin, origin: "imported", license }), rights);
+    const reference = `plugin add, pin ${pin}`;
+    const version = runnable(said);
+    return { version, stored: storedVersion(version, { kind: "imported", reference, license }) };
+  };
+  const system = await kernel.system();
+  try {
+    const { manifest, pin } = loadSource(folder);
+    if (isKeptName(manifest.organ_id))
+      return refuse("ERR_PART_NAME", words.ours(manifest.organ_id));
+    const allowed = rightsAsked(given.options.rights, manifest);
+    const { version, stored } = admit(pin, allowed);
+    const standing = await standingOf(system, kernel.appHome, manifest.organ_id);
+    const refusal = whyNot(words, standing, stored, version.manifest);
+    if (refusal !== null) return refuse(refusal.code, refusal.text);
+    const open = await openChange(system, manifest.organ_id);
+    // A command that was killed is gone on with. A change that is on its way already has nothing left that this command does.
+    if (open !== null && (open.candidate_id !== candidateOf(stored) || !open.isBeforeTheGate))
+      return refuse(
+        "ERR_CANDIDATE_OPEN",
+        words.open(manifest.organ_id, shortChange(open.candidate_id)),
+      );
+    const live = standing.is === "live" ? standing : null;
+    await mustBeOn(system, words, live === null);
+
+    const conformance = await checkWithKit(invocation, version);
+    if (!conformance.passed) {
+      const failing = conformance.checks.filter((check) => !check.ok);
+      output.result({ refused: "ERR_KIT", organ_id: manifest.organ_id, failing }, () =>
+        [
+          look.warn(words.refused("ERR_KIT", `${manifest.organ_id} does not pass the kit`)),
+          ...failing.map((check) => words.failing(check.id, everySignInALine(check.detail))),
+        ].join("\n"),
+      );
+      return EXIT.failedCheck;
+    }
+
+    output.note(
+      shownText(words, {
+        manifest,
+        pin,
+        license,
+        allowed,
+        live: live?.manifest ?? null,
+        width: look.width,
+      }),
+    );
+    if (!hasPerson(io)) throw new PersonNeeded(words.nobody);
+    const question = live === null ? words.question : words.newVersion;
+    if (!(await askYes(io, question, words.unchanged))) throw new PersonNeeded(words.unchanged);
+
+    const { organ_id } = manifest;
+    const proposed = await proposeAddition(system, kernel.appHome, {
+      // The yes is for the folder as it was looked at: if it has changed since, nothing is stored.
+      ...{ version: admit(pin, allowed).stored, live: live?.sha256 ?? null },
+      ...{ pin, license, rights: allowed },
+    });
+    if (!proposed.passed) {
+      const { code, reasons } = proposed;
+      // The kernel begins no trial while the computer is busy. The gate has not looked at the plugin, so nothing is wrong with it.
+      if (code === "ERR_PAUSED") throw new Refused(code, words.later);
+      output.result({ refused: code ?? "ERR_GATE", organ_id, reasons }, () =>
+        [
+          look.warn(words.rejected(organ_id)),
+          ...reasons.map((reason) => `· ${everySignInALine(reason)}`),
+          ...(code === "ERR_MORE_RIGHTS" ? [words.wayOut(organ_id)] : []),
+        ].join("\n"),
+      );
+      return EXIT.failedCheck;
+    }
+    const { candidate_id } = proposed;
+    output.result({ added: true, organ_id, candidate: candidate_id, in_use: false }, () =>
+      words.stored(organ_id, shortChange(candidate_id), given.options.rights),
+    );
+    return EXIT.success;
+  } catch (error) {
+    if (!(error instanceof OrganError)) throw error;
+    return refuse(error.code, words.refused(error.code, everySignInALine(error.message)));
+  }
+}
+
+/** What the store and the gate would refuse after a yes. A question whose yes changes nothing is none, so it is said before. */
+function whyNot(
+  words: AddWords,
+  standing: Standing,
+  { manifest: { artifact_id, sha256 } }: StoredVersion,
+  fresh: OrganManifest,
+): { readonly code: string; readonly text: string } | null {
+  switch (standing.is) {
+    case "new":
+      return null;
+    case "away":
+      return { code: "ERR_ARCHIVED", text: words.away(artifact_id, standing.byOwner) };
+    case "damaged":
+      return { code: "ERR_ARTIFACT_CORRUPT", text: words.damaged(artifact_id) };
+    case "taken":
+      return { code: "ERR_OTHER_PLUGIN", text: words.taken(artifact_id) };
+    case "live": {
+      if (standing.sha256 === sha256)
+        return { code: "ERR_SAME_VERSION", text: words.same(artifact_id) };
+      const found = differs(standing.manifest, fresh);
+      const isOther = found.others.length > 0;
+      if (!isOther && found.more.length === 0 && found.gone.length === 0) return null;
+      return {
+        code: isOther ? "ERR_OTHER_PLUGIN" : "ERR_MORE_RIGHTS",
+        text: otherText(words, standing.manifest, fresh, found),
+      };
+    }
+  }
+}
+
+function otherText(
+  words: AddWords,
+  old: OrganManifest,
+  fresh: OrganManifest,
+  { more, gone, others }: Differs,
+): string {
+  // Fewer rights are enough only when nothing else is in the way.
+  const kept = [...new Set(old.permissions.map(({ permission }) => permission))];
+  const canBeFewer =
+    others.length === 0 &&
+    gone.length === 0 &&
+    more.every(({ permission }) => !kept.includes(permission as PermissionName));
+  return [
+    words.otherRights(old.organ_id),
+    ...others.map((what) => `  ${words.other(what, old[what], fresh[what])}`),
+    ...more.map((one) => `  ${words.more(grantText(words, one))}`),
+    ...gone.map((one) => `  ${words.gone(grantText(words, one))}`),
+    words.wayOut(old.organ_id),
+    ...(canBeFewer ? [words.fewer(kept.join(","))] : []),
+  ].join("\n");
+}
+
+/** The kernel lets no trial begin while the owner has this kind of change switched off. */
+async function mustBeOn(
+  system: Pick<KernelClient, "call">,
+  words: AddWords,
+  isNew: boolean,
+): Promise<void> {
+  const { growth_enabled, evolution_enabled } = await system.call("guards.killswitch_status", {});
+  if (isNew ? growth_enabled : evolution_enabled) return;
+  throw new Refused(isNew ? "ERR_GROWTH_OFF" : "ERR_EVOLUTION_OFF", words.switchedOff(isNew));
+}
+
+/** Whether the folder is the home of the program or lies inside it, also by way of a link: a plugin of somebody else is added from outside. */
+async function isInside(folder: string, home: string): Promise<boolean> {
+  const real = async (path: string) => (await realAt(path)) ?? path;
+  const place = relative(await real(home), await real(folder));
+  return place !== ".." && !place.startsWith("../") && !isAbsolute(place);
+}

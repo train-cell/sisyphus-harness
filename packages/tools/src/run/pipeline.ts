@@ -2,10 +2,11 @@
  * The one way of every call, of the model and of a script (plan §7.4, H4): the schema, the hooks, the kernel, what the call
  * would do, the kernel again right before it, the work itself within its limits, and the result without credentials.
  */
+
+import { problems, type Schema } from "@harness/protocol";
 import { type Clock, systemClock, type TaskContract, type Values } from "@harness/runtime";
 import { codeOf, type Fate, messageOf, ToolError } from "../errors.ts";
 import type { KernelAccess } from "../kernel/access.ts";
-import { problems, type Schema } from "../schema/check.ts";
 import { shortened } from "../text.ts";
 import {
   type ActContext,
@@ -42,7 +43,10 @@ const DEFAULT_GRACE_MS = 4_000;
 /** Tools that ask the kernel for nothing, because they can do nothing but call other tools through this same way. */
 const RIGHTLESS = new WeakSet<Tool>();
 
-/** Only for the two tools of this package that call others. It is not exported from the package. */
+/**
+ * For a tool that asks nothing of its own: the two tools of this package that call others, and a tool of a grown tool pack, whose every
+ * call the kernel judges itself (`trust.run_part`, D51). Such a tool may give no ask; any other tool that gives none is refused.
+ */
 export function withoutRights(tool: Tool): Tool {
   RIGHTLESS.add(tool);
   return tool;
@@ -51,6 +55,8 @@ export function withoutRights(tool: Tool): Tool {
 /** A call on its way. It can begin once, and only after a yes. */
 export class Prepared {
   readonly tool: Tool;
+  /** The call that this is for, so that the spans of its hooks hang below it. */
+  readonly callId: string | undefined;
   readonly values: Values;
   readonly action: Action;
   readonly asks: readonly ActionRequest[];
@@ -65,9 +71,10 @@ export class Prepared {
     given: Pick<
       Prepared,
       "tool" | "values" | "action" | "asks" | "context" | "hookAsk" | "changedByHook"
-    >,
+    > & { readonly callId: string | undefined },
   ) {
     this.tool = given.tool;
+    this.callId = given.callId;
     this.values = given.values;
     this.action = given.action;
     this.asks = given.asks;
@@ -94,11 +101,12 @@ export class Pipeline {
     given: Values,
     reader: CallContext["reader"],
     signal: AbortSignal,
+    callId?: string,
   ): Promise<Prepared> {
     const { contract, hooks, kernel } = this.#options;
     mustFit(tool, given);
     const input = hookInput("PreToolUse", contract, tool, given);
-    const { values, changed, ask } = await askHooks(hooks, input, given, signal);
+    const { values, changed, ask } = await askHooks(hooks, input, given, signal, callId);
     if (changed) mustFit(tool, values);
     const context: CallContext = { contract, reader, signal };
     const asks = await tool.asks(values, context);
@@ -129,6 +137,7 @@ export class Pipeline {
     }
     return new Prepared({
       tool,
+      callId,
       values,
       action,
       asks,
@@ -249,7 +258,7 @@ export class Pipeline {
     const input = hookInput("PostToolUse", contract, prepared.tool, prepared.values);
     try {
       // Copies, because these hooks may keep and change what they get.
-      await hooks.after(structuredClone(input), structuredClone(outcome), signal);
+      await hooks.after(structuredClone(input), structuredClone(outcome), signal, prepared.callId);
     } catch {
       // intentionally ignored: these hooks only look (plan H5), and `packages/hooks` writes down which one failed
     }

@@ -99,13 +99,16 @@ class Room:
         return going
 
     def wait_for(self, ends: int, *, and_one_more: bool = False) -> None:
-        """Until so many attempts are over. `and_one_more`: another one has begun."""
-        end = time.monotonic() + PATIENCE_S
+        """Until so many attempts are over. `and_one_more`: another one has begun. It takes as long
+        as it takes on a busy computer, and it has an end when nothing happens any more."""
+        before, end = 0, time.monotonic() + PATIENCE_S
         while True:
             events = Counter(line["event"] for line in self.lines())
             if events["end"] >= ends and events["start"] - events["end"] >= and_one_more:
                 return
-            assert time.monotonic() < end
+            if events.total() != before:
+                before, end = events.total(), time.monotonic() + PATIENCE_S
+            assert time.monotonic() < end, events
             time.sleep(0.02)
 
     def found(self, *more: str) -> Json:
