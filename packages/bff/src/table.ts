@@ -609,11 +609,12 @@ export const TABLE: readonly Entry[] = [
     answer: "SoulText",
     needs: ["site"],
   }),
-  // The count of a persona in tokens, against the limit of 1,000. It changes nothing and needs the tokenizer of the model.
+  // The count of a persona in tokens, against the limit of 1,000, as a run counts it. Without a tokenizer it is an estimate that is never
+  // too small. It changes nothing.
   row("POST", "/api/v1/soul/count", "organs", "session", {
     scope: "person",
     body: ["text"],
-    answer: "the count of the text in tokens and the limit",
+    answer: "{ kind: counted or estimated, tokens, limit }",
     needs: ["site"],
     inPlan: false,
     via: [],
@@ -670,7 +671,7 @@ export const TABLE: readonly Entry[] = [
     scope: "person",
     inPlan: false,
     answer:
-      "SiteStorage: the folders of the home with their sizes and whether they may go, and the newest copy of the ledger",
+      "SiteStorage: the folders of the home with their sizes and what a person may delete, what has no row, and the newest copy of the ledger",
     needs: ["site"],
   }),
   row("GET", "/api/v1/network", "providers", "session", {

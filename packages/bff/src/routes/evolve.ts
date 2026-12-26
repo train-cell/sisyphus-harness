@@ -395,7 +395,6 @@ async function switches(session: Session) {
   return read(session.kernel, (kernel) => kernel.call("guards.killswitch_status", {}));
 }
 
-/** The states of a candidate, as the kernel names them. A query with another one is refused. */
 /** `awaiting_approval` is the question of a person for what waits for them. Every other state is asked of the kernel as it stands. */
 async function queueOf(
   session: Session,
@@ -413,6 +412,7 @@ async function queueOf(
   return { ...page, has_more: page.next_cursor !== null };
 }
 
+/** The states of a candidate, as the kernel names them. A query with another one is refused. */
 const CANDIDATE_STATUSES = [
   "approved",
   "awaiting_approval",
