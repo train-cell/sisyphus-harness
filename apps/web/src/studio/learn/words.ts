@@ -53,8 +53,20 @@ export const useLearnWords = wordsOf(
       noReason: "The reason is not written down.",
     },
 
-    /** /learn/gaps */
-    gaps: {},
+    /** /learn/gaps (`gaps.tsx`); the growth row is named here, and its address /grow stays later in the plan. */
+    gaps: {
+      about: "What was missing when the harness tried to work, and how often it was missing.",
+      none: "Nothing is missing.",
+      noneAbout:
+        "When the harness tries to work and something is missing, the missing thing stands here.",
+      unreadable: "What was missing could not be read now.",
+      column: { what: "What was missing", times: "How often" },
+      times: (n: number) => (n === 1 ? "once" : `${n} times`),
+      grow: {
+        title: "Not there yet",
+        text: "Growing the harness by itself is not there yet. Its methods come later in the plan.",
+      },
+    },
 
     /** /learn/ideas */
     ideas: {},
@@ -110,7 +122,18 @@ export const useLearnWords = wordsOf(
       noReason: "Ο λόγος δεν έχει γραφτεί.",
     },
 
-    gaps: {},
+    gaps: {
+      about: "Τι έλειψε όταν το harness προσπάθησε να δουλέψει, και πόσες φορές έλειψε.",
+      none: "Δεν λείπει τίποτα.",
+      noneAbout: "Όταν το harness προσπαθεί να δουλέψει και λείπει κάτι, το κενό στέκει εδώ.",
+      unreadable: "Τα κενά δεν διαβάστηκαν τώρα.",
+      column: { what: "Τι έλειψε", times: "Πόσες φορές" },
+      times: (n: number) => (n === 1 ? "μία φορά" : `${n} φορές`),
+      grow: {
+        title: "Δεν υπάρχει ακόμη",
+        text: "Η αυτόματη ανάπτυξη του harness δεν υπάρχει ακόμη. Οι μέθοδοί της έρχονται αργότερα στο σχέδιο.",
+      },
+    },
 
     ideas: {},
 
