@@ -65,6 +65,27 @@ def _licence(text: str | None) -> dict[str, Any]:
     return {"license": {"name": text}}
 
 
+def not_read_here(root: Path) -> list[str]:
+    """Locked packages for other systems: listed in the SBOM, with no licence read here."""
+    return list(_packages_module(root).not_installed_here(root))
+
+
+def _component_of_label(label: str) -> dict[str, Any]:
+    ecosystem, _, rest = label.partition(":")
+    name, _, version = rest.rpartition("@")
+    purl_name = name.replace("@", "%40").replace("/", "%2F") if ecosystem == "npm" else name
+    purl = f"pkg:{_PURL[ecosystem]}/{purl_name}@{version}"
+    return {
+        "type": "library",
+        "bom-ref": purl,
+        "name": name,
+        "version": version,
+        "purl": purl,
+        "licenses": [{"license": {"name": "NOASSERTION: installed on another system"}}],
+        "properties": [{"name": "harness:licence-read", "value": "no, not installed here"}],
+    }
+
+
 def build_sbom(root: Path, version: str, stamp: str) -> dict[str, Any]:
     components = []
     for item in packages_of(root):
@@ -78,6 +99,7 @@ def build_sbom(root: Path, version: str, stamp: str) -> dict[str, Any]:
                 "licenses": [_licence(item.license)],
             }
         )
+    components += [_component_of_label(label) for label in not_read_here(root)]
     digest = hashlib.sha256(json.dumps(components, sort_keys=True).encode("utf-8")).hexdigest()
     return {
         "bomFormat": "CycloneDX",

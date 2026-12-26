@@ -4,6 +4,7 @@
 from __future__ import annotations
 
 import json
+import re
 import subprocess
 from pathlib import Path
 
@@ -12,7 +13,7 @@ import sign
 from archive import check_sum
 from conftest_archive import DEBUG_KERNEL
 from release import build
-from sbom import packages_of
+from sbom import not_read_here, packages_of
 
 from conftest import ROOT
 
@@ -38,7 +39,7 @@ def test_the_sbom_lists_every_package_of_the_licence_gate(dist: dict[str, Path])
     assert document["bomFormat"] == "CycloneDX"
     assert document["specVersion"] == "1.5"
     components = document["components"]
-    assert len(components) == len(packages_of(ROOT))
+    assert len(components) == len(packages_of(ROOT)) + len(not_read_here(ROOT))
     assert all(component["purl"].startswith("pkg:") for component in components)
     assert all(component["licenses"] for component in components)
 
@@ -121,3 +122,24 @@ def test_a_key_made_for_the_test_signs_and_a_change_is_seen(
         check=False,
     )
     assert bad.returncode != 0
+
+
+def test_the_sbom_agrees_with_the_licence_gate_on_the_count(dist: dict[str, Path]) -> None:
+    gate = subprocess.run(
+        [
+            str(ROOT / ".venv" / "bin" / "python"),
+            str(ROOT / "scripts" / "licenses.py"),
+            "--root",
+            str(ROOT),
+        ],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    assert gate.returncode == 0, gate.stderr
+    counted = re.search(r"(\d+) package\(s\)\s*$", gate.stdout + gate.stderr, re.MULTILINE)
+    assert counted is not None, gate.stdout[-300:]
+    assert len(packages_of(ROOT)) == int(counted.group(1))
+    document = json.loads(dist["sbom"].read_text(encoding="utf-8"))
+    read = [c for c in document["components"] if "harness:licence-read" not in json.dumps(c)]
+    assert len(read) == int(counted.group(1))
