@@ -515,6 +515,40 @@ def test_setup_switches_the_hook_on_for_this_repository_only(
     assert hooks_of(sandbox_repo) == "my-hooks" and "my-hooks" in done.stderr
 
 
+def test_setup_starts_no_script_of_a_package_of_ours(sandbox_repo: Path, tmp_path: Path) -> None:
+    """A landing sets up before it checks, and its setup has all rights. No run of an agent is kept
+    from `packages/*/package.json`, and pnpm starts what such a file names as `postinstall`."""
+    files = {
+        "package.json": {"name": "top", "version": "1.0.0", "private": True},
+        "packages/one/package.json": {"name": "one", "version": "1.0.0"},
+    }
+    for name, content in files.items():
+        (sandbox_repo / name).parent.mkdir(parents=True, exist_ok=True)
+        (sandbox_repo / name).write_text(json.dumps(content), encoding="utf-8")
+    (sandbox_repo / "pnpm-workspace.yaml").write_text("packages: [packages/*]\n", encoding="utf-8")
+    env = fake_tools(tmp_path / "tools")
+    for tool in ("node", "pnpm"):
+        real = shutil.which(tool)
+        assert real
+        (tmp_path / "tools" / tool).unlink()
+        (tmp_path / "tools" / tool).symlink_to(real)
+
+    def set_up() -> int:
+        setup = ["bash", str(sandbox_repo / "scripts/setup.sh"), "--offline"]
+        return subprocess.run(setup, env=env, capture_output=True, check=False).returncode
+
+    lock = ["pnpm", "install", "--lockfile-only", "--offline"]
+    subprocess.run(lock, cwd=sandbox_repo, env=env, check=True, capture_output=True)
+    assert set_up() == 0
+    scripts = {"scripts": {"postinstall": "echo ran > ../../ran"}}
+    manifest = files["packages/one/package.json"] | scripts
+    (sandbox_repo / "packages/one/package.json").write_text(json.dumps(manifest), encoding="utf-8")
+    code = set_up()
+    assert not (sandbox_repo / "ran").exists()
+    # It is told, and not left out without a word.
+    assert code != 0
+
+
 def test_setup_of_an_unpacked_archive_leaves_the_repository_around_it_alone(
     sandbox_repo: Path, tmp_path: Path
 ) -> None:

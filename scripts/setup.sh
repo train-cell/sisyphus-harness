@@ -16,7 +16,10 @@ if [ "${#missing[@]}" -gt 0 ]; then
   echo "setup: please install first: ${missing[*]}" >&2
   exit 6
 fi
-pnpm install --frozen-lockfile ${offline[@]+"${offline[@]}"}
+# A landing starts this file before it checks anything, and the packages of the project are free to change.
+# A script that one of them wants to run here gets a shell that only says no, and the setup fails.
+# `--ignore-scripts` would say nothing, also not about a new package from outside that wants to run one.
+pnpm install --frozen-lockfile --config.script-shell="$(type -P false)" ${offline[@]+"${offline[@]}"}
 uv sync --locked ${offline[@]+"${offline[@]}"}
 # The programs of an app have a lock file of their own.
 for manifest in Cargo.toml apps/*/Cargo.toml; do
