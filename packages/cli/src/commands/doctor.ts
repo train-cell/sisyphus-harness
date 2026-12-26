@@ -1,5 +1,6 @@
 /** `doctor`: what works here, what is missing, and the next step for each (plan H12). */
 import { lstatSync, statSync, writeFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { dirname, resolve } from "node:path";
 import { BRAND } from "@harness/protocol";
 import { askYes } from "../ask.ts";
@@ -7,6 +8,7 @@ import type { Command, Invocation } from "../command.ts";
 import { type Bundle, bundleOf } from "../doctor/bundle.ts";
 import { factsOf } from "../doctor/bundle-facts.ts";
 import { type Finding, findingsOf, type State } from "../doctor/checks.ts";
+import { cleaned, personalOf } from "../doctor/clean.ts";
 import { PersonNeeded, UsageError } from "../errors.ts";
 import { EXIT, type ExitCode } from "../exit.ts";
 import { hasPerson } from "../io.ts";
@@ -37,14 +39,15 @@ export const doctor: Command = {
     const asksServers = given.options["no-servers"] !== true;
     const file = given.options.bundle;
     if (typeof file === "string") return bundleTo(file, invocation, asksServers);
+    // What a program reads is what stands in a report of a problem. The person here reads the names of their own things.
+    const isReport = output.form !== "human";
     const findings = await findingsOf({
-      env: io.env,
-      kernel,
-      signal: io.interrupted,
-      asksServers,
+      ...{ env: io.env, kernel, signal: io.interrupted },
+      ...{ asksServers, isReport },
     });
     const isReady = findings.every(({ state }) => state !== "missing");
-    output.result({ is_ready: isReady, checks: findings }, () => text(findings, isReady, look));
+    const { value: checks } = cleaned(findings, personalOf(io.env.HOME ?? homedir()));
+    output.result({ is_ready: isReady, checks }, () => text(findings, isReady, look));
     return isReady ? EXIT.success : EXIT.unavailable;
   },
 };
@@ -116,16 +119,18 @@ const SIGN: Readonly<Record<State, string>> = { ok: "✓", limited: "!", missing
 function text(findings: readonly Finding[], isReady: boolean, look: Look): string {
   const longest = Math.max(...findings.map(({ name }) => cells(name)));
   const isNarrow = look.width < 60;
-  const lines = findings.flatMap(({ name, state, says, next }) => {
+  const lines = findings.flatMap(({ name, state, says, next, isCommand }) => {
     const paint = { ok: look.good, limited: look.warn, missing: look.bad }[state];
     const before = " ".repeat(isNarrow ? 4 : longest + 4);
     const body = wrapped(says, look.width, before);
     const first = `${paint(SIGN[state])} ${name}`;
+    const step =
+      isCommand === true ? `${before}→ ${next}` : wrapped(`→ ${next}`, look.width, before);
     return [
       ...(isNarrow
         ? [first, body]
         : [`${first}${" ".repeat(longest - cells(name) + 2)}${body.trimStart()}`]),
-      ...(next === undefined ? [] : [look.quiet(wrapped(`→ ${next}`, look.width, before))]),
+      ...(next === undefined ? [] : [look.quiet(step)]),
     ];
   });
   const end = isReady

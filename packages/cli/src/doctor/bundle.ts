@@ -1,13 +1,13 @@
 /**
  * The support bundle of `doctor --bundle` (plan §15, R23): what a person can send with a problem, and nothing that names a person, a
  * model, a device, a command or a folder below the home folder. The content is built from a list of what may be in it; then every text
- * in it goes through the credential forms of the tools (`byForm`), and the home folder and the names of the person are taken out. Each
- * place that was taken out, or left out, is counted, so that the preview can say so before anything is written.
+ * in it is cleaned (`clean.ts`): credentials, the home folder and the names of the person are taken out. Each place that was taken out,
+ * or left out, is counted, so that the preview can say so before anything is written.
  */
-import { byForm } from "@harness/tools";
 import type { ModelsFile } from "../models/settings.ts";
 import { folderShown } from "../output.ts";
 import type { Finding } from "./checks.ts";
+import { cleaned } from "./clean.ts";
 
 export interface RunFact {
   readonly state: string;
@@ -51,8 +51,6 @@ const CODE = /^[a-z][a-z_]{0,39}$/;
 const TIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?Z$/;
 const FAILED: ReadonlySet<string> = new Set(["failed", "budget_exhausted"]);
 const MOST_RECENT = 10;
-/** A shorter name would match inside ordinary words, so it is not taken out. */
-const SHORTEST_NAME = 4;
 
 export function bundleOf(facts: Facts): Bundle {
   // The kernel lists the newest run first.
@@ -82,11 +80,7 @@ export function bundleOf(facts: Facts): Bundle {
     })),
   };
 
-  const tally: Tally = { credentials: 0, home: 0, names: 0 };
-  const names = facts.personal
-    .filter((name) => name.length >= SHORTEST_NAME)
-    .sort((left, right) => right.length - left.length);
-  const cleaned = cleanValue(content, { home: facts.home, names }, tally);
+  const { value, tally } = cleaned(content, { home: facts.home, names: facts.personal });
 
   const left = [
     {
@@ -123,7 +117,7 @@ export function bundleOf(facts: Facts): Bundle {
     },
   ];
   return {
-    text: `${JSON.stringify(cleaned, null, 2)}\n`,
+    text: `${JSON.stringify(value, null, 2)}\n`,
     redactions: left.filter(({ count }) => count > 0),
   };
 }
@@ -132,46 +126,4 @@ function secondsOf(run: RunFact): number | null {
   if (!TIME.test(run.created_at) || !TIME.test(run.updated_at)) return null;
   const ms = Date.parse(run.updated_at) - Date.parse(run.created_at);
   return Math.round(ms / 100) / 10;
-}
-
-interface Scrub {
-  readonly home: string | undefined;
-  readonly names: readonly string[];
-}
-
-interface Tally {
-  credentials: number;
-  home: number;
-  names: number;
-}
-
-/** Takes out of every text what must not leave: a credential, the home folder, a name. Other values are kept as they are. */
-function cleanValue(value: unknown, scrub: Scrub, tally: Tally): unknown {
-  if (typeof value === "string") return cleanText(value, scrub, tally);
-  if (Array.isArray(value)) return value.map((item) => cleanValue(item, scrub, tally));
-  if (value !== null && typeof value === "object")
-    return Object.fromEntries(
-      Object.entries(value).map(([key, item]) => [key, cleanValue(item, scrub, tally)]),
-    );
-  return value;
-}
-
-function cleanText(text: string, scrub: Scrub, tally: Tally): string {
-  let clean = text;
-  const forms = byForm(clean);
-  if (forms !== clean) {
-    tally.credentials += 1;
-    clean = forms;
-  }
-  if (scrub.home !== undefined && scrub.home.length > 1) {
-    const parts = clean.split(scrub.home);
-    tally.home += parts.length - 1;
-    clean = parts.join("~");
-  }
-  for (const name of scrub.names) {
-    const parts = clean.split(name);
-    tally.names += parts.length - 1;
-    clean = parts.join("[name]");
-  }
-  return clean;
 }

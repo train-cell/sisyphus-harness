@@ -80,10 +80,8 @@ describe("doctor", () => {
     mkdirSync(join(at.appHome, "config"));
     writeFileSync(join(at.appHome, "config/models.json"), "{");
     const { of, report } = await doctor(at);
-    expect(of("models")).toMatchObject({
-      state: "missing",
-      says: expect.stringContaining("models.json"),
-    });
+    expect(of("models")).toMatchObject({ state: "missing", says: "it broke: ERR_USAGE" });
+    expect((await cli(["doctor", "--no-servers"], at)).out).toContain("models.json");
     expect(report.checks.at(-1)?.id).toBe("keys");
   });
 });
