@@ -423,3 +423,26 @@ def test_the_new_version_is_flushed_to_the_disk_before_the_switch(tmp_path: Path
     (folder / "a" / "b" / "x.txt").write_text("x", encoding="utf-8")
     (folder / "y").write_text("y", encoding="utf-8")
     assert sync_tree(folder) == 5
+
+
+def test_the_hold_option_is_not_part_of_the_program(tmp_path: Path) -> None:
+    # The hold of the kill tests lives in the test runner, not in the program the person runs.
+    done = run(
+        LIFECYCLE,
+        [
+            "upgrade",
+            "--place",
+            str(tmp_path / "place"),
+            "--archive",
+            str(tmp_path / "a.tar.gz"),
+            "--sums",
+            str(tmp_path / "SHA256SUMS"),
+            "--app-home",
+            str(tmp_path / "home-of-ours"),
+            "--hold-at",
+            "trial",
+        ],
+        tmp_path / "home",
+    )
+    assert done.returncode == 2
+    assert "unrecognized arguments" in done.stderr
