@@ -106,6 +106,20 @@ describe("a task that waited", () => {
     expect(at.lines.filter((line) => line.startsWith(`note: ${SMALL}: `))).toHaveLength(2);
   });
 
+  it("says which key is missing when its model needs one now", async () => {
+    const replay = await shop.scene([says(text("Ένα.")), says(text("Κανείς δεν ρωτά."))]);
+    const provider = { id: "here", dialect: "openai", base_url: `${replay.url}/v1` };
+    const models = [{ id: "replay-model", context_window: 128_000 }];
+    const file = { default: "here/replay-model", providers: [{ ...provider, models }] };
+    shop.models(file);
+    const at = await opened();
+    await at.desk.submit("Πρώτο;");
+    shop.models({ ...file, providers: [{ ...provider, models, secret: "no-such-key" }] });
+    await at.desk.submit("/queue Δεύτερο;");
+    expect(at.lines).toContainEqual(expect.stringContaining("key set no-such-key"));
+    expect(replay.player.requests).toHaveLength(1);
+  });
+
   it("waits on when its model is another version now, until the person has named it", async () => {
     const replay = await shop.scene([says(text("Ένα.")), says(text("Δύο."))]);
     const named = await nameServer(replay, "qwen3:8b");

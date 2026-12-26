@@ -10,7 +10,7 @@ import { readModels } from "../models/settings.ts";
 import { findRun, shortId } from "../runs.ts";
 import { placeAfter, takeAgain } from "../work/again.ts";
 import { goOn, patienceOf, WORKING_HELP, WORKING_OPTIONS } from "../work/go-on.ts";
-import { chooseModel, keyMissing, meet, mustBeUsable } from "../work/provider.ts";
+import { chooseModel, meet, mustBeUsable } from "../work/provider.ts";
 import { announced, chooseForRun, modelIn, recordOfChoice } from "../work/route.ts";
 import { sameModel } from "../work/same-model.ts";
 import { type Story, storyOf } from "../work/story.ts";
@@ -108,8 +108,6 @@ async function anotherModel(
     signal: io.interrupted,
   });
   output.note(look.quiet(`· ${announced(chosen, caps)}`));
-  const noKey = await keyMissing(chosen.model, system);
-  if (noKey !== null) output.note(look.warn(`· ${noKey}`));
   const steps = decisions.map(({ step }) => step);
   return recordOfChoice(chosen, run_id, Math.max(-1, ...steps) + 1);
 }

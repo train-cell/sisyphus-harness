@@ -2,6 +2,8 @@
 import { randomBytes } from "node:crypto";
 import { normalizeContext } from "@earendil-works/pi-ai/utils/transcript";
 import { afterAll, afterEach, describe, expect, it } from "vitest";
+import { SessionTrees } from "../../src/interaction/tree.ts";
+import type { ContextDoor } from "../../src/loop/ports.ts";
 import { openAiCompatible } from "../../src/providers/adapter.ts";
 import type { Carried } from "../../src/providers/transport.ts";
 import type { ProviderAdapter } from "../../src/providers/types.ts";
@@ -13,7 +15,8 @@ import {
   rawServer,
 } from "../support/raw-server.ts";
 import { read, request, testModel } from "../support/replay.ts";
-import { closePlaces, closeTasks, Place } from "../support/task.ts";
+import { closePlaces, closeTasks, Place, sharedKernel } from "../support/task.ts";
+import { user } from "../support/worker-extras.ts";
 
 afterEach(async () => {
   await closePlaces();
@@ -96,6 +99,11 @@ describe("what only one server knows", () => {
   });
 
   it("asks OpenRouter to keep the prefix in the cache of an Anthropic model, which does it only when it is told", async () => {
+    // An address that only looks like it, and another maker.
+    const lookalike = "https://openrouter.ai.example/api/v1";
+    expect(JSON.stringify(await askedAt(lookalike, "anthropic/some-model"))).not.toContain(
+      "cache_control",
+    );
     // With the sign before it OpenRouter means the newest model of a kind.
     for (const id of ["anthropic/some-model", "~anthropic/some-latest"]) {
       const marked = JSON.stringify(await askedAt(OPENROUTER, id));
@@ -225,6 +233,7 @@ describe("Gemini", () => {
         ["gemini-4", "sig-of-half-an-answer"],
         ["small", undefined],
         ["gemini-4", "sig-4"],
+        ["gemini-4", "sig-of-another-provider"],
       ].map(async ([id = "", signature]) => {
         const body = openaiSse([signed(0, "call_0", "read", READ_A, signature)], "tool_calls");
         const { message } = await read(
@@ -238,7 +247,10 @@ describe("Gemini", () => {
             : part,
         );
         const isHalf = signature === "sig-of-half-an-answer";
-        return { ...message, content, ...(isHalf ? { stopReason: "aborted" as const } : {}) };
+        // The same model at another provider signs for itself.
+        const provider = signature === "sig-of-another-provider" ? "office" : message.provider;
+        const end = isHalf ? { stopReason: "aborted" as const } : {};
+        return { ...message, content, provider, ...end };
       }),
     );
     const result = {
@@ -251,7 +263,12 @@ describe("Gemini", () => {
     const model = { ...testModel, id: "gemini-4" };
     const context = normalizeContext({ messages });
     await read(throughPlayed(GEMINI, server).stream(request("x", { model, context })));
-    expect(signaturesIn(server, 0)).toEqual(["sig-1", "skip_thought_signature_validator", "sig-4"]);
+    expect(signaturesIn(server, 0)).toEqual([
+      "sig-1",
+      "skip_thought_signature_validator",
+      "sig-4",
+      "skip_thought_signature_validator",
+    ]);
   });
 
   it("gets a call that it has not signed back as it came", async () => {
@@ -285,6 +302,36 @@ describe("Gemini", () => {
     expect(receipt.terminal_state).toBe("succeeded");
     const [call] = sentTo(server, 1).messages.flatMap((message) => message.tool_calls ?? []);
     expect(call?.extra_content).toEqual({ google: { thought_signature: signature } });
+  });
+
+  it("gets each signature back also from a fork, and from a conversation that was made shorter", async () => {
+    const signedCall = (signature: string) => ({
+      body: openaiSse([signed(0, "call_0", "read", READ_A, signature)], "tool_calls"),
+    });
+    const end = { body: openaiSse([{ content: "έτοιμο" }], "stop") };
+    const first = await rawServer(signedCall("sig-1"), signedCall("sig-2"), end);
+    const at = await placeFor();
+    await at.run(throughPlayed(GEMINI, first), FAR);
+    const { project, privacy, session_id } = at.contract;
+    const { system } = await sharedKernel();
+    const trees = new SessionTrees(system);
+    const tree = await trees.read(session_id);
+    const { sessionId, history } = await trees.fork(tree, tree.last?.entry.entry_id ?? "");
+    const fork = await Place.make({ contract: { session_id: sessionId, project, privacy } });
+    fork.limits({ day: { max_cost_usd: 1_000 } });
+    const second = await rawServer(signedCall("sig-3"), end);
+    // stands in: the compaction of `packages/context`. It leaves the first call out and keeps what came after it.
+    const context: ContextDoor = async ({ messages }) => {
+      const [system] = messages;
+      const from = messages.findLastIndex(({ role }) => role === "assistant");
+      return system === undefined || second.seen.length !== 1
+        ? null
+        : [system, user("Σύνοψη"), ...messages.slice(from)];
+    };
+    const { receipt } = await fork.run(throughPlayed(GEMINI, second), { ...FAR, history, context });
+    expect(receipt.terminal_state).toBe("succeeded");
+    expect(signaturesIn(second, 0)).toEqual(["sig-1", "sig-2"]);
+    expect(signaturesIn(second, 1)).toEqual(["sig-3"]);
   });
 
   it("gets a very long signature back whole, and one that is no text is none", async () => {
@@ -413,6 +460,14 @@ describe("several whole calls at one position", () => {
     const told = sentTo(server, 1).messages.filter(({ role }) => role === "tool");
     expect(told).toHaveLength(2);
     for (const { content } of told) expect(content).toContain("ERR_CALL_MIXED");
+  });
+
+  it("have the signature that came first, also when a later piece says one again", async () => {
+    const [call] = await wireOf(
+      signed(0, "c1", "read", '{"path":', "sig-1"),
+      signed(0, "c1", "read", '"a"}', "sig-1"),
+    );
+    expect(call).toMatchObject({ args: '{"path":"a"}', signature: "sig-1", mixed: false });
   });
 
   it("take a piece without a position and an ID as the rest of the call before it", async () => {
