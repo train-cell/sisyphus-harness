@@ -5,7 +5,7 @@
 import type { ContractTypes } from "@harness/protocol";
 import { type Decision, decide, GRACE_MS, type MissedSummary, type PlannedJob } from "./decide.ts";
 import { Activity, type Outcome } from "./execution.ts";
-import { codeOf } from "./kernel.ts";
+import { codeOf, mayPass } from "./kernel.ts";
 import type { Notice, SchedulerOptions } from "./options.ts";
 import { PlanKeeper } from "./plan-again.ts";
 import { languageOf, type ResultNote, resultText, type SkippedJob } from "./say.ts";
@@ -30,6 +30,8 @@ const OWN_LOCK: {
   owner: "cron-scheduler",
 };
 const MINUTE_MS = 60_000;
+/** So often an end that the kernel refuses is tried. After that it is written without the words of the job, and then left alone. */
+const REFUSALS = 5;
 
 /** A moment that came on time and waits, or a run that a person asked for. */
 interface Held {
@@ -58,8 +60,10 @@ const askedOf = (job: Job): number | null =>
   job.asked_utc === undefined ? null : Date.parse(job.asked_utc);
 
 export class Scheduler {
-  readonly #options: Required<Omit<SchedulerOptions, "onNotice" | "answerOf">> &
-    Pick<SchedulerOptions, "answerOf">;
+  readonly #options: Required<
+    Omit<SchedulerOptions, "onNotice" | "answerOf" | "before" | "isToldElsewhere">
+  > &
+    Pick<SchedulerOptions, "answerOf" | "before" | "isToldElsewhere">;
   readonly #notify: (notice: Notice) => void;
   readonly #messages: Messages;
   readonly #plans: PlanKeeper;
@@ -119,6 +123,8 @@ export class Scheduler {
 
   async #loop(): Promise<void> {
     while (this.#isRunning) {
+      await this.#options.before?.();
+      if (!this.#isRunning) return;
       this.#isWoken = false;
       const standing = await this.tick();
       if (!this.#isRunning) return;
@@ -188,6 +194,12 @@ export class Scheduler {
       this.#ticking = undefined;
     });
     return this.#ticking;
+  }
+
+  /** A look that begins now. One that goes on may have begun before a sleep, and then it knows nothing of it. */
+  async lookNow(): Promise<Standing> {
+    await this.#ticking;
+    return this.tick();
   }
 
   async #look(): Promise<Standing> {
@@ -267,6 +279,8 @@ export class Scheduler {
       });
     }
     for (const { jobs, send } of this.#messages.skipped(skipped)) {
+      const channel = jobs[0].delivery_channel;
+      if (channel != null && this.#options.isToldElsewhere?.(channel) === true) continue;
       await this.#guarded(jobs[0], send);
     }
   }
@@ -442,17 +456,27 @@ export class Scheduler {
     this.#active.set(job.job_id, { activity, recorded });
   }
 
-  /** Writes the end down, however long the kernel is away. */
+  /**
+   * Writes the end down, however long the kernel is away. An end that the kernel refuses would be refused for ever, and the job would keep its
+   * place and never run again. So it is then written as a failure that says this, without the words that came from the job.
+   */
   async #record(job: Job, execution: Execution, outcome: Outcome): Promise<void> {
+    let end = outcome;
+    let refusals = 0;
     for (let pause = 100; !this.#over.signal.aborted; pause = Math.min(pause * 2, 5_000)) {
       try {
-        await this.#end(job, execution, outcome);
+        await this.#end(job, execution, end);
         break;
       } catch (error) {
         const code = codeOf(error);
         this.#notify({ kind: "problem", job, code });
         // Another scheduler has it now, or it was over before.
         if (["ERR_STALE_LEASE", "ERR_INVALID_TRANSITION"].includes(code)) break;
+        if (!mayPass(error)) refusals += 1;
+        // Also without its words. The next program that starts finds the run and says how it went.
+        if (refusals >= 2 * REFUSALS) break;
+        if (refusals === REFUSALS)
+          end = { status: "failed", reason: "record", tokens: outcome.tokens };
         await new Promise((resolve) => setTimeout(resolve, pause));
       }
     }

@@ -19,6 +19,7 @@ export type FailureReason =
   | "cancelled"
   | "budget"
   | "run_failed"
+  | "record"
   | WorkerProblem;
 
 const REASONS: Record<FailureReason, Record<Language, string>> = {
@@ -36,6 +37,10 @@ const REASONS: Record<FailureReason, Record<Language, string>> = {
   cancelled: { el: "ακυρώθηκε", en: "it was cancelled" },
   budget: { el: "τελείωσε το όριο δαπάνης της", en: "it used up its budget" },
   run_failed: { el: "δεν πέρασαν οι έλεγχοί της", en: "its checks did not pass" },
+  record: {
+    el: "τελείωσε, και ο πυρήνας δεν δέχτηκε να γράψει το αποτέλεσμά της",
+    en: "it ended, and the kernel refused to write its result down",
+  },
   model: {
     el: "το μοντέλο της δεν υπάρχει στις ρυθμίσεις ή δεν μπορεί να ρωτηθεί",
     en: "its model is not in the settings, or nobody can ask it",

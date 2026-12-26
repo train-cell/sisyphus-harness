@@ -1,6 +1,6 @@
 /** The kernel as the scheduler uses it. */
 import { setTimeout as sleep } from "node:timers/promises";
-import { KernelClient } from "@harness/protocol";
+import { KernelClient, KernelError } from "@harness/protocol";
 
 export type Call = KernelClient["call"];
 
@@ -60,6 +60,13 @@ const AWAY = new Set([
   "ERR_CONNECT",
   "ERR_DEADLINE",
 ]);
+
+/** What the kernel cannot do now and can do later: its disk is full, or somebody else is at the same place. */
+const LATER = new Set(["ERR_INTERNAL", "ERR_LOW_DISK", "ERR_LOCKED", "ERR_CLOSED"]);
+
+/** Whether the same words may be taken at another time. Otherwise the kernel refuses them for good, or a mistake of ours keeps them back. */
+export const mayPass = (error: unknown): boolean =>
+  error instanceof KernelError && (AWAY.has(error.code) || LATER.has(error.code));
 
 /** Asks again until the kernel is back, however long that takes. `over`: nobody wants to know it any more. */
 export function patient(call: Call, over: AbortSignal): Call {
