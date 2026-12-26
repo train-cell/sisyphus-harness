@@ -198,7 +198,7 @@ export const useSettingsWords = wordsOf(
           runs: "Runs",
           sandboxes: "Sandboxes",
           test_jobs: "Test jobs",
-          cron_jobs: "Background jobs",
+          cron_jobs: "Scheduled jobs",
         },
         kept: (kept: string, now: string) => `${kept} kept, ${now} room now`,
         damaged:
@@ -223,10 +223,44 @@ export const useSettingsWords = wordsOf(
         tokens: "Tokens",
         notSet: "No limit set",
       },
-      notOnServer: {
-        title: "Not on the server yet",
-        about: "Budgets that the server does not keep yet.",
-        text: "Budgets per turn, per day and per month are not on the server yet.",
+      budget: {
+        title: "Budgets",
+        about:
+          "What the owner allows in tokens and money, as the file config/limits.json says it. What is used, what the runs that have not ended hold, and what is left.",
+        inFile: "Set in the file",
+        byDefault: "Default",
+        noLimit: "No limit",
+        notMeasured: "Not measured",
+        notCounted: "Not counted here: a turn is counted when it runs.",
+        unknownPrice: (n: string) =>
+          `${n} calls have no known price, so their money is not in the sums.`,
+        tokens: (n: string) => `${n} tokens`,
+        head: { limit: "Limit", used: "Used", held: "Held by runs", left: "Left" },
+        scopes: {
+          turn: "Per turn",
+          day: "Today",
+          month: "This month",
+          provider: (name: string) => `Provider ${name}, today`,
+          other: "Every other provider, today",
+        },
+        none: "No limit is written in the file yet, so nothing may cost money.",
+        unreadable:
+          "The file of the limits cannot be read, so nothing is allowed until it is written again.",
+        fix: "Write the file again, or take out the line that is wrong. The page reads it again at each request.",
+        file: "The file",
+        fileAbout:
+          "The limits are written in config/limits.json in the app folder. The harness reads it again for each call, so a change counts at once.",
+        example:
+          "For example: at most 2 dollars a day, and at most 100,000 tokens for one provider.",
+        trials: {
+          title: "Trials",
+          names: {
+            max_per_cluster: "Per cluster",
+            cooldown_hours: "Cooldown, hours",
+            max_per_day: "Per day",
+            max_days: "Longest, days",
+          } as Readonly<Record<string, string>>,
+        },
       },
     },
     files: {
@@ -678,7 +712,7 @@ export const useSettingsWords = wordsOf(
           runs: "Εκτελέσεις",
           sandboxes: "Χώροι δοκιμών",
           test_jobs: "Εργασίες ελέγχου",
-          cron_jobs: "Εργασίες παρασκηνίου",
+          cron_jobs: "Προγραμματισμένες δουλειές",
         },
         kept: (kept: string, now: string) => `${kept} κρατιούνται, ${now} χώρος τώρα`,
         damaged:
@@ -703,10 +737,44 @@ export const useSettingsWords = wordsOf(
         tokens: "Διακριτικά",
         notSet: "Δεν έχει οριστεί όριο",
       },
-      notOnServer: {
-        title: "Δεν είναι ακόμη στον διακομιστή",
-        about: "Προϋπολογισμοί που ο διακομιστής δεν κρατά ακόμη.",
-        text: "Οι προϋπολογισμοί ανά σειρά, ανά ημέρα και ανά μήνα δεν είναι ακόμη στον διακομιστή.",
+      budget: {
+        title: "Προϋπολογισμοί",
+        about:
+          "Τι επιτρέπει ο ιδιοκτήτης σε διακριτικά και χρήματα, όπως το λέει το αρχείο config/limits.json. Τι χρησιμοποιήθηκε, τι κρατούν εκτελέσεις που δεν έχουν τελειώσει, και τι μένει.",
+        inFile: "Γραμμένο στο αρχείο",
+        byDefault: "Προεπιλογή",
+        noLimit: "Χωρίς όριο",
+        notMeasured: "Δεν έχει μετρηθεί",
+        notCounted: "Εδώ δεν μετράει: μια σειρά μετράει όταν τρέχει.",
+        unknownPrice: (n: string) =>
+          `${n} κλήσεις δεν έχουν γνωστή τιμή, άρα τα χρήματά τους δεν μπαίνουν στα αθροίσματα.`,
+        tokens: (n: string) => `${n} διακριτικά`,
+        head: { limit: "Όριο", used: "Χρησιμοποιήθηκε", held: "Κρατούν εκτελέσεις", left: "Μένει" },
+        scopes: {
+          turn: "Ανά σειρά",
+          day: "Σήμερα",
+          month: "Αυτόν τον μήνα",
+          provider: (name: string) => `Πάροχος ${name}, σήμερα`,
+          other: "Κάθε άλλος πάροχος, σήμερα",
+        },
+        none: "Δεν υπάρχει ακόμη όριο γραμμένο στο αρχείο, άρα τίποτα δεν επιτρέπεται να κοστίζει χρήματα.",
+        unreadable:
+          "Το αρχείο των ορίων δεν διαβάζεται, άρα τίποτα δεν επιτρέπεται μέχρι να γραφτεί ξανά.",
+        fix: "Γράψε ξανά το αρχείο ή βγάλε τη λάθος γραμμή. Η σελίδα το διαβάζει ξανά σε κάθε αίτηση.",
+        file: "Το αρχείο",
+        fileAbout:
+          "Τα όρια γράφονται στο config/limits.json, στον φάκελο της εφαρμογής. Το harness το διαβάζει ξανά σε κάθε κλήση, άρα μια αλλαγή μετράει αμέσως.",
+        example:
+          "Για παράδειγμα: το πολύ 2 δολάρια την ημέρα, και το πολύ 100.000 διακριτικά για έναν πάροχο.",
+        trials: {
+          title: "Δοκιμές",
+          names: {
+            max_per_cluster: "Ανά ομάδα",
+            cooldown_hours: "Αναμονή, ώρες",
+            max_per_day: "Ανά ημέρα",
+            max_days: "Η μεγαλύτερη, ημέρες",
+          } as Readonly<Record<string, string>>,
+        },
       },
     },
     files: {

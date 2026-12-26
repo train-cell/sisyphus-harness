@@ -247,6 +247,13 @@ export const TABLE: readonly Entry[] = [
     answer: "AwayMode",
     via: ["kernel.away_mode_set"],
   }),
+  row("GET", "/api/v1/budget", "system", "session", {
+    scope: "person",
+    inPlan: false,
+    why: "the limits of the owner from config/limits.json, with what is used and held of each, and the trials; the page changes nothing",
+    answer: "BudgetView",
+    via: ["guards.owner_budget"],
+  }),
   row("GET", "/api/v1/killswitch", "system", "session", {
     scope: "open",
     why: "the state of the kill switch, which the page reads at every start; it names nothing",

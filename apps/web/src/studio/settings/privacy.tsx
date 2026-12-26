@@ -25,23 +25,24 @@ export default function Privacy(_: PageProps) {
   return (
     <Page title={words.privacy.title} about={words.privacy.about}>
       <Part title={words.privacy.switches.title} about={words.privacy.switches.about}>
+        {/* One reading for the three switches: the list waits for both, so no fact says that it is loading. */}
         <Loaded found={switches}>
           {(kill) => (
-            <Facts>
-              <Fact name={words.privacy.switches.evolution}>
-                {kill.evolution_enabled ? words.privacy.allowed : words.privacy.notAllowed}
-              </Fact>
-              <Fact name={words.privacy.switches.growth}>
-                {kill.growth_enabled ? words.privacy.allowed : words.privacy.notAllowed}
-              </Fact>
-              <Loaded found={promote}>
-                {(auto) => (
+            <Loaded found={promote}>
+              {(auto) => (
+                <Facts>
+                  <Fact name={words.privacy.switches.evolution}>
+                    {kill.evolution_enabled ? words.privacy.allowed : words.privacy.notAllowed}
+                  </Fact>
+                  <Fact name={words.privacy.switches.growth}>
+                    {kill.growth_enabled ? words.privacy.allowed : words.privacy.notAllowed}
+                  </Fact>
                   <Fact name={words.privacy.switches.promote}>
                     {auto.switched_on ? words.privacy.allowed : words.privacy.notAllowed}
                   </Fact>
-                )}
-              </Loaded>
-            </Facts>
+                </Facts>
+              )}
+            </Loaded>
           )}
         </Loaded>
         <div>

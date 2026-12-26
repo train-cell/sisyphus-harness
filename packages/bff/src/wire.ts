@@ -51,6 +51,34 @@ export type Envelope<T> =
 export type HardwareStatus = MethodResults["ability.hardware"] &
   Pick<MethodResults["kernel.resource_status"], "machine" | "free_bytes">;
 
+/** The owner's limits as the kernel reads them from `config/limits.json`, and what is used and held of each one now. Unknown is null. */
+export interface BudgetView {
+  readonly file: "config/limits.json";
+  /** `unreadable` when the kernel refuses the file: then nothing may cost money until it is written again. */
+  readonly state: "read" | "unreadable";
+  readonly reason: string | null;
+  readonly rows: readonly BudgetRow[];
+  readonly trials: readonly { readonly name: string; readonly value: number }[];
+  readonly wrong_days: readonly string[];
+}
+
+export interface BudgetRow {
+  readonly scope: "turn" | "day" | "month" | "provider" | "every_other_provider";
+  /** The provider's ID as the file names it; null for the rows of all providers together. */
+  readonly name: string | null;
+  readonly set_by: "owner" | "default";
+  readonly limit_tokens: number | null;
+  readonly limit_usd: number | null;
+  /** Settled and uncertain tokens. Null where the kernel counts nothing for the row (a turn is counted when it runs). */
+  readonly used_tokens: number | null;
+  readonly held_tokens: number | null;
+  readonly left_tokens: number | null;
+  readonly used_usd: number | null;
+  readonly left_usd: number | null;
+  /** Calls whose price is not known: their money is not in `used_usd`. */
+  readonly unknown_price_calls: number | null;
+}
+
 export interface SessionView {
   readonly expires_at: string;
   /** The project in which this page can begin a run, or null. */

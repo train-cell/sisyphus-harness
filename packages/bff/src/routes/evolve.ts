@@ -3,14 +3,19 @@
  * radar of ideas, arena reports, the queue of candidates with their approval and rejection, the economics, the gaps, and the search of
  * sessions. The kernel keeps all of it. This server asks it again on each request and keeps nothing of its own.
  */
-import { contractSchemas, KernelError, type MethodName } from "@harness/protocol";
+import {
+  contractSchemas,
+  KernelError,
+  type MethodName,
+  type MethodResults,
+} from "@harness/protocol";
 import { boolIn, boolOptionalIn, type Fields, numberIn, textIn } from "../body.ts";
 import { ApiError, badRequest, notFound } from "../errors.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { oneOf, optional, pageOf, queryText, timeIn, wordOf } from "../query.ts";
 import { allows, type Session } from "../sessions.ts";
 import { type Asked, waitingChanges, yesTo } from "../waiting.ts";
-import type { ChangeQueue } from "../wire.ts";
+import type { BudgetRow, BudgetView, ChangeQueue } from "../wire.ts";
 import { idIn } from "./runs.ts";
 import { systemOf } from "./sessions.ts";
 import { type App, answer, type Input, route, type Server } from "./web.ts";
@@ -50,6 +55,10 @@ export function evolveRoutes(app: App, server: Server): void {
 
   route(app, server, "GET", "/api/v1/profiles", async (c, session) =>
     answer(c, await read(session.kernel, (kernel) => kernel.call("profiles.list", pageOf(c)))),
+  );
+
+  route(app, server, "GET", "/api/v1/budget", async (c, session) =>
+    answer(c, await budgetOf(session)),
   );
 
   route(app, server, "GET", "/api/v1/killswitch", async (c, session) =>
@@ -440,3 +449,114 @@ function optionalTextIn(fields: Fields, name: string): Record<string, string> {
     ? {}
     : { [name]: textIn(fields, name, LONGEST_NAME) };
 }
+
+/** The file of the owner's limits, as the kernel reads it. Nothing else names it: the page shows it in red when it cannot be read. */
+const LIMITS_FILE = "config/limits.json";
+
+/**
+ * What the owner allows and what is used of it. The kernel reads the file and judges each call: this asks it with no call at all (zero
+ * tokens, no price), once for all providers and once for each provider the file names, because a provider has its own day. A file that
+ * cannot be read is said so, and nothing is shown as a limit that was not read.
+ */
+async function budgetOf(session: Session): Promise<BudgetView> {
+  const asked = (provider_id: string) =>
+    read(session.kernel, (kernel) =>
+      kernel.call("guards.owner_budget", { provider_id, tokens_high: 0 }),
+    );
+  let all: Awaited<ReturnType<typeof asked>>;
+  try {
+    all = await asked("");
+  } catch (error) {
+    if (error instanceof KernelError && error.code === "ERR_SETTINGS_INVALID")
+      return {
+        file: LIMITS_FILE,
+        state: "unreadable",
+        reason: error.message,
+        rows: [],
+        trials: [],
+        wrong_days: [],
+      };
+    throw error;
+  }
+  const named = [...new Set(all.limits.map(({ path }) => providerOfPath(path)).filter(isText))];
+  const perProvider = new Map<string, Awaited<ReturnType<typeof asked>>>();
+  for (const id of named) perProvider.set(id, await asked(id));
+  const capOf = (place: string) => ({
+    tokens: limitValue(all.limits, `${place}/max_tokens`),
+    usd: limitValue(all.limits, `${place}/max_cost_usd`),
+    owner: all.limits.some(
+      ({ path, set_by }) => path.startsWith(`${place}/`) && set_by === "owner",
+    ),
+  });
+  const row = (
+    scope: BudgetRow["scope"],
+    name: string | null,
+    cap: ReturnType<typeof capOf>,
+    totals: Totals | null,
+  ): BudgetRow => {
+    const held = totals?.reserved_tokens ?? null;
+    const used = totals === null ? null : totals.settled_tokens + totals.uncertain_tokens;
+    const usd = totals?.cost_known_usd ?? null;
+    return {
+      scope,
+      name,
+      set_by: cap.owner ? "owner" : "default",
+      limit_tokens: cap.tokens,
+      limit_usd: cap.usd,
+      used_tokens: used,
+      held_tokens: held,
+      left_tokens:
+        cap.tokens === null || used === null || held === null
+          ? null
+          : Math.max(0, cap.tokens - used - held),
+      used_usd: usd,
+      left_usd: cap.usd === null || usd === null ? null : Math.max(0, cap.usd - usd),
+      unknown_price_calls: totals?.unknown_cost_entries ?? null,
+    };
+  };
+  const rows: BudgetRow[] = [
+    row("turn", null, capOf("/turn"), null),
+    row("day", null, capOf("/day"), all.day),
+    row("month", null, capOf("/month"), all.month),
+    ...named.map((id) =>
+      row(
+        "provider",
+        id,
+        capOf(`/providers/${pointerPart(id)}`),
+        perProvider.get(id)?.provider_day ?? null,
+      ),
+    ),
+    row("every_other_provider", null, capOf("/provider_day"), null),
+  ];
+  return {
+    file: LIMITS_FILE,
+    state: "read",
+    reason: null,
+    rows,
+    trials: ["max_per_cluster", "cooldown_hours", "max_per_day", "max_days"].flatMap((name) => {
+      const value = limitValue(all.limits, `/trials/${name}`);
+      return value === null ? [] : [{ name, value }];
+    }),
+    wrong_days: all.limits.flatMap(({ path, value }) =>
+      path === "/wrong_days" && Array.isArray(value) ? value.filter(isText) : [],
+    ),
+  };
+}
+
+type Totals = MethodResults["guards.owner_budget"]["day"];
+const isText = (value: unknown): value is string => typeof value === "string";
+
+/** The value of one limit as the kernel shows it; null is no limit. */
+function limitValue(limits: readonly { path: string; value: unknown }[], path: string) {
+  const found = limits.find((one) => one.path === path)?.value;
+  return typeof found === "number" ? found : null;
+}
+
+/** The provider a limit of the file belongs to, from its path `/providers/<id>/…`; the ID has its slashes escaped as the file does. */
+function providerOfPath(path: string): string | null {
+  const match = /^\/providers\/([^/]+)\//.exec(path);
+  return match?.[1] === undefined ? null : match[1].replaceAll("~1", "/").replaceAll("~0", "~");
+}
+
+/** The part of a JSON pointer for one provider ID. */
+const pointerPart = (id: string) => id.replaceAll("~", "~0").replaceAll("/", "~1");

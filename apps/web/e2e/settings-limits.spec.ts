@@ -1,6 +1,9 @@
 /** Limits (plan §14, J1) through the real server. The page shows how much may work at once on this computer, as the hardware measure says
- * it, the free space, the budget of away mode, and the command that measures again. It says which budgets are not on the server yet. */
+ * it, the free space, the budget of away mode, and the command that measures again. The budgets of the owner are read from the file
+ * config/limits.json by the kernel: each limit with what is used and held of it, and a file that cannot be read is said so in red. */
 
+import { mkdirSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
 import { BRAND } from "@harness/protocol";
 import type { Page } from "@playwright/test";
 import { says, text } from "../../../packages/runtime/test/support/replay.ts";
@@ -36,7 +39,7 @@ test.describe("limits", () => {
     await settled(page);
     const atOnce = page.getByRole("region", { name: "At once" });
     await expect(atOnce.getByText("Runs")).toBeVisible();
-    await expect(atOnce.getByText("Background jobs")).toBeVisible();
+    await expect(atOnce.getByText("Scheduled jobs")).toBeVisible();
     await expect(
       atOnce.getByText(
         /Measured on this computer with this version\.|Not measured with this version yet/,
@@ -57,7 +60,15 @@ test.describe("limits", () => {
     );
   });
 
-  test("says that the budgets per turn, day and month are not on the server yet", async ({
+  // The file of the limits is the person's own, in the home of the test; the page reads it again at each request.
+  const limitsFile = () => join(stage.shop.at.home, "config", "limits.json");
+  const writeLimits = (text: string) => {
+    mkdirSync(dirname(limitsFile()), { recursive: true });
+    writeFileSync(limitsFile(), text);
+  };
+  const budgetList = (page: Page) => page.getByRole("list", { name: "Budgets" });
+
+  test("without a file, nothing may cost money, and no limit is set by the owner", async ({
     page,
     context,
   }) => {
@@ -65,8 +76,76 @@ test.describe("limits", () => {
     await open(page);
     await settled(page);
     await expect(
-      page.getByText("Budgets per turn, per day and per month are not on the server yet."),
+      page.getByText("No limit is written in the file yet, so nothing may cost money."),
     ).toBeVisible();
+    await expect(budgetList(page).locator("li", { hasText: /^Today/ })).toContainText("Default");
+  });
+
+  test("a file that cannot be read is said in red, with its path, and counts again when it is fixed", async ({
+    page,
+    context,
+  }) => {
+    writeLimits("{ this is not json");
+    try {
+      await prefers(context, { language: "en" });
+      await open(page);
+      await settled(page);
+      await expect(
+        page.getByText(
+          "The file of the limits cannot be read, so nothing is allowed until it is written again.",
+        ),
+      ).toBeVisible();
+      const reason = page.getByText(/config\/limits\.json cannot be used/);
+      await expect(reason).toBeVisible();
+      await expect(reason).toHaveClass(/text-fail/);
+    } finally {
+      rmSync(limitsFile(), { force: true });
+    }
+    await page.reload();
+    await settled(page);
+    await expect(
+      page.getByText("No limit is written in the file yet, so nothing may cost money."),
+    ).toBeVisible();
+  });
+
+  test("a limit of the file shows with the owner's mark, and what is left of it", async ({
+    page,
+    context,
+  }) => {
+    writeLimits(
+      JSON.stringify({ day: { max_cost_usd: 2 }, providers: { local: { max_tokens: 100000 } } }),
+    );
+    try {
+      await prefers(context, { language: "en" });
+      await open(page);
+      await settled(page);
+      await expect(budgetList(page).locator("li", { hasText: /^Today/ })).toContainText(
+        "Set in the file",
+      );
+      await expect(
+        budgetList(page).locator("li", { hasText: "Provider local, today" }),
+      ).toContainText("100,000 tokens");
+    } finally {
+      rmSync(limitsFile(), { force: true });
+    }
+  });
+
+  test("the away budget shows the values that a person set, and not 'No limit set'", async ({
+    page,
+    context,
+  }) => {
+    await stage.shop.at.owner.call("kernel.away_mode_set", {
+      until_utc: new Date(Date.now() + 3_600_000).toISOString(),
+      reason: "a test of the budget",
+      max_cost_usd: 1.5,
+      max_tokens: 4000,
+    });
+    await prefers(context, { language: "en" });
+    await open(page);
+    await settled(page);
+    const away = page.getByRole("region", { name: "Away mode" });
+    await expect(away.getByText("4,000")).toBeVisible();
+    await expect(away.getByText("No limit set")).toHaveCount(0);
   });
 
   for (const [size, [width, height]] of Object.entries({

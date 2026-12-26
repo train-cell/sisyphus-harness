@@ -80,6 +80,7 @@ const READS: Readonly<Record<string, () => Read | string>> = {
   "/memory/galaxy": () => shows(`/memory/galaxy?project_id=${NOTES}`),
   "/memory/note": () => shows(`/memory/note?project_id=${NOTES}&path=10_episodic/plain.md`),
   "/memory/probation": () => shows(`/memory/probation?project_id=${NOTES}`),
+  "/budget": () => never("numbers of the limits and the name of their file", "/budget"),
   "/cron": () => shows("/cron"),
   "/gateways/whatsapp/status": () => "it is not built, and says so",
   "/traces": () => never("the names of the spans are fixed", "/traces"),
