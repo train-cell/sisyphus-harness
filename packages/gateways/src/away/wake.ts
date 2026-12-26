@@ -3,7 +3,6 @@
  * worker takes its pass over the waiting replies. A reply whose answer was lost before the sleep is looked up by the worker, and it is
  * sent again only when the channel says that it is not there. Two wakes that come while one recovery runs share that recovery.
  */
-import type { Clock } from "@harness/cron";
 import type { ChannelTransport } from "../core/types.ts";
 import type { OutboxWorker, PassReport } from "../core/worker.ts";
 import { type Reconnected, reconnect } from "./reconnect.ts";
@@ -17,7 +16,6 @@ const TRIES = 8;
 export interface WakeOptions {
   readonly transport: ChannelTransport;
   readonly worker: OutboxWorker;
-  readonly clock: Clock;
   readonly wait: (ms: number) => Promise<void>;
   readonly random: () => number;
   readonly tries?: number;
@@ -27,8 +25,8 @@ export interface WakeReport {
   readonly slept_ms: number;
   readonly reconnected: Reconnected;
   /**
-   * Null when the channel was not reached after all tries. Nothing tries again by itself: the replies wait for the next wake, or for the next
-   * pass of the channel's own loop when there is one. The daemon has no channel running yet, so nothing does it in the daemon.
+   * Null when the channel was not reached after all tries. The replies wait for the next pass of the channel's own loop (`startChannel`), which
+   * goes on trying each second, or for the next wake.
    */
   readonly pass: PassReport | null;
 }

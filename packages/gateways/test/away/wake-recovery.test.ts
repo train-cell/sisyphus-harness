@@ -3,8 +3,6 @@
  * again, a channel that stays down gives up after its tries, and two wakes in a row share one recovery. The outbox, the kernel and the
  * channel are the real ones; the network between them is a stand-in of this test (see `networkTo`).
  */
-import { createServer, request as httpRequest, type Server } from "node:http";
-import type { AddressInfo } from "node:net";
 import { SimClock } from "@harness/cron";
 import { afterEach, beforeEach, describe, expect, it } from "vitest";
 import { SleepWatch } from "../../src/away/sleep.ts";
@@ -15,65 +13,10 @@ import { OutboxWorker } from "../../src/core/worker.ts";
 import { type FakeChannel, startFakeChannel } from "../support/fake-channel.ts";
 import { enqueue, leaseOf, reply, TRAITS } from "../support/fixtures.ts";
 import { openHome, type TestHome } from "../support/kernel.ts";
+import { type Network, networkTo } from "../support/network.ts";
 
 const MINUTE = 60_000;
 const HOUR = 60 * MINUTE;
-
-/** stands in: the network between this computer and a channel, which a test may not reach. Its next lookups answer 503 on purpose. */
-interface Network {
-  readonly url: string;
-  down(count: number): void;
-  accepted(): number;
-  close(): Promise<void>;
-}
-
-async function networkTo(target: string): Promise<Network> {
-  const upstream = new URL(target);
-  let refusing = 0;
-  let accepted = 0;
-  const server: Server = createServer((request, response) => {
-    // The lookups are refused, and nothing else: a poll of the channel is retried by the poll itself, and counting it here would make
-    // the number of tries of the reconnect depend on the poll.
-    if (refusing > 0 && request.url?.startsWith("/lookup")) {
-      refusing -= 1;
-      response.statusCode = 503;
-      response.end();
-      return;
-    }
-    accepted += 1;
-    const forward = httpRequest(
-      {
-        host: upstream.hostname,
-        port: upstream.port,
-        path: request.url,
-        method: request.method,
-        headers: request.headers,
-      },
-      (reply) => {
-        response.writeHead(reply.statusCode ?? 502, reply.headers);
-        reply.pipe(response);
-      },
-    );
-    forward.on("error", () => {
-      response.statusCode = 502;
-      response.end();
-    });
-    request.pipe(forward);
-  });
-  await new Promise<void>((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const { port: own } = server.address() as AddressInfo;
-  return {
-    url: `http://127.0.0.1:${own}`,
-    down: (count) => {
-      refusing = count;
-    },
-    accepted: () => accepted,
-    close: async () => {
-      server.closeAllConnections();
-      await new Promise<void>((resolve) => server.close(() => resolve()));
-    },
-  };
-}
 
 describe("after waking up", () => {
   let home: TestHome;
@@ -131,7 +74,6 @@ describe("after waking up", () => {
     const recovery = new WakeRecovery({
       transport: reached,
       worker,
-      clock,
       wait,
       random: () => 0.5,
     });
@@ -160,7 +102,6 @@ describe("after waking up", () => {
     const recovery = new WakeRecovery({
       transport: reached,
       worker,
-      clock,
       wait,
       random: () => 0.5,
     });
@@ -185,7 +126,6 @@ describe("after waking up", () => {
     const recovery = new WakeRecovery({
       transport: reached,
       worker: workerOn(reached),
-      clock,
       wait,
       random: () => 0.5,
       tries: 3,
@@ -207,7 +147,6 @@ describe("after waking up", () => {
     const recovery = new WakeRecovery({
       transport: reached,
       worker: workerOn(reached),
-      clock,
       wait,
       random: () => 0.5,
     });
