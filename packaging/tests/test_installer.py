@@ -163,8 +163,7 @@ def test_removing_the_data_needs_a_list_and_a_yes(
         home,
         system_path(),
     )
-    app_home = tmp_path / "app home"
-    app_home.mkdir()
+    app_home = _home_of_ours(tmp_path / "app home")
     (app_home / "note.txt").write_text("keep until the yes\n", encoding="utf-8")
     asked = run_installer(
         ["uninstall", "--place", str(place), "--app-home", str(app_home), "--remove-data"],
@@ -189,3 +188,80 @@ def test_removing_the_data_needs_a_list_and_a_yes(
     )
     assert done.returncode == 0, done.stderr
     assert not app_home.exists()
+
+
+def _home_of_ours(folder: Path) -> Path:
+    """A folder that the kernel would make: the ledger is its mark."""
+    (folder / "state").mkdir(parents=True)
+    (folder / "state" / "ledger.sqlite").write_bytes(b"not read here")
+    return folder
+
+
+def _uninstall(
+    place: Path, app_home: Path, home: Path, *, yes: bool
+) -> subprocess.CompletedProcess[str]:
+    args = ["uninstall", "--place", str(place), "--app-home", str(app_home), "--remove-data"]
+    if yes:
+        args.append("--yes")
+    return run_installer(args, home, system_path())
+
+
+def test_a_folder_that_is_not_our_home_is_never_removed(tmp_path: Path) -> None:
+    stranger = tmp_path / "stranger"
+    stranger.mkdir()
+    (stranger / "photo.txt").write_text("keep me\n", encoding="utf-8")
+    done = _uninstall(tmp_path / "place", stranger, tmp_path / "home", yes=True)
+    assert done.returncode == 2, done.stdout
+    assert "ERR_NOT_HOME" in done.stderr
+    assert (stranger / "photo.txt").read_text(encoding="utf-8") == "keep me\n"
+
+
+def test_the_persons_home_and_a_folder_above_it_are_never_removed(tmp_path: Path) -> None:
+    person = _home_of_ours(tmp_path / "person")
+    done = _uninstall(tmp_path / "place", person, person, yes=True)
+    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
+    above = _home_of_ours(tmp_path / "above")
+    (above / "person").mkdir()
+    done = _uninstall(tmp_path / "place", above, above / "person", yes=True)
+    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
+    assert (above / "state" / "ledger.sqlite").is_file()
+
+
+def test_a_link_is_never_followed_for_removal(tmp_path: Path) -> None:
+    real = _home_of_ours(tmp_path / "real")
+    link = tmp_path / "link"
+    link.symlink_to(real)
+    done = _uninstall(tmp_path / "place", link, tmp_path / "home", yes=True)
+    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
+    assert (real / "state" / "ledger.sqlite").is_file()
+
+
+def test_the_place_of_the_program_is_never_the_home(tmp_path: Path) -> None:
+    place = _home_of_ours(tmp_path / "place")
+    done = _uninstall(place, place, tmp_path / "home", yes=True)
+    assert done.returncode == 2 and "ERR_NOT_HOME" in done.stderr
+    assert (place / "state" / "ledger.sqlite").is_file()
+
+
+def test_a_running_kernel_of_the_home_stops_the_removal(tmp_path: Path) -> None:
+    import fcntl
+
+    app_home = _home_of_ours(tmp_path / "running")
+    (app_home / "run").mkdir()
+    with (app_home / "run" / "kernel.lock").open("w") as lock:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        done = _uninstall(tmp_path / "place", app_home, tmp_path / "home", yes=True)
+    assert done.returncode == 2 and "ERR_KERNEL_RUNNING" in done.stderr
+    assert (app_home / "state" / "ledger.sqlite").is_file()
+
+
+def test_the_list_counts_the_files_and_does_not_name_each_one(tmp_path: Path) -> None:
+    app_home = _home_of_ours(tmp_path / "many")
+    for number in range(3000):
+        (app_home / "store" / f"blob-{number:05d}.bin").parent.mkdir(exist_ok=True)
+        (app_home / "store" / f"blob-{number:05d}.bin").write_bytes(b"x")
+    done = _uninstall(tmp_path / "place", app_home, tmp_path / "home", yes=False)
+    assert done.returncode == 3, done.stderr
+    assert "3001 files" in done.stderr
+    assert len(done.stderr.splitlines()) < 12
+    assert (app_home / "store" / "blob-00000.bin").is_file()

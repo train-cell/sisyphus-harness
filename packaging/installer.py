@@ -22,6 +22,7 @@ from pathlib import Path
 
 from archive import check_sum, entries, extract, read_member
 from contents import Refused, manifest
+from home import check_removable, listing
 
 
 @dataclass(frozen=True)
@@ -129,16 +130,16 @@ def uninstall(place: Path, app_home: Path | None, remove_data: bool, confirmed: 
     removed = [
         str(place / name) for name in ("versions", "current", "state") if (place / name).exists()
     ]
-    if remove_data and app_home is not None and app_home.exists():
+    if remove_data and app_home is not None:
+        real = check_removable(app_home, place)
         if not confirmed:
-            listing = "\n".join(str(path) for path in sorted(app_home.rglob("*")))
             raise Refused(
                 "ERR_CONFIRM",
-                f"these files of the person would be removed:\n{listing}\n"
+                f"these data of the person would be removed from {real}: {listing(real).text()}\n"
                 "run again with --yes to remove them",
             )
-        shutil.rmtree(app_home)
-        removed.append(str(app_home))
+        shutil.rmtree(real)
+        removed.append(str(real))
     for name in ("versions", "state"):
         target = place / name
         if target.is_dir() and not target.is_symlink():
