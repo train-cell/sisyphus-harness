@@ -4,6 +4,7 @@
  */
 import { numberIn } from "../body.ts";
 import { badRequest } from "../errors.ts";
+import { lookAt } from "../fork.ts";
 import { change, idOf, read } from "../kernel.ts";
 import { pageOf } from "../query.ts";
 import { idIn } from "./runs.ts";
@@ -28,9 +29,18 @@ export function snapshotRoutes(app: App, server: Server): void {
     return answer(c, snapshot);
   });
 
+  route(app, server, "GET", "/api/v1/sessions/:id/fork", async (c, session) => {
+    const record = await sessionFor(server, session, idOf(idIn(c)));
+    const turn = turnIn(c.req.query("turn"));
+    const look = await read(systemOf(server), (kernel) => lookAt(kernel, record.session_id, turn));
+    return answer(c, look);
+  });
+
   route(app, server, "POST", "/api/v1/sessions/:id/fork", async (c, session, input) => {
     const source = await sessionFor(server, session, idOf(idIn(c)));
     const at_turn = numberIn(input.fields, "turn");
+    // The look is read before the fork is made: what the new conversation does not have is said in the answer.
+    const look = await read(systemOf(server), (kernel) => lookAt(kernel, source.session_id, at_turn));
     const forked = await change(systemOf(server), (kernel) =>
       kernel.call("ledger.fork_session", {
         command_id: input.commandId,
@@ -38,7 +48,7 @@ export function snapshotRoutes(app: App, server: Server): void {
         at_turn,
       }),
     );
-    return answer(c, forked, 201);
+    return answer(c, { ...(forked as object), ...look }, 201);
   });
 }
 

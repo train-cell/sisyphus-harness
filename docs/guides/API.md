@@ -87,6 +87,7 @@ other one is refused, so a slip of the pen never changes an answer.
 |---|---|---|---|---|---|---|---|---|---|
 | `GET /api/v1/sessions/:id/snapshots` | a signed-in session | no | `limit`, `cursor` | none | no | no | Page of TurnSummary | `ledger.session_turns` | built |
 | `GET /api/v1/sessions/:id/snapshots/:turn` | a signed-in session | no | none | none | no | no | TurnSnapshot | `ledger.get_turn_snapshots` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | The look of a fork from a turn: whether it is partial, the gaps as codes with their values, and what it pins (base, uncommitted patch, file list, contract, model, tool versions) | `ledger.session_turns`, `ledger.get_turn_snapshots` | built |
 | `POST /api/v1/sessions/:id/fork` | a signed-in session | no | none | `command_id`, `turn` | yes | no | Session | `ledger.fork_session` | built |
 | `GET /api/v1/blobs/:sha256` | a signed-in session | no | `run`, `offset` | none | no | no | BlobPart | `store.get_blob` | built |
 
@@ -230,6 +231,7 @@ These routes are not in Appendix C. The page uses them, or asks what the server 
 | `GET /api/v1/runs/:id/routes` | a signed-in session | no | none | none | no | no | Page of RouteRecord: the routing decisions of the run, one for each step, with the model that was chosen, the reason and what the attempts were charged | `route.list` | built |
 | `GET /api/v1/runs/:id/unread` | a signed-in session | no | none | none | no | no | { items: UnreadWords[], redacted }: what a person said to this run and it had ended before it read it. `redacted`: a stored secret is hidden in it | `run.get`, `ledger.outbox_pending` | built |
 | `POST /api/v1/runs/:id/unread/forget` | a signed-in session | no | none | `command_id`, `message_id` | yes | no | { forgotten: boolean }: false when the words are not in the line any more | `run.get`, `ledger.outbox_ack` | built |
+| `GET /api/v1/sessions/:id/fork` | a signed-in session | no | `turn` | none | no | no | The look of a fork from a turn: whether it is partial, the gaps as codes with their values, and what it pins (base, uncommitted patch, file list, contract, model, tool versions) | `ledger.session_turns`, `ledger.get_turn_snapshots` | built |
 | `POST /api/v1/files/preview` | a signed-in session | no | none | `kind`, `text`, `path`, `run`, `theme`, `language` | no | no | NewPreview | none | built |
 | `GET /api/v1/files/preview/:id` | nobody (no session) | no | none | none | no | no | a page that runs in a sandbox, without the origin of this one and without a network | none | built |
 | `GET /api/v1/capabilities` | a signed-in session | yes | none | none | no | no | Capabilities | none | built |

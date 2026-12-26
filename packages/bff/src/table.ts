@@ -451,6 +451,15 @@ export const TABLE: readonly Entry[] = [
     needs: ["system"],
     via: ["ledger.get_turn_snapshots"],
   }),
+  row("GET", "/api/v1/sessions/:id/fork", "snapshots", "session", {
+    scope: "project",
+    query: ["turn"],
+    answer:
+      "The look of a fork from a turn: whether it is partial, the gaps as codes with their values, and what it pins (base, uncommitted patch, file list, contract, model, tool versions)",
+    inPlan: false,
+    needs: ["system"],
+    via: ["ledger.session_turns", "ledger.get_turn_snapshots"],
+  }),
   row("POST", "/api/v1/sessions/:id/fork", "snapshots", "session", {
     scope: "project",
     body: ["command_id", "turn"],
