@@ -338,12 +338,37 @@ fn it_counts_only_with_40_pairs_and_with_8_days_or_200_pairs() {
             .collect();
         learn(&over)
     };
-    // The last moment before the eighth day is over, and that day.
-    assert_eq!(within(199, 8 * DAY - 1).why, Some(Why::TooSoon));
-    assert_ne!(within(199, 8 * DAY).why, Some(Why::TooSoon));
+    // The last moment before the eighth day begins, and that day.
+    assert_eq!(within(199, 7 * DAY - 1).why, Some(Why::TooSoon));
+    assert_ne!(within(199, 7 * DAY).why, Some(Why::TooSoon));
     assert_eq!(within(199, DAY / 2).why, Some(Why::TooSoon));
     assert_ne!(within(200, DAY / 2).why, Some(Why::TooSoon));
     assert!(within(300, DAY / 2).correction.is_some());
+}
+
+/// Two afternoons with weeks between them are two days, and a clock that was wrong for a moment makes no week.
+#[test]
+fn days_without_a_request_are_no_days() {
+    let pairs = everyday(&Provider::of_today(), 7);
+    let at = |days: &dyn Fn(i64) -> i64| -> Learned {
+        let rows: Vec<Pair> = (pairs[..199].iter().zip(0..))
+            .map(|(one, number)| Pair {
+                at_ms: 1_000 * DAY + days(number) * DAY + number,
+                ..*one
+            })
+            .collect();
+        learn(&rows)
+    };
+    let two_afternoons = at(&|number| if number < 100 { 0 } else { 60 });
+    assert_eq!(two_afternoons.why, Some(Why::TooSoon));
+    let wrong_for_a_moment = at(&|number| match number {
+        90 => -1_000,
+        91 => 400,
+        _ => 0,
+    });
+    assert_eq!(wrong_for_a_moment.why, Some(Why::TooSoon));
+    assert_eq!(at(&|number| number % 7).why, Some(Why::TooSoon));
+    assert_ne!(at(&|number| number % 8 * 5).why, Some(Why::TooSoon));
 }
 
 #[test]

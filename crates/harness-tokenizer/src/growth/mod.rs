@@ -21,8 +21,9 @@ use std::collections::BTreeSet;
 pub const MOST_PAIRS: usize = 500;
 /// Fewer pairs prove nothing.
 pub const LEAST_PAIRS: usize = 40;
-/// The pairs have to be of so many days, or be this many. Those of one afternoon are all of one conversation.
-pub const LEAST_DAYS: i64 = 8;
+/// The pairs have to be of so many different days, or be this many. Those of one afternoon are all of one conversation. A day without a pair
+/// is none, so a clock that was wrong for a moment makes no week.
+pub const LEAST_DAYS: usize = 8;
 pub const ENOUGH_PAIRS: usize = 200;
 /// The error on the judging pairs has to be below this (plan G4).
 pub const BEST_ERROR: f64 = 0.02;
@@ -205,9 +206,6 @@ struct Judged {
 }
 
 fn judge(pairs: &[Pair]) -> Judged {
-    let (Some(first), Some(last)) = (pairs.first(), pairs.last()) else {
-        return Judged::default();
-    };
     let because = |why| Judged {
         why: Some(why),
         ..Judged::default()
@@ -220,7 +218,11 @@ fn judge(pairs: &[Pair]) -> Judged {
     if pairs.len() < LEAST_PAIRS || judging.len() < LEAST_JUDGES || making.len() < LEAST_PAIRS / 2 {
         return because(Why::TooFew);
     }
-    if last.at_ms.saturating_sub(first.at_ms) < LEAST_DAYS * DAY_MS && pairs.len() < ENOUGH_PAIRS {
+    let days: BTreeSet<i64> = pairs
+        .iter()
+        .map(|pair| pair.at_ms.div_euclid(DAY_MS))
+        .collect();
+    if days.len() < LEAST_DAYS && pairs.len() < ENOUGH_PAIRS {
         return because(Why::TooSoon);
     }
     let correction = made_of(&making);
